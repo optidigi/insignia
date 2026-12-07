@@ -11,6 +11,7 @@ import {
 import { loadCredentialKeys, resolveWorkerHealthHost } from './config.js';
 import { createWorkerDatabase } from './database.js';
 import { runLocalDiagnostic } from './diagnostic.js';
+import { createWorkerFailureReporter, withCredentialCause } from './failure-detail.js';
 import { createDurableWorkerHandlers, credentialLifecycle } from './handlers.js';
 import { startWorkerProcess } from './process.js';
 import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
@@ -89,6 +90,7 @@ if (process.argv.includes('--diagnostic')) {
           releaseProfile: releaseProfile.name,
         })
       : undefined;
+  const reportFailure = createWorkerFailureReporter({ core, logger: queue.observability.logger });
   const purchaseRunner =
     process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'
       ? createPurchaseRunner({
@@ -97,13 +99,18 @@ if (process.argv.includes('--diagnostic')) {
           prepareRelease,
           orders: {
             read: (target) =>
-              readShopifyOrder(target, {
-                credentials: offlineCredentials,
-                currency: { exponent: (code) => currencyExponent(code) ?? null },
-              }),
-            changes: (target) => readShopifyOrderChanges(target, { credentials: offlineCredentials }),
+              withCredentialCause(offlineCredentials, (credentials) =>
+                readShopifyOrder(target, {
+                  credentials,
+                  currency: { exponent: (code) => currencyExponent(code) ?? null },
+                }),
+              ),
+            changes: (target) =>
+              withCredentialCause(offlineCredentials, (credentials) =>
+                readShopifyOrderChanges(target, { credentials }),
+              ),
           },
-          onError: (errorClass) => queue.observability.logger.error('queue_job_rejected', { errorClass }),
+          onError: (errorClass, failure) => void reportFailure(errorClass, failure),
         })
       : undefined;
   const running = await startWorkerProcess({

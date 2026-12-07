@@ -170,6 +170,69 @@ test('running cleanup failures retain actionable categories without arbitrary er
   assert.doesNotMatch(output, /SECRET|rawBody/);
 });
 
+test('worker failure detail keeps only finite kinds, digit versions, known states and own-code sites', () => {
+  let output = '';
+  const { logger } = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk;
+        callback();
+      },
+    }),
+  });
+  const shopId = '0cb4bd8b-0000-4000-8000-000000000001';
+  logger.error('queue_job_rejected', {
+    errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+    shopId,
+    installationGeneration: '2',
+    failureKind: 'uninstall_subscription.unavailable',
+    providerCode: 'HTTP_401',
+    credentialVersion: '1',
+    credentialState: 'active',
+    credentialAccessExpired: true,
+    errorSite: 'apps/worker/src/purchase-runner.ts:116',
+  });
+  const kept = parseRecord(lastLine(output));
+  assert.equal(kept.shopId, shopId);
+  assert.equal(kept.installationGeneration, '2');
+  assert.equal(kept.failureKind, 'uninstall_subscription.unavailable');
+  assert.equal(kept.providerCode, 'HTTP_401');
+  assert.equal(kept.credentialVersion, '1');
+  assert.equal(kept.credentialState, 'active');
+  assert.equal(kept.credentialAccessExpired, true);
+  assert.equal(kept.errorSite, 'apps/worker/src/purchase-runner.ts:116');
+
+  logger.error('queue_job_rejected', {
+    errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+    shopId: 'SECRET-shop.myshopify.com',
+    installationGeneration: '0',
+    // @ts-expect-error Deliberately inject an unknown failure kind.
+    failureKind: 'SECRET provider text',
+    // @ts-expect-error Deliberately inject an unknown provider code.
+    providerCode: 'SECRET',
+    credentialVersion: 'v1',
+    // @ts-expect-error Deliberately inject an unknown credential state.
+    credentialState: 'SECRET',
+    // @ts-expect-error Deliberately inject a non-boolean expiry flag.
+    credentialAccessExpired: 'yes',
+    errorSite: '/home/SECRET/apps/worker/src/purchase-runner.ts:116',
+  });
+  const dropped = parseRecord(lastLine(output));
+  for (const key of [
+    'shopId',
+    'installationGeneration',
+    'failureKind',
+    'providerCode',
+    'credentialVersion',
+    'credentialState',
+    'credentialAccessExpired',
+    'errorSite',
+  ])
+    assert.equal(dropped[key], undefined, key);
+  assert.equal(dropped.errorClass, 'PURCHASE_DISCOVERY_UNAVAILABLE');
+  assert.doesNotMatch(output, /SECRET|myshopify/);
+});
+
 test('admin auth diagnostics emit only a bounded stage and independent correlation, never identity or secrets', () => {
   let output = '';
   const { logger } = createObservability({

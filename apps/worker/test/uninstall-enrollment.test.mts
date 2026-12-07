@@ -22,7 +22,7 @@ import { isolatedDatabase } from '../../web/test/support/isolated-database.mts';
 import {
   createAutomaticUninstallEnrollment,
   createUninstallEnrollmentReconciliation,
-} from '../src/uninstall-enrollment.ts';
+} from '../dist/uninstall-enrollment.js';
 
 const options = {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',

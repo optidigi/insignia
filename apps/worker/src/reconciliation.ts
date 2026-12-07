@@ -1,6 +1,7 @@
 import type { createArtworkService } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import type { RuntimeErrorClass } from '@insignia/observability';
+import { createWorkerFailureReporter } from './failure-detail.js';
 import {
   maintainCustomerPrivacy,
   maintainWebhookRetention,
@@ -28,6 +29,11 @@ export function createWorkerReconciliation(input: {
   const signingKeys = input.signingKeys ?? input.core.signingKeys;
   // Held rows repeat every pass: one line per class when it appears, changes or clears, else hourly.
   const held = createHeldRowReporter(() => clock().getTime());
+  const reportFailure = createWorkerFailureReporter({
+    core: input.core,
+    logger: input.queue.observability.logger,
+    now: () => clock().getTime(),
+  });
   // Daily: retired or revoked signing keys whose window closed become destroyed. Idempotent; a
   // failed day is retried on the next pass, a completed day is skipped until the UTC day changes.
   let signingKeysDestroyedDay: number | undefined;
@@ -56,15 +62,13 @@ export function createWorkerReconciliation(input: {
           if (stopped) break;
           try {
             await operation.run();
-          } catch {
+          } catch (error) {
             // Reporting failures cannot become another cross-operation barrier.
             try {
               if (operation.errorClass === 'USAGE_QUALIFICATION_UNAVAILABLE')
                 input.queue.observability.metrics.usageQualification('failure');
             } catch {}
-            try {
-              input.queue.observability.logger.error('queue_job_rejected', { errorClass: operation.errorClass });
-            } catch {}
+            await reportFailure(operation.errorClass, error);
           }
         }
       })().finally(() => {
