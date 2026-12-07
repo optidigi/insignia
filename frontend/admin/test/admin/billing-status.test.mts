@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { billingStatus } from '../../src/shared/billing-status.ts';
+import { billingStatus, cancellationNotice } from '../../src/shared/billing-status.ts';
 
 const cycle = { startTime: '2026-12-01T00:00:00Z', endTime: '2026-12-31T00:00:00Z' };
 const base = { scheduledCancellation: false, trialEndsAt: null, currentCycle: null };
@@ -30,4 +30,22 @@ test('unverified and inactive observations never read as active or ending', () =
     assert.deepEqual(billingStatus({ ...base, status: 'unavailable', scheduledCancellation }), { kind: 'unverified' });
     assert.deepEqual(billingStatus({ ...base, status: 'inactive', scheduledCancellation }), { kind: 'inactive' });
   }
+});
+
+test('the cancellation notice follows the derived status, not the raw flag', () => {
+  const ending = billingStatus({ ...base, status: 'active', currentCycle: cycle, scheduledCancellation: true });
+  assert.deepEqual(cancellationNotice(ending, false), { kind: 'wont-renew', endsAt: cycle.endTime });
+  assert.deepEqual(cancellationNotice({ kind: 'ending', endsAt: null }, false), { kind: 'general' });
+  // An unrecognised plan is unverified even when Shopify reports cancelAtEndOfCycle: no access-end claim.
+  const unverified = billingStatus({ ...base, status: 'unavailable', scheduledCancellation: true });
+  assert.equal(cancellationNotice(unverified, false), null);
+  assert.equal(cancellationNotice({ kind: 'active' }, false), null);
+});
+
+test('a pending plan change keeps the end-date line neutral instead of saying the subscription won’t renew', () => {
+  assert.deepEqual(cancellationNotice({ kind: 'ending', endsAt: cycle.endTime }, true), {
+    kind: 'access-until',
+    endsAt: cycle.endTime,
+  });
+  assert.deepEqual(cancellationNotice({ kind: 'ending', endsAt: null }, true), { kind: 'general' });
 });

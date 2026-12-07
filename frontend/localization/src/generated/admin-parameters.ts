@@ -2126,6 +2126,7 @@ export const adminParameterContracts = {
   'settings:language.help': {},
   'settings:language.label': {},
   'settings:language.preferences': {},
+  'settings:merchantBilling.accessUntil': { date: 'string' },
   'settings:merchantBilling.activeUntil': { date: 'string' },
   'settings:merchantBilling.afterTrial': {},
   'settings:merchantBilling.amountDiscount': { amount: 'string' },

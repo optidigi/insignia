@@ -225,4 +225,24 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   await badge.filter({ hasText: 'Subscription active' }).waitFor();
   assert.equal(await badge.getAttribute('tone'), 'success');
   assert.equal(await notice.count(), 0);
+
+  // An active but unrecognised plan is unverified: Shopify's cancellation flag does not add an access-end claim.
+  Object.assign(view, { status: 'unavailable', scheduledCancellation: true, currentCycle: null, plan: undefined });
+  await page.reload();
+  await badge.filter({ hasText: 'Not verified' }).waitFor();
+  assert.equal(await notice.count(), 0);
+  assert.equal(await page.getByText('Current access lasts until', { exact: false }).count(), 0);
+
+  // With a pending plan change the end date stays neutral: the merchant may be switching, not leaving.
+  Object.assign(view, {
+    status: 'active',
+    plan: { name: 'Insignia Free', monthlyAmount: '0.00' },
+    currentCycle: { startTime: '2026-12-01T00:00:00Z', endTime: '2026-12-31T00:00:00Z' },
+    pendingChange: true,
+  });
+  await page.reload();
+  await badge.filter({ hasText: 'Active until Dec 31, 2026' }).waitFor();
+  assert.equal((await notice.innerText()).trim(), 'Current access lasts until Dec 31, 2026.');
+  assert.equal(await page.getByText('won’t renew', { exact: false }).count(), 0);
+  await page.getByText('Change pending', { exact: true }).waitFor();
 });

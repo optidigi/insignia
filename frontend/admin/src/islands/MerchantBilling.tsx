@@ -4,7 +4,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request.js';
 import { billingMoney, billingPercentage } from '../shared/billing-display';
-import { billingStatus } from '../shared/billing-status';
+import { billingStatus, cancellationNotice } from '../shared/billing-status';
 import type { BillingView } from '../shared/billing-view.js';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import '../styles/merchant-billing.css';
@@ -53,6 +53,7 @@ function MerchantBilling() {
     };
   }, []);
   const status = view ? billingStatus(view) : null;
+  const cancellation = status && view ? cancellationNotice(status, view.pendingChange) : null;
   const statusLabel =
     status?.kind === 'trial'
       ? translateUi('settings:merchantBilling.trialActive')
@@ -250,15 +251,21 @@ function MerchantBilling() {
                 </dl>
               </>
             )}
-            {(view.scheduledCancellation || view.pendingChange) && (
+            {(cancellation || view.pendingChange) && (
               <div class="billing-changes">
-                {view.scheduledCancellation && (
+                {cancellation && (
                   <s-paragraph data-billing-cancellation>
-                    {status?.kind === 'ending' && status.endsAt
-                      ? translateUi('settings:merchantBilling.wontRenew', { date: date(status.endsAt, formatLocale) })
-                      : translateUi(
-                          'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds',
-                        )}
+                    {cancellation.kind === 'wont-renew'
+                      ? translateUi('settings:merchantBilling.wontRenew', {
+                          date: date(cancellation.endsAt, formatLocale),
+                        })
+                      : cancellation.kind === 'access-until'
+                        ? translateUi('settings:merchantBilling.accessUntil', {
+                            date: date(cancellation.endsAt, formatLocale),
+                          })
+                        : translateUi(
+                            'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds',
+                          )}
                   </s-paragraph>
                 )}
                 {view.pendingChange && (

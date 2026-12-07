@@ -2090,6 +2090,7 @@ export interface AdminMessageTable {
   'settings:language.help': object;
   'settings:language.label': object;
   'settings:language.preferences': object;
+  'settings:merchantBilling.accessUntil': { date: string };
   'settings:merchantBilling.activeUntil': { date: string };
   'settings:merchantBilling.afterTrial': object;
   'settings:merchantBilling.amountDiscount': { amount: string };

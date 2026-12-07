@@ -24,3 +24,19 @@ export function billingStatus(
     };
   return { kind: view.status };
 }
+
+/**
+ * What the Billing page says about a scheduled cancellation. Only a verified `ending` status makes an access-end
+ * claim. A pending plan change may mean the merchant is switching rather than leaving, so the end date then stays
+ * neutral instead of saying the subscription won't renew.
+ */
+export type CancellationNotice =
+  | { kind: 'wont-renew'; endsAt: string }
+  | { kind: 'access-until'; endsAt: string }
+  | { kind: 'general' };
+
+export function cancellationNotice(status: BillingStatus, pendingChange: boolean): CancellationNotice | null {
+  if (status.kind !== 'ending') return null;
+  if (!status.endsAt) return { kind: 'general' };
+  return { kind: pendingChange ? 'access-until' : 'wont-renew', endsAt: status.endsAt };
+}

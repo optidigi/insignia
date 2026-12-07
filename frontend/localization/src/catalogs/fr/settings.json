@@ -59,6 +59,7 @@
     "cancellationScheduled": "Résiliation programmée",
     "activeUntil": "Actif jusqu’au {{date}}",
     "wontRenew": "Cet abonnement ne sera pas renouvelé. Il reste actif jusqu’au {{date}}.",
+    "accessUntil": "L’accès actuel reste disponible jusqu’au {{date}}.",
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "L’accès actuel reste disponible jusqu’à la fin de l’essai ou de la période de facturation Shopify en cours.",
     "changePending": "Modification en attente",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Une modification d’abonnement est en attente dans Shopify. Votre accès actuel dépend toujours de l’abonnement confirmé.",
