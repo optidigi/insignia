@@ -57,6 +57,8 @@
     "trialEnds": "Fine del periodo di prova",
     "currentBillingPeriod": "Periodo di fatturazione attuale",
     "cancellationScheduled": "Annullamento programmato",
+    "activeUntil": "Attivo fino al {{date}}",
+    "wontRenew": "Questo abbonamento non verrà rinnovato. Resta attivo fino al {{date}}.",
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "L'accesso attuale resta attivo fino al termine del periodo di prova o di fatturazione in corso su Shopify.",
     "changePending": "Modifica in sospeso",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Su Shopify è in attesa una modifica dell'abbonamento. L'accesso attuale continua a dipendere dall'abbonamento confermato.",

@@ -57,6 +57,8 @@
     "trialEnds": "Fin de la prueba",
     "currentBillingPeriod": "Periodo de facturación actual",
     "cancellationScheduled": "Cancelación programada",
+    "activeUntil": "Activa hasta el {{date}}",
+    "wontRenew": "Esta suscripción no se renovará. Seguirá activa hasta el {{date}}.",
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "El acceso actual seguirá disponible hasta que termine el periodo de prueba o de facturación vigente en Shopify.",
     "changePending": "Cambio pendiente",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Hay un cambio de suscripción pendiente en Shopify. El acceso actual seguirá según la suscripción confirmada.",

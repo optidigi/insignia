@@ -2122,6 +2122,7 @@ export const adminParameterContracts = {
   'settings:language.help': {},
   'settings:language.label': {},
   'settings:language.preferences': {},
+  'settings:merchantBilling.activeUntil': { date: 'string' },
   'settings:merchantBilling.afterTrial': {},
   'settings:merchantBilling.amountDiscount': { amount: 'string' },
   'settings:merchantBilling.aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri':
@@ -2166,6 +2167,7 @@ export const adminParameterContracts = {
   'settings:merchantBilling.tryAgain': {},
   'settings:merchantBilling.verificationFailed': {},
   'settings:merchantBilling.viewPlans': {},
+  'settings:merchantBilling.wontRenew': { date: 'string' },
   'settings:merchantPermissions.appPermissions': {},
   'settings:merchantPermissions.productAccessUnavailable': {},
   'settings:merchantPermissions.reopenInsigniaFromShopifyAdminToRestoreYourSessionThenCheckAccessAgain': {},

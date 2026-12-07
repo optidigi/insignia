@@ -57,6 +57,8 @@
     "trialEnds": "Testphase endet",
     "currentBillingPeriod": "Aktueller Abrechnungszeitraum",
     "cancellationScheduled": "Kündigung vorgemerkt",
+    "activeUntil": "Aktiv bis {{date}}",
+    "wontRenew": "Dieses Abonnement wird nicht verlängert. Es bleibt bis zum {{date}} aktiv.",
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "Ihr aktueller Zugriff bleibt bis zum Ende der laufenden Testphase oder des Abrechnungszeitraums bei Shopify bestehen.",
     "changePending": "Änderung ausstehend",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Eine Änderung des Abonnements ist bei Shopify noch ausstehend. Ihr aktueller Zugriff richtet sich weiterhin nach dem bestätigten Abonnement.",
