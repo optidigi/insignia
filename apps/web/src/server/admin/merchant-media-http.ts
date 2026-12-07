@@ -1,6 +1,15 @@
 import { AdminOnlineIdentityError } from '@insignia/shopify';
 import type { AdminServices } from './contracts.js';
-import { adminBusy, adminJson, busyWithoutEffect, mutationOrigin, recordAdminFailure, validActor } from './http.ts';
+import {
+  adminBusy,
+  adminJson,
+  busyWithoutEffect,
+  mutationOrigin,
+  recordAdminFailure,
+  sessionRefreshRequired,
+  sessionRefreshResponse,
+  validActor,
+} from './http.ts';
 import { MerchantMediaError } from './merchant-media.ts';
 
 const limit = 5 * 1024 * 1024;
@@ -66,6 +75,8 @@ export async function handleMerchantMediaRequest(
     return adminJson(200, await services.media.upload(actor, productId, assetId, bytes, expectedAuthority));
   } catch (error) {
     if (busyWithoutEffect(request, error)) return adminBusy();
+    // An exchange that needs a newer session token is the same 401 + retry signal as every admin route.
+    if (sessionRefreshRequired(error)) return sessionRefreshResponse();
     if (error instanceof AdminOnlineIdentityError) return adminJson(503, { error: 'Authentication unavailable' });
     if (error instanceof MerchantMediaError)
       return adminJson(

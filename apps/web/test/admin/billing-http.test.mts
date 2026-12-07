@@ -117,3 +117,21 @@ test('the Free product choice requires a fresh owner session and an explicit pre
   assert.equal((await handleAdminRequest(choose({ expectedProductId: '2' }), services, route)).status, 409);
   assert.equal(calls, 1);
 });
+
+test('B2: viewing billing reuses the session grant; signing still exchanges fresh', async () => {
+  const options: unknown[] = [];
+  const services = adminServices({
+    authenticate: async (_request, received) => {
+      options.push(received);
+      return actor;
+    },
+    billing: async () => view,
+  });
+  assert.equal((await handleAdminRequest(request(), services, { kind: 'billing' })).status, 200);
+  await handleAdminRequest(
+    new Request('https://app.example/api/admin/signing', { headers: { Authorization: 'Bearer synthetic' } }),
+    services,
+    { kind: 'signing' },
+  );
+  assert.deepEqual(options, [undefined, { fresh: true }]);
+});

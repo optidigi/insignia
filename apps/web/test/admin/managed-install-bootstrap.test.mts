@@ -18,6 +18,9 @@ type Model = {
   revokeOnExchange: boolean;
   currentToken: string;
   rejectProductRead: (() => void) | null;
+  /** Runs before Shopify checks the token of an Admin GraphQL call (e.g. a concurrent exchange). */
+  beforeGraphql: ((query: string) => Promise<void>) | null;
+  graphqlCalls: string[];
 };
 type Fixture = {
   core: DurableCore;
@@ -100,6 +103,8 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
     revokeOnExchange: false,
     currentToken: '',
     rejectProductRead: null,
+    beforeGraphql: null,
+    graphqlCalls: [],
   };
   try {
     setAbstractFetchFunc(async (url, init) => {
@@ -128,6 +133,8 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
     globalThis.fetch = async (url, init) => {
       assert.equal(String(url), `https://${shop}/admin/api/2026-07/graphql.json`);
       const { query, variables } = JSON.parse(String(init?.body));
+      model.graphqlCalls.push(/^(?:query|mutation) (\w+)/.exec(query)?.[1] ?? 'unknown');
+      await model.beforeGraphql?.(query);
       if (model.revokeOnExchange && new Headers(init?.headers).get('X-Shopify-Access-Token') !== model.currentToken)
         return new Response('revoked', { status: 401 });
       const enrolled = lifecycle(query, variables);
@@ -337,7 +344,7 @@ test(
         let fresh: Promise<unknown> | undefined;
         model.afterRead = async () => {
           model.afterRead = null;
-          // Home's billing read exchanges fresh while the shared read is still enrolling.
+          // A staff-sensitive request exchanges fresh while the shared read is still enrolling.
           fresh = services.authenticate(billing, { fresh: true });
           await fresh;
         };
@@ -540,3 +547,115 @@ test('readiness collection fingerprints match the reviewed Function query artifa
     assert.ok(source.includes(createHash('sha256').update(bytes).digest('hex')));
   }
 });
+
+test(
+  'B2: a catalog list whose online token is revoked by a concurrent fresh exchange still answers 200',
+  { skip: !database, timeout: 30000 },
+  async () =>
+    fixture(async ({ services, model, shop, handleAdminRequest }) => {
+      model.revokeOnExchange = true;
+      const headers = { Authorization: `Bearer ${staffToken(shop)}` };
+      assert.ok(await services.authenticate(new Request('https://synthetic.example/api/admin/products', { headers })));
+      model.beforeGraphql = async (query) => {
+        if (!query.includes('M5001Products')) return;
+        model.beforeGraphql = null;
+        // A staff-sensitive request (publish, order artwork) exchanges while the list is reading.
+        assert.ok(
+          await services.authenticate(new Request('https://synthetic.example/api/admin/billing', { headers }), {
+            fresh: true,
+          }),
+        );
+      };
+      const response = await handleAdminRequest(
+        new Request('https://synthetic.example/api/admin/products', { headers }),
+        services,
+        { kind: 'list' },
+      );
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).products[0].title, 'Synthetic bootstrap shirt');
+      // The list adopted the fresh request's grant instead of exchanging again.
+      assert.equal(model.exchanges, 2);
+    }),
+);
+
+test(
+  'B2 measure: online exchanges and Shopify calls per Home and Products page load',
+  { skip: !database, timeout: 30000 },
+  async () =>
+    fixture(async ({ services, model, shop, handleAdminRequest }) => {
+      model.revokeOnExchange = true;
+      // Session tokens are minted on the real clock: JWT verification reads it through new Date().
+      const token = staffToken(shop);
+      const call = (path: string, route: Parameters<typeof handleAdminRequest>[2]) =>
+        handleAdminRequest(
+          new Request(`https://synthetic.example${path}`, { headers: { Authorization: `Bearer ${token}` } }),
+          services,
+          route,
+        );
+      // Home: setup status, products panel and billing in parallel; Products: list and billing.
+      const home = () =>
+        Promise.all([
+          call('/api/admin/setup-status', { kind: 'setup-status' }),
+          call('/api/admin/products', { kind: 'list' }),
+          call('/api/admin/billing', { kind: 'billing' }),
+        ]);
+      const products = () =>
+        Promise.all([call('/api/admin/products', { kind: 'list' }), call('/api/admin/billing', { kind: 'billing' })]);
+      const measured: Record<string, { exchanges: number; shopify: number; statuses: number[] }> = {};
+      const measure = async (name: string, load: () => Promise<Response[]>) => {
+        const before = { exchanges: model.exchanges, shopify: model.graphqlCalls.length };
+        const responses = await load();
+        measured[name] = {
+          exchanges: model.exchanges - before.exchanges,
+          shopify: model.graphqlCalls.length - before.shopify,
+          // Billing has no partner configuration in this fixture: its 503 is that, not authentication.
+          statuses: responses.map((response) => response.status),
+        };
+      };
+      const realNow = Date.now;
+      try {
+        await measure('home (first load)', home);
+        Date.now = () => realNow() + 31_000; // the installation observation expired
+        await measure('products (31 s later)', products);
+        Date.now = () => realNow() + 62_000;
+        await measure('home (62 s later)', home);
+      } finally {
+        Date.now = realNow;
+      }
+      console.log(`B2 page-load measurement ${JSON.stringify(measured)}`);
+      assert.deepEqual(measured['home (first load)']?.statuses, [200, 200, 503]);
+      assert.deepEqual(measured['products (31 s later)']?.statuses, [200, 503]);
+      assert.deepEqual(measured['home (62 s later)']?.statuses, [200, 200, 503]);
+      // One exchange for the staff session; later page loads reuse its grant.
+      assert.equal(measured['home (first load)']?.exchanges, 1);
+      assert.equal(measured['products (31 s later)']?.exchanges, 0);
+      assert.equal(measured['home (62 s later)']?.exchanges, 0);
+    }),
+);
+
+test(
+  'B2: a request keeps working after another request of the same staff session exchanged again',
+  { skip: !database, timeout: 30000 },
+  async () =>
+    fixture(async ({ services, model, shop }) => {
+      model.revokeOnExchange = true;
+      const headers = { Authorization: `Bearer ${staffToken(shop)}` };
+      const first = required(
+        await services.authenticate(new Request('https://synthetic.example/api/admin/products', { headers }), {
+          fresh: true,
+        }),
+      );
+      // A publish or order artwork request exchanges fresh, which revokes the first token at Shopify.
+      assert.ok(
+        await services.authenticate(new Request('https://synthetic.example/api/admin/products', { headers }), {
+          fresh: true,
+        }),
+      );
+      const reads = model.catalogReads;
+      // The first request's later Shopify calls use the newer token of its own session.
+      const page = await services.catalog.list(first, { query: '', cursor: null, limit: 10 });
+      assert.equal(required(page.products[0]).title, 'Synthetic bootstrap shirt');
+      assert.equal(model.catalogReads, reads + 1);
+      assert.equal(model.exchanges, 2);
+    }),
+);
