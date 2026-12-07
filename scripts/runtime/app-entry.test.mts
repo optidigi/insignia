@@ -36,13 +36,13 @@ async function app(t: TestContext, apiKey = 'synthetic_entry_key') {
   return base;
 }
 
-test('built application entry preserves Shopify host context and opens current merchant products', async (t) => {
+test('built application entry preserves Shopify host context and opens merchant Home', async (t) => {
   const base = await app(t);
-  const context = '?shop=synthetic.myshopify.com&host=c3ludGhldGlj&embedded=1';
+  const context = '?host=c3ludGhldGlj&shop=synthetic.myshopify.com&embedded=1';
   const response = await fetch(base + context, { redirect: 'manual' });
   assert.equal(response.status, 302);
-  assert.equal(response.headers.get('location'), '/admin/products' + context);
-  const page = await fetch(base + '/admin/products');
+  assert.equal(response.headers.get('location'), '/admin/home' + context);
+  const page = await fetch(base + '/admin/home');
   assert.equal(page.status, 200);
   const body = await page.text();
   assert.match(body, /shopifycloud\/polaris-2\.0\.js/);
