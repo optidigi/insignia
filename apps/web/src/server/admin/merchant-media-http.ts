@@ -1,6 +1,17 @@
 import { AdminOnlineIdentityError } from '@insignia/shopify';
+import { AdminRecoveryAuthorityError } from './auth.ts';
 import type { AdminServices } from './contracts.js';
-import { adminBusy, adminJson, busyWithoutEffect, mutationOrigin, recordAdminFailure, validActor } from './http.ts';
+import {
+  adminBusy,
+  adminJson,
+  busyWithoutEffect,
+  mutationOrigin,
+  readWithCurrentGrant,
+  recordAdminFailure,
+  sessionRefreshRequired,
+  sessionRefreshResponse,
+  validActor,
+} from './http.ts';
 import { MerchantMediaError } from './merchant-media.ts';
 
 const limit = 5 * 1024 * 1024;
@@ -49,7 +60,10 @@ export async function handleMerchantMediaRequest(
       if (!reference && (values.length !== 1 || (values[0]?.length ?? 0) > 5000))
         return adminJson(422, { error: 'Media identities required' });
       const ids = reference ? [reference] : (values[0]?.split(',').filter(Boolean) ?? []);
-      const result = await services.media.read(actor, productId, ids);
+      const media = services.media;
+      const result = await readWithCurrentGrant(request, services, actor, (current) =>
+        media.read(current, productId, ids),
+      );
       return adminJson(200, reference ? result.media[0] : result);
     }
     if (request.method !== 'POST' || reference) return adminJson(405, { error: 'Method not allowed' });
@@ -66,6 +80,10 @@ export async function handleMerchantMediaRequest(
     return adminJson(200, await services.media.upload(actor, productId, assetId, bytes, expectedAuthority));
   } catch (error) {
     if (busyWithoutEffect(request, error)) return adminBusy();
+    // An exchange that needs a newer session token is the same 401 + retry signal as every admin route.
+    if (sessionRefreshRequired(error)) return sessionRefreshResponse();
+    if (error instanceof AdminRecoveryAuthorityError)
+      return adminJson(403, { error: 'Current product read permission required' });
     if (error instanceof AdminOnlineIdentityError) return adminJson(503, { error: 'Authentication unavailable' });
     if (error instanceof MerchantMediaError)
       return adminJson(
