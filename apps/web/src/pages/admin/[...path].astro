@@ -1,0 +1,30 @@
+---
+import { createAdminTranslator } from '@insignia/ui-localization/admin';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { adminFrameAncestors } from '../../server/admin/frame-ancestors';
+
+// Any admin path without a page (and rewrites of invalid route ids) stays inside the embedded app chrome.
+// It reads no private data, so it needs no authenticated request.
+const apiKey = process.env.SHOPIFY_CLIENT_ID;
+const { t } = createAdminTranslator(Astro.url.searchParams.get('locale'));
+Astro.response.status = 404;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+Astro.response.headers.set(
+  'Content-Security-Policy',
+  `default-src 'none'; script-src 'self' https://cdn.shopify.com 'sha256-7Kx2FI/YDPBd7xu2wdR0JpTXl3VRA74S2DMe071cLSA=' 'sha256-xKBggZ2csD5Lp4tQr9izOLUTCZc1Nf4gged/rUHQ2+Y='; style-src 'self' 'unsafe-inline' https://cdn.shopify.com; font-src https://cdn.shopify.com; connect-src 'self' https://cdn.shopify.com/shopifycloud/admin-ui-foundations/icons/ https://cdn.shopify.com/shopifycloud/admin-ui-foundations/experimental/; ${adminFrameAncestors(Astro.url)}; base-uri 'none'; form-action 'none'`,
+);
+if (!apiKey || !/^[A-Za-z0-9_-]{1,128}$/.test(apiKey)) return Astro.rewrite('/admin/unavailable');
+---
+<AdminLayout titleKey="admin-shell:titles.notFound" apiKey={apiKey} ready>
+  <s-page heading={t('admin-shell:notFound.heading')} inlineSize="small" data-admin-not-found-page>
+    <s-section>
+      <s-stack gap="base">
+        <s-paragraph>{t('admin-shell:notFound.body')}</s-paragraph>
+        <s-stack direction="inline">
+          <s-button variant="primary" href="/admin/home" data-admin-not-found-home>{t('admin-shell:notFound.home')}</s-button>
+        </s-stack>
+      </s-stack>
+    </s-section>
+  </s-page>
+</AdminLayout>

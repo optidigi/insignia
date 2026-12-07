@@ -35,7 +35,8 @@
     "permissions": "Autorisations de l’application",
     "storefront": "Configuration de la boutique en ligne",
     "unavailable": "Application indisponible",
-    "translations": "Traductions"
+    "translations": "Traductions",
+    "notFound": "Page introuvable"
   },
   "navigation": {
     "home": "Accueil",
@@ -79,6 +80,11 @@
     "recoveryHeading": "Rétablir l’accès",
     "recoveryBody": "Retournez dans l’interface d’administration Shopify et rouvrez Insignia. Si le problème persiste, contactez l’assistance. Aucune modification n’a été effectuée depuis cette page.",
     "return": "Retourner à l’interface d’administration Shopify"
+  },
+  "notFound": {
+    "heading": "Page introuvable",
+    "body": "Aucune page n’existe à cette adresse. Vérifiez le lien et réessayez.",
+    "home": "Aller à l’accueil"
   },
   "shared": {
     "actions": {
