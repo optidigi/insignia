@@ -35,7 +35,8 @@
     "permissions": "Permisos de la aplicación",
     "storefront": "Configuración de la tienda online",
     "unavailable": "Aplicación no disponible",
-    "translations": "Traducciones"
+    "translations": "Traducciones",
+    "notFound": "Página no encontrada"
   },
   "navigation": {
     "home": "Inicio",
@@ -79,6 +80,11 @@
     "recoveryHeading": "Recuperar el acceso",
     "recoveryBody": "Vuelve al panel de control de Shopify y abre Insignia de nuevo. Si el problema continúa, ponte en contacto con el equipo de asistencia de la aplicación. No se han realizado cambios desde esta página.",
     "return": "Volver al panel de control de Shopify"
+  },
+  "notFound": {
+    "heading": "Página no encontrada",
+    "body": "No hay ninguna página en esta dirección. Comprueba el enlace y vuelve a intentarlo.",
+    "home": "Ir a Inicio"
   },
   "shared": {
     "actions": {
