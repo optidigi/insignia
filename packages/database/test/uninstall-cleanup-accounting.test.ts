@@ -295,7 +295,7 @@ test('a fenced generation whose callback rows were finalized still counts as pro
            WHERE d.shop_id=$1 AND d.installation_generation=$2`,
           [h.shopId, generation],
         )
-      ).rowCount;
+      ).rows.length;
     let result = 'pending';
     for (let round = 0; round < 100 && (await authorityRows(1)) > 0; round++) {
       await h.core.uninstallPrivacy.recoverPending(100);
