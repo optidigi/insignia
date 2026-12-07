@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import {
   MerchantDraftSchema,
   MerchantPreferencesViewSchema,
@@ -48,6 +48,8 @@ import {
 } from './publication-state';
 import { sessionStore } from '../shared/browser-storage';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
+import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
+import { AdminNotFound } from '../components/AdminNotFound';
 
 /** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
 type Remote = 'idle' | 'pending' | 'failed' | 'conflict' | { kind: 'rejected'; rejection: ConfigRejection };
@@ -66,7 +68,9 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   const { t } = useAdminLocale();
   const [initial, setInitial] = useState<PlacementProduct | null>(null);
   const [view, setView] = useState<ConfigView | null>(null);
-  const [failed, setFailed] = useState(false);
+  /** How the editor's load ended; the product itself stays in `initial` and `view`. */
+  const [productRead, observeProduct] = useReducer(remoteReadReducer<true>, undefined, initialRemoteReadState<true>);
+  const failed = productRead.phase !== 'loading' && productRead.phase !== 'ready';
   const [historicalReview, setHistoricalReview] = useState<'pricing' | 'appearance' | null>(null);
   const [remote, setRemote] = useState<Remote>('idle');
   const [followUntil, setFollowUntil] = useState(0);
@@ -211,7 +215,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     setInitial(null);
     setSettled(undefined);
     setView(null);
-    setFailed(true);
+    observeProduct({ type: 'access-revoked', request: requestVersion.current, status: 403, message: '' });
     setRemote('failed');
   }
   async function authorizedRequest(path: string, init?: RequestInit): Promise<unknown> {
@@ -260,7 +264,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     const version = ++requestVersion.current;
     activity.current++;
     client.current?.dispose();
-    setFailed(false);
+    observeProduct({ type: 'read-started', request: version });
     setHistoricalReview(null);
     let ownedMedia: Media | null = null;
     try {
@@ -278,7 +282,12 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           return value;
         },
       });
-      const value = await ownedClient.load();
+      const value = await ownedClient.load().catch((error: unknown) => {
+        // Only the product read says the shop does not have this product; a later 404 is an ordinary failure.
+        if (error && typeof error === 'object' && 'status' in error && error.status === 404)
+          observeProduct({ type: 'read-failed', request: version, status: 404, message: '' });
+        throw error;
+      });
       if (version !== requestVersion.current) return;
       const prefs = observed.current;
       if (!prefs) throw new Error('Product authority unavailable');
@@ -316,6 +325,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
       setSettled(undefined);
       setAdopted(false);
       setRemote(ownedClient.hasPending() ? 'pending' : 'idle');
+      observeProduct({ type: 'read-succeeded', request: version, value: true });
     } catch (error) {
       if (version === requestVersion.current) {
         setHistoricalReview(
@@ -325,7 +335,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
               ? 'appearance'
               : null,
         );
-        setFailed(true);
+        observeProduct({ type: 'read-failed', request: version, status: undefined, message: '' });
       }
     } finally {
       ownedMedia?.dispose();
@@ -620,6 +630,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           },
         }
       : null;
+  if (productRead.phase === 'missing' && !initial) return <AdminNotFound t={t} />;
   if (failed && !initial)
     return (
       <s-page heading={t('editor:placementWorkflowPreview.productCouldNotBeLoaded')}>

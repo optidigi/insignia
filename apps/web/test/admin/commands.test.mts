@@ -257,6 +257,22 @@ test('a product missing from the verified shop cannot be changed', async () => {
   assert.deepEqual(h.calls, []);
 });
 
+test('reading a product the verified shop does not have is a not-found answer, not a service failure', async () => {
+  const recorded: unknown[] = [];
+  const h = deps({
+    recordAdminFailure: (failure) => recorded.push(failure),
+    catalog: { list: async () => ({ products: [], nextCursor: null }), get: async () => null },
+    configs: { read: async () => assert.fail('a missing product has no configuration read') },
+  });
+  const response = await handleAdminRequest(request('/api/admin/products/10485042479387/config'), h.services, {
+    kind: 'config',
+    productId,
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: 'Product not found' });
+  assert.deepEqual(recorded, []);
+});
+
 test('expired identity and shop supplied in command body cannot create a config', async () => {
   const expired = deps({ authenticate: async () => ({ ...identity, expiresAtMs: Date.now() - 1 }) });
   const denied = await handleAdminRequest(
