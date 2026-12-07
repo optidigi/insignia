@@ -42,11 +42,18 @@
       "matchManagers": ["nodenv", "npm", "dockerfile", "custom.regex"],
       "groupName": "node runtime",
       "groupSlug": "node-runtime",
-      "groupSingleUpdates": true,
-      "separateMajorMinor": false
+      "groupSingleUpdates": true
     },
     {
-      "description": "Rust toolchain and crates change the Shopify Function Wasm bytes (#756); a new build needs reviewed pins and an owner-authorized Function release, so wait for approval on the Dependency Dashboard and never auto-merge",
+      "description": "A Node major changes the runtime for every image and the packaged verifier; it opens as its own PR, waits for approval on the Dependency Dashboard and never auto-merges",
+      "matchDepNames": ["node"],
+      "matchManagers": ["nodenv", "npm", "dockerfile", "custom.regex"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    },
+    {
+      "description": "Rust toolchain and crates change the Shopify Function Wasm bytes (#756); a new build needs reviewed pins and an owner-authorized Function release, so wait for approval on the Dependency Dashboard and never auto-merge. Exception: security updates (vulnerabilityAlerts) open at once and may auto-merge per the shared preset; the #756 Wasm drift guard keeps any byte-changing one red until a reviewed build is pinned",
       "matchManagers": ["cargo", "rust-toolchain"],
       "groupName": "shopify function build",
       "groupSlug": "shopify-function-build",
