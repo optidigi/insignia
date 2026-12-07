@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { required } from './support/fixtures.mts';
+import { browserFixture, routePolaris } from './support/selected-browser.mts';
+
+const host = Buffer.from('admin.shopify.com/store/synthetic').toString('base64');
+const context = new URLSearchParams({ host, shop: 'synthetic.myshopify.com', embedded: '1', locale: 'en' });
+
+test('admin paths without a page redirect to their owner or render not-found inside the app chrome', {
+  timeout: 30000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  for (const [path, destination] of [
+    ['/admin', '/admin/home'],
+    ['/admin/', '/admin/home'],
+    ['/admin/products/111', '/admin/products/111/config'],
+  ]) {
+    const response = await fetch(`${server.base}${path}?${context}&id_token=synthetic-must-not-forward`, {
+      redirect: 'manual',
+    });
+    assert.equal(response.status, 302, path);
+    assert.equal(response.headers.get('location'), `${destination}?${context}`, path);
+  }
+
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-not-found-token' };
+  });
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) =>
+    route.fulfill({ body: '', contentType: 'text/javascript' }),
+  );
+  await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
+  await page.route('**/api/**', (route) => route.fulfill({ status: 403, json: { error: 'forbidden' } }));
+  for (const path of ['/admin/missing/page', '/admin/products/not-a-product', '/admin/orders/not-an-order']) {
+    const response = required(await page.goto(`${server.base}${path}?${context}`));
+    assert.equal(response.status(), 404, path);
+    assert.equal(response.headers()['cache-control'], 'private, no-store');
+    assert.equal(await page.locator('body > s-app-nav s-link[rel="home"]').getAttribute('href'), '/admin/home');
+    assert.equal(await page.locator('[data-admin-not-found-page]').getAttribute('heading'), 'Page not found');
+    await page.getByText('There’s no page at this address. Check the link and try again.').waitFor();
+  }
+
+  // Keyboard users reach the single recovery action, which keeps the embedded host hints.
+  const home = page.locator('[data-admin-not-found-home]');
+  for (let presses = 0; presses < 10; presses++) {
+    await page.keyboard.press('Tab');
+    if (await home.evaluate((element) => element.matches(':focus-within') || document.activeElement === element)) break;
+  }
+  assert.ok(await home.evaluate((element) => element.matches(':focus-within') || document.activeElement === element));
+  await page.keyboard.press('Enter');
+  await page.waitForURL((url) => url.pathname === '/admin/home');
+  const reached = new URL(page.url());
+  assert.equal(reached.searchParams.get('shop'), 'synthetic.myshopify.com');
+  assert.equal(reached.searchParams.get('host'), host);
+  assert.equal(reached.searchParams.get('embedded'), '1');
+});
