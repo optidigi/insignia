@@ -17,6 +17,7 @@ import {
 } from '@insignia/contracts';
 import type { DurableCore, PurchaseRecord, PurchaseScope } from '@insignia/database';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
+import type { AdminAuthenticationOptions } from '../admin/auth.js';
 import type { AdminActor } from '../admin/contracts.js';
 import { scopeCustomerArtworkGeometry } from '../customer-artwork/presentation.ts';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
@@ -33,7 +34,7 @@ export type PurchaseServices = ReturnType<typeof createPurchaseServices>;
 export function createPurchaseServices(input: {
   core: DurableCore;
   appOrigin: string;
-  authenticate(request: Request, options?: { fresh?: boolean }): Promise<AdminActor | null>;
+  authenticate(request: Request, options?: AdminAuthenticationOptions): Promise<AdminActor | null>;
   assertCurrentAccess?: (actor: AdminActor) => Promise<void>;
   orderNames?: (actor: AdminActor, orderIds: string[]) => Promise<Record<string, string | null>>;
   orderPresentation?: (
