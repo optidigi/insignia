@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,7 @@ import { collectFreshTrustedRelease } from './collector.mts';
 import { fixture } from './collector-fixture.mts';
 import {
   assertProfileAppIdentity,
+  CURRENT_FUNCTION_BUILD,
   FUNCTION_BUILDS,
   releaseProfile,
   releaseProfileNames,
@@ -78,6 +79,31 @@ test('the dependency refresh selects the exact new Function build and retains th
     release.functions.validation.wasmSha256,
     '9eaf1dcb9004f484ae791ba99d0edbff27d9fe4991ee919fcffd7c716d9c7732',
   );
+});
+
+test('the current Function source pins new Wasm for the released input queries, which no profile runs yet', () => {
+  const query = (path: string) =>
+    createHash('sha256')
+      .update(readFileSync(new URL(`../../${path}`, import.meta.url)))
+      .digest('hex');
+  assert.equal(
+    CURRENT_FUNCTION_BUILD.transform.inputQuerySha256,
+    query('extensions/insignia-cart-transform/src/cart_transform_run.graphql'),
+  );
+  assert.equal(
+    CURRENT_FUNCTION_BUILD.validation.inputQuerySha256,
+    query('extensions/insignia-cart-validation/src/cart_validations_generate_run.graphql'),
+  );
+  // Rust 1.100.1 and curve25519-dalek 5.1.0 move only the bytes; the queries are the released ones.
+  for (const kind of ['transform', 'validation'] as const) {
+    assert.equal(
+      CURRENT_FUNCTION_BUILD[kind].inputQuerySha256,
+      FUNCTION_BUILDS.dependencyRefreshFunctions[kind].inputQuerySha256,
+    );
+    // A profile for these bytes needs a FUNCTION_BUILDS entry with the released version's modules.
+    for (const build of Object.values(FUNCTION_BUILDS))
+      assert.notEqual(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
+  }
 });
 
 const runtimeProfileNames = [

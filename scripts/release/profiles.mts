@@ -234,9 +234,23 @@ export const SHOPIFY_APPS = {
 const PRODUCTION_APP = SHOPIFY_APPS.production;
 /** Every reviewed Function build a profile can name. */
 export const FUNCTION_BUILDS = { originalFunctions, renewedFunctions, cartLineV3Functions, dependencyRefreshFunctions };
-/** The build the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI
+/** Rust 1.100.1 and curve25519-dalek 5.1.0 (Renovate #764, #769): same Function source and input
+ * queries as dependencyRefreshFunctions, new Wasm bytes. No app version runs it yet, so it has no
+ * `sourceCommit` (the merge commit) or `targetModules` (the released version's Function modules):
+ * the first profile that releases it adds a FUNCTION_BUILDS entry with both. */
+const rustRefreshWasm = {
+  transform: {
+    inputQuerySha256: dependencyRefreshFunctions.transform.inputQuerySha256,
+    wasmSha256: '1a37de24d11693ad8e4a9a1b45d1218be757709fd914384977f8f05704490b12',
+  },
+  validation: {
+    inputQuerySha256: dependencyRefreshFunctions.validation.inputQuerySha256,
+    wasmSha256: '43d207ccf6dcfb16d03e340abcf7c4235a070d84a4420eedb632fce3b9470e07',
+  },
+} as const;
+/** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI
  * Functions suite) fails when the rebuilt Wasm differs. Change it only with a reviewed new build. */
-export const CURRENT_FUNCTION_BUILD = dependencyRefreshFunctions;
+export const CURRENT_FUNCTION_BUILD = rustRefreshWasm;
 
 const profiles = {
   /** "Insignia Staging" (shopify.app.staging.toml), version `insignia-staging-3`
