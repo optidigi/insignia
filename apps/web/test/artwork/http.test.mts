@@ -353,7 +353,14 @@ test('an unexpected merchant artwork failure is recorded by safe fields only and
   assert.deepEqual(await read.json(), { code: 'UNAVAILABLE', error: 'Artwork unavailable' });
   assert.equal(admin.length, 1);
   const failure = admin[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(failure).sort(), ['adminRoute', 'errorClass', 'errorCode', 'errorSite', 'httpMethod']);
+  assert.deepEqual(Object.keys(failure).sort(), [
+    'adminRoute',
+    'correlationId',
+    'errorClass',
+    'errorCode',
+    'errorSite',
+    'httpMethod',
+  ]);
   assert.equal(failure.adminRoute, 'merchant-artwork');
   assert.equal(failure.httpMethod, 'GET');
   assert.equal(failure.errorClass, 'RangeError');
@@ -367,8 +374,14 @@ test('an unexpected merchant artwork failure is recorded by safe fields only and
   assert.equal(begun.status, 503);
   assert.deepEqual(await begun.json(), { code: 'UNAVAILABLE', error: 'Artwork unavailable' });
   assert.deepEqual(
-    { ...(admin[1] as object), errorSite: undefined },
-    { adminRoute: 'merchant-artwork', httpMethod: 'POST', errorClass: 'Error', errorSite: undefined },
+    { ...(admin[1] as object), errorSite: undefined, correlationId: undefined },
+    {
+      adminRoute: 'merchant-artwork',
+      httpMethod: 'POST',
+      errorClass: 'Error',
+      errorSite: undefined,
+      correlationId: undefined,
+    },
   );
   assert.deepEqual(buyer, []);
   assert.doesNotMatch(JSON.stringify(admin), /SECRET|myshopify|gid:|10485042479387|synthetic|ae771020/i);

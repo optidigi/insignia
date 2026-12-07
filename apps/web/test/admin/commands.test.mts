@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AdminOnlineIdentityError, CatalogReadError, createCatalogTransport } from '@insignia/shopify';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
+import { adminRouteOf, requestCorrelationId } from '../../src/server/admin/request-context.ts';
 import { adminServices } from './support/fixtures.mts';
 
 const productId = 'gid://shopify/Product/10485042479387';
@@ -316,7 +317,15 @@ test('an unexpected admin failure is recorded by safe fields only and keeps the 
   assert.deepEqual(await response.json(), { error: 'Admin service unavailable' });
   assert.equal(recorded.length, 1);
   const failure = recorded[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(failure).sort(), ['adminRoute', 'errorClass', 'errorCode', 'errorSite', 'httpMethod']);
+  assert.deepEqual(Object.keys(failure).sort(), [
+    'adminRoute',
+    'correlationId',
+    'errorClass',
+    'errorCode',
+    'errorSite',
+    'httpMethod',
+  ]);
+  assert.match(String(failure.correlationId), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal(failure.adminRoute, 'product-config');
   assert.equal(failure.httpMethod, 'GET');
   assert.equal(failure.errorClass, 'RangeError');
@@ -344,8 +353,14 @@ test('an unexpected admin failure is recorded by safe fields only and keeps the 
   assert.equal(failed.status, 503);
   assert.deepEqual(await failed.json(), { error: 'Admin service unavailable' });
   assert.deepEqual(
-    { ...(recorded[1] as object), errorSite: undefined },
-    { adminRoute: 'product-config-command', httpMethod: 'POST', errorClass: 'Error', errorSite: undefined },
+    { ...(recorded[1] as object), errorSite: undefined, correlationId: undefined },
+    {
+      adminRoute: 'product-config-command',
+      httpMethod: 'POST',
+      errorClass: 'Error',
+      errorSite: undefined,
+      correlationId: undefined,
+    },
   );
 
   const throwing = deps({
@@ -366,7 +381,7 @@ test('an unexpected admin failure is recorded by safe fields only and keeps the 
   assert.deepEqual(await still.json(), { error: 'Admin service unavailable' });
 });
 
-test('handled admin outcomes are not recorded as unexpected failures', async () => {
+test('a busy read is recorded at warn as a handled 409, not as an unexpected failure', async () => {
   const recorded: unknown[] = [];
   const h = deps({
     recordAdminFailure: (failure) => recorded.push(failure),
@@ -381,7 +396,75 @@ test('handled admin outcomes are not recorded as unexpected failures', async () 
     productId,
   });
   assert.equal(busy.status, 409);
-  assert.deepEqual(recorded, []);
+  assert.equal(recorded.length, 1);
+  assert.equal((recorded[0] as { httpStatus?: number }).httpStatus, 409);
+});
+
+test('an admin failure names its provider answer, internal tenant and the correlation id of its authentication', async () => {
+  const recorded: Record<string, unknown>[] = [];
+  const correlations: string[] = [];
+  const tenantShopId = '0f9e8d7c-6b5a-4c3d-8e2f-1a0b9c8d7e6f';
+  const h = deps({
+    recordAdminFailure: (failure) => recorded.push(failure as Record<string, unknown>),
+    authenticate: async (incoming) => {
+      correlations.push(requestCorrelationId(incoming));
+      return { ...identity, tenantShopId };
+    },
+    catalog: {
+      list: async () => {
+        throw new CatalogReadError('http_error', 'Catalog read failed', 403);
+      },
+      get: async () => null,
+    },
+  });
+  const failing = request('/api/admin/products');
+  const response = await handleAdminRequest(failing, h.services, { kind: 'list' });
+  assert.equal(response.status, 503);
+  assert.equal(recorded.length, 1);
+  assert.deepEqual(
+    { ...recorded[0], errorSite: undefined },
+    {
+      adminRoute: 'catalog',
+      httpMethod: 'GET',
+      errorClass: 'CatalogReadError',
+      errorSite: undefined,
+      providerCode: 'HTTP_403',
+      errorKind: 'http_error',
+      correlationId: correlations[0],
+      shopId: tenantShopId,
+    },
+  );
+  // A later request has its own correlation id.
+  await handleAdminRequest(request('/api/admin/products'), h.services, { kind: 'list' });
+  assert.notEqual(recorded[1]?.correlationId, recorded[0]?.correlationId);
+  assert.equal(recorded[1]?.correlationId, correlations[1]);
+});
+
+test('an authentication outage is recorded under its route; an expired session is not', async () => {
+  const recorded: Record<string, unknown>[] = [];
+  const outage = deps({
+    recordAdminFailure: (failure) => recorded.push(failure as Record<string, unknown>),
+    authenticate: async () => {
+      throw new Error('Authentication unavailable');
+    },
+  });
+  const response = await handleAdminRequest(request('/api/admin/billing'), outage.services, { kind: 'billing' });
+  assert.equal(response.status, 503);
+  assert.deepEqual(
+    recorded.map(({ adminRoute, errorClass }) => ({ adminRoute, errorClass })),
+    [{ adminRoute: 'billing', errorClass: 'Error' }],
+  );
+  const expired = deps({
+    recordAdminFailure: (failure) => recorded.push(failure as Record<string, unknown>),
+    authenticate: async () => {
+      throw new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED');
+    },
+  });
+  assert.equal(
+    (await handleAdminRequest(request('/api/admin/products'), expired.services, { kind: 'list' })).status,
+    401,
+  );
+  assert.equal(recorded.length, 1);
 });
 
 test('refresh-required online exchange is 401 with Shopify fresh-ID-token retry signal', async () => {
@@ -453,4 +536,22 @@ test('product configuration filtering reaches the full catalog query boundary an
       (await handleAdminRequest(request(`/api/admin/products?${query}`), h.services, { kind: 'list' })).status,
       422,
     );
+});
+
+test('authentication lines name the admin route template of their request, never its path or query', () => {
+  const routeOf = (path: string, method = 'GET') => adminRouteOf(new Request(`${origin}${path}`, { method }));
+  assert.equal(routeOf('/api/admin/products?shop=alpha.myshopify.com&q=secret'), 'catalog');
+  assert.equal(routeOf('/api/admin/products/10485042479387/config'), 'product-config');
+  assert.equal(routeOf('/api/admin/products/10485042479387/config', 'POST'), 'product-config-command');
+  assert.equal(routeOf('/api/admin/products/10485042479387/media/upload_x'), 'merchant-media');
+  assert.equal(routeOf('/api/admin/preferences'), 'preferences');
+  assert.equal(routeOf('/api/admin/billing'), 'billing');
+  assert.equal(routeOf('/api/admin/methods/abc'), 'method');
+  assert.equal(routeOf('/api/purchases/v1/abc/artwork/def/preview'), 'purchases');
+  assert.equal(routeOf('/api/admin/purchases/abc/artwork-link', 'POST'), 'artwork-link');
+  assert.equal(routeOf('/admin/products'), undefined);
+  const first = request('/api/admin/products');
+  assert.equal(requestCorrelationId(first), requestCorrelationId(first));
+  assert.notEqual(requestCorrelationId(first), requestCorrelationId(request('/api/admin/products')));
+  assert.deepEqual(Object.keys(first), []);
 });
