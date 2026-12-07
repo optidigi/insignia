@@ -115,11 +115,16 @@ test('generic cleanup accounting freezes its local ceiling and cannot use an old
     expect(await core.webhooks.processUninstall(current.id)).toBe('deactivated');
     await core.uninstallPrivacy.recoverPending();
     await core.uninstallLifecycle.coverGenericCleanup();
-    expect((await core.webhooks.getById(second.id))?.state).toBe('pending');
+    // Generation 1 is fenced and generation 2 has its own authenticated
+    // callback: the generic receipt resolves, but claims no privacy cleanup.
+    expect((await core.webhooks.getById(second.id))?.state).toBe('processed');
     expect(
       (await pool.query('SELECT classification FROM generic_uninstall_dispositions WHERE inbox_id=$1', [second.id]))
         .rows,
     ).toEqual([]);
+    expect(
+      (await pool.query('SELECT erasure_state FROM inbox_messages WHERE id=$1', [second.id])).rows[0].erasure_state,
+    ).toBe('retained');
     expect(
       (await pool.query('SELECT operation FROM customer_privacy_receipts WHERE inbox_id=$1', [privacy.id])).rows,
     ).toEqual([{ operation: 'SHOP_ERASURE_BLOCKED' }]);
@@ -133,3 +138,140 @@ test('generic cleanup accounting freezes its local ceiling and cannot use an old
     await pool.end();
   }
 });
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+async function harness() {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const shopId = randomUUID(),
+    shopDomain = `m${randomUUID().replaceAll('-', '')}.myshopify.com`;
+  const provider = (BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`) + 1n).toString();
+  const shopBody = { id: provider, myshopify_domain: shopDomain };
+  const delivery = (body: unknown, topic = 'app/uninstalled', uninstallCapabilityDigest?: string) => ({
+    shopDomain,
+    topic,
+    apiVersion: '2026-07',
+    deliveryId: randomUUID(),
+    triggeredAt: new Date(),
+    eventId: null,
+    name: null,
+    rawBody: Buffer.from(JSON.stringify(body)),
+    ...(uninstallCapabilityDigest ? { uninstallCapabilityDigest } : {}),
+  });
+  let installation = 100;
+  const install = async () => {
+    const externalInstallationId = `gid://shopify/AppInstallation/${++installation}`;
+    const generation = await core.transactions.run(async (tx) => {
+      if (installation === 101) {
+        await core.tenants.createShop(tx, { shopId, shopDomain, shopifyShopId: provider, externalInstallationId });
+        return '1';
+      }
+      return core.tenants.startInstallation(tx, shopId, externalInstallationId);
+    });
+    const digest = createHash('sha256').update(randomBytes(32)).digest('hex');
+    const scope = { shopId, installationGeneration: generation, externalInstallationId, capabilityDigest: digest };
+    await core.uninstallLifecycle.reserve(scope);
+    await core.uninstallLifecycle.dispatch(scope);
+    return digest;
+  };
+  return {
+    pool,
+    core,
+    shopId,
+    install,
+    /** Shopify's two deliveries per uninstall: the generic app-wide one first, then the private one. */
+    async uninstall(digest: string, processPrivate = true) {
+      const generic = await core.webhooks.receive(delivery(shopBody));
+      const authenticated = await core.webhooks.receive(delivery(shopBody, 'app/uninstalled', digest));
+      if (processPrivate) expect(await core.webhooks.processUninstall(authenticated.id)).toBe('deactivated');
+      return generic.id;
+    },
+    shopRedact: () => core.webhooks.receive(delivery({ shop_id: provider, shop_domain: shopDomain }, 'shop/redact')),
+    state: async (id: string) =>
+      (
+        await pool.query(
+          `SELECT e.state,e.erasure_state,
+             EXISTS(SELECT 1 FROM generic_uninstall_dispositions d WHERE d.inbox_id=e.id) AS disposition
+           FROM inbox_messages e WHERE e.id=$1`,
+          [id],
+        )
+      ).rows[0],
+    async close() {
+      await core.close();
+      await pool.end();
+    },
+  };
+}
+async function withHarness(run: (h: Harness) => Promise<void>) {
+  const h = await harness();
+  try {
+    await run(h);
+  } finally {
+    await h.close();
+  }
+}
+
+test('a generic uninstall resolves without erasure once its generation is deactivated by its own authenticated callback', () =>
+  withHarness(async (h) => {
+    const digest = await h.install();
+    const generic = await h.uninstall(digest);
+    expect(await h.core.uninstallLifecycle.coverGenericCleanup()).toBeGreaterThanOrEqual(1);
+    // Processed, but no privacy disposition and the payload keeps its ordinary 7-day expiry.
+    expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'retained', disposition: false });
+    await h.core.uninstallLifecycle.coverGenericCleanup();
+    expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'retained', disposition: false });
+  }));
+
+test('a generic uninstall stays pending without an authenticated callback or fence for every generation', () =>
+  withHarness(async (h) => {
+    const first = await h.install();
+    // Delivered to the private destination but not yet processed: no proof yet.
+    const unprocessed = await h.uninstall(first, false);
+    await h.core.uninstallLifecycle.coverGenericCleanup();
+    expect((await h.state(unprocessed)).state).toBe('pending');
+    // A reinstall deactivates generation 1 without proving its uninstall.
+    const second = await h.install();
+    const generic = await h.uninstall(second);
+    await h.core.uninstallLifecycle.coverGenericCleanup();
+    expect((await h.state(unprocessed)).state).toBe('pending');
+    expect((await h.state(generic)).state).toBe('pending');
+  }));
+
+test('a generic uninstall snapshotted on a live reinstall waits for that installation', () =>
+  withHarness(async (h) => {
+    const first = await h.install();
+    await h.uninstall(first);
+    const second = await h.install();
+    // Generic delivery for generation 1 arrives after the reinstall: ceiling 2, still active.
+    const late = await h.uninstall(first, false);
+    await h.core.uninstallLifecycle.coverGenericCleanup();
+    expect((await h.state(late)).state).toBe('pending');
+    await h.uninstall(second);
+    await h.core.uninstallLifecycle.coverGenericCleanup();
+    expect((await h.state(late)).state).toBe('processed');
+  }));
+
+test('an expired generic uninstall no longer holds shop erasure once resolved (production shape of 6252cc38)', () =>
+  withHarness(async (h) => {
+    const held = async () =>
+      (await h.pool.query('SELECT public.shop_privacy_has_open_data_request($1) AS held', [h.shopId])).rows[0].held;
+    await h.uninstall(await h.install());
+    const redact = await h.shopRedact();
+    expect((await h.core.customerPrivacy.processInbox(redact.id)).kind).toBe('SHOP_ERASURE_STAGED');
+    const second = await h.install();
+    // Generation 2 is uninstalled, but the generic receipt is never processed
+    // before its route expires (the behaviour before this change).
+    const generic = await h.uninstall(second);
+    await h.pool.query('UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE id=$1', [generic]);
+    expect((await h.core.webhooks.eraseExpiredPayloads(100)).erasedIds).toContain(generic);
+    expect(await h.core.webhooks.cleanupExpiredQueueJobs(100, async () => true)).toContain(generic);
+    await h.pool.query('SELECT public.expire_shopify_webhook_routes(100)');
+    expect(
+      (await h.pool.query('SELECT topic FROM shopify_expired_transport WHERE inbox_id=$1', [generic])).rows,
+    ).toEqual([{ topic: 'app/uninstalled' }]);
+    expect((await h.state(generic)).state).toBe('pending');
+    expect(await held()).toBe(true);
+    await h.core.uninstallLifecycle.coverGenericCleanup();
+    expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'erased', disposition: false });
+    expect(await held()).toBe(false);
+  }));

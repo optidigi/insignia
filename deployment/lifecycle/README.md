@@ -53,7 +53,13 @@ trusted local generation ceiling and can record **generation-private cleanup
 staged** only after every generation through that ceiling is independently
 inactive and has an actual immutable privacy fence. This does not verify that
 generic event's purpose, establish physical deletion, or claim erasure of shared
-merchant defaults belonging to a newer installation. Expired/unbound legacy
+merchant defaults belonging to a newer installation. Without fences, the
+receipt is only marked processed once every generation through its ceiling is
+inactive and either fenced or proven uninstalled by its own processed private
+callback. This records no disposition, erases nothing early (the payload keeps
+its seven-day deadline) and has no installation effect. It stops a
+never-fenced receipt from staying pending, alerting hourly and, after its route
+expires, holding shop erasure as unresolved transport. Expired/unbound legacy
 evidence stays an explicit HOLD. The current global subscription is not removed
 by source implementation; any app configuration release remains separately
 authorized and qualified.

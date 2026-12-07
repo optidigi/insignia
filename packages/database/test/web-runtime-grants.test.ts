@@ -66,8 +66,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       );
       const migrations = new URL('../migrations/', import.meta.url);
       const names = (await readdir(migrations)).filter((n) => n.endsWith('.sql')).sort();
-      expect(names).toHaveLength(76);
-      expect(names.slice(-23)).toEqual([
+      expect(names).toHaveLength(77);
+      expect(names.slice(-24)).toEqual([
         '20261111000100_buyer_visitor_address_limit.sql',
         '20261111000200_uninstall_destination_superseded.sql',
         '20261111000300_signing_key_retirement_window.sql',
@@ -91,6 +91,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261123000200_shop_privacy_release_custody.sql',
         '20261126000100_bound_buyer_payload_cleanup.sql',
         '20261128000100_free_plan_product.sql',
+        '20261207000200_generic_uninstall_resolution.sql',
       ]);
       for (const file of names.slice(0, 20))
         await owner.query((await readFile(new URL(file, migrations), 'utf8')).split('-- migrate:down')[0]!);
