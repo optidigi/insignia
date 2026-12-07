@@ -2,7 +2,7 @@
 # Function Wasm bytes depend on the exact compiler: CI rebuilds both Functions with this
 # toolchain and fails unless they match CURRENT_FUNCTION_BUILD in scripts/release/profiles.mts.
 # Change the version only together with those pins.
-channel = "1.100.0"
+channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy"]
 targets = ["wasm32-unknown-unknown"]

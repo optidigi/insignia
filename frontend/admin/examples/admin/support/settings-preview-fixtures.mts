@@ -58,8 +58,10 @@ export const settingsExamples = {
     ['development', 'Development test terms'],
     ['cancelling', 'Cancellation scheduled'],
     ['pending', 'Change pending'],
+    ['cancelling-pending', 'Cancellation scheduled with change pending'],
     ['inactive', 'No active subscription'],
     ['unverified', 'Status not verified'],
+    ['unverified-cancelling', 'Unrecognised plan with cancellation scheduled'],
     ['error', 'Service unavailable'],
     ['denied', 'Access unavailable'],
     ['expired', 'Session expired'],
@@ -182,19 +184,19 @@ export function settingsPreviewResponse(path: string, example: string): { status
           ? 'trial'
           : example === 'inactive'
             ? 'inactive'
-            : example === 'unverified'
+            : example === 'unverified' || example === 'unverified-cancelling'
               ? 'unavailable'
               : 'active',
       observedAt: '2026-10-25T10:30:00Z',
       trialEndsAt: ['trial', 'development'].includes(example) ? '2026-11-08T10:30:00Z' : null,
-      currentCycle: ['trial', 'development', 'inactive', 'unverified'].includes(example)
+      currentCycle: ['trial', 'development', 'inactive', 'unverified', 'unverified-cancelling'].includes(example)
         ? null
         : { startTime: '2026-10-15T10:30:00Z', endTime: '2026-11-14T10:30:00Z' },
-      scheduledCancellation: example === 'cancelling',
-      pendingChange: example === 'pending',
-      newActionsAllowed: !['inactive', 'unverified'].includes(example),
+      scheduledCancellation: ['cancelling', 'cancelling-pending', 'unverified-cancelling'].includes(example),
+      pendingChange: example === 'pending' || example === 'cancelling-pending',
+      newActionsAllowed: !['inactive', 'unverified', 'unverified-cancelling'].includes(example),
       standardPrice: { amount: '49.99', currency: 'USD', intervalDays: 30 },
-      recurringPrice: ['inactive', 'unverified'].includes(example)
+      recurringPrice: ['inactive', 'unverified', 'unverified-cancelling'].includes(example)
         ? null
         : { amount: example === 'development' ? '0.00' : '49.99', currency: 'USD', billingPeriod: 'EVERY_30_DAYS' },
       recurringDiscount:

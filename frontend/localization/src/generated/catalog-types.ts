@@ -2093,6 +2093,8 @@ export interface AdminMessageTable {
   'settings:language.help': object;
   'settings:language.label': object;
   'settings:language.preferences': object;
+  'settings:merchantBilling.accessUntil': { date: string };
+  'settings:merchantBilling.activeUntil': { date: string };
   'settings:merchantBilling.afterTrial': object;
   'settings:merchantBilling.amountDiscount': { amount: string };
   'settings:merchantBilling.aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri': object;
@@ -2135,6 +2137,7 @@ export interface AdminMessageTable {
   'settings:merchantBilling.tryAgain': object;
   'settings:merchantBilling.verificationFailed': object;
   'settings:merchantBilling.viewPlans': object;
+  'settings:merchantBilling.wontRenew': { date: string };
   'settings:merchantPermissions.appPermissions': object;
   'settings:merchantPermissions.productAccessUnavailable': object;
   'settings:merchantPermissions.reopenInsigniaFromShopifyAdminToRestoreYourSessionThenCheckAccessAgain': object;

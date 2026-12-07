@@ -639,6 +639,48 @@ const RUNTIME_ERROR_CLASSES = [
 ] as const;
 export type RuntimeErrorClass = (typeof RUNTIME_ERROR_CLASSES)[number];
 
+/**
+ * Why a background job failed for one shop: `<source>.<kind>` from each source's own fixed codes.
+ * Never a provider message, URL, token or shop domain.
+ */
+export const WORKER_FAILURE_KINDS = [
+  ...providerKinds('order_read', [
+    'invalid_request',
+    'credential_unavailable',
+    'access_denied',
+    'throttled',
+    'provider_unavailable',
+    'order_unavailable',
+    'invalid_provider_shape',
+    'incomplete_order',
+    'order_changed',
+    'unsupported_edit',
+  ] as const),
+  ...providerKinds('credential', [
+    'inactive',
+    'missing',
+    'reauth_required',
+    'temporarily_unavailable',
+    'busy',
+    'stale',
+    'expired',
+    'domain_mismatch',
+    'refresh_network_or_timeout',
+    'refresh_rate_limited',
+    'refresh_server_failure',
+    'refresh_malformed_response',
+    'refresh_unexpected_status',
+    'refresh_invalid_request',
+    'refresh_blocked',
+  ] as const),
+  'uninstall_subscription.unavailable',
+  /** Not a classified failure; `errorSite` names where it was thrown. */
+  'unexpected.error',
+] as const;
+export type WorkerFailureKind = (typeof WORKER_FAILURE_KINDS)[number];
+const CREDENTIAL_STATES = ['active', 'refresh-in-progress', 'reauth-required', 'revoked', 'absent'] as const;
+export type CredentialStateDiagnostic = (typeof CREDENTIAL_STATES)[number];
+
 export interface RuntimeLogDetails {
   timing?: BuyerTimingDiagnostic;
   artworkTiming?: ArtworkTimingDiagnostic;
@@ -669,6 +711,14 @@ export interface RuntimeLogDetails {
   attempt?: number;
   errorClass?: RuntimeErrorClass | BuyerFailureDiagnostic['errorClass'];
   count?: number;
+  /** Worker failures for one shop (queue_job_rejected): the installation and the failure's fixed codes. */
+  installationGeneration?: string;
+  failureKind?: WorkerFailureKind;
+  errorSite?: string;
+  /** The shop's stored offline credential when the failure was reported; never its tokens. */
+  credentialVersion?: string;
+  credentialState?: CredentialStateDiagnostic;
+  credentialAccessExpired?: boolean;
   /** publication_abandonment only: internal identifiers and bounded codes. */
   configId?: string;
   operationId?: string;
@@ -702,6 +752,20 @@ function safeDetails(input: RuntimeLogDetails): RuntimeLogDetails {
   if (input.queue === 'insignia.shopify-webhook.v1' || input.queue === 'insignia.token-refresh.v1')
     result.queue = input.queue;
   if (RUNTIME_ERROR_CLASSES.includes(input.errorClass as RuntimeErrorClass)) result.errorClass = input.errorClass;
+  for (const key of ['installationGeneration', 'credentialVersion'] as const) {
+    const value = input[key];
+    if (typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value)) result[key] = value;
+  }
+  if (input.failureKind !== undefined && WORKER_FAILURE_KINDS.includes(input.failureKind))
+    result.failureKind = input.failureKind;
+  if (input.providerCode !== undefined && ADMIN_PROVIDER_CODES.includes(input.providerCode))
+    result.providerCode = input.providerCode;
+  if (typeof input.errorSite === 'string' && input.errorSite.length <= 200 && ERROR_SITE.test(input.errorSite))
+    result.errorSite = input.errorSite;
+  if (input.credentialState !== undefined && CREDENTIAL_STATES.includes(input.credentialState))
+    result.credentialState = input.credentialState;
+  if (typeof input.credentialAccessExpired === 'boolean')
+    result.credentialAccessExpired = input.credentialAccessExpired;
   if (Number.isSafeInteger(input.count) && (input.count ?? -1) >= 0) result.count = input.count;
   if (Number.isInteger(input.attempt) && (input.attempt ?? -1) >= 0 && (input.attempt ?? 0) <= 1000)
     result.attempt = input.attempt;

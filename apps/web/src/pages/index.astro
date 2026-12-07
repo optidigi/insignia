@@ -1,5 +1,6 @@
 ---
-const destination = new URL('/admin/products', Astro.url);
-destination.search = Astro.url.search;
-return Astro.redirect(destination.pathname + destination.search);
+import { adminRedirect } from '../server/admin/embedded-redirect';
+
+// The bare origin opens Home, like `/admin` and the configured application_url.
+return adminRedirect(Astro.url, '/admin/home');
 ---

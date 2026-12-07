@@ -4,6 +4,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request.js';
 import { billingMoney, billingPercentage } from '../shared/billing-display';
+import { billingStatus, cancellationNotice } from '../shared/billing-status';
 import type { BillingView } from '../shared/billing-view.js';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import '../styles/merchant-billing.css';
@@ -51,14 +52,20 @@ function MerchantBilling() {
       inFlight.current = null;
     };
   }, []);
+  const status = view ? billingStatus(view) : null;
+  const cancellation = status && view ? cancellationNotice(status, view.pendingChange) : null;
   const statusLabel =
-    view?.status === 'trial'
+    status?.kind === 'trial'
       ? translateUi('settings:merchantBilling.trialActive')
-      : view?.status === 'active'
+      : status?.kind === 'active'
         ? translateUi('settings:merchantBilling.subscriptionActive')
-        : view?.status === 'inactive'
-          ? translateUi('settings:merchantBilling.noActiveSubscription')
-          : translateUi('settings:merchantBilling.notVerified');
+        : status?.kind === 'ending'
+          ? status.endsAt
+            ? translateUi('settings:merchantBilling.activeUntil', { date: date(status.endsAt, formatLocale) })
+            : translateUi('settings:merchantBilling.cancellationScheduled')
+          : status?.kind === 'inactive'
+            ? translateUi('settings:merchantBilling.noActiveSubscription')
+            : translateUi('settings:merchantBilling.notVerified');
   const recognized = view?.status === 'active' || view?.status === 'trial';
   const standardPrice =
     recognized && view.developmentTerms
@@ -87,7 +94,14 @@ function MerchantBilling() {
         {view && (
           <s-badge
             slot="supplemental"
-            tone={view.status === 'active' || view.status === 'trial' ? 'success' : 'neutral'}
+            tone={
+              status?.kind === 'ending'
+                ? 'warning'
+                : status?.kind === 'active' || status?.kind === 'trial'
+                  ? 'success'
+                  : 'neutral'
+            }
+            data-billing-status={status?.kind}
           >
             {statusLabel}
           </s-badge>
@@ -237,17 +251,22 @@ function MerchantBilling() {
                 </dl>
               </>
             )}
-            {(view.scheduledCancellation || view.pendingChange) && (
+            {(cancellation || view.pendingChange) && (
               <div class="billing-changes">
-                {view.scheduledCancellation && (
-                  <s-stack gap="small">
-                    <s-badge tone="warning">{translateUi('settings:merchantBilling.cancellationScheduled')}</s-badge>
-                    <s-paragraph>
-                      {translateUi(
-                        'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds',
-                      )}
-                    </s-paragraph>
-                  </s-stack>
+                {cancellation && (
+                  <s-paragraph data-billing-cancellation>
+                    {cancellation.kind === 'wont-renew'
+                      ? translateUi('settings:merchantBilling.wontRenew', {
+                          date: date(cancellation.endsAt, formatLocale),
+                        })
+                      : cancellation.kind === 'access-until'
+                        ? translateUi('settings:merchantBilling.accessUntil', {
+                            date: date(cancellation.endsAt, formatLocale),
+                          })
+                        : translateUi(
+                            'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds',
+                          )}
+                  </s-paragraph>
                 )}
                 {view.pendingChange && (
                   <s-stack gap="small">

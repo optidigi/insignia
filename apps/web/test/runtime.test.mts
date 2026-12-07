@@ -17,11 +17,11 @@ async function startServer() {
 test('built SSR preserves embedded routing context and fails closed without Shopify configuration', async () => {
   const { base, stop } = await startServer();
   try {
-    const query = '?shop=synthetic.myshopify.com&host=synthetic-host&embedded=1';
+    const query = '?host=synthetic-host&shop=synthetic.myshopify.com&embedded=1';
     const response = await fetch(base + query, { redirect: 'manual' });
     assert.equal(response.status, 302);
-    assert.equal(response.headers.get('location'), `/admin/products${query}`);
-    const unavailable = await fetch(new URL(`/admin/products${query}`, base));
+    assert.equal(response.headers.get('location'), `/admin/home${query}`);
+    const unavailable = await fetch(new URL(`/admin/home${query}`, base));
     assert.equal(unavailable.status, 503);
     const shell = await unavailable.text();
     assert.doesNotMatch(shell, /shopify-api|access_token|private_key/i);
