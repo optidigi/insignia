@@ -16,7 +16,7 @@ test('ambiguous issuance and clipboard failure reuse the exact request without m
       }
       return {
         purchaseId: 'purchase',
-        expiresAt: '2027-01-01T00:00:00Z',
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
         url: `https://example.com/artwork-upload#capability=${'a'.repeat(64)}`,
       };
     },
