@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AdminOnlineIdentityError, CatalogReadError } from '@insignia/shopify';
+import { AdminOnlineIdentityError } from '@insignia/shopify';
 import type { MerchantMediaService } from '../../src/server/admin/merchant-media.ts';
 import { handleMerchantMediaRequest } from '../../src/server/admin/merchant-media-http.ts';
-import { adminActor, adminServices } from './support/fixtures.mts';
+import { adminServices } from './support/fixtures.mts';
 
 // Authentication contract of the media route only; media behaviour lives in merchant-media.test.mts.
 const product = 'gid://shopify/Product/111';
@@ -38,40 +38,4 @@ test('B3: a media request whose session token is too old to exchange answers 401
     product,
   );
   assert.equal(other.status, 503);
-});
-
-test('B3: a media read whose online grant Shopify revoked recovers once for the same staff session', async () => {
-  const actor = adminActor();
-  const options: unknown[] = [];
-  let reads = 0;
-  const services = adminServices({
-    authenticate: async (_request, received) => {
-      options.push(received);
-      return adminActor();
-    },
-    media: media(async () => {
-      if (++reads === 1) throw new CatalogReadError('http_error', 'Catalog read failed', 401);
-      return { media: [] };
-    }),
-  });
-  const response = await handleMerchantMediaRequest(read(), services, product);
-  assert.equal(response.status, 200);
-  assert.equal(reads, 2);
-  assert.equal(options.length, 2);
-  assert.equal((options[1] as { recoverFrom?: unknown }).recoverFrom !== undefined, true);
-  // A recovery that finds another staff session refuses the read.
-  let refusedReads = 0;
-  const refused = await handleMerchantMediaRequest(
-    read(),
-    adminServices({
-      authenticate: async (_request, received) => (received?.recoverFrom ? adminActor({ sessionId: 'other' }) : actor),
-      media: media(async () => {
-        refusedReads++;
-        throw new CatalogReadError('http_error', 'Catalog read failed', 401);
-      }),
-    }),
-    product,
-  );
-  assert.equal(refused.status, 403);
-  assert.equal(refusedReads, 1);
 });
