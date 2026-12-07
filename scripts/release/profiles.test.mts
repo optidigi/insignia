@@ -81,11 +81,12 @@ test('the dependency refresh selects the exact new Function build and retains th
   );
 });
 
-test('the current Function source pins new Wasm for the released input queries, which no profile runs yet', () => {
+test('the current Function source is the rustRefreshFunctions build: new Wasm for the released input queries', () => {
   const query = (path: string) =>
     createHash('sha256')
       .update(readFileSync(new URL(`../../${path}`, import.meta.url)))
       .digest('hex');
+  assert.equal(CURRENT_FUNCTION_BUILD, FUNCTION_BUILDS.rustRefreshFunctions);
   assert.equal(
     CURRENT_FUNCTION_BUILD.transform.inputQuerySha256,
     query('extensions/insignia-cart-transform/src/cart_transform_run.graphql'),
@@ -100,9 +101,12 @@ test('the current Function source pins new Wasm for the released input queries, 
       CURRENT_FUNCTION_BUILD[kind].inputQuerySha256,
       FUNCTION_BUILDS.dependencyRefreshFunctions[kind].inputQuerySha256,
     );
-    // A profile for these bytes needs a FUNCTION_BUILDS entry with the released version's modules.
-    for (const build of Object.values(FUNCTION_BUILDS))
+    // New bytes are a new build: no earlier build may share its Wasm or its Function modules.
+    for (const build of Object.values(FUNCTION_BUILDS)) {
+      if (build === CURRENT_FUNCTION_BUILD) continue;
       assert.notEqual(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
+      assert.notEqual(CURRENT_FUNCTION_BUILD.targetModules[kind].moduleId, build.targetModules[kind].moduleId);
+    }
   }
 });
 
@@ -495,6 +499,33 @@ test('the verifier refuses to start for a deployment whose named app is not the 
     { INSIGNIA_SHOPIFY_APP_ID: '' },
   ])
     assert.throws(() => assertProfileAppIdentity(profile, env), /release_profile_app_mismatch/);
+});
+
+test('Insignia Staging version 4 runs the rustRefreshFunctions build with the staging-3 app and grants', () => {
+  const staging = releaseProfile('staging-insignia-staging-4');
+  const previous = releaseProfile('staging-insignia-staging-3');
+  assert.equal(staging.versionId, '1284106977281');
+  assert.equal(staging.app, SHOPIFY_APPS.staging);
+  assert.deepEqual(staging.grants, previous.grants);
+  assert.equal(staging.functions, FUNCTION_BUILDS.rustRefreshFunctions);
+  assert.equal(staging.functions.sourceCommit, '47527babe77a8db745a7f0cb03ad9e0cea787a07');
+  // insignia-staging-4's Function modules, read back from App Management on 2026-12-07.
+  assert.deepEqual(
+    [staging.functions.targetModules.transform.moduleId, staging.functions.targetModules.validation.moduleId],
+    ['882990d6-2a9d-454a-b662-db15d91e2bfd', '975e2b2b-ea92-4762-8066-d13aa91db960'],
+  );
+  const runtime = resolveRuntimeReleaseProfile('staging-insignia-staging-4');
+  assert.equal(runtime.activeVersionRef, staging.versionId);
+  assert.equal(runtime.functionsSourceCommit, staging.functions.sourceCommit);
+  assert.deepEqual(runtime.app, staging.app);
+  assertProfileAppIdentity(staging, {
+    SHOPIFY_CLIENT_ID: SHOPIFY_APPS.staging.appClientId,
+    INSIGNIA_SHOPIFY_APP_ID: '454004244481',
+  });
+  assert.throws(
+    () => assertProfileAppIdentity(staging, { SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId }),
+    /release_profile_app_mismatch/,
+  );
 });
 
 test("the Insignia Staging profile is the staging app with production's scopes and Function build", () => {
