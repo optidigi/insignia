@@ -300,7 +300,11 @@ test('a fenced generation whose callback rows were finalized still counts as pro
     for (let round = 0; round < 100 && (await authorityRows(1)) > 0; round++) {
       await h.core.uninstallPrivacy.recoverPending(100);
       await h.core.uninstallLifecycle.coverGenericCleanup(100);
-      await h.pool.query('UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE purge_after>clock_timestamp()');
+      // Only this shop's receipts: other test files share the database and may hold row locks.
+      await h.pool.query(
+        'UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE shop_id=$1 AND purge_after>clock_timestamp()',
+        [h.shopId],
+      );
       await h.core.webhooks.eraseExpiredPayloads(100);
       await h.core.webhooks.cleanupExpiredQueueJobs(100, async () => true);
       await h.pool.query('SELECT public.expire_shopify_webhook_routes(100)');
