@@ -1,13 +1,58 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>Optidigi/renovate-config"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Packaged Node runtime constants asserted at runtime; scripts/ci/node-runtime-pins.test.mts requires them to equal .node-version",
+      "managerFilePatterns": [
+        "/^scripts/runtime/node-runtime\\.mts$/",
+        "/^deployment/release-verifier/artifact\\.mts$/",
+        "/^deployment/artwork-inspector/start\\.mts$/"
+      ],
+      "matchStrings": ["const [A-Z_]+_NODE_VERSION = 'v(?<currentValue>\\d+\\.\\d+\\.\\d+)';"],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version"
+    },
+    {
+      "customType": "regex",
+      "description": "The worker image test starts the same PostgreSQL image as the CI database jobs; scripts/ci/status-docs.test.mts requires one pin",
+      "managerFilePatterns": ["/^scripts/worker/image-runtime\\.test\\.mts$/"],
+      "matchStrings": [
+        "'(?<depName>docker\\.io/library/postgres):(?<currentValue>[^@']+)@(?<currentDigest>sha256:[a-f0-9]{64})'"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "cargo": {
+    "description": "Cargo.lock feeds the Shopify Function Wasm bytes; transitive crates move only in the approved Function build group",
+    "lockFileMaintenance": { "enabled": false }
+  },
   "packageRules": [
     {
       "description": "Group active container image updates",
       "matchDatasources": ["docker"],
-      "matchManagers": ["dockerfile", "docker-compose", "github-actions"],
+      "matchManagers": ["dockerfile", "docker-compose", "github-actions", "custom.regex"],
       "groupName": "container base images",
       "groupSingleUpdates": true
+    },
+    {
+      "description": "One Node runtime PR moves every pin scripts/ci/node-runtime-pins.test.mts compares with .node-version: .node-version, engines, image bases and the packaged constants",
+      "matchDepNames": ["node"],
+      "matchManagers": ["nodenv", "npm", "dockerfile", "custom.regex"],
+      "groupName": "node runtime",
+      "groupSlug": "node-runtime",
+      "groupSingleUpdates": true,
+      "separateMajorMinor": false
+    },
+    {
+      "description": "Rust toolchain and crates change the Shopify Function Wasm bytes (#756); a new build needs reviewed pins and an owner-authorized Function release, so wait for approval on the Dependency Dashboard and never auto-merge",
+      "matchManagers": ["cargo", "rust-toolchain"],
+      "groupName": "shopify function build",
+      "groupSlug": "shopify-function-build",
+      "separateMajorMinor": false,
+      "dependencyDashboardApproval": true,
+      "automerge": false
     },
     {
       "description": "Preserve historical Compose pins after the production move to Optidigi/infra",
@@ -18,6 +63,11 @@
         "deployment/m5-019r/compose.yaml",
         "deployment/production/compose.yaml"
       ],
+      "enabled": false
+    },
+    {
+      "description": "Retained m5-019 record: never built or run (deployment/m5-019/README.md, excluded from node-runtime-pins)",
+      "matchFileNames": ["deployment/m5-019/Dockerfile"],
       "enabled": false
     },
     {
