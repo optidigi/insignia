@@ -49,10 +49,15 @@ test('every rendered embedded admin page derives frame-ancestors from the reques
     const name = relative(root, page);
     assert.doesNotMatch(source, /frame-ancestors\s/, `${name} hard-codes frame-ancestors`);
     // Redirect-only routes return no document, so there is nothing to frame.
-    if (/^return new Response\(null, \{ status: 302, headers: Astro\.response\.headers \}\);$/m.test(source)) continue;
+    if (
+      /^return (?:new Response\(null, \{ status: 302, headers: Astro\.response\.headers \}\)|adminRedirect\(Astro\.url, [^;]+\));$/m.test(
+        source,
+      )
+    )
+      continue;
     rendered++;
     assert.match(source, /Content-Security-Policy/, `${name} sets a CSP`);
     assert.match(source, /; \$\{adminFrameAncestors\(Astro\.url\)\}; /, `${name} uses the per-request helper`);
   }
-  assert.equal(rendered, 15, 'every rendered admin page is covered');
+  assert.equal(rendered, 16, 'every rendered admin page is covered');
 });
