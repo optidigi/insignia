@@ -216,15 +216,7 @@ async function authenticateAdmin(
   try {
     actor = await services.authenticate(request, options);
   } catch (error) {
-    if (options?.recoverFrom && error instanceof AdminRecoveryAuthorityError) {
-      recordAdminFailure(services, request, failureRoute, error, { actor: options.recoverFrom, httpStatus: 403 });
-      return adminJson(403, { error: 'Current product read permission required' });
-    }
-    if (error instanceof AdminOnlineIdentityError && error.stage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED') {
-      const response = adminJson(401, { error: 'Authentication required' });
-      response.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
-      return response;
-    }
+    if (sessionRefreshRequired(error)) return sessionRefreshResponse();
     if (shopifyBusy(error)) return adminBusy();
     recordAdminFailure(services, request, failureRoute, error);
     return adminJson(503, { error: 'Authentication unavailable' });
@@ -234,6 +226,56 @@ async function authenticateAdmin(
     return adminJson(401, { error: 'Authentication required' });
   }
   return actor;
+}
+
+/** The online exchange needs a newer App Bridge session token: 401 with Shopify's retry signal. */
+export function sessionRefreshRequired(error: unknown): boolean {
+  return error instanceof AdminOnlineIdentityError && error.stage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED';
+}
+export function sessionRefreshResponse(): Response {
+  const response = adminJson(401, { error: 'Authentication required' });
+  response.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
+  return response;
+}
+
+/** Shopify refused a read after authentication with 401: usually another request's online
+ * exchange for the same staff session revoked the grant this request authenticated with (#480). */
+export function onlineGrantRejected(error: unknown): boolean {
+  return error instanceof CatalogReadError && error.kind === 'http_error' && error.status === 401;
+}
+
+/** Runs an authenticated Shopify read. If Shopify refuses the request's online grant, the request
+ * re-authenticates as editor recovery (`recoverFrom`): Shopify and the app recheck the same staff
+ * session and installation, taking the newer grant another request exchanged, or one shared
+ * exchange. Then only the read is repeated, once, for the same staff, session and installation.
+ * A changed identity or lost read permission throws AdminRecoveryAuthorityError; a session token
+ * too old to exchange throws ONLINE_EXCHANGE_REFRESH_REQUIRED (401, the client retries). */
+export async function readWithCurrentGrant<T>(
+  request: Request,
+  services: Pick<AdminServices, 'authenticate'>,
+  actor: AdminActor,
+  read: (actor: AdminActor) => Promise<T>,
+): Promise<T> {
+  try {
+    return await read(actor);
+  } catch (error) {
+    if (!onlineGrantRejected(error)) throw error;
+  }
+  const refreshed = await services.authenticate(request, { recoverFrom: actor });
+  if (!refreshed) throw new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED');
+  if (
+    !validActor(refreshed, Date.now()) ||
+    !refreshed.canRead ||
+    refreshed.shop !== actor.shop ||
+    refreshed.shopId !== actor.shopId ||
+    refreshed.tenantShopId !== actor.tenantShopId ||
+    refreshed.installationId !== actor.installationId ||
+    refreshed.installationGeneration !== actor.installationGeneration ||
+    refreshed.staffId !== actor.staffId ||
+    refreshed.sessionId !== actor.sessionId
+  )
+    throw new AdminRecoveryAuthorityError();
+  return read(refreshed);
 }
 
 async function readProductConfig(services: AdminServices, actor: AdminActor, productId: string): Promise<Response> {
@@ -317,12 +359,16 @@ export async function handleAdminRequest(
         ? 'product-config'
         : 'product-config-command'
       : FAILURE_ROUTES[route.kind];
-  // Billing and signing are staff-sensitive: they always use a fresh online exchange.
+  // Signing (owner key setup and status) is staff-sensitive: it always uses a fresh online exchange.
+  // Viewing billing is not: it reads the subscription with the app's Partner credential and needs
+  // only read permission, like the catalog. Billing management happens in Shopify's own billing
+  // page, and choosing the Free product re-authenticates fresh below. A fresh exchange here also
+  // revoked the online token every concurrent read of the same screen was using (#480).
   const authenticated = await authenticateAdmin(
     request,
     services,
     failureRoute,
-    route.kind === 'billing' || route.kind === 'signing' ? { fresh: true } : undefined,
+    route.kind === 'signing' ? { fresh: true } : undefined,
   );
   if (authenticated instanceof Response) return authenticated;
   const actor = authenticated;
@@ -334,11 +380,13 @@ export async function handleAdminRequest(
     if (route.kind === 'methods' || route.kind === 'method') {
       if (!services.methods) return adminJson(503, { error: 'Method library unavailable' });
       if (route.kind === 'methods' && request.method === 'GET') {
+        const methods = services.methods;
+        const catalog = methods.catalog;
         if (url.searchParams.get('view') === 'catalog')
-          return services.methods.catalog
-            ? adminJson(200, await services.methods.catalog(actor))
+          return catalog
+            ? adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => catalog(current)))
             : adminJson(503, { error: 'Method catalog unavailable' });
-        return adminJson(200, await services.methods.list(actor));
+        return adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => methods.list(current)));
       }
       const item = route.kind === 'method';
       if ((item && !['PUT', 'DELETE'].includes(request.method)) || (!item && request.method !== 'POST'))
@@ -443,38 +491,22 @@ export async function handleAdminRequest(
           return adminJson(422, { error: 'Invalid search' });
         return adminJson(
           200,
-          await services.catalog.list(actor, {
-            query,
-            cursor,
-            limit,
-            ...(configuration
-              ? { configuration: configuration as import('./catalog-query.js').ProductConfigurationFilter }
-              : {}),
-          }),
+          await readWithCurrentGrant(request, services, actor, (current) =>
+            services.catalog.list(current, {
+              query,
+              cursor,
+              limit,
+              ...(configuration
+                ? { configuration: configuration as import('./catalog-query.js').ProductConfigurationFilter }
+                : {}),
+            }),
+          ),
         );
       }
       if (!PRODUCT_ID.test(route.productId)) return adminJson(404, { error: 'Product not found' });
-      try {
-        return await readProductConfig(services, actor, route.productId);
-      } catch (error) {
-        if (!(error instanceof CatalogReadError) || error.kind !== 'http_error' || error.status !== 401) throw error;
-        // A concurrent online exchange can revoke a cached grant after authentication. Only this
-        // read is repeated, after Shopify and the app both recheck the original staff session.
-        const refreshed = await authenticateAdmin(request, services, failureRoute, { recoverFrom: actor });
-        if (refreshed instanceof Response) return refreshed;
-        if (
-          !refreshed.canRead ||
-          refreshed.shop !== actor.shop ||
-          refreshed.shopId !== actor.shopId ||
-          refreshed.tenantShopId !== actor.tenantShopId ||
-          refreshed.installationId !== actor.installationId ||
-          refreshed.installationGeneration !== actor.installationGeneration ||
-          refreshed.staffId !== actor.staffId ||
-          refreshed.sessionId !== actor.sessionId
-        )
-          return adminJson(403, { error: 'Current product read permission required' });
-        return await readProductConfig(services, refreshed, route.productId);
-      }
+      return await readWithCurrentGrant(request, services, actor, (current) =>
+        readProductConfig(services, current, route.productId),
+      );
     }
     if (route.kind !== 'config' || !PRODUCT_ID.test(route.productId) || !['POST', 'PUT'].includes(request.method))
       return adminJson(405, { error: 'Method not allowed' });
@@ -632,6 +664,11 @@ export async function handleAdminRequest(
       );
     return configRejected(services, 'command', 'INVALID_COMMAND', { error: 'Invalid command' });
   } catch (error) {
+    if (error instanceof AdminRecoveryAuthorityError) {
+      recordAdminFailure(services, request, failureRoute, error, { actor, httpStatus: 403 });
+      return adminJson(403, { error: 'Current product read permission required' });
+    }
+    if (sessionRefreshRequired(error)) return sessionRefreshResponse();
     if (error instanceof SelectedSetupAuthorityError)
       return adminJson(403, { error: 'Current setup authority required' });
     if (error instanceof CatalogQueryError) return adminJson(error.status, { error: error.message });

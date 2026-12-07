@@ -705,6 +705,17 @@ function revokingSession() {
     revokeOutside() {
       current++;
     },
+    /** Another request of this process finished a (fresh) exchange for the same session:
+     * Shopify revoked the previous token and the newer grant is published to the cache. */
+    exchangeElsewhere() {
+      exchanges++;
+      const token = ++current;
+      cache.rememberGrant(
+        `${identity.shop}\n${identity.staffId}\n${identity.sessionId}`,
+        { ...grant, expiresAtMs: now + 3_600_000, token },
+        clock,
+      );
+    },
     release: () => release?.(),
   };
 }
@@ -717,7 +728,7 @@ test('#480: a fresh exchange that revokes the reused online token does not fail 
   h.gateNextRead();
   const reused = [h.auth(request), h.auth(request), h.auth(request)];
   await new Promise((resolve) => setTimeout(resolve, 0));
-  // Home's billing read: staff-sensitive, always a fresh exchange, which revokes the reused token.
+  // A staff-sensitive request (publish, order artwork) always exchanges fresh, which revokes the reused token.
   h.advance(50);
   const fresh = h.auth(request, { fresh: true });
   await new Promise((resolve) => setTimeout(resolve, 5));
@@ -1033,4 +1044,77 @@ test('#480 review: a throttled or 5xx uninstall enrollment answers busy', async 
     },
   });
   await assert.rejects(denied.auth(request), { message: 'Authentication unavailable' });
+});
+
+test('B2: two fresh exchanges close together do not fail a request reusing the session grant', async () => {
+  const h = revokingSession();
+  assert.ok(await h.auth(request));
+  h.advance(ADMIN_INSTALLATION_REUSE_MS);
+  let reads = 0;
+  // Each of the request's first two reads is overtaken by another request's fresh exchange
+  // (e.g. a publish and an artwork preview), which revokes the token it is using.
+  h.onRead(() => {
+    if (++reads <= 2) h.exchangeElsewhere();
+  });
+  const actor = await h.auth(request);
+  assert.equal(required(actor).canEdit, true);
+  assert.equal(reads, 3);
+  // It adopted each newer grant; it never exchanged itself (which would revoke those in turn).
+  assert.equal(h.exchanges(), 3);
+});
+
+test('B2: a fresh request whose new grant is revoked by a later fresh exchange adopts that newer grant', async () => {
+  const h = revokingSession();
+  assert.ok(await h.auth(request));
+  let reads = 0;
+  h.onRead(() => {
+    if (++reads === 1) h.exchangeElsewhere();
+  });
+  const fresh = await h.authenticate(request, { fresh: true });
+  assert.equal(required(fresh).grant.token, 3);
+  assert.equal(reads, 2);
+  // Its own exchange plus the other request's: no third exchange.
+  assert.equal(h.exchanges(), 3);
+});
+
+test('B2: a revoked grant with no newer grant gets at most one exchange of its own', async () => {
+  const h = revokingSession();
+  assert.ok(await h.auth(request));
+  h.advance(ADMIN_INSTALLATION_REUSE_MS);
+  // Revoked outside this process before every read: nothing newer is ever cached here.
+  h.onRead(() => h.revokeOutside());
+  await assert.rejects(h.auth(request), { message: 'Authentication unavailable' });
+  assert.equal(h.exchanges(), 2);
+});
+
+test('B3: an exchange outside authentication (signing setup) waits for the session exchange in flight and is adopted', async () => {
+  const h = revokingSession();
+  assert.ok(await h.auth(request));
+  h.advance(ADMIN_INSTALLATION_REUSE_MS);
+  h.gateNextExchange();
+  const fresh = h.authenticate(request, { fresh: true });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const key = `${identity.shop}\n${identity.staffId}\n${identity.sessionId}`;
+  let signingStarted = false;
+  const signing = h.cache.exchange(
+    key,
+    async () => {
+      signingStarted = true;
+      h.exchangeElsewhere();
+      return required(h.cache.grants.get(key)).grant;
+    },
+    () => true,
+    () => now,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  // Shopify issues one token at a time for the session: signing waits for the fresh exchange.
+  assert.equal(signingStarted, false);
+  h.releaseExchange();
+  const published = await signing;
+  assert.equal(published.token, 3);
+  // The signing exchange revoked the fresh request's token before its read: it adopted the newer grant.
+  assert.equal(required(await fresh).grant, published);
+  // A later request reuses the signing grant instead of exchanging again.
+  assert.equal(required(await h.authenticate(request)).grant, published);
+  assert.equal(h.exchanges(), 3);
 });
