@@ -77,6 +77,7 @@ import {
   createDemandDrivenReleaseReader,
   type ReleaseVerificationCollector,
 } from './release-evidence.js';
+import { adminRouteOf, requestCorrelationId } from './request-context.ts';
 import { createAutomaticSigningProvision } from './signing-automatic.js';
 import { createSigningOwnerAction, type SigningOwnerConfiguration } from './signing-owner-action.js';
 
@@ -878,7 +879,9 @@ export function createProductionAdminServices(
       authenticationLogger.info('admin_config_rejected', { configAction: action, rejectionCode: code });
     },
     recordAdminFailure(adminFailure) {
-      authenticationLogger.error('admin_request_failed', { adminFailure });
+      if (adminFailure.httpStatus !== undefined && adminFailure.httpStatus < 500)
+        authenticationLogger.warn('admin_request_failed', { adminFailure });
+      else authenticationLogger.error('admin_request_failed', { adminFailure });
     },
     recordPublicationTiming(publicationTiming) {
       authenticationLogger.info('publication_request_timing', { publicationTiming });
@@ -899,15 +902,18 @@ export function createProductionAdminServices(
         )
           throw new AdminRecoveryAuthorityError();
       }
-      const correlationId = randomUUID();
+      const correlationId = requestCorrelationId(request);
+      const adminRoute = adminRouteOf(request);
+      const route = adminRoute ? { adminRoute } : {};
       const diagnostic: AdminAuthenticationDiagnostic = (authStage, detail) =>
         detail?.providerCode
           ? authenticationLogger.warn('admin_authentication', {
               authStage,
               correlationId,
               providerCode: detail.providerCode,
+              ...route,
             })
-          : authenticationLogger.info('admin_authentication', { authStage, correlationId });
+          : authenticationLogger.info('admin_authentication', { authStage, correlationId, ...route });
       const authenticator = createAdminGrantAuthenticator<OnlineStaffGrant>(
         {
           verifySessionToken: shopify.verify,

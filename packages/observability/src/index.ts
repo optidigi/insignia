@@ -36,7 +36,8 @@ export type RuntimeEvent =
   | 'admin_authentication'
   /** Info: a product configuration command was rejected (422) by one named validation rule. */
   | 'admin_config_rejected'
-  /** Error: an admin API request failed unexpectedly (503); names the route, error class and own-code site only. */
+  /** Error: an admin API request failed unexpectedly (503); warn for a diagnosable 4xx. Names the route, error
+   * class, own-code site, bounded provider code/kind, internal tenant id and the request's correlation id only. */
   | 'admin_request_failed'
   /** Error: a Shopify webhook or operator request failed unexpectedly (503); names the route, error class and own-code site only. */
   | 'system_request_failed'
@@ -202,7 +203,16 @@ export type AdminFailureDiagnostic = {
   errorClass: string;
   errorCode?: string;
   errorSite?: string;
+  /** Shared with the admin_authentication lines of the same request. */
   correlationId?: string;
+  /** The Shopify answer behind the failure, as a bounded HTTP status class or GraphQL code. */
+  providerCode?: AdminProviderDiagnosticCode;
+  /** The failing error's own fixed kind or stage identifier (e.g. `http_error`), never its message. */
+  errorKind?: string;
+  /** The answered status when it is not 503; a 4xx is logged at warn. */
+  httpStatus?: number;
+  /** Internal tenant id (UUID). Logs never carry the shop domain. */
+  shopId?: string;
 };
 export type UnexpectedErrorDiagnostic = Pick<AdminFailureDiagnostic, 'errorClass' | 'errorCode' | 'errorSite'>;
 /** An unexpected webhook or operator failure: no method, correlation, shop, topic or payload. */
@@ -250,6 +260,33 @@ function ownCodeSite(frame: string): string | null {
 
 /** Name an unexpected error without its message: constructor name, a short code and the first
  * stack frame in Insignia's own code. Messages may carry shop, customer or provider text. */
+/** The provider side of an admin failure: a bounded provider code from the error's own
+ * `providerCode` or HTTP `status`, and its fixed `kind` or `stage` identifier. */
+export function describeAdminFailureCause(error: unknown): Pick<AdminFailureDiagnostic, 'providerCode' | 'errorKind'> {
+  if (typeof error !== 'object' || error === null) return {};
+  const { providerCode, status, kind, stage } = error as Record<string, unknown>;
+  const code =
+    typeof providerCode === 'string' && (ADMIN_PROVIDER_CODES as readonly string[]).includes(providerCode)
+      ? (providerCode as AdminProviderDiagnosticCode)
+      : Number.isInteger(status) && (status as number) >= 100 && (status as number) <= 599
+        ? status === 401
+          ? 'HTTP_401'
+          : status === 403
+            ? 'HTTP_403'
+            : status === 429
+              ? 'HTTP_429'
+              : (status as number) >= 500
+                ? 'HTTP_5XX'
+                : 'HTTP_OTHER'
+        : undefined;
+  const identifier = [kind, stage].find((value) => typeof value === 'string' && ERROR_KIND.test(value));
+  return {
+    ...(code ? { providerCode: code } : {}),
+    ...(identifier ? { errorKind: identifier as string } : {}),
+  };
+}
+const ERROR_KIND = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
+
 export function describeUnexpectedError(error: unknown): UnexpectedErrorDiagnostic {
   if (typeof error !== 'object' || error === null) return { errorClass: 'Error' };
   const name: unknown = (error as { constructor?: { name?: unknown } }).constructor?.name;
@@ -615,6 +652,8 @@ export interface RuntimeLogDetails {
   primaryMarketId?: string;
   authStage?: AdminAuthenticationStage;
   providerCode?: AdminProviderDiagnosticCode;
+  /** admin_authentication only: the admin route template the request was for. */
+  adminRoute?: AdminFailureDiagnostic['adminRoute'];
   configAction?: AdminConfigAction;
   rejectionCode?: string;
   /** admin_request_failed only. */
@@ -841,7 +880,11 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       !ADMIN_FAILURE_ROUTES.includes(f.adminRoute) ||
       !HTTP_METHODS.includes(f.httpMethod) ||
       !validUnexpectedError(f) ||
-      (f.correlationId !== undefined && (typeof f.correlationId !== 'string' || !UUID.test(f.correlationId)))
+      (f.correlationId !== undefined && (typeof f.correlationId !== 'string' || !UUID.test(f.correlationId))) ||
+      (f.providerCode !== undefined && !ADMIN_PROVIDER_CODES.includes(f.providerCode)) ||
+      (f.errorKind !== undefined && (typeof f.errorKind !== 'string' || !ERROR_KIND.test(f.errorKind))) ||
+      (f.httpStatus !== undefined && (!Number.isInteger(f.httpStatus) || f.httpStatus < 400 || f.httpStatus > 599)) ||
+      (f.shopId !== undefined && (typeof f.shopId !== 'string' || !UUID.test(f.shopId)))
     )
       throw new Error('Invalid admin failure diagnostic');
     return {
@@ -849,6 +892,10 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       httpMethod: f.httpMethod,
       ...unexpectedErrorDetails(f),
       ...(f.correlationId === undefined ? {} : { correlationId: f.correlationId }),
+      ...(f.providerCode === undefined ? {} : { providerCode: f.providerCode }),
+      ...(f.errorKind === undefined ? {} : { errorKind: f.errorKind }),
+      ...(f.httpStatus === undefined ? {} : { httpStatus: f.httpStatus }),
+      ...(f.shopId === undefined ? {} : { shopId: f.shopId }),
     };
   }
   if (event === 'system_request_failed') {
@@ -906,9 +953,12 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     throw new Error('Invalid authentication diagnostic');
   if (input.providerCode !== undefined && !ADMIN_PROVIDER_CODES.includes(input.providerCode))
     throw new Error('Invalid authentication provider code');
+  if (input.adminRoute !== undefined && !ADMIN_FAILURE_ROUTES.includes(input.adminRoute))
+    throw new Error('Invalid authentication route');
   return {
     authStage: input.authStage,
     ...(input.providerCode === undefined ? {} : { providerCode: input.providerCode }),
+    ...(input.adminRoute === undefined ? {} : { adminRoute: input.adminRoute }),
     correlationId: input.correlationId,
     statusClass:
       input.authStage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED'

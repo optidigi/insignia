@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
-import { createObservability, describeUnexpectedError } from '../dist/index.js';
+import { createObservability, describeAdminFailureCause, describeUnexpectedError } from '../dist/index.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -218,6 +218,21 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
   const provider = parseRecord(output.trim());
   assert.equal(provider.providerCode, 'THROTTLED');
   assert.equal(provider.level, 40);
+  output = '';
+  logger.info('admin_authentication', {
+    authStage: 'AUTHENTICATION_SUCCEEDED',
+    adminRoute: 'catalog',
+    correlationId: record.correlationId,
+  });
+  assert.equal(parseRecord(output.trim()).adminRoute, 'catalog');
+  assert.throws(() =>
+    logger.info('admin_authentication', {
+      authStage: 'AUTHENTICATION_SUCCEEDED',
+      // @ts-expect-error A request path never becomes a route name.
+      adminRoute: '/api/admin/products?shop=SECRET',
+      correlationId: String(record.correlationId),
+    }),
+  );
   assert.throws(() =>
     logger.warn('admin_authentication', {
       authStage: 'INSTALLATION_PROVIDER_READ_FAILED',
@@ -682,6 +697,32 @@ test('an unexpected admin failure logs only its route, method, class, code and o
     logger.error('admin_request_failed', { adminFailure: { adminRoute, httpMethod: 'POST', errorClass: 'Error' } });
     assert.equal(parseRecord(lastLine(output)).adminRoute, adminRoute);
   }
+  logger.warn('admin_request_failed', {
+    adminFailure: {
+      adminRoute: 'catalog',
+      httpMethod: 'GET',
+      errorClass: 'CatalogReadError',
+      providerCode: 'HTTP_401',
+      errorKind: 'http_error',
+      httpStatus: 409,
+      shopId: '01234567-89ab-4cde-8123-456789abcdef',
+      correlationId: '01234567-89ab-4cde-8123-456789abcdef',
+    },
+  });
+  const provider = parseRecord(lastLine(output));
+  assert.deepEqual(provider, {
+    level: 40,
+    time: provider.time,
+    event: 'admin_request_failed',
+    adminRoute: 'catalog',
+    httpMethod: 'GET',
+    errorClass: 'CatalogReadError',
+    providerCode: 'HTTP_401',
+    errorKind: 'http_error',
+    httpStatus: 409,
+    shopId: '01234567-89ab-4cde-8123-456789abcdef',
+    correlationId: '01234567-89ab-4cde-8123-456789abcdef',
+  });
   const valid = { adminRoute: 'catalog', httpMethod: 'GET', errorClass: 'Error' } as const;
   const invalidFailures: unknown[] = [
     {},
@@ -697,6 +738,11 @@ test('an unexpected admin failure logs only its route, method, class, code and o
     { ...valid, errorSite: `dist/${'a/'.repeat(120)}x.mjs:1` },
     { ...valid, correlationId: 'secret text' },
     { ...valid, adminRoute: 'purchase' },
+    { ...valid, providerCode: 'Unauthorized SECRET' },
+    { ...valid, errorKind: 'secret text' },
+    { ...valid, httpStatus: 200 },
+    { ...valid, httpStatus: 'SECRET' },
+    { ...valid, shopId: 'alpha.myshopify.com' },
   ];
   for (const invalid of invalidFailures)
     assert.throws(() => logger.error('admin_request_failed', { adminFailure: invalid as never }));
@@ -990,4 +1036,33 @@ test('a refused same-origin check logs at warn with method, path and Origin host
     }),
   );
   assert.doesNotMatch(output, /SECRET/);
+});
+
+test('an admin failure cause is reduced to a bounded provider code and fixed kind', () => {
+  class CatalogFailure extends Error {
+    readonly kind: string;
+    readonly status?: number;
+    constructor(kind: string, status?: number) {
+      super('Shopify said SECRET for alpha.myshopify.com');
+      this.kind = kind;
+      this.status = status;
+    }
+  }
+  assert.deepEqual(describeAdminFailureCause(new CatalogFailure('http_error', 401)), {
+    providerCode: 'HTTP_401',
+    errorKind: 'http_error',
+  });
+  assert.deepEqual(describeAdminFailureCause(new CatalogFailure('http_error', 502)), {
+    providerCode: 'HTTP_5XX',
+    errorKind: 'http_error',
+  });
+  assert.deepEqual(
+    describeAdminFailureCause(
+      Object.assign(new Error('SECRET'), { stage: 'INSTALLATION_PROVIDER_READ_FAILED', providerCode: 'THROTTLED' }),
+    ),
+    { providerCode: 'THROTTLED', errorKind: 'INSTALLATION_PROVIDER_READ_FAILED' },
+  );
+  assert.deepEqual(describeAdminFailureCause(new CatalogFailure('secret text', 99)), {});
+  assert.deepEqual(describeAdminFailureCause(Object.assign(new Error(), { providerCode: 'SECRET' })), {});
+  assert.deepEqual(describeAdminFailureCause('SECRET'), {});
 });

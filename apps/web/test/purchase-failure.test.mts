@@ -59,7 +59,14 @@ test('an unexpected purchase failure records one admin failure by safe fields an
   assert.deepEqual(await snapshot(response), expected);
   assert.equal(recorded.length, 1);
   const failure = recorded[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(failure).sort(), ['adminRoute', 'errorClass', 'errorCode', 'errorSite', 'httpMethod']);
+  assert.deepEqual(Object.keys(failure).sort(), [
+    'adminRoute',
+    'correlationId',
+    'errorClass',
+    'errorCode',
+    'errorSite',
+    'httpMethod',
+  ]);
   assert.equal(failure.adminRoute, 'purchases');
   assert.equal(failure.httpMethod, 'GET');
   assert.equal(failure.errorClass, 'RangeError');

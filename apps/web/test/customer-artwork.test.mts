@@ -188,7 +188,14 @@ test('an unexpected artwork-link failure is recorded by safe fields only and kee
   assert.deepEqual(await failed.json(), { error: 'Customer artwork link unavailable' });
   assert.equal(recorded.length, 1);
   const failure = recorded[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(failure).sort(), ['adminRoute', 'errorClass', 'errorCode', 'errorSite', 'httpMethod']);
+  assert.deepEqual(Object.keys(failure).sort(), [
+    'adminRoute',
+    'correlationId',
+    'errorClass',
+    'errorCode',
+    'errorSite',
+    'httpMethod',
+  ]);
   assert.equal(failure.adminRoute, 'artwork-link');
   assert.equal(failure.httpMethod, 'POST');
   assert.equal(failure.errorClass, 'RangeError');

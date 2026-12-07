@@ -1,7 +1,7 @@
 import { CommandDigestConflictError } from '@insignia/application';
 import { MerchantPreferencesCommandSchema } from '@insignia/contracts';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
-import type { AdminServices } from './contracts.js';
+import type { AdminActor, AdminServices } from './contracts.js';
 import { adminBusy, adminJson, busyWithoutEffect, mutationOrigin, recordAdminFailure, validActor } from './http.ts';
 import { PreferencesAuthorizationError, PreferencesValidationError } from './preferences.ts';
 
@@ -39,8 +39,9 @@ export async function handlePreferencesRequest(
   if (!services?.preferences) return adminJson(503, { error: 'Store preferences unavailable' });
   if (!/^Bearer [^\s]{1,8192}$/.test(request.headers.get('Authorization') ?? ''))
     return adminJson(401, { error: 'Authentication required' });
+  let actor: AdminActor | null = null;
   try {
-    const actor = await services.authenticate(request);
+    actor = await services.authenticate(request);
     if (!validActor(actor, Date.now())) return adminJson(401, { error: 'Authentication required' });
     if (!actor.canRead) return adminJson(403, { error: 'Read permission required' });
     if (new URL(request.url).searchParams.size) return adminJson(400, { error: 'Unexpected query parameters' });
@@ -55,7 +56,10 @@ export async function handlePreferencesRequest(
     const result = await services.preferences.save(actor, parsed.data, key);
     return adminJson(result.kind === 'saved' ? 200 : 409, result);
   } catch (error) {
-    if (busyWithoutEffect(request, error)) return adminBusy();
+    if (busyWithoutEffect(request, error)) {
+      recordAdminFailure(services, request, 'preferences', error, { actor, httpStatus: 409 });
+      return adminBusy();
+    }
     if (error instanceof PreferencesAuthorizationError)
       return adminJson(403, { error: 'Current tenant permission required' });
     if (error instanceof PreferencesValidationError) return adminJson(422, { error: 'Invalid store preferences' });
@@ -65,7 +69,7 @@ export async function handlePreferencesRequest(
       result.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
       return result;
     }
-    recordAdminFailure(services, request, 'preferences', error);
+    recordAdminFailure(services, request, 'preferences', error, { actor });
     return adminJson(503, { error: 'Store preferences unavailable' });
   }
 }
