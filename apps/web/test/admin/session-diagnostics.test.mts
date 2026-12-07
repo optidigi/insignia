@@ -113,7 +113,10 @@ test('production composition and HTTP preserve 401 while real SDK diagnostics ex
     ],
   );
   for (const record of records) {
+    // Bearer-shape rejections are recorded before a route-aware authenticator exists; session-token stages name the route.
+    const routed = !String(record.authStage).startsWith('BEARER_');
     assert.deepEqual(Object.keys(record).sort(), [
+      ...(routed ? ['adminRoute'] : []),
       'authStage',
       'correlationId',
       'event',
@@ -121,6 +124,7 @@ test('production composition and HTTP preserve 401 while real SDK diagnostics ex
       'statusClass',
       'time',
     ]);
+    if (routed) assert.equal(record.adminRoute, 'catalog');
     assert.equal(record.event, 'admin_authentication');
     assert.equal(record.statusClass, 'failure');
     assert.match(record.correlationId, /^[0-9a-f-]{36}$/);
