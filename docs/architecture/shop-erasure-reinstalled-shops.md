@@ -1,12 +1,14 @@
 # Design: shop erasure for reinstalled shops
 
-Status: proposal, 7 December 2026. No runtime code. It changes an owner-approved privacy contract
-([shop erasure and accounting retention](../delivery/shopify-erasure-retention.md)), so the owner
-decides before anything is built (§7).
+Status: proposal, 7 December 2026, revised after independent review. It changes an
+owner-approved privacy contract
+([shop erasure and accounting retention](../delivery/shopify-erasure-retention.md)), so the
+implementation must not merge before the owner decides D1 (§7). Engineering decisions D2, D3, D4
+and D6 are settled in §7.
 
 **Problem in one line:** when a shop has installed Insignia more than once, `shop/redact` never
 erases it. Six production review shops are stuck now. The first Shopify deadline for them is
-**19 December 2026**.
+**19 December 2026, about 02:12 UTC** (30 days after `9931aca5`'s generation-1 uninstall).
 
 ## 1. What happens today
 
@@ -100,14 +102,20 @@ must be erased within 30 days of its uninstall, whether or not a redact arrives 
 
 Counts and timestamps only. No payloads, domains, tokens or keys were selected.
 
-### 4.1 Most "blocked" requests were a 3-second race, not a reinstall
+### 4.1 Blocked requests arrived immediately after the uninstall callback
 
 12 shop requests have receipts. Five arrived about 48 hours after uninstall and were staged
 (`01084ef4`, `2ee148f0`, `49a7e5c1`, `cc6f5640`, `e1839af8`). Six of the other seven arrived
 **0.02–0.16 seconds after** the generation's private `app/uninstalled` callback was collected.
 For the seventh (`98e7b135`) the callback row was compacted by its erasure. In all seven the
-worker deactivated the generation about 2–3.7 seconds after the request arrived. The request was therefore collected while
-the generation was still marked active, and it was blocked:
+worker deactivated the generation about 2–3.7 seconds after the request arrived, so the request
+was collected while the generation was still marked active.
+
+For `98e7b135` (generation 1) that race decided the outcome: a request collected 3 seconds later
+would have been staged. For the six generation-2 shops it did not. `stage_shop_privacy_inbox`
+stages only generation 1, so those requests would have been blocked at any arrival time. The race
+matters for design A only because condition 3 (§5) must accept a request collected moments after
+the uninstall callback but before deactivation.
 
 | Shop | Generation | Uninstall collected | Redact collected | Deactivated |
 | --- | --- | --- | --- | --- |
@@ -151,17 +159,30 @@ orders, artwork, preview assets, quotes, buyer sessions or signing keys left. Ro
 Proof and accounting rows (all six): `installation_generations` 2, `customer_privacy_receipts` 1,
 `uninstall_privacy_scopes` 1 (generation ceiling 2), `generic_uninstall_scopes` 2,
 `shop_privacy_finalization` 1. Shops `4c1737f1`, `8b1dbb84` and `9931aca5` also hold a
-generation-2 recovery decision written under schema 72. `4c1737f1` and `8b1dbb84` hold a
-generation-2 fence. The retention record keeps those "historical successor fences" on hold.
+generation-2 recovery decision and a generation-2 fence written under schema 72 (before #611);
+both reference the same request as the shop's only receipt. The retention record keeps those
+"historical successor fences" on hold. Inserting a fence for the current generation fires
+`erase_method_catalog_shop_privacy`, which deleted the method catalog of those three at recovery
+time (`method_catalog` 0); the other three still hold 2 rows each.
+
+`uninstall_privacy_status()` reports `unrecoveredBlockedReceiptCount` 3, not 6: it treats any fence
+as coverage, so the three shops with a non-qualifying generation-2 fence are invisible to the hourly
+`ShopPrivacyAuthorityRequired` alert.
+
+Routing still held: `0cb4bd8b` and `1a5e8f58` each keep one pending generic `app/uninstalled`
+delivery (generic scope ceiling 2) with live routing. All six have generic uninstall scopes with
+ceilings 1 and 2. None has publication operations.
 
 For comparison, the drained shops `98e7b135` and `cc6f5640` keep only proof rows: the shop row
 with cleared identity, generations, receipt, fence(s), scope, recovery, keyed identity, and
 `inbox_messages` reduced to compacted receipts. Private objects (R2) were not checked in this
 inventory.
 
-Deadlines: Shopify's 30 days from the request (and from the generation-1 uninstall) give
-`9931aca5` 19 Dec, `4c1737f1` 20 Dec, `8b1dbb84` 23 Dec, `6252cc38` 29 Dec, and `1a5e8f58` and
-`0cb4bd8b` 31 Dec.
+Deadlines: the earlier of 30 days from the generation-1 uninstall (deactivation) and 30 days
+from the request. The generation-1 uninstall is earlier in every case: `9931aca5` 19 Dec ~02:12Z
+(uninstalled 19 Nov 02:12:24Z), `4c1737f1` 20 Dec ~00:33Z, `8b1dbb84` 23 Dec ~16:05Z,
+`6252cc38` 29 Dec ~22:20Z, `1a5e8f58` 30 Dec ~23:19Z (uninstalled 30 Nov 23:19:32Z) and
+`0cb4bd8b` 31 Dec ~19:26Z.
 
 ### 4.3 Reinstalled shops without any request
 
@@ -178,16 +199,28 @@ shop-wide deletion), immutable receipts, and the restore-exclusion contract.
 
 ### A. Exact-generation recovery for successors (recommended)
 
-Bind the request to the newest install using our own facts instead of a header. A recovery decision
-for generation *N* is allowed when all of these hold:
+Bind the request to an exact install using our own facts instead of a header. A successor decision
+for generation *N* ≥ 2 is allowed when all of these hold:
 
-1. Generation *N* has a qualified generation-private uninstall proof, as today for generation 1.
-2. Generation *N* is inactive now.
-3. The request was collected **at or after that uninstall callback was collected** (not after
-   deactivation). This closes the 3-second race. A request that arrived while *N* was genuinely
-   installed still never grants *N*.
-4. *N* is not above the request's frozen generation ceiling (`uninstall_privacy_scopes`).
+1. Generation *N* has a qualified generation-private uninstall proof, as today for generation 1
+   (`uninstall_delivery_authority` joined to a dispatched, registered or retired destination with
+   the generation's exact installation ID).
+2. Generation *N* is inactive now, and was deactivated at least 48 hours ago (D6).
+3. **Any** authority row for *N* was collected at or before the request was collected (not
+   before deactivation). The uninstall callback and the redact are separate deliveries, and the
+   callback can be retried, so there may be several authority rows; one that precedes the request
+   is enough. This accepts the immediate-redact race. A request collected while *N* was installed
+   and before any uninstall callback for *N* never grants *N*, even after *N* deactivates.
+4. *N* is not above the request's frozen generation ceiling. The request must already have an
+   `uninstall_privacy_scopes` row; a successor decision never snapshots a new one.
 5. No customer data request is open (unchanged).
+6. If generation *N* already has a fence, it names the same request (all six production shops do).
+   Otherwise the candidate is skipped rather than failing the batch.
+
+Liveness: if the callback for *N* arrives only after the request (reversed order), or never, the
+receipt stays held. That hold remains visible: `uninstall_privacy_status()` keeps counting the
+receipt in `unrecoveredBlockedReceiptCount`, which drives the hourly `ShopPrivacyAuthorityRequired`
+alert. The operator fallback for such a hold is design C (§5C), decided per case.
 
 Predecessor generations of the same shop that are inactive and have their own uninstall proof
 qualify for generation-scoped rows, as generation 1 does today. Shop-wide rows are deleted only
@@ -200,26 +233,46 @@ Residual risk, accepted on purpose: a late request about generation *N−1* that
 30-day-from-uninstall duty already requires erasing it. Live data is never at risk, because an
 active generation fails condition 2 and the finalizer stops when a reinstall happens.
 
+Known consequence, unchanged from generation 1 today: a request for *N−1* that qualifies while *N*
+is active erases *N−1*'s generation-scoped rows, including its order history, for a merchant who
+is installed again. Shop-wide rows stay. If *N−1* owns the effective publication operation of a
+published configuration, its `publication_operations` rows cannot be deleted (only the current
+generation clears that pointer), so *N−1* stays `dependency_pending` while *N* is active.
+
 Changes:
 
 - **Migration** (new, forward-only):
   - New immutable table `shop_privacy_successor_decisions(privacy_inbox_id, shop_id,
     installation_generation, uninstall_inbox_id, capability_digest, external_installation_id,
-    decided_at)` with the same immutability trigger and grants as `uninstall_privacy_recoveries`.
-    A new table, not new rows in the old one, so the three schema-72 successor recoveries do not
-    qualify by accident (decision D4).
-  - `recover_successor_shop_privacy(p_privacy, p_uninstall)` with checks 1–5, writing the
-    decision and fence and erasing payloads exactly like `recover_uninstall_privacy`.
-  - Extend `recover_pending_uninstall_privacy` to select successor candidates.
+    decided_at)` with an immutability trigger that permits only the finalizer's installation-ID
+    tokenisation, no runtime grants. A new table, not new rows in the old one, so the three
+    schema-72 successor recoveries do not qualify by accident (D4).
+  - `recover_successor_shop_privacy(p_privacy, p_uninstall)` with checks 1–6. It writes the
+    decision **before** the fence, then fences quotes and assets and erases payloads exactly like
+    `recover_uninstall_privacy`.
+  - Extend the trigger function behind `erase_method_catalog_shop_privacy` (AFTER INSERT on
+    `shop_privacy_fences`). Today it raises `qualified inactive shop erasure required` for a
+    current-generation fence unless an `uninstall_privacy_recoveries` row or a STAGED receipt backs
+    it, so a new generation-2 fence for `6252cc38`, `1a5e8f58` and `0cb4bd8b` would fail. It must
+    also accept a matching successor decision; hence decision before fence. The three shops with
+    an existing generation-2 fence are absorbed by `ON CONFLICT DO NOTHING`, which skips the
+    trigger.
+  - Extend `recover_pending_uninstall_privacy` to select successor candidates with the same
+    conditions, so one ineligible shop cannot abort the batch.
   - Replace the view `shop_privacy_finalization_targets`: drop `installation_generation=1` and
     admit a fence backed by a matching successor decision. Keep the generation-1 branches
     unchanged.
+  - `uninstall_privacy_status()`: count a generation as covered only when it is a finalization
+    target, not when any fence exists, so a non-qualifying fence stays visible to the hourly
+    `ShopPrivacyAuthorityRequired` alert.
   - Update the finalizer's identity-compaction step to tokenise `external_installation_id` in the
-    new table, and the restore-exclusion list in `scripts/privacy/restore-exclusions.mts` and
-    `runtime-grants.sql`.
+    new table together with `installation_generations` (the view compares them).
+  - Restore exclusions (`scripts/privacy/restore-exclusions.mts`) export, validate and import the
+    new table before fences.
 - **Docs:** update the contract sentence in the retention record and the lifecycle runbook.
 - **No staging change.** Receipts stay BLOCKED. The decision table is the grant, the same pattern
-  as generation 1.
+  as generation 1. No worker code change is needed: the worker already calls
+  `recover_pending_uninstall_privacy` and `finalize_pending_shop_privacy` every reconciliation.
 
 ### B. Erase on uninstall age, not on the request
 
@@ -242,7 +295,8 @@ Add an owner-run command that records `(shop, generation, operator decision, rea
 immutable table. The view admits it if the generation is inactive and has an exact uninstall
 proof.
 
-- Smallest code. It unblocks the six shops before 19 December without changing automatic rules.
+- Smallest code. It could unblock the six shops without changing automatic rules, but it also
+  needs a production deploy, which the freeze blocks (D7).
 - Manual for every real merchant who reinstalls. It does not scale and can miss the 30-day window
   when nobody looks. A stop-gap, not a fix.
 
@@ -250,9 +304,10 @@ proof.
 
 Build **A**. It reuses the proven generation-1 recovery and fixes both the reinstall case and the
 immediate-redact race. It clears all six stuck shops automatically, because each has an exact
-generation-2 uninstall proof and its request was collected after that callback. If A cannot ship
-and deploy before 19 December, use C once for `9931aca5` (and any other shop that cannot wait).
-Keep B as a later option if the owner chooses to erase without a request (D5).
+generation-2 uninstall proof and its request was collected after that callback. Production is
+frozen (runs `7dc2d982`), so neither A nor C reaches production without an owner-approved unfreeze
+or a one-off owner-run SQL step (D7). Keep B as a later option if the owner chooses to erase
+without a request (D5).
 
 ## 6. Test plan (DB-backed)
 
@@ -261,54 +316,83 @@ Add to `packages/database/test/shop-privacy-finalizer.test.ts` and
 Run locally with `corepack pnpm test:database:isolated`, or filtered:
 `DATABASE_URL=… corepack pnpm --filter @insignia/database exec vitest run test/shop-privacy-finalizer.test.ts`.
 
-1. **Race:** generation 2 private uninstall collected; the request collected 100 ms later while
-   still active → receipt BLOCKED. After deactivation, recovery writes a successor decision, and
-   finalize drains generations 2 and 1 together with shop-wide configs, method catalog,
-   preferences, idempotency records and credentials. Identity is compacted. Mirrors the six
-   production shops.
+1. **Race, as in production:** generation 1 recovered (decision and fence, as today); generation 2
+   private uninstall collected; the request collected right after while generation 2 is still
+   active → receipt BLOCKED. Seed generic uninstall rows like production: generic scopes with
+   ceilings 1 and 2, one still pending with live routing. After deactivation plus 48 hours,
+   recovery writes a successor decision, and finalize (with the queue-cleanup confirmation the
+   worker performs) drains generations 2 and 1 together with shop-wide configs, method catalog,
+   preferences, idempotency records and credentials. Assert `drained_at` for both generations and
+   the shop identity compacted. Cover both fence paths: (a) a new generation-2 fence, which fires
+   the method-catalog trigger; (b) an existing schema-72 generation-2 fence and recovery row,
+   absorbed by `ON CONFLICT`.
 2. **Reinstalled then uninstalled, request after uninstall** → drained as in 1.
 3. **Request while genuinely active** (no private uninstall yet for *N*) → no successor
-   decision, ever, even after *N* later deactivates. Replaces the test that holds a request after
-   a reinstall has also deactivated. That test keeps its meaning for requests collected before
-   the uninstall callback.
-4. **Late request for *N−1* while *N* is active** → generation *N−1* rows drained, generation *N*
-   and shop-wide rows untouched, current shop identity intact.
+   decision, ever, even after *N* later deactivates. The existing test that holds a request after
+   a reinstall has also deactivated keeps its meaning: its request precedes any callback for *N*.
+   Also the reversed order: the callback for *N* collected after the request → held, still
+   counted by `uninstall_privacy_status()`.
+4. **Late request for *N−1* while *N* is active**, with a published configuration whose effective
+   operation belongs to *N−1* → generation *N−1* generation-scoped rows are erased where possible
+   and *N−1* stays `dependency_pending` (its `publication_operations` are kept); generation *N*,
+   the published configuration and the shop identity are untouched.
 5. **Reinstall during finalization** (generation *N+1* starts between batches) → shop-wide
-   deletion stops (`no_authority` or `dependency_pending`) and *N+1* rows are untouched.
+   deletion stops (`no_authority` or `dependency_pending`), *N+1* rows are untouched, and the
+   state is consistent: each shop-wide table is either fully kept or already empty, and no row
+   of *N+1* refers to a deleted row.
 6. **Only the generic uninstall callback** for *N* → no decision.
 7. **Ceiling:** *N* above the request's frozen `generation_ceiling` → no decision.
-8. **Schema-72 successor recovery or fence alone** → not a target (or a target only per D4).
+8. **Schema-72 successor recovery or fence alone** → not a target (D4).
 9. **Open customer data request** → `dependency_pending`, unchanged.
 10. **Idempotency and restore:** running recovery and finalize twice is a no-op. A pre-erasure
     restore with the restore exclusions does not resurrect rows (extend `privacy-restore.test.ts`).
 11. **Grants:** the web and worker roles cannot read or write the new table or call the new
     function directly (extend `web-runtime-grants.test.ts` and the worker role test).
+12. **Grace:** a qualifying generation deactivated less than 48 hours ago → no decision yet.
+13. **Alert:** `unrecoveredBlockedReceiptCount` counts a shop with a non-qualifying successor fence,
+    and stops counting the shop once its successor decision makes it a target.
 
 Before enabling it on production: an isolated restore of a production checkpoint, applying the
-migration and showing exactly the six shops (plus any D4 rows) drain while other shops' counts stay
-equal, the same rehearsal used for #611.
+migration and showing exactly the six shops drain while other shops' counts stay equal, the same
+rehearsal used for #611. The same rehearsal covers any D7 stop-gap SQL.
 
-## 7. Owner decisions
+## 7. Decisions
 
-- **D1 Contract change.** Approve replacing "a new unqualified request after reinstall stays on
-  hold" with design A's rule: a request collected after an exact generation's own uninstall
-  callback erases that generation.
-- **D2 What stays after erasure.** Today: the tenant row with cleared identity, the generation
-  rows with tokenised installation IDs, the receipt, fences, scopes, recovery decisions, keyed
-  identity digests (`shop_privacy_identity`) and compacted delivery receipts. Confirm the same for
-  successors. Confirm the compacted `inbox_messages` rows and `generic_uninstall_scopes` are
-  wanted, or set their expiry.
-- **D3 Billing.** Confirm that Insignia's database keeps no billing record of its own after
-  erasure (metering rows are erased today) and that invoices live only in Optidigi's accounting
-  and Shopify Partner records, as the retention record says.
-- **D4 Historical successor rows.** Either let the six current shops qualify only through the new
-  rule (recommended: all six pass it), or also accept the three schema-72 generation-2 recovery
-  decisions.
+### Owner decisions
+
+- **D1 Contract change (blocks merge).** Approve replacing "a new unqualified request after
+  reinstall stays on hold" ([retention record](../delivery/shopify-erasure-retention.md), the
+  paragraph on drained tenants and the paragraph on successor evidence) with design A's rule: a
+  request collected at or after an exact generation's own uninstall callback erases that
+  generation once it has been inactive for 48 hours. Reviewer recommendation: approve.
 - **D5 No request after reinstall.** For inactive generations of reinstalled shops that never get
   a request (`dab03615`, `3a3f2807`, `e9322c8b`), keep their generation-specific data while the
-  merchant is installed, or erase it 30 days after that generation's uninstall (design B).
-- **D6 Grace period.** Immediate requests (§4.1) mean a merchant who reinstalls minutes later would
-  find their configurations gone. Choose whether finalization waits (for example 48 hours after
-  the uninstall) before deleting shop-wide data.
-- **D7 Stop-gap.** If design A is not live before 19 December, authorize a one-time operator
-  erasure (design C) for `9931aca5`, then `4c1737f1` (20 Dec) and `8b1dbb84` (23 Dec).
+  merchant is installed, or erase it 30 days after that generation's uninstall (design B). Not
+  blocking; default is the status quo (keep).
+- **D7 Stop-gap under the production freeze.** Production runs `7dc2d982` and is frozen, so design
+  A cannot reach production before 19 December without an owner-approved unfreeze, and design C
+  also needs a deploy. The options are: (a) unfreeze for this migration once D1 is approved; or
+  (b) authorize a one-off erasure run as the schema owner (apply this migration's SQL, or a
+  single-shop decision insert under the same checks), rehearsed first on an isolated restore. If A
+  is not live by about 17 December, authorize (b) for `9931aca5` (due 19 Dec ~02:12Z), then
+  `4c1737f1` (20 Dec ~00:33Z) and `8b1dbb84` (23 Dec ~16:05Z).
+
+### Engineering decisions
+
+- **D2 What stays after erasure.** Successors keep the same set as generation 1 today: the tenant
+  row with cleared identity, the generation rows with tokenised installation IDs, the receipt,
+  fences, scopes, recovery and successor decisions (tokenised installation IDs), keyed identity
+  digests (`shop_privacy_identity`) and compacted delivery receipts, under the existing seven-day
+  replay window and fingerprint policy of the retention record. No new retention class.
+- **D3 Billing.** Insignia's database keeps no billing record of its own after erasure: metering
+  rows (`m9_order_usage`, `m9_usage_delivery_intents`) are erased by the finalizer today, and
+  invoices live in Optidigi's accounting and Shopify Partner records, as the retention record
+  says. This is a fact check, not blocking.
+- **D4 Historical successor rows.** Successors qualify only through the new rule and the new
+  decision table. The three schema-72 generation-2 recovery decisions do not qualify by
+  themselves. All six production shops pass the new rule; the existing generation-2 fences of
+  `4c1737f1`, `8b1dbb84` and `9931aca5` are reused through `ON CONFLICT DO NOTHING`.
+- **D6 Grace period.** A successor decision waits until the generation has been inactive for 48
+  hours, matching Shopify's own 48-hour redact delay. A merchant who reinstalls within that window
+  keeps the shop-wide configuration, because the uninstalled generation is then no longer
+  current. Generation-1 recovery is unchanged.
