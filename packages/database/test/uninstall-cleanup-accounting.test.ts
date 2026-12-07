@@ -275,3 +275,65 @@ test('an expired generic uninstall no longer holds shop erasure once resolved (p
     expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'erased', disposition: false });
     expect(await held()).toBe(false);
   }));
+
+// Interplay with successor erasure (#785). Skips until its migration exists.
+test('a resolved expired generic receipt lets a reinstalled shop erase (6252cc38 with successor erasure)', (context) =>
+  withHarness(async (h) => {
+    const successor = await h.pool.query(
+      "SELECT to_regprocedure('public.recover_successor_shop_privacy(uuid,uuid)') IS NOT NULL AS present",
+    );
+    if (!successor.rows[0].present) context.skip();
+    const pass = async () => {
+      // One worker reconciliation pass, restricted to this shop's finalization.
+      await h.core.uninstallPrivacy.recoverPending(100);
+      await h.core.uninstallLifecycle.coverGenericCleanup(100);
+      await h.core.webhooks.cleanupExpiredQueueJobs(100, async () => true);
+      await h.pool.query('SELECT public.expire_shopify_webhook_routes(100)');
+      const results = [];
+      for (const generation of [2, 1])
+        results.push(
+          (
+            await h.pool.query('SELECT public.finalize_shop_privacy_generation($1,$2,20) AS result', [
+              h.shopId,
+              generation,
+            ])
+          ).rows[0].result,
+        );
+      return results;
+    };
+    await h.uninstall(await h.install());
+    const second = await h.install();
+    // Production race: the generation-2 private callback is collected, the
+    // request arrives a moment later (BLOCKED, generation 2 still active), then
+    // the callback deactivates generation 2.
+    const generic = await h.uninstall(second, false);
+    const authenticated = (
+      await h.pool.query(
+        `SELECT a.inbox_id FROM uninstall_delivery_authority a JOIN uninstall_destinations d USING(capability_digest)
+         WHERE d.shop_id=$1 AND d.installation_generation=2`,
+        [h.shopId],
+      )
+    ).rows[0].inbox_id;
+    const redact = await h.shopRedact();
+    expect((await h.core.customerPrivacy.processInbox(redact.id)).kind).toBe('SHOP_ERASURE_BLOCKED');
+    expect(await h.core.webhooks.processUninstall(authenticated)).toBe('deactivated');
+    await h.core.uninstallPrivacy.recoverPending(100);
+    // The generic route expires while the receipt is still pending.
+    await h.pool.query('UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE id=$1', [generic]);
+    await h.core.webhooks.eraseExpiredPayloads(100);
+    await h.core.webhooks.cleanupExpiredQueueJobs(100, async () => true);
+    await h.pool.query('SELECT public.expire_shopify_webhook_routes(100)');
+    expect((await h.pool.query('SELECT 1 FROM shopify_expired_transport WHERE inbox_id=$1', [generic])).rowCount).toBe(
+      1,
+    );
+    // Successor erasure needs generation 2 inactive for 48 hours.
+    await h.pool.query(
+      `UPDATE installation_generations SET activated_at=activated_at-interval '72 hours',
+         deactivated_at=deactivated_at-interval '72 hours' WHERE shop_id=$1 AND generation=2`,
+      [h.shopId],
+    );
+    let results: string[] = ['pending'];
+    for (let round = 0; round < 100 && !results.every((r) => r === 'drained'); round++) results = await pass();
+    expect(results).toEqual(['drained', 'drained']);
+    expect((await h.state(generic)).state).toBe('processed');
+  }));
