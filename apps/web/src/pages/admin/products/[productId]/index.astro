@@ -1,0 +1,8 @@
+---
+import { adminRedirect } from '../../../../server/admin/embedded-redirect';
+
+// A product's only admin page is its configuration.
+const productId = Astro.params.productId ?? '';
+if (!/^[1-9][0-9]*$/.test(productId)) return Astro.rewrite(`/admin/not-found${Astro.url.search}`);
+return adminRedirect(Astro.url, `/admin/products/${productId}/config`);
+---

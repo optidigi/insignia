@@ -49,6 +49,9 @@ export interface AdminMessageTable {
   'admin-shell:navigation.orders': object;
   'admin-shell:navigation.products': object;
   'admin-shell:navigation.settings': object;
+  'admin-shell:notFound.body': object;
+  'admin-shell:notFound.heading': object;
+  'admin-shell:notFound.home': object;
   'admin-shell:ordersTableSkeleton.loadingOrders': object;
   'admin-shell:ordersTableSkeleton.order': object;
   'admin-shell:pageTitle': { title: string };
@@ -102,6 +105,7 @@ export interface AdminMessageTable {
   'admin-shell:titles.configuration': object;
   'admin-shell:titles.home': object;
   'admin-shell:titles.methods': object;
+  'admin-shell:titles.notFound': object;
   'admin-shell:titles.order': object;
   'admin-shell:titles.orders': object;
   'admin-shell:titles.permissions': object;

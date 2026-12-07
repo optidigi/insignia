@@ -35,7 +35,8 @@
     "permissions": "App-Berechtigungen",
     "storefront": "Einrichtung des Onlineshops",
     "unavailable": "App nicht verfügbar",
-    "translations": "Übersetzungen"
+    "translations": "Übersetzungen",
+    "notFound": "Seite nicht gefunden"
   },
   "navigation": {
     "home": "Startseite",
@@ -79,6 +80,11 @@
     "recoveryHeading": "Zugriff wiederherstellen",
     "recoveryBody": "Kehren Sie zum Shopify-Adminbereich zurück und öffnen Sie Insignia erneut. Wenn das Problem weiterhin besteht, wenden Sie sich an den App-Support. Auf dieser Seite wurden keine Änderungen vorgenommen.",
     "return": "Zurück zum Shopify-Adminbereich"
+  },
+  "notFound": {
+    "heading": "Seite nicht gefunden",
+    "body": "Unter dieser Adresse gibt es keine Seite. Überprüfen Sie den Link und versuchen Sie es erneut.",
+    "home": "Zur Startseite"
   },
   "shared": {
     "actions": {

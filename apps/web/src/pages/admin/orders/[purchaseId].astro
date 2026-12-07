@@ -5,7 +5,7 @@ import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { adminFrameAncestors } from '../../../server/admin/frame-ancestors';
 
 const purchaseId = Astro.params.purchaseId;
-if (!purchaseId || !/^[a-f0-9-]{36}$/.test(purchaseId)) return new Response('Not found', { status: 404 });
+if (!purchaseId || !/^[a-f0-9-]{36}$/.test(purchaseId)) return Astro.rewrite(`/admin/not-found${Astro.url.search}`);
 const apiKey = process.env.SHOPIFY_CLIENT_ID;
 let storageOrigin = '';
 try {

@@ -35,7 +35,8 @@
     "permissions": "App-machtigingen",
     "storefront": "Webshop instellen",
     "unavailable": "App niet beschikbaar",
-    "translations": "Vertalingen"
+    "translations": "Vertalingen",
+    "notFound": "Pagina niet gevonden"
   },
   "navigation": {
     "home": "Startpagina",
@@ -79,6 +80,11 @@
     "recoveryHeading": "Toegang herstellen",
     "recoveryBody": "Ga terug naar Shopify-beheercentrum en open Insignia opnieuw. Blijft het probleem bestaan, neem dan contact op met de app-support. Via deze pagina zijn geen wijzigingen aangebracht.",
     "return": "Terug naar Shopify-beheercentrum"
+  },
+  "notFound": {
+    "heading": "Pagina niet gevonden",
+    "body": "Er is geen pagina op dit adres. Controleer de link en probeer het opnieuw.",
+    "home": "Naar startpagina"
   },
   "shared": {
     "actions": {
