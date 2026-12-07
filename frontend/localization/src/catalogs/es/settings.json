@@ -107,7 +107,7 @@
     "openTheAppFromShopifyAdminToUseThemeLinksOrOpenYourThemeFromOnlineStoreThemesAndAddInsigni": "Abre la aplicación desde el panel de control de Shopify para usar los enlaces al tema. También puedes abrir el tema desde Tienda online → Temas y añadir Insignia allí.",
     "themeStatusCouldnTBeChecked": "No se pudo comprobar el estado del tema",
     "youCanStillUseTheThemeEditorOrTryCheckingAgain": "Puedes seguir usando el editor de temas o volver a comprobarlo.",
-    "retry": "Reintentar",
+    "retry": "Intentar de nuevo",
     "themeSetupNeedsAManualCheck": "Hay que revisar manualmente la configuración del tema",
     "openTheThemeEditorToReviewAnyItemMarkedNotVerified": "Abre el editor de temas para revisar los elementos marcados como «Sin verificar».",
     "publishedThemeSetup": "Configuración del tema publicado",
@@ -634,7 +634,10 @@
     "details": "Cuando a un pedido pagado aún le falta el diseño, Insignia envía al cliente un enlace de carga seguro por correo. Desactívalo si prefieres contactar tú con los clientes: abre el pedido y copia el enlace de carga del cliente.",
     "readOnly": "Cuando a un pedido pagado aún le falta el diseño, Insignia envía al cliente un enlace de carga seguro por correo. Solo el personal que puede editar Insignia puede cambiarlo.",
     "unavailable": "No se ha podido cargar este ajuste. Vuelve a cargar la página para intentarlo de nuevo.",
+    "saving": "Guardando…",
+    "retry": "Intentar de nuevo",
     "notice": {
+      "saved": "Ajuste guardado.",
       "save-failed": "No se ha podido guardar el cambio. Inténtalo de nuevo.",
       "busy": "Shopify está ocupado en este momento, así que no se cambió nada. Espera unos segundos y vuelve a intentarlo.",
       "changed-elsewhere": "Este ajuste se ha cambiado en otro lugar. Se muestra el ajuste actual."

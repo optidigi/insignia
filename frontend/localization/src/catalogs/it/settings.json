@@ -634,7 +634,10 @@
     "details": "Quando a un ordine pagato manca ancora la grafica, Insignia invia al cliente via email un link di caricamento sicuro. Disattiva l’opzione se preferisci contattare tu i clienti: apri l’ordine e copia il link di caricamento cliente.",
     "readOnly": "Quando a un ordine pagato manca ancora la grafica, Insignia invia al cliente via email un link di caricamento sicuro. Solo il personale che può modificare Insignia può cambiare questa opzione.",
     "unavailable": "Non è stato possibile caricare questa impostazione. Ricarica la pagina per riprovare.",
+    "saving": "Salvataggio…",
+    "retry": "Riprova",
     "notice": {
+      "saved": "Impostazione salvata.",
       "save-failed": "Non è stato possibile salvare la modifica. Riprova.",
       "busy": "Shopify è occupato in questo momento, quindi non è stato modificato nulla. Attendi qualche secondo e riprova.",
       "changed-elsewhere": "Questa impostazione è stata modificata altrove. Viene mostrata l’impostazione attuale."

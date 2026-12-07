@@ -2069,7 +2069,10 @@ export interface AdminMessageTable {
   'settings:customerEmail.notice.busy': object;
   'settings:customerEmail.notice.changed-elsewhere': object;
   'settings:customerEmail.notice.save-failed': object;
+  'settings:customerEmail.notice.saved': object;
   'settings:customerEmail.readOnly': object;
+  'settings:customerEmail.retry': object;
+  'settings:customerEmail.saving': object;
   'settings:customerEmail.unavailable': object;
   'settings:destinations.billing.description': object;
   'settings:destinations.billing.title': object;

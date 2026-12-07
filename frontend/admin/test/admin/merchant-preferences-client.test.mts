@@ -135,3 +135,12 @@ test('the customer email choice saves as its own section with its own version, k
   assert.equal(view.guidanceVersion, '0');
   assert.equal(view.wordingVersion, '0');
 });
+test('opening a page with nothing to resume reads the store preferences once', async () => {
+  let reads = 0;
+  const client = createMerchantPreferencesClient(async (_path, init) => {
+    if (!init?.method) reads++;
+    return initial();
+  }, journal());
+  assert.equal((await client.read()).notifications.customerArtworkEmail, true);
+  assert.equal(reads, 1);
+});

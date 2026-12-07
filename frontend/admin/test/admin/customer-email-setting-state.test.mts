@@ -5,6 +5,7 @@ import {
   type CustomerEmailSettingState,
   customerEmailSettingChecked,
   customerEmailSettingReducer,
+  customerEmailSettingRetry,
   initialCustomerEmailSettingState,
 } from '../../src/shared/customer-email-setting-state.ts';
 
@@ -31,7 +32,29 @@ test('a change shows the requested value only while it is saved, then the confir
   assert.equal(saving.phase, 'saving');
   assert.equal(customerEmailSettingChecked(saving), false);
   const saved = run([{ type: 'save-succeeded', operation: 1, enabled: false }], saving);
-  assert.deepEqual(saved, { phase: 'ready', generation: 1, operation: 1, enabled: false, canEdit: true, notice: null });
+  assert.deepEqual(saved, {
+    phase: 'ready',
+    generation: 1,
+    operation: 1,
+    enabled: false,
+    canEdit: true,
+    notice: 'saved',
+  });
+  assert.equal(customerEmailSettingRetry(saved), null, 'nothing to retry after a save');
+  const next = run([{ type: 'change-requested', operation: 2, enabled: true }], saved);
+  assert.equal(next.phase, 'saving', 'the next change replaces the saved confirmation');
+});
+
+test('a failed or busy save can be retried with the value that was not saved; a conflict cannot', () => {
+  const saving = run([{ type: 'change-requested', operation: 1, enabled: false }], ready(true));
+  assert.equal(customerEmailSettingRetry(saving), null, 'nothing to retry while saving');
+  assert.equal(
+    customerEmailSettingRetry(run([{ type: 'save-failed', operation: 1, reason: 'failed' }], saving)),
+    false,
+  );
+  assert.equal(customerEmailSettingRetry(run([{ type: 'save-failed', operation: 1, reason: 'busy' }], saving)), false);
+  assert.equal(customerEmailSettingRetry(run([{ type: 'save-conflicted', operation: 1 }], saving)), null);
+  assert.equal(customerEmailSettingRetry(ready(true)), null);
 });
 
 test('a failed, busy or conflicting save settles back to the last confirmed value with its own notice', () => {

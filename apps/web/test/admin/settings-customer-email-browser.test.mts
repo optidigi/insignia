@@ -10,6 +10,10 @@ type Scenario = {
   canEdit?: boolean;
   /** How the next save answers: saved (default), a server error, or a version conflict after another change. */
   save?: 'saved' | 'error' | 'conflict';
+  /** Holds each save's answer until the test releases it. */
+  hold?: { release?: () => void };
+  /** Without Shopify's toast (no host), the page confirms in its own status text. */
+  noToast?: boolean;
   readFails?: boolean;
   saves?: { key: string | null; body: unknown }[];
   locale?: string;
@@ -23,9 +27,15 @@ async function openSettings(t: Parameters<typeof browserFixture>[0], scenario: S
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, [], 'Settings must not throw unhandled browser errors'));
-  await page.addInitScript(() => {
-    window.shopify = { config: { shop: 'selected-browser.myshopify.com' }, idToken: async () => 'synthetic-settings' };
-  });
+  await page.addInitScript((noToast) => {
+    const toasts: string[] = [];
+    Object.assign(window, { insigniaToasts: toasts });
+    window.shopify = {
+      config: { shop: 'selected-browser.myshopify.com' },
+      idToken: async () => 'synthetic-settings',
+      ...(!noToast && { toast: { show: (message: string) => toasts.push(message) } }),
+    } as typeof window.shopify;
+  }, scenario.noToast === true);
   await routePolaris(page, source);
   await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) => route.fulfill({ body: '' }));
   await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
@@ -38,8 +48,12 @@ async function openSettings(t: Parameters<typeof browserFixture>[0], scenario: S
     notificationsVersion: '3',
     notifications: { customerArtworkEmail: scenario.enabled ?? true },
   };
-  await page.route('**/api/admin/preferences', (route) => {
+  await page.route('**/api/admin/preferences', async (route) => {
     const request = route.request();
+    if (request.method() !== 'GET' && scenario.hold)
+      await new Promise<void>((resolve) => {
+        if (scenario.hold) scenario.hold.release = resolve;
+      });
     if (request.method() === 'GET')
       return scenario.readFails
         ? route.fulfill({ status: 503, json: { error: 'Store preferences unavailable' } })
@@ -169,4 +183,59 @@ test('an unavailable first catalog leaves Settings usable in English', { timeout
   const page = await openSettings(t, { locale: 'de', unavailableLocale: 'de' });
   await emailSwitch(page).click({ trial: true });
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+});
+
+const toasts = (page: Page) =>
+  page.evaluate(() => (window as unknown as { insigniaToasts: string[] }).insigniaToasts.slice());
+const status = (page: Page) => page.locator('[data-customer-email-status]');
+
+test('a change shows Saving… while it is saved and Shopify confirms it once', { timeout: 30000 }, async (t) => {
+  const hold: { release?: () => void } = {};
+  const page = await openSettings(t, { hold });
+  const control = emailSwitch(page);
+  await control.click({ trial: true });
+  await control.click();
+  await status(page).filter({ hasText: 'Saving…' }).waitFor();
+  assert.equal(await control.isDisabled(), true, 'one save at a time');
+  assert.deepEqual(await toasts(page), []);
+  hold.release?.();
+  await page.waitForFunction(() => (window as unknown as { insigniaToasts: string[] }).insigniaToasts.length === 1);
+  assert.deepEqual(await toasts(page), ['Setting saved.']);
+  assert.equal(await status(page).count(), 0, 'the toast is the confirmation');
+  assert.equal(await control.isChecked(), false);
+  // Keyboard users keep their place on the switch after the save.
+  await page.waitForFunction(() => document.activeElement?.id === 'customer-artwork-email');
+});
+
+test('without Shopify toast the page confirms the save in its own status text', { timeout: 30000 }, async (t) => {
+  const page = await openSettings(t, { noToast: true });
+  const control = emailSwitch(page);
+  await control.click({ trial: true });
+  await control.click();
+  await status(page).filter({ hasText: 'Setting saved.' }).waitFor();
+});
+
+test('a failed save offers Try again, which saves the same change', { timeout: 30000 }, async (t) => {
+  const saves: { key: string | null; body: unknown }[] = [];
+  const scenario: Scenario = { save: 'error', saves };
+  const page = await openSettings(t, scenario);
+  const control = emailSwitch(page);
+  await control.click({ trial: true });
+  await control.click();
+  await page.getByText('Your change couldn’t be saved. Try again.', { exact: true }).waitFor();
+  assert.deepEqual(await toasts(page), []);
+  scenario.save = 'saved';
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as { insigniaToasts: string[] }).insigniaToasts.length === 1);
+  assert.equal(await control.isChecked(), false);
+  assert.equal(await page.getByText('Your change couldn’t be saved. Try again.', { exact: true }).count(), 0);
+  // The retry button leaves with its banner; focus returns to the switch instead of the document.
+  await page.waitForFunction(() => document.activeElement?.id === 'customer-artwork-email');
+  // The unresolved first write is resumed with its original key before the retried change.
+  assert.deepEqual(
+    saves.map((save) => (save.body as { notifications: unknown }).notifications),
+    [{ customerArtworkEmail: false }, { customerArtworkEmail: false }, { customerArtworkEmail: false }],
+  );
+  assert.equal(saves[1]?.key, saves[0]?.key);
+  assert.notEqual(saves[2]?.key, saves[0]?.key);
 });
