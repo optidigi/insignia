@@ -21,6 +21,18 @@ test('admin paths without a page redirect to their owner or render not-found ins
     assert.equal(response.status, 302, path);
     assert.equal(response.headers.get('location'), `${destination}?${context}`, path);
   }
+  // Hostile or invalid paths never become redirects, so no Location can point off the app.
+  for (const path of [
+    '/admin//evil.com',
+    '/admin/%2F%2Fevil.com',
+    '/admin/products/%2F%2Fevil.com',
+    '/admin/products/111%2F..%2F..%2Fevil',
+    '/admin/products/not-a-product/config',
+  ]) {
+    const response = await fetch(`${server.base}${path}?${context}`, { redirect: 'manual' });
+    assert.equal(response.status, 404, path);
+    assert.equal(response.headers.get('location'), null, path);
+  }
 
   const page = await browser.newPage();
   await page.addInitScript(() => {
