@@ -71,7 +71,7 @@ test('post-order selected Designer scrubs capability, verifies upload and fills 
   const purchaseId = '11111111-1111-4111-8111-111111111111',
     assetId = '22222222-2222-4222-8222-222222222222',
     capability = 'a'.repeat(64),
-    expiresAt = '2027-01-01T00:00:00Z';
+    expiresAt = new Date(Date.now() + 7 * 86400000).toISOString();
   let attached = false;
   let attachCount = 0;
   let previewCount = 0;
