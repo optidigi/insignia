@@ -10,16 +10,28 @@ test('admin paths without a page redirect to their owner or render not-found ins
   timeout: 30000,
 }, async (t) => {
   const { source, server, browser } = await browserFixture(t);
+  // Bearer, signature and return-target parameters stay behind; only the bounded host hints move on.
+  const secrets =
+    'id_token=synthetic-must-not-forward&hmac=h&session=s&timestamp=1&charge_id=1&returnTo=%2F%2Fevil.com&returnUrl=https%3A%2F%2Fevil.com';
   for (const [path, destination] of [
+    ['/', '/admin/home'],
     ['/admin', '/admin/home'],
     ['/admin/', '/admin/home'],
+    ['/admin/billing', '/admin/settings/billing'],
+    ['/admin/privacy', '/admin/settings/privacy'],
+    ['/admin/settings/methods', '/admin/methods'],
     ['/admin/products/111', '/admin/products/111/config'],
   ]) {
-    const response = await fetch(`${server.base}${path}?${context}&id_token=synthetic-must-not-forward`, {
-      redirect: 'manual',
-    });
-    assert.equal(response.status, 302, path);
-    assert.equal(response.headers.get('location'), `${destination}?${context}`, path);
+    for (const [search, location] of [
+      [`${context}&${secrets}`, `${destination}?${context}`],
+      [`shop=evil.com&host=%0D%0AX&embedded=2&locale=..%2F..&${secrets}`, destination],
+    ]) {
+      const response = await fetch(`${server.base}${path}?${search}`, { redirect: 'manual' });
+      assert.equal(response.status, 302, path);
+      assert.equal(response.headers.get('location'), location, path);
+      assert.equal(response.headers.get('cache-control'), 'private, no-store', path);
+      assert.equal(response.headers.get('referrer-policy'), 'no-referrer', path);
+    }
   }
   // Hostile or invalid paths never become redirects, so no Location can point off the app.
   for (const path of [
