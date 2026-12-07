@@ -94,4 +94,39 @@ describe('M3 Admin credential bridge', () => {
     await expect(missing.acquire(input)).resolves.toEqual({ kind: 'inactive' });
     expect(acquire).toHaveBeenCalledTimes(1);
   });
+  test('a temporarily unusable credential keeps why: a busy claim or the refresh failure kind', async () => {
+    const getActiveProviderScope = vi.fn(async () => scope);
+    const claimed = {
+      kind: 'claimed' as const,
+      shopDomain: scope.shopDomain,
+      claimId: 'claim-1',
+      credentialVersion: '1',
+      refreshToken: 'synthetic-refresh',
+      refreshExpiresAt: new Date('2027-01-01T00:00:00Z'),
+    };
+    const sourceFor = (acquired: Awaited<ReturnType<OfflineCredentialLifecyclePort['acquire']>>, error?: unknown) =>
+      createAdminReadCredentialSource({
+        tenants: { getActiveProviderScope },
+        credentials: { ...credentials(async () => acquired), releaseClaim: async () => {} },
+        refresh: {
+          refresh: async () => {
+            throw error;
+          },
+        },
+        now: () => new Date('2026-12-01T20:30:00Z'),
+      });
+    await expect(sourceFor({ kind: 'busy' }).acquire(input)).resolves.toEqual({
+      kind: 'temporarily_unavailable',
+      cause: 'busy',
+    });
+    for (const [kind, cause] of [
+      ['unexpected_status', 'refresh_unexpected_status'],
+      ['network_or_timeout', 'refresh_network_or_timeout'],
+      ['malformed_response', 'refresh_malformed_response'],
+    ] as const)
+      await expect(sourceFor(claimed, Object.assign(new Error('refused'), { kind })).acquire(input)).resolves.toEqual({
+        kind: 'temporarily_unavailable',
+        cause,
+      });
+  });
 });

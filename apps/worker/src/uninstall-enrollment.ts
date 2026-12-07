@@ -1,7 +1,9 @@
 import { createHash, createHmac } from 'node:crypto';
+import type { CredentialUnavailableCause } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import type { Observability } from '@insignia/observability';
 import { createUninstallSubscriptionClient, type UninstallSubscriptionGrant } from '@insignia/shopify';
+import { credentialFailure, WorkerCredentialError, WorkerTargetFailure } from './failure-detail.js';
 
 type Scope = {
   shopId: string;
@@ -139,7 +141,8 @@ export function createUninstallEnrollmentReconciliation(input: {
       installationGeneration: string;
     }): Promise<
       | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date }
-      | { kind: 'inactive' | 'missing' | 'reauth_required' | 'temporarily_unavailable' }
+      | { kind: 'inactive' | 'missing' | 'reauth_required' }
+      | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause }
     >;
   };
   enroll: ReturnType<typeof createAutomaticUninstallEnrollment>;
@@ -176,13 +179,15 @@ export function createUninstallEnrollmentReconciliation(input: {
         return;
       }
       signalledAt.delete(installation);
-      if (
-        acquired.kind !== 'usable' ||
-        acquired.accessExpiresAt.getTime() <= now() ||
-        acquired.shopDomain !== scope.shopDomain
-      )
-        throw new Error('Automatic lifecycle credential unavailable');
-      await input.enroll({ shop: acquired.shopDomain, accessToken: acquired.accessToken }, scope);
+      // A failure names this installation and keeps its cause for the worker's failure line.
+      try {
+        if (acquired.kind !== 'usable') throw credentialFailure(acquired);
+        if (acquired.accessExpiresAt.getTime() <= now()) throw new WorkerCredentialError('expired');
+        if (acquired.shopDomain !== scope.shopDomain) throw new WorkerCredentialError('domain_mismatch');
+        await input.enroll({ shop: acquired.shopDomain, accessToken: acquired.accessToken }, scope);
+      } catch (error) {
+        throw new WorkerTargetFailure(scope, error);
+      }
     },
   };
 }
