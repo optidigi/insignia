@@ -17,6 +17,7 @@ const EVENTS = new Set([
   'worker_start_failed',
   'webhook_enqueued',
   'webhook_process_ok',
+  'webhook_process_deferred',
   'webhook_process_failed',
   'refresh_process_ok',
   'refresh_process_failed',
@@ -52,6 +53,9 @@ export type RuntimeEvent =
   | 'worker_start_failed'
   | 'webhook_enqueued'
   | 'webhook_process_ok'
+  /** Info: the attempt left the delivery for a later attempt (not due, held or unverified); not processed. */
+  | 'webhook_process_deferred'
+  /** Warn while queue retries remain, error on the last attempt; `failureKind` names the cause. */
   | 'webhook_process_failed'
   | 'refresh_process_ok'
   | 'refresh_process_failed'
@@ -674,6 +678,8 @@ export const WORKER_FAILURE_KINDS = [
     'refresh_blocked',
   ] as const),
   'uninstall_subscription.unavailable',
+  /** A durable purchase command refused the attempt by its fixed code (e.g. a lost claim). */
+  ...providerKinds('purchase_state', ['not_found', 'conflict', 'invalid', 'locked', 'expired', 'not_ready'] as const),
   /** Not a classified failure; `errorSite` names where it was thrown. */
   'unexpected.error',
 ] as const;
