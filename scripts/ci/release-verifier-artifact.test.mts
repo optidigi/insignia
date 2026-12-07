@@ -4,7 +4,11 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { qualifyVerifierArtifact, readVerifierStartup } from '../../deployment/release-verifier/artifact.mts';
+import {
+  qualifyVerifierArtifact,
+  readVerifierStartup,
+  VERIFIER_NODE_VERSION,
+} from '../../deployment/release-verifier/artifact.mts';
 import { jsonRecord, requiredEnv } from './validation.mts';
 
 const sha = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -18,7 +22,7 @@ test('relocated immutable verifier qualifies exact reviewed bytes without git an
       version: 'insignia-release-verifier-artifact-v1',
       sourceHead: '1'.repeat(40),
       sourceTree: '2'.repeat(40),
-      nodeVersion: 'v26.13.1',
+      nodeVersion: VERIFIER_NODE_VERSION,
       files: { 'scripts/receiver.mjs': { kind: 'file', mode: 0o400, sha256: sha('export {};') } },
     };
     const bytes = JSON.stringify(manifest);
