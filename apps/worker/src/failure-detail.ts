@@ -23,11 +23,10 @@ type CredentialFailure =
 
 /** The shop's offline credential could not be used; `kind` is a fixed code. */
 export class WorkerCredentialError extends Error {
-  constructor(
-    readonly kind: CredentialFailure,
-    options?: { cause?: unknown },
-  ) {
+  readonly kind: CredentialFailure;
+  constructor(kind: CredentialFailure, options?: { cause?: unknown }) {
     super(`Offline credential unavailable: ${kind}`, options);
+    this.kind = kind;
     this.name = 'WorkerCredentialError';
   }
 }
