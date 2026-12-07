@@ -1118,3 +1118,44 @@ test('B3: an exchange outside authentication (signing setup) waits for the sessi
   assert.equal(required(await h.authenticate(request)).grant, published);
   assert.equal(h.exchanges(), 3);
 });
+
+test('B4: a grant rejected on the last read is not replaced by an exchange no read would use', async () => {
+  const h = revokingSession();
+  assert.ok(await h.auth(request));
+  h.advance(ADMIN_INSTALLATION_REUSE_MS);
+  let reads = 0;
+  // Two newer grants from other requests overtake the first two reads; the third read's grant is
+  // then revoked outside this process. An exchange now would only revoke the other requests' token.
+  h.onRead(() => {
+    if (++reads <= 2) h.exchangeElsewhere();
+    else h.revokeOutside();
+  });
+  await assert.rejects(h.auth(request), { message: 'Authentication unavailable' });
+  assert.equal(reads, 3);
+  assert.equal(h.exchanges(), 3);
+});
+
+test('B4: a request that joined a failed in-flight exchange falls back to its own exchange', async () => {
+  const h = revokingSession();
+  assert.ok(await h.auth(request));
+  h.advance(ADMIN_INSTALLATION_REUSE_MS);
+  const key = `${identity.shop}\n${identity.staffId}\n${identity.sessionId}`;
+  let failLeader: ((error: unknown) => void) | undefined;
+  let leader: Promise<unknown> | undefined;
+  let reads = 0;
+  // Another request's exchange (e.g. one whose session token expired while queued) is in flight when
+  // this request's reused grant is rejected, and then fails without issuing a token.
+  h.onRead(() => {
+    if (++reads > 1) return;
+    h.revokeOutside();
+    leader = h.cache
+      .exchange(key, () => new Promise((_resolve, reject) => (failLeader = reject)), () => true, () => now)
+      .catch(() => {});
+    setTimeout(() => failLeader?.(new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED')), 5);
+  });
+  const actor = await h.authenticate(request);
+  await leader;
+  assert.equal(required(actor).grant.token, 3);
+  assert.equal(reads, 2);
+  assert.equal(h.exchanges(), 2);
+});

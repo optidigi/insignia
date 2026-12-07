@@ -404,7 +404,14 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
             !transient &&
             (error instanceof AdminOnlineIdentityError ||
               (error instanceof AdminInstallationReconciliationError && error.providerCode === 'HTTP_401'));
-          if (transient || !(rejectedGrant || joined) || remainingBudget() < MIN_INSTALLATION_ATTEMPT_MS)
+          // The last read gets no replacement: no read would use it, and an exchange would only
+          // revoke the token of every other request of this staff session.
+          if (
+            transient ||
+            attempt === 3 ||
+            !(rejectedGrant || joined) ||
+            remainingBudget() < MIN_INSTALLATION_ATTEMPT_MS
+          )
             unavailable(error);
           if (rejectedGrant) {
             const newer = cache?.grants.get(grantKey);
@@ -413,8 +420,15 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
               grant = newer.grant;
               diagnostic('ONLINE_GRANT_REUSED_SUCCEEDED');
             } else if (inFlight || !exchanged) {
-              const replaced: G = inFlight ? await inFlight.promise.catch(unavailable) : await exchangeGrant();
-              exchanged ||= !inFlight;
+              // A joined exchange that fails leaves this request its own, if it has not had one.
+              let replaced = inFlight
+                ? await inFlight.promise.catch((joinedError) => (exchanged ? unavailable(joinedError) : undefined))
+                : undefined;
+              const own = !replaced;
+              if (!replaced) {
+                replaced = await exchangeGrant();
+                exchanged = true;
+              }
               if (replaced === grant) unavailable(error);
               grant = replaced;
               if (!grantMatches(grant)) {
@@ -422,7 +436,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
                 if (recovery) throw new AdminRecoveryAuthorityError();
                 return null;
               }
-              diagnostic(inFlight ? 'ONLINE_GRANT_REUSED_SUCCEEDED' : 'ONLINE_EXCHANGE_SUCCEEDED');
+              diagnostic(own ? 'ONLINE_EXCHANGE_SUCCEEDED' : 'ONLINE_GRANT_REUSED_SUCCEEDED');
             } else unavailable(error);
           }
         }
