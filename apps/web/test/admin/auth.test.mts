@@ -1149,7 +1149,12 @@ test('B4: a request that joined a failed in-flight exchange falls back to its ow
     if (++reads > 1) return;
     h.revokeOutside();
     leader = h.cache
-      .exchange(key, () => new Promise((_resolve, reject) => (failLeader = reject)), () => true, () => now)
+      .exchange(
+        key,
+        () => new Promise((_resolve, reject) => (failLeader = reject)),
+        () => true,
+        () => now,
+      )
       .catch(() => {});
     setTimeout(() => failLeader?.(new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED')), 5);
   });

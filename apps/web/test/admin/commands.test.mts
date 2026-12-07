@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AdminOnlineIdentityError, CatalogReadError, createCatalogTransport } from '@insignia/shopify';
+import {
+  AdminOnlineIdentityError,
+  CatalogReadError,
+  createCatalogTransport,
+  PublicationAdminError,
+} from '@insignia/shopify';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { adminRouteOf, requestCorrelationId } from '../../src/server/admin/request-context.ts';
 import { adminServices } from './support/fixtures.mts';
@@ -554,4 +559,48 @@ test('authentication lines name the admin route template of their request, never
   assert.equal(requestCorrelationId(first), requestCorrelationId(first));
   assert.notEqual(requestCorrelationId(first), requestCorrelationId(request('/api/admin/products')));
   assert.deepEqual(Object.keys(first), []);
+});
+
+test('B4: a config command whose product pre-check Shopify rejects recovers the read once and runs the command once', async () => {
+  const recoveries: boolean[] = [];
+  let checks = 0;
+  const h = deps({
+    authenticate: async (_request, options) => {
+      recoveries.push(options?.recoverFrom === identity);
+      return identity;
+    },
+  });
+  const get = h.services.catalog.get;
+  h.services.catalog.get = async (actor, id) => {
+    if (++checks === 1) throw new CatalogReadError('http_error', 'Catalog read failed', 401);
+    return get(actor, id);
+  };
+  const response = await handleAdminRequest(
+    request('/api/admin/products/10485042479387/config', 'POST', { action: 'create' }),
+    h.services,
+    { kind: 'config', productId },
+  );
+  assert.equal(response.status, 201);
+  assert.equal(checks, 2);
+  assert.deepEqual(recoveries, [false, true]);
+  assert.equal(h.calls.filter(([kind]) => kind === 'create').length, 1);
+});
+
+test('B4: readiness whose online grant Shopify rejects recovers the read once for the same staff session', async () => {
+  const recoveries: boolean[] = [];
+  let reads = 0;
+  const h = deps({
+    authenticate: async (_request, options) => {
+      recoveries.push(options?.recoverFrom === identity);
+      return identity;
+    },
+    inspectReadiness: async () => {
+      if (++reads === 1) throw new PublicationAdminError('unauthorized');
+      return { version: 'm5-admin-technical-readiness-v1' } as never;
+    },
+  });
+  const response = await handleAdminRequest(request('/api/admin/readiness'), h.services, { kind: 'readiness' });
+  assert.equal(response.status, 200);
+  assert.equal(reads, 2);
+  assert.deepEqual(recoveries, [false, true]);
 });

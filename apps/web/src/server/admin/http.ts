@@ -9,7 +9,9 @@ import {
 import {
   AdminOnlineIdentityError,
   CatalogReadError,
+  OrderPresentationReadError,
   PartnerSubscriptionError,
+  PublicationAdminError,
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
 import type { ConfigRejectionCode } from '../../shared/config-rejection.ts';
@@ -241,7 +243,11 @@ export function sessionRefreshResponse(): Response {
 /** Shopify refused a read after authentication with 401: usually another request's online
  * exchange for the same staff session revoked the grant this request authenticated with (#480). */
 export function onlineGrantRejected(error: unknown): boolean {
-  return error instanceof CatalogReadError && error.kind === 'http_error' && error.status === 401;
+  return (
+    (error instanceof CatalogReadError && error.kind === 'http_error' && error.status === 401) ||
+    (error instanceof PublicationAdminError && error.kind === 'unauthorized') ||
+    (error instanceof OrderPresentationReadError && error.status === 401)
+  );
 }
 
 /** Runs an authenticated Shopify read. If Shopify refuses the request's online grant, the request
@@ -363,7 +369,9 @@ export async function handleAdminRequest(
   // Viewing billing is not: it reads the subscription with the app's Partner credential and needs
   // only read permission, like the catalog. Billing management happens in Shopify's own billing
   // page, and choosing the Free product re-authenticates fresh below. A fresh exchange here also
-  // revoked the online token every concurrent read of the same screen was using (#480).
+  // revoked the online token every concurrent read of the same screen was using (#480, #482).
+  // Decision (Dec 2026, owner-delegated, #781): this narrows #451, which listed the billing route
+  // as staff-sensitive; the billing view takes the reused grant within the 5-minute reuse cap.
   const authenticated = await authenticateAdmin(
     request,
     services,
@@ -472,7 +480,7 @@ export async function handleAdminRequest(
     if (request.method === 'GET') {
       if (route.kind === 'readiness')
         return services.inspectReadiness
-          ? adminJson(200, await services.inspectReadiness(actor))
+          ? adminJson(200, await readWithCurrentGrant(request, services, actor, services.inspectReadiness))
           : adminJson(503, { error: 'Readiness service unavailable' });
       if (route.kind === 'list') {
         const query = (url.searchParams.get('q') ?? '').trim();
@@ -518,7 +526,10 @@ export async function handleAdminRequest(
     const body = await bodyObject(request);
     if (!body || 'shop' in body || 'shopId' in body || 'staffId' in body)
       return configRejected(services, 'command', 'INVALID_COMMAND', { error: 'Invalid command' });
-    const source = await services.catalog.get(actor, route.productId);
+    // A pure read before any effect of the command, so only it is repeated after a revoked grant.
+    const source = await readWithCurrentGrant(request, services, actor, (current) =>
+      services.catalog.get(current, route.productId),
+    );
     if (!source || source.id !== route.productId) return adminJson(404, { error: 'Product not found' });
     if (request.method === 'POST' && body.action === 'choose-free-product') {
       if (
