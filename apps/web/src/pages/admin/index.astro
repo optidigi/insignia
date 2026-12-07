@@ -1,0 +1,6 @@
+---
+import { adminRedirect } from '../../server/admin/embedded-redirect';
+
+// `/admin` has no page of its own; Home is the app's entry (the configured application_url).
+return adminRedirect(Astro.url, '/admin/home');
+---
