@@ -6,6 +6,7 @@ import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { isShopifyBusy } from '../shared/admin-request.ts';
+import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { configRejectionFrom } from '../shared/config-rejection.ts';
 import { productEditorReturnPath } from '../shared/products-return-path.ts';
@@ -437,10 +438,7 @@ const uid = () => crypto.randomUUID();
 
 /** Long enough to read a sentence; the host toast and the in-page fallback use the same time. */
 const FEEDBACK_MS = 8000;
-type HostToast = { show(message: string, options?: { duration?: number }): unknown };
-/** Shopify's toast sits above its own bottom bar; the in-page banner is only the fallback without a host. */
-const hostToast = (): HostToast | undefined =>
-  (window as unknown as { shopify?: { toast?: HostToast } }).shopify?.toast;
+// Shopify's toast sits above its own bottom bar; the in-page banner is only the fallback without a host.
 
 // Names update the draft as you type. Enter finishes this field, not the whole configuration.
 function finishNameEdit(event: KeyboardEvent) {

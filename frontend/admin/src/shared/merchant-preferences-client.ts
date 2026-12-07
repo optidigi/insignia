@@ -98,15 +98,19 @@ export function createMerchantPreferencesClient(
     restore(view);
     // Resume only the exact original saved intent, with its original key and authority.
     // A rejected CAS has a known outcome; read the latest store state afterwards.
+    let resumed = false;
     for (const section of sections) {
       const operation = pending[section];
       if (!operation) continue;
+      resumed = true;
       try {
         await send(operation);
       } catch (error) {
         if (!(error instanceof MerchantPreferencesConflictError)) throw error;
       }
     }
+    // Nothing was resumed: the first read is already the latest store state.
+    if (!resumed) return view;
     return (current = MerchantPreferencesViewSchema.parse(await request(endpoint)));
   }
   async function save(
@@ -136,6 +140,18 @@ export function createMerchantPreferencesClient(
     pending[section] = operation;
     return send(operation);
   }
+  /**
+   * Try again after a failed save. An unresolved write is resent alone with its original key, so a commit whose
+   * answer was lost settles as saved rather than racing a second write. Only with nothing pending is a new write sent.
+   */
+  async function retry(
+    section: Section,
+    value: MerchantGuidance | MerchantCustomerWordingOverlays | MerchantNotifications,
+    observedVersion: string | undefined,
+  ): Promise<MerchantPreferencesView> {
+    const prior = pending[section];
+    return prior ? send(prior) : save(section, value, observedVersion);
+  }
   return {
     read: () => queued(load),
     saveGuidance: (guidance: MerchantGuidance) => {
@@ -149,6 +165,10 @@ export function createMerchantPreferencesClient(
     saveNotifications: (notifications: MerchantNotifications) => {
       const observedVersion = current?.notificationsVersion;
       return queued(() => save('notifications', notifications, observedVersion));
+    },
+    retryNotifications: (notifications: MerchantNotifications) => {
+      const observedVersion = current?.notificationsVersion;
+      return queued(() => retry('notifications', notifications, observedVersion));
     },
   };
 }
