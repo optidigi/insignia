@@ -66,7 +66,6 @@ export async function readOrderPresentation(
   }
   return { orderName: label(order.name), lines };
 }
-/** Read-only transport constructed only after online staff and installation checks. */
 /** A non-OK HTTP answer to an order presentation read; 401 means Shopify refused the online grant. */
 export class OrderPresentationReadError extends Error {
   constructor(readonly status: number) {
@@ -74,6 +73,7 @@ export class OrderPresentationReadError extends Error {
     this.name = 'OrderPresentationReadError';
   }
 }
+/** Read-only transport constructed only after online staff and installation checks. */
 export function createOrderPresentationTransport(input: {
   shop: string;
   accessToken: string;
