@@ -485,8 +485,9 @@ for (const releaseMode of [
         sdkExchanges++;
         assert.equal(String(url), `https://${shop}/admin/oauth/access_token`);
         assert.equal(JSON.parse(String(init?.body)).client_id, client);
+        // Like Shopify (#480): each online exchange issues a new token and revokes the session's previous one.
         return Response.json({
-          access_token: 'synthetic-online-grant',
+          access_token: `synthetic-online-grant-${sdkExchanges}`,
           scope: 'read_products,write_products,read_cart_transforms,read_validations',
           expires_in: 3600,
           associated_user_scope: 'read_products,write_products,read_cart_transforms,read_validations',
@@ -554,7 +555,11 @@ for (const releaseMode of [
           });
         }
         assert.equal(address, `https://${shop}/admin/api/2026-07/graphql.json`);
-        assert.equal(new Headers(required(init).headers).get('x-shopify-access-token'), 'synthetic-online-grant');
+        // A publish that provisions signing must adopt the signing exchange's grant, not reuse its revoked one.
+        if (
+          new Headers(required(init).headers).get('x-shopify-access-token') !== `synthetic-online-grant-${sdkExchanges}`
+        )
+          return new Response('revoked', { status: 401 });
         if (/^mutation\b/.test(query)) {
           adminMutations++;
           if (signing && query.includes('InsigniaSet')) {
