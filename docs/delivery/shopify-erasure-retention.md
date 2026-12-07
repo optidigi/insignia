@@ -72,7 +72,10 @@ events without the retained fingerprints. The raw shop and installation
 identifiers are erased.
 
 Pending Shopify customer data deliveries and staged exports hold shop erasure
-before deletion. The restore procedure checks the same condition before
+before deletion. A generic `app/uninstalled` receipt is not such a delivery: it
+stops counting as unresolved once each generation it may name is fenced or
+proven uninstalled by its own private callback
+([lifecycle runbook](../../deployment/lifecycle/README.md)). The restore procedure checks the same condition before
 importing shop fences. Independently staged customer fences also need
 disposition where their installation scope cannot be proved. Successor erasure
 needs independently qualified evidence that binds the privacy request to that
