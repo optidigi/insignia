@@ -140,6 +140,18 @@ export function createMerchantPreferencesClient(
     pending[section] = operation;
     return send(operation);
   }
+  /**
+   * Try again after a failed save. An unresolved write is resent alone with its original key, so a commit whose
+   * answer was lost settles as saved rather than racing a second write. Only with nothing pending is a new write sent.
+   */
+  async function retry(
+    section: Section,
+    value: MerchantGuidance | MerchantCustomerWordingOverlays | MerchantNotifications,
+    observedVersion: string | undefined,
+  ): Promise<MerchantPreferencesView> {
+    const prior = pending[section];
+    return prior ? send(prior) : save(section, value, observedVersion);
+  }
   return {
     read: () => queued(load),
     saveGuidance: (guidance: MerchantGuidance) => {
@@ -153,6 +165,10 @@ export function createMerchantPreferencesClient(
     saveNotifications: (notifications: MerchantNotifications) => {
       const observedVersion = current?.notificationsVersion;
       return queued(() => save('notifications', notifications, observedVersion));
+    },
+    retryNotifications: (notifications: MerchantNotifications) => {
+      const observedVersion = current?.notificationsVersion;
+      return queued(() => retry('notifications', notifications, observedVersion));
     },
   };
 }

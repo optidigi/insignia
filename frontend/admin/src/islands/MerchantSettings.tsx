@@ -23,6 +23,7 @@ import {
   customerEmailSettingRetry,
   initialCustomerEmailSettingState,
 } from '../shared/customer-email-setting-state.js';
+import { hostToast } from '../shared/host-toast.js';
 import {
   createMerchantPreferencesClient,
   MerchantPreferencesConflictError,
@@ -51,10 +52,6 @@ const destinations = [
   },
 ] as const;
 const automaticLanguageValue = 'automatic';
-type HostToast = { show(message: string, options?: { duration?: number }): unknown };
-/** Shopify's toast confirms an immediate save; the page's own status text is the fallback without a host. */
-const hostToast = (): HostToast | undefined =>
-  (window as unknown as { shopify?: { toast?: HostToast } }).shopify?.toast;
 
 function MerchantSettings({ real = false }: { real?: boolean }) {
   const [canReadPrivacy, setCanReadPrivacy] = useState(false);
@@ -106,7 +103,10 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
     const operation = ++emailOperation.current;
     dispatchEmail({ type: 'change-requested', operation, enabled });
     try {
-      const view = await client.saveNotifications({ customerArtworkEmail: enabled });
+      // Try again resumes the unresolved write alone; only a fresh change sends a new one.
+      const view = retry
+        ? await client.retryNotifications({ customerArtworkEmail: enabled })
+        : await client.saveNotifications({ customerArtworkEmail: enabled });
       if (mounted.current)
         dispatchEmail({ type: 'save-succeeded', operation, enabled: view.notifications.customerArtworkEmail });
     } catch (error) {
@@ -123,24 +123,9 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
   const emailSaving = emailState.phase === 'saving';
   const emailNotice = emailState.phase === 'ready' || emailState.phase === 'loading' ? emailState.notice : null;
   const emailRetry = customerEmailSettingRetry(emailState);
-  const [emailSavedInPage, setEmailSavedInPage] = useState(false);
   useEffect(() => {
     // One confirmation per completed save (operation), not per render or reload.
-    if (emailNotice !== 'saved') {
-      setEmailSavedInPage(false);
-      return;
-    }
-    let shown = false;
-    try {
-      const toast = hostToast();
-      if (toast) {
-        toast.show(translateUi('settings:customerEmail.notice.saved'));
-        shown = true;
-      }
-    } catch {
-      // Fall back to the page's own status text.
-    }
-    setEmailSavedInPage(!shown);
+    if (emailNotice === 'saved') hostToast()?.show(translateUi('settings:customerEmail.notice.saved'));
   }, [emailNotice, emailState.operation]);
   useLayoutEffect(() => {
     if (emailSaving || !restoreEmailFocus.current) return;
@@ -168,6 +153,12 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
         ]
       : destinations;
   const { t: translateUi } = useAdminLocale();
+  // Shopify's toast confirms an immediate save; the page's own status text is the fallback without a host.
+  const emailStatus = emailSaving
+    ? translateUi('settings:customerEmail.saving')
+    : emailNotice === 'saved' && !hostToast()
+      ? translateUi('settings:customerEmail.notice.saved')
+      : '';
   const [languageState, dispatchLanguage] = useReducer(languagePreferenceReducer, createLanguagePreferenceState());
   const languagePreference = selectedLanguagePreference(languageState) ?? automaticLanguageValue;
   const languagePending = languageState.status === 'changing';
@@ -267,24 +258,32 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
             <s-paragraph>{translateUi('settings:customerEmail.unavailable')}</s-paragraph>
           ) : (
             <s-stack gap="base">
-              <s-switch
-                id="customer-artwork-email"
-                ref={emailField}
-                label={translateUi('settings:customerEmail.label')}
-                details={translateUi(
-                  emailState.phase === 'ready' && !emailState.canEdit
-                    ? 'settings:customerEmail.readOnly'
-                    : 'settings:customerEmail.details',
-                )}
-                checked={emailChecked === true}
-                disabled={emailChecked === null || emailSaving || (emailState.phase === 'ready' && !emailState.canEdit)}
-                onChange={(event) => void chooseCustomerEmail(event.currentTarget.checked)}
-              />
-              {(emailSaving || emailSavedInPage) && (
-                <s-text color="subdued" data-customer-email-status>
-                  {translateUi(emailSaving ? 'settings:customerEmail.saving' : 'settings:customerEmail.notice.saved')}
-                </s-text>
-              )}
+              {/* The status sits with its switch, outside the stack gap, so the empty region adds no space. */}
+              <div>
+                <s-switch
+                  id="customer-artwork-email"
+                  ref={emailField}
+                  label={translateUi('settings:customerEmail.label')}
+                  details={translateUi(
+                    emailState.phase === 'ready' && !emailState.canEdit
+                      ? 'settings:customerEmail.readOnly'
+                      : 'settings:customerEmail.details',
+                  )}
+                  checked={emailChecked === true}
+                  disabled={
+                    emailChecked === null || emailSaving || (emailState.phase === 'ready' && !emailState.canEdit)
+                  }
+                  onChange={(event) => void chooseCustomerEmail(event.currentTarget.checked)}
+                />
+                {/* Present before its text changes, so screen readers announce Saving… and the in-page confirmation. */}
+                <div role="status" aria-live="polite" aria-atomic="true" data-customer-email-status>
+                  {emailStatus && (
+                    <s-box paddingBlockStart="small-200">
+                      <s-text color="subdued">{emailStatus}</s-text>
+                    </s-box>
+                  )}
+                </div>
+              </div>
               {emailNotice && emailNotice !== 'saved' && (
                 <s-banner tone={emailNotice === 'changed-elsewhere' ? 'info' : 'warning'}>
                   <s-paragraph>{translateUi(`settings:customerEmail.notice.${emailNotice}`)}</s-paragraph>

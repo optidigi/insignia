@@ -10,6 +10,8 @@ type Scenario = {
   canEdit?: boolean;
   /** How the next save answers: saved (default), a server error, or a version conflict after another change. */
   save?: 'saved' | 'error' | 'conflict';
+  /** Answers for the next saves, before falling back to `save`. */
+  saveOutcomes?: ('saved' | 'error')[];
   /** Holds each save's answer until the test releases it. */
   hold?: { release?: () => void };
   /** Without Shopify's toast (no host), the page confirms in its own status text. */
@@ -60,9 +62,9 @@ async function openSettings(t: Parameters<typeof browserFixture>[0], scenario: S
         : route.fulfill({ json: view });
     const body = request.postDataJSON() as { notifications: { customerArtworkEmail: boolean } };
     scenario.saves?.push({ key: request.headers()['idempotency-key'] ?? null, body });
-    if (scenario.save === 'error')
-      return route.fulfill({ status: 503, json: { error: 'Store preferences unavailable' } });
-    if (scenario.save === 'conflict') {
+    const outcome = scenario.saveOutcomes?.shift() ?? scenario.save;
+    if (outcome === 'error') return route.fulfill({ status: 503, json: { error: 'Store preferences unavailable' } });
+    if (outcome === 'conflict') {
       // Another staff member already turned it off.
       view = { ...view, notificationsVersion: '4', notifications: { customerArtworkEmail: false } };
       return route.fulfill({
@@ -194,14 +196,20 @@ test('a change shows Saving… while it is saved and Shopify confirms it once', 
   const page = await openSettings(t, { hold });
   const control = emailSwitch(page);
   await control.click({ trial: true });
+  // Screen readers hear the progress because the polite status region exists before its text changes.
+  await status(page).waitFor({ state: 'attached' });
+  assert.equal(await status(page).getAttribute('role'), 'status');
+  assert.equal((await status(page).innerText()).trim(), '');
+  const region = await status(page).elementHandle();
   await control.click();
   await status(page).filter({ hasText: 'Saving…' }).waitFor();
+  assert.equal(await region?.evaluate((node) => node.isConnected), true, 'the same live region announces each change');
   assert.equal(await control.isDisabled(), true, 'one save at a time');
   assert.deepEqual(await toasts(page), []);
   hold.release?.();
   await page.waitForFunction(() => (window as unknown as { insigniaToasts: string[] }).insigniaToasts.length === 1);
   assert.deepEqual(await toasts(page), ['Setting saved.']);
-  assert.equal(await status(page).count(), 0, 'the toast is the confirmation');
+  assert.equal((await status(page).innerText()).trim(), '', 'the toast is the confirmation');
   assert.equal(await control.isChecked(), false);
   // Keyboard users keep their place on the switch after the save.
   await page.waitForFunction(() => document.activeElement?.id === 'customer-artwork-email');
@@ -215,7 +223,7 @@ test('without Shopify toast the page confirms the save in its own status text', 
   await status(page).filter({ hasText: 'Setting saved.' }).waitFor();
 });
 
-test('a failed save offers Try again, which saves the same change', { timeout: 30000 }, async (t) => {
+test('a failed save offers Try again, which resumes only the unresolved change', { timeout: 30000 }, async (t) => {
   const saves: { key: string | null; body: unknown }[] = [];
   const scenario: Scenario = { save: 'error', saves };
   const page = await openSettings(t, scenario);
@@ -224,18 +232,18 @@ test('a failed save offers Try again, which saves the same change', { timeout: 3
   await control.click();
   await page.getByText('Your change couldn’t be saved. Try again.', { exact: true }).waitFor();
   assert.deepEqual(await toasts(page), []);
-  scenario.save = 'saved';
+  // The resumed write saves; any further new write would fail, so a second write would report a false failure.
+  scenario.saveOutcomes = ['saved'];
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await page.waitForFunction(() => (window as unknown as { insigniaToasts: string[] }).insigniaToasts.length === 1);
   assert.equal(await control.isChecked(), false);
   assert.equal(await page.getByText('Your change couldn’t be saved. Try again.', { exact: true }).count(), 0);
   // The retry button leaves with its banner; focus returns to the switch instead of the document.
   await page.waitForFunction(() => document.activeElement?.id === 'customer-artwork-email');
-  // The unresolved first write is resumed with its original key before the retried change.
+  // Try again resends the unresolved first write with its original key, and nothing else.
   assert.deepEqual(
     saves.map((save) => (save.body as { notifications: unknown }).notifications),
-    [{ customerArtworkEmail: false }, { customerArtworkEmail: false }, { customerArtworkEmail: false }],
+    [{ customerArtworkEmail: false }, { customerArtworkEmail: false }],
   );
   assert.equal(saves[1]?.key, saves[0]?.key);
-  assert.notEqual(saves[2]?.key, saves[0]?.key);
 });
