@@ -1,5 +1,5 @@
 import type { CredentialUnavailableCause } from '@insignia/application';
-import type { DurableCore } from '@insignia/database';
+import { type DurableCore, PurchaseStateError } from '@insignia/database';
 import {
   describeUnexpectedError,
   type Observability,
@@ -76,12 +76,26 @@ function failureCodes(error: unknown): Pick<RuntimeLogDetails, 'failureKind' | '
   if (error instanceof WorkerCredentialError) return { failureKind: `credential.${error.kind}` };
   if (error instanceof Error && error.name === 'ShopifyOrderReadError' && 'kind' in error)
     return { failureKind: `order_read.${String(error.kind)}` as WorkerFailureKind };
+  if (error instanceof PurchaseStateError)
+    return { failureKind: `purchase_state.${error.code.toLowerCase()}` as WorkerFailureKind };
   if (error instanceof Error && error.name === 'UninstallSubscriptionError') {
     const providerCode = (error as { providerCode?: RuntimeLogDetails['providerCode'] }).providerCode;
     return { failureKind: 'uninstall_subscription.unavailable', ...(providerCode ? { providerCode } : {}) };
   }
   const { errorSite } = describeUnexpectedError(error);
   return { failureKind: 'unexpected.error', ...(errorSite ? { errorSite } : {}) };
+}
+
+/**
+ * The fixed codes of a failed job: for one installation also its internal shop id (never its domain).
+ * Never the error's message.
+ */
+export function describeWorkerFailure(
+  error: unknown,
+): Pick<RuntimeLogDetails, 'shopId' | 'installationGeneration' | 'failureKind' | 'providerCode' | 'errorSite'> {
+  if (!(error instanceof WorkerTargetFailure)) return failureCodes(error);
+  const { shopId, installationGeneration } = error.target;
+  return { shopId, installationGeneration, ...failureCodes(error.cause) };
 }
 
 /**
@@ -100,7 +114,7 @@ export function createWorkerFailureReporter(input: {
     try {
       if (failure instanceof WorkerTargetFailure) {
         const { shopId, installationGeneration } = failure.target;
-        details = { ...details, shopId, installationGeneration, ...failureCodes(failure.cause) };
+        details = { ...details, ...describeWorkerFailure(failure) };
         const credential = await input.core.credentials.metadata({ shopId, installationGeneration }).catch(() => null);
         if (credential === undefined) details.credentialState = 'absent';
         else if (credential)

@@ -5,6 +5,7 @@ import type { DurableCore, WebhookQueueHandoffOutcome, WebhookQueueHandoffState 
 import { createObservability, type Observability } from '@insignia/observability';
 import { type JobWithMetadata, PgBoss } from 'pg-boss';
 
+import { describeWorkerFailure } from './failure-detail.js';
 import { assertQueueContract, QUEUE_SCHEMA_VERSION, REFRESH_QUEUE, WEBHOOK_QUEUE } from './queue-contract.js';
 
 export { REFRESH_QUEUE, WEBHOOK_QUEUE } from './queue-contract.js';
@@ -268,14 +269,23 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
             observability.logger.error('webhook_process_failed', { errorClass: 'TransientPayloadExpired' });
           else if (outcome === 'exhausted')
             observability.logger.error('webhook_process_failed', { errorClass: 'WebhookQueueExhausted' });
-          else observability.logger.info('webhook_process_ok', { inboxId: job.id, attempt: job.retryCount });
-        } catch {
+          else
+            observability.logger.info(outcome === 'deferred' ? 'webhook_process_deferred' : 'webhook_process_ok', {
+              inboxId: job.id,
+              attempt: job.retryCount,
+            });
+        } catch (error) {
+          const final = job.retryCount >= job.retryLimit;
           observability.metrics.inbox('failure');
-          observability.metrics.queue(job.retryCount >= job.retryLimit ? 'failure' : 'retry');
-          observability.logger.error('webhook_process_failed', {
+          observability.metrics.queue(final ? 'failure' : 'retry');
+          // An attempt with retries left is expected to fail now and then: e.g. Shopify changes an order
+          // while it is read (`order_read.order_changed`, #794), and a later attempt (a queue retry or the
+          // purchase recovery pass) reads it afresh. Only the last queue attempt logs an error.
+          observability.logger[final ? 'error' : 'warn']('webhook_process_failed', {
             inboxId: job.id,
             attempt: job.retryCount,
             errorClass: 'ProcessingError',
+            ...describeWorkerFailure(error),
           });
           // pg-boss persists serialized thrown errors in job.output on retries
           // and terminal failures. Keep that copy free of arbitrary payloads.
