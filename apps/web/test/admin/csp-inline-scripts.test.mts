@@ -54,6 +54,13 @@ const redirects = new Map([
   ['billing.astro', '/admin/settings/billing'],
   ['privacy.astro', '/admin/settings/privacy'],
   ['settings/methods.astro', '/admin/methods'],
+  ['index.astro', '/admin/home'],
+  ['products/[productId]/index.astro', '/admin/products/111/config'],
+]);
+// Pages without islands, by the status they deliberately answer with.
+const staticPages = new Map([
+  ['unavailable.astro', 503],
+  ['[...path].astro', 404],
 ]);
 const clientDirectivesUsed = (source: string) =>
   new Set((source.match(/\bclient:[\w-]+/g) ?? []).map((directive) => directive.slice('client:'.length)));
@@ -133,6 +140,7 @@ test('every inline script the built admin routes render is allowed by that respo
     const route = `/admin/${file
       .replace(/\.astro$/, '')
       .replace(/(^|\/)index$/, '')
+      .replace('[...path]', 'missing/page')
       .replace(/\[[A-Za-z]+\]/g, (segment) => sample[segment] ?? '1')}`;
     const response: Response = await fetch(`${base}${route}${query}`, { redirect: 'manual' });
     const html = await response.text();
@@ -149,7 +157,8 @@ test('every inline script the built admin routes render is allowed by that respo
       assert.ok(!/<(?:script|astro-island)\b/.test(html), `${route} renders no scripts or islands`);
       continue;
     }
-    assert.equal(response.status, file === 'unavailable.astro' ? 503 : 200, route);
+    const staticPage = staticPages.get(file);
+    assert.equal(response.status, staticPage ?? 200, route);
     const csp = response.headers.get('content-security-policy');
     assert.ok(csp, `${route} sends a CSP`);
     const allowed = scriptHashes(csp, route);
@@ -159,8 +168,12 @@ test('every inline script the built admin routes render is allowed by that respo
       rendered.add(hash);
       assert.ok(allowed.has(hash), `${route} renders an inline script (${hash}) its CSP does not allow`);
     }
-    if (file === 'unavailable.astro') {
-      assert.match(html, /\bdata-admin-unavailable-page\b/, route);
+    if (staticPage) {
+      assert.match(
+        html,
+        file === 'unavailable.astro' ? /\bdata-admin-unavailable-page\b/ : /\bdata-admin-not-found-page\b/,
+        route,
+      );
       continue;
     }
     assert.match(html, /<astro-island\b/, `${route} renders an island`);
