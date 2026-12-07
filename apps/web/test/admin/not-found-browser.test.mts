@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { required } from './support/fixtures.mts';
-import { browserFixture, routePolaris } from './support/selected-browser.mts';
+import { browserFixture, draft, routePolaris, selectedConfigView } from './support/selected-browser.mts';
 
 const host = Buffer.from('admin.shopify.com/store/synthetic').toString('base64');
 const context = new URLSearchParams({ host, shop: 'synthetic.myshopify.com', embedded: '1', locale: 'en' });
@@ -78,4 +78,60 @@ test('admin paths without a page redirect to their owner or render not-found ins
   assert.equal(reached.searchParams.get('shop'), 'synthetic.myshopify.com');
   assert.equal(reached.searchParams.get('host'), host);
   assert.equal(reached.searchParams.get('embedded'), '1');
+});
+
+test('a numeric product id the shop does not have shows not-found; other load failures stay retryable', {
+  timeout: 30000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-not-found-token' };
+  });
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) =>
+    route.fulfill({ body: '', contentType: 'text/javascript' }),
+  );
+  await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
+  let status = 503;
+  await page.route('**/api/admin/products/123456/config', (route) =>
+    route.fulfill({ status, json: { error: status === 404 ? 'Product not found' : 'Admin service unavailable' } }),
+  );
+  const unavailable = page.locator('s-page[heading="Product could not be loaded"]');
+  const notFound = page.locator('[data-admin-not-found-page]');
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+
+  // A failure that may pass keeps Retry; the same Retry then reports Shopify's answer that there is no product.
+  await page.goto(`${server.base}/admin/products/123456/config?${context}`);
+  await unavailable.waitFor();
+  assert.equal(await notFound.count(), 0);
+  status = 404;
+  await retry.click();
+  await notFound.waitFor();
+
+  for (const path of ['/admin/products/123456', '/admin/products/123456/config']) {
+    await page.goto(`${server.base}${path}?${context}`);
+    await notFound.waitFor();
+    await page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
+    assert.equal(await notFound.getAttribute('heading'), 'Page not found', path);
+    await page.getByText('There’s no page at this address. Check the link and try again.').waitFor();
+    assert.equal(await retry.count(), 0, path);
+    assert.equal(await unavailable.count(), 0, path);
+  }
+  await page.locator('[data-admin-not-found-home]').click();
+  await page.waitForURL((url) => url.pathname === '/admin/home');
+  assert.equal(new URL(page.url()).searchParams.get('host'), host);
+
+  // Only the product read says the product is missing; a later 404 is an ordinary load failure.
+  await page.route('**/api/admin/products/111/config', (route) =>
+    route.fulfill({ json: selectedConfigView(draft, '1', true, 'DRAFT', null) }),
+  );
+  await page.route('**/api/admin/methods?view=catalog', (route) =>
+    route.fulfill({ status: 404, json: { error: 'Method not found' } }),
+  );
+  await page.goto(`${server.base}/admin/products/111/config?${context}`);
+  await unavailable.waitFor();
+  assert.equal(await notFound.count(), 0);
+  await retry.waitFor();
 });
