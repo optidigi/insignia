@@ -235,9 +235,10 @@ active generation fails condition 2 and the finalizer stops when a reinstall hap
 
 Known consequence, unchanged from generation 1 today: a request for *N−1* that qualifies while *N*
 is active erases *N−1*'s generation-scoped rows, including its order history, for a merchant who
-is installed again. Shop-wide rows stay. If *N−1* owns the effective publication operation of a
-published configuration, its `publication_operations` rows cannot be deleted (only the current
-generation clears that pointer), so *N−1* stays `dependency_pending` while *N* is active.
+is installed again. Shop-wide rows stay, so *N−1* stays `dependency_pending` while *N* is active
+(an older generation never deletes shop-wide rows). A published configuration does not pin *N−1*'s
+`publication_operations`: reinstall (`startInstallation`) and deactivation clear every effective
+publication pointer, so those rows are erasable once *N−1* qualifies.
 
 Changes:
 
@@ -250,11 +251,13 @@ Changes:
   - `recover_successor_shop_privacy(p_privacy, p_uninstall)` with checks 1–6. It writes the
     decision **before** the fence, then fences quotes and assets and erases payloads exactly like
     `recover_uninstall_privacy`.
-  - Extend the trigger function behind `erase_method_catalog_shop_privacy` (AFTER INSERT on
-    `shop_privacy_fences`). Today it raises `qualified inactive shop erasure required` for a
-    current-generation fence unless an `uninstall_privacy_recoveries` row or a STAGED receipt backs
-    it, so a new generation-2 fence for `6252cc38`, `1a5e8f58` and `0cb4bd8b` would fail. It must
-    also accept a matching successor decision; hence decision before fence. The three shops with
+  - Extend the trigger functions behind `erase_method_catalog_shop_privacy` and
+    `erase_merchant_preferences_shop_privacy` (current generation) and
+    `erase_purchase_labels_shop_privacy` (any generation), all AFTER INSERT on
+    `shop_privacy_fences`. Each raises `qualified inactive shop erasure required` unless an
+    `uninstall_privacy_recoveries` row or a STAGED receipt backs the fence, so a new generation-2
+    fence for `6252cc38`, `1a5e8f58` and `0cb4bd8b` would fail. They must also accept a matching
+    successor decision; hence decision before fence. The three shops with
     an existing generation-2 fence are absorbed by `ON CONFLICT DO NOTHING`, which skips the
     trigger.
   - Extend `recover_pending_uninstall_privacy` to select successor candidates with the same
@@ -332,10 +335,10 @@ Run locally with `corepack pnpm test:database:isolated`, or filtered:
    a reinstall has also deactivated keeps its meaning: its request precedes any callback for *N*.
    Also the reversed order: the callback for *N* collected after the request → held, still
    counted by `uninstall_privacy_status()`.
-4. **Late request for *N−1* while *N* is active**, with a published configuration whose effective
-   operation belongs to *N−1* → generation *N−1* generation-scoped rows are erased where possible
-   and *N−1* stays `dependency_pending` (its `publication_operations` are kept); generation *N*,
-   the published configuration and the shop identity are untouched.
+4. **Late request for *N−1* while *N* is active**, with a configuration *N−1* published and an
+   order → *N−1*'s order and `publication_operations` are erased, *N−1* stays
+   `dependency_pending` on the shop-wide rows; generation *N*, the configuration and its revision,
+   and the shop identity are untouched.
 5. **Reinstall during finalization** (generation *N+1* starts between batches) → shop-wide
    deletion stops (`no_authority` or `dependency_pending`), *N+1* rows are untouched, and the
    state is consistent: each shop-wide table is either fully kept or already empty, and no row
@@ -351,6 +354,26 @@ Run locally with `corepack pnpm test:database:isolated`, or filtered:
 12. **Grace:** a qualifying generation deactivated less than 48 hours ago → no decision yet.
 13. **Alert:** `unrecoveredBlockedReceiptCount` counts a shop with a non-qualifying successor fence,
     and stops counting the shop once its successor decision makes it a target.
+
+### Expected production outcome (read-only preview, 7 December 2026)
+
+Running the successor candidate selection read-only against production selects all six receipts
+(request 0.018–0.161 s after the generation-2 callback; the three existing generation-2 fences name
+the same request). Five have no open data request. **`6252cc38` does:**
+`shop_privacy_has_open_data_request` counts any unprocessed expired transport for the shop, and its
+never-processed generic `app/uninstalled` row (29 Nov 23:50, the "pending forever" generic row) has
+expired into `shopify_expired_transport`. `0cb4bd8b` and `1a5e8f58` hold the same kind of pending
+generic row with live routing; it expires 7 days after receipt (about 8 December) and then blocks
+them the same way. `cover_generic_uninstall_cleanup` would process those rows only once every
+generation up to the ceiling is fenced, so this is circular. After deploy, therefore, expect
+`9931aca5`, `4c1737f1` and `8b1dbb84` to drain automatically and the other three to stay held
+(and counted by the alert) until those generic rows are processed. Resolving it needs either the
+fix for generic uninstall rows that stay pending, or a decision to count only data-request topics
+in the expired-transport branch (a privacy-contract change, not taken here).
+
+Restore exclusions: on `main`, export validation rejects any successor fence
+(`shop erasure successor authority unverified`), so an export from production currently stops on
+the three schema-72 generation-2 fences. Design A's decisions make those fences valid.
 
 Before enabling it on production: an isolated restore of a production checkpoint, applying the
 migration and showing exactly the six shops drain while other shops' counts stay equal, the same
