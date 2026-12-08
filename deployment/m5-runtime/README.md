@@ -465,10 +465,32 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
 Used on staging on 8 December 2026 for `20261207000200` and `20261208000100` (ledger 76 → 77 → 78). Production uses the same commands with `insignia-prod-db-1`, after an isolated restore and dry run of its checkpoint (Deploy next, step 2). The December 2026 production apply of migrations 77–79 has its own [runbook](privacy-apply-2026-12/README.md).
 
 - **Schema owner.** The database's bootstrap role `insignia` (infra `DB_NAME`; `POSTGRES_USER` of the `db` service; a superuser). It owns every application table and function. `psql` inside the `db` container connects as it over the local socket, so no password is read, typed or printed. Never apply a migration as a runtime role.
-- **Why not `dbmate` itself.** The running images carry no `dbmate` and the `db` container has none, and the database port is not published. The wrapper below runs exactly what `dbmate up` runs for one file: the `-- migrate:up` block and `INSERT INTO schema_migrations(version)` in one transaction. It refuses files marked `transaction:false`.
-- **Expected ledger.** The wrapper refuses unless the ledger has exactly the expected row count, ends at the expected version and lacks the new one, and it checks the count again before `COMMIT`. Any failure, including a lock timeout, leaves nothing applied.
+- **Migrator.** The operations image `ghcr.io/optidigi/insignia-heartbeat` carries every migration of its commit, the pinned `dbmate` (`/srv/insignia/bin/dbmate`) and `scripts/operations/guarded-migration.mts`. That command prints exactly what `dbmate up` runs for the **next** migration only: its `-- migrate:up` block and `INSERT INTO schema_migrations(version)`, in one transaction with `lock_timeout` 5 s. It refuses files marked `transaction:false`. It runs with no network; `psql` in the `db` container executes its output. CI checks on every full run that this path builds the same schema as `dbmate up`.
+- **Expected ledger.** You pass the ledger you expect: its row count and last version. The command refuses unless that ledger is a prefix of the image's migrations. In the database, the transaction refuses unless the ledger is exactly that prefix, and checks it again (plus the new version) before `COMMIT`. Any failure, including a lock timeout, leaves nothing applied. It applies only the next file in timestamp order, so a migration merged with an older timestamp than one already applied is refused; give it a new timestamp.
 
-From a checkout of the commit that adds the migration, on the operator machine:
+Use the image of the commit being deployed (staging: the commit `:main` points at), or of the newest commit before it that has images (a docs-only commit has none). The host pulls it from private GHCR: log in first as in **Rollback from GHCR** above if `docker image inspect $IMG` finds nothing. On the operator machine:
+
+```sh
+IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<commit>
+DB=insignia-staging-db-1   # production: insignia-prod-db-1
+# migrate <ledger rows before> <last version before> [--dry-run]
+# psql runs only when the command succeeded; a pull failure or refused ledger stops before it.
+migrate() { ssh -o BatchMode=yes prod "sql=\$(docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /srv/insignia/bin/node $IMG scripts/operations/guarded-migration.mts $*) && printf '%s\n' \"\$sql\" | docker exec -i $DB psql -X -U insignia -d insignia"; }
+```
+
+1. **Baseline** (read-only, `SET default_transaction_read_only=on`): `SELECT count(*), max(version) FROM schema_migrations`, the ACL digests, and the rows the migration touches. Compare the count with the image: `ssh -o BatchMode=yes prod "docker run --rm --network none --entrypoint ls $IMG packages/database/migrations" | wc -l`.
+2. **Checkpoint**, DB only, kept in a `0700` directory under the operator's home on the host:
+   ```sh
+   ssh -o BatchMode=yes prod 'umask 077; d=$HOME/tmp/insignia-<env>-checkpoint-<date>; mkdir -p "$d"
+     docker exec <db container> pg_dump -U insignia -d insignia -Fc > "$d/pre-<version>.dump"
+     sha256sum "$d/pre-<version>.dump"; docker exec -i <db container> pg_restore -l < "$d/pre-<version>.dump" | grep -c "TABLE DATA"'
+   ```
+   Delete it once the readback passes. Keep it if anything is off.
+3. **Dry run** on the live database, rolled back: `migrate <rows> <last> --dry-run`. The last line must still show the old count.
+4. **Apply**, one migration per run, in order: `migrate <rows> <last>`. The last line must show `<rows>+1` and the new version. Note the UTC time. For the next migration, run it again with the new count and version.
+5. **Read back:** the new objects exist and are owned by `insignia`; runtime privileges match `packages/database/test/web-runtime-grants.test.ts` (check with `has_table_privilege` and `has_function_privilege` for each `insignia_*` role); column, membership and schema digests are unchanged unless the migration's section says otherwise; `docker logs --since <apply time> insignia-<env>-worker-1` shows no level 40/50 lines through at least two reconciliation passes (one every 30 s).
+
+**Images without the migrator** (before this command shipped, such as the frozen production images) and the [December 2026 production apply](privacy-apply-2026-12/README.md) use the same guards from a checkout of the commit that adds the migration. `guarded <file> <rows> <last>` replaces `migrate <rows> <last>` in steps 3 and 4; pipe a dry run through `sed 's/^COMMIT;$/ROLLBACK;/'`:
 
 ```sh
 # guarded <migration file> <ledger rows before> <last version before>
@@ -485,18 +507,6 @@ guarded() {
 DB=insignia-staging-db-1   # production: insignia-prod-db-1
 psql_owner() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c lock_timeout=5s' $DB psql -X -U insignia -d insignia"; }
 ```
-
-1. **Baseline** (read-only, `SET default_transaction_read_only=on`): `SELECT count(*), max(version) FROM schema_migrations`, the ACL digests, and the rows the migration touches.
-2. **Checkpoint**, DB only, kept in a `0700` directory under the operator's home on the host:
-   ```sh
-   ssh -o BatchMode=yes prod 'umask 077; d=$HOME/tmp/insignia-<env>-checkpoint-<date>; mkdir -p "$d"
-     docker exec <db container> pg_dump -U insignia -d insignia -Fc > "$d/pre-<version>.dump"
-     sha256sum "$d/pre-<version>.dump"; docker exec -i <db container> pg_restore -l < "$d/pre-<version>.dump" | grep -c "TABLE DATA"'
-   ```
-   Delete it once the readback passes. Keep it if anything is off.
-3. **Dry run** on the live database, rolled back: `guarded <file> <rows> <last> | sed 's/^COMMIT;$/ROLLBACK;/' | psql_owner`. The ledger must still show the old count.
-4. **Apply**, one file per run, in timestamp order: `guarded <file> <rows> <last> | psql_owner`. The last line must show `<rows>+1` and the new version. Note the UTC time.
-5. **Read back:** the new objects exist and are owned by `insignia`; runtime privileges match `packages/database/test/web-runtime-grants.test.ts` (check with `has_table_privilege` and `has_function_privilege` for each `insignia_*` role); column, membership and schema digests are unchanged unless the migration's section says otherwise; `docker logs --since <apply time> insignia-<env>-worker-1` shows no level 40/50 lines through at least two reconciliation passes (one every 30 s).
 
 ## Bounded deployment and recovery sequence
 

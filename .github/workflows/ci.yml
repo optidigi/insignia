@@ -270,6 +270,10 @@ jobs:
           corepack pnpm db:migrate
           corepack pnpm exec dbmate --no-dump-schema --migrations-dir packages/database/migrations rollback
           corepack pnpm db:migrate
+      - name: Guarded migration command builds the same schema as dbmate up
+        env:
+          INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
+        run: node --test scripts/operations/guarded-migration.test.mts
 
   qualification:
     name: Runtime / qualification
@@ -492,6 +496,10 @@ jobs:
           docker build --file deployment/alerts/Dockerfile.heartbeat --iidfile "$RUNNER_TEMP/insignia-operations-artifact/image.id" "$RUNNER_TEMP/insignia-operations-context"
           image_id=$(cat "$RUNNER_TEMP/insignia-operations-artifact/image.id")
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 128m --entrypoint /srv/insignia/bin/node "$image_id" --input-type=module -e "import {createRequire} from 'node:module';import {collectDatabaseSnapshot} from './scripts/operations/heartbeat-snapshot.mts';import {databaseSnapshot} from './scripts/operations/backup-snapshot.mts';import {createR2ArtworkStorage} from './packages/storage/dist/index.js';const require=createRequire(new URL('./apps/worker/package.json',import.meta.url));require('pg');if(typeof collectDatabaseSnapshot!=='function'||typeof databaseSnapshot!=='function'||typeof createR2ArtworkStorage!=='function')throw Error('Operations dependency closure missing');console.log(JSON.stringify({classification:'OFFLINE_IMAGE_IMPORTS_QUALIFIED_NOT_NATIVE',providerCalls:0}));" > "$RUNNER_TEMP/insignia-operations-artifact/offline-image-probe.json"
+          # The image is also the migrator: the pinned dbmate and the guarded migration command run offline.
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /srv/insignia/bin/dbmate "$image_id" --version | grep -qx "dbmate version $(jq -r .devDependencies.dbmate package.json)"
+          first=$(ls packages/database/migrations | head -1 | cut -c1-14)
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint /srv/insignia/bin/node "$image_id" scripts/operations/guarded-migration.mts 1 "$first" --dry-run | grep -qx 'ROLLBACK;'
           docker save --platform=linux/amd64 --output "$RUNNER_TEMP/insignia-operations-artifact/heartbeat-image.tar" "$image_id"
           sha256sum "$RUNNER_TEMP/insignia-operations-artifact/heartbeat-image.tar" > "$RUNNER_TEMP/insignia-operations-artifact/heartbeat-image.tar.sha256"
       - name: Preserve operations runtime for later gated deployment
