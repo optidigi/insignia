@@ -30,7 +30,7 @@ Pickers activate the existing locale controllers without remounting product or c
 
 ## Changing copy
 
-For translation drafting and quality review, use the project [translation-review skill](../../.agents/skills/insignia-translation-review/SKILL.md). It links the product glossary, locale briefs and review criteria. Proposed terms, AI-reviewed drafts, technical checks and actual target-language screen review have separate evidence statuses.
+For translation drafting and quality review, use the project [translation-review skill](../skills/insignia-translation-review/SKILL.md). It links the product glossary, locale briefs and review criteria. Proposed terms, AI-reviewed drafts, technical checks and actual target-language screen review have separate evidence statuses.
 
 Edit `src/catalogs/en/<audience-or-workflow>.json`, then run `corepack pnpm --filter @insignia/ui-localization build`. Generated key and parameter contracts live under `src/generated`; do not edit those files. Generation rejects duplicate keys, blank messages, unsupported placeholders and incomplete English plural families. Target validation runs on every build and type check. It requires all namespaces and messages, exact placeholder occurrences, the locale’s `Intl.PluralRules` categories and the matching Theme Editor schema labels. Update all five target catalogs when source meaning changes; do not fill untranslated entries with English to pass coverage.
 

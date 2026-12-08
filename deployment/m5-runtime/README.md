@@ -430,7 +430,7 @@ Then deploy that image ID through the usual qualified path, exactly as with a lo
 
 ## Apply a migration through the guarded schema owner
 
-Used on staging on 8 December 2026 for `20261207000200` and `20261208000100` (ledger 76 → 77 → 78). Production uses the same commands with `insignia-prod-db-1`, after an isolated restore and dry run of its checkpoint (Deploy next, step 2).
+Used on staging on 8 December 2026 for `20261207000200` and `20261208000100` (ledger 76 → 77 → 78). Production uses the same commands with `insignia-prod-db-1`, after an isolated restore and dry run of its checkpoint (Deploy next, step 2). The December 2026 production apply of migrations 77–79 has its own [runbook](privacy-apply-2026-12/README.md).
 
 - **Schema owner.** The database's bootstrap role `insignia` (infra `DB_NAME`; `POSTGRES_USER` of the `db` service; a superuser). It owns every application table and function. `psql` inside the `db` container connects as it over the local socket, so no password is read, typed or printed. Never apply a migration as a runtime role.
 - **Why not `dbmate` itself.** The running images carry no `dbmate` and the `db` container has none, and the database port is not published. The wrapper below runs exactly what `dbmate up` runs for one file: the `-- migrate:up` block and `INSERT INTO schema_migrations(version)` in one transaction. It refuses files marked `transaction:false`.

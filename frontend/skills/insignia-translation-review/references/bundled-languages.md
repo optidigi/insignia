@@ -1,6 +1,6 @@
 # Bundled language choices
 
-The current application ships `en`, `nl`, `de`, `fr`, `es` and `it`. The [package README](../../../../packages/localization/README.md) owns runtime coverage and fallback policy. A regional request uses its supported family’s copy while retaining regional formatting; this does not select a Shopify Market or publish a language.
+The current application ships `en`, `nl`, `de`, `fr`, `es` and `it`. The [localization README](../../../localization/README.md) owns runtime coverage and fallback policy. A regional request uses its supported family’s copy while retaining regional formatting; this does not select a Shopify Market or publish a language.
 
 These are the drafting choices used in the current AI-reviewed catalogs, not qualified human linguistic approval. Preserve them when revising nearby messages unless the actual context gives a reason to change them.
 

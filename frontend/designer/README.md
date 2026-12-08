@@ -16,7 +16,7 @@ The customer experience is an Insignia customizer modal opened from Shopify. Sho
 
 ## Integration entry
 
-The current source is part of the Insignia workspace. Read [the handoff](../../docs/frontend-handoff.md) for the selected admin/customer source map and integration boundaries. `corepack pnpm build:designer` emits `dist-library/designer.js` and `designer.css`; its entry is `src/index.ts`. The regular build and `src/main.tsx` are the optional local demo. Both consumers use one `packages/localization` source; no vendored translation archive is needed. Historical screenshot paths below refer to the original standalone development folder and are not shipped build inputs.
+The current source is part of the Insignia workspace. Read the [frontend README](../README.md) for the selected admin/customer source map and integration boundaries. `corepack pnpm build:designer` emits `dist-library/designer.js` and `designer.css`; its entry is `src/index.ts`. The regular build and `src/main.tsx` are the optional local demo. Both consumers use one `frontend/localization` source; no vendored translation archive is needed. Historical screenshot paths below refer to the original standalone development folder and are not shipped build inputs.
 
 ## Runtime and local preview
 
@@ -94,15 +94,15 @@ Verified flows include the empty start, separate chest and back artwork, collaps
 
 The agent checked five garments with one chest print at €87.25 and five with separate chest and back prints at €187.25. A final visual recheck confirmed that the focused print outline follows the artwork proportions, with a separate transparent touch target.
 
-Final captures are in [artifacts/consumer-review](artifacts/consumer-review/), including `desktop-final.png`, `mobile-focused-fixed.png` and `mobile-full-fixed.png`.
+Final captures are in `artifacts/consumer-review/`, including `desktop-final.png`, `mobile-focused-fixed.png` and `mobile-full-fixed.png`.
 
-A follow-up DOM integration check verified focus restoration after dialogs, product return and reopening, plus colour-row removal/Undo with restored quantities and total. Undo remains available beyond the notification timeout. Recreating a removed row or placement retires its earlier Undo action. [The check report](artifacts/interaction-check.json) records the assertions. Local browser control was disabled for this follow-up, so this check covers application state and focus, not layout or native dialog behaviour. Earlier desktop and phone captures precede these interaction-only fixes.
+A follow-up DOM integration check verified focus restoration after dialogs, product return and reopening, plus colour-row removal/Undo with restored quantities and total. Undo remains available beyond the notification timeout. Recreating a removed row or placement retires its earlier Undo action. The check report (`artifacts/interaction-check.json`) records the assertions. Local browser control was disabled for this follow-up, so this check covers application state and focus, not layout or native dialog behaviour. Earlier desktop and phone captures precede these interaction-only fixes.
 
-The typography/layout refinement then used an isolated headless Chromium test browser at 1440 × 1000, 1024 × 768, 768 × 1024, 390 × 844, 320 × 740 and 390 × 560. [The rendered check report](artifacts/refinement/checks.json) records no horizontal overflow or clipped stress-test labels, correct divider alignment, separate preview-control rows, colour-picker selection, and accordion keyboard, interruption, hidden/inert and reduced-motion checks. Axe reported no automated WCAG A/AA violations in those configured states. This is not a full accessibility conformance assessment or a physical-device keyboard test.
+The typography/layout refinement then used an isolated headless Chromium test browser at 1440 × 1000, 1024 × 768, 768 × 1024, 390 × 844, 320 × 740 and 390 × 560. The rendered check report (`artifacts/refinement/checks.json`) records no horizontal overflow or clipped stress-test labels, correct divider alignment, separate preview-control rows, colour-picker selection, and accordion keyboard, interruption, hidden/inert and reduced-motion checks. Axe reported no automated WCAG A/AA violations in those configured states. This is not a full accessibility conformance assessment or a physical-device keyboard test.
 
-Earlier screenshots are in [artifacts/refinement](artifacts/refinement/), named by width and height, such as `1440x1000-full.png` and `390x844-full.png`. This pass also updates the Vite development dependency to 6.4.4; `npm audit` reports zero known vulnerabilities.
+Earlier screenshots are in `artifacts/refinement/`, named by width and height, such as `1440x1000-full.png` and `390x844-full.png`. This pass also updates the Vite development dependency to 6.4.4; `npm audit` reports zero known vulnerabilities.
 
-The subsequent accordion correction replaces the custom icon and animated panel with Polaris icons and immediate toggling. [Its focused check report](artifacts/accordion/checks.json) and desktop/phone open/closed captures in that folder supersede the earlier accordion motion checks.
+The subsequent accordion correction replaces the custom icon and animated panel with Polaris icons and immediate toggling. Its focused check report (`artifacts/accordion/checks.json`) and desktop/phone open/closed captures in that folder supersede the earlier accordion motion checks.
 
 ## Production integration
 
@@ -142,7 +142,7 @@ The customer-facing `/product` page now separates base pricing, saved cart desig
 
 The former grey bands around the white product photo came from sizing a contained image against a different media matte. This page now uses a square white photo frame, without filters or blending. The source JPEG already has a white background; garment pixels and the editor’s existing media treatment are unchanged.
 
-Fresh light/dark captures at 1440, 790, 390 and 320px, six workflow checks, six page/content/media states, source scripts and two independent Sol reviews are in [artifacts/post-cart-review](artifacts/post-cart-review/). Strict TypeScript/production build and all 62 config/model checks pass. The focused browser checks cover saved/draft separation, two designs, updating an earlier entry, Escape/cancel focus return, confirmed switching, long text, illustration and failed-photo recovery. These are local browser/agent results; physical devices, assistive technology and production cart integration remain separate.
+Fresh light/dark captures at 1440, 790, 390 and 320px, six workflow checks, six page/content/media states, source scripts and two independent Sol reviews are in `artifacts/post-cart-review/`. Strict TypeScript/production build and all 62 config/model checks pass. The focused browser checks cover saved/draft separation, two designs, updating an earlier entry, Escape/cancel focus return, confirmed switching, long text, illustration and failed-photo recovery. These are local browser/agent results; physical devices, assistive technology and production cart integration remain separate.
 
 The final edge review caught a cropped portrait phone-case source. A rendered containment check first failed at 288 × 480px inside the 288px square frame. Giving the media a definite positioned containing block fixed the crop; all eight theme/width captures and six edge cases were rerun. The full portrait source now fits without cropping.
 
@@ -151,7 +151,7 @@ The final edge review caught a cropped portrait phone-case source. A rendered co
 
 The first return-page pass kept long content within the viewport but still gave it too much visual weight. The follow-up bounds the initial product name and description to three lines each, with one combined, measured Show product details control. Full merchant text remains in the DOM and expands in place; fitting short copy needs no extra control. Colour names and size quantities have their own rows, while Edit sits beside the design amount. The photo caption is omitted when that colour is already listed in the cart. Short placement names remain visible; only a list that exceeds two lines receives a count disclosure. Owned draft/dialog text is shorter, and the post-cart helper sentence is removed.
 
-[Long-copy evidence](artifacts/post-cart-review/long-copy/) covers 16 long/short, light/dark, 320/390/790/1440px flows, keyboard expansion/collapse and intact merchant text. The new heading regression failed at seven initial lines before the fix. Existing six retained-draft/multi-design workflows still pass. Additional checks cover long size codes, multiple quantity rows, more placements and focus during layout changes. Both Sol reviewers reassessed the final source and rendered long-copy versions. This corrects the earlier claim that simple wrapping alone made those versions ready.
+Long-copy evidence (`artifacts/post-cart-review/long-copy/`) covers 16 long/short, light/dark, 320/390/790/1440px flows, keyboard expansion/collapse and intact merchant text. The new heading regression failed at seven initial lines before the fix. Existing six retained-draft/multi-design workflows still pass. Additional checks cover long size codes, multiple quantity rows, more placements and focus during layout changes. Both Sol reviewers reassessed the final source and rendered long-copy versions. This corrects the earlier claim that simple wrapping alone made those versions ready.
 
 
 ## Explicit option data
