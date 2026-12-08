@@ -154,6 +154,58 @@ test('expiration preserves email-only identity without phones, handles unknown b
   }
 });
 
+test('expired order bytes keep no customer identity a later customers/redact cannot reach', async () => {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const shopDomain = `m${randomUUID().replaceAll('-', '')}.myshopify.com`;
+  const receive = (topic: string, body: object) =>
+    core.webhooks.receive({
+      shopDomain,
+      topic,
+      deliveryId: randomUUID(),
+      apiVersion: '2026-07',
+      triggeredAt: new Date(),
+      eventId: null,
+      name: null,
+      rawBody: Buffer.from(JSON.stringify(body)),
+    });
+  try {
+    const withId = await receive('orders/create', {
+      id: 9101,
+      customer: { id: 9201, email: 'buyer@example.test' },
+      currency: 'EUR',
+      total_price: '12.34',
+    });
+    const emailOnly = await receive('orders/paid', { id: 9102, customer: { email: 'guest@example.test' } });
+    const unsupported = await receive('refunds/create', { id: 9103, customer: { phone: '+31000000000' } });
+    const redact = await receive('customers/redact', {
+      shop_id: 123,
+      customer: { id: 9201, email: 'buyer@example.test' },
+      orders_to_redact: [9101],
+    });
+    const ids = [withId.id, emailOnly.id, unsupported.id, redact.id];
+    await pool.query('update inbox_messages set purge_after=clock_timestamp() where id=any($1)', [ids]);
+    expect((await core.webhooks.eraseExpiredPayloads(100)).erasedIds).toEqual(expect.arrayContaining(ids));
+    const facts = new Map(
+      (
+        await pool.query('select inbox_id,captured_fields from webhook_obligation_facts where inbox_id=any($1)', [ids])
+      ).rows.map((row) => [row.inbox_id, row.captured_fields]),
+    );
+    // Order receipts keep the order ID the discovery closure matches, never who bought it.
+    expect(facts.get(withId.id)).toEqual({ id: '9101', currency: 'EUR', total_price: '12.34' });
+    expect(facts.get(emailOnly.id)).toEqual({ id: '9102' });
+    expect(facts.get(unsupported.id)).toEqual({ id: '9103' });
+    // A privacy body still keeps the identity its unfinished request must be fulfilled for.
+    expect(facts.get(redact.id)).toEqual({
+      shop_id: '123',
+      customer: { id: '9201' },
+      orders_to_redact: ['9101'],
+    });
+  } finally {
+    await Promise.all([core.close(), pool.end()]);
+  }
+});
+
 test('fixed expiry capability cannot erase fresh bytes or grant direct payload/fact writes', async () => {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
@@ -291,7 +343,7 @@ test('JSONB content conversion failures cannot retain expired authenticated byte
     for (const body of [
       '{"shop_id":123,"value":1e1000000}',
       '{"shop_id":123,"value":"\\u0000"}',
-      '{"shop_id":123,"customer":{"id":456}}',
+      '{"shop_id":123,"customer":{"id":456},"orders_to_redact":[]}',
       deeplyNested,
     ]) {
       const receipt = await core.webhooks.receive({
