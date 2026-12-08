@@ -28,18 +28,18 @@
     "aws4fetch": "1.0.20",
     "pg": "8.23.1",
     "pg-boss": "12.40.0",
-    "preact": "11.2.0",
+    "preact": "11.3.0",
     "@insignia/ui-localization": "workspace:*",
     "@insignia/ui-visualizer": "workspace:*"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@shopify/polaris-types": "2.0.0",
-    "@shopify/shopify-api": "15.1.2",
+    "@shopify/shopify-api": "15.1.4",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "pg-boss-v43": "npm:pg-boss@12.35.1",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "typescript": "6.0.3"
   }
 }
