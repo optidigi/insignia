@@ -13,6 +13,7 @@ import AdminResourceTable, {
 } from '../components/AdminResourceTable';
 import AdminValueSummary from '../components/AdminValueSummary';
 import ArtworkArchiveDownload from '../components/ArtworkArchiveDownload';
+import ArtworkStatusBadge from '../components/ArtworkStatusBadge';
 import BatchProductionSheets from '../components/BatchProductionSheets';
 import OrdersDateFilter, { type OrderDateRange } from '../components/OrdersDateFilter';
 import OrdersDisplayOptions, {
@@ -33,7 +34,7 @@ import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { initialOrdersState, ordersReducer, type ServerQuery } from './orders-overview-state';
 
 function isArtworkFilter(value: string): value is ArtworkFilter {
-  return value === 'all' || value === 'needed' || value === 'complete';
+  return value === 'all' || value === 'needed' || value === 'complete' || value === 'unavailable';
 }
 function formatOrderItemCount(quantity: bigint, locale: string, t: ReturnType<typeof useAdminLocale>['t']): string {
   const exact = formatExactCount(quantity, locale);
@@ -69,6 +70,7 @@ function paymentStatusLabel(status: string, t: ReturnType<typeof useAdminLocale>
 
 function artworkStatusLabel(status: ArtworkFilter, t: ReturnType<typeof useAdminLocale>['t']): string {
   if (status === 'all') return t('orders:artwork.all');
+  if (status === 'unavailable') return t('orders:artwork.unavailable');
   return status === 'needed' ? t('orders:artwork.needed') : t('orders:artwork.complete');
 }
 
@@ -173,6 +175,7 @@ function OrdersOverview({
   const artworkLabels = {
     needed: artworkStatusLabel('needed', t),
     complete: artworkStatusLabel('complete', t),
+    unavailable: artworkStatusLabel('unavailable', t),
   };
   const orderLabels = orderColumnLabels(t);
   const timeZone = page?.timeZone ?? 'UTC';
@@ -296,12 +299,14 @@ function OrdersOverview({
   const visible =
     page?.items.filter(
       (item) =>
-        (artworkFilter === 'all' || artworkStatus(item) === artworkFilter) &&
+        (artworkFilter === 'all' || artworkStatus(item, now.getTime()) === artworkFilter) &&
         `${item.orderName ?? ''} ${item.orderId}`
           .toLocaleLowerCase(formatLocale)
           .includes(search.trim().toLocaleLowerCase(formatLocale)),
     ) ?? [];
   const selected = visible.filter((item) => selectedIds.includes(item.purchaseId));
+  // Exports need retained design detail; a selection of only erased orders has nothing to produce.
+  const exportable = selected.some((item) => artworkStatus(item, now.getTime()) !== 'unavailable');
   const allSelected = visible.length > 0 && selected.length === visible.length;
   const someSelected = selected.length > 0 && !allSelected;
   const selectionActive = selected.length > 0;
@@ -361,10 +366,10 @@ function OrdersOverview({
       </div>
       <div class="resource-selection-actions orders-selection-actions">
         <div class="orders-export-action" ref={productionAction}>
-          <BatchProductionSheets purchases={selected} disabled={!productionTools || busy || status !== 'ready'} deny={denyBulk} compact />
+          <BatchProductionSheets purchases={selected} disabled={!productionTools || !exportable || busy || status !== 'ready'} deny={denyBulk} compact />
         </div>
         <div class="orders-export-action" ref={archiveAction}>
-          <ArtworkArchiveDownload purchases={selected} disabled={!productionTools || busy || status !== 'ready'} deny={denyBulk} compact />
+          <ArtworkArchiveDownload purchases={selected} disabled={!productionTools || !exportable || busy || status !== 'ready'} deny={denyBulk} compact />
         </div>
         <div class="orders-mobile-selection-actions">
           <AdminActionChip
@@ -376,7 +381,7 @@ function OrdersOverview({
           />
           <s-menu id="orders-mobile-selection-actions" accessibilityLabel={t('orders:actions.selectionActions')}>
             <s-button
-              disabled={!productionTools || busy || status !== 'ready'}
+              disabled={!productionTools || !exportable || busy || status !== 'ready'}
               onClick={() =>
                 productionAction.current
                   ?.querySelector<HTMLElement>(
@@ -388,7 +393,7 @@ function OrdersOverview({
               {t('orders:actions.productionSheets')}
             </s-button>
             <s-button
-              disabled={!productionTools || busy || status !== 'ready'}
+              disabled={!productionTools || !exportable || busy || status !== 'ready'}
               onClick={() =>
                 archiveAction.current
                   ?.querySelector<HTMLElement>(
@@ -710,12 +715,7 @@ function OrdersOverview({
                             if (key === 'artwork')
                               return (
                                 <ResourceTableCell column={key} key={key}>
-                                  <s-badge
-                                    icon={artworkStatus(item) === 'needed' ? 'incomplete' : 'enabled'}
-                                    tone={artworkStatus(item) === 'needed' ? 'caution' : 'neutral'}
-                                  >
-                                    {artworkStatusLabel(artworkStatus(item), t)}
-                                  </s-badge>
+                                  <ArtworkStatusBadge status={artworkStatus(item, now.getTime())} />
                                 </ResourceTableCell>
                               );
                             if (key === 'methods')

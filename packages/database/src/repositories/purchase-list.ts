@@ -31,9 +31,13 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
       const cursorColumn = input.sort ? sql.ref('c.order_created_at') : sql.ref('c.created_at');
       const term = input.q?.trim().toLowerCase();
       const artwork =
-        input.artwork && input.artwork !== 'all'
-          ? sql`AND (${availableArtwork}) = ${input.artwork === 'complete'}`
-          : sql``;
+        input.artwork === 'complete'
+          ? sql`AND (${availableArtwork})`
+          : input.artwork === 'needed'
+            ? sql`AND (${availableArtwork}) = false AND (${unavailableArtwork}) = false`
+            : input.artwork === 'unavailable'
+              ? sql`AND (${unavailableArtwork})`
+              : sql``;
       const result = await sql<{ purchase_id: string }>`SELECT o.purchase_id::text FROM purchase_orders o
         LEFT JOIN purchase_order_labels l ON l.shop_id=o.shop_id AND l.purchase_id=o.purchase_id
         WHERE o.shop_id=${shopId}
@@ -73,6 +77,14 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
     },
   };
 }
+
+// The same readable design detail as the purchase read model: retained, unexpired, and from the current
+// active installation. A bound order without any can no longer collect artwork (erasure, uninstall or
+// retention expiry, spec §10.4), so it is "unavailable" rather than "needed".
+const unavailableArtwork = sql<boolean>`
+  EXISTS(SELECT 1 FROM purchase_lines pl WHERE pl.purchase_id=o.purchase_id)
+  AND NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND p.payload IS NOT NULL AND p.erased_at IS NULL AND p.expires_at>clock_timestamp()
+    AND EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=p.shop_id AND s.current_generation=p.installation_generation AND i.deactivated_at IS NULL))`;
 
 // Same currently-usable artwork requirement as the selected list presentation.
 // A lock remains audit state, not a promise that expired originals are available.

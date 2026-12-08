@@ -148,7 +148,7 @@ export const PurchaseListQuerySchema = z
     limit: z.number().int().min(1).max(50).default(20),
     sort: z.enum(['date-asc', 'date-desc']).optional(),
     q: z.string().max(128).optional(),
-    artwork: z.enum(['all', 'needed', 'complete']).optional(),
+    artwork: z.enum(['all', 'needed', 'complete', 'unavailable']).optional(),
     createdFrom: date.optional(),
     createdBefore: date.optional(),
   })

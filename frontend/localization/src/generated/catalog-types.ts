@@ -1810,6 +1810,7 @@ export interface AdminMessageTable {
   'orders:artwork.all': object;
   'orders:artwork.complete': object;
   'orders:artwork.needed': object;
+  'orders:artwork.unavailable': object;
   'orders:artworkDownload.action': object;
   'orders:artworkDownload.expired': object;
   'orders:artworkDownload.failed': object;
