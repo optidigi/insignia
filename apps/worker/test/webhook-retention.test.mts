@@ -10,7 +10,7 @@ function logRecord(line: string): Record<string, unknown> {
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
@@ -22,6 +22,7 @@ import { Pool } from 'pg';
 import { type Request as BossRequest, type JobWithMetadata, PgBoss, type SendOptions } from 'pg-boss';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
 import * as durableHandlers from '../dist/handlers.js';
+import { createHeldRowReporter } from '../dist/held-rows.js';
 import type { JobContext, PgBossRuntime } from '../dist/runtime.js';
 import { createPgBossRuntime, REFRESH_QUEUE, WEBHOOK_QUEUE } from '../dist/runtime.js';
 
@@ -403,7 +404,7 @@ test('durable transport selection survives unaudited crash and concurrent locked
 });
 
 test(
-  'processed overdue uninstall blockers retain their safe category through the real public logger',
+  'overdue uninstall blockers alert by safe category through the real public logger only while unresolved',
   postgres,
   async () => {
     let output = '';
@@ -441,24 +442,26 @@ test(
         rawBody,
       });
       assert.equal(await f.core.webhooks.processUninstall(receipt.id), 'unqualified');
-      // Synthetic historical completion; no corrected production path creates it.
-      await f.pool.query("UPDATE inbox_messages SET state='processed' WHERE id=$1", [receipt.id]);
       await f.pool.query(
         `UPDATE inbox_messages SET purge_after=clock_timestamp()+interval '20 milliseconds' WHERE id=$1`,
         [receipt.id],
       );
       await new Promise((resolve) => setTimeout(resolve, 40));
       const result = await durableHandlers.maintainWebhookRetention(f.core, f.queue);
-      assert.ok(result.erasedIds.length > 0);
-      assert.deepEqual(result.unresolvedExpiredIds, []);
-      assert.deepEqual(result.blockedUninstallIds, [receipt.id]);
-      const alert = output
+      assert.ok(result.erasedIds.includes(receipt.id));
+      assert.deepEqual(result.unresolvedExpiredIds, [receipt.id]);
+      const alerts = output
         .trim()
         .split('\n')
         .map(logRecord)
-        .find((record) => record.errorClass === 'UninstallPayloadRetentionBlocked');
+        .filter((record) => record.level === 50);
+      // One class per unresolved receipt: the generic uninstall class duplicated this count.
+      assert.deepEqual(
+        alerts.map((record) => [record.errorClass, record.count]),
+        [['TransientPayloadExpiredUnresolved', 1]],
+      );
+      const [alert] = alerts;
       assert.ok(alert);
-      assert.equal(alert.count, 1);
       assert.deepEqual(Object.keys(alert).sort(), ['count', 'errorClass', 'event', 'level', 'time']);
       const serialized = JSON.stringify(alert);
       for (const privateValue of [shopId, shopDomain, receipt.id, 'orders_to_redact', 'customer'])
@@ -472,6 +475,99 @@ test(
     }
   },
 );
+
+// Processed receipts keep their immutable obligation facts (#488 counts every one), but their payload
+// retention already happened: nothing is blocked, and an error line repeated hourly forever only hides
+// real failures. Only unresolved receipts alert; a class whose last receipt resolves clears at info.
+for (const [category, errorClass] of [
+  ['app/uninstalled', 'TransientPayloadExpiredUnresolved'],
+  ['shop/redact', 'PrivacyRetentionBlocked'],
+  ['unknown', 'UnknownPayloadRetentionBlocked'],
+] as const) {
+  test(
+    `a processed erased ${category} receipt raises no retention error; a pending one does until it resolves`,
+    postgres,
+    async () => {
+      let output = '';
+      const observability = createObservability({
+        stream: new Writable({
+          write(chunk, _encoding, callback) {
+            output += chunk;
+            callback();
+          },
+        }),
+      });
+      const f = await fixture({ observability });
+      try {
+        const overdue = async () => {
+          let id: string;
+          if (category === 'unknown') {
+            // Routing lost without a recorded topic, as in the database suite's unindexed receipt.
+            id = randomUUID();
+            const payload = Buffer.from('synthetic unknown payload');
+            await f.pool.query(
+              `INSERT INTO inbox_messages(id,source,payload,payload_sha256,received_at,retention_class,purge_after)
+            VALUES($1,'shopify',$2,$3,clock_timestamp(),'shopify-webhook',clock_timestamp()+interval '1 hour')`,
+              [id, payload, createHash('sha256').update(payload).digest('hex')],
+            );
+          } else {
+            id = (
+              await f.core.webhooks.receive({
+                shopDomain: `m${randomUUID().replaceAll('-', '')}.myshopify.com`,
+                deliveryId: randomUUID(),
+                topic: category,
+                apiVersion: '2026-07',
+                triggeredAt: new Date(),
+                eventId: null,
+                name: null,
+                rawBody: Buffer.from(
+                  JSON.stringify(category === 'shop/redact' ? { shop_id: 456 } : { id: '456', myshopify_domain: null }),
+                ),
+              })
+            ).id;
+          }
+          await f.pool.query(
+            `UPDATE inbox_messages SET purge_after=clock_timestamp()+interval '20 milliseconds' WHERE id=$1`,
+            [id],
+          );
+          return id;
+        };
+        const held = createHeldRowReporter();
+        const pass = async () => {
+          output = '';
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          await durableHandlers.maintainWebhookRetention(f.core, f.queue, held);
+          return output
+            .trim()
+            .split('\n')
+            .filter(Boolean)
+            .map(logRecord)
+            .filter((record) => String(record.event).startsWith('queue_job_reject'))
+            .map((record) => [record.level, record.event, record.errorClass, record.count]);
+        };
+        const processed = await overdue();
+        // Synthetic completion before byte expiry; the facts row is still written and still counted.
+        await f.pool.query("UPDATE inbox_messages SET state='processed' WHERE id=$1", [processed]);
+        assert.deepEqual(await pass(), []);
+        assert.equal(
+          required(
+            await f.pool.query('SELECT count(*)::int AS count FROM webhook_obligation_facts WHERE inbox_id=$1', [
+              processed,
+            ]),
+          ).rows[0].count,
+          1,
+        );
+        const pending = await overdue();
+        assert.deepEqual(await pass(), [[50, 'queue_job_rejected', errorClass, 1]]);
+        await f.pool.query("UPDATE inbox_messages SET state='processed' WHERE id=$1", [pending]);
+        assert.deepEqual(await pass(), [[30, 'queue_job_rejection_cleared', errorClass, undefined]]);
+        assert.deepEqual(await pass(), []);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+}
 
 test(
   'real PostgreSQL unsupported receipt blockers stay bounded and alert without losing economic sole facts',

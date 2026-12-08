@@ -605,7 +605,6 @@ const RUNTIME_ERROR_CLASSES = [
   'WebhookQueueExhausted',
   'TransientPayloadExpiredUnresolved',
   'PrivacyRetentionBlocked',
-  'UninstallPayloadRetentionBlocked',
   'UnknownPayloadRetentionBlocked',
   'UnsupportedPayloadRetentionBlocked',
   'UninstallRecoveryUnresolved',
