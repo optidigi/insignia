@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, type SpawnSyncReturns, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -686,4 +687,40 @@ test('one release workflow releases the app and the site together', () => {
   // Walking back needs the whole set: a commit missing any image (or its sha- tag) is skipped.
   assert.match(release, /has_all\(\) \{\n {12}local image repo code\n {12}for image in \$IMAGES; do/);
   assert.match(release, /if has_all "\$c"; then found=\$c; break; fi/);
+});
+test('custody reads a just-pushed tag again while GHCR still reports it unknown, then gives up', () => {
+  const images = readFileSync(join(root, '.github/workflows/images.yml'), 'utf8');
+  const functions = [...images.matchAll(/\n {10}pushed_digest\(\) \{\n[\s\S]*?\n {10}\}\n/g)].map(([body]) => body);
+  assert.equal(functions.length, 2);
+  assert.equal(functions[0], functions[1]);
+  assert.equal((images.match(/=\$\(pushed_digest "\$ref(?::main)?"\)\n/g) ?? []).length, 2);
+  const temp = mkdtempSync(join(tmpdir(), 'insignia-pushed-'));
+  const skopeo = stubbed(
+    'skopeo',
+    `count=$(( $(cat "$RUNNER_TEMP/count" 2>/dev/null || echo 0) + 1 )); echo "$count" > "$RUNNER_TEMP/count"
+if (( count <= FAILURES )); then echo "manifest unknown" >&2; exit 1; fi
+printf '{"schemaVersion":2}'`,
+  );
+  writeFileSync(join(skopeo.bin, 'sleep'), '#!/usr/bin/env bash\n', { mode: 0o755 });
+  try {
+    const run = (failures: number) => {
+      rmSync(join(temp, 'count'), { force: true });
+      return bash(`${functions[0]}\npushed_digest ghcr.io/o/insignia-web:sha-1`, {
+        PATH: skopeo.PATH,
+        RUNNER_TEMP: temp,
+        FAILURES: String(failures),
+      });
+    };
+    const digest = `sha256:${createHash('sha256').update('{"schemaVersion":2}').digest('hex')}`;
+    const late = run(3);
+    assert.equal(late.status, 0, late.stderr);
+    assert.equal(late.stdout.trim(), digest);
+    const gone = run(5);
+    assert.notEqual(gone.status, 0);
+    assert.match(gone.stderr, /::error::Cannot read ghcr\.io\/o\/insignia-web:sha-1 after pushing it/);
+    assert.equal(readFileSync(join(temp, 'count'), 'utf8').trim(), '5');
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+    rmSync(skopeo.bin, { recursive: true, force: true });
+  }
 });

@@ -44,11 +44,12 @@ check_functions() {
   timed 'Artifact manifest' node scripts/functions/artifact-manifest.mts
 }
 
-# SHARD=i/n runs one node --test shard of the same files as the package test script.
+# SHARD=i/n runs one node --test shard of the browser files only: CI's runtime web-backend job runs
+# every other web test file against PostgreSQL.
 check_web() {
   if [[ -n ${SHARD:-} ]]; then
-    timed "Web tests $SHARD" corepack pnpm --filter @insignia/web exec node --test --test-shard="$SHARD" \
-      'test/*.test.mts' 'test/admin/*.test.mts' 'test/artwork/*.test.mts'
+    timed "Web browser tests $SHARD" corepack pnpm --filter @insignia/web exec node --test --test-shard="$SHARD" \
+      'test/*browser*.test.mts' 'test/admin/*browser*.test.mts' 'test/artwork/*browser*.test.mts'
   else
     timed 'Web tests' corepack pnpm --filter @insignia/web test
   fi
