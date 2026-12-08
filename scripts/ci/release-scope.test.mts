@@ -16,7 +16,7 @@ test('release-path changes select packaging and images on pull requests', () => 
     'scripts/ci/package-operations.mts',
     'scripts/operations/heartbeat-snapshot.mts',
     'apps/site/Dockerfile',
-    '.github/workflows/runtime.yml',
+    '.github/workflows/ci.yml',
     'apps/web/package.json',
     'pnpm-lock.yaml',
     '.node-version',
@@ -55,6 +55,11 @@ test('pull requests read the actual commit diff', () => {
     const scope = (head: string) => classifyReleaseScope({ cwd, event: 'pull_request', headRef: 'fix/x', base, head });
     assert.deepEqual(scope(product), { release: false, reason: 'NO_RELEASE_PATH_CHANGE' });
     assert.deepEqual(scope(release), { release: true, reason: 'RELEASE_PATH_CHANGED' });
+    // A merge group is a pull request's merged result: it packages only when a release path changed.
+    const group = (head: string) => classifyReleaseScope({ cwd, event: 'merge_group', base, head });
+    assert.deepEqual(group(product), { release: false, reason: 'NO_RELEASE_PATH_CHANGE' });
+    assert.deepEqual(group(release), { release: true, reason: 'RELEASE_PATH_CHANGED' });
+    assert.equal(classifyReleaseScope({ cwd, event: 'merge_group' }).release, true);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
