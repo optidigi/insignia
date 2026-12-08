@@ -438,20 +438,22 @@ Production is frozen. Every production deploy needs the owner's go. Nothing prom
 - the verifier image's code manifest can be read;
 - the production ledger has exactly the commit's migrations, and lists any missing ones in the order to apply them;
 - the release profile exists in the commit and belongs to the production app;
-- the EUR value's `activeVersionRef` and `functionsSourceCommit` match that profile ([#792](https://github.com/optidigi/insignia/issues/792)).
+- web's startup parser accepts the EUR value, and its `activeVersionRef` and `functionsSourceCommit` match that profile ([#792](https://github.com/optidigi/insignia/issues/792)).
 
 When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VERIFIER_MANIFEST_SHA256` is derived the same way as the infra tracker's `DERIVE` line. It exits 1 and lists every mismatch otherwise.
 
-1. Read the production ledger, read-only, through the schema owner:
+1. On the production host, read the ledger in a read-only session and copy `prod-ledger.txt` to where you run step 2:
    ```sh
-   psql -At -c 'SET default_transaction_read_only=on' -c 'SELECT version FROM schema_migrations ORDER BY version' > prod-ledger.txt
+   docker exec -e PGOPTIONS='-c default_transaction_read_only=on' insignia-prod-db-1 \
+     psql -X -At -U insignia -d insignia -c 'SELECT version FROM schema_migrations ORDER BY version' > ~/prod-ledger.txt
    ```
-2. Run the check from a checkout of the commit (it refuses any other `HEAD`). App images are private, so `GHCR_TOKEN` is a GitHub token with only `read:packages`:
+2. Run the check from a clean checkout of the commit (it refuses any other `HEAD`). It reuses web's EUR parser, so build web's packages first. App images are private, so `GHCR_TOKEN` is a GitHub token with only `read:packages`:
    ```sh
-   git worktree add ../insignia-promote <commit> && cd ../insignia-promote && corepack pnpm install --frozen-lockfile
+   git worktree add ../insignia-promote <commit> && cd ../insignia-promote
+   corepack pnpm install --frozen-lockfile && corepack pnpm --filter '@insignia/web^...' build
    GHCR_TOKEN=$(cat <read-only-token-file>) node scripts/release/promote-check.mts --commit <commit> \
      --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification '<INSIGNIA_EUR_NL_QUALIFICATION, or "" for EUR off>' \
-     --ledger prod-ledger.txt
+     --ledger ~/prod-ledger.txt
    ```
 3. Apply any missing migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. Then run the check again.
 4. With the owner's go, set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.

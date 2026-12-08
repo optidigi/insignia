@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createGunzip } from 'node:zlib';
 import tar from 'tar-stream';
+import { parseEurQualification } from '../../apps/web/src/server/buyer/lean-primary-market.ts';
 import { resolveRuntimeReleaseProfile, SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
 import { releaseProfileNames } from './profiles.mts';
 
@@ -135,20 +136,14 @@ export function checkPromotion(input: {
 /** #792: the EUR value must name the profile's app version and Function source, or every EUR quote fails. */
 function eurCheck(raw: string, profile: ReturnType<typeof resolveRuntimeReleaseProfile> | undefined): Check {
   const label = 'EUR qualification';
-  if (raw === '') return { label, ok: true, details: ['empty: EUR is disabled'] };
-  let value: unknown;
+  let record: ReturnType<typeof parseEurQualification>;
   try {
-    value = JSON.parse(raw);
+    // The parser web runs at startup: a value it refuses would stop production web.
+    record = parseEurQualification(raw);
   } catch {
-    return { label, ok: false, details: ['not valid JSON'] };
+    return { label, ok: false, details: ['not a valid EUR qualification value (web would refuse to start)'] };
   }
-  const record = (value ?? {}) as Record<string, unknown>;
-  if (
-    !['eur-qualification-v2', 'eur-nl-qualification-v1'].includes(String(record.version)) ||
-    typeof record.activeVersionRef !== 'string' ||
-    typeof record.functionsSourceCommit !== 'string'
-  )
-    return { label, ok: false, details: ['not an EUR qualification value'] };
+  if (!record) return { label, ok: true, details: ['empty: EUR is disabled'] };
   if (!profile) return { label, ok: false, details: ['no reviewed release profile to compare with'] };
   const details = [
     ...(record.activeVersionRef === profile.activeVersionRef
@@ -286,6 +281,10 @@ async function main() {
     console.error(`Run this from a checkout of ${commit} (git worktree add <dir> ${commit}).`);
     process.exit(2);
   }
+  if (git('status', '--porcelain', '--untracked-files=no')) {
+    console.error('The checkout has uncommitted changes; run this from a clean checkout of the commit.');
+    process.exit(2);
+  }
   const migrations = git('ls-tree', '--name-only', commit, 'packages/database/migrations/')
     .split('\n')
     .map((path) => path.slice(path.lastIndexOf('/') + 1))
@@ -323,4 +322,8 @@ async function main() {
   for (const pin of result.pins) console.log(pin);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  await main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
+  });

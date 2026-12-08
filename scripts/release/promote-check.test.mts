@@ -11,7 +11,14 @@ const allImages = () => new Map(IMAGES.map((name) => [name, digest(name)] as con
 // native-qa-guidance-81434785 is a production profile; its runtime pins are the expected EUR release.
 const productionProfile = 'native-qa-guidance-81434785';
 const eur = (activeVersionRef: string, functionsSourceCommit: string) =>
-  JSON.stringify({ version: 'eur-qualification-v2', activeVersionRef, functionsSourceCommit, countries: ['NL'] });
+  JSON.stringify({
+    version: 'eur-qualification-v2',
+    activeVersionRef,
+    functionsSourceCommit,
+    countries: ['NL'],
+    qualifiedAt: '2026-12-01T10:00:00Z',
+    evidenceRef: 'synthetic-eur-checkout',
+  });
 const goodEur = eur('1269561884673', '4991bcf9043764aabf28b0c040d5b71609c7a8c0');
 const input = () => ({
   commit,
@@ -77,7 +84,21 @@ test('every mismatch is listed and no pins are printed', () => {
   );
 });
 
-test('unknown profiles and unparseable EUR values fail; an explicitly empty EUR value means EUR is off', () => {
+test('unknown profiles and EUR values web would refuse fail; an explicitly empty EUR value means EUR is off', () => {
+  // Right release, but incomplete: web's startup parser refuses it, so production web would not start.
+  const incomplete = checkPromotion({
+    ...input(),
+    eurQualification: JSON.stringify({
+      version: 'eur-qualification-v2',
+      activeVersionRef: '1269561884673',
+      functionsSourceCommit: '4991bcf9043764aabf28b0c040d5b71609c7a8c0',
+    }),
+  });
+  assert.deepEqual(
+    incomplete.checks.filter((check) => !check.ok).map((check) => check.details),
+    [['not a valid EUR qualification value (web would refuse to start)']],
+  );
+  assert.equal(incomplete.pins, undefined);
   const unknown = checkPromotion({ ...input(), releaseProfile: 'no-such-profile', eurQualification: '{' });
   assert.deepEqual(
     unknown.checks.filter((check) => !check.ok).map((check) => check.label),
