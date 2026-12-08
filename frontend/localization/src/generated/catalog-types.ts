@@ -1866,6 +1866,7 @@ export interface AdminMessageTable {
   'orders:display.showColumn': { column: string };
   'orders:display.sortBy': object;
   'orders:empty.changeSearchFilterPage': object;
+  'orders:empty.changeSearchOrClearFilters': object;
   'orders:empty.noCustomizedOrders': object;
   'orders:empty.noCustomizedOrdersDescription': object;
   'orders:empty.noOrders': object;

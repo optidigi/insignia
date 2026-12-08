@@ -28,7 +28,8 @@
     "noOrders": "No orders found",
     "noOrdersOnPage": "No orders found on this page",
     "tryAnotherDateRange": "Try another date range or clear your filters.",
-    "changeSearchFilterPage": "Change your search or filter, or check another page."
+    "changeSearchFilterPage": "Change your search or filter, or check another page.",
+    "changeSearchOrClearFilters": "Change your search or clear your filters."
   },
   "search": {
     "label": "Search orders",

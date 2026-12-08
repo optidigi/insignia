@@ -1902,6 +1902,7 @@ export const adminParameterContracts = {
   'orders:display.showColumn': { column: 'string' },
   'orders:display.sortBy': {},
   'orders:empty.changeSearchFilterPage': {},
+  'orders:empty.changeSearchOrClearFilters': {},
   'orders:empty.noCustomizedOrders': {},
   'orders:empty.noCustomizedOrdersDescription': {},
   'orders:empty.noOrders': {},

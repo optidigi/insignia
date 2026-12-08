@@ -30,7 +30,8 @@
     "noOrders": "Aucune commande trouvée",
     "noOrdersOnPage": "Aucune commande trouvée sur cette page",
     "tryAnotherDateRange": "Essayez une autre période ou effacez vos filtres.",
-    "changeSearchFilterPage": "Modifiez votre recherche ou votre filtre, ou consultez une autre page."
+    "changeSearchFilterPage": "Modifiez votre recherche ou votre filtre, ou consultez une autre page.",
+    "changeSearchOrClearFilters": "Modifiez votre recherche ou effacez vos filtres."
   },
   "search": {
     "label": "Rechercher des commandes",

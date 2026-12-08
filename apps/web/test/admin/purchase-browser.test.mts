@@ -1094,6 +1094,89 @@ test('orders table queries every matching record for artwork triage and opens th
   assert.equal(requests.at(-1)?.has('artwork'), false);
 });
 
+test('orders with no match keep the search and filters; clearing them restores the list', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const requests: URLSearchParams[] = [];
+  let fail = false;
+  let held: Promise<void> | undefined;
+  await page.route('**/api/purchases/v1?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    requests.push(query);
+    if (fail) return route.fulfill({ status: 503, json: { error: 'Synthetic outage' } });
+    await held;
+    const matches = !['q', 'artwork', 'createdFrom', 'createdBefore'].some((key) => query.has(key));
+    return route.fulfill({
+      json: {
+        version: 'm8-purchase-list-v1',
+        items: matches ? [{ ...view(), orderName: '#1001' }] : [],
+        nextCursor: null,
+      },
+    });
+  });
+  const order = page.getByRole('link', { name: '#1001', exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search orders', exact: true });
+  const noMatch = page.getByText('No orders found', { exact: true });
+  const firstRun = page.getByText('No customized orders yet', { exact: true });
+  const clear = page.getByRole('button', { name: 'Clear filters', exact: true });
+  const unfiltered = () => {
+    for (const key of ['q', 'artwork', 'createdFrom', 'createdBefore']) {
+      assert.equal(requests.at(-1)?.has(key), false, `the request still sends ${key}`);
+      assert.equal(new URL(page.url()).searchParams.has(key), false, `the address still keeps ${key}`);
+    }
+  };
+
+  await page.goto(`${base}/admin/orders`);
+  await order.waitFor();
+  await search.fill('absent');
+  await noMatch.waitFor();
+  assert.equal(await firstRun.count(), 0);
+  assert.equal(await search.inputValue(), 'absent');
+  await clear.click();
+  await order.waitFor();
+  assert.equal(await search.inputValue(), '');
+  assert.ok(await search.evaluate((element) => element.matches(':focus')), 'focus returns to the search');
+  unfiltered();
+
+  // Deleting the search by hand keeps the field mounted while the unfiltered read is pending.
+  await search.fill('absent');
+  await noMatch.waitFor();
+  let release = () => {};
+  held = new Promise((resolve) => (release = resolve));
+  await search.fill('');
+  assert.equal(await firstRun.count(), 0);
+  assert.ok(await search.evaluate((element) => element.matches(':focus')));
+  release();
+  await order.waitFor();
+
+  await page.goto(`${base}/admin/orders?q=absent&artwork=needed&createdFrom=2026-10-01T00%3A00%3A00Z`);
+  await noMatch.waitFor();
+  assert.equal(await firstRun.count(), 0);
+  await clear.click();
+  await order.waitFor();
+  unfiltered();
+
+  fail = true;
+  await search.fill('absent');
+  await page.getByText("Couldn't load orders", { exact: true }).waitFor();
+  fail = false;
+  await clear.click();
+  await order.waitFor();
+  unfiltered();
+});
+
+test('a shop without customized orders keeps the first-run empty state', { timeout: 20000 }, async (t) => {
+  const { page, base } = await fixture(t);
+  await page.route('**/api/purchases/v1?*', (route) =>
+    route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [], nextCursor: null } }),
+  );
+  await page.goto(`${base}/admin/orders?sort=date-asc`);
+  await page.getByText('No customized orders yet', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('searchbox').count(), 0);
+  assert.equal(await page.getByText('No orders found', { exact: true }).count(), 0);
+});
+
 test('Download ZIP closes the artwork dialog and confirms the download; a failure keeps it open', {
   timeout: 20000,
 }, async (t) => {
