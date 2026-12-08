@@ -97,6 +97,24 @@ jobs:
             echo "| Image | Tag | Manifest digest |"
             echo "| --- | --- | --- |"
           } >> "$GITHUB_STEP_SUMMARY"
+          # pushed_digest REF EXPECTED: the manifest digest of a tag this job just wrote. GHCR can answer
+          # "manifest unknown" or the old digest for a moment after a push (8 Dec), so the read is
+          # retried until it shows EXPECTED; the caller still compares the result.
+          pushed_digest() {
+            local attempt raw="$RUNNER_TEMP/pushed-manifest.json" digest=
+            for attempt in 1 2 3 4 5; do
+              ((attempt == 1)) || sleep $(((attempt - 1) * 3))
+              if skopeo inspect --raw --retry-times 2 "docker://$1" > "$raw"; then
+                digest="sha256:$(sha256sum "$raw" | cut -d' ' -f1)"
+                [ "$digest" != "$2" ] || break
+              fi
+            done
+            if [ -z "$digest" ]; then
+              echo "::error::Cannot read $1 after pushing it" >&2
+              return 1
+            fi
+            echo "$digest"
+          }
           # push NAME ARCHIVE TAG...: copy one qualified archive to each tag, digest preserved and checked.
           push() {
             local name="$1" file="$2" archive expected pushed ref tag
@@ -108,7 +126,7 @@ jobs:
             for tag in "$@"; do
               ref="ghcr.io/$owner/insignia-$name:$tag"
               skopeo copy --preserve-digests --retry-times 2 "oci-archive:$archive" "docker://$ref"
-              pushed="sha256:$(skopeo inspect --raw "docker://$ref" | sha256sum | cut -d' ' -f1)"
+              pushed=$(pushed_digest "$ref" "$expected")
               if [ "$pushed" != "$expected" ]; then
                 echo "::error::insignia-$name:$tag pushed $pushed, archive holds $expected"
                 exit 1
@@ -205,6 +223,24 @@ jobs:
             exit 1
           }
           has_all() { local name; for name in "${names[@]}"; do exists "ghcr.io/$owner/insignia-$name:sha-$1" || return 1; done; }
+          # pushed_digest REF EXPECTED: the manifest digest of a tag this job just wrote. GHCR can answer
+          # "manifest unknown" or the old digest for a moment after a push (8 Dec), so the read is
+          # retried until it shows EXPECTED; the caller still compares the result.
+          pushed_digest() {
+            local attempt raw="$RUNNER_TEMP/pushed-manifest.json" digest=
+            for attempt in 1 2 3 4 5; do
+              ((attempt == 1)) || sleep $(((attempt - 1) * 3))
+              if skopeo inspect --raw --retry-times 2 "docker://$1" > "$raw"; then
+                digest="sha256:$(sha256sum "$raw" | cut -d' ' -f1)"
+                [ "$digest" != "$2" ] || break
+              fi
+            done
+            if [ -z "$digest" ]; then
+              echo "::error::Cannot read $1 after pushing it" >&2
+              return 1
+            fi
+            echo "$digest"
+          }
           printf '%s' "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
           target=
           for sha in $(git rev-list --first-parent -n 50 HEAD); do
@@ -225,7 +261,7 @@ jobs:
               continue
             fi
             skopeo copy --preserve-digests --retry-times 2 "docker://$ref:sha-$target" "docker://$ref:main"
-            moved="sha256:$(skopeo inspect --raw --retry-times 2 "docker://$ref:main" | sha256sum | cut -d' ' -f1)"
+            moved=$(pushed_digest "$ref:main" "${want[$name]}")
             if [ "$moved" != "${want[$name]}" ]; then
               echo "::error::insignia-$name:main is $moved, expected ${want[$name]}"
               exit 1

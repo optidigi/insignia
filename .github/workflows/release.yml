@@ -6,9 +6,12 @@ name: release
 # and STABLE_GIT_TAG (here the whole repository and `stable`), MANUAL_PATHS for Shopify app changes,
 # and walking back to the newest commit that has all images when the chosen one lacks any.
 #
-# Moves the :stable channel to the images CI already built for one commit. Prod follows :stable
-# (Optidigi/infra README, "Release channels"); staging follows :main. Nothing is rebuilt: prod gets
-# exactly the bytes CI tested. The git tag STABLE_GIT_TAG marks the released commit.
+# Moves the :stable channel to the images CI already built for one commit. Staging follows :main.
+# Prod follows :stable only while its infra env tracks it (Optidigi/infra README, "Release
+# channels"); while prod is frozen its env pins digests, so moving :stable deploys nothing. Nothing
+# is rebuilt: :stable is exactly the bytes CI tested. The git tag STABLE_GIT_TAG marks the chosen
+# commit; when that commit has no images of its own, the summary names the commit whose images
+# were released.
 #
 #   Actions → release                 release current main
 #   Actions → release, commit=<sha>   release that commit (an older one = rollback)
@@ -103,7 +106,7 @@ jobs:
           # CI builds images only for commits it qualifies (a docs-only commit has none, and commits
           # from before app and site were published together lack some), so release the images of the
           # newest commit at or before the chosen one that has every image. The git tag still marks the
-          # chosen commit: everything up to it is released.
+          # chosen commit, so later automatic runs compare against it; the summary names both.
           declare -A pull; found=
           for image in $IMAGES; do
             repo=${image#ghcr.io/}
@@ -154,5 +157,5 @@ jobs:
 
           git tag -f "$STABLE_GIT_TAG" "$commit"
           git push -fq origin "refs/tags/$STABLE_GIT_TAG"
-          say "Released ${commit:0:7} as :stable$( ((auto)) && echo ' (automatic: Renovate updates only)'). Prod follows within ~5 minutes:"
+          say "Released ${commit:0:7} (images of ${found:0:7}) as :stable$( ((auto)) && echo ' (automatic: Renovate updates only)'). Prod moves only if its infra env tracks :stable; while prod is frozen nothing deploys:"
           sed 's/^/- /' released >> "$GITHUB_STEP_SUMMARY"

@@ -7,8 +7,8 @@ on:
     paths:
       - 'scripts/ci/**'
       - 'scripts/database/**'
-      - 'packages/application/**'
-      - 'packages/database/**'
+      # @insignia/database builds on application, domain, contracts, cart-authorization and visualizer.
+      - 'packages/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, type SpawnSyncReturns, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
@@ -686,4 +687,60 @@ test('one release workflow releases the app and the site together', () => {
   // Walking back needs the whole set: a commit missing any image (or its sha- tag) is skipped.
   assert.match(release, /has_all\(\) \{\n {12}local image repo code\n {12}for image in \$IMAGES; do/);
   assert.match(release, /if has_all "\$c"; then found=\$c; break; fi/);
+});
+test('custody reads a just-pushed tag again while GHCR shows it unknown or stale, then gives up', () => {
+  const images = readFileSync(join(root, '.github/workflows/images.yml'), 'utf8');
+  const functions = [...images.matchAll(/\n {10}pushed_digest\(\) \{\n[\s\S]*?\n {10}\}\n/g)].map(([body]) => body);
+  assert.equal(functions.length, 2);
+  assert.equal(functions[0], functions[1]);
+  assert.match(images, /\n {14}pushed=\$\(pushed_digest "\$ref" "\$expected"\)\n/);
+  assert.match(images, /\n {12}moved=\$\(pushed_digest "\$ref:main" "\$\{want\[\$name\]\}"\)\n/);
+  const temp = mkdtempSync(join(tmpdir(), 'insignia-pushed-'));
+  // The stub answers "manifest unknown" for the first UNKNOWN reads, then the old manifest for the
+  // next STALE reads, then the new one.
+  const skopeo = stubbed(
+    'skopeo',
+    `count=$(( $(cat "$RUNNER_TEMP/count" 2>/dev/null || echo 0) + 1 )); echo "$count" > "$RUNNER_TEMP/count"
+if (( count <= UNKNOWN )); then echo "manifest unknown" >&2; exit 1; fi
+if (( count <= UNKNOWN + STALE )); then printf '{"old":1}'; else printf '{"new":1}'; fi`,
+  );
+  writeFileSync(join(skopeo.bin, 'sleep'), '#!/usr/bin/env bash\necho "$1" >> "$RUNNER_TEMP/sleeps"\n', {
+    mode: 0o755,
+  });
+  const digest = (body: string) => `sha256:${createHash('sha256').update(body).digest('hex')}`;
+  try {
+    const run = (unknown: number, stale: number) => {
+      rmSync(join(temp, 'count'), { force: true });
+      rmSync(join(temp, 'sleeps'), { force: true });
+      return bash(`${functions[0]}\npushed_digest ghcr.io/o/insignia-web:sha-1 ${digest('{"new":1}')}`, {
+        PATH: skopeo.PATH,
+        RUNNER_TEMP: temp,
+        UNKNOWN: String(unknown),
+        STALE: String(stale),
+      });
+    };
+    const reads = () => readFileSync(join(temp, 'count'), 'utf8').trim();
+    const sleeps = () => readFileSync(join(temp, 'sleeps'), 'utf8').trim().split('\n');
+    const late = run(2, 2);
+    assert.equal(late.status, 0, late.stderr);
+    assert.equal(late.stdout.trim(), digest('{"new":1}'));
+    assert.equal(reads(), '5');
+    assert.deepEqual(sleeps(), ['3', '6', '9', '12']);
+    // Still stale after five reads: the old digest goes back to the caller, whose check fails.
+    const stale = run(0, 9);
+    assert.equal(stale.status, 0, stale.stderr);
+    assert.equal(stale.stdout.trim(), digest('{"old":1}'));
+    assert.equal(reads(), '5');
+    const gone = run(9, 0);
+    assert.notEqual(gone.status, 0);
+    assert.match(gone.stderr, /::error::Cannot read ghcr\.io\/o\/insignia-web:sha-1 after pushing it/);
+    assert.equal(reads(), '5');
+    const first = run(0, 0);
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(reads(), '1');
+    assert.throws(() => readFileSync(join(temp, 'sleeps')), /ENOENT/);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+    rmSync(skopeo.bin, { recursive: true, force: true });
+  }
 });

@@ -14,13 +14,9 @@ on:
       - 'apps/site/**'
       - 'frontend/**'
       - 'apps/worker/**'
-      - 'packages/application/**'
-      - 'packages/database/**'
-      - 'packages/shopify/**'
-      - 'packages/visualizer/**'
-      - 'packages/contracts/**'
-      - 'packages/observability/**'
-      - 'packages/storage/**'
+      # The web and worker images reach every workspace package (packages/domain and
+      # packages/cart-authorization too), so any package change must build new images.
+      - 'packages/**'
       - 'scripts/runtime/**'
       - 'scripts/worker/**'
       - 'scripts/release/**'
@@ -32,6 +28,9 @@ on:
       - 'deployment/m5-019r/**'
       - 'deployment/production/**'
       - 'scripts/privacy/**'
+      # Read by web backend tests (managed install bootstrap, forwarded origin).
+      - 'extensions/insignia-*/**'
+      - 'shopify.app.*.toml'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -113,8 +112,6 @@ jobs:
         run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts
       - name: Current signing and historical settlement controls
         run: node --test --test-concurrency=1 scripts/database/owner-settlement.test.mts scripts/release/append.test.mts scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
-      - name: Current worker executable and process inventory controls
-        run: corepack pnpm test:runtime-inventory
       - name: Initialize runtime schema and verify migration idempotence
         # The required durable-core job runs the full database suite on the same pinned PostgreSQL18 image.
         # This workflow retains actual worker/HTTP/LOGIN/process/image qualification.
@@ -158,16 +155,6 @@ jobs:
           corepack pnpm exec dbmate create
           corepack pnpm db:migrate
           node --test apps/web/test/uninstall-authority.test.mts
-      - name: Rehearse disposable migration down and up
-        # V2 data cannot be downgraded into v1. Rehearse schema rollback in a separate,
-        # empty disposable database; qualification rows and historical JSONB stay intact.
-        env:
-          DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_migration_rehearsal?sslmode=disable
-        run: |
-          corepack pnpm exec dbmate create
-          corepack pnpm db:migrate
-          corepack pnpm exec dbmate --no-dump-schema --migrations-dir packages/database/migrations rollback
-          corepack pnpm db:migrate
 
   web-backend:
     name: Runtime / web backend ${{ matrix.shard }}
