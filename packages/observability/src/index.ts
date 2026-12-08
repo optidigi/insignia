@@ -31,6 +31,8 @@ const EVENTS = new Set([
   'publication_preparation_stopped',
   'publication_request_timing',
   'request_origin_denied',
+  'schema_ledger_drift',
+  'schema_ledger_unavailable',
 ]);
 
 export type RuntimeEvent =
@@ -75,7 +77,11 @@ export type RuntimeEvent =
   /** Info: one line per publish request, its total and its finite-stage timing spans. */
   | 'publication_request_timing'
   /** Warn: a write failed the same-origin check (403 Origin denied); names the method, path and Origin host only. */
-  | 'request_origin_denied';
+  | 'request_origin_denied'
+  /** Warn: the applied `schema_migrations` ledger differs from the migrations bundled in the image. */
+  | 'schema_ledger_drift'
+  /** Warn: the worker could not read `schema_migrations` (usually a missing grant), so drift is unchecked. */
+  | 'schema_ledger_unavailable';
 
 export const PUBLICATION_ABANDONMENT_OUTCOMES = [
   'restored',
@@ -733,6 +739,8 @@ export interface RuntimeLogDetails {
   preparationStage?: string;
   /** request_origin_denied only. */
   originDenial?: OriginDenialDiagnostic;
+  /** schema_ledger_drift only: dbmate migration versions (digits). */
+  schemaLedger?: { missingVersions: readonly string[]; unexpectedVersions: readonly string[] };
 }
 
 /** A refused same-origin check: request method, URL path (no query) and the Origin header's host. `none` means the
@@ -984,6 +992,16 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     )
       throw new Error('Invalid origin denial diagnostic');
     return { httpMethod: d.httpMethod, ...(d.path === undefined ? {} : { path: d.path }), originHost: d.originHost };
+  }
+  if (event === 'schema_ledger_drift') {
+    const ledger = input.schemaLedger;
+    const versions = (value: unknown): value is readonly string[] =>
+      Array.isArray(value) &&
+      value.length <= 1000 &&
+      value.every((version) => typeof version === 'string' && /^[0-9]{1,20}$/.test(version));
+    if (!ledger || !versions(ledger.missingVersions) || !versions(ledger.unexpectedVersions))
+      throw new Error('Invalid schema ledger diagnostic');
+    return { missingVersions: [...ledger.missingVersions], unexpectedVersions: [...ledger.unexpectedVersions] };
   }
   if (event === 'publication_preparation_stopped') {
     if (typeof input.preparationStage !== 'string' || !REJECTION_CODE.test(input.preparationStage))

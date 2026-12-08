@@ -19,6 +19,7 @@ import { createProductionPurchaseAdmission, resolveNativePurchaseQualification }
 import { createPurchaseReleasePreparation } from './purchase-release.js';
 import { createPurchaseRunner } from './purchase-runner.js';
 import { createWorkerReconciliation } from './reconciliation.js';
+import { createSchemaLedgerCheck } from './schema-ledger.js';
 import { createAutomaticUninstallEnrollment, createUninstallEnrollmentReconciliation } from './uninstall-enrollment.js';
 import { createWorkerUsageRuntime } from './usage-runtime.js';
 
@@ -43,7 +44,7 @@ if (process.argv.includes('--diagnostic')) {
   const port = portArgument ? Number(portArgument.slice('--port='.length)) : 4301;
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid worker port');
   const healthHost = resolveWorkerHealthHost(process.env);
-  const { core, queue } = createWorkerDatabase(connectionString, keys);
+  const { pool, core, queue } = createWorkerDatabase(connectionString, keys);
   const usage = createWorkerUsageRuntime({ env: process.env, core });
   const transport = createShopifyOfflineRefreshTransport({ clientId, clientSecret });
   // The shop's offline token (the app's granted scopes) through M3's fenced refresh lifecycle.
@@ -139,11 +140,14 @@ if (process.argv.includes('--diagnostic')) {
     lifecycle,
     publicationAbandonment,
   });
+  const checkSchemaLedger = createSchemaLedgerCheck({ database: pool, logger: queue.observability.logger });
   const recoveryTimer = setInterval(() => {
     void reconciliation.runOnce();
+    void checkSchemaLedger();
   }, 30_000);
   recoveryTimer.unref();
   void reconciliation.runOnce();
+  void checkSchemaLedger();
   let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { collectWorkerInventory } from '../../scripts/runtime/worker-inventory.mts';
 import { qualifyWorkerCandidate } from './worker-guards.mts';
 
@@ -238,4 +241,15 @@ test('candidate guards reject source, Compose, image, endpoint and private parit
     { inventory: { ...candidate.inventory, node: 'wrong' } },
   ] as const)
     assert.equal(qualifyWorkerCandidate({ ...candidate, ...change }), false);
+});
+
+// #802: the worker compares the applied ledger with the migrations its own image carries.
+test('the worker package carries exactly the checkout migrations next to its entry', {
+  skip: !process.env.M5_WORKER_PACKAGE_ENTRY,
+}, () => {
+  const entry = process.env.M5_WORKER_PACKAGE_ENTRY;
+  assert(entry);
+  const packaged = join(dirname(dirname(entry)), 'migrations');
+  const source = fileURLToPath(new URL('../../packages/database/migrations/', import.meta.url));
+  assert.deepEqual(readdirSync(packaged).sort(), readdirSync(source).sort());
 });

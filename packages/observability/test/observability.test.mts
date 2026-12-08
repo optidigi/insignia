@@ -1129,3 +1129,43 @@ test('an admin failure cause is reduced to a bounded provider code and fixed kin
   assert.deepEqual(describeAdminFailureCause(Object.assign(new Error(), { providerCode: 'SECRET' })), {});
   assert.deepEqual(describeAdminFailureCause('SECRET'), {});
 });
+
+test('schema ledger drift logs only bounded migration versions at warn', () => {
+  let output = '';
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      output += chunk;
+      callback();
+    },
+  });
+  const { logger } = createObservability({ stream });
+  logger.warn('schema_ledger_drift', {
+    schemaLedger: { missingVersions: ['20261208000200', '20261208000300'], unexpectedVersions: ['20990101000000'] },
+    // @ts-expect-error Deliberately inject private content to prove runtime omission.
+    databaseUrl: 'postgres://user:SECRET@db/insignia',
+  });
+  const entry = parseRecord(lastLine(output));
+  assert.deepEqual(entry, {
+    level: 40,
+    time: entry.time,
+    event: 'schema_ledger_drift',
+    missingVersions: ['20261208000200', '20261208000300'],
+    unexpectedVersions: ['20990101000000'],
+  });
+  logger.warn('schema_ledger_unavailable');
+  assert.deepEqual(parseRecord(lastLine(output)), {
+    level: 40,
+    time: parseRecord(lastLine(output)).time,
+    event: 'schema_ledger_unavailable',
+  });
+  assert.throws(() =>
+    logger.warn('schema_ledger_drift', { schemaLedger: { missingVersions: ['SECRET'], unexpectedVersions: [] } }),
+  );
+  assert.throws(() =>
+    logger.warn('schema_ledger_drift', {
+      schemaLedger: { missingVersions: Array(1001).fill('1'), unexpectedVersions: [] },
+    }),
+  );
+  assert.throws(() => logger.warn('schema_ledger_drift', {}));
+  assert.doesNotMatch(output, /SECRET/);
+});
