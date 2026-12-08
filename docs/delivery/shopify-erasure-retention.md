@@ -42,6 +42,13 @@ published privacy policy.
 [Shopify API terms](https://www.shopify.com/legal/api-terms) ·
 [Shopify compliance webhooks](https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance)
 
+Restore exclusions cover privacy erasures only: customer and shop redact,
+data request exports, uninstall recovery and shop finalization. Webhook bytes
+that expired under the ordinary seven-day deadline keep their minimal
+obligation facts for 180 days. Those receipts are left to the restored copy's
+own retention, which the restore procedure runs before readiness
+([exclusions tool](../../scripts/privacy/restore-exclusions.md)).
+
 ## Implementation and remaining decisions
 
 After the queue confirms cleanup, the finalizer replaces verified Shopify
