@@ -71,7 +71,7 @@ Rewrite-dev deploys and theme releases run autonomously under the standing 13 No
 **Server images (web, worker, verifier)** follow the [bounded deployment and recovery sequence](#bounded-deployment-and-recovery-sequence):
 1. Freeze the baseline: applied migration ledger, ACL digests, protected facts, prior images and configurations. Check available space for the running images and live data. Use the streamed image load from [Production artifact custody](#production-artifact-custody).
 2. Take a DB-only checkpoint (no configuration, so no wrapping key) and restore-verify it in isolated PostgreSQL, with a dry run of each new migration and grant. Shred its encrypted copies once the deploy is read back.
-3. Apply each new migration on its own through the guarded schema owner with an explicit expected ledger. Order migrations against images as each migration's section says.
+3. Apply each new migration on its own through the guarded schema owner with an explicit expected ledger ([exact commands](#apply-a-migration-through-the-guarded-schema-owner)). Order migrations against images as each migration's section says.
 4. Replace the verifier (re-pinning its code manifest), then web (`--no-deps`), then the worker, under the current profile. Leave the signer and inspector alone unless their code changed.
 5. Read back: no error-level lines, fresh web and quiesced worker reads of the same release record, expected ACL digests and unchanged protected facts.
 
@@ -411,6 +411,8 @@ App and marketing site are one product with one release and one git tag, the sam
 - **Retired.** The separate site release (`release-site.yml`, `site-v*` tags, git tag `site-stable`) and the `site-image.yml` workflow are gone. The `site-stable` git tag still exists and is deleted by the operator after the Shopify App Store review; nothing reads it.
 - **First release after the review freeze.** No commit before the unified release has a full set of `sha-` images, so the first release must pick a main commit published by the new custody workflow. It moves all six `:stable` tags (app and site) to that one commit, which may move the site's `:stable` to a newer site build than the one prod served before.
 
+**Migrations are not automatic on either channel.** Moving `:main` or `:stable` changes images only. Apply every new file in `packages/database/migrations` by hand ([commands](#apply-a-migration-through-the-guarded-schema-owner)), before or after the images as its own section says. Staging gets the same migrations as production, in timestamp order, before production does. After each merge that adds a migration, compare the staging ledger with `ls packages/database/migrations | wc -l` on main.
+
 **Rollback from GHCR.** On the host, with a GitHub token that has only `read:packages` (kept outside the checkout, not in a compose file):
 
 ```sh
@@ -425,6 +427,44 @@ Then deploy that image ID through the usual qualified path, exactly as with a lo
 **Local tags on the host (since deploy AC).** The stack names images by local tag, `insignia/<service>:<commit>` (`insignia/web`, `insignia/worker`, `insignia/signer`, `insignia/verifier`, `insignia/heartbeat`; `<commit>` is the 8-hex source commit), with `pull_policy: never`. A deploy tags the qualified image ID (`docker tag <image id> insignia/<service>:<commit>`) before editing the stack's `compose.yaml`. Tags are mutable, so deploy readback compares each running container's image ID with the recorded qualified ID; the database image stays pinned by digest.
 
 **Owner, once:** in GitHub → Optidigi → Packages, confirm the five app packages (`insignia-web`, `-worker`, `-verifier`, `-heartbeat`, `-inspector-host`) are **private** (organisation packages are private by default) and linked to this repository. `insignia-site` is the public marketing site and stays public.
+
+## Apply a migration through the guarded schema owner
+
+Used on staging on 8 December 2026 for `20261207000200` and `20261208000100` (ledger 76 → 77 → 78). Production uses the same commands with `insignia-prod-db-1`, after an isolated restore and dry run of its checkpoint (Deploy next, step 2).
+
+- **Schema owner.** The database's bootstrap role `insignia` (infra `DB_NAME`; `POSTGRES_USER` of the `db` service; a superuser). It owns every application table and function. `psql` inside the `db` container connects as it over the local socket, so no password is read, typed or printed. Never apply a migration as a runtime role.
+- **Why not `dbmate` itself.** The running images carry no `dbmate` and the `db` container has none, and the database port is not published. The wrapper below runs exactly what `dbmate up` runs for one file: the `-- migrate:up` block and `INSERT INTO schema_migrations(version)` in one transaction. It refuses files marked `transaction:false`.
+- **Expected ledger.** The wrapper refuses unless the ledger has exactly the expected row count, ends at the expected version and lacks the new one, and it checks the count again before `COMMIT`. Any failure, including a lock timeout, leaves nothing applied.
+
+From a checkout of the commit that adds the migration, on the operator machine:
+
+```sh
+# guarded <migration file> <ledger rows before> <last version before>
+guarded() {
+  local v; v=$(basename "$1" | cut -d_ -f1)
+  grep -q 'transaction:false' "$1" && { echo 'not supported' >&2; return 2; }
+  printf '%s\n' '\set ON_ERROR_STOP 1' 'BEGIN;' \
+    "DO \$g\$ BEGIN IF (SELECT count(*) FROM public.schema_migrations)<>$2 OR (SELECT max(version) FROM public.schema_migrations)<>'$3' OR EXISTS(SELECT 1 FROM public.schema_migrations WHERE version='$v') THEN RAISE EXCEPTION 'ledger guard'; END IF; END \$g\$;"
+  awk '/^-- migrate:up/{on=1;next} /^-- migrate:down/{exit} on' "$1"
+  printf '%s\n' "INSERT INTO public.schema_migrations(version) VALUES ('$v');" \
+    "DO \$g\$ BEGIN IF (SELECT count(*) FROM public.schema_migrations)<>$(($2+1)) THEN RAISE EXCEPTION 'ledger post-guard'; END IF; END \$g\$;" \
+    'COMMIT;' 'SELECT count(*), max(version) FROM public.schema_migrations;'
+}
+DB=insignia-staging-db-1   # production: insignia-prod-db-1
+psql_owner() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c lock_timeout=5s' $DB psql -X -U insignia -d insignia"; }
+```
+
+1. **Baseline** (read-only, `SET default_transaction_read_only=on`): `SELECT count(*), max(version) FROM schema_migrations`, the ACL digests, and the rows the migration touches.
+2. **Checkpoint**, DB only, kept in a `0700` directory under the operator's home on the host:
+   ```sh
+   ssh -o BatchMode=yes prod 'umask 077; d=$HOME/tmp/insignia-<env>-checkpoint-<date>; mkdir -p "$d"
+     docker exec <db container> pg_dump -U insignia -d insignia -Fc > "$d/pre-<version>.dump"
+     sha256sum "$d/pre-<version>.dump"; docker exec -i <db container> pg_restore -l < "$d/pre-<version>.dump" | grep -c "TABLE DATA"'
+   ```
+   Delete it once the readback passes. Keep it if anything is off.
+3. **Dry run** on the live database, rolled back: `guarded <file> <rows> <last> | sed 's/^COMMIT;$/ROLLBACK;/' | psql_owner`. The ledger must still show the old count.
+4. **Apply**, one file per run, in timestamp order: `guarded <file> <rows> <last> | psql_owner`. The last line must show `<rows>+1` and the new version. Note the UTC time.
+5. **Read back:** the new objects exist and are owned by `insignia`; runtime privileges match `packages/database/test/web-runtime-grants.test.ts` (check with `has_table_privilege` and `has_function_privilege` for each `insignia_*` role); column, membership and schema digests are unchanged unless the migration's section says otherwise; `docker logs --since <apply time> insignia-<env>-worker-1` shows no level 40/50 lines through at least two reconciliation passes (one every 30 s).
 
 ## Bounded deployment and recovery sequence
 
