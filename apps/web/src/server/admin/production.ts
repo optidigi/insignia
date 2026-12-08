@@ -1074,7 +1074,10 @@ export function createProductionAdminServices(
         requestTokens.set(actor, request.headers.get('Authorization')!.slice(7));
         const merchantTimezone = authenticated.installation.ianaTimezone;
         if (merchantTimezone) merchantTimezones.set(actor, merchantTimezone);
-        if (!recovery && offlineBootstrap && actor.canRead && online.accountOwner === true) {
+        // Any verified staff member who can read the app may bootstrap (#800): the expiring offline token
+        // carries the app's granted scopes, not this staff member's permissions. The durable reservation
+        // keeps it idempotent: an existing credential or an exchange in flight never starts another one.
+        if (!recovery && offlineBootstrap && actor.canRead) {
           const scope = await core.tenants.getActiveAuthorizationScope({
             shopId: actor.tenantShopId,
             installationGeneration: actor.installationGeneration,
