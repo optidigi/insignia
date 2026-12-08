@@ -217,7 +217,8 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       // Production shape (rehearsal aaf547ed): an unresolved receipt outlived its byte deadline.
       const pendingExpired = await expiredOrder(f.shopId, { id: 405, customer: { id: 45 } }, 'pending');
       // Bytes of the erased shop's receipt expired before shop erasure; its
-      // retained facts hold the buyer's email until the finalizer erases them.
+      // retained facts hold the order ID until the finalizer erases them.
+      // The buyer's email is never captured from an order body (#813).
       const compactedExpired = await expiredOrder(
         erasedShop,
         { id: 406, customer: { email: 'compacted-facts@example.invalid' } },
@@ -298,7 +299,8 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect(drained).toBe('drained');
       expect(await factsOf(source, compactedExpired)).toEqual({ captured_fields: {}, erased: true });
       const ordinaryFacts = await factsOf(source, ordinaryExpired);
-      expect(ordinaryFacts).toEqual({ captured_fields: { id: '404', customer: { id: '44' } }, erased: false });
+      // Order facts keep the order ID only, never the buyer (#813).
+      expect(ordinaryFacts).toEqual({ captured_fields: { id: '404' }, erased: false });
       const exclusions = await exportErasureExclusions(source);
       const exportedInboxes = exclusions.data.inboxes.map((row) => row.id);
       expect(exportedInboxes).not.toContain(ordinaryExpired);
@@ -443,15 +445,15 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         "UPDATE pgboss.job SET data=jsonb_build_object('inboxId',id) WHERE name='insignia.shopify-webhook.v1' AND id=$1",
         [erasedInbox.id],
       );
-      // The backup still holds the erased shop receipt's live facts (with the
-      // buyer's email) and its raw routing.
+      // The backup still holds the erased shop receipt's live facts and its
+      // raw routing.
       expect(await factsOf(target, compactedExpired)).toMatchObject({ erased: false });
       const result = await importErasureExclusions(target, exclusions);
       expect(result.finalization.drained).toBe(1);
       // Retention-expired receipts keep the backup's own minimal facts and state.
       expect(await factsOf(target, ordinaryExpired)).toEqual(ordinaryFacts);
       expect(await factsOf(target, pendingExpired)).toEqual({
-        captured_fields: { id: '405', customer: { id: '45' } },
+        captured_fields: { id: '405' },
         erased: false,
       });
       expect((await target.query('SELECT state FROM inbox_messages WHERE id=$1', [pendingExpired])).rows[0].state).toBe(

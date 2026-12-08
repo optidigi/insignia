@@ -49,6 +49,15 @@ obligation facts for 180 days. Those receipts are left to the restored copy's
 own retention, which the restore procedure runs before readiness
 ([exclusions tool](../../scripts/privacy/restore-exclusions.md)).
 
+Those facts keep a customer ID or email only for a customer privacy body (one
+with `orders_requested` or `orders_to_redact`), which still needs it to be
+fulfilled. Order and refund facts keep the order ID, shop and financial claims
+but no customer, because `customers/redact` erases receipts by their retained
+bytes and cannot reach facts (migration
+`20261208000300_order_facts_without_customer.sql`, #813). Facts captured before
+that migration are unchanged; production held no order facts with a customer
+when it was written.
+
 ## Implementation and remaining decisions
 
 After the queue confirms cleanup, the finalizer replaces verified Shopify
