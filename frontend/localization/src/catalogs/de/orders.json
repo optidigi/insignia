@@ -47,7 +47,8 @@
   "artwork": {
     "all": "Alle",
     "needed": "Motiv erforderlich",
-    "complete": "Motiv vollständig"
+    "complete": "Motiv vollständig",
+    "unavailable": "Motiv nicht verfügbar"
   },
   "display": {
     "accessibleLabel": "Anzeigeoptionen",

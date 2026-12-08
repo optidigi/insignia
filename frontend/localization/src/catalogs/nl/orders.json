@@ -47,7 +47,8 @@
   "artwork": {
     "all": "Alle",
     "needed": "Ontwerp nodig",
-    "complete": "Ontwerp compleet"
+    "complete": "Ontwerp compleet",
+    "unavailable": "Ontwerp niet beschikbaar"
   },
   "display": {
     "accessibleLabel": "Weergaveopties",

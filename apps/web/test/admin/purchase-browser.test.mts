@@ -172,6 +172,12 @@ async function openOrderActions(page: Page) {
       if (!menu) throw new Error('The declared order menu target is missing');
     });
 }
+function orderBadges(page: Page) {
+  return page.locator('.purchase-detail-primary .admin-record-id s-badge');
+}
+function exportActions(page: Page) {
+  return page.locator('s-button').filter({ hasText: /^(Production sheet|Download artwork)$/ });
+}
 function orderMenuItem(page: Page, label: string) {
   return page.locator('s-menu > s-button').filter({ hasText: new RegExp(`^${label}$`) });
 }
@@ -276,6 +282,11 @@ test('merchant sees exact historical economics and erased detail never offers ne
     'Oct 12, 2026, 12:00 PM UTC',
   );
   await page.getByText('Design preview unavailable', { exact: true }).waitFor();
+  // Missing artwork the merchant can still collect keeps its status and its export actions.
+  await orderBadges(page)
+    .filter({ hasText: /^Artwork needed$/ })
+    .waitFor();
+  assert.equal(await exportActions(page).count(), 2);
   await openOrderActions(page);
   assert.equal(
     await orderMenuItem(page, 'Lock artwork').evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled),
@@ -300,6 +311,19 @@ test('merchant sees exact historical economics and erased detail never offers ne
     .waitFor();
   await page.getByRole('heading', { name: 'Order 1', exact: true }).waitFor();
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
+  // #816: erased design detail cannot be collected, so the order says so and offers no export that cannot succeed.
+  await orderBadges(page)
+    .filter({ hasText: /^Artwork unavailable$/ })
+    .waitFor();
+  assert.equal(
+    await page
+      .locator('s-badge')
+      .filter({ hasText: /^Artwork needed$/ })
+      .count(),
+    0,
+  );
+  assert.equal(await exportActions(page).count(), 0);
+  await page.getByText('USD 90,071,992,547,409.93', { exact: true }).waitFor();
 });
 test('merchant attaches verified upload, locks exact version, and permission loss removes private work', {
   timeout: 20000,
@@ -1022,6 +1046,7 @@ test('orders table queries every matching record for artwork triage and opens th
   const { page, base } = await fixture(t);
   const readyId = 'ae39ae2a-8a58-4d3a-ae40-42dcdf0e91c7';
   const outsideFirstPage = 'fe39ae2a-8a58-4d3a-ae40-42dcdf0e91c7';
+  const erasedId = 'be39ae2a-8a58-4d3a-ae40-42dcdf0e91c7';
   const complete = view('READY');
   const readyAsset = '0829a06c-e8c5-40aa-9167-4fb47e443231';
   const readyExpiry = new Date(Date.now() + 86400000).toISOString();
@@ -1054,10 +1079,13 @@ test('orders table queries every matching record for artwork triage and opens th
               { ...view(), orderName: '#1001' },
               { ...view(), purchaseId: outsideFirstPage, orderId: 'gid://shopify/Order/3', orderName: '#1003' },
             ]
-          : [
-              { ...view(), orderName: '#1001' },
-              { ...complete, purchaseId: readyId, orderId: 'gid://shopify/Order/2', orderName: '#1002' },
-            ],
+          : query.get('artwork') === 'unavailable'
+            ? [{ ...view('ERASED'), purchaseId: erasedId, orderId: 'gid://shopify/Order/4', orderName: '#1004' }]
+            : [
+                { ...view(), orderName: '#1001' },
+                { ...complete, purchaseId: readyId, orderId: 'gid://shopify/Order/2', orderName: '#1002' },
+                { ...view('ERASED'), purchaseId: erasedId, orderId: 'gid://shopify/Order/4', orderName: '#1004' },
+              ],
         nextCursor: needed ? null : readyId,
       },
     });
@@ -1065,6 +1093,48 @@ test('orders table queries every matching record for artwork triage and opens th
   await page.goto(`${base}/admin/orders`);
   const first = page.getByRole('link', { name: '#1001', exact: true });
   await first.waitFor();
+  const statusOf = (name: string) =>
+    page
+      .locator('s-table-row, tr')
+      .filter({ has: page.getByRole('link', { name, exact: true }) })
+      .locator('s-badge');
+  // #816: an erased order is "Artwork unavailable", never "Artwork needed"; collectable work keeps its status.
+  await statusOf('#1004')
+    .filter({ hasText: /^Artwork unavailable$/ })
+    .waitFor();
+  assert.equal(
+    await statusOf('#1004')
+      .filter({ hasText: /^Artwork needed$/ })
+      .count(),
+    0,
+  );
+  await statusOf('#1001')
+    .filter({ hasText: /^Artwork needed$/ })
+    .waitFor();
+  await statusOf('#1002')
+    .filter({ hasText: /^Artwork complete$/ })
+    .waitFor();
+  // Exporting only erased orders cannot succeed, so the selection offers no export.
+  const exportChips = page.locator('.orders-export-action > button.admin-action-chip');
+  const selectOrder = (purchaseId: string) =>
+    page.locator(`s-checkbox#select-order-${purchaseId}`).evaluate((checkbox: HTMLElementTagNameMap['s-checkbox']) => {
+      checkbox.checked = !checkbox.checked;
+      checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  await selectOrder(erasedId);
+  await exportChips.first().waitFor();
+  assert.deepEqual(
+    await exportChips.evaluateAll((chips) => chips.map((chip) => (chip as HTMLButtonElement).disabled)),
+    [true, true],
+  );
+  // A selection that includes collectable work keeps them; each export reports the erased order itself.
+  await selectOrder(id);
+  assert.deepEqual(
+    await exportChips.evaluateAll((chips) => chips.map((chip) => (chip as HTMLButtonElement).disabled)),
+    [false, false],
+  );
+  await selectOrder(erasedId);
+  await selectOrder(id);
   const destination = new URL(required(await first.getAttribute('href')), base);
   assert.equal(destination.origin, base);
   assert.equal(destination.pathname, `/admin/orders/${id}`);
@@ -1092,6 +1162,15 @@ test('orders table queries every matching record for artwork triage and opens th
   await page.getByRole('link', { name: '#1002', exact: true }).waitFor();
   assert.equal(await page.getByRole('link', { name: '#1003', exact: true }).count(), 0);
   assert.equal(requests.at(-1)?.has('artwork'), false);
+  await page.getByRole('button', { name: 'Filter orders', exact: true }).click();
+  await page
+    .locator('s-choice-list[name="orders-artwork-status"]')
+    .locator('label.choice')
+    .filter({ hasText: 'Artwork unavailable' })
+    .click();
+  await page.getByRole('link', { name: '#1004', exact: true }).waitFor();
+  assert.equal(await page.getByRole('link', { name: '#1001', exact: true }).count(), 0);
+  assert.equal(requests.at(-1)?.get('artwork'), 'unavailable');
 });
 
 test('orders with no match keep the search and filters; clearing them restores the list', {

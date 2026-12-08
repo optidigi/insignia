@@ -50,7 +50,8 @@
   "artwork": {
     "all": "Tout",
     "needed": "Visuel requis",
-    "complete": "Visuel complet"
+    "complete": "Visuel complet",
+    "unavailable": "Visuel indisponible"
   },
   "display": {
     "accessibleLabel": "Options d’affichage",

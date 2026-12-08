@@ -1846,6 +1846,7 @@ export const adminParameterContracts = {
   'orders:artwork.all': {},
   'orders:artwork.complete': {},
   'orders:artwork.needed': {},
+  'orders:artwork.unavailable': {},
   'orders:artworkDownload.action': {},
   'orders:artworkDownload.expired': {},
   'orders:artworkDownload.failed': {},

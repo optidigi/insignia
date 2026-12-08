@@ -1,18 +1,37 @@
 import type { PurchaseView } from '@insignia/contracts';
 
-export type ArtworkStatus = 'needed' | 'complete';
+export type ArtworkStatus = 'needed' | 'complete' | 'unavailable';
 export type ArtworkFilter = ArtworkStatus | 'all';
-export const artworkStatusLabels = { needed: 'Artwork needed', complete: 'Artwork complete' } as const;
+export const artworkStatusLabels = {
+  needed: 'Artwork needed',
+  complete: 'Artwork complete',
+  unavailable: 'Artwork unavailable',
+} as const;
 
-/** Accept older list links while keeping current navigation on the two visible states. */
+/** Accept older list links while keeping current navigation on the visible states. */
 export function parseArtworkFilter(value: string | null): ArtworkFilter {
   if (value === 'complete' || value === 'READY' || value === 'ARTWORK_LOCKED') return 'complete';
-  if (value === 'needed' || value === 'PENDING_ARTWORK' || value === 'ERASED') return 'needed';
+  if (value === 'needed' || value === 'PENDING_ARTWORK') return 'needed';
+  if (value === 'unavailable' || value === 'ERASED') return 'unavailable';
   return 'all';
+}
+
+/**
+ * A bound order whose design detail is gone (erasure, uninstall or retention expiry, spec §10.4) can no
+ * longer collect artwork. The read model omits a design whose detail is not readable, and marks the order
+ * ERASED (or keeps its lock) when that happened; the list query's `unavailable` filter uses the same rule.
+ */
+export function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
+  return (
+    purchase.lines.length > 0 &&
+    !purchase.groups.some((group) => Date.parse(group.payloadExpiresAt) > now) &&
+    (purchase.groups.length > 0 || purchase.artworkState === 'ERASED' || purchase.artworkState === 'ARTWORK_LOCKED')
+  );
 }
 
 /** Merchant availability is separate from the immutable artwork lock/audit state. */
 export function artworkStatus(purchase: PurchaseView, now = Date.now()): ArtworkStatus {
+  if (artworkUnavailable(purchase, now)) return 'unavailable';
   return purchase.lines.length > 0 &&
     purchase.groups.length > 0 &&
     purchase.groups.every(
@@ -48,6 +67,6 @@ export function orderMethods(
       if (name) methods.add(name);
       else missing = true;
     }
-  if (missing) methods.add(unavailableLabel);
+  if (missing || (!purchase.groups.length && artworkUnavailable(purchase, now))) methods.add(unavailableLabel);
   return methods.size ? [...methods] : null;
 }

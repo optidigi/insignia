@@ -50,7 +50,8 @@
   "artwork": {
     "all": "Todos",
     "needed": "Falta el diseño",
-    "complete": "Diseño completo"
+    "complete": "Diseño completo",
+    "unavailable": "Diseño no disponible"
   },
   "display": {
     "accessibleLabel": "Opciones de visualización",
