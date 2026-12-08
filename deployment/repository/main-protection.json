@@ -3,15 +3,7 @@
     "strict": false,
     "checks": [
       {
-        "context": "foundation",
-        "app_id": 15368
-      },
-      {
-        "context": "durable-core",
-        "app_id": 15368
-      },
-      {
-        "context": "runtime",
+        "context": "ci",
         "app_id": 15368
       }
     ]

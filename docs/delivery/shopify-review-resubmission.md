@@ -585,7 +585,7 @@ first-publication p95. This is a dev-store baseline.
 
 ## Release record
 
-1. Run the required foundation and runtime checks, including the browser and buyer HTTP regressions.
+1. Run the required `ci` check, including the browser and buyer HTTP regressions.
 2. Follow the [runtime release procedure](../../deployment/m5-runtime/README.md#deploy-next).
    Check that the active Shopify version, runtime release profile and EUR qualification match.
    Verify Shopify serves the actual extension assets and obtain fresh Function admission.

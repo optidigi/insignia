@@ -31,18 +31,17 @@ Choose independent review by impact; one focused reviewer normally suffices. Sec
 
 ### CI checks and artifacts
 
-Foundation builds the workspace once. Workspace checks, web tests, storefront tests,
-publication stress and Shopify Function checks use that build in parallel. The required
-Foundation result waits for all five suites on the full route. Each suite's summary
-shows its check durations.
+[One CI workflow](../../.github/workflows/ci.yml) runs for every pull request, merge group and
+push to `main`. Its first job routes the change and, on the full route, builds the workspace once.
+The suites, database (PostgreSQL 18), qualification, web-backend, packages and site jobs then
+run in parallel. One required check, `ci`, passes only when every job the route selected succeeded.
+Pull requests merge through the merge queue as squash commits. A newer push to a PR cancels its
+older run.
 
-Durable core exercises the database on PostgreSQL 18. Runtime runs the non-browser web
-suite on PostgreSQL and qualifies built packages and images, restricted roles and
-application processes. Each required workflow cancels its older runs for the same PR.
-Push runs on `main` finish independently.
-
-Ordinary PRs keep Runtime receipts and logs. Full archives are retained for qualified
-`main` runs and same-repository `release/` PRs that need those bytes for
+Full-route pushes to `main` build the release images. Pull requests and merge groups run the packages
+job only when they touch the [release path](../../scripts/ci/release-scope.mts) (pull requests from a
+`release/` branch always do) and keep its receipts and logs. Full archives are retained for `main`
+runs and same-repository `release/` PRs that need those bytes for
 [Shopify version binding](../../deployment/m5-runtime/README.md#deploy-next).
 [Release image custody](../../.github/workflows/images.yml) publishes the qualified
 `main` archives (the five app images, private, and the public marketing site image) to GHCR and
