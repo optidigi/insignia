@@ -5,7 +5,7 @@ served by nginx (`nginx.conf`, clean URLs).
 
 - Edit the HTML/CSS in `public/` and merge to `main`.
 - The site is released together with the Shopify app: one release, one git tag (`stable`).
-  The `site` job of `.github/workflows/runtime.yml` builds and smoke-tests the image on every full CI
+  The `site` job of `.github/workflows/ci.yml` builds and smoke-tests the image on every full CI
   route (pull requests and main pushes); for main, `.github/workflows/images.yml` publishes it as
   `ghcr.io/optidigi/insignia-site:sha-<commit>` next to the five app images. `:main` for all six
   then moves to the newest main commit that has all six (checked first, then moved together).

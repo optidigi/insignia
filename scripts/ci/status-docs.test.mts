@@ -200,95 +200,90 @@ function classifierSafety(steps: string[], runtimePins: boolean) {
 }
 /** Protected database jobs run on the PG18 engine production uses, pinned by tag and digest. */
 const ciPostgres = /image: docker\.io\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}\n/;
-function workflowSafety(source: string, job: 'foundation' | 'durable-core' | 'runtime') {
-  assert.match(source, new RegExp(`^  ${job}:`, 'm'));
-  assert.match(source, /^ {2}pull_request:\s*\n {2}push:/m);
-  assert.match(source, /^ {6}- 'scripts\/ci\/\*\*'$/m);
+const ciPath = join(root, '.github/workflows/ci.yml');
+const gateJobs = ['ci', 'required-names'];
+/** Job ids of a workflow, in order. */
+function jobIds(source: string) {
+  return [...source.slice(source.indexOf('\njobs:\n')).matchAll(/^ {2}([a-z-]+):$/gm)].map((match) => match[1]);
+}
+function workflowSafety(source: string) {
+  // Every pull request, merge group and main push runs; the route, not a path filter, skips work.
+  assert.match(source, /\non:\n {2}pull_request:\n {2}merge_group:\n {2}push:\n {4}branches: \[main\]\n\n/);
+  assert.doesNotMatch(source, /^ {4}paths(?:-ignore)?:/m);
   assert.match(source, /runs-on: ubuntu-26\.04/);
+  assert.doesNotMatch(source, /runs-on: (?!ubuntu-26\.04)/);
   assert.match(source, /node-version-file: \.node-version$/m);
   assert.doesNotMatch(source, /node-version: /);
-  if (job === 'runtime') {
-    const route = stepsOf(source, 'route');
-    classifierSafety(route.steps, true);
-    assert.match(classifierStep(route.steps), /node scripts\/ci\/release-scope\.mts/);
-    for (const name of ['qualification', 'web-backend', 'packages']) {
-      const { block, steps } = stepsOf(source, name);
-      assert.match(block, /^ {4}needs: route\n {4}(?:#.*\n {4})?if: needs\.route\.outputs\.route == 'full'/m);
-      assert.match(block, ciPostgres);
-      assert.ok(steps.length >= 4);
-    }
-    const qualification = stepsOf(source, 'qualification').block;
-    assert.match(qualification, /run: corepack pnpm --filter @insignia\/worker test\n/);
-    assert.match(qualification, /corepack pnpm db:migrate\n {10}corepack pnpm db:migrate/);
-    for (const kept of [
-      'scripts/release/collector.test.mts',
-      'scripts/database/owner-settlement.test.mts',
-      'test/webhook-metadata-boundary.test.mts',
-      'apps/web/test/uninstall-authority.test.mts',
-    ])
-      assert.ok(qualification.includes(kept), kept);
-    assert.match(stepsOf(source, 'web-backend').block, /--test-shard="\$SHARD"/);
-    assert.match(
-      stepsOf(source, 'packages').block,
-      /if: needs\.route\.outputs\.route == 'full' && needs\.route\.outputs\.release == 'true'/,
-    );
-    assert.match(
-      stepsOf(source, 'runtime').block,
-      /needs: \[route, qualification, web-backend, packages, site\]\n {4}if: always\(\)/,
-    );
-    assert.match(
-      stepsOf(source, 'site').block,
-      /^ {4}needs: route\n(?: {4}#.*\n)* {4}if: needs\.route\.outputs\.route == 'full'\n/m,
-    );
-    return;
-  }
-  const { steps } = stepsOf(source, job === 'foundation' ? 'build' : job);
-  assert.ok(steps.length >= 4);
-  classifierSafety(steps, false);
-  for (const step of steps.slice(3)) {
-    if (job === 'foundation' && /check:source/.test(step)) {
+  // One build: later jobs restore it, none rebuilds.
+  assert.doesNotMatch(source, /pnpm (?:-r )?build\b/);
+  const build = stepsOf(source, 'build');
+  classifierSafety(build.steps, true);
+  const classifier = classifierStep(build.steps);
+  assert.match(classifier, /node scripts\/ci\/release-scope\.mts/);
+  assert.match(classifier, /CI_BASE_SHA:.*github\.event\.merge_group\.base_sha/);
+  assert.match(classifier, /CI_HEAD_SHA:.*github\.event\.merge_group\.head_sha/);
+  for (const step of build.steps.slice(3)) {
+    if (/check:source/.test(step)) {
       assert.match(step, /^ {8}if: steps\.changes\.outputs\.route == 'docs'$/m);
       continue;
     }
+    assert.match(step, /^ {8}if: steps\.changes\.outputs\.route == 'full'$/m);
+  }
+  assert.match(build.block, /bash scripts\/ci\/check-workspace\.sh build\n/);
+  for (const name of ['suites', 'database', 'qualification', 'web-backend', 'packages', 'site']) {
+    const { block } = stepsOf(source, name);
     assert.match(
-      step,
-      /^ {8}if: (?:steps\.changes\.outputs\.route == 'full'|\$\{\{ always\(\) && steps\.changes\.outputs\.route == 'full' \}\})$/m,
+      block,
+      name === 'packages'
+        ? /^ {4}needs: build\n(?: {4}#.*\n)* {4}if: needs\.build\.outputs\.route == 'full' && needs\.build\.outputs\.release == 'true'\n/m
+        : /^ {4}needs: build\n(?: {4}#.*\n)* {4}if: needs\.build\.outputs\.route == 'full'\n/m,
+      name,
     );
+    if (name !== 'site') {
+      assert.match(block, /name: workspace-build-\$\{\{ github\.sha \}\}\n/, name);
+      assert.match(block, /run: tar -xzf "\$RUNNER_TEMP\/workspace-build\.tar\.gz"\n/, name);
+    }
+    if (!['suites', 'site'].includes(name)) assert.match(block, ciPostgres, name);
   }
-  if (job === 'foundation') {
-    assert.match(source, /bash scripts\/ci\/check-workspace\.sh build\n/);
-    assert.match(source, /\n {2}suites:\n[\s\S]*?needs: build\n {4}if: needs\.build\.outputs\.route == 'full'\n/);
-    assert.match(source, /run: bash scripts\/ci\/check-workspace\.sh "\$SUITE"/);
-  } else {
-    assert.match(source, ciPostgres);
-    assert.match(source, /run: corepack pnpm check:database\n/);
-  }
+  assert.match(stepsOf(source, 'suites').block, /run: bash scripts\/ci\/check-workspace\.sh "\$SUITE"/);
+  assert.match(stepsOf(source, 'web-backend').block, /node --test --test-concurrency=4 --test-shard="\$SHARD"/);
+  const database = stepsOf(source, 'database').block;
+  assert.match(database, /run: corepack pnpm check:database\n/);
+  assert.match(database, /dbmate --no-dump-schema --migrations-dir packages\/database\/migrations rollback\n/);
+  const qualification = stepsOf(source, 'qualification').block;
+  assert.match(qualification, /run: corepack pnpm --filter @insignia\/worker test\n/);
+  assert.match(qualification, /corepack pnpm db:migrate\n {10}corepack pnpm db:migrate/);
+  for (const kept of [
+    'scripts/release/collector.test.mts',
+    'scripts/database/owner-settlement.test.mts',
+    'test/webhook-metadata-boundary.test.mts',
+    'apps/web/test/uninstall-authority.test.mts',
+  ])
+    assert.ok(qualification.includes(kept), kept);
+  // The gate needs every other job, so none can fail or be cancelled unseen.
+  const work = jobIds(source).filter((id) => !gateJobs.includes(id ?? ''));
+  assert.match(
+    stepsOf(source, 'ci').block,
+    new RegExp(`\\n {4}needs: \\[${work.join(', ')}\\]\\n {4}if: always\\(\\)\\n`),
+  );
 }
-test('current protected jobs retain full-route gates and required runtime boundaries', () => {
+test('the one CI workflow keeps full-route gates, one shared build and the database and runtime boundaries', () => {
   const directory = join(root, '.github/workflows');
-  for (const job of ['foundation', 'durable-core', 'runtime'] as const) {
-    const sources = readdirSync(directory)
-      .filter((name) => /\.ya?ml$/.test(name))
-      .map((name) => readFileSync(join(directory, name), 'utf8'))
-      .filter((source) => new RegExp(`^  ${job}:`, 'm').test(source));
-    assert.equal(sources.length, 1);
-    const source = sources[0];
-    assert.ok(source);
-    workflowSafety(source, job);
-    if (job === 'runtime')
-      for (const changed of [
-        source.replace('run: corepack pnpm --filter @insignia/worker test', 'run: true'),
-        source.replace('          corepack pnpm db:migrate\n          corepack pnpm db:migrate', '          true'),
-        source.replaceAll("if: needs.route.outputs.route == 'full'", 'if: false'),
-      ])
-        assert.throws(() => workflowSafety(changed, job));
-    else
-      assert.throws(() =>
-        workflowSafety(source.replaceAll("if: steps.changes.outputs.route == 'full'", 'if: false'), job),
-      );
-  }
+  assert.deepEqual(readdirSync(directory).sort(), ['ci.yml', 'images.yml', 'release.yml']);
+  const source = readFileSync(ciPath, 'utf8');
+  workflowSafety(source);
+  for (const changed of [
+    source.replace('run: corepack pnpm --filter @insignia/worker test', 'run: true'),
+    source.replace('          corepack pnpm db:migrate\n          corepack pnpm db:migrate', '          true'),
+    source.replace('      - run: corepack pnpm check:database\n', ''),
+    source.replaceAll("if: needs.build.outputs.route == 'full'", 'if: false'),
+    source.replaceAll("if: steps.changes.outputs.route == 'full'", 'if: false'),
+    source.replace('needs: [build, suites, database, ', 'needs: [build, suites, '),
+    source.replace('  merge_group:\n', ''),
+    source.replace('    branches: [main]\n', "    branches: [main]\n    paths: ['apps/**']\n"),
+  ])
+    assert.throws(() => workflowSafety(changed));
 });
-
 test('every CI PostgreSQL pin names one PG18 tag and digest', () => {
   // Renovate updates these together (renovate.json). A digest-only pin is read as `latest`, so a
   // digest bump once proposed PostgreSQL 19 here (#763); the tag keeps engine majors manual.
@@ -331,11 +326,8 @@ test('the real current state supports prose updates with its actual local links'
     });
   }));
 
-// Frontend-only changes must select the existing full foundation gate.
-test('foundation includes frontend and workspace inputs and executes the frontend gate', () => {
-  const workflow = readFileSync(join(root, '.github/workflows/foundation.yml'), 'utf8');
-  for (const path of ['frontend/**', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.node-version', 'Cargo.lock'])
-    assert.ok(workflow.includes(`      - '${path}'`), `Missing push trigger: ${path}`);
+test('CI runs the frontend gate and the browser suites with their pinned tools', () => {
+  const workflow = readFileSync(ciPath, 'utf8');
   assert.match(
     workflow,
     /corepack pnpm --filter @insignia\/designer exec playwright install --with-deps "\$\{browsers\[@\]\}"/,
@@ -360,9 +352,6 @@ test('foundation includes frontend and workspace inputs and executes the fronten
     readFileSync(join(root, 'frontend/designer/scripts/library-artifact-check.mts'), 'utf8').includes('dist-library'),
   );
   assert.ok(manifest.scripts.build.includes('pnpm -r build'));
-});
-test('the required Foundation result accepts only a successful full run or the bounded docs route', () => {
-  const workflow = readFileSync(join(root, '.github/workflows/foundation.yml'), 'utf8');
   assert.deepEqual(
     [...workflow.matchAll(/^ {10}- suite: ([\w-]+)$/gm)].map((match) => match[1]),
     [
@@ -377,56 +366,43 @@ test('the required Foundation result accepts only a successful full run or the b
       'functions',
     ],
   );
-  const gate = workflow.slice(workflow.indexOf('\n  foundation:'));
-  assert.match(gate, /needs: \[build, suites\]\n {4}if: always\(\)/);
-  const command = gate.split('        run: |\n')[1];
-  assert.ok(command);
-  for (const [route, build, suites, status] of [
-    ['full', 'success', 'success', 0],
-    ['full', 'success', 'failure', 1],
-    ['full', 'failure', 'skipped', 1],
-    ['full', 'success', 'cancelled', 1],
-    ['full', 'success', 'skipped', 1],
-    ['status-docs', 'success', 'skipped', 0],
-    ['status-docs', 'failure', 'skipped', 1],
-    ['docs', 'success', 'skipped', 0],
-    ['docs', 'failure', 'skipped', 1],
-    ['docs', 'success', 'success', 1],
-    ['', 'success', 'skipped', 1],
-  ] as const) {
-    const result: SpawnSyncReturns<string> = spawnSync('bash', ['-c', command], {
-      env: { ...process.env, ROUTE: route, BUILD: build, SUITES: suites },
-      encoding: 'utf8',
-    });
-    assert.equal(result.status, status, `${route}:${build}:${suites}: ${result.stderr}`);
-  }
 });
-test('runtime image qualification includes selected frontend and storefront source inputs', () => {
-  const workflow = readFileSync(join(root, '.github/workflows/runtime.yml'), 'utf8');
-  for (const path of ['frontend/**', 'apps/storefront/**'])
-    assert.ok(workflow.includes(`      - '${path}'`), `Missing production bundle input: ${path}`);
-});
-test('the required runtime result needs packaging on every push and on release-path pull requests', () => {
-  const workflow = readFileSync(join(root, '.github/workflows/runtime.yml'), 'utf8');
-  const command = workflow.slice(workflow.indexOf('\n  runtime:')).split('        run: |\n')[1];
-  assert.ok(command);
-  for (const [event, route, release, routed, qualification, backend, packages, site, status] of [
-    ['push', 'full', 'true', 'success', 'success', 'success', 'success', 'success', 0],
-    ['push', 'full', 'true', 'success', 'success', 'success', 'success', 'failure', 1],
-    ['push', 'full', 'true', 'success', 'success', 'success', 'success', 'skipped', 1],
-    ['push', 'full', 'true', 'success', 'success', 'success', 'skipped', 'success', 1],
-    ['push', 'full', 'false', 'success', 'success', 'success', 'skipped', 'success', 1],
-    ['pull_request', 'full', 'false', 'success', 'success', 'success', 'skipped', 'success', 0],
-    ['pull_request', 'full', 'false', 'success', 'success', 'success', 'skipped', 'failure', 1],
-    ['pull_request', 'full', 'false', 'success', 'success', 'success', 'skipped', 'skipped', 1],
-    ['pull_request', 'full', 'true', 'success', 'success', 'success', 'skipped', 'success', 1],
-    ['pull_request', 'full', 'true', 'success', 'success', 'failure', 'success', 'success', 1],
-    ['pull_request', 'full', 'false', 'success', 'failure', 'success', 'skipped', 'success', 1],
-    ['pull_request', 'docs', 'false', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 0],
-    ['push', 'status-docs', 'true', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 0],
-    ['push', 'docs', 'true', 'success', 'skipped', 'skipped', 'skipped', 'success', 1],
-    ['pull_request', 'docs', 'false', 'failure', 'skipped', 'skipped', 'skipped', 'skipped', 1],
-    ['pull_request', '', '', 'failure', 'skipped', 'skipped', 'skipped', 'skipped', 1],
+test('the ci gate passes only when every job the route selected succeeded and the rest were skipped', () => {
+  const command = runOf(readFileSync(ciPath, 'utf8'), 'Require every job the route selected');
+  const all = (result: string) =>
+    Object.fromEntries(
+      ['build', 'suites', 'database', 'qualification', 'web-backend', 'packages', 'site'].map((job) => [
+        job,
+        { result: job === 'build' ? 'success' : result },
+      ]),
+    );
+  const full = (packages: string, changes: Record<string, string> = {}) => {
+    const needs = { ...all('success'), packages: { result: packages } } as Record<string, { result: string }>;
+    for (const [job, result] of Object.entries(changes)) needs[job] = { result };
+    return needs;
+  };
+  for (const [event, route, release, needs, status] of [
+    ['pull_request', 'full', 'false', full('skipped'), 0],
+    ['merge_group', 'full', 'false', full('skipped'), 0],
+    ['pull_request', 'full', 'true', full('success'), 0],
+    ['push', 'full', 'true', full('success'), 0],
+    ['push', 'full', 'false', full('skipped'), 1],
+    ['push', 'full', 'true', full('skipped'), 1],
+    ['push', 'full', 'true', full('success', { site: 'failure' }), 1],
+    ['push', 'full', 'true', full('success', { site: 'skipped' }), 1],
+    ['pull_request', 'full', 'false', full('skipped', { suites: 'cancelled' }), 1],
+    ['pull_request', 'full', 'false', full('skipped', { database: 'failure' }), 1],
+    ['pull_request', 'full', 'false', full('success'), 1],
+    ['pull_request', 'full', 'false', full('skipped', { build: 'failure' }), 1],
+    ['pull_request', 'docs', 'false', all('skipped'), 0],
+    ['push', 'status-docs', 'true', all('skipped'), 0],
+    ['push', 'docs', 'true', { ...all('skipped'), site: { result: 'success' } }, 1],
+    ['pull_request', 'docs', 'false', { ...all('skipped'), build: { result: 'failure' } }, 1],
+    ['pull_request', '', '', { ...all('skipped'), build: { result: 'failure' } }, 1],
+    ['pull_request', 'full', 'false', { ...all('skipped'), build: { result: 'cancelled' } }, 1],
+    ['pull_request', 'docs', 'false', {}, 1],
+    ['pull_request', 'docs', 'false', 'not json', 1],
+    ['pull_request', 'docs', 'false', { build: { result: 'success' } }, 1],
   ] as const) {
     const result: SpawnSyncReturns<string> = spawnSync('bash', ['-c', command], {
       env: {
@@ -434,33 +410,60 @@ test('the required runtime result needs packaging on every push and on release-p
         EVENT: event,
         ROUTE: route,
         RELEASE: release,
-        ROUTED: routed,
-        QUALIFICATION: qualification,
-        BACKEND: backend,
-        PACKAGES: packages,
-        SITE: site,
+        NEEDS: typeof needs === 'string' ? needs : JSON.stringify(needs),
       },
       encoding: 'utf8',
     });
-    assert.equal(result.status, status, `${event}:${route}:${release}:${packages}:${site}: ${result.stderr}`);
+    assert.equal(result.status, status, `${event}:${route}:${release}:${JSON.stringify(needs)}: ${result.stdout}`);
   }
+});
+test('the old required check names follow the ci gate until protection requires only ci', () => {
+  const workflow = readFileSync(ciPath, 'utf8');
+  const { block } = stepsOf(workflow, 'required-names');
+  assert.match(block, /\n {4}name: \$\{\{ matrix\.check \}\}\n {4}needs: ci\n {4}if: always\(\)\n/);
+  assert.match(block, /\n {8}check: \[foundation, durable-core, runtime\]\n/);
+  const command = block.slice(block.indexOf('        run: ') + '        run: '.length).split('\n')[0] ?? '';
+  for (const [result, status] of [
+    ['success', 0],
+    ['failure', 1],
+    ['cancelled', 1],
+    ['skipped', 1],
+    ['', 1],
+  ] as const)
+    assert.equal(spawnSync('bash', ['-c', command], { env: { ...process.env, CI_RESULT: result } }).status, status);
 });
 const appImages = ['web', 'worker', 'verifier', 'heartbeat', 'inspector-host'];
 const allImages = [...appImages, 'site'];
-test('every full runtime route builds the site image and main pushes keep its archive', () => {
-  const workflow = readFileSync(join(root, '.github/workflows/runtime.yml'), 'utf8');
-  assert.ok(workflow.includes("      - 'apps/site/**'\n"), 'site changes must trigger runtime on main');
-  const site = workflow.slice(workflow.indexOf('\n  site:'), workflow.indexOf('\n  runtime:'));
-  assert.match(site, /\n {4}needs: route\n/);
+test('every full route builds the site image and main pushes keep its archive', () => {
+  const workflow = readFileSync(ciPath, 'utf8');
+  const site = workflow.slice(workflow.indexOf('\n  site:'), workflow.indexOf('\n  ci:'));
+  assert.match(site, /\n {4}needs: build\n/);
   // Pull requests that touch only apps/site still build and smoke-test it: no release-scope gate.
-  assert.match(site, /\n {4}if: needs\.route\.outputs\.route == 'full'\n/);
+  assert.match(site, /\n {4}if: needs\.build\.outputs\.route == 'full'\n/);
   assert.match(site, /docker build --iidfile "\$out\/image\.id" apps\/site\n/);
   assert.match(site, /skopeo copy --quiet --preserve-digests "oci-archive:/);
   assert.match(
     site,
     /if: env\.KEEP_RUNTIME_ARCHIVES == 'true'\n[^\n]*upload-artifact[^\n]*\n {8}with:\n {10}name: site-image-\$\{\{ github\.run_id \}\}-/,
   );
-  assert.match(workflow, /\n {4}needs: \[route, qualification, web-backend, packages, site\]\n/);
+});
+test('custody follows the CI workflow and the job names it reads', () => {
+  const workflow = readFileSync(ciPath, 'utf8');
+  const images = readFileSync(join(root, '.github/workflows/images.yml'), 'utf8');
+  const name = workflow.match(/^name: (.+)$/m)?.[1];
+  assert.equal(name, 'CI');
+  assert.match(
+    images,
+    new RegExp(`\\n {4}workflows: \\[${name}\\]\\n {4}types: \\[completed\\]\\n {4}branches: \\[main\\]\\n`),
+  );
+  assert.match(
+    images,
+    /if: github\.event\.workflow_run\.conclusion == 'success' && github\.event\.workflow_run\.event == 'push'/,
+  );
+  for (const job of ['packages', 'site']) {
+    const jobName = stepsOf(workflow, job).block.match(/^ {4}name: (.+)$/m)?.[1];
+    assert.ok(jobName && images.includes(`"${jobName}"`), `images.yml must read the ${job} job name`);
+  }
 });
 /** The `run: |` script of the named step, as the runner gets it (indentation kept; bash ignores it). */
 function runOf(source: string, step: string) {
@@ -526,8 +529,8 @@ test('custody publishes all six images under sha-<commit>', () => {
   assert.match(push, /if \[ "\$built" != 0 \]; then\n[^\n]*::error::[^\n]*\n {14}exit 1/);
   assert.ok(push.indexOf('$built') < push.indexOf('skopeo login'));
 });
-test('the site checksum written by runtime verifies where custody downloads it', () => {
-  const runtime = readFileSync(join(root, '.github/workflows/runtime.yml'), 'utf8');
+test('the site checksum written by CI verifies where custody downloads it', () => {
+  const runtime = readFileSync(ciPath, 'utf8');
   const images = readFileSync(join(root, '.github/workflows/images.yml'), 'utf8');
   const write = lineWith(runtime, 'site-image.tar > site-image.tar.sha256');
   const verify = lineWith(images, 'sha256sum -c site-image.tar.sha256');
@@ -654,7 +657,7 @@ esac`,
   }
 });
 test('the site smoke test fails clearly when /healthz never answers', () => {
-  const runtime = readFileSync(join(root, '.github/workflows/runtime.yml'), 'utf8');
+  const runtime = readFileSync(ciPath, 'utf8');
   const script = runOf(runtime, 'Build and smoke-test the site image');
   assert.match(
     script,

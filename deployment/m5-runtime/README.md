@@ -388,7 +388,7 @@ An HSM- or KMS-held KEK remains a recommendation for a later change.
 
 ## Image custody (GHCR)
 
-CI artifacts expire after three days, so rollback images are also kept in private GitHub Container Registry packages (owner decision D6). After every successful runtime qualification run on a push to `main`, the [Release image custody](../../.github/workflows/images.yml) workflow (`workflow_run`) copies that run's qualified archives, without rebuilding, to:
+CI artifacts expire after three days, so rollback images are also kept in private GitHub Container Registry packages (owner decision D6). After every successful [CI](../../.github/workflows/ci.yml) run on a push to `main`, the [Release image custody](../../.github/workflows/images.yml) workflow (`workflow_run`) copies that run's qualified archives, without rebuilding, to:
 
 | Package | Archive (artifact) |
 | --- | --- |

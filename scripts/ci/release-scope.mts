@@ -3,8 +3,9 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Pull requests skip release packaging, image builds and the publication stress run unless they
-// touch the release path itself. Pushes, release/* branches and unreadable refs always run them.
+// Pull requests and merge groups skip release packaging, image builds and the publication stress run
+// unless they touch the release path itself. Pushes, release/* branches and unreadable refs always
+// run them; images are published only from pushes to main.
 const releasePath = [
   /^deployment\//,
   /^scripts\/(?:worker|runtime|release|ci|operations)\//,
@@ -32,7 +33,7 @@ export function classifyReleaseScope({
   base?: string;
   head?: string;
 }): { release: boolean; reason: string } {
-  if (event !== 'pull_request') return { release: true, reason: 'NOT_PULL_REQUEST' };
+  if (event !== 'pull_request' && event !== 'merge_group') return { release: true, reason: 'NOT_PULL_REQUEST' };
   if (headRef?.startsWith('release/')) return { release: true, reason: 'RELEASE_BRANCH' };
   if (!base || !head || !/^[a-f0-9]{40}$/i.test(base) || !/^[a-f0-9]{40}$/i.test(head))
     return { release: true, reason: 'REFS_UNAVAILABLE' };

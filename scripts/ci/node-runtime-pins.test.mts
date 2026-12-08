@@ -100,7 +100,7 @@ test('every CI Node setup reads .node-version instead of spelling a version', as
     'use node-version-file: .node-version so CI cannot drift from the pin',
   );
   const setups = grep('uses: actions/setup-node@', '.github/workflows/*.yml');
-  assert.ok(setups.length >= 7, 'ci_node_setups_not_found');
+  assert.ok(setups.length >= 6, 'ci_node_setups_not_found');
   const unpinned: string[] = [];
   for (const { file, at } of setups) {
     const lines = (await readFile(`${root}/${file}`, 'utf8')).split('\n');

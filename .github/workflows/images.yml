@@ -1,6 +1,6 @@
 name: Release image custody
 
-# Durable image custody (owner decision D6). After a successful runtime qualification run on main,
+# Durable image custody (owner decision D6). After a successful CI run (ci.yml) for a push to main,
 # copy that run's exact qualified image archives to GHCR: the five app images (private) and the
 # marketing site image insignia-site (public). Each gets the tag sha-<commit>; the app images also
 # keep the plain <commit> tag. Manifest digests must match their qualified archives. The inspector's
@@ -10,7 +10,7 @@ name: Release image custody
 # release.yml later tags the same digests :stable (prod follows it); nothing is rebuilt.
 on:
   workflow_run:
-    workflows: [Runtime and deployment qualification]
+    workflows: [CI]
     types: [completed]
     branches: [main]
 
@@ -69,8 +69,8 @@ jobs:
             echo "### Release images for $SOURCE_SHA"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
-          # The runtime run's own jobs say whether it built images: the packaging and site jobs run only
-          # on the full route. A docs-only route skips both; then there is nothing to keep.
+          # The CI run's own jobs say whether it built images: the packaging and site jobs run only on
+          # the full route. A docs-only route skips both; then there is nothing to keep.
           built_jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=all" \
             --jq '.jobs[] | select(.name == "Runtime / release packages and images" or .name == "Runtime / site image") | select(.conclusion == "success") | .name')
           built=$(printf '%s\n' "$built_jobs" | grep -c . || true)
@@ -89,7 +89,7 @@ jobs:
               exit 1
             fi
           done
-          # The site archive is verified against the runtime run's own checksum before anything is pushed.
+          # The site archive is verified against the CI run's own checksum before anything is pushed.
           (cd "$(dirname "$(find "$dir" -name site-image.tar -print)")" && sha256sum -c site-image.tar.sha256)
           skopeo --version
           printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
@@ -166,7 +166,7 @@ jobs:
             echo "::error::Expected authentication for $inspector_package after publishing, got HTTP $anonymous_status"
             exit 1
           fi
-          # The marketing site (apps/site), built and smoke-tested in the same runtime run.
+          # The marketing site (apps/site), built and smoke-tested in the same CI run.
           push site site-image.tar "sha-$SOURCE_SHA"
           skopeo logout ghcr.io
       - name: Require the packages to stay private
