@@ -29,6 +29,15 @@ const keys = {
     'external_installation_id',
     'decided_at',
   ],
+  successorDecisions: [
+    'privacy_inbox_id',
+    'shop_id',
+    'installation_generation',
+    'uninstall_inbox_id',
+    'capability_digest',
+    'external_installation_id',
+    'decided_at',
+  ],
   receipts: [
     'inbox_id',
     'shop_id',
@@ -71,6 +80,12 @@ const copies = [
   ['receipts', 'customer_privacy_receipts', ['inbox_id']],
   ['uninstallScopes', 'uninstall_privacy_scopes', ['privacy_inbox_id']],
   ['uninstallRecoveries', 'uninstall_privacy_recoveries', ['privacy_inbox_id', 'shop_id', 'installation_generation']],
+  // Before shopFences: the fence insert triggers require the backing decision.
+  [
+    'successorDecisions',
+    'shop_privacy_successor_decisions',
+    ['privacy_inbox_id', 'shop_id', 'installation_generation'],
+  ],
   ['links', 'customer_privacy_order_links', ['inbox_id', 'order_id']],
   ['shopFences', 'shop_privacy_fences', ['shop_id', 'installation_generation']],
   ['orderFences', 'customer_order_erasure_fences', ['shop_id', 'order_id']],
@@ -124,6 +139,8 @@ const functions = [
   'snapshot_uninstall_privacy_scope',
   'recover_uninstall_privacy',
   'recover_pending_uninstall_privacy',
+  'recover_successor_shop_privacy',
+  'tokenise_shop_privacy_successor_decision',
   'uninstall_privacy_status',
   'plan_customer_artwork_notification',
   'erase_customer_artwork_for_payload',
@@ -166,6 +183,15 @@ const scalarTypes = {
     observation_kind: 'text',
   },
   uninstallRecoveries: {
+    privacy_inbox_id: 'text',
+    shop_id: 'text',
+    installation_generation: 'text',
+    uninstall_inbox_id: 'text',
+    capability_digest: 'text',
+    external_installation_id: 'text',
+    decided_at: 'text',
+  },
+  successorDecisions: {
     privacy_inbox_id: 'text',
     shop_id: 'text',
     installation_generation: 'text',
@@ -221,7 +247,13 @@ type ScalarValue<K> = K extends 'integer' ? number : K extends 'nullableText' ? 
 type Row<C extends keyof typeof scalarTypes> = {
   [F in keyof (typeof scalarTypes)[C]]: ScalarValue<(typeof scalarTypes)[C][F]>;
 };
-const optionalCollections = ['uninstallScopes', 'uninstallRecoveries', 'shopIdentities', 'shopReplays'] as const;
+const optionalCollections = [
+  'uninstallScopes',
+  'uninstallRecoveries',
+  'successorDecisions',
+  'shopIdentities',
+  'shopReplays',
+] as const;
 type OptionalCollection = (typeof optionalCollections)[number];
 export type ExclusionData = Record<string, unknown> & {
   schemaIdentity: string;
@@ -408,6 +440,10 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
     data.uninstallRecoveries = await rows(
       client,
       `SELECT privacy_inbox_id,shop_id,installation_generation::text,uninstall_inbox_id,capability_digest,external_installation_id,decided_at FROM public.uninstall_privacy_recoveries ORDER BY privacy_inbox_id,shop_id,installation_generation`,
+    );
+    data.successorDecisions = await rows(
+      client,
+      `SELECT privacy_inbox_id,shop_id,installation_generation::text,uninstall_inbox_id,capability_digest,external_installation_id,decided_at FROM public.shop_privacy_successor_decisions ORDER BY privacy_inbox_id,shop_id,installation_generation`,
     );
     data.shopIdentities = await rows(
       client,
@@ -639,13 +675,48 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
     )
       fail('unbound uninstall recovery');
   }
+  // A successor (generation >= 2) qualifies only through its own decision; it
+  // requires the request's frozen scope and never derives one.
+  const successors = data.successorDecisions ?? [];
+  for (const decision of successors) {
+    if (
+      typeof decision.installation_generation !== 'string' ||
+      !/^[1-9][0-9]{0,18}$/.test(decision.installation_generation) ||
+      BigInt(decision.installation_generation) < 2n
+    )
+      fail('invalid successor generation');
+    const scope = scopes.find((scope) => scope.privacy_inbox_id === decision.privacy_inbox_id);
+    if (!scope || BigInt(decision.installation_generation) > BigInt(scope.generation_ceiling))
+      fail('successor exceeds privacy scope');
+    const generation = data.generations.find(
+      (g) => g.shop_id === decision.shop_id && g.generation === decision.installation_generation,
+    );
+    if (
+      !generation?.deactivated_at ||
+      generation.external_installation_id !== decision.external_installation_id ||
+      !['SHOP_ERASURE_BLOCKED', 'SHOP_ERASURE_STAGED'].includes(
+        receipts.get(decision.privacy_inbox_id)?.operation ?? '',
+      ) ||
+      receipts.get(decision.privacy_inbox_id)?.shop_id !== decision.shop_id ||
+      !/^[a-f0-9]{64}$/.test(decision.capability_digest) ||
+      !/^[a-f0-9-]{36}$/.test(decision.uninstall_inbox_id) ||
+      !Number.isFinite(Date.parse(decision.decided_at)) ||
+      Date.parse(decision.decided_at) < Date.parse(generation.deactivated_at)
+    )
+      fail('unbound successor decision');
+  }
   const recovered = (inbox: string, shop: string, generation?: string) =>
     recoveries.some(
       (r) =>
         r.privacy_inbox_id === inbox &&
         r.shop_id === shop &&
         (generation === undefined || r.installation_generation === generation),
-    );
+    ) ||
+    (generation !== undefined &&
+      generation !== '1' &&
+      successors.some(
+        (r) => r.privacy_inbox_id === inbox && r.shop_id === shop && r.installation_generation === generation,
+      ));
   for (const collection of ['shopFences', 'orderFences', 'quoteFences', 'assetFences'] as const)
     for (const fence of data[collection])
       if (
@@ -665,7 +736,16 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
   if (data.orderFences.some((fence) => receipts.get(fence.source_inbox_id)?.operation !== 'ERASURE_STAGED'))
     fail('shop exclusion must use generation authority');
   for (const fence of data.shopFences) {
-    if (fence.installation_generation !== '1') fail('shop erasure successor authority unverified');
+    if (
+      fence.installation_generation !== '1' &&
+      !successors.some(
+        (r) =>
+          r.privacy_inbox_id === fence.source_inbox_id &&
+          r.shop_id === fence.shop_id &&
+          r.installation_generation === fence.installation_generation,
+      )
+    )
+      fail('shop erasure successor authority unverified');
     const generation = data.generations.find(
       (g) => g.shop_id === fence.shop_id && g.generation === fence.installation_generation,
     );
@@ -758,6 +838,11 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
         `SELECT i.shop_id,i.generation::text,i.authorization_generation::text,
             CASE WHEN e.external_installation_id LIKE 'erased:%' AND i.external_installation_id NOT LIKE 'erased:%'
               THEN public.shop_privacy_installation_token(i.shop_id,i.external_installation_id)
+              -- A successor is tokenised while it waits for its predecessors, so an
+              -- earlier import may already have compacted the exported raw ID.
+              WHEN i.external_installation_id LIKE 'erased:%' AND e.external_installation_id NOT LIKE 'erased:%'
+                AND i.external_installation_id=public.shop_privacy_installation_token(i.shop_id,e.external_installation_id)
+              THEN e.external_installation_id
               ELSE i.external_installation_id END AS external_installation_id,i.deactivated_at
           FROM public.installation_generations i
           LEFT JOIN jsonb_populate_recordset(NULL::public.installation_generations,$2::jsonb) e
@@ -861,6 +946,16 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
           [JSON.stringify(data.uninstallRecoveries ?? [])],
         );
         await copyRows(client, table, primary, recovered);
+      } else if (collection === 'successorDecisions') {
+        const decided = await rows(
+          client,
+          `SELECT r.privacy_inbox_id,r.shop_id,r.installation_generation,r.uninstall_inbox_id,
+             r.capability_digest,i.external_installation_id,r.decided_at
+           FROM jsonb_populate_recordset(NULL::public.shop_privacy_successor_decisions,$1::jsonb) r
+           JOIN public.installation_generations i ON i.shop_id=r.shop_id AND i.generation=r.installation_generation`,
+          [JSON.stringify(data.successorDecisions ?? [])],
+        );
+        await copyRows(client, table, primary, decided);
       } else await copyRows(client, table, primary, data[collection] ?? []);
     }
     await copyRows(
