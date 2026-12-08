@@ -404,7 +404,7 @@ Record orders at creation, bind approved customizations, and maintain first-full
 
 ### 6.6 Recurring-only commercial contract
 
-Use Shopify App Pricing authoritative subscription state through the isolated adapter, rather than older Admin Billing webhook assumptions. Insignia offers three monthly plans, each a distinct Shopify App Pricing handle (owner-approved monthly catalog, released 27–28 November 2026 in [#700](https://github.com/Optidigi/insignia/pull/700); it replaced the 23 November single Standard plan with a USD $449.99 annual option, which new subscriptions can no longer choose):
+Use Shopify App Pricing authoritative subscription state through the isolated adapter, rather than older Admin Billing webhook assumptions. Insignia offers three monthly plans, each a distinct Shopify App Pricing handle (owner-approved monthly catalog, released 27–28 November 2026 in [#700](https://github.com/Optidigi/insignia/pull/700); it replaced the 23 November single Standard plan, offered monthly or at USD $449.99 per year; new subscriptions can no longer choose the annual option):
 
 | Handle | Plan | Price | Access |
 | --- | --- | --- | --- |

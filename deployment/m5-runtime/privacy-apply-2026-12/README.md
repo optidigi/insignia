@@ -174,7 +174,7 @@ Unexpected: a new class, `SHOP_PRIVACY_DEPENDENCY_PENDING` still changing 60 min
 
 After the drain is done, the owner approved one guarded write that closes the pending receipts `aaf547ed` (`app/uninstalled`), `3add0252` (`shop/redact`, same shop) and `af095ad4` (`shop/redact`). They arrived on 18–19 November, their bytes are erased, and this database never held data for their shops.
 
-The write sets `state='processed'` only on those three `inbox_messages` rows, and only where `shop_id IS NULL`, `state='pending'`, `erasure_state='erased'` and the topic is `shop/redact` or `app/uninstalled`. Immediately before it, re-check in the same transaction that no `shops` row matches the shop by domain or by signed shop id and that no erased identity digest matches. Run it first as a dry run that ends in `ROLLBACK`, with an expected affected row count of exactly 3, and record it in the deploy receipt. Afterwards the `TransientPayloadExpiredUnresolved` and `PrivacyRetentionBlocked` lines clear.
+The write sets `state='processed'` only on those three `inbox_messages` rows, and only where `shop_id IS NULL`, `state='pending'`, `erasure_state='erased'` and the topic is `shop/redact` or `app/uninstalled`. Immediately before it, re-check in the same transaction that no `shops` row matches the shop by domain or by signed shop id and that no erased identity digest matches. This runbook does not contain the statement: write it before the window, have it reviewed, and include it in the owner's go. Run it first as a dry run that ends in `ROLLBACK`, with an expected affected row count of exactly 3, and record it in the deploy receipt. Afterwards the `TransientPayloadExpiredUnresolved` and `PrivacyRetentionBlocked` lines clear.
 
 ## Pause switch
 

@@ -1,3 +1,4 @@
+\set ON_ERROR_STOP 1
 \pset footer off
 SET default_transaction_read_only=on;
 SELECT 'ledger|'||count(*)||'|'||max(version) FROM schema_migrations;

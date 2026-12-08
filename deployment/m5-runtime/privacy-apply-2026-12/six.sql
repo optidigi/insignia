@@ -1,3 +1,4 @@
+\set ON_ERROR_STOP 1
 SET default_transaction_read_only=on;
 SELECT left(s.shop_id,8) shop,
   s.shop_domain=s.shop_id||'.erased.invalid' AND s.shopify_shop_id IS NULL identity_erased,
