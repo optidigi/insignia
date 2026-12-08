@@ -270,6 +270,65 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     expect(await drain(shop.shopId, [2, 1])).toEqual(['drained', 'drained']);
   });
 
+  /** Hourly retention alert counts per category (counts are complete; samples are bounded). */
+  async function obligationCounts() {
+    const rows = (
+      await sql<{
+        id: string;
+        topic: string | null;
+        category_count: string;
+      }>`SELECT id::text,topic,category_count::text FROM public.pending_shopify_webhook_obligations(100)`.execute(db)
+    ).rows;
+    const total = (match: (topic: string | null) => boolean) =>
+      Number(rows.find((row) => match(row.topic))?.category_count ?? 0);
+    return {
+      rows,
+      unknown: total((topic) => topic === null),
+      uninstall: total((topic) => topic === 'app/uninstalled'),
+    };
+  }
+
+  it('keeps a compacted receipt with retained obligation facts in its own alert category', async () => {
+    const { shop, genericPending } = await stuckReviewShop();
+    // Production shape: the pending generic callback outlived its byte deadline,
+    // so expiration kept its minimal obligation facts before erasure began.
+    await sql`UPDATE inbox_messages SET purge_after=clock_timestamp()+interval '20 milliseconds'
+      WHERE id=${genericPending}::uuid`.execute(db);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(
+      (await sql`SELECT public.expire_shopify_webhook_bytes(${genericPending}::uuid) AS erased`.execute(db)).rows,
+    ).toEqual([{ erased: true }]);
+    const before = await obligationCounts();
+    expect(before.rows.find((row) => row.id === genericPending)?.topic).toBe('app/uninstalled');
+
+    await age(shop, 2);
+    await repo().recoverPending(1000);
+    expect(await drain(shop.shopId, [2, 1])).toEqual(['drained', 'drained']);
+    expect(
+      (await sql`SELECT 1 FROM shopify_webhook_deliveries WHERE inbox_id=${genericPending}::uuid`.execute(db)).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await sql`SELECT captured_fields,facts_erased_at IS NOT NULL AS erased FROM webhook_obligation_facts
+          WHERE inbox_id=${genericPending}::uuid`.execute(db)
+      ).rows,
+    ).toEqual([{ captured_fields: {}, erased: true }]);
+
+    // Compaction removes routing, not the receipt's known topic: no new unknown alert.
+    const after = await obligationCounts();
+    expect(after.unknown).toBe(before.unknown);
+    expect(after.uninstall).toBe(before.uninstall);
+    expect(after.rows.find((row) => row.id === genericPending)).toMatchObject({ topic: 'app/uninstalled' });
+    // No shop correlation is kept for a processed receipt.
+    expect(
+      (
+        await sql`SELECT topic,domain_digest FROM shopify_expired_transport WHERE inbox_id=${genericPending}::uuid`.execute(
+          db,
+        )
+      ).rows,
+    ).toEqual([{ topic: 'app/uninstalled', domain_digest: null }]);
+  });
+
   it('drains a successor whose request arrives after the ordinary delay', async () => {
     const shop = await createShop();
     await seedShopWide(shop);
