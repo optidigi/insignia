@@ -84,6 +84,15 @@
       "allowedVersions": "<7"
     },
     {
+      "description": "pg-boss releases can change the queue migration plan, which scripts/database/install-queue.mts refuses until it is reviewed (deployment/m5-runtime/pg-boss-48.md) and applied by hand on staging and production; it opens as its own PR, waits for approval on the Dependency Dashboard and never auto-merges",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["pg-boss"],
+      "groupName": "pg-boss queue",
+      "groupSlug": "pg-boss-queue",
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    },
+    {
       "description": "Keep the schema 43 migration test on its historical pg-boss release",
       "matchManagers": ["npm"],
       "matchDepNames": ["pg-boss-v43"],
