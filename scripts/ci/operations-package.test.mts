@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -211,6 +211,34 @@ async function verifyReplicaCli(artifact: string) {
   }
 }
 
+/** The relocated package carries every migration, the pinned dbmate and the guarded migration command. */
+async function verifyMigrator(artifact: string, manifest: Record<string, unknown>) {
+  const repository = join(import.meta.dirname, '../..');
+  const migrations = (await readdir(join(repository, 'packages/database/migrations'))).filter((name) =>
+    name.endsWith('.sql'),
+  );
+  assert.ok(migrations.length > 1);
+  assert.deepEqual(
+    Object.keys(object(manifest.files))
+      .filter((key) => key.startsWith('packages/database/migrations/'))
+      .sort(),
+    migrations.sort().map((name) => `packages/database/migrations/${name}`),
+  );
+  const pin = object(jsonRecord(await readFile(join(repository, 'package.json'), 'utf8')).devDependencies).dbmate;
+  const version = spawnSync(join(artifact, 'bin/dbmate'), ['--version'], { cwd: '/', encoding: 'utf8' });
+  assert.equal(version.status, 0, version.stderr);
+  assert.equal(version.stdout.trim(), `dbmate version ${pin}`);
+  const [first, second] = migrations.sort();
+  const guarded = spawnSync(
+    join(artifact, 'bin/node'),
+    [join(artifact, 'scripts/operations/guarded-migration.mts'), '1', first?.slice(0, 14) ?? '', '--dry-run'],
+    { cwd: '/', env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 10_000 },
+  );
+  assert.equal(guarded.status, 0, guarded.stderr);
+  assert.ok(guarded.stdout.includes(`-- ${second}\n`));
+  assert.ok(guarded.stdout.includes('\nROLLBACK;\n'));
+}
+
 test('operations package relocates with its complete module paths, executable Node and digest inventory', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'insignia-operations-'));
   try {
@@ -234,7 +262,7 @@ test('operations package relocates with its complete module paths, executable No
     assert.equal(manifest.sourceHead, identity.sourceHead);
     const notices: unknown = JSON.parse(await readFile(join(artifact, 'THIRD-PARTY-NOTICES.json'), 'utf8'));
     assert(Array.isArray(notices));
-    for (const name of ['tar-stream', 'b4a', 'fast-fifo', 'streamx']) {
+    for (const name of ['tar-stream', 'b4a', 'fast-fifo', 'streamx', 'dbmate']) {
       const item: Record<string, unknown> | undefined = notices.map(object).find((value) => value.name === name);
       assert(item, `runtime bundle must retain ${name} license`);
       assert(Array.isArray(item.licenseFiles) && item.licenseFiles.length > 0);
@@ -253,6 +281,8 @@ test('operations package relocates with its complete module paths, executable No
       'scripts/privacy/restore-webhook-queue.mts',
       'packages/database/migrations/20261018000500_restore_validation_namespace.sql',
       'apps/worker/node_modules/pg/index.cjs',
+      'bin/dbmate',
+      'scripts/operations/guarded-migration.mts',
     ]) {
       assert.equal(
         object(object(manifest.files)[key]).sha256,
@@ -265,6 +295,7 @@ test('operations package relocates with its complete module paths, executable No
       kind: 'link',
       target: '../apps/worker/node_modules/@insignia/storage',
     });
+    await verifyMigrator(artifact, manifest);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

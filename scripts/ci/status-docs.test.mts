@@ -250,6 +250,13 @@ function workflowSafety(source: string) {
   const database = stepsOf(source, 'database').block;
   assert.match(database, /run: corepack pnpm check:database\n/);
   assert.match(database, /dbmate --no-dump-schema --migrations-dir packages\/database\/migrations rollback\n/);
+  assert.match(
+    database,
+    /INSIGNIA_REQUIRE_POSTGRES_TEST: '1'\n {8}run: node --test scripts\/operations\/guarded-migration\.test\.mts\n/,
+  );
+  const packages = stepsOf(source, 'packages').block;
+  assert.match(packages, /--entrypoint \/srv\/insignia\/bin\/dbmate "\$image_id" --version \| grep -qx/);
+  assert.match(packages, /scripts\/operations\/guarded-migration\.mts 1 "\$first" --dry-run \| grep -qx 'ROLLBACK;'/);
   const qualification = stepsOf(source, 'qualification').block;
   assert.match(qualification, /run: corepack pnpm --filter @insignia\/worker test\n/);
   assert.match(qualification, /corepack pnpm db:migrate\n {10}corepack pnpm db:migrate/);

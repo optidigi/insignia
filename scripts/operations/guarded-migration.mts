@@ -1,0 +1,78 @@
+/**
+ * Prints the SQL that applies the next migration after an expected ledger, for psql running as the schema
+ * owner inside the database container (deployment/m5-runtime/README.md, "Apply a migration through the
+ * guarded schema owner"). It does what `dbmate up` does for one file, the `-- migrate:up` block and its
+ * schema_migrations row in one transaction, under a 5 s lock_timeout, and refuses unless the ledger is
+ * exactly the expected prefix of the migrations shipped next to this script, before and after.
+ *
+ * Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run]
+ * The operations image ships this script, the migrations and the pinned dbmate.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type Migration = { version: string; file: string; source: string };
+
+export function readMigrations(directory: string): Migration[] {
+  return readdirSync(directory)
+    .filter((file) => /^\d{14}_[\w-]+\.sql$/.test(file))
+    .sort()
+    .map((file) => ({ version: file.slice(0, 14), file, source: readFileSync(join(directory, file), 'utf8') }));
+}
+
+const ledgerIs = (versions: string[]) =>
+  `(SELECT coalesce(array_agg(version::text ORDER BY version), '{}') FROM public.schema_migrations) IS DISTINCT FROM ARRAY[${versions.map((version) => `'${version}'`).join(',')}]::text[]`;
+
+export function guardedMigrationSql(
+  migrations: Migration[],
+  { rows, last, dryRun = false }: { rows: string; last: string; dryRun?: boolean },
+): { version: string; file: string; sql: string } {
+  if (!/^\d+$/.test(rows)) throw new Error('Ledger rows must be a whole number');
+  if (!/^\d{14}$/.test(last)) throw new Error('The last version must be 14 digits');
+  const at = migrations.findIndex((migration) => migration.version === last);
+  if (at < 0) throw new Error(`${last} is not a migration in this image`);
+  if (Number(rows) !== at + 1)
+    throw new Error(`A ledger of ${rows} rows cannot end at ${last}: it is migration ${at + 1} in this image`);
+  const next = migrations[at + 1];
+  if (!next) throw new Error(`A ledger ending at ${last} already holds every migration in this image`);
+  if (next.source.includes('transaction:false')) throw new Error(`${next.file} uses transaction:false: not supported`);
+  // dbmate's own markers: `--` then optional spaces, `migrate:up` / `migrate:down`, options to the line end.
+  const up = next.source.match(/^--\s*migrate:up[^\n]*\n([\s\S]*?)(?=^--\s*migrate:down|(?![\s\S]))/m);
+  if (!up) throw new Error(`${next.file} has no -- migrate:up block`);
+  const before = migrations.slice(0, at + 1).map(({ version }) => version);
+  const sql = [
+    '\\set ON_ERROR_STOP 1',
+    'BEGIN;',
+    "SET LOCAL lock_timeout = '5s';",
+    `DO $guard$ BEGIN IF ${ledgerIs(before)} THEN RAISE EXCEPTION 'ledger guard'; END IF; END $guard$;`,
+    `-- ${next.file}`,
+    (up[1] ?? '').trimEnd(),
+    `INSERT INTO public.schema_migrations(version) VALUES ('${next.version}');`,
+    `DO $guard$ BEGIN IF ${ledgerIs([...before, next.version])} THEN RAISE EXCEPTION 'ledger post-guard'; END IF; END $guard$;`,
+    dryRun ? 'ROLLBACK;' : 'COMMIT;',
+    'SELECT count(*), max(version) FROM public.schema_migrations;',
+    '',
+  ].join('\n');
+  return { version: next.version, file: next.file, sql };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const dryRun = args.at(-1) === '--dry-run';
+  if (dryRun) args.pop();
+  const [rows, last] = args;
+  if (args.length !== 2 || !rows || !last) {
+    console.error('Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run]');
+    process.exit(2);
+  }
+  try {
+    const directory = fileURLToPath(new URL('../../packages/database/migrations/', import.meta.url));
+    const { file, sql } = guardedMigrationSql(readMigrations(directory), { rows, last, dryRun });
+    process.stdout.write(sql);
+    console.error(`${dryRun ? 'SQL for a dry run of' : 'SQL to apply'} ${file} after ${rows} rows ending at ${last}`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}

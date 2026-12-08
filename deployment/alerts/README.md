@@ -95,7 +95,9 @@ node scripts/ci/package-operations.mts WORKER_PACKAGE NEW_BUILD_CONTEXT/operatio
 
 This packages the validated portable worker at `apps/worker`, allowlisted operation
 and privacy sources (including the replica transport/pruner), Node24 binary/license and a controlled `packages/storage`
-link into that closure. The backup helper resolves the physical installed storage
+link into that closure. It also carries every migration in `packages/database/migrations`, the pinned `dbmate`
+(`bin/dbmate`) and the guarded migration command, so the image is the migrator
+([runbook](../m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner)). The backup helper resolves the physical installed storage
 package for its aws4fetch dependency. Every runtime/dependency file and link is
 inventoried in a head/tree-bound SHA256 manifest; receipt.json reports packaging
 only, never native qualification. No credentials, snapshots, private inputs or

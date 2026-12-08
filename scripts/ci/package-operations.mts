@@ -35,8 +35,29 @@ const runtimeFiles = [
   'scripts/operations/backup-expiry.mts',
   'scripts/privacy/restore-exclusions.mts',
   'scripts/privacy/restore-webhook-queue.mts',
-  'packages/database/migrations/20261018000500_restore_validation_namespace.sql',
+  'scripts/operations/guarded-migration.mts',
 ];
+// Every migration, for guarded-migration.mts (and the restore validation namespace the backup reads).
+const migrationsDirectory = 'packages/database/migrations';
+
+/** The linux-x64 dbmate binary of the exact version the root package.json pins. */
+async function pinnedDbmate(require: NodeJS.Require) {
+  const pinned = jsonRecord(await readFile(join(root, 'package.json'), 'utf8')).devDependencies;
+  const version = pinned && typeof pinned === 'object' && 'dbmate' in pinned ? pinned.dbmate : undefined;
+  assert.ok(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version), 'Exact dbmate pin required');
+  const wrapperManifest = require.resolve('dbmate/package.json');
+  const platformManifest = createRequire(wrapperManifest).resolve('@dbmate/linux-x64/package.json');
+  for (const manifest of [wrapperManifest, platformManifest])
+    assert.equal(jsonRecord(await readFile(manifest, 'utf8')).version, version, 'Installed dbmate must equal its pin');
+  const binary = join(dirname(platformManifest), 'bin/dbmate');
+  assert.ok((await lstat(binary)).isFile(), 'dbmate binary required');
+  return {
+    version,
+    binary,
+    license: join(dirname(wrapperManifest), 'LICENSE'),
+    manifestSha256: hash(await readFile(platformManifest)),
+  };
+}
 
 /** Offline relocatable operations package. No credential, native DB or provider input. */
 export async function packageOperations({
@@ -71,6 +92,11 @@ export async function packageOperations({
     assert.ok((await lstat(join(root, source))).isFile(), 'Regular allowlisted operations source required');
     await mkdir(dirname(join(output, source)), { recursive: true, mode: 0o700 });
     await copyFile(join(root, source), join(output, source));
+  }
+  await mkdir(join(output, migrationsDirectory), { recursive: true, mode: 0o700 });
+  for (const name of (await readdir(join(root, migrationsDirectory))).filter((file) => file.endsWith('.sql')).sort()) {
+    assert.ok((await lstat(join(root, migrationsDirectory, name))).isFile(), 'Regular migration file required');
+    await copyFile(join(root, migrationsDirectory, name), join(output, migrationsDirectory, name));
   }
   // Bundle the operator's pinned archive dependency into an ordinary isolated
   // CommonJS runtime package. Application worker dependencies remain unchanged.
@@ -158,12 +184,24 @@ export async function packageOperations({
       licenseFiles,
     });
   }
+  await mkdir(join(output, 'bin'), { mode: 0o700 });
+  await copyFile(process.execPath, join(output, 'bin/node'));
+  // The pinned dbmate (root package.json) for operators and later deploy automation (#802).
+  const dbmate = await pinnedDbmate(require);
+  await copyFile(dbmate.binary, join(output, 'bin/dbmate'));
+  await chmod(join(output, 'bin/dbmate'), 0o500);
+  await mkdir(join(output, `licenses/dbmate@${dbmate.version}`), { recursive: true, mode: 0o700 });
+  await copyFile(dbmate.license, join(output, `licenses/dbmate@${dbmate.version}/LICENSE`));
+  notices.push({
+    name: 'dbmate',
+    version: dbmate.version,
+    manifestSha256: dbmate.manifestSha256,
+    licenseFiles: [`licenses/dbmate@${dbmate.version}/LICENSE`],
+  });
   await writeFile(join(output, 'THIRD-PARTY-NOTICES.json'), JSON.stringify(notices, null, 2) + '\n', {
     mode: 0o600,
     flag: 'wx',
   });
-  await mkdir(join(output, 'bin'), { mode: 0o700 });
-  await copyFile(process.execPath, join(output, 'bin/node'));
   await copyFile(resolve(dirname(process.execPath), '../LICENSE'), join(output, 'NODE-LICENSE'));
   await chmod(join(output, 'bin/node'), 0o500);
   const files: Record<string, { kind: 'link'; target: string } | { kind: 'file'; mode: number; sha256: string }> = {};
