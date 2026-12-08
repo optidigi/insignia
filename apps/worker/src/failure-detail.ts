@@ -9,6 +9,10 @@ import {
 } from '@insignia/observability';
 
 type Target = { shopId: string; installationGeneration: string };
+/** A refresh claim holds 30 s (at most 300 s): contention still met this long later is stuck, not in progress. */
+const CONTENTION_PERSISTS_MS = 300_000;
+/** Contention this long after the last is new: tokens refresh hourly, and retries come at most 15 minutes apart. */
+const CONTENTION_FORGOTTEN_MS = 1_800_000;
 type CredentialSource = {
   acquire(
     scope: Target,
@@ -34,9 +38,12 @@ export class WorkerCredentialError extends Error {
 /** A background job failed for one installation; the cause keeps its own fixed codes. */
 export class WorkerTargetFailure extends Error {
   readonly target: Target;
-  constructor(target: Target, cause: unknown, message = 'Background job failed for one installation') {
+  /** Nothing retries this job again. */
+  readonly final: boolean;
+  constructor(target: Target, cause: unknown, message = 'Background job failed for one installation', final = false) {
     super(message, { cause });
     this.target = { shopId: target.shopId, installationGeneration: target.installationGeneration };
+    this.final = final;
     this.name = 'WorkerTargetFailure';
   }
 }
@@ -101,14 +108,27 @@ export function describeWorkerFailure(
 /**
  * One `queue_job_rejected` line per failed job. A failure for one installation names the internal
  * shop id (never its domain), the failure's fixed codes and the stored credential's version and state.
- * Reporting never throws.
+ * The line is an error, except a warning while a retry is expected to resolve it: the job met another
+ * holder of the shop's credential refresh (`busy`, `stale`), it will run again, and the installation's
+ * contention has not persisted. Reporting never throws.
  */
 export function createWorkerFailureReporter(input: {
   core: { credentials: Pick<DurableCore['credentials'], 'metadata'> };
-  logger: Pick<Observability['logger'], 'error'>;
+  logger: Pick<Observability['logger'], 'error' | 'warn'>;
   now?: () => number;
 }) {
   const now = input.now ?? Date.now;
+  const contention = new Map<string, { since: number; last: number }>();
+  const retryExpected = (failure: unknown): boolean => {
+    if (!(failure instanceof WorkerTargetFailure) || !(failure.cause instanceof WorkerCredentialError)) return false;
+    if (failure.cause.kind !== 'busy' && failure.cause.kind !== 'stale') return false;
+    const installation = JSON.stringify([failure.target.shopId, failure.target.installationGeneration]);
+    const at = now();
+    const seen = contention.get(installation);
+    const since = seen && at - seen.last < CONTENTION_FORGOTTEN_MS ? seen.since : at;
+    contention.set(installation, { since, last: at });
+    return !failure.final && at - since < CONTENTION_PERSISTS_MS;
+  };
   return async (errorClass: RuntimeErrorClass, failure?: unknown): Promise<void> => {
     let details: RuntimeLogDetails = { errorClass };
     try {
@@ -127,7 +147,7 @@ export function createWorkerFailureReporter(input: {
       }
     } catch {}
     try {
-      input.logger.error('queue_job_rejected', details);
+      input.logger[retryExpected(failure) ? 'warn' : 'error']('queue_job_rejected', details);
     } catch {}
   };
 }

@@ -1,5 +1,10 @@
 import { type PurchasePorts, reconcilePurchase, type VerifiedOrder } from '@insignia/application';
-import { assertPurchaseDiscoveryBudget, type DurableCore, webhookIdParsingSupported } from '@insignia/database';
+import {
+  assertPurchaseDiscoveryBudget,
+  type DurableCore,
+  PURCHASE_RECEIPT_ATTEMPTS,
+  webhookIdParsingSupported,
+} from '@insignia/database';
 import type { ShopifyOrderChangesPage, ShopifyOrderChangesTarget } from '@insignia/shopify';
 import { WorkerTargetFailure } from './failure-detail.js';
 
@@ -87,7 +92,8 @@ export function createPurchaseRunner(input: {
         claimToken: hint.claimToken,
         failureClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
       });
-      throw new WorkerTargetFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE');
+      const final = hint.attempts >= PURCHASE_RECEIPT_ATTEMPTS;
+      throw new WorkerTargetFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
     }
   }
   return {

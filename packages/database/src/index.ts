@@ -18,6 +18,7 @@ export {
   type OperatorRestoreResult,
 } from './repositories/publication-hold-operator.js';
 export {
+  PURCHASE_RECEIPT_ATTEMPTS,
   type PurchaseDesignPayload,
   type PurchaseRecord,
   type PurchaseRepository,
