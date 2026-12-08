@@ -413,6 +413,8 @@ App and marketing site are one product with one release and one git tag, the sam
 
 **Migrations are not automatic on either channel.** Moving `:main` or `:stable` changes images only. Apply every new file in `packages/database/migrations` by hand ([commands](#apply-a-migration-through-the-guarded-schema-owner)), before or after the images as its own section says. Staging gets the same migrations as production, in timestamp order, before production does. After each merge that adds a migration, compare the staging ledger with `ls packages/database/migrations | wc -l` on main.
 
+**Ledger drift warning (#802).** The worker image carries its commit's migrations in `/srv/insignia/worker/migrations`. At startup and every 30 seconds the worker compares them with `schema_migrations` and logs one level-40 `schema_ledger_drift` line listing `missingVersions` (bundled, not applied) and `unexpectedVersions` (applied, not bundled). It logs again only when the drift changes, and logs nothing when they are equal. `/ready` and `/live` do not change. The worker role needs a read grant first: run [schema-ledger-grants.sql](schema-ledger-grants.sql) once as the schema owner (it grants `SELECT(version)` on `schema_migrations` to `insignia_queue_consume`, nothing else). Without it the worker logs one `schema_ledger_unavailable` line instead.
+
 **Rollback from GHCR.** On the host, with a GitHub token that has only `read:packages` (kept outside the checkout, not in a compose file):
 
 ```sh
