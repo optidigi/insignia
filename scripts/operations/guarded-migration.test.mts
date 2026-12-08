@@ -101,8 +101,16 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
     parsed.pathname = `/${name}`;
     return parsed.toString();
   };
+  // A bare database name keeps DATABASE_URL's host, port and credentials (CI connects over TCP, not the socket).
   const psql = (target: string, input: string) =>
-    spawnSync(pgBin('psql'), ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', target], { input, encoding: 'utf8' });
+    spawnSync(
+      pgBin('psql'),
+      ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', target.includes('://') ? target : url(target)],
+      {
+        input,
+        encoding: 'utf8',
+      },
+    );
   const run = (target: string, input: string) => {
     const result = psql(target, input);
     assert.equal(result.status, 0, result.stderr);
