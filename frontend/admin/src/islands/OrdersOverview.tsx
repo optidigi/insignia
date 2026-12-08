@@ -272,8 +272,27 @@ function OrdersOverview({
     hidePopover('orders-index-filters');
     void load();
   }
+  // One change and one read: separate filter changes would drop the date reset while the first read is pending.
+  function clearQuery() {
+    const server = { sort: queryRef.current.sort };
+    queryRef.current = server;
+    filter.current = 'all';
+    searchValue.current = '';
+    dispatch({ type: 'query-restored', server, artwork: 'all', search: '' });
+    rememberQuery(serverQueries ? [undefined] : page?.cursors ?? requestedCursors.current, 'all', '', server);
+    if (serverQueries) void load();
+    document.getElementById('orders-index-query')?.focus({ preventScroll: true });
+  }
   const visibleColumns = columnOrder.filter((key) => shownColumns.includes(key));
   const dateFiltered = Boolean(serverQuery.createdFrom || serverQuery.createdBefore);
+  const queryActive = Boolean(search.trim()) || artworkFilter !== 'all' || dateFiltered;
+  // Only a settled, unqueried first page shows that the shop has no customized orders.
+  const firstRun =
+    status === 'ready' &&
+    !queryActive &&
+    page?.items.length === 0 &&
+    page.cursors.length === 1 &&
+    page.cursors[0] === undefined;
   const visible =
     page?.items.filter(
       (item) =>
@@ -410,35 +429,27 @@ function OrdersOverview({
           <s-button slot="secondary-actions" onClick={() => void load(requestedCursors.current)}>
             {t('common:actions.retry')}
           </s-button>
-          {dateFiltered && (
-            <s-button slot="secondary-actions" onClick={() => changeServerQuery({ sort: queryRef.current.sort })}>
+          {queryActive && (
+            <s-button slot="secondary-actions" onClick={clearQuery}>
               {t('orders:actions.clearFilters')}
             </s-button>
           )}
         </s-banner>
       )}
       {!hasLoaded && busy && <OrdersTableSkeleton />}
-      {page &&
-        page.items.length === 0 &&
-        page.cursors.length === 1 &&
-        page.cursors[0] === undefined &&
-        !dateFiltered && (
-          <s-section accessibilityLabel={t('orders:pageTitle')}>
-            <s-empty-state heading={t('orders:empty.noCustomizedOrders')}>
-              <s-text slot="subheading">{t('orders:empty.noCustomizedOrdersDescription')}</s-text>
-              <s-button slot="primary-action" variant="primary" href="/admin/products">
-                {t('orders:actions.viewProducts')}
-              </s-button>
-            </s-empty-state>
-          </s-section>
-        )}
+      {firstRun && (
+        <s-section accessibilityLabel={t('orders:pageTitle')}>
+          <s-empty-state heading={t('orders:empty.noCustomizedOrders')}>
+            <s-text slot="subheading">{t('orders:empty.noCustomizedOrdersDescription')}</s-text>
+            <s-button slot="primary-action" variant="primary" href="/admin/products">
+              {t('orders:actions.viewProducts')}
+            </s-button>
+          </s-empty-state>
+        </s-section>
+      )}
       {hasLoaded &&
         status !== 'denied' &&
-        (!page ||
-          page.items.length > 0 ||
-          page.cursors.length > 1 ||
-          page.cursors[0] !== undefined ||
-          dateFiltered) && (
+        !firstRun && (
           <s-box padding="none" accessibilityRole="region" accessibilityLabel={t('orders:pageTitle')}>
             <s-stack gap="none">
               <s-box paddingBlock="small" background="base">
@@ -744,25 +755,19 @@ function OrdersOverview({
                     <s-box padding="large">
                       <s-stack gap="small" alignItems="center">
                         <s-heading>
-                          {page.items.length === 0 && dateFiltered
+                          {page.items.length === 0 && queryActive
                             ? t('orders:empty.noOrders')
                             : t('orders:empty.noOrdersOnPage')}
                         </s-heading>
                         <s-paragraph>
-                          {page.items.length === 0 && dateFiltered
-                            ? t('orders:empty.tryAnotherDateRange')
+                          {page.items.length === 0 && queryActive
+                            ? dateFiltered
+                              ? t('orders:empty.tryAnotherDateRange')
+                              : t('orders:empty.changeSearchOrClearFilters')
                             : t('orders:empty.changeSearchFilterPage')}
                         </s-paragraph>
-                        {(artworkFilter !== 'all' || search || dateFiltered) && (
-                          <s-button
-                            onClick={() => {
-                              changeFilter('all');
-                              changeSearch('');
-                              if (dateFiltered) changeServerQuery({ sort: queryRef.current.sort });
-                            }}
-                          >
-                            {t('orders:actions.clearFilters')}
-                          </s-button>
+                        {queryActive && (
+                          <s-button onClick={clearQuery}>{t('orders:actions.clearFilters')}</s-button>
                         )}
                       </s-stack>
                     </s-box>

@@ -28,7 +28,8 @@
     "noOrders": "Keine Bestellungen gefunden",
     "noOrdersOnPage": "Auf dieser Seite wurden keine Bestellungen gefunden",
     "tryAnotherDateRange": "Wählen Sie einen anderen Zeitraum oder löschen Sie die Filter.",
-    "changeSearchFilterPage": "Ändern Sie die Suche oder den Filter oder prüfen Sie eine andere Seite."
+    "changeSearchFilterPage": "Ändern Sie die Suche oder den Filter oder prüfen Sie eine andere Seite.",
+    "changeSearchOrClearFilters": "Ändern Sie die Suche oder löschen Sie die Filter."
   },
   "search": {
     "label": "Bestellungen suchen",

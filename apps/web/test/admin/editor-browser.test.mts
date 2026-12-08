@@ -540,6 +540,50 @@ test('product search uses the responsive Polaris table with actionable rows and 
   assert.deepEqual(queries, ['', 'archived & blue', 'absent']);
 });
 
+test('a product filter with no match offers to clear it instead of claiming the shop has no products', {
+  timeout: 20000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-picker-token' };
+  });
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) =>
+    route.fulfill({ body: '', contentType: 'text/javascript' }),
+  );
+  const requests: URLSearchParams[] = [];
+  await page.route('**/api/admin/products?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    requests.push(query);
+    const matches = !query.get('q') && !query.has('configuration');
+    return route.fulfill({
+      json: {
+        products: matches ? [{ id, title: 'Plain shirt', imageUrl: null, variants: [], variantsTruncated: false }] : [],
+        nextCursor: null,
+      },
+    });
+  });
+  const product = page.getByRole('link', { name: 'Plain shirt', exact: true });
+  const noMatch = page.getByText('No products found', { exact: true });
+  await page.goto(`${server.base}/admin/products?configuration=published`);
+  await noMatch.waitFor();
+  assert.equal(await page.getByText('No products yet', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Show all products', exact: true }).click();
+  await product.waitFor();
+  assert.equal(requests.at(-1)?.has('configuration'), false);
+
+  await page.goto(`${server.base}/admin/products?configuration=published&q=absent`);
+  await noMatch.waitFor();
+  await page.getByRole('button', { name: 'Show all products', exact: true }).click();
+  await product.waitFor();
+  assert.equal(requests.at(-1)?.has('configuration'), false);
+  assert.equal(requests.at(-1)?.get('q'), '');
+  assert.equal(await page.getByRole('searchbox', { name: 'Search products', exact: true }).inputValue(), '');
+});
+
 test('settings owns billing and privacy and storefront guidance opens exact unsaved Shopify theme links', {
   timeout: 15000,
 }, async (t) => {

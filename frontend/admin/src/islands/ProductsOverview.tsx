@@ -131,6 +131,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
     if (refresh) void load(search.trim(), [null]);
   }
+  function showAllProducts() {
+    changeConfigurationFilter('all', false);
+    void load('', [null]);
+    document.getElementById('products-index-query')?.focus({ preventScroll: true });
+  }
   async function load(query: string, pages: (string | null)[], fresh = false) {
     clearTimeout(searchTimer.current);
     activeRequest.current?.abort();
@@ -204,6 +209,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const loading = state.kind === 'loading';
   const page = state.kind === 'ready' || state.kind === 'loading' ? state.page : null;
   const hasCursor = cursors[cursors.length - 1] !== null;
+  const queryActive = appliedSearch !== '' || configurationFilter !== 'all';
   const hasUnknownPreviousPages = cursors[0] !== null;
   const visible =
     page?.products.filter(
@@ -639,18 +645,20 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             heading={
               hasCursor
                 ? t('products:empty.noneOnPage')
-                : appliedSearch
+                : queryActive
                   ? t('products:empty.noProductsFound')
                   : t('products:empty.noProductsYet')
             }
           >
-            <s-paragraph slot="subheading">
-              {hasCursor
-                ? t('products:empty.returnFirstOrSearch')
-                : appliedSearch
-                  ? t('products:empty.changeProductSearch')
-                  : t('products:empty.addInShopify')}
-            </s-paragraph>
+            {(hasCursor || appliedSearch || !queryActive) && (
+              <s-paragraph slot="subheading">
+                {hasCursor
+                  ? t('products:empty.returnFirstOrSearch')
+                  : appliedSearch
+                    ? t('products:empty.changeProductSearch')
+                    : t('products:empty.addInShopify')}
+              </s-paragraph>
+            )}
             {hasCursor ? (
               <s-button
                 slot="primary-action"
@@ -661,15 +669,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                 {t('products:actions.firstPage')}
               </s-button>
             ) : (
-              appliedSearch && (
-                <s-button
-                  slot="primary-action"
-                  variant="primary"
-                  disabled={loading}
-                  onClick={() => {
-                    void load('', [null]);
-                  }}
-                >
+              queryActive && (
+                <s-button slot="primary-action" variant="primary" disabled={loading} onClick={showAllProducts}>
                   {t('products:actions.showAll')}
                 </s-button>
               )
