@@ -11,7 +11,10 @@ is no longer active is skipped and logged as `lifecycle_credential_unavailable` 
 warn level, with its `shopId` and a `LIFECYCLE_*` class, at most once per installation
 per hour (per worker process). It needs the merchant to reauthorize or the
 installation to be retired; retries cannot fix it. Every other enrollment failure
-stays an error: `queue_job_rejected` with `UNINSTALL_ENROLLMENT_UNAVAILABLE`.
+is `queue_job_rejected` with `UNINSTALL_ENROLLMENT_UNAVAILABLE`, an error except
+while another holder is refreshing the credential (`failureKind` `credential.busy`
+or `credential.stale`): that is a warning, and an error once the same installation
+still meets it five minutes later.
 
 Before native qualification, verify that access, request, proxy and exception
 logs exclude `/api/webhooks/uninstall/*` destination values. Treat a leaked
