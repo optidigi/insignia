@@ -397,9 +397,16 @@ async function proofKeyId(client: PoolClient) {
   return result.rows[0]?.id ?? fail('missing compact erasure proof key');
 }
 const receiptIds = 'SELECT inbox_id FROM public.customer_privacy_receipts';
-const emptyShopify =
-  "SELECT id FROM public.inbox_messages WHERE source='shopify' AND retention_class='shopify-webhook' AND erasure_state='erased' AND octet_length(payload)=0";
-const coveredShops = `SELECT shop_id FROM public.customer_privacy_receipts UNION SELECT shop_id FROM public.inbox_messages WHERE id IN (${emptyShopify}) AND shop_id IS NOT NULL`;
+// Every privacy erasure (customer/shop redact, data request, uninstall
+// recovery, shop finalization) settles the receipt and erases its obligation
+// facts in the same statement. Ordinary 7-day byte expiry keeps the receipt's
+// state and its minimal facts for 180 days: that is retention, which the
+// restored copy reapplies itself, so those receipts are not exclusions.
+const erasedShopify = `SELECT id FROM public.inbox_messages WHERE source='shopify' AND retention_class='shopify-webhook'
+  AND erasure_state='erased' AND octet_length(payload)=0 AND state='processed'
+  AND NOT EXISTS (SELECT 1 FROM public.webhook_obligation_facts w
+    WHERE w.inbox_id=inbox_messages.id AND w.facts_erased_at IS NULL)`;
+const coveredShops = `SELECT shop_id FROM public.customer_privacy_receipts UNION SELECT shop_id FROM public.inbox_messages WHERE id IN (${erasedShopify}) AND shop_id IS NOT NULL`;
 
 /** Private owner export of already committed erasures. Never retained bodies or customer fields. */
 export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
@@ -416,17 +423,16 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
       ).rowCount
     )
       fail('source is not a verified erased tombstone');
-    // Transport exclusion is not permission to discard a pending obligation.
-    // Legacy expiration retains minimal facts; require separate qualification
-    // rather than copying a tombstone that would erase those facts on restore.
+    // A privacy receipt always erases its own facts. Live facts would mean
+    // the erasure did not complete, so never export it as committed.
     if (
       (
         await client.query(
-          `SELECT 1 FROM public.webhook_obligation_facts WHERE inbox_id IN (${emptyShopify}) AND (facts_erased_at IS NULL OR captured_fields<>'{}'::jsonb) LIMIT 1`,
+          `SELECT 1 FROM public.customer_privacy_receipts r JOIN public.webhook_obligation_facts w ON w.inbox_id=r.inbox_id WHERE w.facts_erased_at IS NULL LIMIT 1`,
         )
       ).rowCount
     )
-      fail('unresolved transport obligation requires separate restore qualification');
+      fail('privacy receipt retains obligation facts');
     const data: Record<string, unknown> = {
       schemaIdentity: await schemaIdentity(client),
       proofKeyId: await proofKeyId(client),
@@ -456,7 +462,7 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
     );
     data.inboxes = await rows(
       client,
-      `SELECT i.id,i.source,i.external_delivery_id,i.shop_id,i.installation_generation::text,i.payload,i.payload_sha256,i.received_at,i.collected_at,i.state,i.attempts,i.last_error_class,i.lease_owner,i.lease_until,i.retention_class,i.purge_after,i.erasure_state FROM public.inbox_messages i WHERE i.id IN (${emptyShopify}) ORDER BY i.id`,
+      `SELECT i.id,i.source,i.external_delivery_id,i.shop_id,i.installation_generation::text,i.payload,i.payload_sha256,i.received_at,i.collected_at,i.state,i.attempts,i.last_error_class,i.lease_owner,i.lease_until,i.retention_class,i.purge_after,i.erasure_state FROM public.inbox_messages i WHERE i.id IN (${erasedShopify}) ORDER BY i.id`,
     );
     data.links = await rows(
       client,
@@ -970,11 +976,12 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       ),
     );
     // A prior import can have erased additional old transport from the exact
-    // copied fences. Require the original source copy for every other tombstone.
+    // copied fences. Require the original source copy for every other privacy
+    // tombstone. Retention-expired receipts stay with the target's own retention.
     if (
       (
         await client.query(
-          `SELECT 1 FROM public.inbox_messages i WHERE i.id IN (${emptyShopify}) AND NOT(i.id=ANY($1::uuid[]))
+          `SELECT 1 FROM public.inbox_messages i WHERE i.id IN (${erasedShopify}) AND NOT(i.id=ANY($1::uuid[]))
              AND NOT EXISTS (SELECT 1 FROM public.shop_privacy_transport_scope t
                JOIN public.shop_privacy_finalization f USING(shop_id,installation_generation)
                WHERE t.inbox_id=i.id)
@@ -1012,6 +1019,17 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       [compactedInboxIds, JSON.stringify(data.shopReplays ?? [])],
     );
     if (conflictingRoute.rowCount) fail('conflicting compact delivery routing');
+    // As compact_erased_shopify_delivery does: a receipt with obligation facts
+    // keeps its fixed-vocabulary topic, or it would be reported as unknown.
+    await client.query(
+      `INSERT INTO public.shopify_expired_transport(inbox_id,topic,domain_digest)
+       SELECT d.inbox_id,CASE WHEN d.topic IN ('app/uninstalled','customers/data_request','customers/redact',
+         'shop/redact','orders/create','orders/paid','orders/updated') THEN d.topic ELSE 'unsupported' END,NULL
+       FROM public.shopify_webhook_deliveries d
+       WHERE d.inbox_id=ANY($1::uuid[]) AND EXISTS(SELECT 1 FROM public.webhook_obligation_facts w WHERE w.inbox_id=d.inbox_id)
+       ON CONFLICT(inbox_id) DO NOTHING`,
+      [compactedInboxIds],
+    );
     await client.query('DELETE FROM public.shopify_webhook_deliveries WHERE inbox_id=ANY($1::uuid[])', [
       compactedInboxIds,
     ]);

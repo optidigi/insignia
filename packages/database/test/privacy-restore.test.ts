@@ -183,6 +183,46 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         staged.shopId,
         stagedTransport.id,
       ]);
+      // Ordinary 7-day byte expiry keeps minimal obligation facts for 180 days.
+      // It is retention, not a privacy erasure, so it must not hold the export.
+      const expiredOrder = async (shopId: string, body: object, state: 'processed' | 'pending') => {
+        const receipt = await createShopifyWebhookRepository(db).receive({
+          shopDomain: 'synthetic-routing.myshopify.com',
+          topic: 'orders/create',
+          apiVersion: '2026-07',
+          deliveryId: randomUUID(),
+          triggeredAt: new Date(),
+          eventId: null,
+          name: null,
+          rawBody: Buffer.from(JSON.stringify(body)),
+        });
+        await source.query(
+          "UPDATE inbox_messages SET shop_id=$1,installation_generation=1,state=$2,purge_after=clock_timestamp()+interval '20 milliseconds' WHERE id=$3",
+          [shopId, state, receipt.id],
+        );
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(
+          (await source.query('SELECT public.expire_shopify_webhook_bytes($1) AS erased', [receipt.id])).rows,
+        ).toEqual([{ erased: true }]);
+        return receipt.id;
+      };
+      const factsOf = async (pool: Pool, id: string) =>
+        (
+          await pool.query(
+            'SELECT captured_fields,facts_erased_at IS NOT NULL AS erased FROM webhook_obligation_facts WHERE inbox_id=$1',
+            [id],
+          )
+        ).rows[0];
+      const ordinaryExpired = await expiredOrder(f.shopId, { id: 404, customer: { id: 44 } }, 'processed');
+      // Production shape (rehearsal aaf547ed): an unresolved receipt outlived its byte deadline.
+      const pendingExpired = await expiredOrder(f.shopId, { id: 405, customer: { id: 45 } }, 'pending');
+      // Bytes of the erased shop's receipt expired before shop erasure; its
+      // retained facts hold the buyer's email until the finalizer erases them.
+      const compactedExpired = await expiredOrder(
+        erasedShop,
+        { id: 406, customer: { email: 'compacted-facts@example.invalid' } },
+        'processed',
+      );
       await source.query(
         `INSERT INTO pgboss.job(name,id,data) SELECT 'insignia.shopify-webhook.v1',id,jsonb_build_object('inboxId',id)
          FROM unnest($1::uuid[]) ids(id)`,
@@ -242,18 +282,28 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       }
       await source.query('SELECT public.cleanup_customer_privacy_inboxes(100)');
       await createCustomerPrivacyRepository(db).processInbox(erasedInbox.id);
-      await erasedHooks.cleanupExpiredQueueJobs(100, async (id) => {
-        await source.query("DELETE FROM pgboss.job WHERE name='insignia.shopify-webhook.v1' AND id=$1", [id]);
-        return true;
-      });
-      let drained: string;
-      do {
-        drained = (
-          await source.query('SELECT public.finalize_shop_privacy_generation($1,1,100) AS result', [erasedShop])
-        ).rows[0].result;
-      } while (drained === 'progress');
+      let drained = '';
+      // Erasing retained facts hands the receipt back to queue cleanup once more.
+      for (let round = 0; round < 3 && drained !== 'drained'; round++) {
+        await erasedHooks.cleanupExpiredQueueJobs(100, async (id) => {
+          await source.query("DELETE FROM pgboss.job WHERE name='insignia.shopify-webhook.v1' AND id=$1", [id]);
+          return true;
+        });
+        do {
+          drained = (
+            await source.query('SELECT public.finalize_shop_privacy_generation($1,1,100) AS result', [erasedShop])
+          ).rows[0].result;
+        } while (drained === 'progress');
+      }
       expect(drained).toBe('drained');
+      expect(await factsOf(source, compactedExpired)).toEqual({ captured_fields: {}, erased: true });
+      const ordinaryFacts = await factsOf(source, ordinaryExpired);
+      expect(ordinaryFacts).toEqual({ captured_fields: { id: '404', customer: { id: '44' } }, erased: false });
       const exclusions = await exportErasureExclusions(source);
+      const exportedInboxes = exclusions.data.inboxes.map((row) => row.id);
+      expect(exportedInboxes).not.toContain(ordinaryExpired);
+      expect(exportedInboxes).not.toContain(pendingExpired);
+      expect(exportedInboxes).toContain(compactedExpired);
       expect(exclusions.data.shopReplays?.some((row) => row.inbox_id === erasedInbox.id)).toBe(true);
       expect(JSON.stringify(exclusions)).not.toContain(erasedDomain);
       expect(JSON.stringify(exclusions)).not.toContain(erasedProvider);
@@ -393,8 +443,54 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         "UPDATE pgboss.job SET data=jsonb_build_object('inboxId',id) WHERE name='insignia.shopify-webhook.v1' AND id=$1",
         [erasedInbox.id],
       );
+      // The backup still holds the erased shop receipt's live facts (with the
+      // buyer's email) and its raw routing.
+      expect(await factsOf(target, compactedExpired)).toMatchObject({ erased: false });
       const result = await importErasureExclusions(target, exclusions);
       expect(result.finalization.drained).toBe(1);
+      // Retention-expired receipts keep the backup's own minimal facts and state.
+      expect(await factsOf(target, ordinaryExpired)).toEqual(ordinaryFacts);
+      expect(await factsOf(target, pendingExpired)).toEqual({
+        captured_fields: { id: '405', customer: { id: '45' } },
+        erased: false,
+      });
+      expect((await target.query('SELECT state FROM inbox_messages WHERE id=$1', [pendingExpired])).rows[0].state).toBe(
+        'pending',
+      );
+      // The privacy erasure is reapplied: no bytes, no facts, no routing.
+      expect(await factsOf(target, compactedExpired)).toEqual({ captured_fields: {}, erased: true });
+      expect(
+        (
+          await target.query(
+            'SELECT octet_length(payload) AS bytes,external_delivery_id FROM inbox_messages WHERE id=$1',
+            [compactedExpired],
+          )
+        ).rows[0],
+      ).toEqual({ bytes: 0, external_delivery_id: null });
+      expect(
+        (
+          await target.query(
+            "SELECT 1 FROM webhook_obligation_facts WHERE captured_fields::text LIKE '%compacted-facts@example.invalid%'",
+          )
+        ).rowCount,
+      ).toBe(0);
+      // Like the finalizer (#810), import keeps the compacted receipt's topic, so
+      // the restored copy does not report it as an unknown retained obligation.
+      expect(
+        (
+          await target.query('SELECT topic,domain_digest FROM shopify_expired_transport WHERE inbox_id=$1', [
+            compactedExpired,
+          ])
+        ).rows,
+      ).toEqual([{ topic: 'orders/create', domain_digest: null }]);
+      expect(
+        (
+          await target.query(
+            'SELECT 1 FROM public.pending_shopify_webhook_obligations(100) WHERE id=$1 AND topic IS NULL',
+            [compactedExpired],
+          )
+        ).rowCount,
+      ).toBe(0);
       expect(
         (
           await target.query('SELECT 1 FROM shopify_webhook_deliveries WHERE inbox_id=ANY($1::uuid[])', [
@@ -572,7 +668,16 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         SELECT id,payload_sha256,collected_at,collected_at+interval '30 days',collected_at+interval '180 days','{"unresolved":true}'::jsonb FROM inbox_messages WHERE id=$1`,
         [orderReceipt.id],
       );
-      await expect(exportErasureExclusions(source)).rejects.toThrow('unresolved transport obligation');
+      // Live facts mean the source still keeps that obligation: leave the
+      // receipt to the restored copy's own retention instead of erasing facts.
+      expect((await exportErasureExclusions(source)).data.inboxes.map((row) => row.id)).not.toContain(orderReceipt.id);
+      // A privacy receipt always erases its own facts; live facts contradict it.
+      await source.query(
+        `INSERT INTO webhook_obligation_facts(inbox_id,raw_body_sha256,collected_at,fulfill_by,forget_after,captured_fields)
+        SELECT id,payload_sha256,collected_at,collected_at+interval '30 days',collected_at+interval '180 days','{"unresolved":true}'::jsonb FROM inbox_messages WHERE id=$1`,
+        [request.id],
+      );
+      await expect(exportErasureExclusions(source)).rejects.toThrow('privacy receipt retains obligation facts');
       expect(
         (await target.query('SELECT state FROM artwork_assets WHERE asset_id=$1', [blockedAsset.assetId])).rows[0]
           .state,
