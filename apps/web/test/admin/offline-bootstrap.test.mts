@@ -33,7 +33,15 @@ function staffToken(shop: string) {
     .join('.');
   return `${unsigned}.${createHmac('sha256', secret).update(unsigned).digest('base64url')}`;
 }
-for (const mode of ['success', 'lost-response', 'non-owner', 'wrong-installation', 'wider-scopes'])
+for (const mode of [
+  'success',
+  'lost-response',
+  'non-owner',
+  'no-read',
+  'recovery',
+  'wrong-installation',
+  'wider-scopes',
+])
   test(`verified merchant bootstrap establishes buyer credentials: ${mode}`, {
     skip: !process.env.DATABASE_URL,
   }, async () => {
@@ -91,8 +99,9 @@ for (const mode of ['success', 'lost-response', 'non-owner', 'wrong-installation
             access_token: 'synthetic-online-access',
             scope: scopes.join(','),
             expires_in: 3600,
-            associated_user_scope: scopes.join(','),
-            associated_user: { id: 23, account_owner: mode !== 'non-owner' },
+            // #800: any verified staff member who can read the app bootstraps; a staff member without read access does not.
+            associated_user_scope: mode === 'no-read' ? 'read_orders' : scopes.join(','),
+            associated_user: { id: 23, account_owner: !['non-owner', 'no-read'].includes(mode) },
           });
         }
         assert.equal(new URL(typeof url === 'string' || url instanceof URL ? url : url.url).host, shop);
@@ -137,15 +146,35 @@ for (const mode of ['success', 'lost-response', 'non-owner', 'wrong-installation
         assert.equal(offline, 1);
         assert.equal((await pool.query('select state from shop_credential_acquisitions')).rows[0].state, 'dispatched');
         assert.equal(await core.credentials.metadata({ shopId: tenant, installationGeneration: '1' }), undefined);
+      } else if (mode === 'no-read') {
+        const actor = await services.authenticate(request());
+        assert.equal(actor.tenantShopId, tenant);
+        assert.equal(actor.canRead, false);
+        assert.equal(offline, 0);
+        assert.equal(await core.credentials.metadata({ shopId: tenant, installationGeneration: '1' }), undefined);
+      } else if (mode === 'recovery') {
+        const actor = await services.authenticate(request());
+        assert.equal(offline, 1);
+        await pool.query(
+          `update shop_credentials set state = 'reauth-required', access_envelope = null, refresh_envelope = null,
+             refresh_claim_id = null, refresh_claim_until = null`,
+        );
+        // Recovery re-checks the existing installation only; it never acquires an offline credential.
+        await services.authenticate(request(), { recoverFrom: actor });
+        assert.equal(offline, 1);
+        // An ordinary request still does, so the recovery assertion is not vacuous.
+        await services.authenticate(request());
+        assert.equal(offline, 2);
       } else {
         const actor = await services.authenticate(request());
         assert.equal(actor.tenantShopId, tenant);
         assert.equal(actor.canRead, true);
         if (mode === 'non-owner') {
-          assert.equal(offline, 0);
-          assert.equal(await core.credentials.metadata({ shopId: tenant, installationGeneration: '1' }), undefined);
+          // Owner-only purchase and artwork permissions are unchanged by the shared bootstrap.
           assert.equal(actor.canReadOrders, false);
-        } else {
+          assert.equal(actor.canReadArtwork, false);
+        }
+        {
           const source = createAdminReadCredentialSource({
             tenants: core.tenants,
             credentials: {
