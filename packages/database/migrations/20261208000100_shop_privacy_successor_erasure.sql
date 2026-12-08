@@ -89,8 +89,10 @@ BEGIN
   WHERE a.inbox_id=p_uninstall;
  IF NOT FOUND OR destination.state NOT IN ('dispatched','registered','retired') THEN RAISE EXCEPTION 'qualified uninstall authority required'; END IF;
  IF destination.installation_generation<2 THEN RAISE EXCEPTION 'successor installation required'; END IF;
- PERFORM 1 FROM public.shops WHERE shop_id=destination.shop_id FOR UPDATE;
- SELECT * INTO installed FROM public.installation_generations WHERE shop_id=destination.shop_id AND generation=destination.installation_generation FOR UPDATE;
+ -- NOWAIT, like the finalizer: a shop held by a live request is skipped for
+ -- this pass instead of blocking the batch behind it.
+ PERFORM 1 FROM public.shops WHERE shop_id=destination.shop_id FOR UPDATE NOWAIT;
+ SELECT * INTO installed FROM public.installation_generations WHERE shop_id=destination.shop_id AND generation=destination.installation_generation FOR UPDATE NOWAIT;
  IF NOT FOUND OR installed.deactivated_at IS NULL OR installed.external_installation_id IS DISTINCT FROM destination.external_installation_id
  THEN RAISE EXCEPTION 'independently inactive exact installation required'; END IF;
  IF installed.deactivated_at>at_time-interval '48 hours' THEN RAISE EXCEPTION 'successor uninstall grace period has not elapsed'; END IF;
@@ -144,7 +146,7 @@ BEGIN
    AND NOT EXISTS(SELECT 1 FROM public.uninstall_privacy_recoveries done WHERE done.privacy_inbox_id=r.inbox_id AND done.shop_id=d.shop_id AND done.installation_generation=d.installation_generation)
   ORDER BY r.inbox_id,d.shop_id,d.installation_generation,a.inbox_id LIMIT p_limit
  LOOP PERFORM public.recover_uninstall_privacy(item.privacy_id,item.uninstall_id); recovered:=recovered+1; END LOOP;
- FOR item IN SELECT DISTINCT ON (r.inbox_id,d.shop_id,d.installation_generation) r.inbox_id AS privacy_id,a.inbox_id AS uninstall_id
+ FOR item IN SELECT DISTINCT ON (r.inbox_id,d.shop_id,d.installation_generation) r.inbox_id AS privacy_id,a.inbox_id AS uninstall_id,d.installation_generation
   FROM public.customer_privacy_receipts r
   JOIN public.uninstall_privacy_scopes scope ON scope.privacy_inbox_id=r.inbox_id AND scope.shop_id=r.shop_id
   JOIN public.uninstall_destinations d ON d.shop_id=r.shop_id AND d.installation_generation>1 AND d.installation_generation<=scope.generation_ceiling
@@ -164,7 +166,10 @@ BEGIN
   -- shops. A held receipt stays counted by uninstall_privacy_status().
   BEGIN
    PERFORM public.recover_successor_shop_privacy(item.privacy_id,item.uninstall_id); recovered:=recovered+1;
-  EXCEPTION WHEN lock_not_available OR check_violation OR raise_exception THEN NULL;
+  EXCEPTION WHEN lock_not_available OR check_violation OR raise_exception THEN
+   -- Opaque IDs only: the shop domain must not outlive its erasure in server logs.
+   RAISE WARNING 'successor shop privacy recovery skipped: privacy_inbox_id=% installation_generation=% sqlstate=% reason=%',
+    item.privacy_id,item.installation_generation,SQLSTATE,SQLERRM;
   END;
  END LOOP;
  RETURN recovered;

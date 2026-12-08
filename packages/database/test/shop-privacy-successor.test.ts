@@ -513,6 +513,41 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     expect(await tenant().getCurrentAdminInstallation(shop.shopId)).toMatchObject({ generation: '3', active: true });
   });
 
+  it('skips a successor whose shop is locked without blocking the batch', async () => {
+    async function decidable() {
+      const shop = await createShop();
+      await privateUninstall(shop, 1);
+      await deactivate(shop, 1);
+      await reinstall(shop, 2);
+      await privateUninstall(shop, 2);
+      await deactivate(shop, 2);
+      await request(shop);
+      // Generation 1 recovers now; generation 2 waits for its grace period.
+      await repo().recoverPending(1000);
+      return shop;
+    }
+    const held = await decidable();
+    const free = await decidable();
+    await age(held, 2);
+    await age(free, 2);
+    await db.transaction().execute(async (tx) => {
+      await sql`SELECT 1 FROM shops WHERE shop_id=${held.shopId} FOR UPDATE`.execute(tx);
+      // A blocking lock would wait for this transaction and hit the timeout.
+      await db.connection().execute(async (conn) => {
+        await sql`SET statement_timeout='5s'`.execute(conn);
+        try {
+          await sql`SELECT public.recover_pending_uninstall_privacy(1000)`.execute(conn);
+        } finally {
+          await sql`RESET statement_timeout`.execute(conn);
+        }
+      });
+    });
+    expect(await decisions(free.shopId)).toEqual(['2']);
+    expect(await decisions(held.shopId)).toEqual([]);
+    await repo().recoverPending(1000);
+    expect(await decisions(held.shopId)).toEqual(['2']);
+  });
+
   it('keeps successor decisions immutable outside finalizer tokenisation', async () => {
     const shop = await createShop();
     await privateUninstall(shop, 1);
