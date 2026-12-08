@@ -12,10 +12,12 @@ import {
 } from '@insignia/contracts';
 import type { AdminFailureDiagnostic } from '@insignia/observability';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
+import { AdminRecoveryAuthorityError } from '../admin/auth.ts';
 import type { AdminActor } from '../admin/contracts.js';
 import {
   ADMIN_BUSY_RETRY_AFTER_SECONDS,
   mutationOrigin,
+  readWithCurrentGrant,
   recordAdminFailure,
   shopifyBusy,
   validActor,
@@ -136,7 +138,13 @@ export async function handlePurchaseRequest(
           ),
         });
         if (!query.success) throw new HttpError(400, 'INVALID_REQUEST');
-        return respond(PurchaseListViewSchema.parse(await services.list(actor, query.data)));
+        // An order search reads order names from Shopify before it records them, so after a revoked
+        // grant the list is repeated once for the same staff session (labels alone are optional).
+        const list = await readWithCurrentGrant(request, services, actor, (current) => {
+          if (!canReadPurchaseRecords(current)) throw new HttpError(403, 'PERMISSION_REQUIRED');
+          return services.list(current, query.data);
+        });
+        return respond(PurchaseListViewSchema.parse(list));
       }
       if (id && !action) {
         const view = await services.get(actor, id);
@@ -190,6 +198,8 @@ export async function handlePurchaseRequest(
       response.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
       return response;
     }
+    if (error instanceof AdminRecoveryAuthorityError)
+      return respond({ code: 'PERMISSION_REQUIRED', message: 'Purchase request requires review', requestId }, 403);
     const code =
       error instanceof HttpError
         ? error.code

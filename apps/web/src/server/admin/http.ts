@@ -2,13 +2,16 @@ import { CommandDigestConflictError } from '@insignia/application';
 import { MethodConfigurationSchema } from '@insignia/contracts';
 import {
   type AdminFailureDiagnostic,
+  describeAdminFailureCause,
   describeUnexpectedError,
   type OriginDenialDiagnostic,
 } from '@insignia/observability';
 import {
   AdminOnlineIdentityError,
   CatalogReadError,
+  OrderPresentationReadError,
   PartnerSubscriptionError,
+  PublicationAdminError,
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
 import type { ConfigRejectionCode } from '../../shared/config-rejection.ts';
@@ -21,6 +24,7 @@ import { CatalogQueryError } from './catalog-query.ts';
 import type { AdminActor, AdminServices, CommandOutcome, ConfigRejectionAction } from './contracts.js';
 import { MethodAuthorizationError, MethodCurrencyConflictError } from './methods.ts';
 import { publicationStage, timePublication } from './publication-timing.ts';
+import { requestCorrelationId } from './request-context.ts';
 
 export type AdminRoute =
   | { kind: 'list' }
@@ -207,20 +211,16 @@ function outcome(services: AdminServices, action: ConfigRejectionAction, result:
 async function authenticateAdmin(
   request: Request,
   services: AdminServices,
+  failureRoute: AdminFailureDiagnostic['adminRoute'],
   options?: AdminAuthenticationOptions,
 ): Promise<AdminActor | Response> {
   let actor: AdminActor | null;
   try {
     actor = await services.authenticate(request, options);
   } catch (error) {
-    if (options?.recoverFrom && error instanceof AdminRecoveryAuthorityError)
-      return adminJson(403, { error: 'Current product read permission required' });
-    if (error instanceof AdminOnlineIdentityError && error.stage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED') {
-      const response = adminJson(401, { error: 'Authentication required' });
-      response.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
-      return response;
-    }
+    if (sessionRefreshRequired(error)) return sessionRefreshResponse();
     if (shopifyBusy(error)) return adminBusy();
+    recordAdminFailure(services, request, failureRoute, error);
     return adminJson(503, { error: 'Authentication unavailable' });
   }
   if (!validActor(actor, Date.now())) {
@@ -228,6 +228,60 @@ async function authenticateAdmin(
     return adminJson(401, { error: 'Authentication required' });
   }
   return actor;
+}
+
+/** The online exchange needs a newer App Bridge session token: 401 with Shopify's retry signal. */
+export function sessionRefreshRequired(error: unknown): boolean {
+  return error instanceof AdminOnlineIdentityError && error.stage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED';
+}
+export function sessionRefreshResponse(): Response {
+  const response = adminJson(401, { error: 'Authentication required' });
+  response.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
+  return response;
+}
+
+/** Shopify refused a read after authentication with 401: usually another request's online
+ * exchange for the same staff session revoked the grant this request authenticated with (#480). */
+export function onlineGrantRejected(error: unknown): boolean {
+  return (
+    (error instanceof CatalogReadError && error.kind === 'http_error' && error.status === 401) ||
+    (error instanceof PublicationAdminError && error.kind === 'unauthorized') ||
+    (error instanceof OrderPresentationReadError && error.status === 401)
+  );
+}
+
+/** Runs an authenticated Shopify read. If Shopify refuses the request's online grant, the request
+ * re-authenticates as editor recovery (`recoverFrom`): Shopify and the app recheck the same staff
+ * session and installation, taking the newer grant another request exchanged, or one shared
+ * exchange. Then only the read is repeated, once, for the same staff, session and installation.
+ * A changed identity or lost read permission throws AdminRecoveryAuthorityError; a session token
+ * too old to exchange throws ONLINE_EXCHANGE_REFRESH_REQUIRED (401, the client retries). */
+export async function readWithCurrentGrant<T>(
+  request: Request,
+  services: Pick<AdminServices, 'authenticate'>,
+  actor: AdminActor,
+  read: (actor: AdminActor) => Promise<T>,
+): Promise<T> {
+  try {
+    return await read(actor);
+  } catch (error) {
+    if (!onlineGrantRejected(error)) throw error;
+  }
+  const refreshed = await services.authenticate(request, { recoverFrom: actor });
+  if (!refreshed) throw new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED');
+  if (
+    !validActor(refreshed, Date.now()) ||
+    !refreshed.canRead ||
+    refreshed.shop !== actor.shop ||
+    refreshed.shopId !== actor.shopId ||
+    refreshed.tenantShopId !== actor.tenantShopId ||
+    refreshed.installationId !== actor.installationId ||
+    refreshed.installationGeneration !== actor.installationGeneration ||
+    refreshed.staffId !== actor.staffId ||
+    refreshed.sessionId !== actor.sessionId
+  )
+    throw new AdminRecoveryAuthorityError();
+  return read(refreshed);
 }
 
 async function readProductConfig(services: AdminServices, actor: AdminActor, productId: string): Promise<Response> {
@@ -260,19 +314,28 @@ const FAILURE_ROUTES = {
 } as const satisfies Record<Exclude<AdminRoute['kind'], 'config'>, AdminFailureDiagnostic['adminRoute']>;
 const FAILURE_METHODS: readonly string[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
-/** Unexpected failures are recorded by route template and reduced error only; recording never changes the response. */
+const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Unexpected failures are recorded by route template, reduced error, bounded provider cause, internal
+ * tenant id and the request's correlation id (shared with its authentication lines); recording never
+ * changes the response. `httpStatus` marks a diagnosable 4xx answer, which is logged at warn. */
 export function recordAdminFailure(
   services: Pick<AdminServices, 'recordAdminFailure'>,
   request: Request,
   adminRoute: AdminFailureDiagnostic['adminRoute'],
   error: unknown,
+  context: { actor?: AdminActor | null; httpStatus?: number } = {},
 ): void {
   if (!services.recordAdminFailure || !FAILURE_METHODS.includes(request.method)) return;
   try {
+    const tenant = context.actor?.tenantShopId;
     services.recordAdminFailure({
       adminRoute,
       httpMethod: request.method as AdminFailureDiagnostic['httpMethod'],
       ...describeUnexpectedError(error),
+      ...describeAdminFailureCause(error),
+      correlationId: requestCorrelationId(request),
+      ...(tenant && TENANT_ID.test(tenant) ? { shopId: tenant } : {}),
+      ...(context.httpStatus === undefined ? {} : { httpStatus: context.httpStatus }),
     });
   } catch {
     // Observation is best effort; the caller still receives the same 503.
@@ -296,11 +359,24 @@ export async function handleAdminRequest(
     );
     return adminJson(401, { error: 'Authentication required' });
   }
-  // Billing and signing are staff-sensitive: they always use a fresh online exchange.
+  const failureRoute =
+    route.kind === 'config'
+      ? request.method === 'GET'
+        ? 'product-config'
+        : 'product-config-command'
+      : FAILURE_ROUTES[route.kind];
+  // Signing (owner key setup and status) is staff-sensitive: it always uses a fresh online exchange.
+  // Viewing billing is not: it reads the subscription with the app's Partner credential and needs
+  // only read permission, like the catalog. Billing management happens in Shopify's own billing
+  // page, and choosing the Free product re-authenticates fresh below. A fresh exchange here also
+  // revoked the online token every concurrent read of the same screen was using (#480, #482).
+  // Decision (Dec 2026, owner-delegated, #781): this narrows #451, which listed the billing route
+  // as staff-sensitive; the billing view takes the reused grant within the 5-minute reuse cap.
   const authenticated = await authenticateAdmin(
     request,
     services,
-    route.kind === 'billing' || route.kind === 'signing' ? { fresh: true } : undefined,
+    failureRoute,
+    route.kind === 'signing' ? { fresh: true } : undefined,
   );
   if (authenticated instanceof Response) return authenticated;
   const actor = authenticated;
@@ -312,11 +388,13 @@ export async function handleAdminRequest(
     if (route.kind === 'methods' || route.kind === 'method') {
       if (!services.methods) return adminJson(503, { error: 'Method library unavailable' });
       if (route.kind === 'methods' && request.method === 'GET') {
+        const methods = services.methods;
+        const catalog = methods.catalog;
         if (url.searchParams.get('view') === 'catalog')
-          return services.methods.catalog
-            ? adminJson(200, await services.methods.catalog(actor))
+          return catalog
+            ? adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => catalog(current)))
             : adminJson(503, { error: 'Method catalog unavailable' });
-        return adminJson(200, await services.methods.list(actor));
+        return adminJson(200, await readWithCurrentGrant(request, services, actor, (current) => methods.list(current)));
       }
       const item = route.kind === 'method';
       if ((item && !['PUT', 'DELETE'].includes(request.method)) || (!item && request.method !== 'POST'))
@@ -402,7 +480,7 @@ export async function handleAdminRequest(
     if (request.method === 'GET') {
       if (route.kind === 'readiness')
         return services.inspectReadiness
-          ? adminJson(200, await services.inspectReadiness(actor))
+          ? adminJson(200, await readWithCurrentGrant(request, services, actor, services.inspectReadiness))
           : adminJson(503, { error: 'Readiness service unavailable' });
       if (route.kind === 'list') {
         const query = (url.searchParams.get('q') ?? '').trim();
@@ -421,38 +499,22 @@ export async function handleAdminRequest(
           return adminJson(422, { error: 'Invalid search' });
         return adminJson(
           200,
-          await services.catalog.list(actor, {
-            query,
-            cursor,
-            limit,
-            ...(configuration
-              ? { configuration: configuration as import('./catalog-query.js').ProductConfigurationFilter }
-              : {}),
-          }),
+          await readWithCurrentGrant(request, services, actor, (current) =>
+            services.catalog.list(current, {
+              query,
+              cursor,
+              limit,
+              ...(configuration
+                ? { configuration: configuration as import('./catalog-query.js').ProductConfigurationFilter }
+                : {}),
+            }),
+          ),
         );
       }
       if (!PRODUCT_ID.test(route.productId)) return adminJson(404, { error: 'Product not found' });
-      try {
-        return await readProductConfig(services, actor, route.productId);
-      } catch (error) {
-        if (!(error instanceof CatalogReadError) || error.kind !== 'http_error' || error.status !== 401) throw error;
-        // A concurrent online exchange can revoke a cached grant after authentication. Only this
-        // read is repeated, after Shopify and the app both recheck the original staff session.
-        const refreshed = await authenticateAdmin(request, services, { recoverFrom: actor });
-        if (refreshed instanceof Response) return refreshed;
-        if (
-          !refreshed.canRead ||
-          refreshed.shop !== actor.shop ||
-          refreshed.shopId !== actor.shopId ||
-          refreshed.tenantShopId !== actor.tenantShopId ||
-          refreshed.installationId !== actor.installationId ||
-          refreshed.installationGeneration !== actor.installationGeneration ||
-          refreshed.staffId !== actor.staffId ||
-          refreshed.sessionId !== actor.sessionId
-        )
-          return adminJson(403, { error: 'Current product read permission required' });
-        return await readProductConfig(services, refreshed, route.productId);
-      }
+      return await readWithCurrentGrant(request, services, actor, (current) =>
+        readProductConfig(services, current, route.productId),
+      );
     }
     if (route.kind !== 'config' || !PRODUCT_ID.test(route.productId) || !['POST', 'PUT'].includes(request.method))
       return adminJson(405, { error: 'Method not allowed' });
@@ -464,7 +526,10 @@ export async function handleAdminRequest(
     const body = await bodyObject(request);
     if (!body || 'shop' in body || 'shopId' in body || 'staffId' in body)
       return configRejected(services, 'command', 'INVALID_COMMAND', { error: 'Invalid command' });
-    const source = await services.catalog.get(actor, route.productId);
+    // A pure read before any effect of the command, so only it is repeated after a revoked grant.
+    const source = await readWithCurrentGrant(request, services, actor, (current) =>
+      services.catalog.get(current, route.productId),
+    );
     if (!source || source.id !== route.productId) return adminJson(404, { error: 'Product not found' });
     if (request.method === 'POST' && body.action === 'choose-free-product') {
       if (
@@ -473,7 +538,7 @@ export async function handleAdminRequest(
           (typeof body.expectedProductId !== 'string' || !/^[1-9][0-9]{0,19}$/.test(body.expectedProductId)))
       )
         return adminJson(422, { error: 'Invalid Free product choice' });
-      const fresh = await authenticateAdmin(request, services, { fresh: true });
+      const fresh = await authenticateAdmin(request, services, failureRoute, { fresh: true });
       if (fresh instanceof Response) return fresh;
       if (fresh.tenantShopId !== actor.tenantShopId || fresh.staffId !== actor.staffId || !fresh.canReadOrders)
         return adminJson(403, { error: 'Store owner access required' });
@@ -534,7 +599,7 @@ export async function handleAdminRequest(
         // that starts with a valid session token may then finish its steps on that online grant after
         // the token expires, until PUBLICATION_REQUEST_DEADLINE_MS after it was accepted (owner, 25 Nov 2026).
         const fresh = await publicationStage('authentication', () =>
-          authenticateAdmin(request, services, {
+          authenticateAdmin(request, services, failureRoute, {
             fresh: true,
             authorityUntilMs: acceptedAtMs + PUBLICATION_REQUEST_DEADLINE_MS,
           }),
@@ -610,6 +675,11 @@ export async function handleAdminRequest(
       );
     return configRejected(services, 'command', 'INVALID_COMMAND', { error: 'Invalid command' });
   } catch (error) {
+    if (error instanceof AdminRecoveryAuthorityError) {
+      recordAdminFailure(services, request, failureRoute, error, { actor, httpStatus: 403 });
+      return adminJson(403, { error: 'Current product read permission required' });
+    }
+    if (sessionRefreshRequired(error)) return sessionRefreshResponse();
     if (error instanceof SelectedSetupAuthorityError)
       return adminJson(403, { error: 'Current setup authority required' });
     if (error instanceof CatalogQueryError) return adminJson(error.status, { error: error.message });
@@ -618,17 +688,11 @@ export async function handleAdminRequest(
       return adminJson(403, { error: 'Current tenant installation required' });
     if (error instanceof CommandDigestConflictError)
       return adminJson(409, { kind: 'conflict', message: 'Command key was used for a different request' });
-    if (busyWithoutEffect(request, error)) return adminBusy();
-    recordAdminFailure(
-      services,
-      request,
-      route.kind === 'config'
-        ? request.method === 'GET'
-          ? 'product-config'
-          : 'product-config-command'
-        : FAILURE_ROUTES[route.kind],
-      error,
-    );
+    if (busyWithoutEffect(request, error)) {
+      recordAdminFailure(services, request, failureRoute, error, { actor, httpStatus: 409 });
+      return adminBusy();
+    }
+    recordAdminFailure(services, request, failureRoute, error, { actor });
     return adminJson(503, { error: 'Admin service unavailable' });
   }
 }

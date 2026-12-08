@@ -57,6 +57,9 @@
     "trialEnds": "Fin de l’essai",
     "currentBillingPeriod": "Période de facturation actuelle",
     "cancellationScheduled": "Résiliation programmée",
+    "activeUntil": "Actif jusqu’au {{date}}",
+    "wontRenew": "Cet abonnement ne sera pas renouvelé. Il reste actif jusqu’au {{date}}.",
+    "accessUntil": "L’accès actuel reste disponible jusqu’au {{date}}.",
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "L’accès actuel reste disponible jusqu’à la fin de l’essai ou de la période de facturation Shopify en cours.",
     "changePending": "Modification en attente",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Une modification d’abonnement est en attente dans Shopify. Votre accès actuel dépend toujours de l’abonnement confirmé.",
@@ -634,7 +637,10 @@
     "details": "Lorsqu’une commande payée attend encore un visuel, Insignia envoie au client un lien de dépôt sécurisé par e-mail. Désactivez cette option pour contacter vous-même vos clients : ouvrez la commande et copiez le lien de dépôt client.",
     "readOnly": "Lorsqu’une commande payée attend encore un visuel, Insignia envoie au client un lien de dépôt sécurisé par e-mail. Seuls les membres du personnel autorisés à modifier Insignia peuvent changer cette option.",
     "unavailable": "Ce paramètre n’a pas pu être chargé. Rechargez la page pour réessayer.",
+    "saving": "Enregistrement…",
+    "retry": "Réessayer",
     "notice": {
+      "saved": "Paramètre enregistré.",
       "save-failed": "Votre modification n’a pas pu être enregistrée. Réessayez.",
       "busy": "Shopify est actuellement surchargé, rien n’a donc été modifié. Patientez quelques secondes et réessayez.",
       "changed-elsewhere": "Ce paramètre a été modifié ailleurs. Le paramètre actuel est affiché."

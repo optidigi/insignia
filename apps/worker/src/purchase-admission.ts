@@ -32,6 +32,7 @@ export function resolveNativePurchaseQualification(input: {
   const profile = resolveRuntimeReleaseProfile(input.releaseProfile);
   if (
     ![
+      'staging-insignia-staging-4',
       'staging-insignia-staging-3',
       'native-qa-guidance-81434785',
       'native-pre-review-performance-e73f2a69',

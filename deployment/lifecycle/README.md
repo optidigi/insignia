@@ -11,7 +11,10 @@ is no longer active is skipped and logged as `lifecycle_credential_unavailable` 
 warn level, with its `shopId` and a `LIFECYCLE_*` class, at most once per installation
 per hour (per worker process). It needs the merchant to reauthorize or the
 installation to be retired; retries cannot fix it. Every other enrollment failure
-stays an error: `queue_job_rejected` with `UNINSTALL_ENROLLMENT_UNAVAILABLE`.
+is `queue_job_rejected` with `UNINSTALL_ENROLLMENT_UNAVAILABLE`, an error except
+while another holder is refreshing the credential (`failureKind` `credential.busy`
+or `credential.stale`): that is a warning, and an error once the same installation
+still meets it five minutes later.
 
 Before native qualification, verify that access, request, proxy and exception
 logs exclude `/api/webhooks/uninstall/*` destination values. Treat a leaked
@@ -45,15 +48,25 @@ never establish uninstall.
 An authoritative callback affects its exact generation. A newer installation
 survives delayed callbacks. Actual shop-privacy receipts can obtain separate
 recovery decisions for independently inactive generations; an original BLOCKED
-decision is never rewritten. Customer/privacy cleanup and physical object
-deletion retain their existing isolated workers and deadlines.
+decision is never rewritten. A successor generation (2 or higher) qualifies
+only when one of its own private callbacks was collected no later than the
+request and it has been inactive for 48 hours (design:
+`docs/architecture/shop-erasure-reinstalled-shops.md`).
+Customer/privacy cleanup and physical object deletion retain their existing
+isolated workers and deadlines.
 
 Generic callbacks cannot identify an installation. Their accounting freezes a
 trusted local generation ceiling and can record **generation-private cleanup
 staged** only after every generation through that ceiling is independently
 inactive and has an actual immutable privacy fence. This does not verify that
 generic event's purpose, establish physical deletion, or claim erasure of shared
-merchant defaults belonging to a newer installation. Expired/unbound legacy
+merchant defaults belonging to a newer installation. Without fences, the
+receipt is only marked processed once every generation through its ceiling is
+inactive and either fenced or proven uninstalled by its own processed private
+callback. This records no disposition, erases nothing early (the payload keeps
+its seven-day deadline) and has no installation effect. It stops a
+never-fenced receipt from staying pending, alerting hourly and, after its route
+expires, holding shop erasure as unresolved transport. Expired/unbound legacy
 evidence stays an explicit HOLD. The current global subscription is not removed
 by source implementation; any app configuration release remains separately
 authorized and qualified.

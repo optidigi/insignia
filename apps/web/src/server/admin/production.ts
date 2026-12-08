@@ -51,9 +51,11 @@ import {
   type AdminInstallation,
   AdminInstallationReconciliationError,
   AdminRecoveryAuthorityError,
+  adminGrantKey,
   createAdminAuthenticationCache,
   createAdminGrantAuthenticator,
   PUBLICATION_GRANT_MARGIN_MS,
+  sameGrantAuthority,
 } from './auth.js';
 import { createMerchantBillingReader } from './billing.js';
 import { type CatalogListInput, filteredCatalogPage } from './catalog-query.js';
@@ -77,6 +79,7 @@ import {
   createDemandDrivenReleaseReader,
   type ReleaseVerificationCollector,
 } from './release-evidence.js';
+import { adminRouteOf, requestCorrelationId } from './request-context.ts';
 import { createAutomaticSigningProvision } from './signing-automatic.js';
 import { createSigningOwnerAction, type SigningOwnerConfiguration } from './signing-owner-action.js';
 
@@ -213,8 +216,17 @@ export function createProductionAdminServices(
     if (!scope || scope.shopDomain !== actor.shop || 'gid://shopify/Shop/' + scope.shopifyShopId !== actor.shopId)
       throw new Error('Admin installation changed');
   }
+  /** The online grant an authenticated request uses for Shopify. Every newer online exchange
+   * for the same staff session revokes the previous token (#480), so when another request
+   * has exchanged since, its newer grant replaces this request's one: same shop, staff,
+   * session and permissions, newer token. A grant with different authority is never adopted. */
   function grant(actor: AdminActor): OnlineStaffGrant {
-    const online = grants.get(actor);
+    let online = grants.get(actor);
+    const latest = authenticationCache.grants.get(adminGrantKey(actor))?.grant;
+    if (online && latest && latest !== online && sameGrantAuthority(latest, online)) {
+      online = latest;
+      grants.set(actor, latest);
+    }
     if (
       !online ||
       online.expiresAtMs <= Date.now() + PUBLICATION_GRANT_MARGIN_MS ||
@@ -787,7 +799,25 @@ export function createProductionAdminServices(
         releaseProfile: releaseProfile.name,
         app: signingApplication,
         core,
-        identity: shopify,
+        identity: {
+          verify: (token: string) => shopify.verify(token),
+          readInstallation: (online: OnlineStaffGrant, budgetMs?: number) => shopify.readInstallation(online, budgetMs),
+          // Signing setup exchanges through the same per-session single flight and publishes its grant,
+          // so it neither overlaps another exchange nor strands requests on the token it revokes (#480).
+          exchangeOnline: (token: string, verified: Parameters<typeof shopify.exchangeOnline>[1]) =>
+            authenticationCache.exchange(
+              adminGrantKey(verified),
+              () => shopify.exchangeOnline(token, verified),
+              (online) =>
+                online.shop === verified.shop &&
+                online.staffId === verified.staffId &&
+                Number.isFinite(online.expiresAtMs) &&
+                online.expiresAtMs > Date.now() &&
+                Array.isArray(online.appScopes) &&
+                Array.isArray(online.userScopes),
+              Date.now,
+            ),
+        },
         runtimeIdentity: { appClientId: apiKey, appId: appId!, appOrigin },
         signer: signerClient,
         now: () => new Date(),
@@ -878,7 +908,9 @@ export function createProductionAdminServices(
       authenticationLogger.info('admin_config_rejected', { configAction: action, rejectionCode: code });
     },
     recordAdminFailure(adminFailure) {
-      authenticationLogger.error('admin_request_failed', { adminFailure });
+      if (adminFailure.httpStatus !== undefined && adminFailure.httpStatus < 500)
+        authenticationLogger.warn('admin_request_failed', { adminFailure });
+      else authenticationLogger.error('admin_request_failed', { adminFailure });
     },
     recordPublicationTiming(publicationTiming) {
       authenticationLogger.info('publication_request_timing', { publicationTiming });
@@ -899,15 +931,18 @@ export function createProductionAdminServices(
         )
           throw new AdminRecoveryAuthorityError();
       }
-      const correlationId = randomUUID();
+      const correlationId = requestCorrelationId(request);
+      const adminRoute = adminRouteOf(request);
+      const route = adminRoute ? { adminRoute } : {};
       const diagnostic: AdminAuthenticationDiagnostic = (authStage, detail) =>
         detail?.providerCode
           ? authenticationLogger.warn('admin_authentication', {
               authStage,
               correlationId,
               providerCode: detail.providerCode,
+              ...route,
             })
-          : authenticationLogger.info('admin_authentication', { authStage, correlationId });
+          : authenticationLogger.info('admin_authentication', { authStage, correlationId, ...route });
       const authenticator = createAdminGrantAuthenticator<OnlineStaffGrant>(
         {
           verifySessionToken: shopify.verify,
@@ -1039,7 +1074,10 @@ export function createProductionAdminServices(
         requestTokens.set(actor, request.headers.get('Authorization')!.slice(7));
         const merchantTimezone = authenticated.installation.ianaTimezone;
         if (merchantTimezone) merchantTimezones.set(actor, merchantTimezone);
-        if (!recovery && offlineBootstrap && actor.canRead && online.accountOwner === true) {
+        // Any verified staff member who can read the app may bootstrap (#800): the expiring offline token
+        // carries the app's granted scopes, not this staff member's permissions. The durable reservation
+        // keeps it idempotent: an existing credential or an exchange in flight never starts another one.
+        if (!recovery && offlineBootstrap && actor.canRead) {
           const scope = await core.tenants.getActiveAuthorizationScope({
             shopId: actor.tenantShopId,
             installationGeneration: actor.installationGeneration,

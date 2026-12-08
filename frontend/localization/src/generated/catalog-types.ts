@@ -49,6 +49,9 @@ export interface AdminMessageTable {
   'admin-shell:navigation.orders': object;
   'admin-shell:navigation.products': object;
   'admin-shell:navigation.settings': object;
+  'admin-shell:notFound.body': object;
+  'admin-shell:notFound.heading': object;
+  'admin-shell:notFound.home': object;
   'admin-shell:ordersTableSkeleton.loadingOrders': object;
   'admin-shell:ordersTableSkeleton.order': object;
   'admin-shell:pageTitle': { title: string };
@@ -102,6 +105,7 @@ export interface AdminMessageTable {
   'admin-shell:titles.configuration': object;
   'admin-shell:titles.home': object;
   'admin-shell:titles.methods': object;
+  'admin-shell:titles.notFound': object;
   'admin-shell:titles.order': object;
   'admin-shell:titles.orders': object;
   'admin-shell:titles.permissions': object;
@@ -1806,6 +1810,7 @@ export interface AdminMessageTable {
   'orders:artwork.all': object;
   'orders:artwork.complete': object;
   'orders:artwork.needed': object;
+  'orders:artwork.unavailable': object;
   'orders:artworkDownload.action': object;
   'orders:artworkDownload.expired': object;
   'orders:artworkDownload.failed': object;
@@ -1862,6 +1867,7 @@ export interface AdminMessageTable {
   'orders:display.showColumn': { column: string };
   'orders:display.sortBy': object;
   'orders:empty.changeSearchFilterPage': object;
+  'orders:empty.changeSearchOrClearFilters': object;
   'orders:empty.noCustomizedOrders': object;
   'orders:empty.noCustomizedOrdersDescription': object;
   'orders:empty.noOrders': object;
@@ -2069,7 +2075,10 @@ export interface AdminMessageTable {
   'settings:customerEmail.notice.busy': object;
   'settings:customerEmail.notice.changed-elsewhere': object;
   'settings:customerEmail.notice.save-failed': object;
+  'settings:customerEmail.notice.saved': object;
   'settings:customerEmail.readOnly': object;
+  'settings:customerEmail.retry': object;
+  'settings:customerEmail.saving': object;
   'settings:customerEmail.unavailable': object;
   'settings:destinations.billing.description': object;
   'settings:destinations.billing.title': object;
@@ -2086,6 +2095,8 @@ export interface AdminMessageTable {
   'settings:language.help': object;
   'settings:language.label': object;
   'settings:language.preferences': object;
+  'settings:merchantBilling.accessUntil': { date: string };
+  'settings:merchantBilling.activeUntil': { date: string };
   'settings:merchantBilling.afterTrial': object;
   'settings:merchantBilling.amountDiscount': { amount: string };
   'settings:merchantBilling.aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri': object;
@@ -2128,6 +2139,7 @@ export interface AdminMessageTable {
   'settings:merchantBilling.tryAgain': object;
   'settings:merchantBilling.verificationFailed': object;
   'settings:merchantBilling.viewPlans': object;
+  'settings:merchantBilling.wontRenew': { date: string };
   'settings:merchantPermissions.appPermissions': object;
   'settings:merchantPermissions.productAccessUnavailable': object;
   'settings:merchantPermissions.reopenInsigniaFromShopifyAdminToRestoreYourSessionThenCheckAccessAgain': object;

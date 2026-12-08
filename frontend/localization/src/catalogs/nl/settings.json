@@ -57,6 +57,9 @@
     "trialEnds": "Proefperiode eindigt",
     "currentBillingPeriod": "Huidige factureringsperiode",
     "cancellationScheduled": "Annulering ingepland",
+    "activeUntil": "Actief tot {{date}}",
+    "wontRenew": "Dit abonnement wordt niet verlengd. Het blijft actief tot {{date}}.",
+    "accessUntil": "Je huidige toegang blijft geldig tot {{date}}.",
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "Je huidige toegang blijft geldig totdat de huidige Shopify-proefperiode of factureringsperiode eindigt.",
     "changePending": "Wijziging in behandeling",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Een abonnementswijziging staat in Shopify in behandeling. Je huidige toegang blijft gebaseerd op het bevestigde abonnement.",
@@ -631,7 +634,10 @@
     "details": "Als er voor een betaalde bestelling nog een ontwerp ontbreekt, mailt Insignia de klant een beveiligde uploadlink. Zet dit uit als je klanten liever zelf benadert: open de bestelling en kopieer de uploadlink voor de klant.",
     "readOnly": "Als er voor een betaalde bestelling nog een ontwerp ontbreekt, mailt Insignia de klant een beveiligde uploadlink. Alleen medewerkers die Insignia mogen bewerken, kunnen dit wijzigen.",
     "unavailable": "Deze instelling kon niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen.",
+    "saving": "Opslaan…",
+    "retry": "Opnieuw proberen",
     "notice": {
+      "saved": "Instelling opgeslagen.",
       "save-failed": "Je wijziging kon niet worden opgeslagen. Probeer het opnieuw.",
       "busy": "Shopify is op dit moment druk, dus er is niets gewijzigd. Wacht een paar seconden en probeer het opnieuw.",
       "changed-elsewhere": "Deze instelling is ergens anders gewijzigd. De huidige instelling wordt getoond."

@@ -35,7 +35,8 @@
     "permissions": "App permissions",
     "storefront": "Storefront setup",
     "unavailable": "Application unavailable",
-    "translations": "Translations"
+    "translations": "Translations",
+    "notFound": "Page not found"
   },
   "navigation": {
     "home": "Home",
@@ -79,6 +80,11 @@
     "recoveryHeading": "Recover access",
     "recoveryBody": "Return to Shopify Admin and reopen Insignia. If the problem continues, contact app support. No changes have been made from this page.",
     "return": "Return to Shopify Admin"
+  },
+  "notFound": {
+    "heading": "Page not found",
+    "body": "There’s no page at this address. Check the link and try again.",
+    "home": "Go to Home"
   },
   "shared": {
     "actions": {

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
 import { test } from 'node:test';
+import { PurchaseStateError } from '@insignia/database';
+import { createObservability } from '@insignia/observability';
+import { ShopifyOrderReadError } from '@insignia/shopify';
 import type { Request as BossRequest, SendOptions } from 'pg-boss';
+import { WorkerTargetFailure } from '../dist/failure-detail.js';
 import { QUEUE_POLICY } from '../dist/queue-contract.js';
 import {
   createPgBossRuntime,
@@ -215,6 +220,102 @@ test('workers pass IDs only to injected durable handlers; failed attempt retries
   assert.match(metrics, /insignia_credential_refresh_total\{outcome="success"\} 1/);
   await queue.stop();
   assert.ok(boss.calls.some((call) => Array.isArray(call) && call[0] === 'offWork'));
+});
+
+/** A webhook worker whose `processInbox` is `process`, logging through the real logger into `lines`. */
+async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
+  const lines: Record<string, unknown>[] = [];
+  const observability = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, done) {
+        const { time: _time, ...line } = JSON.parse(String(chunk));
+        if (line.event !== 'worker_started') lines.push(line);
+        done();
+      },
+    }),
+  });
+  const boss = fakeBoss();
+  const queue = createPgBossRuntime({
+    webhookHandoff: queueBoundaryHandoff,
+    boss,
+    credentialKeysReady: true,
+    observability,
+  });
+  await queue.start();
+  await queue.work({ processInbox: process, refreshCredential: async () => undefined });
+  const handler = required(boss.workers.get(WEBHOOK_QUEUE));
+  const inboxId = randomUUID();
+  const attempt = (retryCount: number) =>
+    handler([
+      {
+        id: inboxId,
+        name: WEBHOOK_QUEUE,
+        state: 'active',
+        data: { inboxId },
+        retryCount,
+        retryLimit: QUEUE_POLICY.retryLimit,
+        signal: new AbortController().signal,
+      },
+    ]);
+  return { lines, inboxId, attempt, stop: () => queue.stop() };
+}
+
+test('a webhook failure logs its fixed kind at warn while retries remain and at error on the last attempt (#794)', async () => {
+  const shopId = randomUUID();
+  const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
+  const { lines, inboxId, attempt, stop } = await webhookWorker(async () => {
+    // Shopify changed the order while it was being read: the reader refuses the mixed snapshot.
+    throw new WorkerTargetFailure(
+      target,
+      new ShopifyOrderReadError('order_changed'),
+      'PURCHASE_RECONCILIATION_UNAVAILABLE',
+    );
+  });
+  for (const retryCount of [0, QUEUE_POLICY.retryLimit]) {
+    await assert.rejects(attempt(retryCount), (error: Error) => {
+      // pg-boss stores this error; it names no shop, order or cause.
+      assert.equal(error.message, 'Webhook processing failed');
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+  }
+  const failure = {
+    event: 'webhook_process_failed',
+    inboxId,
+    shopId,
+    installationGeneration: '3',
+    errorClass: 'ProcessingError',
+    failureKind: 'order_read.order_changed',
+  };
+  assert.deepEqual(lines, [
+    { level: 40, ...failure, attempt: 0 },
+    { level: 50, ...failure, attempt: QUEUE_POLICY.retryLimit },
+  ]);
+  await stop();
+});
+
+test('a webhook failure from durable state names its fixed code; an unclassified one only its own-code site', async () => {
+  const errors = [
+    new PurchaseStateError('CONFLICT'),
+    new Error('order gid://shopify/Order/1002 of shop.myshopify.com'),
+  ];
+  const { lines, attempt, stop } = await webhookWorker(async () => {
+    throw errors.shift();
+  });
+  await assert.rejects(attempt(1));
+  await assert.rejects(attempt(2));
+  assert.equal(lines[0]?.failureKind, 'purchase_state.conflict');
+  assert.equal(lines[1]?.failureKind, 'unexpected.error');
+  assert.match(String(lines[1]?.errorSite), /^apps\/worker\/test\/queue\.test\.mts:[0-9]+$/);
+  assert.doesNotMatch(JSON.stringify(lines), /myshopify|Order\/1002/);
+  await stop();
+});
+
+test('a deferred webhook attempt is logged as deferred, not as processed', async () => {
+  const { lines, inboxId, attempt, stop } = await webhookWorker(async () => 'deferred');
+  await attempt(1);
+  assert.deepEqual(lines, [{ level: 30, event: 'webhook_process_deferred', inboxId, attempt: 1 }]);
+  await stop();
 });
 
 test('invalid job body and identity fail closed without invoking application', async () => {

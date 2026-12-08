@@ -1,6 +1,12 @@
 import { type PurchasePorts, reconcilePurchase, type VerifiedOrder } from '@insignia/application';
-import { assertPurchaseDiscoveryBudget, type DurableCore, webhookIdParsingSupported } from '@insignia/database';
+import {
+  assertPurchaseDiscoveryBudget,
+  type DurableCore,
+  PURCHASE_RECEIPT_ATTEMPTS,
+  webhookIdParsingSupported,
+} from '@insignia/database';
 import type { ShopifyOrderChangesPage, ShopifyOrderChangesTarget } from '@insignia/shopify';
+import { WorkerTargetFailure } from './failure-detail.js';
 
 type OrderTarget = { shopId: string; installationGeneration: string; orderId: string };
 type Observation = Parameters<PurchasePorts['store']['reconcile']>[0];
@@ -22,7 +28,11 @@ export function createPurchaseRunner(input: {
     read(target: { shopId: string; installationGeneration: string; orderId: string }): Promise<VerifiedOrder>;
     changes?(target: ShopifyOrderChangesTarget): Promise<ShopifyOrderChangesPage>;
   };
-  onError?: (errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE' | 'PURCHASE_RECONCILIATION_UNAVAILABLE') => void;
+  /** `failure` names the installation and keeps the cause, when one installation failed. */
+  onError?: (
+    errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE' | 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+    failure?: WorkerTargetFailure,
+  ) => void;
 }) {
   // Receipt hints need exact 64-bit ids; a runtime that cannot read them must not start (or close receipts).
   if (!webhookIdParsingSupported()) throw new Error('PURCHASE_RUNNER_JSON_SOURCE_UNSUPPORTED');
@@ -76,13 +86,14 @@ export function createPurchaseRunner(input: {
         reconcile: (observation) =>
           input.core.purchases.reconcile({ ...observation, inboxId, claimToken: hint.claimToken }),
       });
-    } catch {
+    } catch (error) {
       await input.core.purchases.failPurchaseReconciliation({
         inboxId,
         claimToken: hint.claimToken,
         failureClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
       });
-      throw new Error('PURCHASE_RECONCILIATION_UNAVAILABLE');
+      const final = hint.attempts >= PURCHASE_RECEIPT_ATTEMPTS;
+      throw new WorkerTargetFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
     }
   }
   return {
@@ -113,10 +124,10 @@ export function createPurchaseRunner(input: {
             );
           await input.core.purchases.completePurchaseDiscovery({ ...claim, nextCursor: page.nextCursor });
           processed += page.orders.length;
-        } catch {
+        } catch (error) {
           await input.core.purchases.failPurchaseDiscovery(claim);
           try {
-            input.onError?.('PURCHASE_DISCOVERY_UNAVAILABLE');
+            input.onError?.('PURCHASE_DISCOVERY_UNAVAILABLE', new WorkerTargetFailure(claim, error));
           } catch {}
         }
       }
@@ -129,9 +140,12 @@ export function createPurchaseRunner(input: {
       for (const hint of hints) {
         try {
           if ((await processInbox(hint.inboxId)) !== 'deferred') processed++;
-        } catch {
+        } catch (error) {
           try {
-            input.onError?.('PURCHASE_RECONCILIATION_UNAVAILABLE');
+            input.onError?.(
+              'PURCHASE_RECONCILIATION_UNAVAILABLE',
+              error instanceof WorkerTargetFailure ? error : undefined,
+            );
           } catch {}
         }
       }

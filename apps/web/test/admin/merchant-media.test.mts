@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import {
   type ArtworkStorage,
   MerchantPreviewError,
@@ -14,8 +14,9 @@ import { adminActor, adminServices, unexpected } from './support/fixtures.mts';
 const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const product = 'gid://shopify/Product/111';
+const start = new Date('2026-11-05T12:00:00Z');
 function fixture() {
-  let now = new Date('2026-11-05T12:00:00Z');
+  let now = start;
   let generation = '1';
   let inspections = 0;
   const actor = adminActor({
@@ -122,6 +123,12 @@ function fixture() {
   };
 }
 
+/** The HTTP handler checks staff expiry against the process clock, so hold it at the service fixture's instant. */
+function httpFixture(t: TestContext) {
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  return fixture();
+}
+
 test('private garment uploads use inspected dimensions, stable metadata and exact byte-bound retry identities', async () => {
   const f = fixture();
   const id = randomUUID();
@@ -175,8 +182,8 @@ test('an authority change during inspection dispatches no storage writes', async
   assert.equal(f.rows.size, 0);
 });
 
-test('media HTTP requires verified product staff permission, same-origin writes and a truly bounded PNG body', async () => {
-  const f = fixture();
+test('media HTTP requires verified product staff permission, same-origin writes and a truly bounded PNG body', async (t) => {
+  const f = httpFixture(t);
   const services = adminServices({
     appOrigin: 'https://app.example',
     authenticate: async () => f.actor,
@@ -293,10 +300,10 @@ const mediaUpload = () =>
     body: Buffer.from(png),
   });
 
-test('an unexpected media failure is recorded by safe fields only and keeps the same 503', async () => {
+test('an unexpected media failure is recorded by safe fields only and keeps the same 503', async (t) => {
   const recorded: unknown[] = [];
   const secret = 'password=SECRET-9f2c for alpha.myshopify.com gid://shopify/Product/10485042479387';
-  const f = fixture();
+  const f = httpFixture(t);
   const failing = (recordAdminFailure: (failure: unknown) => void) =>
     adminServices({
       appOrigin: 'https://app.example',
@@ -318,7 +325,14 @@ test('an unexpected media failure is recorded by safe fields only and keeps the 
   assert.deepEqual(await read.json(), { error: 'Product media unavailable' });
   assert.equal(recorded.length, 1);
   const failure = recorded[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(failure).sort(), ['adminRoute', 'errorClass', 'errorCode', 'errorSite', 'httpMethod']);
+  assert.deepEqual(Object.keys(failure).sort(), [
+    'adminRoute',
+    'correlationId',
+    'errorClass',
+    'errorCode',
+    'errorSite',
+    'httpMethod',
+  ]);
   assert.equal(failure.adminRoute, 'merchant-media');
   assert.equal(failure.httpMethod, 'GET');
   assert.equal(failure.errorClass, 'RangeError');
@@ -329,8 +343,14 @@ test('an unexpected media failure is recorded by safe fields only and keeps the 
   assert.equal(uploaded.status, 503);
   assert.deepEqual(await uploaded.json(), { error: 'Product media unavailable' });
   assert.deepEqual(
-    { ...(recorded[1] as object), errorSite: undefined },
-    { adminRoute: 'merchant-media', httpMethod: 'POST', errorClass: 'Error', errorSite: undefined },
+    { ...(recorded[1] as object), errorSite: undefined, correlationId: undefined },
+    {
+      adminRoute: 'merchant-media',
+      httpMethod: 'POST',
+      errorClass: 'Error',
+      errorSite: undefined,
+      correlationId: undefined,
+    },
   );
   assert.doesNotMatch(JSON.stringify(recorded), /SECRET|myshopify|gid:|10485042479387|synthetic|image-1/i);
 
@@ -345,9 +365,9 @@ test('an unexpected media failure is recorded by safe fields only and keeps the 
   assert.deepEqual(await still.json(), { error: 'Product media unavailable' });
 });
 
-test('handled media outcomes are not recorded as unexpected failures', async () => {
+test('handled media outcomes are not recorded as unexpected failures', async (t) => {
   const recorded: unknown[] = [];
-  const f = fixture();
+  const f = httpFixture(t);
   let thrown: unknown;
   const services = adminServices({
     appOrigin: 'https://app.example',

@@ -12,6 +12,7 @@ import { createDurableCore } from '../src/index.js';
 import { PgAcceptedQuoteRepository } from '../src/repositories/accepted-quote.js';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createPurchaseRepository, webhookIdParsingSupported } from '../src/repositories/purchase.js';
+import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 import { purchaseFixture } from './support/purchase-fixture.js';
 
@@ -1296,6 +1297,36 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect((await repo.get({ shopId: fixture.shopId, installationGeneration: '1' }, legacyId))?.isTest).toBeNull();
   });
 
+  it('lists an order whose design detail is gone as artwork unavailable, never as artwork needed (#816)', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db),
+      scope = { shopId: fixture.shopId, installationGeneration: fixture.generation, kind: 'merchant' as const };
+    represented(input);
+    const pending = requirePurchase(await repo.reconcile(input));
+    const erased = requirePurchase(
+      await repo.reconcile({
+        ...input,
+        order: { ...input.order, orderId: `gid://shopify/Order/8${input.order.orderId.split('/').at(-1)}` },
+        bindings: input.bindings.map((binding) => ({ ...binding, designPayload: null })),
+      }),
+    );
+    expect(pending.artworkState).toBe('PENDING_ARTWORK');
+    expect(erased.artworkState).toBe('ERASED');
+    const listed = async (artwork: 'needed' | 'complete' | 'unavailable') =>
+      (await repo.list(scope, { artwork })).map((purchase) => purchase?.purchaseId);
+    // Missing artwork the merchant can still collect stays "needed"; erased design detail cannot be collected.
+    expect(await listed('needed')).toEqual([pending.purchaseId]);
+    expect(await listed('unavailable')).toEqual([erased.purchaseId]);
+    expect(await listed('complete')).toEqual([]);
+    // After a reinstall the earlier installation's design detail is no longer readable either.
+    const generation = await db
+      .transaction()
+      .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));
+    const reinstalled = async (artwork: 'needed' | 'unavailable') =>
+      (await repo.list({ ...scope, installationGeneration: generation }, { artwork })).map((p) => p?.purchaseId);
+    expect(await reinstalled('unavailable')).toEqual(expect.arrayContaining([pending.purchaseId, erased.purchaseId]));
+    expect(await reinstalled('needed')).toEqual([]);
+  });
   it('a subset order needs artwork only for ordered designs and keeps signed design indices', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { PINNED_NODE_VERSION } from '../runtime/node-runtime.mts';
 import { required } from '../runtime/validation.mts';
 import {
   assembleImageInventoryProbe,
@@ -303,9 +304,13 @@ function observation() {
       externalConnect: false,
       nodeExecutableSha256: 'frozen-node-hash',
     },
-    inventory: { node: 'v26.13.1', nodeExecutableSha256: 'frozen-node-hash', packages: [{ name: '@insignia/worker' }] },
+    inventory: {
+      node: PINNED_NODE_VERSION,
+      nodeExecutableSha256: 'frozen-node-hash',
+      packages: [{ name: '@insignia/worker' }],
+    },
     expectedInventory: {
-      node: 'v26.13.1',
+      node: PINNED_NODE_VERSION,
       nodeExecutableSha256: 'frozen-node-hash',
       packages: [{ name: '@insignia/worker' }],
     },

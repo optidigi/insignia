@@ -232,13 +232,57 @@ export const SHOPIFY_APPS = {
   },
 } as const;
 const PRODUCTION_APP = SHOPIFY_APPS.production;
+/** Rust 1.100.1 and curve25519-dalek 5.1.0 (Renovate #764, #769), merged as 47527bab (#783): same
+ * Function source and input queries as dependencyRefreshFunctions, new Wasm bytes. First released as
+ * "Insignia Staging" version `insignia-staging-4`; `targetModules` are that version's Function modules
+ * read back from App Management (`config.module_id`). */
+const rustRefreshFunctions = {
+  sourceCommit: '47527babe77a8db745a7f0cb03ad9e0cea787a07',
+  transform: {
+    inputQuerySha256: dependencyRefreshFunctions.transform.inputQuerySha256,
+    wasmSha256: '1a37de24d11693ad8e4a9a1b45d1218be757709fd914384977f8f05704490b12',
+  },
+  validation: {
+    inputQuerySha256: dependencyRefreshFunctions.validation.inputQuerySha256,
+    wasmSha256: '43d207ccf6dcfb16d03e340abcf7c4235a070d84a4420eedb632fce3b9470e07',
+  },
+  targetModules: {
+    transform: {
+      moduleId: '882990d6-2a9d-454a-b662-db15d91e2bfd',
+      target: 'cart.transform.run',
+      export: 'cart_transform_run',
+    },
+    validation: {
+      moduleId: '975e2b2b-ea92-4762-8066-d13aa91db960',
+      target: 'cart.validations.generate.run',
+      export: 'cart_validations_generate_run',
+    },
+  },
+};
 /** Every reviewed Function build a profile can name. */
-export const FUNCTION_BUILDS = { originalFunctions, renewedFunctions, cartLineV3Functions, dependencyRefreshFunctions };
-/** The build the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI
+export const FUNCTION_BUILDS = {
+  originalFunctions,
+  renewedFunctions,
+  cartLineV3Functions,
+  dependencyRefreshFunctions,
+  rustRefreshFunctions,
+};
+/** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI
  * Functions suite) fails when the rebuilt Wasm differs. Change it only with a reviewed new build. */
-export const CURRENT_FUNCTION_BUILD = dependencyRefreshFunctions;
+export const CURRENT_FUNCTION_BUILD = rustRefreshFunctions;
 
 const profiles = {
+  /** "Insignia Staging" (shopify.app.staging.toml), version `insignia-staging-4`
+   * (gid://shopify/Version/1284106977281), released on 2026-12-07 from main 47527bab: both Function
+   * extensions built with Rust 1.100.1 (byte-identical to the rustRefreshFunctions pins), theme files
+   * byte-identical to insignia-staging-3's. Only the two Function modules changed; the grants are
+   * production's, as for insignia-staging-3. */
+  'staging-insignia-staging-4': {
+    versionId: '1284106977281',
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: rustRefreshFunctions,
+    app: SHOPIFY_APPS.staging,
+  },
   /** "Insignia Staging" (shopify.app.staging.toml), version `insignia-staging-3`
    * (gid://shopify/Version/1274776518657), released on 2026-12-01 with both Function extensions
    * built with Rust 1.100.0 (byte-identical to the dependencyRefreshFunctions pins) and the theme

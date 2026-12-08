@@ -29,6 +29,15 @@ const keys = {
     'external_installation_id',
     'decided_at',
   ],
+  successorDecisions: [
+    'privacy_inbox_id',
+    'shop_id',
+    'installation_generation',
+    'uninstall_inbox_id',
+    'capability_digest',
+    'external_installation_id',
+    'decided_at',
+  ],
   receipts: [
     'inbox_id',
     'shop_id',
@@ -71,6 +80,12 @@ const copies = [
   ['receipts', 'customer_privacy_receipts', ['inbox_id']],
   ['uninstallScopes', 'uninstall_privacy_scopes', ['privacy_inbox_id']],
   ['uninstallRecoveries', 'uninstall_privacy_recoveries', ['privacy_inbox_id', 'shop_id', 'installation_generation']],
+  // Before shopFences: the fence insert triggers require the backing decision.
+  [
+    'successorDecisions',
+    'shop_privacy_successor_decisions',
+    ['privacy_inbox_id', 'shop_id', 'installation_generation'],
+  ],
   ['links', 'customer_privacy_order_links', ['inbox_id', 'order_id']],
   ['shopFences', 'shop_privacy_fences', ['shop_id', 'installation_generation']],
   ['orderFences', 'customer_order_erasure_fences', ['shop_id', 'order_id']],
@@ -124,6 +139,8 @@ const functions = [
   'snapshot_uninstall_privacy_scope',
   'recover_uninstall_privacy',
   'recover_pending_uninstall_privacy',
+  'recover_successor_shop_privacy',
+  'tokenise_shop_privacy_successor_decision',
   'uninstall_privacy_status',
   'plan_customer_artwork_notification',
   'erase_customer_artwork_for_payload',
@@ -166,6 +183,15 @@ const scalarTypes = {
     observation_kind: 'text',
   },
   uninstallRecoveries: {
+    privacy_inbox_id: 'text',
+    shop_id: 'text',
+    installation_generation: 'text',
+    uninstall_inbox_id: 'text',
+    capability_digest: 'text',
+    external_installation_id: 'text',
+    decided_at: 'text',
+  },
+  successorDecisions: {
     privacy_inbox_id: 'text',
     shop_id: 'text',
     installation_generation: 'text',
@@ -221,7 +247,13 @@ type ScalarValue<K> = K extends 'integer' ? number : K extends 'nullableText' ? 
 type Row<C extends keyof typeof scalarTypes> = {
   [F in keyof (typeof scalarTypes)[C]]: ScalarValue<(typeof scalarTypes)[C][F]>;
 };
-const optionalCollections = ['uninstallScopes', 'uninstallRecoveries', 'shopIdentities', 'shopReplays'] as const;
+const optionalCollections = [
+  'uninstallScopes',
+  'uninstallRecoveries',
+  'successorDecisions',
+  'shopIdentities',
+  'shopReplays',
+] as const;
 type OptionalCollection = (typeof optionalCollections)[number];
 export type ExclusionData = Record<string, unknown> & {
   schemaIdentity: string;
@@ -365,9 +397,16 @@ async function proofKeyId(client: PoolClient) {
   return result.rows[0]?.id ?? fail('missing compact erasure proof key');
 }
 const receiptIds = 'SELECT inbox_id FROM public.customer_privacy_receipts';
-const emptyShopify =
-  "SELECT id FROM public.inbox_messages WHERE source='shopify' AND retention_class='shopify-webhook' AND erasure_state='erased' AND octet_length(payload)=0";
-const coveredShops = `SELECT shop_id FROM public.customer_privacy_receipts UNION SELECT shop_id FROM public.inbox_messages WHERE id IN (${emptyShopify}) AND shop_id IS NOT NULL`;
+// Every privacy erasure (customer/shop redact, data request, uninstall
+// recovery, shop finalization) settles the receipt and erases its obligation
+// facts in the same statement. Ordinary 7-day byte expiry keeps the receipt's
+// state and its minimal facts for 180 days: that is retention, which the
+// restored copy reapplies itself, so those receipts are not exclusions.
+const erasedShopify = `SELECT id FROM public.inbox_messages WHERE source='shopify' AND retention_class='shopify-webhook'
+  AND erasure_state='erased' AND octet_length(payload)=0 AND state='processed'
+  AND NOT EXISTS (SELECT 1 FROM public.webhook_obligation_facts w
+    WHERE w.inbox_id=inbox_messages.id AND w.facts_erased_at IS NULL)`;
+const coveredShops = `SELECT shop_id FROM public.customer_privacy_receipts UNION SELECT shop_id FROM public.inbox_messages WHERE id IN (${erasedShopify}) AND shop_id IS NOT NULL`;
 
 /** Private owner export of already committed erasures. Never retained bodies or customer fields. */
 export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
@@ -384,17 +423,16 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
       ).rowCount
     )
       fail('source is not a verified erased tombstone');
-    // Transport exclusion is not permission to discard a pending obligation.
-    // Legacy expiration retains minimal facts; require separate qualification
-    // rather than copying a tombstone that would erase those facts on restore.
+    // A privacy receipt always erases its own facts. Live facts would mean
+    // the erasure did not complete, so never export it as committed.
     if (
       (
         await client.query(
-          `SELECT 1 FROM public.webhook_obligation_facts WHERE inbox_id IN (${emptyShopify}) AND (facts_erased_at IS NULL OR captured_fields<>'{}'::jsonb) LIMIT 1`,
+          `SELECT 1 FROM public.customer_privacy_receipts r JOIN public.webhook_obligation_facts w ON w.inbox_id=r.inbox_id WHERE w.facts_erased_at IS NULL LIMIT 1`,
         )
       ).rowCount
     )
-      fail('unresolved transport obligation requires separate restore qualification');
+      fail('privacy receipt retains obligation facts');
     const data: Record<string, unknown> = {
       schemaIdentity: await schemaIdentity(client),
       proofKeyId: await proofKeyId(client),
@@ -409,6 +447,10 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
       client,
       `SELECT privacy_inbox_id,shop_id,installation_generation::text,uninstall_inbox_id,capability_digest,external_installation_id,decided_at FROM public.uninstall_privacy_recoveries ORDER BY privacy_inbox_id,shop_id,installation_generation`,
     );
+    data.successorDecisions = await rows(
+      client,
+      `SELECT privacy_inbox_id,shop_id,installation_generation::text,uninstall_inbox_id,capability_digest,external_installation_id,decided_at FROM public.shop_privacy_successor_decisions ORDER BY privacy_inbox_id,shop_id,installation_generation`,
+    );
     data.shopIdentities = await rows(
       client,
       `SELECT p.* FROM public.shop_privacy_identity p JOIN public.shops s USING(shop_id)
@@ -420,7 +462,7 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
     );
     data.inboxes = await rows(
       client,
-      `SELECT i.id,i.source,i.external_delivery_id,i.shop_id,i.installation_generation::text,i.payload,i.payload_sha256,i.received_at,i.collected_at,i.state,i.attempts,i.last_error_class,i.lease_owner,i.lease_until,i.retention_class,i.purge_after,i.erasure_state FROM public.inbox_messages i WHERE i.id IN (${emptyShopify}) ORDER BY i.id`,
+      `SELECT i.id,i.source,i.external_delivery_id,i.shop_id,i.installation_generation::text,i.payload,i.payload_sha256,i.received_at,i.collected_at,i.state,i.attempts,i.last_error_class,i.lease_owner,i.lease_until,i.retention_class,i.purge_after,i.erasure_state FROM public.inbox_messages i WHERE i.id IN (${erasedShopify}) ORDER BY i.id`,
     );
     data.links = await rows(
       client,
@@ -639,13 +681,48 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
     )
       fail('unbound uninstall recovery');
   }
+  // A successor (generation >= 2) qualifies only through its own decision; it
+  // requires the request's frozen scope and never derives one.
+  const successors = data.successorDecisions ?? [];
+  for (const decision of successors) {
+    if (
+      typeof decision.installation_generation !== 'string' ||
+      !/^[1-9][0-9]{0,18}$/.test(decision.installation_generation) ||
+      BigInt(decision.installation_generation) < 2n
+    )
+      fail('invalid successor generation');
+    const scope = scopes.find((scope) => scope.privacy_inbox_id === decision.privacy_inbox_id);
+    if (!scope || BigInt(decision.installation_generation) > BigInt(scope.generation_ceiling))
+      fail('successor exceeds privacy scope');
+    const generation = data.generations.find(
+      (g) => g.shop_id === decision.shop_id && g.generation === decision.installation_generation,
+    );
+    if (
+      !generation?.deactivated_at ||
+      generation.external_installation_id !== decision.external_installation_id ||
+      !['SHOP_ERASURE_BLOCKED', 'SHOP_ERASURE_STAGED'].includes(
+        receipts.get(decision.privacy_inbox_id)?.operation ?? '',
+      ) ||
+      receipts.get(decision.privacy_inbox_id)?.shop_id !== decision.shop_id ||
+      !/^[a-f0-9]{64}$/.test(decision.capability_digest) ||
+      !/^[a-f0-9-]{36}$/.test(decision.uninstall_inbox_id) ||
+      !Number.isFinite(Date.parse(decision.decided_at)) ||
+      Date.parse(decision.decided_at) < Date.parse(generation.deactivated_at)
+    )
+      fail('unbound successor decision');
+  }
   const recovered = (inbox: string, shop: string, generation?: string) =>
     recoveries.some(
       (r) =>
         r.privacy_inbox_id === inbox &&
         r.shop_id === shop &&
         (generation === undefined || r.installation_generation === generation),
-    );
+    ) ||
+    (generation !== undefined &&
+      generation !== '1' &&
+      successors.some(
+        (r) => r.privacy_inbox_id === inbox && r.shop_id === shop && r.installation_generation === generation,
+      ));
   for (const collection of ['shopFences', 'orderFences', 'quoteFences', 'assetFences'] as const)
     for (const fence of data[collection])
       if (
@@ -665,7 +742,16 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
   if (data.orderFences.some((fence) => receipts.get(fence.source_inbox_id)?.operation !== 'ERASURE_STAGED'))
     fail('shop exclusion must use generation authority');
   for (const fence of data.shopFences) {
-    if (fence.installation_generation !== '1') fail('shop erasure successor authority unverified');
+    if (
+      fence.installation_generation !== '1' &&
+      !successors.some(
+        (r) =>
+          r.privacy_inbox_id === fence.source_inbox_id &&
+          r.shop_id === fence.shop_id &&
+          r.installation_generation === fence.installation_generation,
+      )
+    )
+      fail('shop erasure successor authority unverified');
     const generation = data.generations.find(
       (g) => g.shop_id === fence.shop_id && g.generation === fence.installation_generation,
     );
@@ -758,6 +844,11 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
         `SELECT i.shop_id,i.generation::text,i.authorization_generation::text,
             CASE WHEN e.external_installation_id LIKE 'erased:%' AND i.external_installation_id NOT LIKE 'erased:%'
               THEN public.shop_privacy_installation_token(i.shop_id,i.external_installation_id)
+              -- A successor is tokenised while it waits for its predecessors, so an
+              -- earlier import may already have compacted the exported raw ID.
+              WHEN i.external_installation_id LIKE 'erased:%' AND e.external_installation_id NOT LIKE 'erased:%'
+                AND i.external_installation_id=public.shop_privacy_installation_token(i.shop_id,e.external_installation_id)
+              THEN e.external_installation_id
               ELSE i.external_installation_id END AS external_installation_id,i.deactivated_at
           FROM public.installation_generations i
           LEFT JOIN jsonb_populate_recordset(NULL::public.installation_generations,$2::jsonb) e
@@ -861,6 +952,16 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
           [JSON.stringify(data.uninstallRecoveries ?? [])],
         );
         await copyRows(client, table, primary, recovered);
+      } else if (collection === 'successorDecisions') {
+        const decided = await rows(
+          client,
+          `SELECT r.privacy_inbox_id,r.shop_id,r.installation_generation,r.uninstall_inbox_id,
+             r.capability_digest,i.external_installation_id,r.decided_at
+           FROM jsonb_populate_recordset(NULL::public.shop_privacy_successor_decisions,$1::jsonb) r
+           JOIN public.installation_generations i ON i.shop_id=r.shop_id AND i.generation=r.installation_generation`,
+          [JSON.stringify(data.successorDecisions ?? [])],
+        );
+        await copyRows(client, table, primary, decided);
       } else await copyRows(client, table, primary, data[collection] ?? []);
     }
     await copyRows(
@@ -875,11 +976,12 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       ),
     );
     // A prior import can have erased additional old transport from the exact
-    // copied fences. Require the original source copy for every other tombstone.
+    // copied fences. Require the original source copy for every other privacy
+    // tombstone. Retention-expired receipts stay with the target's own retention.
     if (
       (
         await client.query(
-          `SELECT 1 FROM public.inbox_messages i WHERE i.id IN (${emptyShopify}) AND NOT(i.id=ANY($1::uuid[]))
+          `SELECT 1 FROM public.inbox_messages i WHERE i.id IN (${erasedShopify}) AND NOT(i.id=ANY($1::uuid[]))
              AND NOT EXISTS (SELECT 1 FROM public.shop_privacy_transport_scope t
                JOIN public.shop_privacy_finalization f USING(shop_id,installation_generation)
                WHERE t.inbox_id=i.id)
@@ -917,6 +1019,17 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       [compactedInboxIds, JSON.stringify(data.shopReplays ?? [])],
     );
     if (conflictingRoute.rowCount) fail('conflicting compact delivery routing');
+    // As compact_erased_shopify_delivery does: a receipt with obligation facts
+    // keeps its fixed-vocabulary topic, or it would be reported as unknown.
+    await client.query(
+      `INSERT INTO public.shopify_expired_transport(inbox_id,topic,domain_digest)
+       SELECT d.inbox_id,CASE WHEN d.topic IN ('app/uninstalled','customers/data_request','customers/redact',
+         'shop/redact','orders/create','orders/paid','orders/updated') THEN d.topic ELSE 'unsupported' END,NULL
+       FROM public.shopify_webhook_deliveries d
+       WHERE d.inbox_id=ANY($1::uuid[]) AND EXISTS(SELECT 1 FROM public.webhook_obligation_facts w WHERE w.inbox_id=d.inbox_id)
+       ON CONFLICT(inbox_id) DO NOTHING`,
+      [compactedInboxIds],
+    );
     await client.query('DELETE FROM public.shopify_webhook_deliveries WHERE inbox_id=ANY($1::uuid[])', [
       compactedInboxIds,
     ]);

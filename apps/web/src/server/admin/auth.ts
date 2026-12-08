@@ -153,6 +153,19 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
     rememberInstallation(shop: string, installation: AdminInstallation, observedAtMs: number) {
       bounded(installations, shop, { installation, observedAtMs }, maxInstallations);
     },
+    /** One online exchange for `key`, started after any exchange already issuing for it: Shopify
+     * revokes the session's previous online token on issuance (#480), so exchanges never overlap.
+     * A matching result is published at once, so other requests take it instead of exchanging. */
+    exchange(key: string, run: () => Promise<G>, matches: (grant: G) => boolean, now: () => number): Promise<G> {
+      const previous = pendingGrants.get(key);
+      return start(pendingGrants, key, async () => {
+        if (previous) await previous.promise.catch(() => {});
+        const startedAt = now();
+        const exchanged = await run();
+        if (matches(exchanged)) bounded(grants, key, { grant: exchanged, rememberedAtMs: startedAt }, maxGrants);
+        return exchanged;
+      });
+    },
     /** A changed installation revokes every reused grant for the shop as well. */
     forgetShop(shop: string) {
       installations.delete(shop);
@@ -162,6 +175,20 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
       return { grants: grants.size, installations: installations.size };
     },
   };
+}
+/** The cache key of one staff member's online session in one shop. */
+export const adminGrantKey = (identity: { shop: string; staffId: string; sessionId: string }) =>
+  `${identity.shop}\n${identity.staffId}\n${identity.sessionId}`;
+/** Same staff, shop and permissions: a newer token of one session that changes no authority. */
+export function sameGrantAuthority(a: OnlineAdminGrant, b: OnlineAdminGrant): boolean {
+  const scopes = (values: string[]) => [...values].sort().join(',');
+  return (
+    a.shop === b.shop &&
+    a.staffId === b.staffId &&
+    a.accountOwner === b.accountOwner &&
+    scopes(a.appScopes) === scopes(b.appScopes) &&
+    scopes(a.userScopes) === scopes(b.userScopes)
+  );
 }
 export type AdminAuthenticationCache<G extends OnlineAdminGrant = OnlineAdminGrant> = ReturnType<
   typeof createAdminAuthenticationCache<G>
@@ -280,7 +307,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
         }
       } else if (cached) cache.installations.delete(identity.shop);
     }
-    const grantKey = `${identity.shop}\n${identity.staffId}\n${identity.sessionId}`;
+    const grantKey = adminGrantKey(identity);
     const reusable = (cached: { grant: G; rememberedAtMs: number }, at: number) =>
       cached.grant.expiresAtMs - ADMIN_GRANT_REUSE_MARGIN_MS > at &&
       at >= cached.rememberedAtMs &&
@@ -297,27 +324,20 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       )
         grant = cached.grant;
     }
-    let reusedGrant = grant !== undefined;
+    const reusedGrant = grant !== undefined;
     async function exchangeGrant(): Promise<G> {
       try {
         // Only the exchange publishes its verified grant. Installation checks can finish
         // out of order and must never republish a superseded grant.
         const exchange = async () => {
-          const startedAt = now();
-          if (startedAt >= identity.expiresAtMs) throw new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED');
-          const exchanged = await port.exchangeOnlineGrant(match![1]!, identity);
-          if (grantMatches(exchanged)) cache?.rememberGrant(grantKey, exchanged, startedAt);
-          return exchanged;
+          if (now() >= identity.expiresAtMs) throw new AdminOnlineIdentityError('ONLINE_EXCHANGE_REFRESH_REQUIRED');
+          return port.exchangeOnlineGrant(match![1]!, identity);
         };
         if (!cache) return await exchange();
         const previous = cache.pendingGrants.get(grantKey);
         if (reuse && previous) return await previous.promise;
-        // Shopify revokes the session's prior token on issuance (#480). Fresh actions
-        // still get their own exchange, after any older exchange has finished issuing.
-        return await start(cache.pendingGrants, grantKey, async () => {
-          if (previous) await previous.promise.catch(() => {});
-          return exchange();
-        });
+        // Fresh actions still get their own exchange, after any older exchange has finished issuing.
+        return await cache.exchange(grantKey, exchange, grantMatches, now);
       } catch (error) {
         diagnostic(
           error instanceof AdminOnlineIdentityError ? error.stage : 'ONLINE_EXCHANGE_FAILED',
@@ -346,12 +366,13 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     const reusedInstallation = installation !== undefined;
     if (!installation) {
       // At most three reads: the first, one retry with its own grant for a waiter that joined
-      // another request's failed read, and one with a newer grant for a rejected reused one.
-      // Every read gets the remaining budget; no retry starts without a minimum attempt left.
+      // another request's failed read, and replacements for a grant Shopify rejected. Every read
+      // gets the remaining budget; no retry starts without a minimum attempt left.
       const readsStartedAt = now();
       const remainingBudget = () => INSTALLATION_READ_BUDGET_MS - (now() - readsStartedAt);
-      let refreshed = false;
-      for (let attempt = 1; !installation && attempt <= (recovery ? 1 : 3); attempt++) {
+      // At most one exchange per request: a fresh request has had it already.
+      let exchanged = !reusedGrant;
+      for (let attempt = 1; !installation && attempt <= 3; attempt++) {
         let joined = false;
         try {
           const budgetMs = remainingBudget();
@@ -369,41 +390,54 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
             known && error.providerCode ? { providerCode: error.providerCode } : undefined,
           );
           const transient = transientFailure(error);
-          // A reused grant may have been revoked in Shopify (a newer exchange for the same
-          // staff session, uninstall, reinstall, logout). It gets one replacement: the newer
-          // grant another request already exchanged for this session, else one fresh
-          // exchange shared per session. Exchanging again when a newer grant exists would
-          // revoke that request's token in turn. A waiter that joined another request's
-          // failed read (possibly another staff member's grant) first retries once with its
-          // own grant; only its own rejection leads to a replacement.
+          // A grant may have been revoked in Shopify: every newer online exchange for the same
+          // staff session revokes the previous token (#480), as do uninstall, reinstall and logout.
+          // A rejected grant is replaced by the newer grant another request already exchanged for
+          // this session (or joins that exchange while it is in flight); only without one does the
+          // request exchange, once. Exchanging again while a newer grant exists would revoke that
+          // request's token in turn. Several concurrent exchanges (a publish, order artwork, an
+          // editor recovery) can each overtake a read, so a newer grant is adopted on every
+          // attempt. A waiter that joined another request's failed read (possibly another staff
+          // member's grant) first retries once with its own grant.
           const rejectedGrant =
-            reusedGrant &&
             !joined &&
             !transient &&
             (error instanceof AdminOnlineIdentityError ||
               (error instanceof AdminInstallationReconciliationError && error.providerCode === 'HTTP_401'));
+          // The last read gets no replacement: no read would use it, and an exchange would only
+          // revoke the token of every other request of this staff session.
           if (
-            recovery ||
             transient ||
-            !(rejectedGrant ? !refreshed : joined) ||
+            attempt === 3 ||
+            !(rejectedGrant || joined) ||
             remainingBudget() < MIN_INSTALLATION_ATTEMPT_MS
           )
             unavailable(error);
           if (rejectedGrant) {
-            refreshed = true;
             const newer = cache?.grants.get(grantKey);
+            const inFlight = cache?.pendingGrants.get(grantKey);
             if (newer && newer.grant !== grant && reusable(newer, now()) && grantMatches(newer.grant)) {
               grant = newer.grant;
               diagnostic('ONLINE_GRANT_REUSED_SUCCEEDED');
-            } else {
-              grant = await exchangeGrant();
-              reusedGrant = false;
+            } else if (inFlight || !exchanged) {
+              // A joined exchange that fails leaves this request its own, if it has not had one.
+              let replaced = inFlight
+                ? await inFlight.promise.catch((joinedError) => (exchanged ? unavailable(joinedError) : undefined))
+                : undefined;
+              const own = !replaced;
+              if (!replaced) {
+                replaced = await exchangeGrant();
+                exchanged = true;
+              }
+              if (replaced === grant) unavailable(error);
+              grant = replaced;
               if (!grantMatches(grant)) {
                 diagnostic('ONLINE_GRANT_MISMATCH');
+                if (recovery) throw new AdminRecoveryAuthorityError();
                 return null;
               }
-              diagnostic('ONLINE_EXCHANGE_SUCCEEDED');
-            }
+              diagnostic(own ? 'ONLINE_EXCHANGE_SUCCEEDED' : 'ONLINE_GRANT_REUSED_SUCCEEDED');
+            } else unavailable(error);
           }
         }
       }

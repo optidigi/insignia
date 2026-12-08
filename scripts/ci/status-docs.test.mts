@@ -197,6 +197,8 @@ function classifierSafety(steps: string[], runtimePins: boolean) {
   assert.match(classifier, /CI_HEAD_SHA:.*github\.event\.pull_request\.head\.sha/);
   assert.doesNotMatch(classifier, /^ {8}if:/m);
 }
+/** Protected database jobs run on the PG18 engine production uses, pinned by tag and digest. */
+const ciPostgres = /image: docker\.io\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}\n/;
 function workflowSafety(source: string, job: 'foundation' | 'durable-core' | 'runtime') {
   assert.match(source, new RegExp(`^  ${job}:`, 'm'));
   assert.match(source, /^ {2}pull_request:\s*\n {2}push:/m);
@@ -211,10 +213,7 @@ function workflowSafety(source: string, job: 'foundation' | 'durable-core' | 'ru
     for (const name of ['qualification', 'web-backend', 'packages']) {
       const { block, steps } = stepsOf(source, name);
       assert.match(block, /^ {4}needs: route\n {4}(?:#.*\n {4})?if: needs\.route\.outputs\.route == 'full'/m);
-      assert.match(
-        block,
-        /image: docker\.io\/library\/postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336/,
-      );
+      assert.match(block, ciPostgres);
       assert.ok(steps.length >= 4);
     }
     const qualification = stepsOf(source, 'qualification').block;
@@ -260,10 +259,7 @@ function workflowSafety(source: string, job: 'foundation' | 'durable-core' | 'ru
     assert.match(source, /\n {2}suites:\n[\s\S]*?needs: build\n {4}if: needs\.build\.outputs\.route == 'full'\n/);
     assert.match(source, /run: bash scripts\/ci\/check-workspace\.sh "\$SUITE"/);
   } else {
-    assert.match(
-      source,
-      /image: docker\.io\/library\/postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336/,
-    );
+    assert.match(source, ciPostgres);
     assert.match(source, /run: corepack pnpm check:database\n/);
   }
 }
@@ -290,6 +286,26 @@ test('current protected jobs retain full-route gates and required runtime bounda
         workflowSafety(source.replaceAll("if: steps.changes.outputs.route == 'full'", 'if: false'), job),
       );
   }
+});
+
+test('every CI PostgreSQL pin names one PG18 tag and digest', () => {
+  // Renovate updates these together (renovate.json). A digest-only pin is read as `latest`, so a
+  // digest bump once proposed PostgreSQL 19 here (#763); the tag keeps engine majors manual.
+  const files = [
+    ...readdirSync(join(root, '.github/workflows'))
+      .filter((name) => /\.ya?ml$/.test(name))
+      .map((name) => `.github/workflows/${name}`),
+    'scripts/worker/image-runtime.test.mts',
+  ];
+  const pins = files.flatMap((file) =>
+    [...readFileSync(join(root, file), 'utf8').matchAll(/docker\.io\/library\/postgres[:@][^\s'"]+/g)].map(
+      ([pin]) => `${file} ${pin}`,
+    ),
+  );
+  assert.ok(pins.length >= 5, 'ci_postgres_pins_not_found');
+  const values = new Set(pins.map((pin) => pin.split(' ')[1]));
+  assert.equal(values.size, 1, `CI PostgreSQL pins differ:\n${pins.join('\n')}`);
+  assert.match([...values][0] ?? '', /^docker\.io\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}$/);
 });
 
 test('the real current state supports prose updates with its actual local links', () =>

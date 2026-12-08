@@ -19,7 +19,7 @@
     "astro": "7.4.14",
     "fflate": "0.8.3",
     "pdf-lib": "1.17.1",
-    "preact": "11.2.0",
+    "preact": "11.3.0",
     "zod": "4.6.7",
     "@insignia/visualizer": "workspace:*"
   },

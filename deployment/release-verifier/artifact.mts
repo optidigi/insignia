@@ -6,7 +6,7 @@ import { join, relative, resolve } from 'node:path';
 
 /** The exact Node runtime the verifier is packaged with. It must equal `.node-version`; every
  * runtime assert in the verifier (bootstrap, artifact, collection launch) uses this one constant. */
-export const VERIFIER_NODE_VERSION = 'v26.13.1';
+export const VERIFIER_NODE_VERSION = 'v26.14.0';
 
 type ArtifactEntry = { kind: 'link'; target: string } | { kind: 'file'; mode: number; sha256: string };
 export interface VerifierManifest {

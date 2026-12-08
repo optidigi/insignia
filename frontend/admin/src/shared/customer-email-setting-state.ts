@@ -4,7 +4,7 @@
  * a save shows the requested value only while it is in flight, and every outcome settles back to
  * what the server last confirmed. Late completions are fenced by load generation and operation.
  */
-export type CustomerEmailNotice = 'save-failed' | 'busy' | 'changed-elsewhere';
+export type CustomerEmailNotice = 'saved' | 'save-failed' | 'busy' | 'changed-elsewhere';
 export type CustomerEmailSettingState =
   | { phase: 'loading'; generation: number; operation: number; notice: CustomerEmailNotice | null }
   | { phase: 'unavailable'; generation: number; operation: number }
@@ -81,7 +81,7 @@ export function customerEmailSettingReducer(
         operation: state.operation,
         enabled: event.enabled,
         canEdit: true,
-        notice: null,
+        notice: 'saved',
       };
     case 'save-failed':
       if (state.phase !== 'saving' || event.operation !== state.operation) return state;
@@ -105,6 +105,13 @@ export function customerEmailSettingReducer(
         notice: 'changed-elsewhere',
       };
   }
+}
+
+/** A failed or busy save can be retried: the switch still shows the confirmed value, so retry asks for the other one. */
+export function customerEmailSettingRetry(state: CustomerEmailSettingState): boolean | null {
+  return state.phase === 'ready' && state.canEdit && (state.notice === 'save-failed' || state.notice === 'busy')
+    ? !state.enabled
+    : null;
 }
 
 /** What the switch shows: the requested value only while it is being saved. */

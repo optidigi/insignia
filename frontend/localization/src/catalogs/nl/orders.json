@@ -28,7 +28,8 @@
     "noOrders": "Geen bestellingen gevonden",
     "noOrdersOnPage": "Geen bestellingen gevonden op deze pagina",
     "tryAnotherDateRange": "Probeer een andere periode of wis je filters.",
-    "changeSearchFilterPage": "Wijzig je zoekopdracht of filter, of bekijk een andere pagina."
+    "changeSearchFilterPage": "Wijzig je zoekopdracht of filter, of bekijk een andere pagina.",
+    "changeSearchOrClearFilters": "Wijzig je zoekopdracht of wis je filters."
   },
   "search": {
     "label": "Bestellingen zoeken",
@@ -46,7 +47,8 @@
   "artwork": {
     "all": "Alle",
     "needed": "Ontwerp nodig",
-    "complete": "Ontwerp compleet"
+    "complete": "Ontwerp compleet",
+    "unavailable": "Ontwerp niet beschikbaar"
   },
   "display": {
     "accessibleLabel": "Weergaveopties",

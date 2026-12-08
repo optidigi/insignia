@@ -20,7 +20,7 @@
     "typecheck:test": "tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "konva": "10.11.0",
+    "konva": "10.13.0",
     "@insignia/visualizer": "workspace:*"
   },
   "devDependencies": {

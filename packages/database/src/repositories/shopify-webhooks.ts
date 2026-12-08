@@ -18,7 +18,6 @@ export type WebhookPayloadErasure = {
   blockedUnsupportedIds: string[];
   unresolvedExpiredCount: number;
   blockedPrivacyCount: number;
-  blockedUninstallCount: number;
   blockedUnknownCount: number;
   blockedUnsupportedCount: number;
 };
@@ -469,14 +468,17 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
         }>`SELECT * FROM public.pending_shopify_webhook_obligations(${limit})`.execute(tx);
         const uninstall = pending.rows.filter((row) => row.topic === 'app/uninstalled');
         const blocked = pending.rows.filter((row) => row.topic !== 'app/uninstalled');
+        // Uninstall, privacy and unknown totals include processed history whose facts can never be
+        // deleted; its payload retention already happened. Alerts count only unresolved receipts, or
+        // they would repeat forever once a processed receipt's bytes expire. The unsupported category
+        // already excludes settled receipts in SQL (#488).
         return {
           erasedIds,
           unresolvedExpiredCount: Number(uninstall[0]?.unresolved_count ?? 0),
-          blockedUninstallCount: Number(uninstall[0]?.category_count ?? 0),
           blockedPrivacyCount: Number(
-            blocked.find((row) => row.topic !== null && PRIVACY_TOPICS.includes(row.topic))?.category_count ?? 0,
+            blocked.find((row) => row.topic !== null && PRIVACY_TOPICS.includes(row.topic))?.unresolved_count ?? 0,
           ),
-          blockedUnknownCount: Number(blocked.find((row) => row.topic === null)?.category_count ?? 0),
+          blockedUnknownCount: Number(blocked.find((row) => row.topic === null)?.unresolved_count ?? 0),
           blockedUnsupportedCount: Number(
             blocked.find((row) => row.topic !== null && !PRIVACY_TOPICS.includes(row.topic))?.category_count ?? 0,
           ),

@@ -30,7 +30,8 @@
     "noOrders": "Nessun ordine trovato",
     "noOrdersOnPage": "Nessun ordine trovato in questa pagina",
     "tryAnotherDateRange": "Prova un altro intervallo di date o cancella i filtri.",
-    "changeSearchFilterPage": "Modifica la ricerca o il filtro oppure controlla un'altra pagina."
+    "changeSearchFilterPage": "Modifica la ricerca o il filtro oppure controlla un'altra pagina.",
+    "changeSearchOrClearFilters": "Modifica la ricerca o cancella i filtri."
   },
   "search": {
     "label": "Cerca ordini",
@@ -49,7 +50,8 @@
   "artwork": {
     "all": "Tutte",
     "needed": "Grafica richiesta",
-    "complete": "Grafica completa"
+    "complete": "Grafica completa",
+    "unavailable": "Grafica non disponibile"
   },
   "display": {
     "accessibleLabel": "Opzioni di visualizzazione",

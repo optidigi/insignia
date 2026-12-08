@@ -135,3 +135,59 @@ test('the customer email choice saves as its own section with its own version, k
   assert.equal(view.guidanceVersion, '0');
   assert.equal(view.wordingVersion, '0');
 });
+test('opening a page with nothing to resume reads the store preferences once', async () => {
+  let reads = 0;
+  const client = createMerchantPreferencesClient(async (_path, init) => {
+    if (!init?.method) reads++;
+    return initial();
+  }, journal());
+  assert.equal((await client.read()).notifications.customerArtworkEmail, true);
+  assert.equal(reads, 1);
+});
+
+function notificationsServer(outcomes: ('saved' | 502)[]) {
+  let view = initial();
+  const writes: { key: string | null; command: unknown }[] = [];
+  const committed = new Set<string | null>();
+  const request = async (_path: string, init?: RequestInit): Promise<unknown> => {
+    if (!init?.method) return structuredClone(view);
+    const command = MerchantPreferencesCommandSchema.parse(JSON.parse(String(init.body)));
+    const key = new Headers(init.headers).get('Idempotency-Key');
+    writes.push({ key, command });
+    if (command.action !== 'notifications') throw new Error('Unexpected section');
+    if ((outcomes.shift() ?? 'saved') === 502) throw Object.assign(new Error('Bad gateway'), { status: 502 });
+    if (!committed.has(key)) {
+      if (command.expectedVersion !== view.notificationsVersion) throw Object.assign(new Error('changed'), { status: 409 });
+      committed.add(key);
+      view = { ...view, notificationsVersion: String(Number(view.notificationsVersion) + 1), notifications: command.notifications };
+    }
+    return { kind: 'saved', preferences: structuredClone(view) };
+  };
+  return { request, writes, current: () => view };
+}
+test('retrying a failed save resends only the unresolved write with its original key', async () => {
+  // The resent key-1 saves; a second, new write would fail and wrongly report the saved change as failed.
+  const server = notificationsServer([502, 'saved', 502]);
+  let keys = 0;
+  const client = createMerchantPreferencesClient(server.request, journal(), () => `notifications-key-${++keys}`);
+  await client.read();
+  await assert.rejects(() => client.saveNotifications({ customerArtworkEmail: false }), /Bad gateway/);
+  assert.equal((await client.retryNotifications({ customerArtworkEmail: false })).notifications.customerArtworkEmail, false);
+  assert.deepEqual(server.writes.map((write) => write.key), ['notifications-key-1', 'notifications-key-1']);
+  assert.equal(server.current().notificationsVersion, '1');
+});
+test('retrying with nothing left to resume sends one new write', async () => {
+  // A rejected write (422) has a known outcome and is no longer pending; the retry is a new explicit save.
+  const server = notificationsServer([]);
+  let rejected = true;
+  const request = async (path: string, init?: RequestInit) => {
+    if (init?.method && rejected) { rejected = false; throw Object.assign(new Error('Unprocessable'), { status: 422 }); }
+    return server.request(path, init);
+  };
+  let keys = 0;
+  const client = createMerchantPreferencesClient(request, journal(), () => `notifications-key-${++keys}`);
+  await client.read();
+  await assert.rejects(() => client.saveNotifications({ customerArtworkEmail: false }), /Unprocessable/);
+  assert.equal((await client.retryNotifications({ customerArtworkEmail: false })).notifications.customerArtworkEmail, false);
+  assert.deepEqual(server.writes.map((write) => write.key), ['notifications-key-2']);
+});

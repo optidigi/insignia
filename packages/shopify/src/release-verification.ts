@@ -23,6 +23,7 @@ export function parseReleaseVerificationRequest(
   expectedVersion: string = resolveRuntimeReleaseProfile().activeVersionRef,
 ): ReleaseVerificationRequest {
   const reviewedVersions: readonly string[] = [
+    'staging-insignia-staging-4',
     'staging-insignia-staging-3',
     'native-qa-guidance-81434785',
     'native-pre-review-performance-e73f2a69',

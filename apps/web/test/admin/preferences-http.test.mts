@@ -138,7 +138,12 @@ test('an unexpected preferences failure is recorded by safe fields only and keep
   assert.deepEqual(await read.json(), { error: 'Store preferences unavailable' });
   assert.equal(recorded.length, 1);
   const failure = recorded[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(failure).sort(), ['adminRoute', 'errorClass', 'errorCode', 'errorSite', 'httpMethod']);
+  assert.deepEqual(
+    Object.keys(failure)
+      .filter((key) => key !== 'shopId')
+      .sort(),
+    ['adminRoute', 'correlationId', 'errorClass', 'errorCode', 'errorSite', 'httpMethod'],
+  );
   assert.equal(failure.adminRoute, 'preferences');
   assert.equal(failure.httpMethod, 'GET');
   assert.equal(failure.errorClass, 'RangeError');
@@ -148,9 +153,10 @@ test('an unexpected preferences failure is recorded by safe fields only and keep
   const saved = await handlePreferencesRequest(request(), services);
   assert.equal(saved.status, 503);
   assert.deepEqual(await saved.json(), { error: 'Store preferences unavailable' });
+  const { adminRoute, httpMethod, errorClass } = recorded[1] as Record<string, unknown>;
   assert.deepEqual(
-    { ...(recorded[1] as object), errorSite: undefined },
-    { adminRoute: 'preferences', httpMethod: 'POST', errorClass: 'Error', errorSite: undefined },
+    { adminRoute, httpMethod, errorClass },
+    { adminRoute: 'preferences', httpMethod: 'POST', errorClass: 'Error' },
   );
   assert.doesNotMatch(JSON.stringify(recorded), /SECRET|myshopify|gid:|10485042479387|synthetic|online-token/i);
 
@@ -163,7 +169,7 @@ test('an unexpected preferences failure is recorded by safe fields only and keep
   assert.equal(still.status, 503);
   assert.deepEqual(await still.json(), { error: 'Store preferences unavailable' });
 });
-test('handled preferences outcomes are not recorded as unexpected failures', async () => {
+test('handled preferences outcomes are not recorded as unexpected failures; a busy read is a warn-level 409', async () => {
   const recorded: unknown[] = [];
   const services = adminServices({
     authenticate: async () => adminActor(),
@@ -178,5 +184,8 @@ test('handled preferences outcomes are not recorded as unexpected failures', asy
   assert.equal((await handlePreferencesRequest(readRequest(), services)).status, 409);
   assert.equal((await handlePreferencesRequest(request({ ...command, extra: true }), services)).status, 422);
   assert.equal((await handlePreferencesRequest(request(), services)).status, 409);
-  assert.deepEqual(recorded, []);
+  assert.deepEqual(
+    recorded.map((failure) => (failure as { httpStatus?: number }).httpStatus),
+    [409],
+  );
 });

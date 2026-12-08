@@ -9,6 +9,7 @@ import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 
 import AdminDisclosure from '../components/AdminDisclosure';
 import AdminSkeleton from '../components/AdminSkeleton';
 import ArtworkArchiveDownload from '../components/ArtworkArchiveDownload';
+import ArtworkStatusBadge from '../components/ArtworkStatusBadge';
 import CustomerArtworkShareLink from '../components/CustomerArtworkShareLink';
 import OriginalArtworkDownload from '../components/OriginalArtworkDownload';
 import PrivatePreviewImage from '../components/PrivatePreviewImage';
@@ -580,6 +581,12 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     lastMissing.current = target;
     jump();
   }
+  const shownArtworkStatus = purchase ? artworkStatus(purchase, Math.max(now, Date.now())) : null;
+  // Erased design detail cannot produce sheets or originals, so those actions are not offered.
+  const artworkUnavailable = shownArtworkStatus === 'unavailable';
+  // Design detail that only expired while this page was open keeps its designs, each marked expired.
+  const designErased =
+    !!purchase && artworkUnavailable && (purchase.groups.length === 0 || purchase.artworkState === 'ERASED');
   const shopifyOrderId = purchase?.orderId.match(/^gid:\/\/shopify\/Order\/([1-9][0-9]*)$/)?.[1];
   const canLock =
     !!purchase &&
@@ -645,18 +652,22 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
       </s-link>
       {purchase && (
         <>
-          <PurchaseProductionSheet
-            purchase={purchase}
-            disabled={busy || denied}
-            deny={deny}
-            triggerSlot="primary-action"
-          />
-          <ArtworkArchiveDownload
-            purchases={[purchase]}
-            disabled={busy || denied}
-            deny={deny}
-            triggerSlot="secondary-actions"
-          />
+          {!artworkUnavailable && (
+            <>
+              <PurchaseProductionSheet
+                purchase={purchase}
+                disabled={busy || denied}
+                deny={deny}
+                triggerSlot="primary-action"
+              />
+              <ArtworkArchiveDownload
+                purchases={[purchase]}
+                disabled={busy || denied}
+                deny={deny}
+                triggerSlot="secondary-actions"
+              />
+            </>
+          )}
           {purchase && (
             <s-button
               slot="secondary-actions"
@@ -720,14 +731,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                     >
                       {paymentLabel(purchase.financialStatus)}
                     </s-badge>
-                    <s-badge
-                      icon={artworkStatus(purchase, Math.max(now, Date.now())) === 'needed' ? 'incomplete' : 'enabled'}
-                      tone={artworkStatus(purchase, Math.max(now, Date.now())) === 'needed' ? 'caution' : 'neutral'}
-                    >
-                      {artworkStatus(purchase, Math.max(now, Date.now())) === 'needed'
-                        ? t('orders:artwork.needed')
-                        : t('orders:artwork.complete')}
-                    </s-badge>
+                    {shownArtworkStatus && <ArtworkStatusBadge status={shownArtworkStatus} />}
                     {purchase.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
                     {purchase.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
                   </s-stack>
@@ -796,16 +800,11 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                     {t('orders:purchaseArtwork.commands.lock')}
                   </s-button>
                 </s-modal>
-                {(purchase.lines.length === 0 || purchase.groups.length === 0) &&
-                !(
-                  purchase.artworkState === 'ERASED' &&
-                  !purchase.groups.some((group) => Date.parse(group.payloadExpiresAt) > Date.now())
-                ) ? (
+                {(purchase.lines.length === 0 || purchase.groups.length === 0) && !designErased ? (
                   <s-section>
                     <s-paragraph>{t('orders:purchaseArtwork.verification.customizationUnavailable')}</s-paragraph>
                   </s-section>
-                ) : purchase.artworkState === 'ERASED' &&
-                  !purchase.groups.some((group) => Date.parse(group.payloadExpiresAt) > Date.now()) ? (
+                ) : designErased ? (
                   <s-section>
                     <s-paragraph>{t('orders:purchaseArtwork.verification.erasedUnavailable')}</s-paragraph>
                   </s-section>

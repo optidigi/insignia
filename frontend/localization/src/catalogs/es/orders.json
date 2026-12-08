@@ -30,7 +30,8 @@
     "noOrders": "No se encontraron pedidos",
     "noOrdersOnPage": "No se encontraron pedidos en esta página",
     "tryAnotherDateRange": "Prueba con otro intervalo de fechas o borra los filtros.",
-    "changeSearchFilterPage": "Cambia la búsqueda o el filtro, o consulta otra página."
+    "changeSearchFilterPage": "Cambia la búsqueda o el filtro, o consulta otra página.",
+    "changeSearchOrClearFilters": "Cambia la búsqueda o borra los filtros."
   },
   "search": {
     "label": "Buscar pedidos",
@@ -49,7 +50,8 @@
   "artwork": {
     "all": "Todos",
     "needed": "Falta el diseño",
-    "complete": "Diseño completo"
+    "complete": "Diseño completo",
+    "unavailable": "Diseño no disponible"
   },
   "display": {
     "accessibleLabel": "Opciones de visualización",

@@ -35,7 +35,8 @@
     "permissions": "Autorizzazioni dell'app",
     "storefront": "Configurazione del negozio online",
     "unavailable": "Applicazione non disponibile",
-    "translations": "Traduzioni"
+    "translations": "Traduzioni",
+    "notFound": "Pagina non trovata"
   },
   "navigation": {
     "home": "Pagina iniziale",
@@ -79,6 +80,11 @@
     "recoveryHeading": "Ripristina l'accesso",
     "recoveryBody": "Torna a Shopify Admin e riapri Insignia. Se il problema persiste, contatta l'assistenza. Le modifiche apportate da questa pagina non sono state salvate.",
     "return": "Torna a Shopify Admin"
+  },
+  "notFound": {
+    "heading": "Pagina non trovata",
+    "body": "Non esiste nessuna pagina a questo indirizzo. Controlla il link e riprova.",
+    "home": "Vai alla pagina iniziale"
   },
   "shared": {
     "actions": {

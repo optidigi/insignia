@@ -42,6 +42,22 @@ published privacy policy.
 [Shopify API terms](https://www.shopify.com/legal/api-terms) ·
 [Shopify compliance webhooks](https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance)
 
+Restore exclusions cover privacy erasures only: customer and shop redact,
+data request exports, uninstall recovery and shop finalization. Webhook bytes
+that expired under the ordinary seven-day deadline keep their minimal
+obligation facts for 180 days. Those receipts are left to the restored copy's
+own retention, which the restore procedure runs before readiness
+([exclusions tool](../../scripts/privacy/restore-exclusions.md)).
+
+Those facts keep a customer ID or email only for a customer privacy body (one
+with `orders_requested` or `orders_to_redact`), which still needs it to be
+fulfilled. Order and refund facts keep the order ID, shop and financial claims
+but no customer, because `customers/redact` erases receipts by their retained
+bytes and cannot reach facts (migration
+`20261208000300_order_facts_without_customer.sql`, #813). Facts captured before
+that migration are unchanged; production held no order facts with a customer
+when it was written.
+
 ## Implementation and remaining decisions
 
 After the queue confirms cleanup, the finalizer replaces verified Shopify
@@ -57,11 +73,16 @@ the tenant row keeps its internal ID and generation counter and drops its
 provider name and ID. The historical installation ID is replaced by a keyed
 digest. A confirmed reinstall can recover the tenant and advance the counter.
 A previously seen installation ID is rejected. A signed shop-redact body
-identifies the shop only. A new unqualified request after reinstall stays on
-hold, even if the successor has since deactivated. Existing exact recovery decisions for the first installation remain valid.
-Historical successor fences stay on hold because a previously staged callback
-cannot prove its generation. Shared generationless rows, unresolved routing or
-customer obligations, and unsettled storage keep the deletion open.
+identifies the shop only. After a reinstall, a request erases a successor
+installation only when that installation's own generation-private uninstall
+callback was collected at or before the request and the installation has been
+inactive for 48 hours. A request collected before any such callback stays on
+hold, even if the successor has since deactivated. Existing exact recovery
+decisions for the first installation remain valid. Historical successor fences
+grant nothing by themselves; the successor must qualify under the rule above.
+Shared generationless rows, unresolved routing or customer obligations, and
+unsettled storage keep the deletion open. Design:
+`docs/architecture/shop-erasure-reinstalled-shops.md`.
 
 The seven-day window bounds transport replay and backup recovery. Insignia keeps
 the keyed tenant and installation fingerprints and minimal deletion proof after
@@ -72,11 +93,14 @@ events without the retained fingerprints. The raw shop and installation
 identifiers are erased.
 
 Pending Shopify customer data deliveries and staged exports hold shop erasure
-before deletion. The restore procedure checks the same condition before
+before deletion. A generic `app/uninstalled` receipt is not such a delivery: it
+stops counting as unresolved once each generation it may name is fenced or
+proven uninstalled by its own private callback
+([lifecycle runbook](../../deployment/lifecycle/README.md)). The restore procedure checks the same condition before
 importing shop fences. Independently staged customer fences also need
 disposition where their installation scope cannot be proved. Successor erasure
-needs independently qualified evidence that binds the privacy request to that
-exact installation. Shopify does not explicitly approve fingerprint retention
+needs the exact uninstall callback described above, which binds the privacy
+request to that installation. Shopify does not explicitly approve fingerprint retention
 in its public erasure guidance.
 
 The draft migration generates the digest key inside the schema-owner boundary.

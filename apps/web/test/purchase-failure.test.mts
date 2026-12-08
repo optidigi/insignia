@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AdminOnlineIdentityError } from '@insignia/shopify';
+import { AdminOnlineIdentityError, OrderPresentationReadError } from '@insignia/shopify';
 import { handlePurchaseRequest } from '../src/server/purchase/http.ts';
 import { actorFixture } from './http-fixtures.mts';
 
@@ -59,7 +59,14 @@ test('an unexpected purchase failure records one admin failure by safe fields an
   assert.deepEqual(await snapshot(response), expected);
   assert.equal(recorded.length, 1);
   const failure = recorded[0] as Record<string, unknown>;
-  assert.deepEqual(Object.keys(failure).sort(), ['adminRoute', 'errorClass', 'errorCode', 'errorSite', 'httpMethod']);
+  assert.deepEqual(Object.keys(failure).sort(), [
+    'adminRoute',
+    'correlationId',
+    'errorClass',
+    'errorCode',
+    'errorSite',
+    'httpMethod',
+  ]);
   assert.equal(failure.adminRoute, 'purchases');
   assert.equal(failure.httpMethod, 'GET');
   assert.equal(failure.errorClass, 'RangeError');
@@ -156,4 +163,38 @@ test('handled purchase outcomes, including classified and authentication failure
   );
   assert.equal((await handlePurchaseRequest(statistics(), undefined, 'statistics')).status, 503);
   assert.deepEqual(recorded, []);
+});
+
+test('B4: an order search whose online grant Shopify rejects recovers the read once for the same staff session', async () => {
+  const actor = reader();
+  const recoveries: boolean[] = [];
+  const listed: unknown[] = [];
+  const search = (authenticate: Services['authenticate']) =>
+    handlePurchaseRequest(
+      new Request('https://app.example/api/purchases/v1?q=1001', { headers: { Authorization: 'Bearer synthetic' } }),
+      {
+        appOrigin: 'https://app.example',
+        authenticate,
+        list: async (current: unknown) => {
+          listed.push(current);
+          if (listed.length === 1) throw new OrderPresentationReadError(401);
+          return { version: 'm8-purchase-list-v1', items: [], nextCursor: null };
+        },
+      } as unknown as Services,
+      '',
+    );
+  const response = await search(async (_request, options) => {
+    recoveries.push(options?.recoverFrom === actor);
+    return actor;
+  });
+  assert.equal(response.status, 200);
+  assert.equal(listed.length, 2);
+  assert.deepEqual(recoveries, [false, true]);
+  // A recovery that finds another staff session refuses the search.
+  listed.length = 0;
+  const refused = await search(async (_request, options) =>
+    options?.recoverFrom ? { ...actor, sessionId: 'other-session' } : actor,
+  );
+  assert.equal(refused.status, 403);
+  assert.equal(listed.length, 1);
 });

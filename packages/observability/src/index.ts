@@ -17,6 +17,7 @@ const EVENTS = new Set([
   'worker_start_failed',
   'webhook_enqueued',
   'webhook_process_ok',
+  'webhook_process_deferred',
   'webhook_process_failed',
   'refresh_process_ok',
   'refresh_process_failed',
@@ -36,7 +37,8 @@ export type RuntimeEvent =
   | 'admin_authentication'
   /** Info: a product configuration command was rejected (422) by one named validation rule. */
   | 'admin_config_rejected'
-  /** Error: an admin API request failed unexpectedly (503); names the route, error class and own-code site only. */
+  /** Error: an admin API request failed unexpectedly (503); warn for a diagnosable 4xx. Names the route, error
+   * class, own-code site, bounded provider code/kind, internal tenant id and the request's correlation id only. */
   | 'admin_request_failed'
   /** Error: a Shopify webhook or operator request failed unexpectedly (503); names the route, error class and own-code site only. */
   | 'system_request_failed'
@@ -51,6 +53,9 @@ export type RuntimeEvent =
   | 'worker_start_failed'
   | 'webhook_enqueued'
   | 'webhook_process_ok'
+  /** Info: the attempt left the delivery for a later attempt (not due, held or unverified); not processed. */
+  | 'webhook_process_deferred'
+  /** Warn while queue retries remain, error on the last attempt; `failureKind` names the cause. */
   | 'webhook_process_failed'
   | 'refresh_process_ok'
   | 'refresh_process_failed'
@@ -202,7 +207,16 @@ export type AdminFailureDiagnostic = {
   errorClass: string;
   errorCode?: string;
   errorSite?: string;
+  /** Shared with the admin_authentication lines of the same request. */
   correlationId?: string;
+  /** The Shopify answer behind the failure, as a bounded HTTP status class or GraphQL code. */
+  providerCode?: AdminProviderDiagnosticCode;
+  /** The failing error's own fixed kind or stage identifier (e.g. `http_error`), never its message. */
+  errorKind?: string;
+  /** The answered status when it is not 503; a 4xx is logged at warn. */
+  httpStatus?: number;
+  /** Internal tenant id (UUID). Logs never carry the shop domain. */
+  shopId?: string;
 };
 export type UnexpectedErrorDiagnostic = Pick<AdminFailureDiagnostic, 'errorClass' | 'errorCode' | 'errorSite'>;
 /** An unexpected webhook or operator failure: no method, correlation, shop, topic or payload. */
@@ -250,6 +264,33 @@ function ownCodeSite(frame: string): string | null {
 
 /** Name an unexpected error without its message: constructor name, a short code and the first
  * stack frame in Insignia's own code. Messages may carry shop, customer or provider text. */
+/** The provider side of an admin failure: a bounded provider code from the error's own
+ * `providerCode` or HTTP `status`, and its fixed `kind` or `stage` identifier. */
+export function describeAdminFailureCause(error: unknown): Pick<AdminFailureDiagnostic, 'providerCode' | 'errorKind'> {
+  if (typeof error !== 'object' || error === null) return {};
+  const { providerCode, status, kind, stage } = error as Record<string, unknown>;
+  const code =
+    typeof providerCode === 'string' && (ADMIN_PROVIDER_CODES as readonly string[]).includes(providerCode)
+      ? (providerCode as AdminProviderDiagnosticCode)
+      : Number.isInteger(status) && (status as number) >= 100 && (status as number) <= 599
+        ? status === 401
+          ? 'HTTP_401'
+          : status === 403
+            ? 'HTTP_403'
+            : status === 429
+              ? 'HTTP_429'
+              : (status as number) >= 500
+                ? 'HTTP_5XX'
+                : 'HTTP_OTHER'
+        : undefined;
+  const identifier = [kind, stage].find((value) => typeof value === 'string' && ERROR_KIND.test(value));
+  return {
+    ...(code ? { providerCode: code } : {}),
+    ...(identifier ? { errorKind: identifier as string } : {}),
+  };
+}
+const ERROR_KIND = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
+
 export function describeUnexpectedError(error: unknown): UnexpectedErrorDiagnostic {
   if (typeof error !== 'object' || error === null) return { errorClass: 'Error' };
   const name: unknown = (error as { constructor?: { name?: unknown } }).constructor?.name;
@@ -564,7 +605,6 @@ const RUNTIME_ERROR_CLASSES = [
   'WebhookQueueExhausted',
   'TransientPayloadExpiredUnresolved',
   'PrivacyRetentionBlocked',
-  'UninstallPayloadRetentionBlocked',
   'UnknownPayloadRetentionBlocked',
   'UnsupportedPayloadRetentionBlocked',
   'UninstallRecoveryUnresolved',
@@ -602,6 +642,50 @@ const RUNTIME_ERROR_CLASSES = [
 ] as const;
 export type RuntimeErrorClass = (typeof RUNTIME_ERROR_CLASSES)[number];
 
+/**
+ * Why a background job failed for one shop: `<source>.<kind>` from each source's own fixed codes.
+ * Never a provider message, URL, token or shop domain.
+ */
+export const WORKER_FAILURE_KINDS = [
+  ...providerKinds('order_read', [
+    'invalid_request',
+    'credential_unavailable',
+    'access_denied',
+    'throttled',
+    'provider_unavailable',
+    'order_unavailable',
+    'invalid_provider_shape',
+    'incomplete_order',
+    'order_changed',
+    'unsupported_edit',
+  ] as const),
+  ...providerKinds('credential', [
+    'inactive',
+    'missing',
+    'reauth_required',
+    'temporarily_unavailable',
+    'busy',
+    'stale',
+    'expired',
+    'domain_mismatch',
+    'refresh_network_or_timeout',
+    'refresh_rate_limited',
+    'refresh_server_failure',
+    'refresh_malformed_response',
+    'refresh_unexpected_status',
+    'refresh_invalid_request',
+    'refresh_blocked',
+  ] as const),
+  'uninstall_subscription.unavailable',
+  /** A durable purchase command refused the attempt by its fixed code (e.g. a lost claim). */
+  ...providerKinds('purchase_state', ['not_found', 'conflict', 'invalid', 'locked', 'expired', 'not_ready'] as const),
+  /** Not a classified failure; `errorSite` names where it was thrown. */
+  'unexpected.error',
+] as const;
+export type WorkerFailureKind = (typeof WORKER_FAILURE_KINDS)[number];
+const CREDENTIAL_STATES = ['active', 'refresh-in-progress', 'reauth-required', 'revoked', 'absent'] as const;
+export type CredentialStateDiagnostic = (typeof CREDENTIAL_STATES)[number];
+
 export interface RuntimeLogDetails {
   timing?: BuyerTimingDiagnostic;
   artworkTiming?: ArtworkTimingDiagnostic;
@@ -615,6 +699,8 @@ export interface RuntimeLogDetails {
   primaryMarketId?: string;
   authStage?: AdminAuthenticationStage;
   providerCode?: AdminProviderDiagnosticCode;
+  /** admin_authentication only: the admin route template the request was for. */
+  adminRoute?: AdminFailureDiagnostic['adminRoute'];
   configAction?: AdminConfigAction;
   rejectionCode?: string;
   /** admin_request_failed only. */
@@ -630,6 +716,14 @@ export interface RuntimeLogDetails {
   attempt?: number;
   errorClass?: RuntimeErrorClass | BuyerFailureDiagnostic['errorClass'];
   count?: number;
+  /** Worker failures for one shop (queue_job_rejected): the installation and the failure's fixed codes. */
+  installationGeneration?: string;
+  failureKind?: WorkerFailureKind;
+  errorSite?: string;
+  /** The shop's stored offline credential when the failure was reported; never its tokens. */
+  credentialVersion?: string;
+  credentialState?: CredentialStateDiagnostic;
+  credentialAccessExpired?: boolean;
   /** publication_abandonment only: internal identifiers and bounded codes. */
   configId?: string;
   operationId?: string;
@@ -663,6 +757,20 @@ function safeDetails(input: RuntimeLogDetails): RuntimeLogDetails {
   if (input.queue === 'insignia.shopify-webhook.v1' || input.queue === 'insignia.token-refresh.v1')
     result.queue = input.queue;
   if (RUNTIME_ERROR_CLASSES.includes(input.errorClass as RuntimeErrorClass)) result.errorClass = input.errorClass;
+  for (const key of ['installationGeneration', 'credentialVersion'] as const) {
+    const value = input[key];
+    if (typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value)) result[key] = value;
+  }
+  if (input.failureKind !== undefined && WORKER_FAILURE_KINDS.includes(input.failureKind))
+    result.failureKind = input.failureKind;
+  if (input.providerCode !== undefined && ADMIN_PROVIDER_CODES.includes(input.providerCode))
+    result.providerCode = input.providerCode;
+  if (typeof input.errorSite === 'string' && input.errorSite.length <= 200 && ERROR_SITE.test(input.errorSite))
+    result.errorSite = input.errorSite;
+  if (input.credentialState !== undefined && CREDENTIAL_STATES.includes(input.credentialState))
+    result.credentialState = input.credentialState;
+  if (typeof input.credentialAccessExpired === 'boolean')
+    result.credentialAccessExpired = input.credentialAccessExpired;
   if (Number.isSafeInteger(input.count) && (input.count ?? -1) >= 0) result.count = input.count;
   if (Number.isInteger(input.attempt) && (input.attempt ?? -1) >= 0 && (input.attempt ?? 0) <= 1000)
     result.attempt = input.attempt;
@@ -841,7 +949,11 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       !ADMIN_FAILURE_ROUTES.includes(f.adminRoute) ||
       !HTTP_METHODS.includes(f.httpMethod) ||
       !validUnexpectedError(f) ||
-      (f.correlationId !== undefined && (typeof f.correlationId !== 'string' || !UUID.test(f.correlationId)))
+      (f.correlationId !== undefined && (typeof f.correlationId !== 'string' || !UUID.test(f.correlationId))) ||
+      (f.providerCode !== undefined && !ADMIN_PROVIDER_CODES.includes(f.providerCode)) ||
+      (f.errorKind !== undefined && (typeof f.errorKind !== 'string' || !ERROR_KIND.test(f.errorKind))) ||
+      (f.httpStatus !== undefined && (!Number.isInteger(f.httpStatus) || f.httpStatus < 400 || f.httpStatus > 599)) ||
+      (f.shopId !== undefined && (typeof f.shopId !== 'string' || !UUID.test(f.shopId)))
     )
       throw new Error('Invalid admin failure diagnostic');
     return {
@@ -849,6 +961,10 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       httpMethod: f.httpMethod,
       ...unexpectedErrorDetails(f),
       ...(f.correlationId === undefined ? {} : { correlationId: f.correlationId }),
+      ...(f.providerCode === undefined ? {} : { providerCode: f.providerCode }),
+      ...(f.errorKind === undefined ? {} : { errorKind: f.errorKind }),
+      ...(f.httpStatus === undefined ? {} : { httpStatus: f.httpStatus }),
+      ...(f.shopId === undefined ? {} : { shopId: f.shopId }),
     };
   }
   if (event === 'system_request_failed') {
@@ -906,9 +1022,12 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     throw new Error('Invalid authentication diagnostic');
   if (input.providerCode !== undefined && !ADMIN_PROVIDER_CODES.includes(input.providerCode))
     throw new Error('Invalid authentication provider code');
+  if (input.adminRoute !== undefined && !ADMIN_FAILURE_ROUTES.includes(input.adminRoute))
+    throw new Error('Invalid authentication route');
   return {
     authStage: input.authStage,
     ...(input.providerCode === undefined ? {} : { providerCode: input.providerCode }),
+    ...(input.adminRoute === undefined ? {} : { adminRoute: input.adminRoute }),
     correlationId: input.correlationId,
     statusClass:
       input.authStage === 'ONLINE_EXCHANGE_REFRESH_REQUIRED'

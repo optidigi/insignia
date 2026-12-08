@@ -57,6 +57,9 @@
     "trialEnds": "Testphase endet",
     "currentBillingPeriod": "Aktueller Abrechnungszeitraum",
     "cancellationScheduled": "Kündigung vorgemerkt",
+    "activeUntil": "Aktiv bis {{date}}",
+    "wontRenew": "Dieses Abonnement wird nicht verlängert. Es bleibt bis zum {{date}} aktiv.",
+    "accessUntil": "Ihr aktueller Zugriff bleibt bis zum {{date}} bestehen.",
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "Ihr aktueller Zugriff bleibt bis zum Ende der laufenden Testphase oder des Abrechnungszeitraums bei Shopify bestehen.",
     "changePending": "Änderung ausstehend",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Eine Änderung des Abonnements ist bei Shopify noch ausstehend. Ihr aktueller Zugriff richtet sich weiterhin nach dem bestätigten Abonnement.",
@@ -631,7 +634,10 @@
     "details": "Wenn für eine bezahlte Bestellung noch ein Motiv fehlt, sendet Insignia dem Kunden einen sicheren Upload-Link per E-Mail. Deaktivieren Sie dies, wenn Sie Kunden selbst kontaktieren möchten: Öffnen Sie die Bestellung und kopieren Sie den Upload-Link für Kunden.",
     "readOnly": "Wenn für eine bezahlte Bestellung noch ein Motiv fehlt, sendet Insignia dem Kunden einen sicheren Upload-Link per E-Mail. Nur Mitarbeiter, die Insignia bearbeiten dürfen, können dies ändern.",
     "unavailable": "Diese Einstellung konnte nicht geladen werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+    "saving": "Wird gespeichert …",
+    "retry": "Erneut versuchen",
     "notice": {
+      "saved": "Einstellung gespeichert.",
       "save-failed": "Ihre Änderung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "busy": "Shopify ist gerade ausgelastet, daher wurde nichts geändert. Warten Sie einige Sekunden und versuchen Sie es erneut.",
       "changed-elsewhere": "Diese Einstellung wurde an anderer Stelle geändert. Die aktuelle Einstellung wird angezeigt."

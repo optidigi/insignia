@@ -92,7 +92,6 @@ function fixture(): Omit<Input, 'queue'> & {
           blockedUnsupportedIds: [],
           unresolvedExpiredCount: 0,
           blockedPrivacyCount: 0,
-          blockedUninstallCount: 0,
           blockedUnknownCount: 0,
           blockedUnsupportedCount: 0,
         };
@@ -591,7 +590,6 @@ test('every class reconciliation reports reaches the operator through the real l
     ...(await erase(limit)),
     unresolvedExpiredCount: 1,
     blockedPrivacyCount: 1,
-    blockedUninstallCount: 1,
     blockedUnknownCount: 1,
     blockedUnsupportedCount: 1,
   });
@@ -600,7 +598,7 @@ test('every class reconciliation reports reaches the operator through the real l
   await maintenance.runOnce();
   await maintenance.stop();
 
-  assert.equal(emitted.length, 19);
+  assert.equal(emitted.length, 18);
   assert.ok(emitted.every((errorClass) => typeof errorClass === 'string'));
   assert.deepEqual(
     lines.filter((line) => line.level === 50).map((line) => [line.event, line.errorClass]),

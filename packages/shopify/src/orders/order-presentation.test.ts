@@ -96,4 +96,15 @@ test('presentation transport uses pinned read-only query and rejects revoked aut
     fetchImpl: async () => new Response('', { status: 403 }),
   });
   await expect(readOrderPresentation(denied, target)).rejects.toThrow();
+  // A revoked online grant is a typed 401, so the admin route can recover the read.
+  const revoked = createOrderPresentationTransport({
+    shop: 'fixture.myshopify.com',
+    accessToken: 'synthetic',
+    fetchImpl: async () => new Response('', { status: 401 }),
+  });
+  await expect(revoked.read({ ids: ['gid://shopify/Order/1'] })).rejects.toMatchObject({
+    name: 'OrderPresentationReadError',
+    status: 401,
+    message: 'Order presentation read failed',
+  });
 });

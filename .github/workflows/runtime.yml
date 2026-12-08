@@ -82,8 +82,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        # Official Docker Hub route; independently verified existing index digest remains unchanged.
-        image: docker.io/library/postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
+        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -181,8 +181,8 @@ jobs:
         shard: [1/2, 2/2]
     services:
       postgres:
-        # Official Docker Hub route; independently verified existing index digest remains unchanged.
-        image: docker.io/library/postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
+        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -233,8 +233,8 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        # Official Docker Hub route; independently verified existing index digest remains unchanged.
-        image: docker.io/library/postgres@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
+        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test

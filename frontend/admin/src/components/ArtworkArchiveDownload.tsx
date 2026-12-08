@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import type { ArtworkArchive } from '../shared/artwork-archive';
 import { ArtworkArchiveError } from '../shared/artwork-archive-error';
+import { hostToast } from '../shared/host-toast.js';
 import {
   initialPreparedExportState,
   type PreparedExportEvent,
@@ -21,10 +22,6 @@ import AdminActionChip from './AdminActionChip';
 import '../styles/artwork-archive-download.css';
 
 type OrderNote = { purchase: PurchaseView; holds: ReturnType<typeof productionOrderWarnings> };
-type HostToast = { show(message: string, options?: { duration?: number }): unknown };
-/** Shopify's toast outlives the dialog it confirms; the embedded admin always provides it. */
-const hostToast = (): HostToast | undefined =>
-  (window as unknown as { shopify?: { toast?: HostToast } }).shopify?.toast;
 
 /** Explicit, bounded preparation. Signed URLs and original bytes are never persisted. */
 export default function ArtworkArchiveDownload({

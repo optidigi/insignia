@@ -36,9 +36,18 @@ cpSync(join(root, 'packages/database/migrations'), join(destination, 'migrations
   errorOnExist: true,
   force: false,
 });
+// Exact versions come from the production manifests (pinned there), so a dependency update moves the
+// manifest, the lockfile and this check together.
+function pinned(manifest: string, name: string): string {
+  const dependencies = object(object(JSON.parse(readFileSync(join(root, manifest), 'utf8'))).dependencies);
+  const version = dependencies[name];
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version))
+    throw new Error(`Exact production dependency pin required: ${name}`);
+  return version;
+}
 // The flattened Astro adapter imports this dependency from the runtime root.
 // Reuse the production SDK already installed for @insignia/shopify.
-const productionSdkVersion = '15.1.2';
+const productionSdkVersion = pinned('packages/shopify/package.json', '@shopify/shopify-api');
 const sdk = join(store, `@shopify+shopify-api@${productionSdkVersion}/node_modules/@shopify/shopify-api`);
 if (object(JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8'))).version !== productionSdkVersion)
   throw new Error('Pinned production SDK required');
@@ -56,10 +65,8 @@ function lstatIfPresent(path: string) {
 }
 // These server externals are declared by the production web manifest and must
 // resolve at the flattened Astro runtime root, including lazy API chunks.
-for (const [name, version] of [
-  ['aws4fetch', '1.0.20'],
-  ['pg-boss', '12.40.0'],
-]) {
+for (const name of ['aws4fetch', 'pg-boss']) {
+  const version = pinned('apps/web/package.json', name);
   const packageRoot = realpathSync(join(destination, 'node_modules', required(name)));
   if (relative(destination, packageRoot).startsWith('..')) throw new Error('Runtime dependency escaped destination');
   if (object(JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'))).version !== version)

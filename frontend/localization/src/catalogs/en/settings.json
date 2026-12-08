@@ -57,6 +57,9 @@
     "trialEnds": "Trial ends",
     "currentBillingPeriod": "Current billing period",
     "cancellationScheduled": "Cancellation scheduled",
+    "activeUntil": "Active until {{date}}",
+    "wontRenew": "This subscription won’t renew. It stays active until {{date}}.",
+    "accessUntil": "Current access lasts until {{date}}.",
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "Current access lasts until Shopify’s current trial or billing period ends.",
     "changePending": "Change pending",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "A subscription change is pending in Shopify. Your current access continues to follow the confirmed subscription.",
@@ -631,7 +634,10 @@
     "details": "When a paid order still needs artwork, Insignia emails the customer a secure upload link. Turn this off to contact customers yourself: open the order and copy the customer upload link.",
     "readOnly": "When a paid order still needs artwork, Insignia emails the customer a secure upload link. Only staff who can edit Insignia can change this.",
     "unavailable": "This setting couldn’t be loaded. Reload the page to try again.",
+    "saving": "Saving…",
+    "retry": "Try again",
     "notice": {
+      "saved": "Setting saved.",
       "save-failed": "Your change couldn’t be saved. Try again.",
       "busy": "Shopify is busy right now, so nothing was changed. Wait a few seconds and try again.",
       "changed-elsewhere": "This setting was changed somewhere else. The current setting is shown."

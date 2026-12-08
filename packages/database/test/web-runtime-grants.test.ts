@@ -66,10 +66,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       );
       const migrations = new URL('../migrations/', import.meta.url);
       const names = (await readdir(migrations)).filter((n) => n.endsWith('.sql')).sort();
-      expect(names).toHaveLength(76);
-      expect(names.slice(-23)).toEqual([
-        '20261111000100_buyer_visitor_address_limit.sql',
-        '20261111000200_uninstall_destination_superseded.sql',
+      expect(names).toHaveLength(80);
+      expect(names.slice(-25)).toEqual([
         '20261111000300_signing_key_retirement_window.sql',
         '20261112000100_signing_key_private_scrub.sql',
         '20261112000200_signing_scope_function.sql',
@@ -91,6 +89,10 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261123000200_shop_privacy_release_custody.sql',
         '20261126000100_bound_buyer_payload_cleanup.sql',
         '20261128000100_free_plan_product.sql',
+        '20261207000200_generic_uninstall_resolution.sql',
+        '20261208000100_shop_privacy_successor_erasure.sql',
+        '20261208000200_compacted_receipt_topic.sql',
+        '20261208000300_order_facts_without_customer.sql',
       ]);
       for (const file of names.slice(0, 20))
         await owner.query((await readFile(new URL(file, migrations), 'utf8')).split('-- migrate:down')[0]!);
@@ -893,6 +895,14 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         'SELECT public.cover_generic_uninstall_cleanup(1)',
       ])
         await expect(web.query(query)).rejects.toMatchObject({ code: '42501' });
+      // Successor decisions are reached only through recover_pending_uninstall_privacy.
+      for (const runtime of [web, purchaseWorker])
+        for (const query of [
+          'SELECT * FROM shop_privacy_successor_decisions',
+          'INSERT INTO shop_privacy_successor_decisions DEFAULT VALUES',
+          "SELECT public.recover_successor_shop_privacy('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000')",
+        ])
+          await expect(runtime.query(query)).rejects.toMatchObject({ code: '42501' });
       for (const runtime of [web, purchaseWorker])
         for (const query of [
           'UPDATE uninstall_destinations SET shop_id=shop_id WHERE false',

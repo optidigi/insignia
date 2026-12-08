@@ -1,6 +1,7 @@
 /** Deployment selects a closed reviewed target, never release authority.
  * Every consumer still independently reads and qualifies trusted release evidence. */
 export type RuntimeReleaseProfileName =
+  | 'staging-insignia-staging-4'
   | 'staging-insignia-staging-3'
   | 'native-qa-guidance-81434785'
   | 'native-pre-review-performance-e73f2a69'
@@ -82,6 +83,13 @@ export const SHOPIFY_APPS = Object.freeze({
 } satisfies Record<string, ShopifyAppIdentity>);
 const PRODUCTION_APP = SHOPIFY_APPS.production;
 const profiles = Object.freeze({
+  /** "Insignia Staging" version `insignia-staging-4`; Function build rustRefreshFunctions (main 47527bab). */
+  'staging-insignia-staging-4': Object.freeze({
+    name: 'staging-insignia-staging-4' as const,
+    activeVersionRef: '1284106977281',
+    functionsSourceCommit: '47527babe77a8db745a7f0cb03ad9e0cea787a07',
+    app: SHOPIFY_APPS.staging,
+  }),
   /** "Insignia Staging" version `insignia-staging-3`; same Function source as native-qa-guidance-81434785. */
   'staging-insignia-staging-3': Object.freeze({
     name: 'staging-insignia-staging-3' as const,
