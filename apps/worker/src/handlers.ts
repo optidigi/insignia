@@ -127,10 +127,11 @@ export async function recoverUninstallPrivacy(core: DurableCore) {
 /** Source-owned bounded transient cleanup, not privacy request fulfillment. */
 export async function maintainWebhookRetention(core: DurableCore, queue: PgBossRuntime, held?: HeldRowReporter) {
   const result = await core.webhooks.eraseExpiredPayloads(100);
+  // Each class counts unresolved receipts only; an unresolved uninstall receipt reports once, as
+  // TransientPayloadExpiredUnresolved.
   for (const [category, count] of [
     ['TransientPayloadExpiredUnresolved', result.unresolvedExpiredCount],
     ['PrivacyRetentionBlocked', result.blockedPrivacyCount],
-    ['UninstallPayloadRetentionBlocked', result.blockedUninstallCount],
     ['UnknownPayloadRetentionBlocked', result.blockedUnknownCount],
     ['UnsupportedPayloadRetentionBlocked', result.blockedUnsupportedCount],
   ] as const) {
