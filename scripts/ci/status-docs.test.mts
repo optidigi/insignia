@@ -201,7 +201,6 @@ function classifierSafety(steps: string[], runtimePins: boolean) {
 /** Protected database jobs run on the PG18 engine production uses, pinned by tag and digest. */
 const ciPostgres = /image: docker\.io\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}\n/;
 const ciPath = join(root, '.github/workflows/ci.yml');
-const gateJobs = ['ci', 'required-names'];
 /** Job ids of a workflow, in order. */
 function jobIds(source: string) {
   return [...source.slice(source.indexOf('\njobs:\n')).matchAll(/^ {2}([a-z-]+):$/gm)].map((match) => match[1]);
@@ -268,7 +267,7 @@ function workflowSafety(source: string) {
   ])
     assert.ok(qualification.includes(kept), kept);
   // The gate needs every other job, so none can fail or be cancelled unseen.
-  const work = jobIds(source).filter((id) => !gateJobs.includes(id ?? ''));
+  const work = jobIds(source).filter((id) => id !== 'ci');
   assert.match(
     stepsOf(source, 'ci').block,
     new RegExp(`\\n {4}needs: \\[${work.join(', ')}\\]\\n {4}if: always\\(\\)\\n`),
@@ -423,21 +422,6 @@ test('the ci gate passes only when every job the route selected succeeded and th
     });
     assert.equal(result.status, status, `${event}:${route}:${release}:${JSON.stringify(needs)}: ${result.stdout}`);
   }
-});
-test('the old required check names follow the ci gate until protection requires only ci', () => {
-  const workflow = readFileSync(ciPath, 'utf8');
-  const { block } = stepsOf(workflow, 'required-names');
-  assert.match(block, /\n {4}name: \$\{\{ matrix\.check \}\}\n {4}needs: ci\n {4}if: always\(\)\n/);
-  assert.match(block, /\n {8}check: \[foundation, durable-core, runtime\]\n/);
-  const command = block.slice(block.indexOf('        run: ') + '        run: '.length).split('\n')[0] ?? '';
-  for (const [result, status] of [
-    ['success', 0],
-    ['failure', 1],
-    ['cancelled', 1],
-    ['skipped', 1],
-    ['', 1],
-  ] as const)
-    assert.equal(spawnSync('bash', ['-c', command], { env: { ...process.env, CI_RESULT: result } }).status, status);
 });
 const appImages = ['web', 'worker', 'verifier', 'heartbeat', 'inspector-host'];
 const allImages = [...appImages, 'site'];

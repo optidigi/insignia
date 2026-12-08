@@ -40,8 +40,12 @@ const runtimeFiles = [
 // Every migration, for guarded-migration.mts (and the restore validation namespace the backup reads).
 const migrationsDirectory = 'packages/database/migrations';
 
+/** Licences of the Go code inside the dbmate binary, written by dbmate-notices.mts. */
+export const dbmateGoLicenses = join(root, 'deployment/alerts/dbmate-go-licenses.txt');
+
 /** The linux-x64 dbmate binary of the exact version the root package.json pins. */
-async function pinnedDbmate(require: NodeJS.Require) {
+export async function pinnedDbmate() {
+  const require = createRequire(import.meta.url);
   const pinned = jsonRecord(await readFile(join(root, 'package.json'), 'utf8')).devDependencies;
   const version = pinned && typeof pinned === 'object' && 'dbmate' in pinned ? pinned.dbmate : undefined;
   assert.ok(typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version), 'Exact dbmate pin required');
@@ -187,16 +191,22 @@ export async function packageOperations({
   await mkdir(join(output, 'bin'), { mode: 0o700 });
   await copyFile(process.execPath, join(output, 'bin/node'));
   // The pinned dbmate (root package.json) for operators and later deploy automation (#802).
-  const dbmate = await pinnedDbmate(require);
+  const dbmate = await pinnedDbmate();
   await copyFile(dbmate.binary, join(output, 'bin/dbmate'));
   await chmod(join(output, 'bin/dbmate'), 0o500);
-  await mkdir(join(output, `licenses/dbmate@${dbmate.version}`), { recursive: true, mode: 0o700 });
-  await copyFile(dbmate.license, join(output, `licenses/dbmate@${dbmate.version}/LICENSE`));
+  const dbmateNotices = `licenses/dbmate@${dbmate.version}`;
+  await mkdir(join(output, dbmateNotices), { recursive: true, mode: 0o700 });
+  await copyFile(dbmate.license, join(output, dbmateNotices, 'LICENSE'));
+  assert.ok(
+    (await readFile(dbmateGoLicenses, 'utf8')).startsWith(`dbmate ${dbmate.version}\n`),
+    'Regenerate the dbmate Go licences: node scripts/ci/dbmate-notices.mts',
+  );
+  await copyFile(dbmateGoLicenses, join(output, dbmateNotices, 'GO-MODULES.txt'));
   notices.push({
     name: 'dbmate',
     version: dbmate.version,
     manifestSha256: dbmate.manifestSha256,
-    licenseFiles: [`licenses/dbmate@${dbmate.version}/LICENSE`],
+    licenseFiles: [`${dbmateNotices}/LICENSE`, `${dbmateNotices}/GO-MODULES.txt`],
   });
   await writeFile(join(output, 'THIRD-PARTY-NOTICES.json'), JSON.stringify(notices, null, 2) + '\n', {
     mode: 0o600,

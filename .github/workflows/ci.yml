@@ -316,12 +316,12 @@ jobs:
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
       - name: Owner trusted-release collector local accounting and process controls
-        run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts scripts/release/promote-check.test.mts
+        run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts scripts/release/promote-check.test.mts scripts/release/immutable-code.test.mts scripts/release/private-pipe.test.mts
       - name: Current signing and historical settlement controls
         run: node --test --test-concurrency=1 scripts/database/owner-settlement.test.mts scripts/release/append.test.mts scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
       - name: Initialize runtime schema and verify migration idempotence
-        # The required durable-core job runs the full database suite on the same pinned PostgreSQL18 image.
-        # This workflow retains actual worker/HTTP/LOGIN/process/image qualification.
+        # The database job runs the full database suite on the same pinned PostgreSQL18 image.
+        # The runtime jobs retain actual worker/HTTP/LOGIN/process/image qualification.
         run: |
           corepack pnpm db:migrate
           corepack pnpm db:migrate
@@ -408,8 +408,8 @@ jobs:
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
       - name: Initialize runtime schema and verify migration idempotence
-        # The required durable-core job runs the full database suite on the same pinned PostgreSQL18 image.
-        # This workflow retains actual worker/HTTP/LOGIN/process/image qualification.
+        # The database job runs the full database suite on the same pinned PostgreSQL18 image.
+        # The runtime jobs retain actual worker/HTTP/LOGIN/process/image qualification.
         run: |
           corepack pnpm db:migrate
           corepack pnpm db:migrate
@@ -466,8 +466,8 @@ jobs:
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
       - name: Initialize runtime schema and verify migration idempotence
-        # The required durable-core job runs the full database suite on the same pinned PostgreSQL18 image.
-        # This workflow retains actual worker/HTTP/LOGIN/process/image qualification.
+        # The database job runs the full database suite on the same pinned PostgreSQL18 image.
+        # The runtime jobs retain actual worker/HTTP/LOGIN/process/image qualification.
         run: |
           corepack pnpm db:migrate
           corepack pnpm db:migrate
@@ -731,20 +731,3 @@ jobs:
             if [ "$result" != "$expected" ]; then echo "::error::$job is $result; route $ROUTE expects $expected"; bad=1; fi
           done
           exit "$bad"
-
-  # Transition: branch protection still requires these three names. Once it requires only `ci`, a
-  # follow-up removes this job.
-  required-names:
-    name: ${{ matrix.check }}
-    needs: ci
-    if: always()
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    strategy:
-      matrix:
-        check: [foundation, durable-core, runtime]
-    steps:
-      - name: Follow the ci gate
-        env:
-          CI_RESULT: ${{ needs.ci.result }}
-        run: test "$CI_RESULT" = success

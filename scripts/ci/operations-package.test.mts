@@ -272,6 +272,19 @@ test('operations package relocates with its complete module paths, executable No
         assert(object(manifest.files)[file], 'third-party notices must be byte-bound by the artifact');
       }
     }
+    // Every Go module the shipped binary records must have its licence in the notices.
+    const goModules = [
+      ...(await readFile(join(artifact, 'bin/dbmate'), 'latin1')).matchAll(/\ndep\t(\S+)\t(\S+)\th1:/g),
+    ].map((match) => `${match[1]}@${match[2]}`);
+    assert(goModules.some((module) => module.startsWith('github.com/lib/pq@')));
+    const dbmateFiles = object(notices.map(object).find((value) => value.name === 'dbmate')).licenseFiles;
+    assert(Array.isArray(dbmateFiles));
+    const goNotices = await readFile(join(artifact, String(dbmateFiles[1])), 'utf8');
+    assert.deepEqual(
+      goModules.filter((module) => !goNotices.includes(`\n${module} `)),
+      [],
+      'regenerate with node scripts/ci/dbmate-notices.mts',
+    );
     for (const key of [
       'bin/node',
       'NODE-LICENSE',
