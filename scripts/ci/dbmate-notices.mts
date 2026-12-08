@@ -20,6 +20,7 @@ const modules = [...build.matchAll(/^\tdep\t(\S+)\t(\S+)\t(h1:\S+)$/gm)].map((ma
   sum: match[3],
 }));
 assert.ok(modules.length > 0, 'dbmate build information required');
+assert.equal(modules.length, build.match(/^\tdep\t/gm)?.length, 'Every compiled module needs a checksum to verify');
 
 // One JSON object per module. The sum check ties each licence to the exact bytes compiled in.
 const downloaded = go('mod', 'download', '-json', ...modules.map((module) => module.id))

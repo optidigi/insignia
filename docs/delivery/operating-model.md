@@ -38,10 +38,10 @@ run in parallel. One required check, `ci`, passes only when every job the route 
 Pull requests merge through the merge queue as squash commits. A newer push to a PR cancels its
 older run.
 
-Pushes to `main` build the release images. Pull requests and merge groups run the packages job only
-when they touch the [release path](../../scripts/ci/release-scope.mts) (or come from a `release/`
-branch), and keep its receipts and logs. Full archives are retained for `main` runs and
-same-repository `release/` PRs that need those bytes for
+Full-route pushes to `main` build the release images. Pull requests and merge groups run the packages
+job only when they touch the [release path](../../scripts/ci/release-scope.mts) (pull requests from a
+`release/` branch always do) and keep its receipts and logs. Full archives are retained for `main`
+runs and same-repository `release/` PRs that need those bytes for
 [Shopify version binding](../../deployment/m5-runtime/README.md#deploy-next).
 [Release image custody](../../.github/workflows/images.yml) publishes the qualified
 `main` archives (the five app images, private, and the public marketing site image) to GHCR and

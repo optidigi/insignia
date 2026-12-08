@@ -73,7 +73,7 @@ corepack pnpm --filter @insignia/designer exec playwright install chromium firef
 corepack pnpm check:ui
 ```
 
-This runs admin, localization and visualizer tests; every existing designer `*-check.mts` suite (including browser/localization and variant checks); and the embeddable library/artifact checks. The normal Designer build produces the embeddable JS/CSS/declarations before the demo. The full repository check includes this gate after build and strict compiler checks. Foundation CI installs both web and designer browser versions; frontend-only main pushes select that existing protected job.
+This runs admin, localization and visualizer tests; every existing designer `*-check.mts` suite (including browser/localization and variant checks); and the embeddable library/artifact checks. The normal Designer build produces the embeddable JS/CSS/declarations before the demo. The full repository check includes this gate after build and strict compiler checks. CI installs both web and designer browser versions; frontend-only changes take the full route.
 
 Useful focused commands:
 
