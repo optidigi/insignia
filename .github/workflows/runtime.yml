@@ -25,7 +25,12 @@ on:
       - 'deployment/m8-journey/**'
       - 'deployment/artwork-inspector/**'
       - 'deployment/release-verifier/**'
+      - 'deployment/m5-019r/**'
+      - 'deployment/production/**'
       - 'scripts/privacy/**'
+      # Read by web backend tests (managed install bootstrap, forwarded origin).
+      - 'extensions/insignia-*/**'
+      - 'shopify.app.*.toml'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'

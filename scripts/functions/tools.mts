@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileHash, hash } from './runtime.mts';
 export const RUNNER_SHA = '53589b1c3ec4125ea6b85930ddb5aeeb6a13dd54c1fef0431b031b64d10237ee';
 export const TRAMPOLINE_SHA = '1b9e07e930353a21282820362e6d0fb475766f773d6ad27b79f295b9a628248c';
-// GitHub release downloads fail now and then (HTTP 618 on CI, 1 Dec); the hash checks below still decide.
+// GitHub release downloads fail now and then (an HTTP 618 answer on CI, 1 Dec, twice); the hash checks below still decide.
 async function download(url: string, retryDelayMs: number): Promise<Response> {
   for (let attempt = 1; ; attempt += 1) {
     try {
