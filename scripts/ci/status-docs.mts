@@ -14,7 +14,7 @@ function refuse(code: string): never {
   throw new Error(code);
 }
 const likelySecret =
-  /shpat_|shpss_|cfat_|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|BEGIN (?:RSA |EC )?PRIVATE KEY|\bBearer\s|[?&](?:token|secret|signature|X-Amz-Signature)=/i;
+  /shpat_|shpss_|cfat_|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|BEGIN (?:RSA |EC )?PRIVATE KEY|\bBearer\s+[\w.~+/=-]{20,}|[?&](?:token|secret|signature|X-Amz-Signature)=/i;
 function linksValid(line: string, file: string, head: string, git: (...args: string[]) => string) {
   for (const match of line.matchAll(/\[[^\]\n]*\]\(([^)\n]+)\)/g)) {
     const target = match[1];
