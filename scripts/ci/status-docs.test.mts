@@ -134,7 +134,10 @@ test('an absent linked receipt fails validation rather than claiming docs succes
   }));
 test('prose about bearer values passes; an Authorization bearer token is refused', () => {
   fixture(({ cwd, put, base, commit }) => {
-    put(state, '# Current progress\n\nRedacted fixtures exclude bearer tokens; a guest capability is a bearer value.\n');
+    put(
+      state,
+      '# Current progress\n\nRedacted fixtures exclude bearer tokens; a guest capability is a bearer value.\n',
+    );
     assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'status-docs');
   });
   fixture(({ cwd, put, base, commit }) => {
