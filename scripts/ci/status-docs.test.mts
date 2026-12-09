@@ -132,6 +132,19 @@ test('an absent linked receipt fails validation rather than claiming docs succes
     put(state, readFileSync(join(cwd, state), 'utf8').replace('receipt1.json', 'receipt9.json'));
     assert.throws(() => classifyStatusDocs({ cwd, base, head: commit() }), /STATUS_LINK_INVALID/);
   }));
+test('prose about bearer values passes; an Authorization bearer token is refused', () => {
+  fixture(({ cwd, put, base, commit }) => {
+    put(
+      state,
+      '# Current progress\n\nRedacted fixtures exclude bearer tokens; a guest capability is a bearer value.\n',
+    );
+    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'status-docs');
+  });
+  fixture(({ cwd, put, base, commit }) => {
+    put(state, '# Current progress\n\nAuthorization: Bearer SYNTHETICxNOTxAxREALxTOKEN0123\n');
+    assert.throws(() => classifyStatusDocs({ cwd, base, head: commit() }), /STATUS_SECRET_REFUSED/);
+  });
+});
 test('current documents need no special status-line prefix', () =>
   fixture(({ cwd, put, base, commit }) => {
     put(state, '# Current progress\n\nComposition review is in progress.\n');
