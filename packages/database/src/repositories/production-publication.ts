@@ -127,50 +127,59 @@ export function exactPublicationField(observed: Observed | null, target: Target,
     /^[a-f0-9]{64}$/.test(observed.compareDigest)
   );
 }
-const REGISTRATION_ANCHOR = /^([0-9a-f]{32}):([1-9][0-9]*):(ready|pending)$/;
-const POLICY_ANCHOR = /^([0-9a-f]{32}):([1-9][0-9]*):(required|optional)$/;
+const REGISTRATION_ANCHOR = /^([0-9a-f]{32}):([1-9][0-9]{0,9}):(ready|pending)$/;
+const POLICY_ANCHOR = /^([0-9a-f]{32}):([1-9][0-9]{0,9}):(required|optional)$/;
 
-/** Anchors exactly as a deactivated generation's publication leaves them, finished or stopped by its
- * uninstall. A publication writes `pending` registration, then policy, then `ready` registration,
- * each with its own (product-monotonic) sequence; a `pending` one may sit over the prior policy,
- * which an earlier deactivated generation may have written, or over none (a first publication). */
-function deactivatedLeftover(
-  registration: RegExpExecArray,
-  policy: RegExpExecArray | null,
-  policyPresent: boolean,
-  generationHex: string,
-  deactivated: ReadonlySet<string>,
-): boolean {
-  const [, hex, sequence, state] = registration;
-  if (!hex || hex === generationHex || !deactivated.has(hex)) return false;
-  if (state === 'ready') return policy?.[1] === hex && policy[2] === sequence;
-  if (!policyPresent) return true;
-  if (!policy?.[1] || !policy[2] || !sequence || policy[1] === generationHex || !deactivated.has(policy[1]))
-    return false;
-  return policy[1] === hex ? BigInt(policy[2]) <= BigInt(sequence) : BigInt(policy[2]) < BigInt(sequence);
+function parseAnchor(value: string | undefined, pattern: RegExp) {
+  const [, generationHex, revision, state] = pattern.exec(value ?? '') ?? [];
+  if (!generationHex || !revision || !state) return null;
+  const sequence = Number(revision);
+  return sequence <= 0xffff_ffff ? { generationHex, sequence, state } : null;
 }
 
-/** The mode this generation's product anchors enforce. Spec §5.5: a reinstall is a new generation and
- * never revives an old installation's authorizations. Anchors a deactivated generation's publication
- * left (finished or stopped by its uninstall) are therefore no prior policy of the current one
- * (null): the publication replaces them by compare-and-set on their digests, as a first publication
- * with an owned hold. Anything else that is not the current generation's coherent ready policy is a
- * typed conflict, never a guess. */
+type Anchor = NonNullable<ReturnType<typeof parseAnchor>>;
+
+/** Anchors exactly as a deactivated generation's publication leaves them, finished or stopped by its
+ * uninstall. A publication writes `pending` registration, then policy, then `ready` registration.
+ * Across installations, compare generation numbers because erasure can reset the sequence. */
+function deactivatedLeftover(
+  registration: Anchor,
+  policy: Anchor | null,
+  earlier: ReadonlyMap<string, bigint>,
+): boolean {
+  const registrationGeneration = earlier.get(registration.generationHex);
+  if (registrationGeneration === undefined) return false;
+  if (registration.state === 'ready')
+    return policy?.generationHex === registration.generationHex && policy.sequence === registration.sequence;
+  if (!policy) return true;
+  if (policy.generationHex === registration.generationHex) return policy.sequence <= registration.sequence;
+  const policyGeneration = earlier.get(policy.generationHex);
+  return policyGeneration !== undefined && policyGeneration < registrationGeneration;
+}
+
+/** Only coherent current anchors supply a prior mode and sequence. Verified leftovers still supply
+ * their compare-and-set digests and require the first publication's owned hold (spec §5.5). */
 function parsePrior(
   registration: Observed | null,
   policy: Observed | null,
   generationHex: string,
-  deactivatedGenerationHexes: ReadonlySet<string>,
-): ProductPolicyMode | null {
+  earlier: ReadonlyMap<string, bigint>,
+): { mode: ProductPolicyMode; sequence: number } | null {
   if (!registration && !policy) return null;
-  const r = registration ? REGISTRATION_ANCHOR.exec(registration.value) : null;
-  const p = policy ? POLICY_ANCHOR.exec(policy.value) : null;
-  if (r && deactivatedLeftover(r, p, !!policy, generationHex, deactivatedGenerationHexes)) return null;
+  const r = parseAnchor(registration?.value, REGISTRATION_ANCHOR);
+  const p = parseAnchor(policy?.value, POLICY_ANCHOR);
+  if (r && (!policy || p) && deactivatedLeftover(r, p, earlier)) return null;
   if (!registration || !policy)
     throw new PublicationAnchorConflictError('Partial product enforcement anchors require operator hold');
-  if (r?.[3] !== 'ready' || !p || r[1] !== generationHex || p[1] !== generationHex || r[2] !== p[2])
+  if (
+    r?.state !== 'ready' ||
+    !p ||
+    r.generationHex !== generationHex ||
+    p.generationHex !== generationHex ||
+    r.sequence !== p.sequence
+  )
     throw new PublicationAnchorConflictError('Product enforcement anchors drifted or belong to another installation');
-  return p[3] as ProductPolicyMode;
+  return { mode: p.state as ProductPolicyMode, sequence: r.sequence };
 }
 
 /** One production seam: callers select immutable revision and mode, never remote values. */
@@ -304,16 +313,18 @@ export class PgProductionPublication {
     // only grows: a stale read can only refuse (typed), never admit, and the
     // transaction below rechecks under lock that the current generation (whose hex is never in this
     // set) and effective record are unchanged before anything is journaled.
-    const deactivated = await sql<{ authorization_generation: string }>`SELECT authorization_generation::text
-      FROM installation_generations WHERE shop_id=${input.shopId} AND deactivated_at IS NOT NULL`.execute(
+    const deactivated = await sql<{ authorization_generation: string; generation: string }>`
+      SELECT authorization_generation::text, generation::text FROM installation_generations
+      WHERE shop_id=${input.shopId} AND generation < ${first.generation}::bigint AND deactivated_at IS NOT NULL`.execute(
       this.database,
     );
-    const priorMode = parsePrior(
+    const priorAnchors = parsePrior(
       priorRegistration,
       priorPolicy,
       uuidHex(first.authorization_generation),
-      new Set(deactivated.rows.map((row) => uuidHex(row.authorization_generation))),
+      new Map(deactivated.rows.map((row) => [uuidHex(row.authorization_generation), BigInt(row.generation)])),
     );
+    const priorMode = priorAnchors?.mode ?? null;
     if ((first.effective_operation_id === null) !== (priorMode === null))
       throw new PublicationAnchorConflictError(
         'Remote product management state conflicts with durable effective record',
@@ -426,10 +437,9 @@ export class PgProductionPublication {
           AND p.phase NOT IN ('active','conflict','operator-hold')
         LIMIT 1`.execute(tx);
       if (open.rows[0]) throw new Error('Another publication is pending');
-      const priorRevision = priorRegistration?.value.split(':')[1];
-      const nextSequence = (BigInt(row.publication_sequence) + 1n).toString();
-      if (priorRevision && BigInt(priorRevision) >= BigInt(nextSequence))
-        throw new Error('Remote publication revision is not older than durable sequence');
+      const nextSequence = BigInt(row.publication_sequence) + 1n;
+      if (priorAnchors && BigInt(priorAnchors.sequence) >= nextSequence)
+        throw new PublicationAnchorConflictError('Remote publication revision is not older than durable sequence');
       const keys = await sql<{
         key_id: number;
         public_key: Buffer;
@@ -460,7 +470,7 @@ export class PgProductionPublication {
       });
       const product = buildProductPolicyProjection({
         authorizationGeneration: row.authorization_generation,
-        publicationSequence: nextSequence,
+        publicationSequence: nextSequence.toString(),
         mode: input.mode,
       });
       const expected: Projection = {
