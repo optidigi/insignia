@@ -192,6 +192,35 @@ const unsupportedMarket = { name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKE
 const outage = (error: unknown) => error instanceof Error && error.name !== 'BuyerRejectedError';
 
 const staging5 = resolveRuntimeReleaseProfile('staging-insignia-staging-5-6a32f870');
+const staging5V2 = {
+  version: 'eur-qualification-v2',
+  activeVersionRef: '1289858547713',
+  functionsSourceCommit: '47527babe77a8db745a7f0cb03ad9e0cea787a07',
+  countries: [
+    'AT',
+    'BE',
+    'HR',
+    'CY',
+    'EE',
+    'FI',
+    'FR',
+    'DE',
+    'GR',
+    'IE',
+    'IT',
+    'LV',
+    'LT',
+    'LU',
+    'MT',
+    'NL',
+    'PT',
+    'SK',
+    'SI',
+    'ES',
+  ],
+  qualifiedAt: '2026-12-10T20:04:41Z',
+  evidenceRef: 'staging-insignia-staging-5-eur-nl-checkout-20261210',
+};
 const stagingTenant = {
   ...tenant,
   shopId: 'f750a99a-ae30-43b6-94d8-ed4d40cf7d27',
@@ -226,6 +255,29 @@ const stagingAdmission = (
     eurQualification: parseEurQualification(JSON.stringify({ ...provisional, ...change })),
     expectedRelease: staging5,
   });
+
+test('Staging 5 v2 admits the exact reviewed release record', () => {
+  const { evidenceRef, ...release } = staging5V2;
+  assert.deepEqual(parseEurQualification(JSON.stringify(staging5V2)), staging5V2);
+  assert.deepEqual(parseEurQualification(JSON.stringify({ evidenceRef, ...release }, null, 2)), staging5V2);
+  assert.throws(() => parseEurQualification(JSON.stringify(release)), /Invalid EUR qualification profile/);
+  assert.throws(
+    () => parseEurQualification(JSON.stringify({ ...staging5V2, expiresAt: provisional.expiresAt })),
+    /Invalid EUR qualification profile/,
+  );
+});
+
+test('Staging 5 v2 rejects a different Function, country scope or evidence record', () => {
+  for (const change of [
+    { functionsSourceCommit: 'b'.repeat(40) },
+    { countries: ['NL'] },
+    { countries: [...staging5V2.countries, 'BG'] },
+    { qualifiedAt: '2026-12-10T20:04:42Z' },
+    { evidenceRef: 'staging-insignia-staging-5-eur-nl-other' },
+  ]) {
+    assert.equal(parseEurQualification(JSON.stringify({ ...staging5V2, ...change })), null);
+  }
+});
 
 test('Staging 5 provisional EUR opens at its UTC start and closes at its exact deadline, including after reload', async () => {
   let at = new Date(provisional.qualifiedAt);

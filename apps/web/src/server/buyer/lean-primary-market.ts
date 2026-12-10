@@ -9,9 +9,8 @@ import {
 
 export const STAGING_5_EUR_RELEASE = resolveRuntimeReleaseProfile('staging-insignia-staging-5-6a32f870');
 const STAGING_5_EUR_MAX_WINDOW_MS = 45 * 60 * 1000;
-// Fill only from the reviewed final v2 record after the native checkout passes.
-// Hash JSON.stringify of the parsed record in parseEurReleaseQualification's field order.
-const staging5QualifiedEurDigest: string | null = null;
+// SHA-256 of the parsed v2 record for staging-insignia-staging-5-eur-nl-checkout-20261210.
+const staging5QualifiedEurDigest = 'cd45658225262bfdf71cec9f8e21039b80251f47aa7d8ee91369d0ee0b9cd645';
 
 export type LeanMarketAuthority = {
   shopId: string;
