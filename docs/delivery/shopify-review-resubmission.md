@@ -38,11 +38,65 @@ The 1 December Products/Billing fix is merged and verified on staging. [#781](ht
   reopened the chooser, and uploading artwork on retry succeeded. A signed USD 704.95 cart
   reached Shopify checkout at the same total. The cart was cleared, with zero payments or orders.
 
-Belgium and Spain switches, native Safari, and independent reviewer access remain open. The exact
-cause of the reviewer’s reported behavior remains unconfirmed. Staging EUR qualification remains
-blank. The owner-approved cutoff for the timed probe is under revision in the unmerged
-[Infra #28](https://github.com/Optidigi/infra/pull/28). See [delivery state](state.md#active-assignment)
-for production status. The operator retains the staging reports privately.
+Belgium and Spain switches and native Safari remain unobserved. The exact cause of the reviewer’s
+reported behavior remains unconfirmed. The independent reviewer identity and walkthrough, promoted
+order-scope readback and the owner's explicit production go remain open. See
+[delivery state](state.md#active-assignment) for the production freeze and privacy hold.
+
+### 10 December Staging 5 EUR qualification
+
+- **Cutoff rehearsal.** With [#844](https://github.com/Optidigi/insignia/pull/844) deployed and the
+  expired provisional setting effective, fresh config on the original NL/EUR fixture returned
+  HTTP 422 `UNSUPPORTED_MARKET` and recorded `EUR_PROFILE_UNAVAILABLE`. Scoped EUR proposal,
+  acceptance and authorization counts stayed at zero. USD fresh issuance and acceptance replay
+  returned HTTP 200. Both carts were verified empty and explicit blank was restored in source and
+  the running web. [Infra #34](https://github.com/Optidigi/infra/pull/34) ·
+  [Infra #35](https://github.com/Optidigi/infra/pull/35)
+- **Timed paid checkout.** On sole Active Staging 5 `1289858547713`, the original Online Store
+  publication on generation 3, epoch 0 and primary NL/EUR Market `115496583545` produced one
+  signed line for EUR 754.95 (EUR 749.95 base and EUR 5.00 customization). Checkout matched with
+  free shipping. One Bogus payment produced Shopify order **#1003** (`19102187651449`) at
+  20:04:07 UTC. Shopify and Insignia showed it as paid and in test mode. The durable purchase
+  held one customized line, the paid fact and the design payload bound to the accepted quote.
+  At 20:06:18 UTC the source and running web were verified blank and healthy, before the 20:38:16
+  UTC expiry. The controlled cart was empty, Shopify Admin showed no abandoned checkout, and
+  #1003 was retained. Optional validation probes were skipped.
+  [Infra #36](https://github.com/Optidigi/infra/pull/36) ·
+  [Infra #37](https://github.com/Optidigi/infra/pull/37)
+- **Final v2 live proof.** [Infra #38](https://github.com/Optidigi/infra/pull/38) changed only the
+  blank staging EUR setting. All three checks passed on head
+  `188ae7358b04003964c9fb9edbc9c7a829db55ff` with zero unresolved review threads. Infra
+  merged as `b00ed0800f61e2958913ea9ac2b1a89908c0da84` at 20:52:20 UTC and synced
+  successfully at 20:53:11 UTC. The synced setting and running web matched SHA-256
+  `cd45658225262bfdf71cec9f8e21039b80251f47aa7d8ee91369d0ee0b9cd645` for the
+  `eur-qualification-v2` record. Web and verifier matched [#849](https://github.com/Optidigi/insignia/pull/849),
+  main `33e9328b097fcec72da4b54abaada3c0a10108f5`. Application schema was 81 and queue schema
+  was 48. Shopify reads before and after deployment and after the cart check confirmed sole
+  Active version `1289858547713`. The five services were healthy and web and worker health
+  probes returned HTTP 200.
+- **Fresh v2 buyer check.** The clean profile reached the storefront password page. The operator
+  used the existing authorized storefront profile and started a fresh buyer session. The original
+  NL/EUR fixture produced one new accepted quote and one signed EUR 754.95 cart line. Shopify's
+  carrier matched the persisted authorization member byte for byte. Fresh release observations
+  matched the same owned transform and validation and Function source
+  `47527babe77a8db745a7f0cb03ad9e0cea787a07` as the paid run. The cart was emptied and
+  #1003 remained the sole fixture purchase with the same paid fact and design. This check ended
+  at the cart with zero new checkouts, orders or payments.
+
+### 10 December staging USD quote renewal
+
+The [#848 staging grant](https://github.com/Optidigi/insignia/pull/848) committed after a rollback
+rehearsal. A separate connection verified exactly 13 column-level INSERT privileges on
+`quote_authorization_renewals` for `insignia_runtime`. SELECT and the database-generated
+`created_at` default remained in place. Explicit INSERT on `created_at`, table-wide INSERT,
+UPDATE, DELETE, TRUNCATE and grant option stayed denied.
+
+The actual US/USD fixture accepted USD 704.95 with one signed cart line. The cart was still valid,
+so the operator exercised the normal app-proxy renewal command directly. Renewal and the same-key
+retry each returned HTTP 200 with the same accepted quote, replacement set, cart application and
+signed bucket. Readback found one new renewal, set and application, with zero extra rows on retry.
+The cart was emptied and the fixture order count stayed at zero. The operator retains the staging
+reports privately. Production changes still require a separate owner go.
 
 ### 10 December reviewer access audit
 
