@@ -7,7 +7,9 @@ The last resubmission was on 30 November 2026. Review is paused. The Partner Das
 ## 9 December review feedback
 
 The following items are open. Shopify reported the storefront behavior below. Independent
-verification of the December paths is pending.
+verification of the December paths is pending. The Market switch and Browse files fixes are merged to
+`main`. The table tracks native reviewer-path evidence and production promotion.
+[#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
 | Requirement | Reviewer finding and resubmission check |
 | --- | --- |
