@@ -272,6 +272,14 @@ export const FUNCTION_BUILDS = {
 export const CURRENT_FUNCTION_BUILD = rustRefreshFunctions;
 
 const profiles = {
+  /** Inactive Insignia Staging candidate from main 6a32f870. App Management readback found only
+   * the theme extension configuration changed from insignia-staging-4. */
+  'staging-insignia-staging-5-6a32f870': {
+    versionId: '1289858547713',
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: rustRefreshFunctions,
+    app: SHOPIFY_APPS.staging,
+  },
   /** "Insignia Staging" (shopify.app.staging.toml), version `insignia-staging-4`
    * (gid://shopify/Version/1284106977281), released on 2026-12-07 from main 47527bab: both Function
    * extensions built with Rust 1.100.1 (byte-identical to the rustRefreshFunctions pins), theme files
