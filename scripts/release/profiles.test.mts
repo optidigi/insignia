@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestFn } from 'node:test';
 import test from 'node:test';
-import { createReleaseVerificationClient } from '../../apps/web/src/server/admin/release-verification.ts';
+import {
+  createReleaseVerificationClient,
+  parseReleaseVerificationRequest,
+} from '../../apps/web/src/server/admin/release-verification.ts';
 import historicalModules from '../../deployment/m5-runtime/native-function-module-baseline.json' with { type: 'json' };
 import {
   SHOPIFY_APPS as RUNTIME_SHOPIFY_APPS,
@@ -526,6 +529,34 @@ test('Insignia Staging version 4 runs the rustRefreshFunctions build with the st
     () => assertProfileAppIdentity(staging, { SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId }),
     /release_profile_app_mismatch/,
   );
+});
+
+test('Insignia Staging version 5 keeps the version 4 app, grants and Function build', () => {
+  const name = 'staging-insignia-staging-5-6a32f870';
+  const previous = releaseProfile('staging-insignia-staging-4');
+  const staging = releaseProfile(name);
+  assert.deepEqual(staging, { ...previous, versionId: '1289858547713' });
+  assert.equal(staging.functions, previous.functions);
+  assert.deepEqual(resolveRuntimeReleaseProfile(name), {
+    ...resolveRuntimeReleaseProfile('staging-insignia-staging-4'),
+    name,
+    activeVersionRef: '1289858547713',
+  });
+  const request = {
+    requestId: randomUUID(),
+    binding: {
+      shopId: 'synthetic-tenant',
+      installationGeneration: '1',
+      appClientId: staging.app.appClientId,
+      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+      authorizationEpoch: 0,
+      externalInstallationId: 'gid://shopify/AppInstallation/321',
+    },
+    expectedActiveAppVersionRef: staging.versionId,
+    deadlineMs: Date.now() + 60_000,
+  };
+  assert.deepEqual(parseReleaseVerificationRequest(request, staging.versionId), request);
+  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
 });
 
 test("the Insignia Staging profile is the staging app with production's scopes and Function build", () => {
