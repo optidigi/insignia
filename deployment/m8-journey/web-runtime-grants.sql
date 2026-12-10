@@ -27,6 +27,8 @@ DO $$ BEGIN
   END IF;
   IF EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public' AND p.prosecdef AND p.prorettype<>'pg_catalog.trigger'::regtype
+    -- The signing split grants this exact scoped function to the web LOGIN.
+    AND p.oid IS DISTINCT FROM pg_catalog.to_regprocedure('public.signing_key_scope(text,bigint,boolean)')
     AND has_function_privilege('insignia_runtime',p.oid,'EXECUTE')) THEN
     RAISE EXCEPTION 'unqualified_web_security_definer';
   END IF;
