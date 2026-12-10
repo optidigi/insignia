@@ -2161,6 +2161,8 @@ function DesignerSession({
         <dialog
           className={dialogClassName}
           onCancel={(e) => {
+            // Dismissing a file picker sends a bubbling cancel from its input.
+            if (e.target !== e.currentTarget) return;
             e.preventDefault();
             requestCloseModal();
           }}

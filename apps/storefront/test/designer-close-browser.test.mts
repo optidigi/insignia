@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { type TestContext, test } from 'node:test';
 import { build } from 'esbuild';
-import { type BrowserType, chromium, firefox, type Page } from 'playwright';
+import { type Browser, type BrowserType, chromium, firefox, type Page } from 'playwright';
 import { serverPort } from './support.mts';
 
 const config = {
@@ -81,12 +81,39 @@ const buildSources = () =>
     `window.addEventListener('message',(event)=>{if(window.insigniaUnresponsive)event.stopImmediatePropagation();else if(window.insigniaCloseDelay&&event.isTrusted&&event.data?.type==='insignia:designer:request-close'){event.stopImmediatePropagation();setTimeout(()=>window.dispatchEvent(new MessageEvent('message',{data:event.data,origin:event.origin,source:event.source})),window.insigniaCloseDelay)}});\n${frame.outputFiles[0]?.text ?? ''}`,
   ]));
 
-async function openDesignerPage(t: TestContext, engine: BrowserType) {
+async function openDesignerPage(t: TestContext, engine: BrowserType, { needsArtwork = false } = {}) {
   const [host, frameSource] = await buildSources();
+  const product = needsArtwork ? { ...config, positions: [{ ...config.positions[0], name: 'Placement 1' }] } : config;
+  const previewUrl = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/%3E';
   const html = `<!doctype html><html><body><p>Shopify product page</p><script type="module">
  import {createDesignerFrame} from '/host.js';
  window.designerClosed=0;
- window.openDesigner=()=>{window.liveFrame=createDesignerFrame({config:${JSON.stringify(config)},locale:'en',initialPrints:[{id:'chest',method:'print',size:0,artworkId:'asset'}],initialArtworks:[{id:'asset',name:'Logo.png',url:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/%3E',width:100,height:100}],ports:{artwork:{upload:(file,request)=>{request.onProgress?.('uploading');window.uploadSignal=request.signal;return new Promise((resolve,reject)=>{request.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true})})}},cart:{commit:()=>new Promise(()=>{})}},onClose(){window.designerClosed++}})};
+ const needsArtwork = ${needsArtwork};
+ const previewUrl = ${JSON.stringify(previewUrl)};
+ window.openDesigner = () => {
+   window.liveFrame = createDesignerFrame({
+     config: ${JSON.stringify(product)},
+     locale: 'en',
+     initialPrints: [{ id: 'chest', method: 'print', size: 0, artworkId: needsArtwork ? null : 'asset' }],
+     initialArtworks: needsArtwork ? [] : [{ id: 'asset', name: 'Logo.png', url: previewUrl, width: 100, height: 100 }],
+     ports: {
+       artwork: {
+         upload(file, request) {
+           if (needsArtwork) {
+             return Promise.resolve({ id: 'uploaded', name: file.name, url: previewUrl, width: 100, height: 100 });
+           }
+           request.onProgress?.('uploading');
+           window.uploadSignal = request.signal;
+           return new Promise((resolve, reject) => {
+             request.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+           });
+         },
+       },
+       cart: { commit: () => new Promise(() => {}) },
+     },
+     onClose() { window.designerClosed++; },
+   });
+ };
  window.openDesigner();
  </script></body></html>`;
   const server = createServer((request, response) => {
@@ -111,15 +138,47 @@ async function openDesignerPage(t: TestContext, engine: BrowserType) {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const browser = await engine.launch({ headless: true });
+  let browser: Browser | undefined;
   t.after(async () => {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    try {
+      await browser?.close();
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    }
   });
+  browser = await engine.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt`);
   return page;
 }
+
+test('Browse files keeps the artwork dialog open when the chooser is cancelled and lets buyers retry', async (t) => {
+  const page = await openDesignerPage(t, chromium, { needsArtwork: true });
+  const frame = page.frameLocator('dialog > iframe');
+  const artworkDialog = frame.getByRole('dialog', { name: 'Artwork for Placement 1' });
+  const browse = artworkDialog.getByRole('button', { name: 'browse files', exact: true });
+  await frame.getByRole('button', { name: 'Choose artwork', exact: true }).click();
+  await artworkDialog.waitFor();
+
+  const [firstChooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), browse.click()]);
+  // Playwright intercepts the chooser. Replay the browser's bubbling event for dismissing it.
+  await firstChooser.element().dispatchEvent('cancel', { bubbles: true, cancelable: false, composed: false });
+  assert.equal(await artworkDialog.isVisible(), true, 'cancelling the file picker must leave the uploader open');
+
+  const [retryChooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5000 }),
+    browse.press('Enter'),
+  ]);
+  await retryChooser.setFiles({
+    name: 'Logo.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100"/></svg>',
+    ),
+  });
+  await artworkDialog.waitFor({ state: 'detached' });
+  await frame.getByRole('button', { name: 'Logo.svg Change', exact: true }).waitFor();
+});
 
 // Focus can leave the srcdoc document (for example Shift+Tab out of the frame).
 // Programmatic focus is not user activation, as with repeated Escape presses.
@@ -208,15 +267,17 @@ for (const engine of [chromium, firefox])
       await closeQuestion.waitFor({ state: 'detached' });
     }
 
-    // A rejected upload's error stays in the upload dialog. Escape and a host close request
-    // (the outer dialog's cancel, e.g. Android back) both close that nested dialog first.
-    for (const route of ['keyboard', 'host'] as const) {
+    // A rejected upload's error stays in the upload dialog. Escape, a native dialog close
+    // request and a host close request all close the nested dialog first.
+    for (const route of ['keyboard', 'dialog', 'host'] as const) {
       await frame.locator('#artwork-chest').click();
       await frame
         .locator('input[type=file]')
         .setInputFiles({ name: 'doc.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
       await frame.getByText('Choose a PNG, JPG or SVG image.').waitFor();
       if (route === 'keyboard') await page.keyboard.press('Escape');
+      else if (route === 'dialog')
+        await frame.locator('.artwork-dialog').evaluate((dialog) => (dialog as HTMLDialogElement).requestClose());
       else await page.locator('dialog').first().dispatchEvent('cancel');
       await frame.locator('.artwork-dialog').waitFor({ state: 'detached', timeout: 2000 });
       await frame.locator('#artwork-chest:focus').waitFor();
