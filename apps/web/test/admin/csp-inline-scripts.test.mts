@@ -17,20 +17,26 @@ const repository = join(web, '../..');
 const sha256 = (script: string) => `sha256-${createHash('sha256').update(script).digest('base64')}`;
 
 function builtClientDirectives(): Map<string, string> {
-  const source = readFileSync(join(web, 'dist/server/entry.mjs'), 'utf8');
+  const server = join(web, 'dist/server');
   const key = '"clientDirectives":';
-  const start = source.indexOf(key);
-  assert.notEqual(start, -1, 'Run the ordinary web build first: the server manifest lists no client directives');
-  let depth = 0;
-  let end = start + key.length;
-  for (; end < source.length; end++) {
-    const character = source[end];
-    if (character === '"') {
-      for (end++; source[end] !== '"'; end++) if (source[end] === '\\') end++;
-    } else if (character === '[') depth++;
-    else if (character === ']' && --depth === 0) break;
+  // Astro can bundle its manifest in the entrypoint or in a server chunk.
+  for (const file of readdirSync(server, { recursive: true, encoding: 'utf8' })) {
+    if (!file.endsWith('.mjs')) continue;
+    const source = readFileSync(join(server, file), 'utf8');
+    const start = source.indexOf(key);
+    if (start === -1) continue;
+    let depth = 0;
+    let end = start + key.length;
+    for (; end < source.length; end++) {
+      const character = source[end];
+      if (character === '"') {
+        for (end++; end < source.length && source[end] !== '"'; end++) if (source[end] === '\\') end++;
+      } else if (character === '[') depth++;
+      else if (character === ']' && --depth === 0) break;
+    }
+    return new Map(JSON.parse(source.slice(start + key.length, end + 1)) as [string, string][]);
   }
-  return new Map(JSON.parse(source.slice(start + key.length, end + 1)) as [string, string][]);
+  assert.fail('Run the ordinary web build first: the server manifest lists no client directives');
 }
 
 async function islandScript(): Promise<string> {
