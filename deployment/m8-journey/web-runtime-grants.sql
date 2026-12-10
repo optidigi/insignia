@@ -88,9 +88,12 @@ GRANT UPDATE(version,payload,expires_at) ON public.design_drafts TO insignia_run
 GRANT DELETE ON public.quote_proposals TO insignia_runtime;
 GRANT UPDATE(observed_fingerprint,status) ON public.cart_applications TO insignia_runtime;
 GRANT UPDATE(application_id,declined_at) ON public.buyer_commands TO insignia_runtime;
--- Initial authorization INSERT also runs the renewal-aware trigger.
--- Read existing renewal identity only; this correction adds no renewal-write permission.
+-- Initial authorization INSERT also reads this table through the renewal-aware trigger.
+-- Renewal appends a row for the new set. PostgreSQL supplies created_at.
 GRANT SELECT ON public.quote_authorization_renewals TO insignia_runtime;
+GRANT INSERT(set_id,quote_id,shop_id,installation_generation,owner_binding,idempotency_key,request_digest,
+ material_hash,issued_at,issued_date,issued_day,shop_timezone,valid_through_day)
+ ON public.quote_authorization_renewals TO insignia_runtime;
 -- linkQuote preserves the original owned design before checkout; not an order/payment fact.
 GRANT SELECT ON public.purchase_offer_payloads TO insignia_runtime;
 GRANT INSERT(shop_id,installation_generation,quote_id,collected_at,expires_at,payload)

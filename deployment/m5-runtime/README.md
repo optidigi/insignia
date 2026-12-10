@@ -508,6 +508,27 @@ DB=insignia-staging-db-1   # production: insignia-prod-db-1
 psql_owner() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c lock_timeout=5s' $DB psql -X -U insignia -d insignia"; }
 ```
 
+### Enable quote renewal on existing Staging 5
+
+Apply the staging quote renewal grant as a separate schema-owner operation after review, outside the timed EUR probe window. The script requires the exact schema 81 ledger through `20261210000100`, the owner of the ledger and renewal table, and the existing restricted `insignia_runtime` login with renewal SELECT. It refuses broader renewal write privileges. Fresh installations receive the column grant during web role provisioning. [Staging SQL](../m8-journey/staging-quote-renewal-grant.sql), [web role provisioning](../m8-journey/web-runtime-grants.sql).
+
+1. Confirm the target is the current Staging 5 database in `insignia-staging-db-1` and record its ledger and ACL baselines read-only. Use the reviewed SQL from the exact Insignia commit. Apply only this file, since full provisioning includes policies and earlier grant setup.
+2. Dry run with the transaction rolled back. After a successful dry run, apply the same reviewed file.
+
+   ```sh
+   set -o pipefail
+   sql=deployment/m8-journey/staging-quote-renewal-grant.sql
+   staging_psql() {
+     ssh -o BatchMode=yes prod 'docker exec -i insignia-staging-db-1 psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia'
+   }
+   sed 's/^COMMIT;$/ROLLBACK;/' "$sql" | staging_psql
+   # Apply in the approved staging window after checking the dry run.
+   staging_psql < "$sql"
+   ```
+
+3. Read back the column ACL delta. Expect 13 new `INSERT` column privileges without grant option for `insignia_runtime` on `public.quote_authorization_renewals`, exactly the columns named in the file. Verify `created_at` still uses its default and explicit INSERT on it is denied. Table-level INSERT, UPDATE, DELETE and TRUNCATE must be denied. Compare the ledger, relation, function, membership, schema and policy readbacks with the baseline. Only the column ACL digest should change.
+4. In the approved no-payment USD fixture, accept a fresh signed quote and use the owning buyer session to renew over the normal Shopify app proxy with its observed groups. Retry the identical body and idempotency key over a fresh connection. Compare both successful responses for the same quote, replacement set, application and signed buckets. Read back one renewal and one additional authorization set for that quote, and compare the original accepted quote with its baseline. If the test applied a line, clear the fixture cart and verify it is empty. Finish at the cart.
+
 ## Bounded deployment and recovery sequence
 
 1. Qualify exact candidate CI/artifact/Compose identity, current privileges, same-database endpoints, actual schema and current source compatibility. Verify any existing permission covers named services/effects; group genuinely missing owner inputs once. Secret-bearing renders, tokens and credentials stay private.
