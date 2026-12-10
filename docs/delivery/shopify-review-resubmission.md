@@ -33,13 +33,27 @@ The 1 December Products/Billing fix is merged and verified on staging. [#781](ht
   the unavailable explanation in the unsupported Philippines context and opened Designer in
   the qualified US context. Native purchase controls stayed hidden on the required-customization
   product and were available on the ordinary product checked in the US.
+- **Belgium and Spain selector paths (5.1.2).** On the Staging 5 USD dev fixture, the live
+  Shopify selector in Chromium switched from both the Philippines and the United States to each
+  of Belgium and Spain, configured as secondary USD Markets. All four switches led to config
+  HTTP 422 and the unavailable explanation before artwork. Native Add to cart, Buy it now and
+  accelerated checkout controls stayed hidden on the required product throughout the refusals.
+  Spain → United States restored the `/en-us/` cart root and localized app proxy. Config returned
+  HTTP 200 in USD and Designer opened in place. The cart stayed empty, with zero checkouts,
+  orders or payments in this run. The separate [EUR qualification](#10-december-staging-5-eur-qualification)
+  used the Netherlands fixture. Belgium and Spain in EUR remain unverified.
 - **Artwork and checkout.** A pointer click opened the actual Chromium file chooser. Cancel
   kept the artwork dialog open and focus on **Browse files**. Pointer and keyboard retries
   reopened the chooser, and uploading artwork on retry succeeded. A signed USD 704.95 cart
   reached Shopify checkout at the same total. The cart was cleared, with zero payments or orders.
+- **Earlier chooser checks (2.1.1).** On the fix candidate in the Designer iframe, Linux Firefox's
+  native GTK picker opened, Escape left the uploader open, Enter reopened the picker and an SVG
+  attached. Playwright WebKit on Linux passed the automated iframe regression with chooser
+  interception, a replayed cancellation event and a fixture upload. The owner confirmed Safari
+  was unavailable. The native Safari chooser remains unverified. [#834](https://github.com/Optidigi/insignia/pull/834)
 
-Belgium and Spain switches and native Safari remain unobserved. The exact cause of the reviewer’s
-reported behavior remains unconfirmed. The independent reviewer identity and walkthrough, promoted
+The exact reviewer localization path remains open. The cause of the reviewer's reported chooser
+failure remains unconfirmed. The independent reviewer identity and walkthrough, promoted
 order-scope readback and the owner's explicit production go remain open. See
 [delivery state](state.md#active-assignment) for the production freeze and privacy hold.
 
