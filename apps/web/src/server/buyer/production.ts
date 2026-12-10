@@ -112,7 +112,14 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   const clock = input.clock ?? (() => new Date());
   const release = resolveRuntimeReleaseProfile(input.env.INSIGNIA_RELEASE_PROFILE);
   const staging5 = release.name === STAGING_5_EUR_RELEASE.name;
-  const configuredEur = parseEurQualification(input.env.INSIGNIA_EUR_NL_QUALIFICATION);
+  let configuredEur: ReturnType<typeof parseEurQualification>;
+  try {
+    configuredEur = parseEurQualification(input.env.INSIGNIA_EUR_NL_QUALIFICATION);
+  } catch (error) {
+    // The provisional switch must fail closed for EUR while the restarted buyer serves USD and replay.
+    if (!staging5) throw error;
+    configuredEur = null;
+  }
   const provisional =
     configuredEur?.version === 'eur-nl-qualification-v1' &&
     configuredEur.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef;

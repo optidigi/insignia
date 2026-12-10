@@ -178,8 +178,10 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     'inventory-product',
     'inventory-stale',
     'staging-eur',
+    'staging-usd-corrupt-eur',
   ] as const) {
     const staging = drift === 'staging-eur';
+    const stagingRelease = staging || drift === 'staging-usd-corrupt-eur';
     const { input, authority, advance } = catalogFixture(
       [],
       staging
@@ -219,9 +221,9 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       expiresAt: new Date(deadline).toISOString(),
       evidenceRef: 'staging-5-provisional',
     };
-    if (staging) {
+    if (stagingRelease) {
       input.env.INSIGNIA_RELEASE_PROFILE = release.name;
-      input.env.INSIGNIA_EUR_NL_QUALIFICATION = JSON.stringify(provisional);
+      input.env.INSIGNIA_EUR_NL_QUALIFICATION = staging ? JSON.stringify(provisional) : '{';
       input.env.SHOPIFY_CLIENT_ID = release.app.appClientId;
       input.env.INSIGNIA_SHOPIFY_APP_ID = release.app.appId;
       input.env.APP_URL = release.app.appOrigin;
@@ -363,8 +365,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       shopId,
       installationGeneration,
       appClientId: appKey,
-      sourceCommit: staging ? release.functionsSourceCommit : 'a'.repeat(40),
-      appVersionRef: staging ? release.activeVersionRef : '100',
+      sourceCommit: stagingRelease ? release.functionsSourceCommit : 'a'.repeat(40),
+      appVersionRef: stagingRelease ? release.activeVersionRef : '100',
       devPreviewRef: null,
       transform: {
         functionId: 'transform',
@@ -393,7 +395,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     };
     const attestation: FunctionArtifactAttestation = {
       ...build,
-      appVersionRef: staging ? release.activeVersionRef : '100',
+      appVersionRef: stagingRelease ? release.activeVersionRef : '100',
       devPreviewRef: null,
       evidenceKind: 'RELEASE_BOUND',
       observedAt: now.toISOString(),
@@ -711,15 +713,22 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         assert.equal(facts, 1);
         assert.equal(signerRequests, 3);
 
-        const noDeadline = createProductionBuyerServices({
-          ...input,
-          env: {
-            ...input.env,
-            INSIGNIA_EUR_NL_QUALIFICATION: JSON.stringify({ ...provisional, expiresAt: undefined }),
-          },
-        });
-        await assert.rejects(() => accept('no-deadline', noDeadline), unavailable);
-        assert.deepEqual((await accept('before', noDeadline)).buckets, accepted.buckets);
+        for (const raw of [
+          undefined,
+          '{',
+          JSON.stringify({ ...provisional, expiresAt: undefined }),
+          JSON.stringify({ ...provisional, authorizationEpoch: '0' }),
+          JSON.stringify({ ...provisional, authorizationEpoch: -1 }),
+        ]) {
+          const restarted = createProductionBuyerServices({
+            ...input,
+            env: { ...input.env, INSIGNIA_EUR_NL_QUALIFICATION: raw },
+          });
+          await assert.rejects(() => accept('bad-config', restarted), unavailable);
+          await assert.rejects(() => renew('renew-bad-config', restarted), unavailable);
+          assert.deepEqual((await accept('before', restarted)).buckets, accepted.buckets);
+          assert.deepEqual((await renew('renew-before', restarted)).buckets, renewal.buckets);
+        }
       });
       continue;
     }
