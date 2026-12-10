@@ -143,7 +143,10 @@ function eurCheck(raw: string, profile: ReturnType<typeof resolveRuntimeReleaseP
   } catch {
     return { label, ok: false, details: ['not a valid EUR qualification value (web would refuse to start)'] };
   }
-  if (!record) return { label, ok: true, details: ['empty: EUR is disabled'] };
+  if (!record)
+    return raw === ''
+      ? { label, ok: true, details: ['empty: EUR is disabled'] }
+      : { label, ok: false, details: ['invalid provisional EUR qualification (web would keep EUR disabled)'] };
   if (!profile) return { label, ok: false, details: ['no reviewed release profile to compare with'] };
   const details = [
     ...(record.activeVersionRef === profile.activeVersionRef

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActiveQuoteTenant } from '@insignia/application';
-import type { PrimaryMarketSnapshot } from '@insignia/shopify';
+import { type PrimaryMarketSnapshot, resolveRuntimeReleaseProfile } from '@insignia/shopify';
 import {
   createLeanPrimaryMarketAdmission,
   EUROZONE_COUNTRIES,
@@ -25,9 +25,10 @@ const tenant: ActiveQuoteTenant = {
   authorizationGeneration: generation,
   authorizationEpoch: 1,
 };
-const expectedRelease = { activeVersionRef: '12345', functionsSourceCommit: 'a'.repeat(40) };
+const expectedRelease = resolveRuntimeReleaseProfile('native-qa-guidance-81434785');
 const profile = {
-  ...expectedRelease,
+  activeVersionRef: expectedRelease.activeVersionRef,
+  functionsSourceCommit: expectedRelease.functionsSourceCommit,
   version: 'eur-nl-qualification-v1',
   shopId: 'tenant',
   shopifyShopGid: tenant.shopifyShopGid,
@@ -178,7 +179,8 @@ test('legacy EUR distinguishes a secondary storefront Market from drift in the q
 
 // Release-level EUR qualification (owner decision D4, 16 Nov 2026): any EUR shop, eurozone buyers.
 const v2 = {
-  ...expectedRelease,
+  activeVersionRef: expectedRelease.activeVersionRef,
+  functionsSourceCommit: expectedRelease.functionsSourceCommit,
   version: 'eur-qualification-v2',
   countries: [...EUROZONE_COUNTRIES],
   qualifiedAt: '2026-11-05T10:00:00Z',
@@ -188,6 +190,103 @@ const setupV2 = (observed = snapshot, change: Record<string, unknown> = {}) =>
   setup(observed, parseEurQualification(JSON.stringify({ ...v2, ...change })));
 const unsupportedMarket = { name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKET' };
 const outage = (error: unknown) => error instanceof Error && error.name !== 'BuyerRejectedError';
+
+const staging5 = resolveRuntimeReleaseProfile('staging-insignia-staging-5-6a32f870');
+const stagingTenant = {
+  ...tenant,
+  shopId: 'f750a99a-ae30-43b6-94d8-ed4d40cf7d27',
+  shopifyShopGid: 'gid://shopify/Shop/105755738489',
+};
+const provisional = {
+  ...profile,
+  ...stagingTenant,
+  activeVersionRef: '1289858547713',
+  functionsSourceCommit: '47527babe77a8db745a7f0cb03ad9e0cea787a07',
+  qualifiedAt: '2026-11-05T10:15:00Z',
+  expiresAt: '2026-11-05T11:00:00Z',
+};
+const stagingTarget = { ...target, tenant: stagingTenant };
+const stagingSnapshot: PrimaryMarketSnapshot = {
+  ...snapshot,
+  shopId: stagingTenant.shopId,
+  shopifyShopId: '105755738489',
+  observedAt: '2026-11-05T10:59:00Z',
+  freshUntil: '2026-11-05T11:04:00Z',
+};
+const stagingAdmission = (
+  clock: () => Date,
+  change: Record<string, unknown> = {},
+  observe = async () => stagingSnapshot,
+) =>
+  createLeanPrimaryMarketAdmission({
+    scope: stagingTenant,
+    active: async () => ({ ...authority, ...stagingTenant, shopifyShopId: stagingSnapshot.shopifyShopId }),
+    observe,
+    clock,
+    eurQualification: parseEurQualification(JSON.stringify({ ...provisional, ...change })),
+    expectedRelease: staging5,
+  });
+
+test('Staging 5 provisional EUR opens at its UTC start and closes at its exact deadline, including after reload', async () => {
+  let at = new Date(provisional.qualifiedAt);
+  const clock = () => at;
+  await stagingAdmission(clock, {}, async () => ({
+    ...stagingSnapshot,
+    observedAt: provisional.qualifiedAt,
+    freshUntil: '2026-11-05T10:20:00Z',
+  })).assertSupported(stagingTarget);
+  at = new Date('2026-11-05T10:59:59.999Z');
+  const admission = stagingAdmission(clock);
+  await admission.assertSupported(stagingTarget);
+  at = new Date(provisional.expiresAt);
+  await assert.rejects(() => admission.assertSupported(stagingTarget), unsupportedMarket);
+  at = new Date(+at + 1);
+  await assert.rejects(() => stagingAdmission(clock).assertSupported(stagingTarget), unsupportedMarket);
+  // A read already in flight has to recheck the wall clock on return.
+  at = new Date('2026-11-05T10:59:59.999Z');
+  const inFlight = stagingAdmission(clock, {}, async () => {
+    at = new Date(provisional.expiresAt);
+    return stagingSnapshot;
+  });
+  await assert.rejects(() => inFlight.assertSupported(stagingTarget), unsupportedMarket);
+});
+
+test('a retained or mis-scoped Staging 5 v1 value cannot open EUR', async () => {
+  const clock = () => new Date('2026-11-05T10:59:59.999Z');
+  for (const change of [
+    { expiresAt: undefined },
+    { expiresAt: '2026-11-05T11:00:00+00:00' },
+    { expiresAt: '2026-11-31T11:00:00Z' },
+    { expiresAt: '2026-11-05T11:00:00.001Z' },
+    { expiresAt: '2026-11-05T10:15:00Z' },
+    { qualifiedAt: '2026-11-05T11:00:00Z', expiresAt: '2026-11-05T11:01:00Z' },
+    { shopId: 'other' },
+    { shopifyShopGid: 'gid://shopify/Shop/999' },
+  ]) {
+    await assert.rejects(() => stagingAdmission(clock, change).assertSupported(stagingTarget), /qualification/);
+  }
+  for (const change of [{ shopId: 'other' }, { shopifyShopGid: 'gid://shopify/Shop/999' }]) {
+    assert.equal(parseEurQualification(JSON.stringify({ ...provisional, ...change })), null);
+  }
+  for (const change of [
+    { functionsSourceCommit: 'b'.repeat(40) },
+    { installationGeneration: '2' },
+    { authorizationGeneration: '22222222-2222-4222-8222-222222222222' },
+    { authorizationEpoch: 2 },
+    { primaryMarketGid: 'gid://shopify/Market/99' },
+  ]) {
+    await assert.rejects(() => stagingAdmission(clock, change).assertSupported(stagingTarget), /qualification/);
+  }
+  await assert.rejects(
+    () => stagingAdmission(clock).assertSupported({ ...stagingTarget, country: 'BE' }),
+    unsupportedMarket,
+  );
+  await stagingAdmission(clock, { expiresAt: undefined }, async () => ({
+    ...stagingSnapshot,
+    shopCurrency: 'USD',
+    countryCodes: ['US'],
+  })).assertSupported({ ...stagingTarget, currency: 'USD', shopCurrency: 'USD', country: 'US' });
+});
 
 test('v2 parsing is exact: known keys, two-letter uppercase countries, non-empty, no duplicates', () => {
   assert.equal(parseEurQualification(undefined), null);
@@ -206,6 +305,7 @@ test('v2 parsing is exact: known keys, two-letter uppercase countries, non-empty
     { functionsSourceCommit: 'abc' },
     { qualifiedAt: '2026-11-05' },
     { evidenceRef: '' },
+    { expiresAt: provisional.expiresAt },
     { unexpected: true },
   ])
     assert.throws(() => parseEurQualification(JSON.stringify({ ...v2, ...change })), /profile/, JSON.stringify(change));
@@ -215,6 +315,10 @@ test('v2 parsing is exact: known keys, two-letter uppercase countries, non-empty
   assert.deepEqual(
     parseEurQualification(JSON.stringify(profile)),
     parseEurNetherlandsQualification(JSON.stringify(profile)),
+  );
+  assert.throws(
+    () => parseEurQualification(JSON.stringify({ ...profile, expiresAt: provisional.expiresAt })),
+    /profile/,
   );
 });
 
