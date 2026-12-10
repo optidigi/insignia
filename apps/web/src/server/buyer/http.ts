@@ -41,6 +41,7 @@ import {
   proposalStage,
   proposalTiming,
 } from './diagnostics.ts';
+import { registerBuyerHandoff } from './response-handoff.ts';
 import { type BuyerServices, buyerResponseIssuanceGuard } from './service.ts';
 
 const logger = createObservability().logger;
@@ -259,10 +260,10 @@ async function handleRequest(
   let outcome: BuyerTimingDiagnostic['outcome'] = 'failure';
   let issuanceBody: unknown;
   let timing: BuyerTimingDiagnostic | undefined;
-  const respond = (body: unknown, status = 200) =>
+  const respond = (body: unknown, status = 200, headers?: Headers) =>
     Response.json(status < 400 ? parseBuyerResponse(route, body) : body, {
       status,
-      headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
+      headers: headers ?? { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
     });
   const emitTiming = () => {
     try {
@@ -288,7 +289,7 @@ async function handleRequest(
           `insignia;dur=${timing.totalMs};desc="${requestId}"${cache ? `, cache;desc="${cache}"` : ''}`,
         );
         if (completed) {
-          // For a provisional response, wait for the handler's cutoff decision before logging the outcome.
+          // For a provisional response, wait for the middleware cutoff decision before logging the outcome.
           if (deferDiagnostic) setImmediate(emitTiming);
           else emitTiming();
         }
@@ -378,14 +379,7 @@ async function handleRequest(
     }
     throw new HttpError(404, 'NOT_FOUND');
   };
-  try {
-    const response = await dispatch();
-    const assertIssuanceOpen = buyerResponseIssuanceGuard(issuanceBody);
-    finishTiming(response, Boolean(assertIssuanceOpen));
-    // The transport takes custody after this return. Check after serialization and timing headers.
-    assertIssuanceOpen?.();
-    return response;
-  } catch (error) {
+  const reject = (error: unknown, lateResponse?: Response) => {
     outcome = 'failure';
     if (timing?.outcome === 'success') timing.outcome = outcome;
     const failure = classifyFailure(error);
@@ -440,9 +434,29 @@ async function handleRequest(
         ...(failure.retryable ? { retryable: true } : {}),
       },
       failure.status,
+      lateResponse?.headers,
     );
     if (failure.retryAfter) response.headers.set('Retry-After', failure.retryAfter);
-    finishTiming(response);
+    if (!lateResponse) finishTiming(response);
     return response;
+  };
+  try {
+    const response = await dispatch();
+    const assertIssuanceOpen = buyerResponseIssuanceGuard(issuanceBody);
+    finishTiming(response, Boolean(assertIssuanceOpen));
+    if (assertIssuanceOpen) {
+      assertIssuanceOpen();
+      registerBuyerHandoff(response, () => {
+        try {
+          assertIssuanceOpen();
+          return response;
+        } catch (error) {
+          return reject(error, response);
+        }
+      });
+    }
+    return response;
+  } catch (error) {
+    return reject(error);
   }
 }

@@ -1,4 +1,5 @@
-import { defineMiddleware } from 'astro:middleware';
+import { defineMiddleware } from 'astro/middleware';
+import { finalizeBuyerResponse } from './server/buyer/response-handoff.ts';
 import { ensureCustomerArtworkNotificationRuntime } from './server/customer-artwork/notification-runtime.ts';
 
 /** Transport and sniffing hardening for every response; route-specific headers are left untouched. */
@@ -17,5 +18,5 @@ export const onRequest = defineMiddleware(async (_context, next) => {
   } catch {
     // Immutable headers (a fetched passthrough) keep their own policy.
   }
-  return response;
+  return finalizeBuyerResponse(response);
 });

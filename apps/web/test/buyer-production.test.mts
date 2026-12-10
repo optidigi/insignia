@@ -14,10 +14,15 @@ type Input = Omit<ProductionBuyerInputs, 'core' | 'clock' | 'readVariantAvailabi
 
 import assert from 'node:assert/strict';
 import { createHash, createHmac, createPrivateKey, randomUUID, sign } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
 import { resolveRuntimeReleaseProfile } from '@insignia/shopify';
+import { createRequestFromNodeRequest, writeResponse } from 'astro/app/node';
+import { createContext } from 'astro/middleware';
+import { onRequest } from '../src/middleware.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
@@ -852,6 +857,83 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           timingHeader.mock.restore();
           input.core.buyers.finishApplication = finishApplication;
         }
+
+        await stagingCase.test(
+          'Astro hands the Node adapter no carriers when HSTS reaches cutoff',
+          async (adapterCase) => {
+            const timingOutcomes: string[] = [];
+            adapterCase.mock.method(input.core.buyers, 'finishApplication', async () => ({
+              applicationId: randomUUID(),
+            }));
+            const server = createServer(async (incoming, outgoing) => {
+              const request = createRequestFromNodeRequest(incoming);
+              const route = new URL(request.url).pathname.slice('/api/artwork/v1/'.length);
+              const response = await onRequest(createContext({ request, defaultLocale: 'en' }), () =>
+                handleBuyerRequest(
+                  request,
+                  { ...buyer, accept: services.accept, renew: services.renew },
+                  route,
+                  () => {},
+                  (timing) => timingOutcomes.push(timing.outcome),
+                ),
+              );
+              assert.ok(response);
+              await writeResponse(response, outgoing);
+            });
+            server.listen(0, '127.0.0.1');
+            adapterCase.after(
+              () =>
+                new Promise<void>((resolve, reject) => {
+                  server.close((error) => (error ? reject(error) : resolve()));
+                }),
+            );
+            await once(server, 'listening');
+            const address = server.address();
+            assert.ok(address && typeof address !== 'string');
+            const send = (path: string, body: object, idempotencyKey: string) =>
+              fetch(`http://127.0.0.1:${address.port}/api/artwork/v1/${path}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...body, capability: 'synthetic.test', idempotencyKey }),
+              });
+            const acceptPath = `quote-proposals/${reviewed.proposalId}/accept`;
+            const acceptBody = { hash: reviewed.hash };
+            const renewPath = `quotes/${original.quoteId}/renew`;
+            advance(-1);
+            const open = await send(acceptPath, acceptBody, acceptKey);
+            assert.equal(open.status, 200);
+            assert.deepEqual(record(await open.json()).buckets, accepted.buckets);
+            assert.equal(open.headers.get('Strict-Transport-Security'), 'max-age=31536000');
+            adapterCase.mock.method(Headers.prototype, 'set', function (this: Headers, name: string, value: string) {
+              setHeader.call(this, name, value);
+              if (name === 'Strict-Transport-Security' && +input.clock() < deadline) advance(1);
+            });
+            for (const [label, path, body, key] of [
+              ['first acceptance', acceptPath, acceptBody, randomUUID()],
+              ['first renewal', renewPath, desired, randomUUID()],
+              ['acceptance replay', acceptPath, acceptBody, acceptKey],
+              ['renewal replay', renewPath, desired, renewKey],
+            ] as const) {
+              await adapterCase.test(label, async () => {
+                advance(deadline - 1 - +input.clock());
+                const response = await send(path, body, key);
+                const failure = record(await response.json());
+                assert.equal(+input.clock(), deadline);
+                assert.equal(response.status, 422);
+                assert.equal(failure.code, 'UNSUPPORTED_MARKET');
+                assert.equal(failure.buckets, undefined);
+                assert.equal(failure.quoteId, undefined);
+                assert.equal(failure.setId, undefined);
+                assert.equal(failure.applicationId, undefined);
+                assert.equal(response.headers.get('Strict-Transport-Security'), 'max-age=31536000');
+                assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+                assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+                if (path === acceptPath) assert.equal(response.headers.get('X-Insignia-Request-Id'), failure.requestId);
+              });
+            }
+            assert.deepEqual(timingOutcomes, ['success', 'failure', 'failure']);
+          },
+        );
 
         for (const raw of [
           JSON.stringify({
