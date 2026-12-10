@@ -109,7 +109,7 @@ Canada dialog retest are recorded above against their respective earlier release
 Hardening pass on 24–25 November: done. Keep the USD and qualified EUR primary-Market scope in the
 [pricing specification](../architecture/implementation-plan.md#4-pricing-engine). Released in deploys
 AS (version `1265206460417`, 24 Nov `23:05Z`), AT (version `1265289363457`, 25 Nov `00:50Z`) and AU
-(web `91bc61b5`, 25 Nov `02:31Z`); see [deployed identities](state.md#deployed-identities). Evidence
+(web `91bc61b5`, 25 Nov `02:31Z`); see [release history](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records). Evidence
 folders are under `~/insignia-qa/runs/` on the dev host.
 
 **Merged PRs.** #631 fault-injection tests; #632 publish timing log `publication_request_timing`;
@@ -176,7 +176,7 @@ Dependabot configuration is removed. pnpm stays at 12.16.1 for offline packaging
 All 17 live Shopify CDN assets matched the qualified build. Web and the worker role read the same fresh
 release evidence. A Netherlands test fixture passed artwork upload, a signed EUR cart, and checkout with
 a EUR 50.00 subtotal. EUR v2 binds the exact active Shopify version and Function source. See
-[deploy AW](state.md#deployed-identities) for the runtime identities and release receipts.
+[deploy AW in the release history](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records) for the runtime identities and release receipts.
 
 Both native rounds ran on AW with the same code and runtime profile. Fresh EUR qualification used
 Shopify's **Add product** action after the duplicated fixture was diagnosed. Insignia recorded each
@@ -250,7 +250,7 @@ slow-load warnings. The receipts are in `~/tmp-insignia/release-AW/perf/runs/aw-
 ### Deploy AX validation
 
 Shopify version `1268027162625` became the sole Active version on 26 November. See
-[deployed identities](state.md#deployed-identities) for the runtime and database schema.
+[release history](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records) for the runtime and database schema.
 All 17 Shopify CDN assets matched the qualified build. The Function modules matched AW.
 
 | Native fixture | Items | Customization | Signed cart and checkout subtotal |
