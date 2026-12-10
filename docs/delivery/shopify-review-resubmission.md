@@ -1,10 +1,31 @@
 # Shopify review resubmission
 
-Shopify paused review until 25 November 2026; the pause has ended and the owner resubmits. The release running during the reported failure was
-Shopify version `1257303638017` with web deploy AL and worker/verifier deploy AK. See
+The last resubmission was on 30 November 2026. Review is paused. The Partner Dashboard says
+“Resubmit after Dec 12, 2026—check your email for updates”. See the
 [deployed identities](state.md#deployed-identities) for live release status.
 
+## 9 December review feedback
+
+The following items are open. Shopify reported the storefront behavior below. Independent
+verification of the December paths is pending.
+
+| Requirement | Reviewer finding and resubmission check |
+| --- | --- |
+| 5.1.2 Storefront localization | The reviewer started in the actual Philippines/USD storefront context and used Shopify's localization selector to switch to the United States, Belgium and Spain. The reviewer observed native buy buttons and a loop when using **Customise**. Repeat those switches with the reviewer product and verify availability against the shop's currency, actual buyer country and qualified primary Market. In a supported context, **Customise** should open Designer and allow the customized purchase path. In an unsupported context, verify the localized explanation before artwork collection. See the [pricing specification](../architecture/implementation-plan.md#4-pricing-engine). |
+| 2.1.1 Designer artwork | The reviewer reports that **Browse files** closes the Designer artwork uploader without a usable file chooser. Repeat the reviewer flow in Designer and verify that the native chooser opens, a file can be selected and the artwork is added to the design. An earlier live native chooser check passed. |
+| 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The [29 November rehearsal](#independent-shopify-owner-rehearsal) is evidence for its own setup. |
+
+Earlier December feedback covered embedded launch under browser restrictions, order scopes and artwork
+selection. A fresh dev-store install passed. The owner's signed-in Incognito check with third-party
+cookies blocked and app storage cleared remains open. Observe the next fresh review-store install for
+the credential rejection tracked in [#790](https://github.com/Optidigi/insignia/issues/790).
+The 1 December Products/Billing fix is merged and verified on staging. Production promotion is
+pending. [#781](https://github.com/Optidigi/insignia/pull/781)
+
 ## 2.1.1 Customized product unavailable
+
+Shopify's earlier review pause ended on 25 November 2026. The release running during the
+November failure was Shopify version `1257303638017` with web deploy AL and worker/verifier deploy AK.
 
 On 23 November the web service recorded 42 quote proposal failures at the primary Market check.
 On the same shop and product, three Philippines-context quotes reached Shopify carts. Fifteen quotes
@@ -589,9 +610,10 @@ first-publication p95. This is a dev-store baseline.
 2. Follow the [runtime release procedure](../../deployment/m5-runtime/README.md#deploy-next).
    Check that the active Shopify version, runtime release profile and EUR qualification match.
    Verify Shopify serves the actual extension assets and obtain fresh Function admission.
-3. Attach current evidence for the purchase path, scope, billing and independent reviewer access.
-   Record the exact released versions and fixture used in delivery state. Use the Partner Dashboard
-   to resubmit after owner review and once the evidence is complete.
+3. Complete the [9 December checks](#9-december-review-feedback) and attach current evidence for the
+   purchase path, scope, billing and independent reviewer access. Record the exact released versions
+   and fixture used in delivery state. Use the Partner Dashboard to resubmit when Shopify allows it,
+   the evidence is complete and the owner has reviewed it.
 
 Automatic shop erasure is live. The [delivery state](state.md#deployed-identities) records live
 completion and isolated restore evidence. Three historical drafts remain on hold because later
