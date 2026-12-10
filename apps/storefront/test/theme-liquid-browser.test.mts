@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Liquid } from 'liquidjs';
 import { chromium } from 'playwright';
-import { createStorefrontTestServer, lineCarriers, serverPort } from './support.mts';
+import type { Plugin } from 'vite';
+import type { BuyerConfig } from '../src/buyer.ts';
+import { createStorefrontTestServer, lineCarriers, selectedFrameAssets, serverPort } from './support.mts';
+
+type StorefrontMarket = { root: string; country: string; marketId: string };
 
 /** Shopify's `t` filter HTML-escapes a translation unless its key ends in `_html`. */
 function shopifyTranslationEscape(value: string): string {
@@ -30,7 +34,7 @@ async function renderTheme(
   t: TestContext,
   mode: 'required' | 'optional' | null,
   manual = false,
-  options: { locale?: 'en.default' | 'fr'; buttonLabel?: string } = {},
+  options: { locale?: 'en.default' | 'fr'; buttonLabel?: string; market?: StorefrontMarket } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'insignia-liquid-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -54,8 +58,11 @@ async function renderTheme(
         name: 'Demo & Co.',
         metafields: { $app: { insignia_public_config_v2: { value: { generationHex: generation } } } },
       },
-      routes: { root_url: '/' },
-      localization: { country: { iso_code: 'US' }, market: { id: '42' } },
+      routes: { root_url: options.market?.root ?? '/' },
+      localization: {
+        country: { iso_code: options.market?.country ?? 'US' },
+        market: { id: options.market?.marketId ?? '42' },
+      },
       request: { locale: { iso_code: 'en' }, design_mode: false },
     },
   });
@@ -110,8 +117,11 @@ async function renderTheme(
   return `${manual ? await render('customize') : ''}${await render('cart-repair')}`;
 }
 
-async function browserFixture(t: TestContext) {
-  const server = await createStorefrontTestServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } });
+async function browserFixture(t: TestContext, plugins: Plugin[] = []) {
+  const server = await createStorefrontTestServer({
+    plugins,
+    server: { host: '127.0.0.1', port: 0, strictPort: true },
+  });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   t.after(async () => {
     await browser?.close();
@@ -191,6 +201,213 @@ test('rendered draft-only and retained optional products keep ordinary purchase 
     assert.equal(await page.locator('insignia-buyer').count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Buy normally', exact: true }).isVisible(), true);
   }
+});
+
+test('Shopify localization redirect keeps required purchase controls hidden and opens Customise in the new context', async (t) => {
+  // This USD fixture qualifies US only. BE changes currency and ES changes Market.
+  const markets = [
+    { root: '/', country: 'PH', marketId: '7', currency: 'USD', supported: false },
+    { root: '/en-us', country: 'US', marketId: '42', currency: 'USD', supported: true },
+    { root: '/en-be', country: 'BE', marketId: '42', currency: 'EUR', supported: false },
+    { root: '/en-es/', country: 'ES', marketId: '8', currency: 'USD', supported: false },
+  ];
+  const config: BuyerConfig = {
+    version: 'm7-config-v1',
+    productId: '111',
+    title: 'Market fixture shirt',
+    shopCurrency: 'USD',
+    revisionId: 'r1',
+    contentHash: 'a'.repeat(64),
+    ready: true,
+    methods: [{ id: 'print', label: 'Print' }],
+    placements: [
+      { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: false },
+    ],
+    steps: [{ id: 'small', label: 'Small' }],
+    options: [],
+    decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '250' }],
+    variants: [
+      {
+        id: '101',
+        label: 'Blue M',
+        available: true,
+        selectedOptions: [
+          { name: 'Color', value: 'Blue' },
+          { name: 'Size', value: 'M' },
+        ],
+        baseUnitMinor: '1000',
+      },
+    ],
+    geometry: {
+      version: 'm5-geometry-v1',
+      views: [
+        {
+          id: 'front',
+          image: { revisionId: 'photo', width: 1000, height: 1000 },
+          variantImages: [],
+          placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
+        },
+      ],
+      steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 50 } }],
+    },
+    imageUrls: { photo: 'https://preview.example/photo.jpg' },
+  };
+  const path = ({ root }: StorefrontMarket) => `${root.replace(/\/$/, '')}/products/shirt`;
+  const documents = new Map<string, string>();
+  for (const market of markets) {
+    const root = market.root.replace(/\/$/, '');
+    const markup = await renderTheme(t, 'required', market.country !== 'ES', { market });
+    documents.set(
+      path(market),
+      `<!doctype html><html lang="en"><head><script async src="/insignia-storefront.js"></script></head><body>
+      <form action="/localization" method="post"><label>Country <select name="country_code">
+        ${markets.map(({ country }) => `<option value="${country}"${country === market.country ? ' selected' : ''}>${country}</option>`).join('')}
+      </select></label><button>Change country</button></form>
+      <section id="required"><product-form-component data-product-id="111"><form action="${root}/cart/add">
+        <input name="id" value="101"><button type="submit" name="add">Add to cart</button>
+        <div class="shopify-payment-button"><button type="button">Buy it now</button></div>
+      </form></product-form-component>${markup}</section>
+      <section id="ordinary"><form action="${root}/cart/add"><input name="product-id" value="222">
+        <button type="submit" name="add">Add ordinary product</button>
+        <div class="shopify-payment-button"><button type="button">Buy ordinary product now</button></div>
+      </form></section>
+      </body></html>`,
+    );
+  }
+  const page = await browserFixture(t, [
+    selectedFrameAssets(),
+    {
+      name: 'shopify-localization-fixture',
+      configureServer(server) {
+        server.middlewares.use((request, response, next) => {
+          // Shopify owns the selector POST and redirects to a freshly rendered product document.
+          if (request.method === 'POST' && request.url === '/localization') {
+            let body = '';
+            request.setEncoding('utf8');
+            request.on('data', (chunk: string) => {
+              body += chunk;
+            });
+            request.on('end', () => {
+              const country = new URLSearchParams(body).get('country_code');
+              const market = markets.find((candidate) => candidate.country === country);
+              if (!market) return response.writeHead(400).end();
+              response.writeHead(303, { Location: path(market) }).end();
+            });
+            return;
+          }
+          const html = documents.get(request.url ?? '');
+          if (!html) return next();
+          response.writeHead(200, { 'Content-Type': 'text/html' }).end(html);
+        });
+      },
+    },
+  ]);
+  page.setDefaultTimeout(5000);
+  const origin = new URL(page.url()).origin;
+  const photo = await readFile(
+    new URL('../../../frontend/admin/examples/admin/support/assets/legacy-catalog/hoodie-front.jpg', import.meta.url),
+  );
+  await page.route('https://preview.example/photo.jpg', (route) =>
+    route.fulfill({ contentType: 'image/jpeg', body: photo }),
+  );
+  const requests: string[] = [];
+  const cartReads: string[] = [];
+  const cartWrites: string[] = [];
+  const buyerWrites: string[] = [];
+  const pageErrors: string[] = [];
+  let documentNavigations = 0;
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) documentNavigations++;
+  });
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && request.url().startsWith(origin) && request.url().includes('/apps/insignia/'))
+      buyerWrites.push(request.url());
+  });
+  await page.route('**/cart/add*', (route) => {
+    cartWrites.push(route.request().url());
+    return route.abort();
+  });
+  for (const market of markets) {
+    const root = market.root.replace(/\/$/, '');
+    await page.route(`${origin}${root}/cart.js`, (route) => {
+      cartReads.push(root);
+      return route.fulfill({ json: { items: [], attributes: {}, currency: market.currency } });
+    });
+    await page.route(`${origin}${root}/apps/insignia/v1/eligibility?*`, (route) =>
+      route.fulfill({ json: { productId: '222', configured: false } }),
+    );
+    await page.route(`${origin}${root}/apps/insignia/v1/config?*`, (route) => {
+      const { searchParams } = new URL(route.request().url());
+      requests.push(`${searchParams.get('productId')}:${searchParams.get('country')}:${searchParams.get('marketId')}`);
+      return market.supported &&
+        searchParams.get('productId') === '111' &&
+        searchParams.get('country') === market.country &&
+        searchParams.get('marketId') === market.marketId
+        ? route.fulfill({ json: config })
+        : route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET' } });
+    });
+    await page.route(`${origin}${root}/apps/insignia/v1/sessions?*`, (route) =>
+      route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } }),
+    );
+  }
+  await page.goto(`${origin}/products/shirt`);
+  for (const market of markets) {
+    const navigationsBeforeSwitch = documentNavigations;
+    if (market.country !== 'PH') {
+      await page.getByLabel('Country').selectOption(market.country);
+      await page.getByRole('button', { name: 'Change country' }).click();
+      await page.waitForURL(`${origin}${path(market)}`);
+      assert.equal(documentNavigations, navigationsBeforeSwitch + 1);
+    }
+    await page.waitForFunction(() => !!customElements.get('insignia-theme-integration'));
+    const required = page.locator('#required');
+    const navigationsBeforeCustomise = documentNavigations;
+    const buyerWritesBeforeCustomise = buyerWrites.length;
+    await required.getByRole('button', { name: 'Customise & draw' }).click();
+    const dialog = page.locator('dialog:modal');
+    if (market.supported) {
+      await required.locator('button[slot="trigger"][aria-busy="true"]').waitFor({ state: 'hidden' });
+      assert.deepEqual(
+        {
+          addToCartVisible: await required.locator('button[name="add"]').isVisible(),
+          buyItNowVisible: await required.locator('.shopify-payment-button').isVisible(),
+          configRead: requests.includes(`111:${market.country}:${market.marketId}`),
+          designerOpen: await dialog.locator('iframe[srcdoc]').isVisible(),
+        },
+        { addToCartVisible: false, buyItNowVisible: false, configRead: true, designerOpen: true },
+      );
+      await dialog.frameLocator('iframe[srcdoc]').locator('.app').waitFor();
+    } else {
+      await dialog
+        .getByText("Customization isn't available for your country or currency. Your cart is unchanged.", {
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(
+        await dialog.locator('iframe').count(),
+        0,
+        'unsupported storefront context stops before the Designer',
+      );
+      assert.ok(requests.includes(`111:${market.country}:${market.marketId}`));
+      assert.equal(
+        buyerWrites.length,
+        buyerWritesBeforeCustomise,
+        'unsupported contexts do not create a buyer session or request a quote',
+      );
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await required.locator('button[name="add"]').isVisible(), false);
+    assert.equal(await required.locator('.shopify-payment-button').isVisible(), false);
+    assert.equal(await page.getByRole('button', { name: 'Add ordinary product' }).isVisible(), true);
+    assert.equal(await page.getByRole('button', { name: 'Buy ordinary product now' }).isVisible(), true);
+    assert.ok(cartReads.includes(market.root.replace(/\/$/, '')), 'cart repair reads the localized cart');
+    assert.equal(page.url(), `${origin}${path(market)}`, 'Customise leaves the product page in place');
+    assert.equal(documentNavigations, navigationsBeforeCustomise, 'Customise never reloads the document');
+    assert.deepEqual(cartWrites, []);
+  }
+  assert.deepEqual(pageErrors, []);
 });
 
 /** One structurally exact v3 line carrier (variant 101); the storefront decodes but never verifies it. */
