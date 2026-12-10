@@ -66,8 +66,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       );
       const migrations = new URL('../migrations/', import.meta.url);
       const names = (await readdir(migrations)).filter((n) => n.endsWith('.sql')).sort();
-      expect(names).toHaveLength(80);
-      expect(names.slice(-25)).toEqual([
+      expect(names).toHaveLength(81);
+      expect(names.slice(-26)).toEqual([
         '20261111000300_signing_key_retirement_window.sql',
         '20261112000100_signing_key_private_scrub.sql',
         '20261112000200_signing_scope_function.sql',
@@ -93,6 +93,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261208000100_shop_privacy_successor_erasure.sql',
         '20261208000200_compacted_receipt_topic.sql',
         '20261208000300_order_facts_without_customer.sql',
+        '20261210000100_quote_issuance_confirmation.sql',
       ]);
       for (const file of names.slice(0, 20))
         await owner.query((await readFile(new URL(file, migrations), 'utf8')).split('-- migrate:down')[0]!);
@@ -107,8 +108,10 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       for (const { relname } of oldTables)
         await owner.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON public."${relname}" TO ${login}`);
       await owner.query(`GRANT SELECT ON trusted_release_records TO ${login}`);
+      // No canonical web LOGIN exists when schema 81 is installed in this fixture.
+      // Its role-specific policy and ACL are provisioned by the canonical script below.
       for (const file of names.slice(20))
-        await owner.query((await readFile(new URL(file, migrations), 'utf8')).split('-- migrate:down')[0]!);
+        await owner.query((await readFile(new URL(file, migrations), 'utf8')).split('-- migrate:down', 1).join(''));
       const webAddress = new URL(target);
       webAddress.username = login;
       webAddress.password = webPassword;
@@ -176,6 +179,9 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       )
         .replaceAll('insignia_runtime', login)
         .replaceAll('insignia_queue_enqueue', enqueue);
+      await expect(web.query('SELECT set_id FROM quote_issuance_confirmations')).rejects.toMatchObject({
+        code: '42501',
+      });
       await owner.query(script);
       await owner.query(script); // Reapplication must retain the same bounded authority.
       expect((await web.query('SELECT current_user')).rows[0].current_user).toBe(login);
@@ -235,6 +241,71 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       expect(
         (await web.query('SELECT * FROM quote_authorization_renewals WHERE set_id=$1', [initialSetId])).rows,
       ).toEqual([]);
+      const webRole = web;
+      const seedTimedSetSql = `INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,
+        authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,
+        last_valid_day,valid_through_day,envelope_carrier,member_carriers,provisional_issuance_expires_at)
+        SELECT $1,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,
+          key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers,$3
+        FROM quote_authorization_sets WHERE set_id=$2`;
+      const seedTimedSet = (setId: string, expiresAt: Date) =>
+        webRole.query(seedTimedSetSql, [setId, initialSetId, expiresAt]);
+      const expiredSetId = randomUUID();
+      await seedTimedSet(expiredSetId, new Date(+now - 1000));
+      expect(
+        (await owner.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [expiredSetId])).rows,
+      ).toEqual([{ set_id: expiredSetId }]);
+      expect(
+        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [expiredSetId])).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await web.query('INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id', [
+            expiredSetId,
+          ])
+        ).rows,
+      ).toEqual([]);
+
+      const future = new Date(+now + 60000);
+      const uncommitted = randomUUID();
+      const client = await web.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SAVEPOINT before_candidate');
+        await client.query(seedTimedSetSql, [uncommitted, initialSetId, future]);
+        expect(
+          (
+            await client.query('INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id', [
+              uncommitted,
+            ])
+          ).rows,
+        ).toEqual([]);
+      } finally {
+        await client.query('ROLLBACK').finally(() => client.release());
+      }
+      const liveSetId = randomUUID();
+      await seedTimedSet(liveSetId, future);
+      expect(
+        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [liveSetId])).rows,
+      ).toEqual([]);
+      const confirmation = await web.query(
+        'INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id,expires_at,commit_observed_at',
+        [liveSetId],
+      );
+      expect(confirmation.rows[0]).toMatchObject({ set_id: liveSetId, expires_at: future });
+      expect(+confirmation.rows[0].commit_observed_at).toBeLessThan(+future);
+      expect(
+        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [liveSetId])).rows,
+      ).toEqual([{ set_id: liveSetId }]);
+      await expect(
+        web.query('INSERT INTO quote_issuance_confirmations(set_id,expires_at) VALUES ($1,$2)', [expiredSetId, future]),
+      ).rejects.toMatchObject({ code: '42501' });
+      await expect(
+        web.query('DELETE FROM quote_issuance_confirmations WHERE set_id=$1', [liveSetId]),
+      ).rejects.toMatchObject({ code: '42501' });
+      await expect(web.query('SELECT public.configure_quote_issuance_web_role(current_user)')).rejects.toMatchObject({
+        code: '42501',
+      });
       expect((await core.artwork.create(asset)).assetId).toBe(assetId);
       expect((await core.artwork.complete(authority, assetId, now)).state).toBe('QUEUED');
       expect((await core.artwork.get(authority, assetId))?.originalKey).toBe(asset.originalKey);

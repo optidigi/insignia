@@ -115,4 +115,11 @@ GRANT SELECT, INSERT ON public.customer_artwork_grants,public.customer_artwork_s
 GRANT UPDATE(revoked_at) ON public.customer_artwork_grants TO insignia_runtime;
 GRANT SELECT ON public.customer_artwork_notifications,public.customer_artwork_epoch TO insignia_runtime;
 GRANT UPDATE(state,attempts,claimed_at,settled_at,retry_at,provider_receipt,capability_hash) ON public.customer_artwork_notifications TO insignia_runtime;
+-- A fresh install can migrate before the web LOGIN exists. Use the same
+-- owner-only setup as upgrades without requiring schema 81 on old installs.
+DO $$ BEGIN
+  IF to_regprocedure('public.configure_quote_issuance_web_role(name)') IS NOT NULL THEN
+    PERFORM public.configure_quote_issuance_web_role('insignia_runtime');
+  END IF;
+END $$;
 COMMIT;
