@@ -102,6 +102,8 @@ $$;
 
 -- migrate:down
 -- Removing the guard with unconfirmed payloads would disclose their carriers.
+-- dbmate runs down in one transaction. Drain writers before inspecting sets and witnesses.
+LOCK TABLE public.quote_authorization_sets, public.quote_issuance_confirmations IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (
