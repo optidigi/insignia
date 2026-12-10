@@ -74,10 +74,27 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     await database?.destroy();
   });
 
-  async function fixture() {
+  async function fixture(reinstalls = 0) {
     const { shopId, generation } = await createTestShop(database);
     const shopifyShopId = (BigInt(`0x${shopId.replaceAll('-', '').slice(0, 15)}`) + 1n).toString();
     await sql`UPDATE shops SET shopify_shop_id=${shopifyShopId} WHERE shop_id=${shopId}`.execute(database);
+    const identity = await sql<{ authorization_generation: string }>`SELECT authorization_generation::text
+      FROM installation_generations WHERE shop_id=${shopId} AND generation=${generation}::bigint`.execute(database);
+    const authorizationGeneration = identity.rows[0]?.authorization_generation;
+    if (!authorizationGeneration) throw new Error('missing authorization generation');
+    const pair = generateKeyPairSync('ed25519');
+    const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+    await sql`INSERT INTO signing_keys (shop_id, installation_generation, authorization_generation, key_id,
+      public_key, public_key_fingerprint, private_envelope, wrapping_key_id, state, first_valid_day, last_valid_day)
+      VALUES (${shopId}, ${generation}::bigint, ${authorizationGeneration}::uuid, 7,
+        ${publicKey}, ${createHash('sha256').update(publicKey).digest('hex')}, '{"v":1}'::jsonb,
+        'synthetic', 'pending', 20000, 21000)`.execute(database);
+    let current = { generation, authorizationGeneration };
+    const earlier = [];
+    for (let i = 0; i < reinstalls; i++) {
+      earlier.push(current.authorizationGeneration.replaceAll('-', ''));
+      current = await reinstall({ shopId, generation: current.generation });
+    }
     const configId = randomUUID();
     const revisionId = randomUUID();
     const productId = '42';
@@ -96,18 +113,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
       schemaVersion: 'm2-published-config-v1',
       publishedValue: publishedValue(shopId, productId, revisionId),
     });
-    const identity = await sql<{ authorization_generation: string }>`SELECT authorization_generation::text
-      FROM installation_generations WHERE shop_id=${shopId} AND generation=${generation}::bigint`.execute(database);
-    const authorizationGeneration = identity.rows[0]?.authorization_generation;
-    if (!authorizationGeneration) throw new Error('missing authorization generation');
-    const pair = generateKeyPairSync('ed25519');
-    const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
-    await sql`INSERT INTO signing_keys (shop_id, installation_generation, authorization_generation, key_id,
-      public_key, public_key_fingerprint, private_envelope, wrapping_key_id, state, first_valid_day, last_valid_day)
-      VALUES (${shopId}, ${generation}::bigint, ${authorizationGeneration}::uuid, 7,
-        ${publicKey}, ${createHash('sha256').update(publicKey).digest('hex')}, '{"v":1}'::jsonb,
-        'synthetic', 'pending', 20000, 21000)`.execute(database);
-    return { shopId, configId, revisionId, generation, authorizationGeneration, productId };
+    return { shopId, shopifyShopId, configId, revisionId, productId, ...current, earlier };
   }
 
   async function publishAndActivateWith(
@@ -136,7 +142,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   }
 
   /** Reinstall as the next generation with its own pending key (the copied public key is synthetic). */
-  async function reinstall(f: Awaited<ReturnType<typeof fixture>>) {
+  async function reinstall(f: { shopId: string; generation: string }) {
     const generation = await database
       .transaction()
       .execute((tx) => createTenantRepository(tx).startInstallation(tx, f.shopId, 'synthetic-reinstalled'));
@@ -450,6 +456,93 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
   }
   const admitted = () => ({ established: async () => ({ isFresh: () => true }) });
 
+  async function leftoverRemote(f: Awaited<ReturnType<typeof fixture>>, registration: string, policy: string | null) {
+    const remote = new FakeRemote();
+    const target = {
+      appId: '101',
+      shopifyShopId: `gid://shopify/Shop/${f.shopifyShopId}`,
+      productId: `gid://shopify/Product/${f.productId}`,
+    };
+    await remote.set({ ...target, field: 'registration', value: registration, compareDigest: null });
+    if (policy !== null) await remote.set({ ...target, field: 'policy', value: policy, compareDigest: null });
+    remote.writes.length = 0;
+    return remote;
+  }
+
+  it.each([
+    ['ready registration and its policy', '8:ready', '8:required', 1],
+    ['pending registration with no policy', '1:pending', null, 1],
+    ['pending registration over its own earlier policy', '8:pending', '7:required', 1],
+    ['pending registration over a policy from before a sequence reset', '1:pending', '8:required', 0],
+    ['ready registration and policy at the maximum revision', '4294967295:ready', '4294967295:required', 1],
+  ] as const)(
+    'publishes at revision one after erasure with an earlier %s',
+    async (_name, registration, policy, policyGenerationIndex) => {
+      // The erasure suite exercises removal of the local config while retaining both installations.
+      const f = await fixture(2);
+      const earlier = f.earlier[1];
+      const remote = await leftoverRemote(
+        f,
+        `${earlier}:${registration}`,
+        policy && `${f.earlier[policyGenerationIndex]}:${policy}`,
+      );
+      const request = { ...f, operationId: randomUUID(), mode: 'required' as const };
+      const publisher = new PgProductionPublication(database, remote, '101');
+      const prepared = { operationId: request.operationId, phase: 'prepared' };
+      expect(await publisher.prepare(request)).toEqual(prepared);
+      expect(await publisher.prepare(request)).toEqual(prepared);
+      const advance = (instance: PgProductionPublication) =>
+        instance.advance(f.shopId, f.configId, request.operationId);
+      expect(await advance(publisher)).toEqual({ kind: 'ADMISSION_PENDING', phase: 'prepared' });
+      expect(remote.writes).toEqual([]);
+
+      const resumed = new PgProductionPublication(database, remote, '101', admitted());
+      expect(await advance(resumed)).toEqual({ kind: 'PENDING', phase: 'shop-config-written' });
+      remote.ambiguousOnce = true;
+      expect(await advance(resumed)).toEqual({ kind: 'PENDING', phase: 'shop-config-written' });
+      expect(await advance(resumed)).toEqual({ kind: 'PENDING', phase: 'pending-written' });
+      expect(await advance(resumed)).toEqual({ kind: 'PENDING', phase: 'policy-written' });
+      expect(await advance(resumed)).toEqual({ kind: 'PENDING', phase: 'ready-written' });
+      expect(await advance(resumed)).toEqual({ kind: 'REMOTE_READY_ACTIVATION_PENDING', phase: 'activation-pending' });
+      expect(remote.writes).toEqual(['public_config', 'registration', 'policy', 'registration']);
+      const hex = f.authorizationGeneration.replaceAll('-', '');
+      expect(cell(remote, 'registration').value).toBe(`${hex}:1:ready`);
+      expect(cell(remote, 'policy').value).toBe(`${hex}:1:required`);
+    },
+  );
+
+  it('refuses anchors from a deactivated installation numbered after the current one', async () => {
+    const f = await fixture();
+    const future = randomUUID();
+    await sql`INSERT INTO installation_generations (shop_id, generation, authorization_generation, deactivated_at)
+      VALUES (${f.shopId}, 2, ${future}::uuid, clock_timestamp())`.execute(database);
+    const hex = future.replaceAll('-', '');
+    const remote = await leftoverRemote(f, `${hex}:1:ready`, `${hex}:1:required`);
+    const publisher = new PgProductionPublication(database, remote, '101');
+    await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
+      PublicationAnchorConflictError,
+    );
+    expect(remote.writes).toEqual([]);
+  });
+
+  it('refuses a concurrent change to an earlier registration digest at compare-and-set', async () => {
+    const f = await fixture(1);
+    const earlier = f.earlier[0];
+    const remote = await leftoverRemote(f, `${earlier}:8:ready`, `${earlier}:8:required`);
+    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    const operationId = randomUUID();
+    await publisher.prepare({ ...f, operationId, mode: 'required' });
+    await publisher.advance(f.shopId, f.configId, operationId);
+    const registration = cell(remote, 'registration');
+    const changed = { ...registration, compareDigest: 'a'.repeat(64) };
+    remote.beforeSet = async () => {
+      remote.cells.set('registration', changed);
+    };
+    expect(await publisher.advance(f.shopId, f.configId, operationId)).toEqual({ kind: 'CONFLICT', phase: 'conflict' });
+    expect(cell(remote, 'registration')).toEqual(changed);
+    expect(remote.writes).toEqual(['public_config']);
+  });
+
   it.each([
     ['a first publication stopped after its pending registration', 0, 2, /^[0-9a-f]{32}:1:pending$/, null],
     ['a first publication stopped after its policy', 0, 3, /^[0-9a-f]{32}:1:pending$/, /:1:required$/],
@@ -497,6 +590,29 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     );
   });
 
+  it('requires the exact effective revision before advancing within the current installation', async () => {
+    const f = await fixture(1);
+    const earlier = f.earlier[0];
+    const current = f.authorizationGeneration.replaceAll('-', '');
+    const remote = await leftoverRemote(f, `${earlier}:8:ready`, `${earlier}:8:required`);
+    const publisher = new PgProductionPublication(database, remote, '101', admitted());
+    await publishAndActivateWith(publisher, f, 'required');
+    expect(cell(remote, 'registration').value).toBe(`${current}:1:ready`);
+
+    setCell(remote, 'registration', `${current}:2:ready`);
+    setCell(remote, 'policy', `${current}:2:required`);
+    const writes = remote.writes.length;
+    await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
+      PublicationAnchorConflictError,
+    );
+    expect(remote.writes).toHaveLength(writes);
+
+    setCell(remote, 'registration', `${current}:1:ready`);
+    setCell(remote, 'policy', `${current}:1:required`);
+    await publishAndActivateWith(publisher, f, 'required');
+    expect(cell(remote, 'registration').value).toBe(`${current}:2:ready`);
+  });
+
   it('still stops on deactivated-generation anchors no publication can leave', async () => {
     const f = await fixture();
     const remote = new FakeRemote();
@@ -523,9 +639,30 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     setCell(remote, 'registration', `${secondHex}:1:pending`);
     setCell(remote, 'policy', `${secondHex}:2:required`);
     await refuses();
+    // A lower policy revision from a later installation still cannot precede this registration.
+    const firstHex = f.authorizationGeneration.replaceAll('-', '');
+    setCell(remote, 'registration', `${firstHex}:2:pending`);
+    setCell(remote, 'policy', `${secondHex}:1:required`);
+    await refuses();
     // A policy without any registration.
     remote.cells.delete('registration');
     await refuses();
+  });
+
+  it.each([
+    ['0:pending', null],
+    ['8:pending', '0:required'],
+    ['4294967296:pending', null],
+    ['8:pending', '4294967296:required'],
+  ] as const)('refuses an out-of-range registration or policy revision (%s, %s)', async (registration, policy) => {
+    const f = await fixture(1);
+    const earlier = f.earlier[0];
+    const remote = await leftoverRemote(f, `${earlier}:${registration}`, policy && `${earlier}:${policy}`);
+    const publisher = new PgProductionPublication(database, remote, '101');
+    await expect(publisher.prepare({ ...f, operationId: randomUUID(), mode: 'required' })).rejects.toThrow(
+      PublicationAnchorConflictError,
+    );
+    expect(remote.writes).toEqual([]);
   });
 
   it('orders prepare after a publish command holding the config lock: a superseded request never prepares', async () => {
