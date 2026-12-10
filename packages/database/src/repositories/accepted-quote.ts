@@ -620,13 +620,15 @@ export class PgAcceptedQuoteRepository {
         INSERT INTO quote_authorization_sets (set_id, quote_id, shop_id, installation_generation,
           authorization_generation, authorization_epoch, key_id, public_key_fingerprint,
           first_valid_day, last_valid_day, valid_through_day, envelope_carrier, member_carriers,
-          requires_issuance_confirmation)
+          provisional_issuance_expires_at)
         VALUES (${authorization.setId}::uuid, ${quote.quoteId}::uuid, ${quote.shopId},
           ${quote.installationGeneration}::bigint, ${quote.authorizationGeneration}::uuid,
           ${quote.authorizationEpoch}::bigint, ${authorization.keyId}, ${authorization.publicKeyFingerprint},
           ${authorization.firstValidDay}, ${authorization.lastValidDay}, ${authorization.validThroughDay},
           ${authorization.envelopeCarrier},
-          ${JSON.stringify(authorization.members)}::jsonb, ${Boolean(persistenceDeadline)})`.execute(transaction);
+          ${JSON.stringify(authorization.members)}::jsonb, ${persistenceDeadline?.expiresAt ?? null})`.execute(
+        transaction,
+      );
       persistenceDeadline?.assertOpen();
       return result;
     });

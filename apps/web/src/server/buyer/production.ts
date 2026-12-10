@@ -121,17 +121,14 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     if (!staging5) throw error;
     configuredEur = null;
   }
-  const provisional =
-    configuredEur?.version === 'eur-nl-qualification-v1' &&
-    configuredEur.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef;
+  const stagingQualification = configuredEur?.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef;
+  const matchingStagingApp =
+    staging5 &&
+    appId === release.app.appId &&
+    apiKey === release.app.appClientId &&
+    appOrigin.origin === release.app.appOrigin;
   const eurQualification =
-    provisional &&
-    (!staging5 ||
-      appId !== release.app.appId ||
-      apiKey !== release.app.appClientId ||
-      appOrigin.origin !== release.app.appOrigin)
-      ? null
-      : configuredEur;
+    (staging5 || stagingQualification) && !(matchingStagingApp && stagingQualification) ? null : configuredEur;
   const stagingEurV1 = staging5 && eurQualification?.version !== 'eur-qualification-v2';
   function assertIssuanceWindow(currency: string, marketId: string) {
     if (stagingEurV1 && currency === 'EUR') assertStagingEurWindow(eurQualification, +clock(), marketId);
@@ -146,9 +143,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       persistenceDeadline: {
         expiresAt: new Date(eurQualification.expiresAt),
         assertOpen() {
-          const now = clock();
-          assertStagingEurWindow(eurQualification, +now, marketId);
-          return now;
+          assertStagingEurWindow(eurQualification, +clock(), marketId);
         },
       },
     };
@@ -278,7 +273,9 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     if (!alternate) return admission;
     return {
       assertSupported: (target) =>
-        (target.currency === 'EUR' && (stagingEurV1 || provisional) ? admission : alternate).assertSupported(target),
+        (target.currency === 'EUR' && (staging5 || stagingQualification) ? admission : alternate).assertSupported(
+          target,
+        ),
     };
   }
   function ports(scope: ArtworkScope): QuoteAuthorityPorts & { renewalStore: QuoteRenewalStore } {

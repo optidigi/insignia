@@ -309,12 +309,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
     ['accept', 'after signing'],
     ['accept', 'after insert'],
     ['accept', 'during commit'],
-    ['accept', 'during confirmation'],
+    ['accept', 'before confirmation witness'],
+    ['accept', 'during confirmation commit'],
     ['accept', 'within window'],
     ['renew', 'after signing'],
     ['renew', 'after insert'],
     ['renew', 'during commit'],
-    ['renew', 'during confirmation'],
+    ['renew', 'before confirmation witness'],
+    ['renew', 'during confirmation commit'],
     ['renew', 'within window'],
   ] as const)('%s keeps the issuance cutoff %s', async (kind, crossing) => {
     const { quote, authorization, input, initialRepo, repo, command, result } = await quoteFixture(kind === 'renew');
@@ -326,11 +328,20 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
       )`.execute(database);
       return offer.rows.length > 0;
     };
-    const expiresAt = new Date('2026-10-02T12:15:00.000Z');
+    const needsDatabaseCutoff =
+      crossing === 'during commit' ||
+      crossing === 'before confirmation witness' ||
+      crossing === 'during confirmation commit';
+    const { rows } = await sql<{ deadline: Date }>`SELECT clock_timestamp() +
+      (${needsDatabaseCutoff ? 2 : 30} * interval '1 second') AS deadline`.execute(database);
+    const expiresAt = rows[0]?.deadline;
+    if (!expiresAt) throw new Error('Missing fixture database deadline');
+    const reachDatabaseCutoff = () => sql`SELECT pg_sleep_until(${expiresAt}::timestamptz)`.execute(database);
     let now = +expiresAt - 1;
     let concurrentReplay: Awaited<ReturnType<typeof read>> = null;
     let commitObserved = false;
     let concurrentPurchaseRead = false;
+    let purchaseReadBeforeLateConfirmation = false;
     const persistenceDeadline = {
       expiresAt,
       assertOpen() {
@@ -343,8 +354,21 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
         pool: new Pool({ connectionString: process.env.DATABASE_URL, max: 1 }),
         async onCreateConnection(connection) {
           const execute = connection.executeQuery.bind(connection);
-          connection.executeQuery = (query, options) => {
-            if (query.sql === 'commit' && crossing === 'during commit') now++;
+          connection.executeQuery = async (query, options) => {
+            if (query.sql === 'commit' && crossing === 'during commit') {
+              await reachDatabaseCutoff();
+              now++;
+            }
+            if (
+              crossing === 'before confirmation witness' &&
+              /INSERT INTO public.quote_issuance_confirmations/.test(query.sql)
+            )
+              await reachDatabaseCutoff(); // Web still thinks it is open. The database refuses to attest.
+            if (query.sql === 'commit' && commitObserved && crossing === 'during confirmation commit') {
+              await reachDatabaseCutoff();
+              purchaseReadBeforeLateConfirmation = await purchaseCanRead();
+              now++;
+            }
             return execute(query, options);
           };
         },
@@ -357,8 +381,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
           // The server has committed. The issuing repository is still awaiting the COMMIT result.
           concurrentReplay = await read();
           concurrentPurchaseRead = await purchaseCanRead();
-        } else if (event.query.sql === 'commit' && crossing === 'during confirmation') {
-          now++;
         }
       },
     });
@@ -380,13 +402,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
         expect((await read())?.authorization.setId).toBe(setId);
       } else {
         await expect(issue()).rejects.toMatchObject({ name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKET' });
-        expect((await read())?.authorization.setId).toBe(crossing === 'during confirmation' ? setId : undefined);
+        expect((await read())?.authorization.setId).toBe(crossing === 'during confirmation commit' ? setId : undefined);
       }
       const payloadCommitted = crossing !== 'after signing' && crossing !== 'after insert';
       expect(commitObserved).toBe(payloadCommitted);
       expect(concurrentReplay).toBeNull();
-      expect(concurrentPurchaseRead).toBe(false);
-      expect(await purchaseCanRead()).toBe(crossing === 'within window' || crossing === 'during confirmation');
+      expect(concurrentPurchaseRead).toBe(payloadCommitted && crossing !== 'during commit');
+      expect(purchaseReadBeforeLateConfirmation).toBe(false);
+      expect(await purchaseCanRead()).toBe(crossing === 'within window' || crossing === 'during confirmation commit');
       const sets = await sql`SELECT 1 FROM quote_authorization_sets WHERE set_id=${setId}::uuid`.execute(database);
       expect(sets.rows).toHaveLength(payloadCommitted ? 1 : 0);
     } finally {

@@ -143,7 +143,7 @@ export type QuoteAuthorizationSet = {
 /** An optional, server-owned deadline for fresh persistence and response. Replays do not carry it. */
 export type QuotePersistenceDeadline = {
   expiresAt: Date;
-  assertOpen(): Date;
+  assertOpen(): void;
 };
 export type AcceptedQuoteResult = {
   quote: AcceptedQuote;

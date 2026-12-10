@@ -108,7 +108,7 @@ test('unknown profiles and EUR values web would refuse fail; an explicitly empty
     {
       label: 'EUR qualification',
       ok: false,
-      details: ['invalid provisional EUR qualification (web would keep EUR disabled)'],
+      details: ['EUR qualification has not been admitted (web would keep EUR disabled)'],
     },
   );
   assert.equal(retainedStaging.pins, undefined);

@@ -9,12 +9,12 @@ import { BuyerRejectedError, materialHash } from '@insignia/application';
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { runInsideFence } from '../client/fence-reads.js';
-import { BuyerStateError } from './buyer.js';
 import {
   assertNewAuthorizationKey,
   validateAuthorizationMetadata,
   validateEconomicConservation,
 } from './accepted-quote.js';
+import { BuyerStateError } from './buyer.js';
 
 import { authorizationIsIssued, beginTimedIssuance, confirmTimedIssuance } from './quote-issuance.js';
 
@@ -200,11 +200,13 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
         transaction,
       );
       await sql`INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,authorization_generation,
-        authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers,requires_issuance_confirmation)
+        authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers,provisional_issuance_expires_at)
         VALUES(${authorization.setId}::uuid,${quote.quoteId}::uuid,${quote.shopId},${quote.installationGeneration}::bigint,
           ${quote.authorizationGeneration}::uuid,${quote.authorizationEpoch},${authorization.keyId},${authorization.publicKeyFingerprint},
           ${authorization.firstValidDay},${authorization.lastValidDay},${authorization.validThroughDay},${authorization.envelopeCarrier},
-          ${JSON.stringify(authorization.members)}::jsonb,${Boolean(persistenceDeadline)})`.execute(transaction);
+          ${JSON.stringify(authorization.members)}::jsonb,${persistenceDeadline?.expiresAt ?? null})`.execute(
+        transaction,
+      );
       persistenceDeadline?.assertOpen();
       return result;
     });

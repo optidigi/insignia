@@ -813,12 +813,54 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           }
         }
 
+        advance(-1);
+        const timingKey = randomUUID();
+        let timingCalls = 0;
+        input.core.buyers.finishApplication = async () => ({ applicationId: randomUUID() });
+        try {
+          const response = await handleBuyerRequest(
+            new Request('https://app.invalid', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ hash: reviewed.hash, capability: 'synthetic.test', idempotencyKey: timingKey }),
+            }),
+            { ...buyer, accept: services.accept },
+            `quote-proposals/${reviewed.proposalId}/accept`,
+            () => {},
+            () => {
+              timingCalls++;
+              advance(1);
+            },
+          );
+          assert.equal(timingCalls, 1);
+          assert.equal(+input.clock(), deadline);
+          assert.equal(response.status, 422);
+          assert.equal(record(await response.json()).buckets, undefined);
+          assert.equal(
+            (await accept(timingKey, reloaded)).setId,
+            acceptances.get(`m7:${reviewed.proposalId}:${timingKey}`)?.authorization.setId,
+          );
+        } finally {
+          input.core.buyers.finishApplication = finishApplication;
+        }
+
         for (const raw of [
+          JSON.stringify({
+            version: 'eur-qualification-v2',
+            activeVersionRef: release.activeVersionRef,
+            functionsSourceCommit: release.functionsSourceCommit,
+            qualifiedAt: provisional.qualifiedAt,
+            evidenceRef: provisional.evidenceRef,
+            countries: ['NL'],
+          }),
           undefined,
           '{',
           JSON.stringify({ ...provisional, expiresAt: undefined }),
           JSON.stringify({ ...provisional, authorizationEpoch: '0' }),
           JSON.stringify({ ...provisional, authorizationEpoch: -1 }),
+          JSON.stringify({ ...provisional, unknown: true }),
+          JSON.stringify({ ...provisional, evidenceRef: '' }),
+          JSON.stringify({ ...provisional, shopifyShopGid: 'gid://shopify/Shop/999' }),
         ]) {
           const restarted = createProductionBuyerServices({
             ...input,

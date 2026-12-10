@@ -257,17 +257,36 @@ async function handleRequest(
 ): Promise<Response> {
   const requestId = randomUUID();
   let outcome: BuyerTimingDiagnostic['outcome'] = 'failure';
-  let response: Response | undefined;
-  const respond = (body: unknown, status = 200) => {
-    const candidate = Response.json(status < 400 ? parseBuyerResponse(route, body) : body, {
+  let issuanceBody: unknown;
+  let timing: BuyerTimingDiagnostic | undefined;
+  const respond = (body: unknown, status = 200) =>
+    Response.json(status < 400 ? parseBuyerResponse(route, body) : body, {
       status,
       headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
     });
-    if (status < 400) assertBuyerResponseIssuance(body);
-    response = candidate;
-    return candidate;
+  const finishTiming = (response: Response) => {
+    try {
+      const completed = timing === undefined;
+      timing ??= proposalTiming(
+        requestId,
+        route === 'quote-proposals' ? 'proposal' : route === 'config' ? 'config' : 'acceptance',
+        request.signal.aborted ? 'cancelled' : outcome,
+      );
+      if (timing) {
+        // Diagnostic identity only; no command or buyer capability crosses here.
+        const cache = cacheStatus();
+        response.headers.set('X-Insignia-Request-Id', requestId);
+        response.headers.set(
+          'Server-Timing',
+          `insignia;dur=${timing.totalMs};desc="${requestId}"${cache ? `, cache;desc="${cache}"` : ''}`,
+        );
+        if (completed) timingDiagnostic(timing);
+      }
+    } catch {
+      /* Diagnostics cannot change settlement. */
+    }
   };
-  try {
+  const dispatch = async () => {
     if (!services) throw new HttpError(503, 'UNAVAILABLE');
     if (route === 'eligibility' && request.method === 'GET') return respond(await services.eligibility(request));
     if (route === 'config' && request.method === 'GET') {
@@ -315,15 +334,17 @@ async function handleRequest(
       const parsed = BuyerAcceptanceSchema.safeParse(body);
       if (!parsed.success) throw new HttpError(400, 'INVALID_REQUEST');
       const accepted = await proposalStage('prepare', () => services.accept(scope, id, parsed.data));
+      issuanceBody = accepted;
       const response = await proposalStage('response-validation', () => respond(accepted));
-      assertBuyerResponseIssuance(accepted);
       outcome = 'success';
       return response;
     }
     if (request.method === 'POST' && collection === 'quotes' && id && action === 'renew') {
       const parsed = BuyerRenewalSchema.safeParse(body);
       if (!parsed.success) throw invalidDesired(parsed.error.issues);
-      return respond(await services.renew(scope, id, parsed.data));
+      const renewed = await services.renew(scope, id, parsed.data);
+      issuanceBody = renewed;
+      return respond(renewed);
     }
     if (request.method === 'POST' && collection === 'designs' && id && action === 'restore') {
       if (!BuyerDesignRestoreRequestSchema.safeParse(body).success) throw new HttpError(400, 'INVALID_REQUEST');
@@ -345,7 +366,16 @@ async function handleRequest(
       return respond(await services.cartState(scope, parsed.data.lines));
     }
     throw new HttpError(404, 'NOT_FOUND');
+  };
+  try {
+    const response = await dispatch();
+    finishTiming(response);
+    // Linearize the fresh response after serialization, asynchronous spans and
+    // synchronous diagnostics. The transport takes custody after this return.
+    assertBuyerResponseIssuance(issuanceBody);
+    return response;
   } catch (error) {
+    outcome = 'failure';
     const failure = classifyFailure(error);
     if (failure.errorClass) {
       // Whitelisted classes/stages only: no exception message/stack, body, URL,
@@ -400,26 +430,7 @@ async function handleRequest(
       failure.status,
     );
     if (failure.retryAfter) response.headers.set('Retry-After', failure.retryAfter);
+    finishTiming(response);
     return response;
-  } finally {
-    try {
-      const timing = proposalTiming(
-        requestId,
-        route === 'quote-proposals' ? 'proposal' : route === 'config' ? 'config' : 'acceptance',
-        request.signal.aborted ? 'cancelled' : outcome,
-      );
-      if (timing) {
-        // Diagnostic identity only; no command or buyer capability crosses here.
-        const cache = cacheStatus();
-        response?.headers.set('X-Insignia-Request-Id', requestId);
-        response?.headers.set(
-          'Server-Timing',
-          `insignia;dur=${timing.totalMs};desc="${requestId}"${cache ? `, cache;desc="${cache}"` : ''}`,
-        );
-        timingDiagnostic(timing);
-      }
-    } catch {
-      /* Diagnostics cannot change settlement. */
-    }
   }
 }

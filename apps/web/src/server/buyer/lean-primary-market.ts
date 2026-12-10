@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BuyerRejectedError, type MarketRefusalReason, type QuoteAuthorityPorts } from '@insignia/application';
 import {
   PRIMARY_MARKET_API_VERSION,
@@ -8,6 +9,9 @@ import {
 
 export const STAGING_5_EUR_RELEASE = resolveRuntimeReleaseProfile('staging-insignia-staging-5-6a32f870');
 const STAGING_5_EUR_MAX_WINDOW_MS = 45 * 60 * 1000;
+// Fill only from the reviewed final v2 record after the native checkout passes.
+// Hash JSON.stringify of the parsed record in parseEurReleaseQualification's field order.
+const staging5QualifiedEurDigest: string | null = null;
 
 export type LeanMarketAuthority = {
   shopId: string;
@@ -117,7 +121,15 @@ export function parseEurQualification(raw: string | undefined): EurQualification
   } catch {
     throw new Error('Invalid EUR qualification profile');
   }
-  if (record(value) && value.version === 'eur-qualification-v2') return parseEurReleaseQualification(value);
+  if (record(value) && value.version === 'eur-qualification-v2') {
+    const profile = parseEurReleaseQualification(value);
+    if (
+      profile.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef &&
+      createHash('sha256').update(JSON.stringify(profile)).digest('hex') !== staging5QualifiedEurDigest
+    )
+      return null;
+    return profile;
+  }
   return parseEurNetherlandsQualification(raw);
 }
 
