@@ -99,6 +99,19 @@ test('unknown profiles and EUR values web would refuse fail; an explicitly empty
     [['not a valid EUR qualification value (web would refuse to start)']],
   );
   assert.equal(incomplete.pins, undefined);
+  const retainedStaging = checkPromotion({
+    ...input(),
+    eurQualification: JSON.stringify({ version: 'eur-nl-qualification-v1', activeVersionRef: '1289858547713' }),
+  });
+  assert.deepEqual(
+    retainedStaging.checks.find((check) => check.label === 'EUR qualification'),
+    {
+      label: 'EUR qualification',
+      ok: false,
+      details: ['EUR qualification has not been admitted (web would keep EUR disabled)'],
+    },
+  );
+  assert.equal(retainedStaging.pins, undefined);
   const unknown = checkPromotion({ ...input(), releaseProfile: 'no-such-profile', eurQualification: '{' });
   assert.deepEqual(
     unknown.checks.filter((check) => !check.ok).map((check) => check.label),

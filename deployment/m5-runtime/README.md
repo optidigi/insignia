@@ -536,7 +536,37 @@ The selected integration supports USD shops and EUR shops, each using its own sh
 
 `countries` is explicit, non-empty, two-letter uppercase ISO codes without duplicates (the euro area is the default list). `activeVersionRef` and `functionsSourceCommit` must equal the running release profile: after any app/theme release or Function change, write a new profile from a new qualification, or every EUR quote fails closed as an outage (not a buyer refusal). A buyer outside `countries`, a buyer outside the shop's primary Market, or a non-EUR shop gets `UNSUPPORTED_MARKET`.
 
-**Legacy profile `eur-nl-qualification-v1`.** Still accepted unchanged: one shop (`shopId`, `shopifyShopGid`, installation and authorization generation/epoch, `primaryMarketGid`), Netherlands buyers only. Production used it for the review store `insignia-review-eu` on 16 Nov 2026 while the release was being qualified; replace it with v2.
+**Legacy profile `eur-nl-qualification-v1`.** Covers one shop (`shopId`, `shopifyShopGid`, installation and authorization generation/epoch, `primaryMarketGid`) and Netherlands buyers. Production used it for the review store `insignia-review-eu` on 16 Nov 2026 while the release was being qualified. Use v2 after qualification.
+
+**Staging 5 provisional v1.** With `INSIGNIA_RELEASE_PROFILE=staging-insignia-staging-5-6a32f870`, Shopify version `1289858547713` and the registered Insignia Staging app identity, v1 also requires `expiresAt`. It is limited to the approved `insignia-hardening-eu-1125` fixture. Set `qualifiedAt` to the provisional start and `expiresAt` to the absolute cutoff, both as UTC timestamps ending in `Z`. Use the earliest possible effective start when setting the window. The cutoff must follow the start by at most 45 minutes. Keep the installation generation, authorization generation and epoch, primary Market and evidence reference bound to the approved run.
+
+The window admits fresh EUR work from `qualifiedAt` up to `expiresAt`, exclusive. A missing, invalid or expired qualification blocks fresh provisional EUR signing. USD and already applied Shopify carts remain available. Keep EUR blank during rollout. Merge the schema-only change first, apply the merged migration `20261210000100` through the guarded schema owner, then verify schema 81 and the web LOGIN policy and grants before merging the cutoff build. The migration configures an existing qualified LOGIN. Later LOGIN setup uses the same policy and grants through [web-runtime-grants.sql](../m8-journey/web-runtime-grants.sql).
+
+The purchase history lookup admits a synchronously committed provisional set while the PostgreSQL clock is
+inside the window. The purchase repository also needs the retained offer data. Confirmation records a database
+observation of the committed set before cutoff. A confirmation that commits after cutoff can preserve purchase history
+once visible. A set first visible at or after cutoff cannot acquire confirmation.
+
+Buyer responses require a durable confirmation and an open window using the selected set's stored expiry. At or after
+cutoff, accept and renew for provisional sets return `422 UNSUPPORTED_MARKET` without carriers, including same-key replay
+after a restart or a change to the EUR setting. The buyer checks the cutoff before writing retained offer or cart
+application data, after each write transaction, and at the final Astro middleware return after response serialization,
+timing and transport headers.
+
+An in-flight commit can leave ownership, retained offer or application rows visible after cutoff. Those rows carry
+private bookkeeping. The buyer only gets a new quote identity and signed set through the guarded response. Cart reads
+require the exact signed carrier, and purchase reconciliation verifies the carrier from the Shopify order against
+private history. Shopify carts already handed off and their associated purchase history follow their existing rules.
+
+Before opening the provisional window, verify on the deployed build that an expired value blocks fresh EUR issuance
+after web restarts. Qualify replay locally with both buyer HTTP routes through Astro middleware and the Node response
+writer, and with the disposable PostgreSQL buyer and purchase repositories. After cutoff and restart, a first replay
+of either command must refuse carriers. The purchase repository must still return no offer for an unlinked acceptance,
+and cart and purchase reads must continue to work for a set handed off before cutoff. Clear the test carts and confirm
+the configuration is cleared or rolled back after the run. A Staging 5 final v2 setting becomes admissible only after
+native qualification passes and the reviewed release code binds the exact v2 record. Until that binding ships, filling
+in a v2 value keeps EUR off. The qualified record and deployment still need the existing operator evidence and rollout
+checks.
 
 Either way, admission still independently reads current primary-Market membership and shop currency, checks tenant authority before and after the provider read and the read's freshness, and keeps the normal quote, signature, Function/release and contextual-price checks. EUR must equal the shop currency. Same-shop multi-currency, FX, GBP and other currencies are out of scope.
 

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
 import { proposalDiagnostics, proposalTiming } from '../src/server/buyer/diagnostics.ts';
+import { STAGING_5_EUR_RELEASE } from '../src/server/buyer/lean-primary-market.ts';
+import { createProductionBuyerServices } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
 import { buyerFixture, coreFixture, releaseEvidenceFixture, required } from './http-fixtures.mts';
 
@@ -226,6 +228,25 @@ test('M8 buyer bootstrap reads the selected release without enabling buyer mode 
     undefined,
   );
   assert.equal(denied.stats().allocated, 0);
+});
+
+test('malformed EUR configuration keeps buyer bootstrap available on Staging 5 only', async () => {
+  for (const release of [STAGING_5_EUR_RELEASE.name, 'staging-insignia-staging-4', undefined]) {
+    const { dependencies } = seam();
+    let core: Parameters<typeof createProductionBuyerServices>[0]['core'] | undefined;
+    dependencies.createServices = (input) => {
+      core = input.core;
+      return createProductionBuyerServices(input);
+    };
+    const env = {
+      ...environment(),
+      INSIGNIA_RELEASE_PROFILE: release,
+      INSIGNIA_EUR_NL_QUALIFICATION: '{',
+    };
+    const services = await createBuyerBootstrap(env, dependencies);
+    assert.equal(Boolean(services), release === STAGING_5_EUR_RELEASE.name);
+    if (services) await required(core).close();
+  }
 });
 
 test('buyer release reads recover expired evidence through one independent collection and durable reread', async () => {

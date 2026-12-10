@@ -1,4 +1,5 @@
 import {
+  type AcceptedQuoteResult,
   type ArtworkScope,
   BuyerRejectedError,
   bindProviderSubscription,
@@ -10,7 +11,7 @@ import {
   type QuoteAuthorityPorts,
   type QuoteRenewalStore,
 } from '@insignia/application';
-import { currencyExponent } from '@insignia/cart-authorization';
+import { currencyExponent, DOMAIN_V3, decodeHeaderV3 } from '@insignia/cart-authorization';
 import type { DurableCore } from '@insignia/database';
 import { parseMinor } from '@insignia/domain';
 import {
@@ -34,7 +35,12 @@ import { createProductionQuoteReadiness } from '../production-readiness.ts';
 import { createQuoteAuthorityPorts } from '../quote-composition.ts';
 import type { SignerClient } from '../signer-client.ts';
 import { proposalStage } from './diagnostics.ts';
-import { createLeanPrimaryMarketAdmission, parseEurQualification } from './lean-primary-market.ts';
+import {
+  assertStagingEurWindow,
+  createLeanPrimaryMarketAdmission,
+  parseEurQualification,
+  STAGING_5_EUR_RELEASE,
+} from './lean-primary-market.ts';
 import { createBuyerServices } from './service.ts';
 import { assertOutsideSigningFence, fenceGuarded, fenceGuardedFetch, runSigningFence } from './signing-fence.ts';
 import { createVisitorKey } from './visitor-address.ts';
@@ -105,7 +111,43 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   )
     throw new Error('Buyer production configuration incomplete');
   const clock = input.clock ?? (() => new Date());
-  const eurQualification = parseEurQualification(input.env.INSIGNIA_EUR_NL_QUALIFICATION);
+  const release = resolveRuntimeReleaseProfile(input.env.INSIGNIA_RELEASE_PROFILE);
+  const staging5 = release.name === STAGING_5_EUR_RELEASE.name;
+  let configuredEur: ReturnType<typeof parseEurQualification>;
+  try {
+    configuredEur = parseEurQualification(input.env.INSIGNIA_EUR_NL_QUALIFICATION);
+  } catch (error) {
+    // The provisional switch must fail closed for EUR while the restarted buyer serves USD and ordinary replay.
+    if (!staging5) throw error;
+    configuredEur = null;
+  }
+  const stagingQualification = configuredEur?.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef;
+  const matchingStagingApp =
+    staging5 &&
+    appId === release.app.appId &&
+    apiKey === release.app.appClientId &&
+    appOrigin.origin === release.app.appOrigin;
+  const eurQualification =
+    (staging5 || stagingQualification) && !(matchingStagingApp && stagingQualification) ? null : configuredEur;
+  const stagingEurV1 = staging5 && eurQualification?.version !== 'eur-qualification-v2';
+  function assertIssuanceWindow(currency: string, marketId: string) {
+    if (stagingEurV1 && currency === 'EUR') assertStagingEurWindow(eurQualification, +clock(), marketId);
+  }
+  async function signForPersistence<T extends AcceptedQuoteResult>(commit: () => Promise<T>): Promise<T> {
+    const result = await runSigningFence(commit);
+    if (!stagingEurV1 || result.quote.presentmentCurrency !== 'EUR') return result;
+    const { marketId } = result.quote;
+    assertStagingEurWindow(eurQualification, +clock(), marketId);
+    return {
+      ...result,
+      persistenceDeadline: {
+        expiresAt: new Date(eurQualification.expiresAt),
+        assertOpen() {
+          assertStagingEurWindow(eurQualification, +clock(), marketId);
+        },
+      },
+    };
+  }
   // Every Shopify Admin/Storefront request; none may leave while a signing fence holds the shop lock.
   const fetchImpl = fenceGuardedFetch((target, options) =>
     (input.fetchImpl ?? fetch)(target, { ...options, redirect: 'error' }),
@@ -211,22 +253,30 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       throw new Error('Buyer signing key identity mismatch');
     return { keyScope, selected };
   }
-  function marketAdmission(scope: Scope, credentialSource: AdminCredentialSource) {
-    return (
-      input.leanContext ??
-      createLeanPrimaryMarketAdmission({
-        scope,
-        active: () => active(scope),
-        observe: (current) =>
-          readPrimaryMarketContext(
-            { ...scope, shopifyShopId: current.shopifyShopId },
-            { credentials: credentialSource, fetchImpl, now: clock },
-          ),
-        clock,
-        eurQualification,
-        expectedRelease: resolveRuntimeReleaseProfile(input.env.INSIGNIA_RELEASE_PROFILE),
-      })
-    );
+  function marketAdmission(
+    scope: Scope,
+    credentialSource: AdminCredentialSource,
+  ): NonNullable<QuoteAuthorityPorts['leanContext']> {
+    const admission = createLeanPrimaryMarketAdmission({
+      scope,
+      active: () => active(scope),
+      observe: (current) =>
+        readPrimaryMarketContext(
+          { ...scope, shopifyShopId: current.shopifyShopId },
+          { credentials: credentialSource, fetchImpl, now: clock },
+        ),
+      clock,
+      eurQualification,
+      expectedRelease: release,
+    });
+    const alternate = input.leanContext;
+    if (!alternate) return admission;
+    return {
+      assertSupported: (target) =>
+        (target.currency === 'EUR' && (staging5 || stagingQualification) ? admission : alternate).assertSupported(
+          target,
+        ),
+    };
   }
   function ports(scope: ArtworkScope): QuoteAuthorityPorts & { renewalStore: QuoteRenewalStore } {
     if (scope.kind !== 'guest' || !scope.ownerHash || !/^[a-f0-9]{64}$/.test(scope.ownerHash))
@@ -254,6 +304,11 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
             current.keyScope.authorizationEpoch !== keyScope.authorizationEpoch
           )
             throw new Error('Buyer signing key changed');
+          if (stagingEurV1) {
+            // Key selection can cross the deadline while the shop lock is held.
+            const { currency, marketId } = decodeHeaderV3(statement.message.subarray(DOMAIN_V3.length));
+            assertIssuanceWindow(currency, marketId);
+          }
         });
         const readiness = createProductionQuoteReadiness({
           core: input.core,
@@ -350,7 +405,12 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           if (!composed) throw new Error('Buyer quote preparation incomplete');
           composed.authorization.admit(target);
         },
-        issue: async (target) => (await compose()).authorization.issue(target),
+        async issue(target) {
+          const authorization = await (await compose()).authorization.issue(target);
+          // A late signer response must not be persisted or returned as a new authorization.
+          assertIssuanceWindow(target.quote.presentmentCurrency, target.quote.marketId);
+          return authorization;
+        },
       },
       store: {
         resolveBuyerAcceptance: (target) => input.core.acceptedQuotes.resolveBuyerAcceptance(target),
@@ -359,7 +419,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           const ports = await compose();
           // Provider, credential and release reads completed before this fence. Inside it only stored
           // facts (on the fence connection) and the signer run; provider IO is refused (#390).
-          return proposalStage('persistence', () => ports.store.accept(target, () => runSigningFence(commit)));
+          return proposalStage('persistence', () => ports.store.accept(target, () => signForPersistence(commit)));
         },
       },
       // Renewal, like acceptance, re-prices and observes readiness before its fence (#386); its signing
@@ -369,7 +429,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         getOwned: (target) => input.core.renewalQuotes.getOwned(target),
         findCompleted: (target) => input.core.renewalQuotes.findCompleted(target),
         renew: (target, commit) =>
-          proposalStage('persistence', () => input.core.renewalQuotes.renew(target, () => runSigningFence(commit))),
+          proposalStage('persistence', () => input.core.renewalQuotes.renew(target, () => signForPersistence(commit))),
       },
     };
   }

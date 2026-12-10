@@ -385,7 +385,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
           authorization_set: boolean;
         }>`
           SELECT pid, pg_blocking_pids(pid) AS blockers,
-            query LIKE '%FOR SHARE OF s, i%' AS replay,
+            query LIKE '%SELECT q.request_digest, q.authorization_generation%' AS replay,
             query LIKE '%m4_002_direct_guard_race%' AS quote,
             query LIKE '%m4_002_set_guard_race%' AS authorization_set
           FROM pg_stat_activity

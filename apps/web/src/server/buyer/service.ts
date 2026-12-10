@@ -90,6 +90,12 @@ function vectorHash(vector: readonly Bucket[]): string {
 /** `renewalStore` defaults to the core's; production runs its signing fence in the SELECT-only context. */
 type BuyerQuotePorts = QuoteAuthorityPorts & { renewalStore?: QuoteRenewalStore };
 
+// Keep the issuance guard private to the server through the final HTTP handoff.
+const responseIssuance = new WeakMap<object, () => void>();
+export function buyerResponseIssuanceGuard(body: unknown) {
+  if (body && typeof body === 'object') return responseIssuance.get(body);
+}
+
 /** Server authority is injected once; client amounts, shop IDs and resource keys are never accepted. */
 export function createBuyerServices(input: {
   core: DurableCore;
@@ -248,12 +254,25 @@ export function createBuyerServices(input: {
       }
     return new Date(until);
   }
+  function issuanceGuard({ persistenceDeadline, provisionalIssuanceExpiresAt, quote }: AcceptedQuoteResult) {
+    if (persistenceDeadline) return () => persistenceDeadline.assertOpen();
+    if (provisionalIssuanceExpiresAt)
+      return () => {
+        if (!(+clock() < +provisionalIssuanceExpiresAt))
+          throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'Provisional quote issuance window is closed', undefined, {
+            reason: 'EUR_PROFILE_UNAVAILABLE',
+            storefrontMarketId: quote.marketId,
+          });
+      };
+  }
   async function accepted(
     scope: BuyerScope,
     result: AcceptedQuoteResult,
     request: QuoteRequest,
     command: { kind: 'accept' | 'renew'; key: string; requestDigest: string },
+    assertIssuanceOpen = issuanceGuard(result),
   ) {
+    assertIssuanceOpen?.();
     const vector = buckets(result);
     const { applicationId } = await store.finishApplication(scope, {
       ...command,
@@ -262,8 +281,9 @@ export function createBuyerServices(input: {
       ownerBinding: binding(scope),
       expectedFingerprint: vectorHash(vector),
       now: clock(),
+      ...(assertIssuanceOpen && { assertIssuanceOpen }),
     });
-    return {
+    const response = {
       quoteId: result.quote.quoteId,
       setId: result.authorization.setId,
       validThroughDay: result.authorization.validThroughDay,
@@ -271,6 +291,11 @@ export function createBuyerServices(input: {
       buckets: vector,
       desired: desired(request),
     };
+    if (assertIssuanceOpen) {
+      assertIssuanceOpen();
+      responseIssuance.set(response, assertIssuanceOpen);
+    }
+    return response;
   }
   /**
    * Whether checkout certainly rejects a line this session does not own (#340, #371): the Functions' own
@@ -789,14 +814,17 @@ export function createBuyerServices(input: {
       });
       // Material hash binds replay as well as new signing; a different original acceptance cannot be linked.
       if (materialHash(result.quote) !== proposal.materialHash) return review();
+      const assertIssuanceOpen = issuanceGuard(result);
+      assertIssuanceOpen?.();
       await store.linkQuote(scope, {
         quoteId: result.quote.quoteId,
         proposalId: id,
         ownerBinding: binding(scope, ports),
         requestDigest: quoteRequestDigest(request, ports),
         now: clock(),
+        ...(assertIssuanceOpen && { assertIssuanceOpen }),
       });
-      return accepted(scope, result, request, command);
+      return accepted(scope, result, request, command, assertIssuanceOpen);
     },
     /**
      * Renewal re-prices the stored accepted request (the reviewed offer), not the client's groups: a cart
