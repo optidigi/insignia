@@ -598,7 +598,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       ],
     };
     if (staging) {
-      await t.test('Staging 5 EUR cutoff preserves timely replays', async (stagingCase) => {
+      await t.test('Staging 5 EUR carriers can be issued and replayed only inside the window', async (stagingCase) => {
         const acceptInFence = input.core.acceptedQuotes.accept;
         const acceptances = new Map<string, Awaited<ReturnType<typeof acceptInFence>>>();
         let crossDeadlineInPersistence = false;
@@ -612,7 +612,11 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         input.core.acceptedQuotes.findCompleted = async ({ idempotencyKey }) => acceptances.get(idempotencyKey) ?? null;
         input.core.acceptedQuotes.accept = async (command, commit) => {
           const result = await acceptInFence(command, () => persist(commit));
-          acceptances.set(command.idempotencyKey, { quote: result.quote, authorization: result.authorization });
+          acceptances.set(command.idempotencyKey, {
+            quote: result.quote,
+            authorization: result.authorization,
+            provisionalIssuanceExpiresAt: result.persistenceDeadline?.expiresAt,
+          });
           return result;
         };
         let signerRequests = 0;
@@ -666,14 +670,15 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         const accept = (idempotencyKey: string, buyer = services) =>
           buyer.accept(scope, reviewed.proposalId, { hash: reviewed.hash, idempotencyKey });
         advance(deadline - 1 - +input.clock());
-        const accepted = await accept('before');
+        const acceptKey = randomUUID();
+        const accepted = await accept(acceptKey);
         const carrier = decodeLineCarrierV3(required(accepted.buckets[0]).properties._insignia_line_v3);
         assert.equal(carrier.header.currency, 'EUR');
         assert.equal(carrier.record.unitMinor, '1300');
         assert.equal(facts, 1);
         assert.equal(signerRequests, 1);
 
-        const original = required(acceptances.get(`m7:${reviewed.proposalId}:before`)).quote;
+        const original = required(acceptances.get(`m7:${reviewed.proposalId}:${acceptKey}`)).quote;
         const ownedRequest = required(proposal).request;
         input.core.buyers.getOwnedRequest = async () => ({ quote: original, request: ownedRequest });
         const renewals = new Map<string, Awaited<ReturnType<MutableCore['renewalQuotes']['renew']>>>();
@@ -686,16 +691,20 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
               quote: result.quote,
               authorization: result.authorization,
               issuance: result.issuance,
+              provisionalIssuanceExpiresAt: result.persistenceDeadline?.expiresAt,
             });
             return result;
           },
         };
         const renew = (idempotencyKey: string, buyer = services) =>
           buyer.renew(scope, original.quoteId, { ...desired, idempotencyKey });
-        const renewal = await renew('renew-before');
+        const renewKey = randomUUID();
+        const renewal = await renew(renewKey);
         assert.notEqual(renewal.setId, accepted.setId);
         assert.equal(signerRequests, 2);
 
+        assert.deepEqual((await accept(acceptKey)).buckets, accepted.buckets);
+        assert.deepEqual((await renew(renewKey)).buckets, renewal.buckets);
         const unavailable = { name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKET' };
         crossDeadlineInSelection = true;
         await assert.rejects(() => accept('slow-selection'), unavailable);
@@ -705,8 +714,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         await assert.rejects(() => services.propose(scope, desired), unavailable);
         await assert.rejects(() => accept('at'), unavailable);
         await assert.rejects(() => renew('renew-at'), unavailable);
-        assert.deepEqual((await accept('before')).buckets, accepted.buckets);
-        assert.deepEqual((await renew('renew-before')).buckets, renewal.buckets);
+        await assert.rejects(() => accept(acceptKey), unavailable);
+        await assert.rejects(() => renew(renewKey), unavailable);
 
         // A request sent within the window may finish late. Its response must not become a stored set.
         advance(-1);
@@ -720,8 +729,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         await assert.rejects(() => accept('slow-signer', reloaded), unavailable);
         await assert.rejects(() => accept('after', reloaded), unavailable);
         await assert.rejects(() => renew('renew-after', reloaded), unavailable);
-        assert.deepEqual((await accept('before', reloaded)).buckets, accepted.buckets);
-        assert.deepEqual((await renew('renew-before', reloaded)).buckets, renewal.buckets);
+        await assert.rejects(() => accept(acceptKey, reloaded), unavailable);
+        await assert.rejects(() => renew(renewKey, reloaded), unavailable);
         assert.equal(facts, 1);
         assert.equal(signerRequests, 3);
 
@@ -758,14 +767,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
             input.core.buyers.finishApplication = finishApplication;
           }
           assert.equal(+input.clock(), deadline);
-          // The payload was already persisted while open. Retrying now serves that same signed set.
-          const replay = await issue('slow-buyer-response', reloaded);
-          assert.equal(
-            replay.setId,
-            issue === accept
-              ? acceptances.get(`m7:${reviewed.proposalId}:slow-buyer-response`)?.authorization.setId
-              : renewals.get('slow-buyer-response')?.authorization.setId,
-          );
+          await assert.rejects(() => issue('slow-buyer-response', reloaded), unavailable);
         }
 
         const delayResponse =
@@ -784,12 +786,13 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           accept: delayResponse(services.accept),
           renew: delayResponse(services.renew),
         };
-        for (const [path, body] of [
-          [`quote-proposals/${reviewed.proposalId}/accept`, { hash: reviewed.hash }],
-          [`quotes/${original.quoteId}/renew`, desired],
+        for (const [path, body, idempotencyKey] of [
+          [`quote-proposals/${reviewed.proposalId}/accept`, { hash: reviewed.hash }, randomUUID()],
+          [`quotes/${original.quoteId}/renew`, desired, randomUUID()],
+          [`quote-proposals/${reviewed.proposalId}/accept`, { hash: reviewed.hash }, acceptKey],
+          [`quotes/${original.quoteId}/renew`, desired, renewKey],
         ] as const) {
           advance(-1);
-          const idempotencyKey = randomUUID();
           input.core.buyers.finishApplication = async () => ({ applicationId: randomUUID() });
           try {
             const response = await handleBuyerRequest(
@@ -804,6 +807,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
               () => {},
             );
             const failure = record(await response.json());
+            assert.equal(response.status, 422);
             assert.equal(failure.code, 'UNSUPPORTED_MARKET');
             assert.equal(failure.buckets, undefined);
             assert.equal(failure.setId, undefined);
@@ -815,7 +819,16 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
 
         advance(-1);
         const timingKey = randomUUID();
-        let timingCalls = 0;
+        const timingOutcomes: string[] = [];
+        const setHeader = Headers.prototype.set;
+        const timingHeader = stagingCase.mock.method(
+          Headers.prototype,
+          'set',
+          function (this: Headers, name: string, value: string) {
+            setHeader.call(this, name, value);
+            if (name === 'Server-Timing' && +input.clock() < deadline) advance(1);
+          },
+        );
         input.core.buyers.finishApplication = async () => ({ applicationId: randomUUID() });
         try {
           const response = await handleBuyerRequest(
@@ -827,20 +840,16 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
             { ...buyer, accept: services.accept },
             `quote-proposals/${reviewed.proposalId}/accept`,
             () => {},
-            () => {
-              timingCalls++;
-              advance(1);
-            },
+            (timing) => timingOutcomes.push(timing.outcome),
           );
-          assert.equal(timingCalls, 1);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          assert.deepEqual(timingOutcomes, ['failure']);
           assert.equal(+input.clock(), deadline);
           assert.equal(response.status, 422);
           assert.equal(record(await response.json()).buckets, undefined);
-          assert.equal(
-            (await accept(timingKey, reloaded)).setId,
-            acceptances.get(`m7:${reviewed.proposalId}:${timingKey}`)?.authorization.setId,
-          );
+          await assert.rejects(() => accept(timingKey, reloaded), unavailable);
         } finally {
+          timingHeader.mock.restore();
           input.core.buyers.finishApplication = finishApplication;
         }
 
@@ -868,8 +877,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           });
           await assert.rejects(() => accept('bad-config', restarted), unavailable);
           await assert.rejects(() => renew('renew-bad-config', restarted), unavailable);
-          assert.deepEqual((await accept('before', restarted)).buckets, accepted.buckets);
-          assert.deepEqual((await renew('renew-before', restarted)).buckets, renewal.buckets);
+          await assert.rejects(() => accept(acceptKey, restarted), unavailable);
+          await assert.rejects(() => renew(renewKey, restarted), unavailable);
         }
       });
       continue;

@@ -37,6 +37,7 @@ type AcceptanceInput = {
 };
 type StoredResult = {
   persistenceDeadline?: QuotePersistenceDeadline;
+  provisionalIssuanceExpiresAt?: Date;
   quote: {
     quoteId: string;
     schemaVersion: string;
@@ -345,13 +346,14 @@ export class PgAcceptedQuoteRepository {
       valid_through_day: number;
       envelope_carrier: string;
       member_carriers: unknown;
+      provisional_issuance_expires_at: Date | null;
     }>`
       SELECT q.request_digest, q.authorization_generation::text, q.authorization_epoch::text,
         i.authorization_generation::text AS current_authorization_generation,
         i.authorization_epoch::text AS current_authorization_epoch,
         q.quote_value, a.set_id::text, a.key_id,
         a.public_key_fingerprint, a.first_valid_day, a.last_valid_day, a.valid_through_day,
-        a.envelope_carrier, a.member_carriers
+        a.envelope_carrier, a.member_carriers, a.provisional_issuance_expires_at
       FROM accepted_quotes q
       JOIN quote_authorization_sets a ON a.quote_id = q.quote_id
       JOIN shops s ON s.shop_id = q.shop_id AND s.current_generation = q.installation_generation
@@ -373,6 +375,7 @@ export class PgAcceptedQuoteRepository {
     await assertReplayKeyUsable(transaction, input, row.key_id, row.public_key_fingerprint);
     return {
       quote: row.quote_value,
+      ...(row.provisional_issuance_expires_at && { provisionalIssuanceExpiresAt: row.provisional_issuance_expires_at }),
       authorization: {
         setId: row.set_id,
         keyId: row.key_id,
@@ -523,12 +526,14 @@ export class PgAcceptedQuoteRepository {
         valid_through_day: number;
         envelope_carrier: string;
         member_carriers: unknown;
+        provisional_issuance_expires_at: Date | null;
         issued: boolean;
       }>`
         SELECT q.request_digest, q.authorization_generation::text, q.authorization_epoch::text,
           q.quote_value, a.set_id::text, a.key_id,
           a.public_key_fingerprint, a.first_valid_day, a.last_valid_day, a.valid_through_day,
-          a.envelope_carrier, a.member_carriers, ${authorizationIsIssued} AS issued
+          a.envelope_carrier, a.member_carriers, a.provisional_issuance_expires_at,
+          ${authorizationIsIssued} AS issued
         FROM accepted_quotes q LEFT JOIN quote_authorization_sets a ON a.quote_id = q.quote_id
         WHERE q.shop_id = ${input.shopId} AND q.installation_generation = ${input.installationGeneration}::bigint
           AND q.idempotency_key = ${input.idempotencyKey}
@@ -545,6 +550,9 @@ export class PgAcceptedQuoteRepository {
         await assertReplayKeyUsable(transaction, input, row.key_id, row.public_key_fingerprint);
         return {
           quote: row.quote_value,
+          ...(row.provisional_issuance_expires_at && {
+            provisionalIssuanceExpiresAt: row.provisional_issuance_expires_at,
+          }),
           authorization: {
             setId: row.set_id,
             keyId: row.key_id,

@@ -41,7 +41,7 @@ import {
   proposalStage,
   proposalTiming,
 } from './diagnostics.ts';
-import { assertBuyerResponseIssuance, type BuyerServices } from './service.ts';
+import { type BuyerServices, buyerResponseIssuanceGuard } from './service.ts';
 
 const logger = createObservability().logger;
 
@@ -264,7 +264,14 @@ async function handleRequest(
       status,
       headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
     });
-  const finishTiming = (response: Response) => {
+  const emitTiming = () => {
+    try {
+      if (timing) timingDiagnostic(timing);
+    } catch {
+      /* Diagnostics cannot change settlement. */
+    }
+  };
+  const finishTiming = (response: Response, deferDiagnostic = false) => {
     try {
       const completed = timing === undefined;
       timing ??= proposalTiming(
@@ -280,7 +287,11 @@ async function handleRequest(
           'Server-Timing',
           `insignia;dur=${timing.totalMs};desc="${requestId}"${cache ? `, cache;desc="${cache}"` : ''}`,
         );
-        if (completed) timingDiagnostic(timing);
+        if (completed) {
+          // For a provisional response, wait for the handler's cutoff decision before logging the outcome.
+          if (deferDiagnostic) setImmediate(emitTiming);
+          else emitTiming();
+        }
       }
     } catch {
       /* Diagnostics cannot change settlement. */
@@ -369,13 +380,14 @@ async function handleRequest(
   };
   try {
     const response = await dispatch();
-    finishTiming(response);
-    // Linearize the fresh response after serialization, asynchronous spans and
-    // synchronous diagnostics. The transport takes custody after this return.
-    assertBuyerResponseIssuance(issuanceBody);
+    const assertIssuanceOpen = buyerResponseIssuanceGuard(issuanceBody);
+    finishTiming(response, Boolean(assertIssuanceOpen));
+    // The transport takes custody after this return. Check after serialization and timing headers.
+    assertIssuanceOpen?.();
     return response;
   } catch (error) {
     outcome = 'failure';
+    if (timing?.outcome === 'success') timing.outcome = outcome;
     const failure = classifyFailure(error);
     if (failure.errorClass) {
       // Whitelisted classes/stages only: no exception message/stack, body, URL,

@@ -399,17 +399,29 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
       if (crossing === 'within window') {
         expect((await issue()).authorization.setId).toBe(setId);
         now++;
-        expect((await read())?.authorization.setId).toBe(setId);
       } else {
         await expect(issue()).rejects.toMatchObject({ name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKET' });
-        expect((await read())?.authorization.setId).toBe(crossing === 'during confirmation commit' ? setId : undefined);
+      }
+      const confirmed = crossing === 'within window' || crossing === 'during confirmation commit';
+      if (confirmed) {
+        const replay = await read();
+        const storedIdentity = { authorization: { setId }, provisionalIssuanceExpiresAt: expiresAt };
+        expect(replay).toMatchObject(storedIdentity);
+        const signAgain = async () => {
+          throw new Error('Completed replay must not sign');
+        };
+        const fencedReplay =
+          kind === 'accept' ? await initialRepo.accept(input, signAgain) : await repo.renew(command, signAgain);
+        expect(fencedReplay).toMatchObject(storedIdentity);
+      } else {
+        expect(await read()).toBeNull();
       }
       const payloadCommitted = crossing !== 'after signing' && crossing !== 'after insert';
       expect(commitObserved).toBe(payloadCommitted);
       expect(concurrentReplay).toBeNull();
       expect(concurrentPurchaseRead).toBe(payloadCommitted && crossing !== 'during commit');
       expect(purchaseReadBeforeLateConfirmation).toBe(false);
-      expect(await purchaseCanRead()).toBe(crossing === 'within window' || crossing === 'during confirmation commit');
+      expect(await purchaseCanRead()).toBe(confirmed);
       const sets = await sql`SELECT 1 FROM quote_authorization_sets WHERE set_id=${setId}::uuid`.execute(database);
       expect(sets.rows).toHaveLength(payloadCommitted ? 1 : 0);
     } finally {

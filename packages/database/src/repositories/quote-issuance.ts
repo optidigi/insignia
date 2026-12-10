@@ -2,8 +2,8 @@ import { BuyerRejectedError, type QuotePersistenceDeadline } from '@insignia/app
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 
-// Replay and cart application may hand carriers to a buyer. They require a
-// permanent record so a replay cannot deliver an abandoned provisional set.
+// Buyer replay and cart reads require a durable confirmation for provisional sets.
+// Carrier responses also check the stored cutoff at handoff.
 export const authorizationIsIssued = sql<boolean>`(a.set_id IS NOT NULL AND
   (a.provisional_issuance_expires_at IS NULL OR EXISTS (
     SELECT 1 FROM public.quote_issuance_confirmations c WHERE c.set_id = a.set_id

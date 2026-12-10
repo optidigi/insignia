@@ -279,6 +279,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
         ownerBinding: string;
         expectedFingerprint: string;
         now: Date;
+        assertIssuanceOpen?(): void;
       },
     ): Promise<{ applicationId: string }> {
       return write(
@@ -301,12 +302,14 @@ export function createBuyerRepository(db: Kysely<Database>) {
             );
           if (!own.rows.length) fail('NOT_FOUND');
           await count(tx, 'cart_applications', row.session_id, BUYER_SESSION_POLICY.sessionCartApplications);
+          input.assertIssuanceOpen?.();
           await sql`INSERT INTO cart_applications(application_id,shop_id,installation_generation,session_id,quote_id,expected_fingerprint,created_at,expires_at) VALUES(${input.id}::uuid,${scope.shopId},${scope.installationGeneration}::bigint,${row.session_id}::uuid,${input.quoteId}::uuid,${input.expectedFingerprint},${input.now},${row.expires_at})`.execute(
             tx,
           );
           await sql`UPDATE buyer_commands SET application_id=${input.id}::uuid WHERE session_id=${row.session_id}::uuid AND kind=${input.kind} AND idempotency_key=${input.key}`.execute(
             tx,
           );
+          input.assertIssuanceOpen?.();
           return { applicationId: input.id };
         },
         false,
@@ -520,7 +523,14 @@ export function createBuyerRepository(db: Kysely<Database>) {
     },
     async linkQuote(
       scope: BuyerScope,
-      input: { quoteId: string; proposalId: string; ownerBinding: string; requestDigest: string; now: Date },
+      input: {
+        quoteId: string;
+        proposalId: string;
+        ownerBinding: string;
+        requestDigest: string;
+        now: Date;
+        assertIssuanceOpen?(): void;
+      },
     ) {
       return write(
         scope,
@@ -536,6 +546,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
               tx,
             );
           if (!q.rows.length) fail('NOT_FOUND');
+          input.assertIssuanceOpen?.();
           await sql`INSERT INTO buyer_quote_ownership VALUES(${scope.shopId},${scope.installationGeneration}::bigint,${input.quoteId}::uuid,${input.proposalId}::uuid,${input.ownerBinding},${input.requestDigest},${input.now}) ON CONFLICT DO NOTHING`.execute(
             tx,
           );
@@ -544,9 +555,11 @@ export function createBuyerRepository(db: Kysely<Database>) {
               tx,
             );
           if (!own.rows.length) fail('CONFLICT');
+          input.assertIssuanceOpen?.();
           await sql`INSERT INTO purchase_offer_payloads(shop_id,installation_generation,quote_id,collected_at,expires_at,payload) SELECT ${scope.shopId},${scope.installationGeneration}::bigint,${input.quoteId}::uuid,b.created_at,p.retain_private_until,p.desired_request FROM quote_proposals p JOIN buyer_sessions b ON b.session_id=p.session_id WHERE p.proposal_id=${input.proposalId}::uuid AND p.shop_id=${scope.shopId} AND p.installation_generation=${scope.installationGeneration}::bigint ON CONFLICT DO NOTHING`.execute(
             tx,
           );
+          input.assertIssuanceOpen?.();
         },
         false,
       );

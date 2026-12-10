@@ -117,7 +117,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   try {
     configuredEur = parseEurQualification(input.env.INSIGNIA_EUR_NL_QUALIFICATION);
   } catch (error) {
-    // The provisional switch must fail closed for EUR while the restarted buyer serves USD and replay.
+    // The provisional switch must fail closed for EUR while the restarted buyer serves USD and ordinary replay.
     if (!staging5) throw error;
     configuredEur = null;
   }

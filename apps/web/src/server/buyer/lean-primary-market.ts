@@ -148,7 +148,7 @@ export function parseEurNetherlandsQualification(raw: string | undefined): EurNe
     value.version === 'eur-nl-qualification-v1' &&
     value.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef
   ) {
-    // A retained or invalid provisional window keeps EUR off while web can still serve USD and replay.
+    // A retained or invalid provisional window keeps EUR off while web can still serve USD and ordinary replay.
     if (
       !qualifiedAtValid(value.qualifiedAt) ||
       !qualifiedAtValid(value.expiresAt) ||

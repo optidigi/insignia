@@ -64,6 +64,7 @@ async function completed(
     valid_through_day: number;
     envelope_carrier: string;
     member_carriers: RenewedQuoteResult['authorization']['members'];
+    provisional_issuance_expires_at: Date | null;
     issued_at: Date;
     issued_day: number;
     shop_timezone: string;
@@ -72,7 +73,8 @@ async function completed(
     issued: boolean;
   }>`SELECT r.quote_id::text,r.owner_binding,r.request_digest,r.material_hash,r.issued_at,r.issued_day,r.shop_timezone,
       a.set_id::text,a.key_id,a.public_key_fingerprint,a.first_valid_day,a.last_valid_day,a.valid_through_day,
-      a.envelope_carrier,a.member_carriers,k.state AS key_state,k.public_key_fingerprint AS key_fingerprint,
+      a.envelope_carrier,a.member_carriers,a.provisional_issuance_expires_at,
+      k.state AS key_state,k.public_key_fingerprint AS key_fingerprint,
       ${authorizationIsIssued} AS issued
     FROM quote_authorization_renewals r LEFT JOIN quote_authorization_sets a ON a.set_id=r.set_id
     LEFT JOIN signing_keys k ON k.shop_id=a.shop_id AND k.installation_generation=a.installation_generation
@@ -97,6 +99,7 @@ async function completed(
     throw new Error('renewal signer revoked');
   return {
     quote,
+    ...(row.provisional_issuance_expires_at && { provisionalIssuanceExpiresAt: row.provisional_issuance_expires_at }),
     authorization: {
       setId: row.set_id,
       keyId: row.key_id,
