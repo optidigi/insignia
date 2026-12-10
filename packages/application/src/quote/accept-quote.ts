@@ -140,7 +140,16 @@ export type QuoteAuthorizationSet = {
   /** Cart-line v3: one complete line carrier per economics line (historical v2: member records). */
   members: readonly { lineIndex: number; carrier: string }[];
 };
-export type AcceptedQuoteResult = { quote: AcceptedQuote; authorization: QuoteAuthorizationSet };
+/** An optional, server-owned deadline for fresh persistence and response. Replays do not carry it. */
+export type QuotePersistenceDeadline = {
+  expiresAt: Date;
+  assertOpen(): Date;
+};
+export type AcceptedQuoteResult = {
+  quote: AcceptedQuote;
+  authorization: QuoteAuthorizationSet;
+  persistenceDeadline?: QuotePersistenceDeadline;
+};
 
 /** The store serializes the command, locks the active installation and effective revisions,
  * then calls commit in the same transaction. It atomically stores both returned records. */

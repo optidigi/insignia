@@ -1,7 +1,8 @@
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
-import { type AcceptedQuote, materialHash } from '@insignia/application';
+import { type AcceptedQuote, BuyerRejectedError, materialHash } from '@insignia/application';
 import { decodePrefixV3 } from '@insignia/cart-authorization';
-import { type Kysely, sql } from 'kysely';
+import { Kysely, PostgresDialect, sql } from 'kysely';
+import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Database, withTransaction } from '../src/client/database.js';
 import { PgAcceptedQuoteRepository } from '../src/repositories/accepted-quote.js';
@@ -124,7 +125,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
     };
   }
 
-  it('serializes one signed renewal, preserves history, rejects foreign replay and expired signer coverage', async () => {
+  async function quoteFixture(completeOriginal = true) {
     const value = await effectiveFixture();
     const quoteId = randomUUID();
     const setId = randomUUID();
@@ -246,12 +247,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
     };
 
     const initialRepo = new PgAcceptedQuoteRepository(database);
-    await initialRepo.accept(input, async () => ({ quote, authorization }));
     const ownerBinding = 'b'.repeat(64);
-    await sql`INSERT INTO buyer_quote_ownership(shop_id,installation_generation,quote_id,proposal_id,owner_binding,request_digest,created_at)
-      VALUES(${value.shopId},${value.generation}::bigint,${quoteId}::uuid,${randomUUID()}::uuid,${ownerBinding},${input.requestDigest},clock_timestamp())`.execute(
-      database,
-    );
+    if (completeOriginal) {
+      await initialRepo.accept(input, async () => ({ quote, authorization }));
+      await sql`INSERT INTO buyer_quote_ownership(shop_id,installation_generation,quote_id,proposal_id,owner_binding,request_digest,created_at)
+        VALUES(${value.shopId},${value.generation}::bigint,${quoteId}::uuid,${randomUUID()}::uuid,${ownerBinding},${input.requestDigest},clock_timestamp())`.execute(
+        database,
+      );
+    }
     const repo = new PgQuoteRenewalRepository(database);
     const command = {
       ...input,
@@ -283,6 +286,132 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
         ...signLinesV3(renewedHeader, signedMembers, value.keys.privateKey),
       },
     };
+    return {
+      value,
+      quote,
+      authorization,
+      input,
+      initialRepo,
+      repo,
+      command,
+      issuance,
+      result,
+      renewedSetId,
+      signedHeader,
+      signedMembers,
+      effectiveRevisions,
+      quoteId,
+      acceptedDay,
+    };
+  }
+
+  it.each([
+    ['accept', 'after signing'],
+    ['accept', 'after insert'],
+    ['accept', 'during commit'],
+    ['accept', 'during confirmation'],
+    ['accept', 'within window'],
+    ['renew', 'after signing'],
+    ['renew', 'after insert'],
+    ['renew', 'during commit'],
+    ['renew', 'during confirmation'],
+    ['renew', 'within window'],
+  ] as const)('%s keeps the issuance cutoff %s', async (kind, crossing) => {
+    const { quote, authorization, input, initialRepo, repo, command, result } = await quoteFixture(kind === 'renew');
+    const read = () => (kind === 'accept' ? initialRepo.findCompleted(input) : repo.findCompleted(command));
+    const setId = kind === 'accept' ? authorization.setId : result.authorization.setId;
+    const purchaseCanRead = async () => {
+      const offer = await sql`SELECT 1 FROM read_purchase_offer_history(
+        ${input.shopId}, ${input.installationGeneration}::bigint, ${quote.quoteId}::uuid, ${setId}::uuid
+      )`.execute(database);
+      return offer.rows.length > 0;
+    };
+    const expiresAt = new Date('2026-10-02T12:15:00.000Z');
+    let now = +expiresAt - 1;
+    let concurrentReplay: Awaited<ReturnType<typeof read>> = null;
+    let commitObserved = false;
+    let concurrentPurchaseRead = false;
+    const persistenceDeadline = {
+      expiresAt,
+      assertOpen() {
+        if (now >= +expiresAt) throw new BuyerRejectedError('UNSUPPORTED_MARKET');
+        return new Date(now);
+      },
+    };
+    const timed = new Kysely<Database>({
+      dialect: new PostgresDialect({
+        pool: new Pool({ connectionString: process.env.DATABASE_URL, max: 1 }),
+        async onCreateConnection(connection) {
+          const execute = connection.executeQuery.bind(connection);
+          connection.executeQuery = (query, options) => {
+            if (query.sql === 'commit' && crossing === 'during commit') now++;
+            return execute(query, options);
+          };
+        },
+      }),
+      async log(event) {
+        if (event.level !== 'query') return;
+        if (crossing === 'after insert' && /INSERT INTO quote_authorization_sets/.test(event.query.sql)) now++;
+        if (event.query.sql === 'commit' && !commitObserved) {
+          commitObserved = true;
+          // The server has committed. The issuing repository is still awaiting the COMMIT result.
+          concurrentReplay = await read();
+          concurrentPurchaseRead = await purchaseCanRead();
+        } else if (event.query.sql === 'commit' && crossing === 'during confirmation') {
+          now++;
+        }
+      },
+    });
+    try {
+      const afterSigning = () => {
+        if (crossing === 'after signing') now++;
+        return { quote, authorization, persistenceDeadline };
+      };
+      const issue = () =>
+        kind === 'accept'
+          ? new PgAcceptedQuoteRepository(timed).accept(input, async () => afterSigning())
+          : new PgQuoteRenewalRepository(timed).renew(command, async () => {
+              afterSigning();
+              return { ...result, persistenceDeadline };
+            });
+      if (crossing === 'within window') {
+        expect((await issue()).authorization.setId).toBe(setId);
+        now++;
+        expect((await read())?.authorization.setId).toBe(setId);
+      } else {
+        await expect(issue()).rejects.toMatchObject({ name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKET' });
+        expect((await read())?.authorization.setId).toBe(crossing === 'during confirmation' ? setId : undefined);
+      }
+      const payloadCommitted = crossing !== 'after signing' && crossing !== 'after insert';
+      expect(commitObserved).toBe(payloadCommitted);
+      expect(concurrentReplay).toBeNull();
+      expect(concurrentPurchaseRead).toBe(false);
+      expect(await purchaseCanRead()).toBe(crossing === 'within window' || crossing === 'during confirmation');
+      const sets = await sql`SELECT 1 FROM quote_authorization_sets WHERE set_id=${setId}::uuid`.execute(database);
+      expect(sets.rows).toHaveLength(payloadCommitted ? 1 : 0);
+    } finally {
+      await timed.destroy();
+    }
+  });
+
+  it('serializes one signed renewal, preserves history, rejects foreign replay and expired signer coverage', async () => {
+    const {
+      value,
+      quote,
+      authorization,
+      input,
+      initialRepo,
+      repo,
+      command,
+      issuance,
+      result,
+      renewedSetId,
+      signedHeader,
+      signedMembers,
+      effectiveRevisions,
+      quoteId,
+      acceptedDay,
+    } = await quoteFixture();
     let signatures = 0;
     const commit = async () => {
       signatures++;

@@ -1,4 +1,5 @@
 import {
+  type AcceptedQuoteResult,
   type ArtworkScope,
   BuyerRejectedError,
   bindProviderSubscription,
@@ -134,6 +135,23 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   const stagingEurV1 = staging5 && eurQualification?.version !== 'eur-qualification-v2';
   function assertIssuanceWindow(currency: string, marketId: string) {
     if (stagingEurV1 && currency === 'EUR') assertStagingEurWindow(eurQualification, +clock(), marketId);
+  }
+  async function signForPersistence<T extends AcceptedQuoteResult>(commit: () => Promise<T>): Promise<T> {
+    const result = await runSigningFence(commit);
+    if (!stagingEurV1 || result.quote.presentmentCurrency !== 'EUR') return result;
+    const { marketId } = result.quote;
+    assertStagingEurWindow(eurQualification, +clock(), marketId);
+    return {
+      ...result,
+      persistenceDeadline: {
+        expiresAt: new Date(eurQualification.expiresAt),
+        assertOpen() {
+          const now = clock();
+          assertStagingEurWindow(eurQualification, +now, marketId);
+          return now;
+        },
+      },
+    };
   }
   // Every Shopify Admin/Storefront request; none may leave while a signing fence holds the shop lock.
   const fetchImpl = fenceGuardedFetch((target, options) =>
@@ -404,7 +422,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           const ports = await compose();
           // Provider, credential and release reads completed before this fence. Inside it only stored
           // facts (on the fence connection) and the signer run; provider IO is refused (#390).
-          return proposalStage('persistence', () => ports.store.accept(target, () => runSigningFence(commit)));
+          return proposalStage('persistence', () => ports.store.accept(target, () => signForPersistence(commit)));
         },
       },
       // Renewal, like acceptance, re-prices and observes readiness before its fence (#386); its signing
@@ -414,7 +432,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         getOwned: (target) => input.core.renewalQuotes.getOwned(target),
         findCompleted: (target) => input.core.renewalQuotes.findCompleted(target),
         renew: (target, commit) =>
-          proposalStage('persistence', () => input.core.renewalQuotes.renew(target, () => runSigningFence(commit))),
+          proposalStage('persistence', () => input.core.renewalQuotes.renew(target, () => signForPersistence(commit))),
       },
     };
   }

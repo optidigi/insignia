@@ -13,7 +13,7 @@ type Input = Omit<ProductionBuyerInputs, 'core' | 'clock' | 'readVariantAvailabi
 };
 
 import assert from 'node:assert/strict';
-import { createHash, createHmac, createPrivateKey, sign } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { test } from 'node:test';
 import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
@@ -598,13 +598,21 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       ],
     };
     if (staging) {
-      await t.test('Staging 5 EUR acceptance and renewal respect the deadline and replay prior carriers', async () => {
+      await t.test('Staging 5 EUR cutoff preserves timely replays', async (stagingCase) => {
         const acceptInFence = input.core.acceptedQuotes.accept;
         const acceptances = new Map<string, Awaited<ReturnType<typeof acceptInFence>>>();
+        let crossDeadlineInPersistence = false;
+        const persist = async <T extends Awaited<ReturnType<typeof acceptInFence>>>(commit: () => Promise<T>) => {
+          const result = await commit();
+          // The store receives the real assembly's result, then time advances before its write.
+          if (crossDeadlineInPersistence) advance(1);
+          result.persistenceDeadline?.assertOpen();
+          return result;
+        };
         input.core.acceptedQuotes.findCompleted = async ({ idempotencyKey }) => acceptances.get(idempotencyKey) ?? null;
         input.core.acceptedQuotes.accept = async (command, commit) => {
-          const result = await acceptInFence(command, commit);
-          acceptances.set(command.idempotencyKey, result);
+          const result = await acceptInFence(command, () => persist(commit));
+          acceptances.set(command.idempotencyKey, { quote: result.quote, authorization: result.authorization });
           return result;
         };
         let signerRequests = 0;
@@ -668,13 +676,17 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         const original = required(acceptances.get(`m7:${reviewed.proposalId}:before`)).quote;
         const ownedRequest = required(proposal).request;
         input.core.buyers.getOwnedRequest = async () => ({ quote: original, request: ownedRequest });
-        let renewed: Awaited<ReturnType<MutableCore['renewalQuotes']['renew']>> | null = null;
+        const renewals = new Map<string, Awaited<ReturnType<MutableCore['renewalQuotes']['renew']>>>();
         input.core.renewalQuotes = {
           getOwned: async () => original,
-          findCompleted: async ({ idempotencyKey }) => (idempotencyKey === 'renew-before' ? renewed : null),
-          renew: async (_command, commit) => {
-            const result = await commit();
-            renewed = result;
+          findCompleted: async ({ idempotencyKey }) => renewals.get(idempotencyKey) ?? null,
+          renew: async ({ idempotencyKey }, commit) => {
+            const result = await persist(commit);
+            renewals.set(idempotencyKey, {
+              quote: result.quote,
+              authorization: result.authorization,
+              issuance: result.issuance,
+            });
             return result;
           },
         };
@@ -712,6 +724,94 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         assert.deepEqual((await renew('renew-before', reloaded)).buckets, renewal.buckets);
         assert.equal(facts, 1);
         assert.equal(signerRequests, 3);
+
+        for (const [kind, issue] of [
+          ['acceptance', accept],
+          ['renewal', renew],
+        ] as const) {
+          await stagingCase.test(`${kind} crossing cutoff after signing cannot persist or replay`, async () => {
+            advance(deadline - 1 - +input.clock());
+            crossDeadlineInPersistence = true;
+            try {
+              await assert.rejects(() => issue('slow-persistence'), unavailable);
+            } finally {
+              crossDeadlineInPersistence = false;
+            }
+            assert.equal(+input.clock(), deadline);
+            await assert.rejects(() => issue('slow-persistence', reloaded), unavailable);
+          });
+        }
+        assert.equal(acceptances.size, 1);
+        assert.equal(renewals.size, 1);
+
+        const finishApplication = input.core.buyers.finishApplication;
+        for (const issue of [accept, renew]) {
+          advance(-1);
+          input.core.buyers.finishApplication = async (...args) => {
+            const application = await finishApplication(...args);
+            advance(1);
+            return application;
+          };
+          try {
+            await assert.rejects(() => issue('slow-buyer-response'), unavailable);
+          } finally {
+            input.core.buyers.finishApplication = finishApplication;
+          }
+          assert.equal(+input.clock(), deadline);
+          // The payload was already persisted while open. Retrying now serves that same signed set.
+          const replay = await issue('slow-buyer-response', reloaded);
+          assert.equal(
+            replay.setId,
+            issue === accept
+              ? acceptances.get(`m7:${reviewed.proposalId}:slow-buyer-response`)?.authorization.setId
+              : renewals.get('slow-buyer-response')?.authorization.setId,
+          );
+        }
+
+        const delayResponse =
+          <Args extends unknown[], Result>(issue: (...args: Args) => Promise<Result>) =>
+          async (...args: Args) => {
+            const accepted = await issue(...args);
+            advance(1);
+            return accepted;
+          };
+        const buyer = {
+          ...services,
+          guest: {
+            ...services.guest,
+            verify: async () => ({ ...scope, kind: 'guest' as const, productId: '111' }),
+          },
+          accept: delayResponse(services.accept),
+          renew: delayResponse(services.renew),
+        };
+        for (const [path, body] of [
+          [`quote-proposals/${reviewed.proposalId}/accept`, { hash: reviewed.hash }],
+          [`quotes/${original.quoteId}/renew`, desired],
+        ] as const) {
+          advance(-1);
+          const idempotencyKey = randomUUID();
+          input.core.buyers.finishApplication = async () => ({ applicationId: randomUUID() });
+          try {
+            const response = await handleBuyerRequest(
+              new Request('https://app.invalid', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...body, capability: 'synthetic.test', idempotencyKey }),
+              }),
+              buyer,
+              path,
+              () => {},
+              () => {},
+            );
+            const failure = record(await response.json());
+            assert.equal(failure.code, 'UNSUPPORTED_MARKET');
+            assert.equal(failure.buckets, undefined);
+            assert.equal(failure.setId, undefined);
+            assert.equal(+input.clock(), deadline);
+          } finally {
+            input.core.buyers.finishApplication = finishApplication;
+          }
+        }
 
         for (const raw of [
           undefined,

@@ -9,11 +9,14 @@ import { BuyerRejectedError, materialHash } from '@insignia/application';
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { runInsideFence } from '../client/fence-reads.js';
+import { BuyerStateError } from './buyer.js';
 import {
   assertNewAuthorizationKey,
   validateAuthorizationMetadata,
   validateEconomicConservation,
 } from './accepted-quote.js';
+
+import { authorizationIsIssued, beginTimedIssuance, confirmTimedIssuance } from './quote-issuance.js';
 
 function validateIdentity(input: QuoteRenewalIdentity) {
   if (
@@ -42,7 +45,12 @@ async function owned(database: Kysely<Database>, input: QuoteRenewalIdentity, lo
   return result.rows[0]?.quote_value ?? null;
 }
 
-async function completed(database: Kysely<Database>, input: QuoteRenewalCommand, quote: AcceptedQuote) {
+async function completed(
+  database: Kysely<Database>,
+  input: QuoteRenewalCommand,
+  quote: AcceptedQuote,
+  locked = false,
+): Promise<RenewedQuoteResult | null> {
   const found = await sql<{
     quote_id: string;
     owner_binding: string;
@@ -61,16 +69,18 @@ async function completed(database: Kysely<Database>, input: QuoteRenewalCommand,
     shop_timezone: string;
     key_state: string | null;
     key_fingerprint: string | null;
+    issued: boolean;
   }>`SELECT r.quote_id::text,r.owner_binding,r.request_digest,r.material_hash,r.issued_at,r.issued_day,r.shop_timezone,
       a.set_id::text,a.key_id,a.public_key_fingerprint,a.first_valid_day,a.last_valid_day,a.valid_through_day,
-      a.envelope_carrier,a.member_carriers,k.state AS key_state,k.public_key_fingerprint AS key_fingerprint
-    FROM quote_authorization_renewals r JOIN quote_authorization_sets a ON a.set_id=r.set_id
+      a.envelope_carrier,a.member_carriers,k.state AS key_state,k.public_key_fingerprint AS key_fingerprint,
+      ${authorizationIsIssued} AS issued
+    FROM quote_authorization_renewals r LEFT JOIN quote_authorization_sets a ON a.set_id=r.set_id
     LEFT JOIN signing_keys k ON k.shop_id=a.shop_id AND k.installation_generation=a.installation_generation
       AND k.authorization_generation=a.authorization_generation AND k.key_id=a.key_id
     WHERE r.shop_id=${input.shopId} AND r.installation_generation=${input.installationGeneration}::bigint
       AND r.idempotency_key=${input.idempotencyKey}`.execute(database);
   const row = found.rows[0];
-  if (!row) return null;
+  if (!row || (!locked && !row.issued)) return null;
   if (
     row.quote_id !== input.quoteId ||
     row.owner_binding !== input.ownerBinding ||
@@ -78,6 +88,7 @@ async function completed(database: Kysely<Database>, input: QuoteRenewalCommand,
     row.material_hash !== input.materialHash
   )
     throw new Error('renewal idempotency digest conflict');
+  if (!row.issued) throw new BuyerStateError('CONFLICT');
   if (
     !row.key_state ||
     !['active', 'retiring'].includes(row.key_state) ||
@@ -133,7 +144,7 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
     });
   }
 
-  renew(input: QuoteRenewalCommand, commit: () => Promise<RenewedQuoteResult>) {
+  async renew(input: QuoteRenewalCommand, commit: () => Promise<RenewedQuoteResult>) {
     if (
       !/^[a-f0-9]{64}$/.test(input.requestDigest) ||
       !/^[a-f0-9]{64}$/.test(input.materialHash) ||
@@ -142,12 +153,12 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
       !input.effectiveRevisions.length
     )
       throw new Error('invalid renewal command');
-    return this.database.transaction().execute(async (transaction) => {
+    const stored = await this.database.transaction().execute(async (transaction) => {
       // Provider IO completed before this fence (#386); a waiter gives up with SQLSTATE 55P03 instead of queueing.
       await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
       const quote = await owned(transaction, input, 'update');
       if (!quote) throw new Error('quote ownership unavailable');
-      const replay = await completed(transaction, input, quote);
+      const replay = await completed(transaction, input, quote, true);
       if (replay) return replay;
       if (materialHash(quote) !== input.materialHash) throw new Error('renewal material mismatch');
       for (const revision of [...input.effectiveRevisions].sort((a, b) => a.configId.localeCompare(b.configId))) {
@@ -164,6 +175,8 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
           throw new BuyerRejectedError('REVIEW_REQUIRED', 'effective publication changed before renewal');
       }
       const result = await runInsideFence(this.database, transaction, commit);
+      const { persistenceDeadline } = result;
+      if (persistenceDeadline) await beginTimedIssuance(transaction, persistenceDeadline);
       if (
         canonical(result.quote) !== canonical(quote) ||
         result.issuance.shopTimezone !== quote.shopTimezone ||
@@ -187,12 +200,16 @@ export class PgQuoteRenewalRepository implements QuoteRenewalStore {
         transaction,
       );
       await sql`INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,authorization_generation,
-        authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers)
+        authorization_epoch,key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers,requires_issuance_confirmation)
         VALUES(${authorization.setId}::uuid,${quote.quoteId}::uuid,${quote.shopId},${quote.installationGeneration}::bigint,
           ${quote.authorizationGeneration}::uuid,${quote.authorizationEpoch},${authorization.keyId},${authorization.publicKeyFingerprint},
           ${authorization.firstValidDay},${authorization.lastValidDay},${authorization.validThroughDay},${authorization.envelopeCarrier},
-          ${JSON.stringify(authorization.members)}::jsonb)`.execute(transaction);
+          ${JSON.stringify(authorization.members)}::jsonb,${Boolean(persistenceDeadline)})`.execute(transaction);
+      persistenceDeadline?.assertOpen();
       return result;
     });
+    if (stored.persistenceDeadline)
+      await confirmTimedIssuance(this.database, stored.authorization.setId, stored.persistenceDeadline);
+    return stored;
   }
 }

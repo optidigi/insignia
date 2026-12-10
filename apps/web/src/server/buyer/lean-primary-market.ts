@@ -206,7 +206,11 @@ export function parseEurNetherlandsQualification(raw: string | undefined): EurNe
   };
 }
 
-export function assertStagingEurWindow(profile: EurNetherlandsQualification | null, at: number, marketId: string) {
+export function assertStagingEurWindow(
+  profile: EurNetherlandsQualification | null,
+  at: number,
+  marketId: string,
+): asserts profile is EurNetherlandsQualification & { expiresAt: string } {
   if (!profile?.expiresAt || !(Date.parse(profile.qualifiedAt) <= at && at < Date.parse(profile.expiresAt)))
     throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'EUR Netherlands qualification window is closed', undefined, {
       reason: 'EUR_PROFILE_UNAVAILABLE',

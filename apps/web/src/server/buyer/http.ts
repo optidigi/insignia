@@ -41,7 +41,7 @@ import {
   proposalStage,
   proposalTiming,
 } from './diagnostics.ts';
-import type { BuyerServices } from './service.ts';
+import { assertBuyerResponseIssuance, type BuyerServices } from './service.ts';
 
 const logger = createObservability().logger;
 
@@ -259,11 +259,13 @@ async function handleRequest(
   let outcome: BuyerTimingDiagnostic['outcome'] = 'failure';
   let response: Response | undefined;
   const respond = (body: unknown, status = 200) => {
-    response = Response.json(status < 400 ? parseBuyerResponse(route, body) : body, {
+    const candidate = Response.json(status < 400 ? parseBuyerResponse(route, body) : body, {
       status,
       headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
     });
-    return response;
+    if (status < 400) assertBuyerResponseIssuance(body);
+    response = candidate;
+    return candidate;
   };
   try {
     if (!services) throw new HttpError(503, 'UNAVAILABLE');
@@ -314,6 +316,7 @@ async function handleRequest(
       if (!parsed.success) throw new HttpError(400, 'INVALID_REQUEST');
       const accepted = await proposalStage('prepare', () => services.accept(scope, id, parsed.data));
       const response = await proposalStage('response-validation', () => respond(accepted));
+      assertBuyerResponseIssuance(accepted);
       outcome = 'success';
       return response;
     }

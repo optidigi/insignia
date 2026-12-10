@@ -90,6 +90,12 @@ function vectorHash(vector: readonly Bucket[]): string {
 /** `renewalStore` defaults to the core's; production runs its signing fence in the SELECT-only context. */
 type BuyerQuotePorts = QuoteAuthorityPorts & { renewalStore?: QuoteRenewalStore };
 
+// Associate the final response with the fresh issuance guard without exposing it in the buyer DTO.
+const responseIssuance = new WeakMap<object, NonNullable<AcceptedQuoteResult['persistenceDeadline']>>();
+export function assertBuyerResponseIssuance(body: unknown) {
+  if (body && typeof body === 'object') responseIssuance.get(body)?.assertOpen();
+}
+
 /** Server authority is injected once; client amounts, shop IDs and resource keys are never accepted. */
 export function createBuyerServices(input: {
   core: DurableCore;
@@ -263,7 +269,7 @@ export function createBuyerServices(input: {
       expectedFingerprint: vectorHash(vector),
       now: clock(),
     });
-    return {
+    const response = {
       quoteId: result.quote.quoteId,
       setId: result.authorization.setId,
       validThroughDay: result.authorization.validThroughDay,
@@ -271,6 +277,11 @@ export function createBuyerServices(input: {
       buckets: vector,
       desired: desired(request),
     };
+    if (result.persistenceDeadline) {
+      result.persistenceDeadline.assertOpen();
+      responseIssuance.set(response, result.persistenceDeadline);
+    }
+    return response;
   }
   /**
    * Whether checkout certainly rejects a line this session does not own (#340, #371): the Functions' own

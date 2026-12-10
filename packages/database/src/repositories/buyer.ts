@@ -1,6 +1,7 @@
 import { type AcceptedQuote, BuyerRejectedError, type QuoteAuthorizationSet } from '@insignia/application';
 import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
+import { authorizationIsIssued } from './quote-issuance.js';
 
 export type BuyerCommandIdentity = { kind: 'accept' | 'renew'; key: string; requestDigest: string };
 export type BuyerScope = { shopId: string; installationGeneration: string; ownerHash: string };
@@ -665,6 +666,7 @@ export function createBuyerRepository(db: Kysely<Database>) {
         WHERE o.shop_id=${scope.shopId} AND o.installation_generation=${scope.installationGeneration}::bigint AND o.owner_binding=${input.ownerBinding}
         AND o.quote_id=${input.quoteId}::uuid AND a.set_id=${input.setId}::uuid AND b.owner_hash=${scope.ownerHash} AND b.created_at<=${input.now} AND b.expires_at>${input.now} AND p.retain_private_until>${input.now} AND ${active}
         AND i.authorization_generation=q.authorization_generation AND i.authorization_epoch=q.authorization_epoch
+        AND ${authorizationIsIssued}
         AND a.authorization_generation=i.authorization_generation AND a.authorization_epoch=i.authorization_epoch
         AND k.state IN ('active','retiring') AND k.revoked_at IS NULL AND k.public_key_fingerprint=a.public_key_fingerprint
         AND k.first_valid_day=a.first_valid_day AND k.last_valid_day>=a.valid_through_day
