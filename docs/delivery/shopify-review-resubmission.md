@@ -6,9 +6,9 @@ The last resubmission was on 30 November 2026. Review is paused. The Partner Das
 
 ## 9 December review feedback
 
-The following items are open. Shopify reported the storefront behavior below. Independent
-verification of the December paths is pending. The Market switch and Browse files fixes are merged to
-`main`. The table tracks native reviewer-path evidence and production promotion.
+Shopify reported the behavior below. The Market switch and Browse files fixes are active on Staging 5.
+The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
+Production promotion and independent reviewer access remain open.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
 | Requirement | Reviewer finding and resubmission check |
@@ -18,11 +18,29 @@ verification of the December paths is pending. The Market switch and Browse file
 | 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The [29 November rehearsal](#independent-shopify-owner-rehearsal) is evidence for its own setup. |
 
 Earlier December feedback covered embedded launch under browser restrictions, order scopes and artwork
-selection. A fresh dev-store install passed. The owner's signed-in Incognito check with third-party
-cookies blocked and app storage cleared remains open. Observe the next fresh review-store install for
-the credential rejection tracked in [#790](https://github.com/Optidigi/insignia/issues/790).
-The 1 December Products/Billing fix is merged and verified on staging. Production promotion is
-pending. [#781](https://github.com/Optidigi/insignia/pull/781)
+selection. A fresh dev-store install passed. Observe the next fresh review-store install for the
+credential rejection tracked in [#790](https://github.com/Optidigi/insignia/issues/790).
+The 1 December Products/Billing fix is merged and verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
+
+### 10 December staging verification
+
+- **Embedded admin, owner-reported pass.** The owner reported “Did incognito test, all pages
+  loaded and worked” in response to the request to open Home, Products and Billing on
+  `insignia-staging-u8gmwyhx` in a fresh signed-in Chrome Incognito session with third-party
+  cookies blocked. The owner action is complete on that report.
+- **Storefront localization.** On the dedicated USD staging store, Shopify’s native selector
+  switched Philippines → United States and United States → Philippines. **Customise** displayed
+  the unavailable explanation in the unsupported Philippines context and opened Designer in
+  the qualified US context. Native purchase controls stayed hidden on the required-customization
+  product and were available on the ordinary product checked in the US.
+- **Artwork and checkout.** A pointer click opened the actual Chromium file chooser. Cancel
+  kept the artwork dialog open and focus on **Browse files**. Pointer and keyboard retries
+  reopened the chooser, and uploading artwork on retry succeeded. A signed USD 704.95 cart
+  reached Shopify checkout at the same total. The cart was cleared, with zero payments or orders.
+
+Belgium and Spain switches, native Safari, and independent reviewer access remain open. The exact
+cause of the reviewer’s reported behavior remains unconfirmed. See [delivery state](state.md#active-assignment)
+for the remaining Staging 5 EUR probe and production status. The operator retains the staging reports privately.
 
 ## 2.1.1 Customized product unavailable
 
