@@ -157,16 +157,18 @@ The worker logs a class when it appears or its count changes, and otherwise at m
 
 | Class | Now (hourly) | During the drain | After the drain |
 |---|---|---|---|
-| `ShopPrivacyAuthorityRequired` | 3 | pass 1: count 2; pass 2: cleared (info) | **none** |
+| `ShopPrivacyAuthorityRequired` | 3 | pass 1: count 2; pass 2: cleared (info) in the rehearsal | **none** for the authorized drain targets. Expected permanent scope holds can keep this alert active |
 | `SHOP_PRIVACY_DEPENDENCY_PENDING` | 3 | changes with the round-robin: about 12 error lines (count 3) and 12 cleared lines over the drain | **none**; it ends with `cleared` |
-| `TransientPayloadExpiredUnresolved` | 6 | pass 1: count 1 | **1 hourly, permanent** (`aaf547ed`) |
+| `TransientPayloadExpiredUnresolved` | 6 | pass 1: count 1 | **1 hourly** until step 7 closes `aaf547ed` |
 | `UninstallPayloadRetentionBlocked` | 14 | unchanged, no extra line | **14 hourly, permanent and growing** |
-| `PrivacyRetentionBlocked` | 2 | unchanged | **2 hourly, permanent** (`3add0252`, `af095ad4`) |
+| `PrivacyRetentionBlocked` | 2 | unchanged | **2 hourly** on the baseline, including processed receipts after step 7 while they remain in the category (`3add0252`, `af095ad4`) |
 | `UnknownPayloadRetentionBlocked` | 0 | 0 | **0** (fixed by #810) |
 | `UnsupportedPayloadRetentionBlocked` | 0 | 0 | 0 |
 | `UninstallRecoveryUnresolved` | 0 | 0 | 0 |
 
-So after the drain three hourly level-50 lines remain (1, 14 and 2). They existed before the apply and none of them signals retained personal data. The 14 come from counting processed receipts, which #815 fixes in the next release. The 1 and the 2 are the three shop-less receipts that step 7 closes.
+On `7dc2d982`, `TransientPayloadExpiredUnresolved` uses `unresolved_count`. The uninstall and privacy retention alerts use `category_count`, which includes processed receipts whose payloads have been erased. In the later release, [#815](https://github.com/Optidigi/insignia/pull/815) makes `PrivacyRetentionBlocked` and `UnknownPayloadRetentionBlocked` use `unresolved_count` and removes the duplicate `UninstallPayloadRetentionBlocked` class. Privacy alerts on that release reflect the receipts still unresolved at the time.
+
+Check `ShopPrivacyAuthorityRequired` against per-shop evidence. A redact without qualifying uninstall proof can remain on an expected permanent scope hold and keep the aggregate alert active. Track that hold separately. Use the authorized targets' progress and completion checks in step 5 to identify a stalled drain.
 
 Unexpected: a new class, `SHOP_PRIVACY_DEPENDENCY_PENDING` still changing 60 minutes after the apply, or `UnknownPayloadRetentionBlocked` above 0. In each case run `readback.sql` and check `gap_i`.
 
@@ -174,7 +176,11 @@ Unexpected: a new class, `SHOP_PRIVACY_DEPENDENCY_PENDING` still changing 60 min
 
 After the drain is done, the owner approved one guarded write that closes the pending receipts `aaf547ed` (`app/uninstalled`), `3add0252` (`shop/redact`, same shop) and `af095ad4` (`shop/redact`). They arrived on 18–19 November, their bytes are erased, and this database never held data for their shops.
 
-The write sets `state='processed'` only on those three `inbox_messages` rows, and only where `shop_id IS NULL`, `state='pending'`, `erasure_state='erased'` and the topic is `shop/redact` or `app/uninstalled`. Immediately before it, re-check in the same transaction that no `shops` row matches the shop by domain or by signed shop id and that no erased identity digest matches. This runbook does not contain the statement: write it before the window, have it reviewed, and include it in the owner's go. Run it first as a dry run that ends in `ROLLBACK`, with an expected affected row count of exactly 3, and record it in the deploy receipt. Afterwards the `TransientPayloadExpiredUnresolved` and `PrivacyRetentionBlocked` lines clear.
+The write sets `state='processed'` only on those three `inbox_messages` rows, and only where `shop_id IS NULL`, `state='pending'`, `erasure_state='erased'` and the topic is `shop/redact` or `app/uninstalled`. Immediately before it, re-check in the same transaction that no `shops` row matches the shop by domain or by signed shop id and that no erased identity digest matches. This runbook does not contain the statement: write it before the window, have it reviewed, and include it in the owner's go. Run it first as a dry run that ends in `ROLLBACK`, with an expected affected row count of exactly 3, and record it in the deploy receipt.
+
+After commit, read back the exact three receipt IDs from the reviewed statement. Accept the close only when all three rows have `state='processed'`, `erasure_state='erased'` and `shop_id IS NULL`.
+
+On the next worker pass, `TransientPayloadExpiredUnresolved` should clear if `aaf547ed` was the last unresolved expired uninstall receipt. Closing the two redacts reduces unresolved privacy coverage by two. `PrivacyRetentionBlocked` can still report both on `7dc2d982` because it counts the whole category. Use the committed row states as the acceptance check.
 
 ## Pause switch
 
