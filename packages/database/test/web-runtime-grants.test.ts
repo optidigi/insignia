@@ -1,10 +1,15 @@
 import { createHmac, randomBytes, randomUUID, sign } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import { ArtworkError, createMerchantPreviewCapture } from '@insignia/application';
-import { encodeHeader, wholeQuoteSignBytes } from '@insignia/cart-authorization';
+import { ArtworkError, createArtworkUsabilityPort, createMerchantPreviewCapture } from '@insignia/application';
+import { encodeHeader, LINE_ATTRIBUTE, verifyLineSetV3, wholeQuoteSignBytes } from '@insignia/cart-authorization';
+import type { BuyerDesired } from '@insignia/contracts';
 import { verifyShopifyWebhook } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { expect, it } from 'vitest';
+import { createArtworkGuestAuthority } from '../../../apps/web/src/server/artwork/guest.ts';
+import { createBuyerServices } from '../../../apps/web/src/server/buyer/service.ts';
+import { createQuoteAuthorityPorts } from '../../../apps/web/src/server/quote-composition.ts';
+import { createDurableCore as createWebDurableCore } from '../dist/durable-core.js';
 import { createDatabase } from '../src/client/database.js';
 import { createDurableCore } from '../src/index.js';
 import { purchaseFixture } from './support/purchase-fixture.js';
@@ -37,6 +42,21 @@ const migrations = new URL('../migrations/', import.meta.url);
 const issuanceMigration = '20261210000100_quote_issuance_confirmation.sql';
 const migrationNames = async () => (await readdir(migrations)).filter((name) => name.endsWith('.sql')).sort();
 const runtimeSql = (path: string) => readFile(new URL(`../../../deployment/${path}`, import.meta.url), 'utf8');
+const renewalInsertColumns = [
+  'set_id',
+  'quote_id',
+  'shop_id',
+  'installation_generation',
+  'owner_binding',
+  'idempotency_key',
+  'request_digest',
+  'material_hash',
+  'issued_at',
+  'issued_date',
+  'issued_day',
+  'shop_timezone',
+  'valid_through_day',
+];
 
 async function applyMigrations(owner: Pool, names: string[]) {
   for (const file of names) {
@@ -46,8 +66,280 @@ async function applyMigrations(owner: Pool, names: string[]) {
   }
 }
 
+async function ownedUsdQuote(owner: Pool, web: Pool) {
+  const fixture = await purchaseFixture(createDatabase(owner), {
+    productId: '42',
+    logoLaterAllowed: true,
+    pricingRules: [
+      {
+        id: 'lean-unit',
+        scope: { kind: 'step', placementId: 'front', methodId: 'method', stepId: 'step' },
+        role: 'unit',
+        rate: { kind: 'fixed', amount: { shopDecimal: '1.00', presentmentOverrides: [] } },
+      },
+    ],
+  });
+  const { shopId, productId, revisionId, generation, contentHash } = fixture;
+  const scope = { shopId, installationGeneration: generation, ownerHash: 'b'.repeat(64) };
+  let now = new Date('2026-09-29T12:00:00.000Z');
+  const clock = () => now;
+  const body: BuyerDesired = {
+    country: 'US',
+    marketId: '42',
+    groups: [
+      {
+        productId,
+        configRevisionId: revisionId,
+        revisionContentHash: contentHash,
+        design: {
+          placements: [
+            {
+              placementId: 'front',
+              methodId: 'method',
+              stepId: 'step',
+              artwork: { kind: 'deferred', intentId: randomUUID() },
+            },
+          ],
+          options: [],
+        },
+        variants: [{ variantId: '1', quantity: 2 }],
+      },
+    ],
+    capacity: { ordinaryLineCount: 0, inputBytes: 0 },
+  };
+  const unusedProvider = async () => {
+    throw new Error('Unconfigured fixture provider');
+  };
+  const services = (pool: Pool) => {
+    const core = createWebDurableCore(pool);
+    return createBuyerServices({
+      core,
+      clock,
+      guest: createArtworkGuestAuthority({ core, verifyProxy: unusedProvider, secret: 'synthetic' }),
+      catalog: async () => ({ variants: [{ id: '1', label: 'Fixture garment', available: true }], imageUrls: {} }),
+      ports(authority) {
+        const ports = createQuoteAuthorityPorts({
+          core,
+          clock,
+          appId: 'gid://shopify/App/7',
+          entitlementPolicy: { policyVersion: 'test', maxAgeMs: 60000, plans: [] },
+          readSubscription: unusedProvider,
+          credentials: { acquire: unusedProvider },
+          catalogTransport: { execute: unusedProvider },
+          artwork: createArtworkUsabilityPort(core.artwork, clock, authority),
+          readiness: { assertReady: async () => {} },
+          signing: {
+            keyId: 7,
+            signer: {
+              async signWholeQuote(input) {
+                return {
+                  keyId: 7,
+                  publicKeyFingerprint: fixture.publicKeyFingerprint,
+                  firstValidDay: 20000,
+                  lastValidDay: 21000,
+                  signature: sign(null, input.message, fixture.keys.privateKey),
+                };
+              },
+            },
+          },
+        });
+        return {
+          ...ports,
+          leanContext: {
+            async assertSupported(context) {
+              expect(context).toMatchObject({ country: 'US', marketId: '42', currency: 'USD', shopCurrency: 'USD' });
+            },
+          },
+          shop: { getContext: async (tenant) => ({ ...tenant, currency: 'USD', timezone: 'America/New_York' }) },
+          entitlement: {
+            getFresh: async () => ({
+              active: true,
+              freshness: 'fresh',
+              recognizedPolicyId: 'synthetic',
+              policyVersion: 'test',
+              trial: false,
+              allowsDeferredArtwork: true,
+              qualifyingUsageDisposition: 'NOT_METERED',
+            }),
+          },
+          catalog: {
+            resolveVariantContext: async ({ variantIds, ...target }) =>
+              variantIds.map((variantId) => ({
+                ...target,
+                variantId,
+                productIdVerified: true,
+                amount: '10.00',
+                currencyCode: 'USD',
+                sourceApiVersion: '2026-07',
+                observedAt: now.toISOString(),
+                freshUntil: new Date(+now + 60000).toISOString(),
+                correlation: { requestId: null },
+              })),
+          },
+        };
+      },
+    });
+  };
+
+  const buyer = services(web);
+  await buyer.store.issueSession({
+    scope,
+    sessionId: randomUUID(),
+    expiresAt: new Date(+now + 4 * 86400000),
+    now,
+  });
+  // A saved design extends the active session to its existing grant before the quote expires.
+  await buyer.store.saveDesign(scope, { id: randomUUID(), expectedVersion: 0, value: body.groups[0], now });
+  const proposal = await buyer.propose(scope, body);
+  expect(proposal).toMatchObject({ currency: 'USD', totalMinor: '2200' });
+  const accepted = await buyer.accept(scope, proposal.proposalId, {
+    hash: proposal.hash,
+    idempotencyKey: randomUUID(),
+  });
+  now = new Date('2026-10-02T12:00:00.000Z');
+  const renewalBody = { ...body, idempotencyKey: randomUUID() };
+  const publicKey = fixture.keys.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  return { accepted, publicKey, renew: (pool: Pool) => services(pool).renew(scope, accepted.quoteId, renewalBody) };
+}
+
+async function renewalInsertPrivileges(web: Pool) {
+  const { rows } = await web.query<{ attname: string }>(`SELECT attname FROM pg_attribute
+    WHERE attrelid='public.quote_authorization_renewals'::regclass AND attnum>0 AND NOT attisdropped
+      AND has_column_privilege(attrelid,attnum,'INSERT') ORDER BY attnum`);
+  return rows.map(({ attname }) => attname);
+}
+
+async function stagingRenewalGrant(owner: Pool, web: Pool, webAddress: URL, names: string[], worker: string) {
+  // Model the already-provisioned staging database before the renewal grant, including lifecycle authority.
+  await owner.query(`REVOKE INSERT(${renewalInsertColumns.join(',')})
+    ON public.quote_authorization_renewals FROM insignia_runtime`);
+  await owner.query(
+    (await runtimeSql('lifecycle/runtime-grants.sql'))
+      .replaceAll(':"web_role"', 'insignia_runtime')
+      .replaceAll(':"worker_role"', worker),
+  );
+  await owner.query('CREATE TABLE public.schema_migrations(version varchar(255) PRIMARY KEY)');
+  await owner.query('INSERT INTO public.schema_migrations SELECT unnest($1::text[])', [
+    names.map((name) => name.split('_')[0]),
+  ]);
+  expect(await renewalInsertPrivileges(web)).toEqual([]);
+
+  const { accepted, publicKey, renew } = await ownedUsdQuote(owner, web);
+  const quoteRows = async () =>
+    (await owner.query('SELECT * FROM public.accepted_quotes WHERE quote_id=$1', [accepted.quoteId])).rows;
+  const setRows = async () =>
+    (
+      await owner.query('SELECT set_id FROM public.quote_authorization_sets WHERE quote_id=$1 ORDER BY set_id', [
+        accepted.quoteId,
+      ])
+    ).rows.map(({ set_id }) => set_id);
+  const renewalRows = async () =>
+    (
+      await owner.query('SELECT set_id,created_at FROM public.quote_authorization_renewals WHERE quote_id=$1', [
+        accepted.quoteId,
+      ])
+    ).rows;
+  const original = await quoteRows();
+  expect(original).toHaveLength(1);
+  await expect(renew(web)).rejects.toMatchObject({
+    code: '42501',
+    message: 'permission denied for table quote_authorization_renewals',
+  });
+  expect(await renewalRows()).toEqual([]);
+  expect(await setRows()).toEqual([accepted.setId]);
+
+  // The only catalog entries allowed to change are the 13 target column ACLs.
+  const authority = async () =>
+    (
+      await owner.query(
+        `SELECT jsonb_build_object(
+          'ledger',(SELECT jsonb_agg(version ORDER BY version) FROM public.schema_migrations),
+          'memberships',(SELECT jsonb_agg(to_jsonb(m) ORDER BY oid) FROM pg_auth_members m),
+          'schemas',(SELECT jsonb_agg(jsonb_build_array(oid,nspowner,nspacl) ORDER BY oid) FROM pg_namespace),
+          'relations',(SELECT jsonb_agg(jsonb_build_array(oid,relowner,relacl,relrowsecurity) ORDER BY oid)
+            FROM pg_class WHERE relnamespace='public'::regnamespace),
+          'functions',(SELECT jsonb_agg(jsonb_build_array(oid,proowner,proacl) ORDER BY oid)
+            FROM pg_proc WHERE pronamespace='public'::regnamespace),
+          'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY oid) FROM pg_policy p),
+          'columns',(SELECT jsonb_agg(jsonb_build_array(a.attrelid,a.attnum,a.attacl) ORDER BY a.attrelid,a.attnum)
+            FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid WHERE c.relnamespace='public'::regnamespace
+              AND NOT (a.attrelid='public.quote_authorization_renewals'::regclass AND a.attname=ANY($1::name[])))
+        ) AS value`,
+        [renewalInsertColumns],
+      )
+    ).rows[0].value;
+  const before = await authority();
+  const delta = await runtimeSql('m8-journey/staging-quote-renewal-grant.sql');
+  await owner.query('DELETE FROM public.schema_migrations WHERE version=$1', [issuanceMigration.split('_')[0]]);
+  await expect(owner.query(delta)).rejects.toThrow('quote_renewal_schema_81_required');
+  await owner.query('ROLLBACK');
+  await owner.query('INSERT INTO public.schema_migrations VALUES ($1)', [issuanceMigration.split('_')[0]]);
+  await owner.query('GRANT INSERT ON public.quote_authorization_renewals TO insignia_runtime');
+  await expect(owner.query(delta)).rejects.toThrow('unqualified_web_quote_renewal_authority');
+  await owner.query('ROLLBACK');
+  await owner.query('REVOKE INSERT ON public.quote_authorization_renewals FROM insignia_runtime');
+  await owner.query(delta.replace('COMMIT;', 'ROLLBACK;'));
+  expect(await renewalInsertPrivileges(web)).toEqual([]);
+  expect(await authority()).toEqual(before);
+  await owner.query(delta);
+  await owner.query(delta);
+  expect(await authority()).toEqual(before);
+  expect(await renewalInsertPrivileges(web)).toEqual(renewalInsertColumns);
+  expect(
+    (
+      await web.query(`SELECT has_table_privilege('public.quote_authorization_renewals','INSERT') AS table_insert,
+        has_any_column_privilege('public.quote_authorization_renewals','INSERT WITH GRANT OPTION') AS grant_option`)
+    ).rows,
+  ).toEqual([{ table_insert: false, grant_option: false }]);
+
+  const renewed = await renew(web);
+  expect(renewed.quoteId).toBe(accepted.quoteId);
+  expect(renewed.setId).not.toBe(accepted.setId);
+  expect(renewed.validThroughDay).toBe(accepted.validThroughDay + 3);
+  expect(renewed.buckets).toMatchObject([{ variantId: '1', quantity: 2 }]);
+  const signed = verifyLineSetV3(
+    renewed.buckets.map(({ properties }) => properties[LINE_ATTRIBUTE] ?? ''),
+    publicKey,
+  );
+  expect(signed.header).toMatchObject({
+    quoteHex: accepted.quoteId.replaceAll('-', ''),
+    setHex: renewed.setId.replaceAll('-', ''),
+    currency: 'USD',
+    validThroughDay: renewed.validThroughDay,
+  });
+  expect(signed.records).toEqual([{ index: 0, variantId: '1', unitMinor: '1100' }]);
+
+  const fresh = new Pool({ connectionString: webAddress.href, max: 1, connectionTimeoutMillis: 5000 });
+  try {
+    expect(await renew(fresh)).toEqual(renewed);
+  } finally {
+    await fresh.end();
+  }
+  expect(await renewalRows()).toEqual([{ set_id: renewed.setId, created_at: expect.any(Date) }]);
+  expect(await setRows()).toEqual([accepted.setId, renewed.setId].sort());
+  expect(await quoteRows()).toEqual(original);
+  for (const statement of [
+    'INSERT INTO public.quote_authorization_renewals(created_at) VALUES (DEFAULT)',
+    'UPDATE public.quote_authorization_renewals SET material_hash=material_hash WHERE false',
+    'DELETE FROM public.quote_authorization_renewals WHERE false',
+    'TRUNCATE public.quote_authorization_renewals',
+  ]) {
+    await expect(web.query(statement)).rejects.toMatchObject({ code: '42501' });
+  }
+  if (process.env.CREDENTIAL_RECONNECT_TEST === '1') {
+    const wrongPassword = new URL(webAddress);
+    wrongPassword.password = randomBytes(32).toString('hex');
+    const wrong = new Pool({ connectionString: wrongPassword.href, connectionTimeoutMillis: 1500 });
+    try {
+      await expect(wrong.query('SELECT current_user')).rejects.toMatchObject({ code: '28P01' });
+    } finally {
+      await wrong.end();
+    }
+  }
+}
+
 it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
-  'reapplies canonical web grants after the signing split and schema 81 upgrade',
+  'qualifies canonical and staging renewal grants with the restricted web LOGIN on schema 81',
   async () => {
     const address = qualificationAddress();
     const suffix = randomUUID().replaceAll('-', '');
@@ -101,11 +393,19 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(script);
       await owner.query(script);
       await web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0');
+      expect(await renewalInsertPrivileges(web)).toEqual(renewalInsertColumns);
+      const { accepted, renew } = await ownedUsdQuote(owner, web);
+      const renewed = await renew(web);
+      expect(renewed.quoteId).toBe(accepted.quoteId);
+      expect(renewed.setId).not.toBe(accepted.setId);
       await owner.query(`CREATE FUNCTION public.signing_key_scope(text) RETURNS integer
         LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';
         REVOKE ALL ON FUNCTION public.signing_key_scope(text) FROM PUBLIC;
         GRANT EXECUTE ON FUNCTION public.signing_key_scope(text) TO insignia_runtime`);
       await expect(owner.query(script)).rejects.toThrow('unqualified_web_security_definer');
+      await owner.query('ROLLBACK');
+      await owner.query('DROP FUNCTION public.signing_key_scope(text)');
+      await stagingRenewalGrant(owner, web, address, names, worker);
     } finally {
       await web.end();
       await owner.end();
@@ -688,7 +988,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       });
       await web.query('SELECT * FROM purchase_orders WHERE purchase_id=$1 FOR UPDATE', [purchaseId]);
       const denied = [
-        'INSERT INTO quote_authorization_renewals DEFAULT VALUES',
+        'INSERT INTO quote_authorization_renewals(created_at) VALUES (DEFAULT)',
         'UPDATE quote_authorization_renewals SET material_hash=material_hash',
         'DELETE FROM quote_authorization_renewals',
         'TRUNCATE quote_authorization_renewals',

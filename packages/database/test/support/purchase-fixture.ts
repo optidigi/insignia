@@ -12,13 +12,13 @@ import { createTestShop, type openTestDatabase } from '../support/postgres.js';
 /** `pricingRules` replaces the historical advanced rules, e.g. with a Lean final surcharge that real pricing accepts. */
 export async function purchaseFixture(
   db: Awaited<ReturnType<typeof openTestDatabase>>,
-  options: { pricingRules?: readonly Record<string, unknown>[] } = {},
+  options: { pricingRules?: readonly Record<string, unknown>[]; productId?: string; logoLaterAllowed?: boolean } = {},
 ) {
   const { shopId, generation } = await createTestShop(db);
   const shopifyShopId = (BigInt(`0x${shopId.replaceAll('-', '').slice(0, 15)}`) + 1n).toString();
   await sql`UPDATE shops SET shopify_shop_id = ${shopifyShopId} WHERE shop_id = ${shopId}`.execute(db);
   const configId = randomUUID();
-  const productId = randomUUID();
+  const productId = options.productId ?? randomUUID();
   const revisionId = randomUUID();
   const repository = createConfigRepositoryInternal(db);
   await repository.createConfig({
@@ -40,7 +40,14 @@ export async function purchaseFixture(
       revisionId,
       shopCurrency: 'USD',
       methods: [{ id: 'method' }],
-      placements: [{ id: 'front', allowedMethodIds: ['method'], allowedStepIds: ['step'], logoLaterAllowed: false }],
+      placements: [
+        {
+          id: 'front',
+          allowedMethodIds: ['method'],
+          allowedStepIds: ['step'],
+          logoLaterAllowed: options.logoLaterAllowed ?? false,
+        },
+      ],
       productionOptions: [],
       pricingRules: options.pricingRules ?? [
         {
