@@ -39,8 +39,38 @@ The 1 December Products/Billing fix is merged and verified on staging. [#781](ht
   reached Shopify checkout at the same total. The cart was cleared, with zero payments or orders.
 
 Belgium and Spain switches, native Safari, and independent reviewer access remain open. The exact
-cause of the reviewer’s reported behavior remains unconfirmed. See [delivery state](state.md#active-assignment)
-for the remaining Staging 5 EUR probe and production status. The operator retains the staging reports privately.
+cause of the reviewer’s reported behavior remains unconfirmed. Staging EUR qualification remains
+blank. The owner-approved cutoff for the timed probe is under revision in the unmerged
+[Infra #28](https://github.com/Optidigi/infra/pull/28). See [delivery state](state.md#active-assignment)
+for production status. The operator retains the staging reports privately.
+
+### 10 December reviewer access audit
+
+The audit used the same Shopify owner identity to inspect the production listing and confirm
+Staging 5 navigation and labels. It confirmed the listing declares that Insignia requires no
+separate account. The revised reviewer instructions are prepared in private custody. The
+independent Shopify Admin and storefront walkthrough remains open for the current review setup.
+After production promotion, refresh the installed scope readback for `read_orders` and confirm
+`read_all_orders` is absent before resubmission. The actual Shopify submission remains open.
+
+### 10 December production pricing and Terms
+
+With the owner's approval, Shopify saved the existing Standard plan with its default trial
+changed from 14 to 0 days for new signups. A reload confirmed the saved default, and the pricing
+index and English listing showed the same public plans and handles. Individual existing trial
+dates were outside the readback.
+
+| Plan | Handle | Price |
+| --- | --- | --- |
+| Free | `insignia-free` | Free |
+| Standard | `insignia-standard` | USD 49.99 per 30 days |
+| Pro | `insignia-pro` | USD 69.99 per 30 days |
+
+The active site-only deploy from [Infra #29](https://github.com/Optidigi/infra/pull/29) served
+the approved [English Terms](https://insigniacustomizer.com/terms) and
+[Dutch Terms](https://insigniacustomizer.com/nl/voorwaarden). Both matched the reviewed source
+after normalizing Cloudflare's email-link rewriting. [Insignia #845](https://github.com/Optidigi/insignia/pull/845)
+merged that source to `main` as `e8f9007`. The production app remains frozen.
 
 ## 2.1.1 Customized product unavailable
 
