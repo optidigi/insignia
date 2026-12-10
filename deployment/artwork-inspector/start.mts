@@ -13,7 +13,7 @@ function uid(): number {
   return process.getuid();
 }
 /** The exact Node runtime this package is built with; it must equal `.node-version`. */
-const INSPECTOR_NODE_VERSION = 'v26.14.0';
+const INSPECTOR_NODE_VERSION = 'v26.15.0';
 const root = dirname(fileURLToPath(import.meta.url));
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 try {
