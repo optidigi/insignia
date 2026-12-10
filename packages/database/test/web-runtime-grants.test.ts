@@ -50,7 +50,9 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
   'reapplies canonical web grants after the signing split and schema 81 upgrade',
   async () => {
     const address = qualificationAddress();
-    const name = `synthetic_canonical_web_${randomUUID().replaceAll('-', '')}`;
+    const suffix = randomUUID().replaceAll('-', '');
+    const name = `synthetic_canonical_web_${suffix}`;
+    const worker = `synthetic_web_worker_${suffix}`;
     const password = randomBytes(32).toString('hex');
     const admin = new Pool({ connectionString: address.href, max: 1, connectionTimeoutMillis: 5000 });
     address.pathname = `/${name}`;
@@ -64,7 +66,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await admin.query(`CREATE DATABASE ${name}`);
       databaseCreated = true;
       await admin.query(`CREATE ROLE insignia_runtime LOGIN PASSWORD '${password}';
-        CREATE ROLE insignia_worker NOLOGIN;
+        CREATE ROLE ${worker} NOLOGIN;
         CREATE ROLE insignia_signer LOGIN;
         CREATE ROLE insignia_queue_enqueue NOLOGIN;
         GRANT insignia_queue_enqueue TO insignia_runtime`);
@@ -82,7 +84,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         'signer-runtime-grants.sql',
         'web-signing-envelope-revoke.sql',
       ])
-        await owner.query(await runtimeSql(`m5-runtime/${file}`));
+        await owner.query((await runtimeSql(`m5-runtime/${file}`)).replaceAll('insignia_worker', worker));
       expect((await web.query('SELECT current_user')).rows).toEqual([{ current_user: 'insignia_runtime' }]);
       expect((await web.query("SELECT * FROM public.signing_key_scope('missing-shop',1,false)")).rows).toEqual([]);
       await expect(web.query('SELECT private_envelope FROM public.signing_keys')).rejects.toMatchObject({
@@ -109,7 +111,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.end();
       if (databaseCreated) await admin.query(`DROP DATABASE ${name}`);
       if (rolesCreated)
-        await admin.query('DROP ROLE insignia_runtime, insignia_worker, insignia_signer, insignia_queue_enqueue');
+        await admin.query(`DROP ROLE insignia_runtime, ${worker}, insignia_signer, insignia_queue_enqueue`);
       await admin.end();
     }
   },
