@@ -9,30 +9,120 @@ import { createDatabase } from '../src/client/database.js';
 import { createDurableCore } from '../src/index.js';
 import { purchaseFixture } from './support/purchase-fixture.js';
 
-// Creates/removes only its own disposable DB and unique roles on the allocated local PG18 cluster.
+function qualificationAddress() {
+  const address = new URL(process.env.WEB_RUNTIME_GRANTS_TEST_URL ?? '');
+  const allocatedLocal =
+    address.hostname === '127.0.0.1' &&
+    address.port === '58199' &&
+    address.username === 'synthetic_m8_owner' &&
+    address.pathname === '/postgres';
+  const durableCi =
+    ['localhost', '127.0.0.1'].includes(address.hostname) &&
+    address.port === '5432' &&
+    address.username === 'insignia_test' &&
+    address.pathname === '/insignia_test';
+  if (
+    !['postgres:', 'postgresql:'].includes(address.protocol) ||
+    !(allocatedLocal || durableCi) ||
+    address.hash ||
+    address.searchParams.size > 1 ||
+    [...address.searchParams.keys()].some((key) => key !== 'sslmode') ||
+    (address.searchParams.has('sslmode') && address.searchParams.get('sslmode') !== 'disable')
+  )
+    throw new Error('Allocated synthetic PostgreSQL qualification required');
+  return address;
+}
+
+const migrations = new URL('../migrations/', import.meta.url);
+const issuanceMigration = '20261210000100_quote_issuance_confirmation.sql';
+const migrationNames = async () => (await readdir(migrations)).filter((name) => name.endsWith('.sql')).sort();
+const runtimeSql = (path: string) => readFile(new URL(`../../../deployment/${path}`, import.meta.url), 'utf8');
+
+async function applyMigrations(owner: Pool, names: string[]) {
+  for (const file of names) {
+    const [up] = (await readFile(new URL(file, migrations), 'utf8')).split('-- migrate:down');
+    if (!up) throw new Error(`Missing up SQL in ${file}`);
+    await owner.query(up);
+  }
+}
+
+it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
+  'reapplies canonical web grants after the signing split and schema 81 upgrade',
+  async () => {
+    const address = qualificationAddress();
+    const suffix = randomUUID().replaceAll('-', '');
+    const name = `synthetic_canonical_web_${suffix}`;
+    const worker = `synthetic_web_worker_${suffix}`;
+    const password = randomBytes(32).toString('hex');
+    const admin = new Pool({ connectionString: address.href, max: 1, connectionTimeoutMillis: 5000 });
+    address.pathname = `/${name}`;
+    const owner = new Pool({ connectionString: address.href, max: 1, connectionTimeoutMillis: 5000 });
+    address.username = 'insignia_runtime';
+    address.password = password;
+    const web = new Pool({ connectionString: address.href, max: 1, connectionTimeoutMillis: 5000 });
+    let databaseCreated = false;
+    let rolesCreated = false;
+    try {
+      await admin.query(`CREATE DATABASE ${name}`);
+      databaseCreated = true;
+      await admin.query(`CREATE ROLE insignia_runtime LOGIN PASSWORD '${password}';
+        CREATE ROLE ${worker} NOLOGIN;
+        CREATE ROLE insignia_signer LOGIN;
+        CREATE ROLE insignia_queue_enqueue NOLOGIN;
+        GRANT insignia_queue_enqueue TO insignia_runtime`);
+      rolesCreated = true;
+      const names = await migrationNames();
+      const trustedRelease = names.indexOf('20261008000100_m5_trusted_release.sql');
+      const issuance = names.indexOf(issuanceMigration);
+      expect(trustedRelease).toBeGreaterThan(0);
+      expect(issuance).toBeGreaterThan(trustedRelease);
+      await applyMigrations(owner, names.slice(0, trustedRelease));
+      await owner.query((await runtimeSql('m5-019/runtime-grants.sql')).replace('insignia_rewrite', name));
+      await applyMigrations(owner, names.slice(trustedRelease, issuance));
+      for (const file of [
+        'signing-key-runtime-grants.sql',
+        'signer-runtime-grants.sql',
+        'web-signing-envelope-revoke.sql',
+      ])
+        await owner.query((await runtimeSql(`m5-runtime/${file}`)).replaceAll('insignia_worker', worker));
+      expect((await web.query('SELECT current_user')).rows).toEqual([{ current_user: 'insignia_runtime' }]);
+      expect((await web.query("SELECT * FROM public.signing_key_scope('missing-shop',1,false)")).rows).toEqual([]);
+      await expect(web.query('SELECT private_envelope FROM public.signing_keys')).rejects.toMatchObject({
+        code: '42501',
+      });
+
+      await applyMigrations(owner, [issuanceMigration]);
+      await web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0');
+      await owner.query('REVOKE SELECT ON public.quote_issuance_confirmations FROM insignia_runtime');
+      await expect(web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0')).rejects.toMatchObject({
+        code: '42501',
+      });
+      const script = await runtimeSql('m8-journey/web-runtime-grants.sql');
+      await owner.query(script);
+      await owner.query(script);
+      await web.query('SELECT set_id FROM public.quote_issuance_confirmations LIMIT 0');
+      await owner.query(`CREATE FUNCTION public.signing_key_scope(text) RETURNS integer
+        LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';
+        REVOKE ALL ON FUNCTION public.signing_key_scope(text) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION public.signing_key_scope(text) TO insignia_runtime`);
+      await expect(owner.query(script)).rejects.toThrow('unqualified_web_security_definer');
+    } finally {
+      await web.end();
+      await owner.end();
+      if (databaseCreated) await admin.query(`DROP DATABASE ${name}`);
+      if (rolesCreated)
+        await admin.query(`DROP ROLE insignia_runtime, ${worker}, insignia_signer, insignia_queue_enqueue`);
+      await admin.end();
+    }
+  },
+  30000,
+);
+
+// Models later provisioning in a disposable DB with unique roles on the allocated PG18 cluster.
 it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
   'qualifies real web LOGIN artwork/buyer/purchase access without release or worker authority',
   async () => {
-    const address = new URL(process.env.WEB_RUNTIME_GRANTS_TEST_URL ?? '');
-    const allocatedLocal =
-      address.hostname === '127.0.0.1' &&
-      address.port === '58199' &&
-      address.username === 'synthetic_m8_owner' &&
-      address.pathname === '/postgres';
-    const durableCi =
-      ['localhost', '127.0.0.1'].includes(address.hostname) &&
-      address.port === '5432' &&
-      address.username === 'insignia_test' &&
-      address.pathname === '/insignia_test';
-    if (
-      !['postgres:', 'postgresql:'].includes(address.protocol) ||
-      !(allocatedLocal || durableCi) ||
-      address.hash ||
-      address.searchParams.size > 1 ||
-      [...address.searchParams.keys()].some((key) => key !== 'sslmode') ||
-      (address.searchParams.has('sslmode') && address.searchParams.get('sslmode') !== 'disable')
-    )
-      throw new Error('Allocated synthetic PostgreSQL qualification required');
+    const address = qualificationAddress();
     const webPassword = randomBytes(32).toString('hex'),
       workerPassword = randomBytes(32).toString('hex'),
       inspectorPassword = randomBytes(32).toString('hex');
@@ -64,10 +154,9 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
-      const migrations = new URL('../migrations/', import.meta.url);
-      const names = (await readdir(migrations)).filter((n) => n.endsWith('.sql')).sort();
-      expect(names).toHaveLength(80);
-      expect(names.slice(-25)).toEqual([
+      const names = await migrationNames();
+      expect(names).toHaveLength(81);
+      expect(names.slice(-26)).toEqual([
         '20261111000300_signing_key_retirement_window.sql',
         '20261112000100_signing_key_private_scrub.sql',
         '20261112000200_signing_scope_function.sql',
@@ -93,9 +182,9 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261208000100_shop_privacy_successor_erasure.sql',
         '20261208000200_compacted_receipt_topic.sql',
         '20261208000300_order_facts_without_customer.sql',
+        issuanceMigration,
       ]);
-      for (const file of names.slice(0, 20))
-        await owner.query((await readFile(new URL(file, migrations), 'utf8')).split('-- migrate:down')[0]!);
+      await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
       await owner.query(`GRANT USAGE ON SCHEMA public TO ${login}`);
       // Model historical M5 grants explicitly before new tables exist; never apply broad grants after migration20.
@@ -107,8 +196,9 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       for (const { relname } of oldTables)
         await owner.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON public."${relname}" TO ${login}`);
       await owner.query(`GRANT SELECT ON trusted_release_records TO ${login}`);
-      for (const file of names.slice(20))
-        await owner.query((await readFile(new URL(file, migrations), 'utf8')).split('-- migrate:down')[0]!);
+      // No canonical web LOGIN exists when schema 81 is installed in this fixture.
+      // Its role-specific policy and ACL are provisioned by the canonical script below.
+      await applyMigrations(owner, names.slice(20));
       const webAddress = new URL(target);
       webAddress.username = login;
       webAddress.password = webPassword;
@@ -171,11 +261,12 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
           expiresAt: new Date(+now + 86400000),
         }),
       ).rejects.toMatchObject({ code: '42501' });
-      const script = (
-        await readFile(new URL('../../../deployment/m8-journey/web-runtime-grants.sql', import.meta.url), 'utf8')
-      )
+      const script = (await runtimeSql('m8-journey/web-runtime-grants.sql'))
         .replaceAll('insignia_runtime', login)
         .replaceAll('insignia_queue_enqueue', enqueue);
+      await expect(web.query('SELECT set_id FROM quote_issuance_confirmations')).rejects.toMatchObject({
+        code: '42501',
+      });
       await owner.query(script);
       await owner.query(script); // Reapplication must retain the same bounded authority.
       expect((await web.query('SELECT current_user')).rows[0].current_user).toBe(login);
@@ -235,6 +326,125 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       expect(
         (await web.query('SELECT * FROM quote_authorization_renewals WHERE set_id=$1', [initialSetId])).rows,
       ).toEqual([]);
+      const webRole = web;
+      const seedTimedSetSql = `INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,
+        authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,
+        last_valid_day,valid_through_day,envelope_carrier,member_carriers,provisional_issuance_expires_at)
+        SELECT $1,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,
+          key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers,$3
+        FROM quote_authorization_sets WHERE set_id=$2`;
+      const seedTimedSet = (setId: string, expiresAt: Date) =>
+        webRole.query(seedTimedSetSql, [setId, initialSetId, expiresAt]);
+
+      const [, issuanceDown] = (await readFile(new URL(issuanceMigration, migrations), 'utf8')).split(
+        '-- migrate:down',
+      );
+      if (!issuanceDown) throw new Error(`Missing down SQL in ${issuanceMigration}`);
+      await owner.query(`BEGIN; ${issuanceDown} COMMIT;`);
+      expect((await owner.query("SELECT to_regclass('public.quote_issuance_confirmations') AS witness")).rows).toEqual([
+        { witness: null },
+      ]);
+      expect(
+        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [initialSetId])).rows,
+      ).toEqual([{ set_id: initialSetId }]);
+      await applyMigrations(owner, [issuanceMigration]);
+      await owner.query(script);
+
+      const expiredSetId = randomUUID();
+      const rollback = await owner.connect();
+      const writer = await web.connect().catch((error: unknown) => {
+        rollback.release();
+        throw error;
+      });
+      try {
+        const writerPid = (await writer.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+        const rollbackPid = (await rollback.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+        await writer.query('BEGIN');
+        await writer.query(seedTimedSetSql, [expiredSetId, initialSetId, new Date(+now - 1000)]);
+        const outcome = rollback.query(`BEGIN; SET LOCAL statement_timeout='5s'; ${issuanceDown} COMMIT;`).then(
+          () => 'schema rollback committed',
+          (error: unknown) => error,
+        );
+        try {
+          let waiting = false;
+          for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
+            waiting =
+              (
+                await owner.query<{ waiting: boolean }>('SELECT $1::integer=ANY(pg_blocking_pids($2)) AS waiting', [
+                  writerPid,
+                  rollbackPid,
+                ])
+              ).rows[0]?.waiting ?? false;
+            if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          expect(waiting).toBe(true);
+          await writer.query('COMMIT');
+          expect(await outcome).toMatchObject({
+            code: 'P0001',
+            message: 'cannot remove quote issuance guards while unconfirmed sets exist',
+          });
+        } finally {
+          await writer.query('ROLLBACK');
+          await outcome;
+        }
+      } finally {
+        rollback.release(true);
+        writer.release(true);
+      }
+      expect(
+        (await owner.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [expiredSetId])).rows,
+      ).toEqual([{ set_id: expiredSetId }]);
+      expect(
+        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [expiredSetId])).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await web.query('INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id', [
+            expiredSetId,
+          ])
+        ).rows,
+      ).toEqual([]);
+
+      const future = new Date(+now + 60000);
+      const uncommitted = randomUUID();
+      const client = await web.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SAVEPOINT before_candidate');
+        await client.query(seedTimedSetSql, [uncommitted, initialSetId, future]);
+        expect(
+          (
+            await client.query('INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id', [
+              uncommitted,
+            ])
+          ).rows,
+        ).toEqual([]);
+      } finally {
+        await client.query('ROLLBACK').finally(() => client.release());
+      }
+      const liveSetId = randomUUID();
+      await seedTimedSet(liveSetId, future);
+      expect(
+        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [liveSetId])).rows,
+      ).toEqual([]);
+      const confirmation = await web.query(
+        'INSERT INTO quote_issuance_confirmations(set_id) VALUES ($1) RETURNING set_id,expires_at,commit_observed_at',
+        [liveSetId],
+      );
+      expect(confirmation.rows[0]).toMatchObject({ set_id: liveSetId, expires_at: future });
+      expect(+confirmation.rows[0].commit_observed_at).toBeLessThan(+future);
+      expect(
+        (await web.query('SELECT set_id FROM quote_authorization_sets WHERE set_id=$1', [liveSetId])).rows,
+      ).toEqual([{ set_id: liveSetId }]);
+      await expect(
+        web.query('INSERT INTO quote_issuance_confirmations(set_id,expires_at) VALUES ($1,$2)', [expiredSetId, future]),
+      ).rejects.toMatchObject({ code: '42501' });
+      await expect(
+        web.query('DELETE FROM quote_issuance_confirmations WHERE set_id=$1', [liveSetId]),
+      ).rejects.toMatchObject({ code: '42501' });
+      await expect(web.query('SELECT public.configure_quote_issuance_web_role(current_user)')).rejects.toMatchObject({
+        code: '42501',
+      });
       expect((await core.artwork.create(asset)).assetId).toBe(assetId);
       expect((await core.artwork.complete(authority, assetId, now)).state).toBe('QUEUED');
       expect((await core.artwork.get(authority, assetId))?.originalKey).toBe(asset.originalKey);

@@ -27,6 +27,8 @@ DO $$ BEGIN
   END IF;
   IF EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public' AND p.prosecdef AND p.prorettype<>'pg_catalog.trigger'::regtype
+    -- The signing split grants this exact scoped function to the web LOGIN.
+    AND p.oid IS DISTINCT FROM pg_catalog.to_regprocedure('public.signing_key_scope(text,bigint,boolean)')
     AND has_function_privilege('insignia_runtime',p.oid,'EXECUTE')) THEN
     RAISE EXCEPTION 'unqualified_web_security_definer';
   END IF;
@@ -115,4 +117,11 @@ GRANT SELECT, INSERT ON public.customer_artwork_grants,public.customer_artwork_s
 GRANT UPDATE(revoked_at) ON public.customer_artwork_grants TO insignia_runtime;
 GRANT SELECT ON public.customer_artwork_notifications,public.customer_artwork_epoch TO insignia_runtime;
 GRANT UPDATE(state,attempts,claimed_at,settled_at,retry_at,provider_receipt,capability_hash) ON public.customer_artwork_notifications TO insignia_runtime;
+-- A fresh install can migrate before the web LOGIN exists. Use the same
+-- owner-only setup as upgrades without requiring schema 81 on old installs.
+DO $$ BEGIN
+  IF to_regprocedure('public.configure_quote_issuance_web_role(name)') IS NOT NULL THEN
+    PERFORM public.configure_quote_issuance_web_role('insignia_runtime');
+  END IF;
+END $$;
 COMMIT;

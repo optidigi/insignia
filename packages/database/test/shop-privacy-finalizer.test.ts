@@ -374,6 +374,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
 
   it('drains immutable purchase, quote and publication rows in FK order and scrubs a legacy private key first', async () => {
     const f = await purchaseFixture(db);
+    const confirmed = randomUUID();
+    const unconfirmed = randomUUID();
+    await sql`INSERT INTO quote_authorization_sets(set_id,quote_id,shop_id,installation_generation,
+      authorization_generation,authorization_epoch,key_id,public_key_fingerprint,first_valid_day,
+      last_valid_day,valid_through_day,envelope_carrier,member_carriers,provisional_issuance_expires_at)
+      SELECT ids.set_id,quote_id,shop_id,installation_generation,authorization_generation,authorization_epoch,
+        key_id,public_key_fingerprint,first_valid_day,last_valid_day,valid_through_day,envelope_carrier,member_carriers,clock_timestamp()+interval '10 minutes'
+      FROM quote_authorization_sets CROSS JOIN (VALUES (${confirmed}::uuid), (${unconfirmed}::uuid)) AS ids(set_id)
+      WHERE quote_authorization_sets.set_id=${f.authorization.setId}::uuid`.execute(db);
+    const confirmation = await sql`INSERT INTO quote_issuance_confirmations(set_id)
+      VALUES (${confirmed}::uuid) RETURNING set_id`.execute(db);
+    expect(confirmation.rows).toHaveLength(1);
+    expect(await finalize(f.shopId)).toBe('no_authority');
+    await expect(
+      sql`DELETE FROM quote_authorization_sets WHERE set_id=${confirmed}::uuid`.execute(db),
+    ).rejects.toMatchObject({ code: '23000' });
     const purchaseId = randomUUID();
     const orderCreated = new Date().toISOString();
     await sql`INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test)
@@ -428,6 +444,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
         .rows,
     ).toEqual([{ state: 'destroyed', private_envelope: null, wrapping_key_id: null }]);
     expect(await drain(f.shopId)).toBe('drained');
+    expect(
+      (await sql`SELECT set_id FROM quote_issuance_confirmations WHERE set_id=${confirmed}::uuid`.execute(db)).rows,
+    ).toEqual([]);
     expect(
       (
         await sql`SELECT l.order_id FROM customer_privacy_order_links l
