@@ -242,7 +242,7 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   });
   await page.reload();
   await badge.filter({ hasText: 'Active until Dec 31, 2026' }).waitFor();
-  assert.equal((await notice.innerText()).trim(), 'Current access lasts until Dec 31, 2026.');
+  await notice.and(page.getByText('Current access lasts until Dec 31, 2026.', { exact: true })).waitFor();
   assert.equal(await page.getByText('won’t renew', { exact: false }).count(), 0);
   await page.getByText('Change pending', { exact: true }).waitFor();
 });
