@@ -5,8 +5,12 @@
  * schema_migrations row in one transaction, under a 5 s lock_timeout, and refuses unless the ledger is
  * exactly the expected prefix of the migrations shipped next to this script, before and after.
  *
- * Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run]
+ * Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run] [--allow-manual]
  * The operations image ships this script, the migrations and the pinned dbmate.
+ *
+ * A migration with a line starting `-- insignia:manual-apply` is refused, like `transaction:false`, so the
+ * automatic staging deploy stops before the new images start. An operator applies it by hand with
+ * --allow-manual; the automatic deploy never passes that option.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -21,12 +25,20 @@ export function readMigrations(directory: string): Migration[] {
     .map((file) => ({ version: file.slice(0, 14), file, source: readFileSync(join(directory, file), 'utf8') }));
 }
 
+// A line that starts with this marker keeps a migration out of automatic deploys.
+const manualApply = /^--\s*insignia:manual-apply(?:\s|$)/m;
+
 const ledgerIs = (versions: string[]) =>
   `(SELECT coalesce(array_agg(version::text ORDER BY version), '{}') FROM public.schema_migrations) IS DISTINCT FROM ARRAY[${versions.map((version) => `'${version}'`).join(',')}]::text[]`;
 
 export function guardedMigrationSql(
   migrations: Migration[],
-  { rows, last, dryRun = false }: { rows: string; last: string; dryRun?: boolean },
+  {
+    rows,
+    last,
+    dryRun = false,
+    allowManual = false,
+  }: { rows: string; last: string; dryRun?: boolean; allowManual?: boolean },
 ): { version: string; file: string; sql: string } {
   if (!/^\d+$/.test(rows)) throw new Error('Ledger rows must be a whole number');
   if (!/^\d{14}$/.test(last)) throw new Error('The last version must be 14 digits');
@@ -37,6 +49,8 @@ export function guardedMigrationSql(
   const next = migrations[at + 1];
   if (!next) throw new Error(`A ledger ending at ${last} already holds every migration in this image`);
   if (next.source.includes('transaction:false')) throw new Error(`${next.file} uses transaction:false: not supported`);
+  if (!allowManual && manualApply.test(next.source))
+    throw new Error(`${next.file} is marked insignia:manual-apply: apply it by hand with --allow-manual`);
   // dbmate's own markers: `--` then optional spaces, `migrate:up` / `migrate:down`, options to the line end.
   const up = next.source.match(/^--\s*migrate:up[^\n]*\n([\s\S]*?)(?=^--\s*migrate:down|(?![\s\S]))/m);
   if (!up) throw new Error(`${next.file} has no -- migrate:up block`);
@@ -58,17 +72,20 @@ export function guardedMigrationSql(
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const options = new Set(['--dry-run', '--allow-manual']);
   const args = process.argv.slice(2);
-  const dryRun = args.at(-1) === '--dry-run';
-  if (dryRun) args.pop();
-  const [rows, last] = args;
-  if (args.length !== 2 || !rows || !last) {
-    console.error('Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run]');
+  const [rows, last, ...rest] = args;
+  if (!rows || !last || rows.startsWith('--') || last.startsWith('--') || !rest.every((arg) => options.has(arg))) {
+    console.error(
+      'Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run] [--allow-manual]',
+    );
     process.exit(2);
   }
+  const dryRun = rest.includes('--dry-run');
+  const allowManual = rest.includes('--allow-manual');
   try {
     const directory = fileURLToPath(new URL('../../packages/database/migrations/', import.meta.url));
-    const { file, sql } = guardedMigrationSql(readMigrations(directory), { rows, last, dryRun });
+    const { file, sql } = guardedMigrationSql(readMigrations(directory), { rows, last, dryRun, allowManual });
     process.stdout.write(sql);
     console.error(`${dryRun ? 'SQL for a dry run of' : 'SQL to apply'} ${file} after ${rows} rows ending at ${last}`);
   } catch (error) {

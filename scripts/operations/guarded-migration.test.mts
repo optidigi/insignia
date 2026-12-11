@@ -75,6 +75,47 @@ test('a migration that opts out of transactions, or lacks its up block, is refus
   }
 });
 
+test('a migration marked for manual apply is refused unless the operator allows it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'insignia-guarded-manual-'));
+  try {
+    writeFileSync(join(dir, '20260101000000_a.sql'), '-- migrate:up\nSELECT 1;\n-- migrate:down\n');
+    writeFileSync(
+      join(dir, '20260101000100_b.sql'),
+      '-- insignia:manual-apply needs a role from private custody\n-- migrate:up\nSELECT 2;\n-- migrate:down\n',
+    );
+    // Only a line that starts with the marker counts; a mention inside another comment does not.
+    writeFileSync(
+      join(dir, '20260101000200_c.sql'),
+      '-- migrate:up\n-- unlike -- insignia:manual-apply, this runs automatically\nSELECT 3;\n-- migrate:down\n',
+    );
+    const local = readMigrations(dir);
+    assert.throws(
+      () => guardedMigrationSql(local, { rows: '1', last: '20260101000000' }),
+      /20260101000100_b\.sql is marked insignia:manual-apply/,
+    );
+    const manual = guardedMigrationSql(local, { rows: '1', last: '20260101000000', allowManual: true });
+    assert.equal(manual.version, '20260101000100');
+    assert.ok(manual.sql.includes('SELECT 2;'));
+    assert.equal(
+      guardedMigrationSql(local, { rows: '2', last: '20260101000100' }).sql,
+      guardedMigrationSql(local, { rows: '2', last: '20260101000100', allowManual: true }).sql,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--allow-manual is passed through by the command, and unknown options are refused', () => {
+  const script = fileURLToPath(new URL('./guarded-migration.mts', import.meta.url));
+  const both = spawnSync(process.execPath, [script, '2', second, '--allow-manual', '--dry-run'], { encoding: 'utf8' });
+  assert.equal(both.status, 0, both.stderr);
+  assert.equal(both.stdout, guardedMigrationSql(migrations, { rows: '2', last: second, dryRun: true }).sql);
+  const unknown = spawnSync(process.execPath, [script, '2', second, '--force'], { encoding: 'utf8' });
+  assert.equal(unknown.status, 2);
+  assert.equal(unknown.stdout, '');
+  assert.match(unknown.stderr, /Usage: /);
+});
+
 test('the command prints only SQL on stdout and names the migration on stderr', () => {
   const script = fileURLToPath(new URL('./guarded-migration.mts', import.meta.url));
   const ok = spawnSync(process.execPath, [script, '2', second, '--dry-run'], { encoding: 'utf8' });
@@ -142,8 +183,11 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
     assert.match(wrong.stderr, /ledger guard/);
     run(viaGuard, guardedMigrationSql(migrations, { rows: '1', last: first, dryRun: true }).sql);
     assert.match(ledger(viaGuard), new RegExp(`^\\s*${first}\\s*$`, 'm'));
-    for (let index = 1; index < migrations.length; index += 1)
-      run(viaGuard, guardedMigrationSql(migrations, { rows: String(index), last: versions[index - 1] ?? '' }).sql);
+    // A migration marked for manual apply is applied by hand with --allow-manual; the schema must still match.
+    for (let index = 1; index < migrations.length; index += 1) {
+      const expected = { rows: String(index), last: versions[index - 1] ?? '', allowManual: true };
+      run(viaGuard, guardedMigrationSql(migrations, expected).sql);
+    }
     assert.equal(ledger(viaGuard), ledger(viaDbmate));
     // Same tables, columns, constraints, indexes, functions, roles' grants and policies.
     const catalog = `SELECT md5(string_agg(item, E'\\n' ORDER BY item)) FROM (

@@ -4,7 +4,7 @@
 
 Tenant and installation-generation keys, concurrent draft-version checks, publication/effective-state guards, immutable accepted quotes/revisions/purchase facts and erasure fences are database responsibilities. The domain and application define the product decisions; the PostgreSQL adapter enforces their durable integrity under concurrent writers and restricted runtime roles. Keep necessary SQL/PLpgSQL rather than replacing cross-row guards with application-only checks.
 
-Production composition uses `createDurableCore` through the package export. Repositories retain current historical readers and narrow privileged cleanup routines; they do not grant callers arbitrary table access. Runtime grants are separate reviewed owner operations under `scripts/database`, `scripts/worker`, `scripts/privacy`, `deployment/lifecycle` and `deployment/m8-journey`. Applying schema migrations does not provision deployment credentials or apply every runtime role grant.
+Production composition uses `createDurableCore` through the package export. Repositories retain current historical readers and narrow privileged cleanup routines; they do not grant callers arbitrary table access. Fresh-install role provisioning and grants are separate reviewed owner operations under `scripts/database`, `scripts/worker`, `scripts/privacy`, `deployment/lifecycle` and `deployment/m8-journey`. Applying schema migrations does not provision deployment credentials; a grant a new migration needs goes in the migration as described in [Writing a migration](#writing-a-migration).
 
 Schema51 permits a single recovery capability from each exact, settled no-dispatch restoration receipt. The activation trigger archives the original claim/receipt before allowing its digest to be consumed; runtime roles receive no direct access to `m5_restoration_no_dispatch_consumptions`. The trigger pins its namespace and actual source relation. Existing audit fields remain immutable outside that narrow transition; ambiguous provider outcomes never qualify. Used evidence requires forward-compatible retention, so a down migration refuses both archived consumptions and digest-bearing activation rows. Apply this append migration through the schema owner before deploying the compatible publication controller. The populated recovery rehearsal retains complete original states and retry evidence through dump/restore. Privacy schema comparison recognizes only the exact equivalent nested/flat order-label constraint forms emitted by PostgreSQL; other changes still hold recovery.
 
@@ -26,3 +26,19 @@ node scripts/database/isolated.mts -- corepack pnpm check:database
 For an already owned disposable target, `DATABASE_URL=... corepack pnpm check:database` remains available. Never reuse a native/production endpoint. PostgreSQL-role, real queue/process, and populated dump/restore controls have additional explicit fixture admissions; their skips in the ordinary suite are not passes. CI retains those separate boundaries. The local SQL fixture and object-store doubles do not prove production object recovery, real uninstall/privacy delivery or rollout eligibility.
 
 The real launcher isolation regression is `node --test scripts/database/isolated.test.mts` with `INSIGNIA_PG_BIN` set to installed PostgreSQL18 tools. It owns the role test's synthetic loopback58199 address as a connection sentinel, poisons auxiliary target/output selectors and runs the actual default migrated database suite; the sentinel must receive no connection. It requires that local port to be free. The optional SCRAM reconnect rehearsal in `web-runtime-grants.test.ts` uses its existing explicitly admitted disposable fixture plus `CREDENTIAL_RECONNECT_TEST=1`; it is never enabled implicitly by the isolated default command.
+
+## Writing a migration
+
+Staging applies new migrations automatically on deploy, one file at a time, while the previous release still serves ([runtime README](../../deployment/m5-runtime/README.md#migrations)). Write each migration for that:
+
+- **Keep the previous release working (expand/contract).** Add tables, columns, functions and grants the new code needs; leave what the running release uses. Drop or tighten the old shape (the contract step) in a later merge, after the release that stops using it is deployed everywhere.
+- **Put the grants it needs inside the migration**, each guarded by role existence, as `20261009000200`, `20261014000100` and `20261112000200` do:
+  ```sql
+  DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_queue_consume') THEN
+      GRANT SELECT ON public.example TO insignia_queue_consume;
+    END IF;
+  END $$;
+  ```
+  In the same PR, add the same grant to that role's fresh-install provisioning file (`scripts/database/*-grants.sql`, `scripts/worker/queue-roles.sql`, `deployment/m8-journey/web-runtime-grants.sql` or `deployment/m5-runtime/signer-runtime-grants.sql`). A fresh installation runs the migrations before those files create the roles, so the guarded grant is skipped there. Do not add a separate `deployment/*-grants.sql` delta for existing installations.
+- **Mark everything else `-- insignia:manual-apply`**, on its own line at the top of the file with the reason after it: SQL that needs psql variables or roles from private custody, a separate grants file, or a step that must run after the new images start. The migrator refuses a marked file, so the staging deploy stops before the new images start. Apply it by hand on staging, with `--allow-manual`, before the merge reaches staging ([commands](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner)), and describe its steps in the runtime README. The migrator always refuses `transaction:false`; avoid it.
