@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { parseMinor } from '@insignia/domain';
 import type { AcceptedQuote } from './accept-quote.js';
+import { canonicalJson } from './canonical-json.js';
 
 /** Material comparison excludes refreshed observation/issuance evidence, never economic or production facts.
  * Freshness, effective publication fences, resource ownership and retention remain separate mandatory checks. */
@@ -59,19 +60,8 @@ export function quoteMaterial(quote: AcceptedQuote) {
   };
 }
 
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value && typeof value === 'object')
-    return `{${Object.entries(value)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
-      .join(',')}}`;
-  return JSON.stringify(value);
-}
-
 export function materialHash(quote: AcceptedQuote): string {
   return createHash('sha256')
-    .update(canonical(quoteMaterial(quote)))
+    .update(canonicalJson(quoteMaterial(quote)))
     .digest('hex');
 }

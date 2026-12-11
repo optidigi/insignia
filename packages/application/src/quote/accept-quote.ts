@@ -15,6 +15,7 @@ import {
   resolveFreshCatalogContext,
 } from '../pricing/catalog-context.js';
 import { BuyerRejectedError, ShopDayChangedError } from './buyer-errors.js';
+import { canonicalJson } from './canonical-json.js';
 import { materialHash } from './material.js';
 
 export type ActiveQuoteTenant = {
@@ -331,17 +332,6 @@ export function localDay(instant: Date, timezone: string): { date: string; ordin
   };
 }
 
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value && typeof value === 'object')
-    return `{${Object.entries(value)
-      .filter(([, item]) => item !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
-      .join(',')}}`;
-  return JSON.stringify(value);
-}
-
 /** Bound hostile nested JSON before canonicalizing or reading any provider. */
 function boundedRequestBytes(value: unknown): number {
   const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
@@ -544,7 +534,7 @@ function validatedRequest(
   const marketId = normalizeMarketId(request.marketId);
   if (request.groups.some((entry) => entry.sellingPlanId !== undefined && entry.sellingPlanId !== null))
     throw new Error('paid customization with selling plan');
-  const digest = createHash('sha256').update(canonical({ ...request, marketId }));
+  const digest = createHash('sha256').update(canonicalJson({ ...request, marketId }));
   if (ports.artwork.replayBinding) {
     const binding = ports.artwork.replayBinding(request);
     if (!/^[a-f0-9]{64}$/.test(binding)) throw new Error('quote resource authority unavailable');
