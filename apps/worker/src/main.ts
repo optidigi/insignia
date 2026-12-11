@@ -21,7 +21,6 @@ import { createPurchaseRunner } from './purchase-runner.js';
 import { createWorkerReconciliation } from './reconciliation.js';
 import { createSchemaLedgerCheck } from './schema-ledger.js';
 import { createAutomaticUninstallEnrollment, createUninstallEnrollmentReconciliation } from './uninstall-enrollment.js';
-import { createWorkerUsageRuntime } from './usage-runtime.js';
 
 function required(name: string): string {
   const value = process.env[name];
@@ -45,7 +44,6 @@ if (process.argv.includes('--diagnostic')) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid worker port');
   const healthHost = resolveWorkerHealthHost(process.env);
   const { pool, core, queue } = createWorkerDatabase(connectionString, keys);
-  const usage = createWorkerUsageRuntime({ env: process.env, core });
   const transport = createShopifyOfflineRefreshTransport({ clientId, clientSecret });
   // The shop's offline token (the app's granted scopes) through M3's fenced refresh lifecycle.
   // Purchase and lifecycle reads use it; so does #466's abandoned-hold restore, for exactly one
@@ -136,7 +134,6 @@ if (process.argv.includes('--diagnostic')) {
     core,
     queue,
     purchases: purchaseRunner,
-    usage,
     lifecycle,
     publicationAbandonment,
   });
