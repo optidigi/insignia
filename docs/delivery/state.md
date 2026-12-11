@@ -48,7 +48,7 @@ Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public Engli
 | Monitor | Services `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:0f23140f…`. State is in `/srv/data/insignia/prod/monitor`. | `28140e3` |
 | Host inspector | `insignia-prod-inspector.service` from private `ghcr.io/optidigi/insignia-inspector-host@sha256:f16beabe…`. Startup file is `/srv/secrets/insignia/prod/files/inspection.env`. | `28140e3` |
 | Database | PostgreSQL 18.6, database and owner `insignia`, container `insignia-prod-db-1`. The private aliases include `database` and `insignia-rewrite-m5-019-database`. Production has the reviewed 13-column renewal grant. | Application schema 81 through `20261210000100`, queue schema 48 (pg-boss 12.40.0) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker ([Optidigi/infra#57](https://github.com/Optidigi/infra/pull/57)). It runs `ghcr.io/optidigi/insignia-site@sha256:901c0e2c…` from main `28140e3`. Its content is identical to `apps/site` on `main`. | `28140e3` |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker ([Optidigi/infra#57](https://github.com/Optidigi/infra/pull/57)). It runs `ghcr.io/optidigi/insignia-site@sha256:901c0e2c…` from main `28140e3`. | `28140e3` |
 
 Only the owner's development and review stores are installed in production.
 
