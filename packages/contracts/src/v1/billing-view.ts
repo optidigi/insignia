@@ -17,6 +17,8 @@ export const BillingViewSchema = z.strictObject({
   plan: plan.nullable().optional(),
   pendingPlan: plan.nullable().optional(),
   productionTools: z.boolean().optional(),
+  /** Collecting artwork after checkout; absent when the store has no monthly plans. */
+  logoLater: z.boolean().optional(),
   freeProductId: z.string().nullable().optional(),
   standardPrice: z
     .strictObject({ amount: z.literal('49.99'), currency: z.literal('USD'), intervalDays: z.literal(30) })

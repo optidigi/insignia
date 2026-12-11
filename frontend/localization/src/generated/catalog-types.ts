@@ -798,6 +798,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.allowCustomersToMoveArtwork': object;
   'editor:placementWorkflowPreview.allowOrdersWithoutArtwork': object;
   'editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails': object;
+  'editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnly': object;
+  'editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnlyOn': object;
   'editor:placementWorkflowPreview.allPlacements': object;
   'editor:placementWorkflowPreview.apply': object;
   'editor:placementWorkflowPreview.approximateDimensions': { height: string; width: string };
@@ -837,6 +839,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.geometryInvalid': object;
   'editor:placementWorkflowPreview.configRejection.installationChanged': object;
   'editor:placementWorkflowPreview.configRejection.leanPricingInvalid': object;
+  'editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired': object;
   'editor:placementWorkflowPreview.configRejection.mediaNotOwned': object;
   'editor:placementWorkflowPreview.configRejection.mediaUrlNotCanonical': object;
   'editor:placementWorkflowPreview.configRejection.methodLinksChanged': object;
@@ -1098,6 +1101,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.searchDecorationMethods': object;
   'editor:placementWorkflowPreview.searchMethods': object;
   'editor:placementWorkflowPreview.searchViewsAndPlacements': object;
+  'editor:placementWorkflowPreview.seePlansInBilling': object;
   'editor:placementWorkflowPreview.selectedImage': object;
   'editor:placementWorkflowPreview.selectedItemActions': object;
   'editor:placementWorkflowPreview.selectPlacementToEditDetails': object;

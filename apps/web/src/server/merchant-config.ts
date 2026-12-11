@@ -269,7 +269,13 @@ export function createMerchantConfigService(input: {
     actor: Actor,
     draft: MerchantDraft,
     productId: string,
-  ): Promise<{ allowed: boolean; reason: string | null; singleProduct?: boolean }>;
+  ): Promise<{
+    allowed: boolean;
+    reason: string | null;
+    singleProduct?: boolean;
+    /** The refusal's code; omitted means the generic plan refusal. */
+    code?: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED';
+  }>;
   /** Internal preparation on an eligible new publish command only. Reads, saves
    * and durable-request replay must never initialize technical resources.
    * `resend`: preparation needs the session token itself (first signing key) and the request's token
@@ -841,7 +847,7 @@ export function createMerchantConfigService(input: {
         if (!eligibility.allowed)
           return {
             kind: 'invalid',
-            code: 'PLAN_FEATURE_REQUIRED',
+            code: eligibility.code ?? 'PLAN_FEATURE_REQUIRED',
             noEffect: true,
             message: eligibility.reason ?? 'Publication feature unavailable',
           };
@@ -1103,7 +1109,7 @@ export function createMerchantConfigService(input: {
       if (!currentEligibility.allowed)
         return {
           kind: 'invalid',
-          code: 'PLAN_FEATURE_REQUIRED',
+          code: currentEligibility.code ?? 'PLAN_FEATURE_REQUIRED',
           message: currentEligibility.reason ?? 'Publication feature unavailable',
         };
       await current(actor);
@@ -1143,7 +1149,7 @@ export function createMerchantConfigService(input: {
           if (!eligibility.allowed)
             return {
               kind: 'invalid',
-              code: 'PLAN_FEATURE_REQUIRED',
+              code: eligibility.code ?? 'PLAN_FEATURE_REQUIRED',
               message: eligibility.reason ?? 'Publication feature unavailable',
             };
         }

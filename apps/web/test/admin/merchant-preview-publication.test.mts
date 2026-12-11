@@ -57,6 +57,10 @@ function fixture(
     row: ReturnType<typeof configRecord> & { draftValue: MerchantDraft };
     retire(): void;
   }) => Promise<{ imageRevisionId: string; assetId: string }[]>,
+  eligibility: Parameters<typeof createMerchantConfigService>[0]['eligibility'] = async () => ({
+    allowed: true,
+    reason: null,
+  }),
 ) {
   let locked = false;
   let generation = '1';
@@ -169,7 +173,7 @@ function fixture(
       get: async () => ({ id: productId, title: 'Synthetic', status: 'ACTIVE', imageUrl: null, variants: [] }),
       shopCurrency: async () => 'USD',
     },
-    eligibility: async () => ({ allowed: true, reason: null }),
+    eligibility,
     capturePublicationPreviews: async (staff, request) => {
       assert.equal(locked, false, 'inspection/storage must run outside command transaction');
       return capture({
@@ -245,4 +249,27 @@ test('failed capture leaves no durable intent and an already stale draft never c
   assert.equal(captures, 0);
   await assert.rejects(service.publish(actor, productId, request), /explicit unresolved capture/);
   assert.equal(revisions.length, 0);
+});
+
+test('a plan refusal for artwork after checkout reaches the merchant as its own code, before any capture', async () => {
+  const reason =
+    'Orders without artwork need Insignia Pro. Turn them off for this product, or upgrade, then publish again.';
+  for (const code of ['LOGO_LATER_PLAN_REQUIRED', 'PLAN_FEATURE_REQUIRED', undefined] as const) {
+    let captures = 0;
+    const { service, revisions } = fixture(
+      async () => {
+        captures++;
+        return [];
+      },
+      async () => ({ allowed: false, reason, ...(code && { code }) }),
+    );
+    assert.deepEqual(await service.publish(actor, productId, request), {
+      kind: 'invalid',
+      code: code ?? 'PLAN_FEATURE_REQUIRED',
+      noEffect: true,
+      message: reason,
+    });
+    assert.equal(captures, 0);
+    assert.equal(revisions.length, 0);
+  }
 });

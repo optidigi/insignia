@@ -93,6 +93,7 @@ export function createMerchantBillingReader(ports: {
       ...(pendingPlan && { pendingPlan }),
       ...(ports.policy.plans.some((entry) => entry.planHandle === 'insignia-pro') && {
         productionTools: recognized && projection.features.includes('m5.production-tools'),
+        logoLater: recognized && projection.features.includes('m5.logo-later'),
       }),
       ...((plan?.monthlyAmount === '0.00' || pendingPlan?.monthlyAmount === '0.00') &&
         ports.readFreeProduct && {

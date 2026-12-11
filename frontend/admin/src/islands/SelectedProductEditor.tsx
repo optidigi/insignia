@@ -5,6 +5,7 @@ import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import { logoLaterSetting } from '../shared/plan-features.js';
 import { isShopifyBusy } from '../shared/admin-request.ts';
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
@@ -120,6 +121,8 @@ export interface ProductEditorAdapter {
   shopifyDraft?: boolean;
   hasPublished?: boolean;
   setupCopyAllowed?: boolean;
+  /** Whether the plan includes orders without artwork; null or omitted while unknown. */
+  logoLaterAllowed?: boolean | null;
   publicationBlocked?: boolean;
   publicationFailed?: boolean;
   /** A publish request ended without an answer and is being followed until it settles. */
@@ -738,6 +741,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const pointerSort = useRef<PointerSortSession | null>(null);
   const view = product.views.find((item) => item.id === viewId) ?? product.views[0];
   const placement = view?.placements.find((item) => item.id === selectedId);
+  const logoLater = logoLaterSetting(adapter.logoLaterAllowed ?? null, !!placement?.logoLaterAllowed);
   const photoGroups = getVariantPhotoGroups(product);
   const photoTargetGroups = photoGroups.filter((group) => variantImageTargets?.includes(group.key));
   const photoTargetVariantCount = photoTargetGroups.reduce((sum, group) => sum + group.variantIds.length, 0);
@@ -4320,8 +4324,25 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     label={translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtwork')}
                     details={translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails')}
                     checked={placement.logoLaterAllowed}
+                    disabled={logoLater === 'upgrade'}
                     onChange={(event) => patchPlacement({ logoLaterAllowed: event.currentTarget.checked })}
                   />
+                  {logoLater !== 'available' && (
+                    <s-stack gap="small-300">
+                      {logoLater === 'turn-off' ? (
+                        <s-text tone="warning">
+                          {translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnlyOn')}
+                        </s-text>
+                      ) : (
+                        <s-text color="subdued">
+                          {translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnly')}
+                        </s-text>
+                      )}
+                      <s-link href="/admin/settings/billing">
+                        {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
+                      </s-link>
+                    </s-stack>
+                  )}
                 </section>
                 <div class="placement-property-section placement-remove-action">
                   <s-button
