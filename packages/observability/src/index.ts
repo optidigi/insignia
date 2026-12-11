@@ -661,6 +661,7 @@ export const WORKER_FAILURE_KINDS = [
     'throttled',
     'provider_unavailable',
     'order_unavailable',
+    'provider_order_error',
     'invalid_provider_shape',
     'incomplete_order',
     'order_changed',

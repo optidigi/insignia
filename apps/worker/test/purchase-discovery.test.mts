@@ -279,6 +279,20 @@ test('a customized order in a currency without a known exponent is skipped as a 
   assert.deepEqual(reconciled, ['gid://shopify/Order/1002']);
 });
 
+test('an order Shopify answers with a GraphQL error on every read is skipped only after about an hour of attempts', async () => {
+  const { runner, outcomes, skips, reconciled } = stallFixture(
+    fails('1001', () => new ShopifyOrderReadError('provider_order_error')),
+  );
+  for (let pass = 0; pass < 11; pass++) await runner.discoverChanges();
+  assert.deepEqual(outcomes, Array(11).fill('failed'));
+  await runner.discoverChanges();
+  assert.deepEqual(outcomes, [...Array(11).fill('failed'), 'complete']);
+  assert.deepEqual(skips, [
+    [{ orderId: 'gid://shopify/Order/1001', updatedAt: SINCE, failureKind: 'provider_order_error' }],
+  ]);
+  assert.deepEqual(reconciled, ['gid://shopify/Order/1002']);
+});
+
 test('an order that keeps failing transiently keeps retrying the window and is never skipped', async () => {
   for (const kind of ['throttled', 'provider_unavailable', 'order_changed', 'credential_unavailable'] as const) {
     const { runner, outcomes, reconciled, errors } = stallFixture(fails('1001', () => new ShopifyOrderReadError(kind)));

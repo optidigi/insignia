@@ -405,7 +405,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await expect(owner.query(script)).rejects.toThrow('unqualified_web_security_definer');
       await owner.query('ROLLBACK');
       await owner.query('DROP FUNCTION public.signing_key_scope(text)');
-      await stagingRenewalGrant(owner, web, address, names, worker);
+      // The staging grant requires the exact schema-81 ledger this fixture applied, not later migrations.
+      await stagingRenewalGrant(owner, web, address, names.slice(0, issuance + 1), worker);
     } finally {
       await web.end();
       await owner.end();
@@ -455,9 +456,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(81);
+      expect(names).toHaveLength(82);
       expect(names.slice(-26)).toEqual([
-        '20261111000300_signing_key_retirement_window.sql',
         '20261112000100_signing_key_private_scrub.sql',
         '20261112000200_signing_scope_function.sql',
         '20261112000300_buyer_visitor_sliding_window.sql',
@@ -483,6 +483,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261208000200_compacted_receipt_topic.sql',
         '20261208000300_order_facts_without_customer.sql',
         issuanceMigration,
+        '20261211000100_purchase_discovery_skips.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -496,7 +497,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       for (const { relname } of oldTables)
         await owner.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON public."${relname}" TO ${login}`);
       await owner.query(`GRANT SELECT ON trusted_release_records TO ${login}`);
-      // No canonical web LOGIN exists when schema 81 is installed in this fixture.
+      // No canonical web LOGIN exists when schema 82 is installed in this fixture.
       // Its role-specific policy and ACL are provisioned by the canonical script below.
       await applyMigrations(owner, names.slice(20));
       const webAddress = new URL(target);

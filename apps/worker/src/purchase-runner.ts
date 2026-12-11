@@ -12,21 +12,21 @@ import { WorkerTargetFailure } from './failure-detail.js';
 type OrderTarget = { shopId: string; installationGeneration: string; orderId: string };
 
 /**
- * Order read failures that recur on every read of the same order version: an unsupported shape or
- * currency, a list beyond the reader's limits, or an order Shopify no longer returns. Throttling,
- * provider and credential failures, and an order that changed mid-read are transient.
+ * Order read failures that can recur on every read of the same order version, with the number of
+ * consecutive window attempts (5 minutes apart) after which discovery skips the order:
+ * - an unsupported shape or currency, a list beyond the reader's limits, or an order Shopify no
+ *   longer returns: 3, since a single failure can still come from a broken response;
+ * - a GraphQL error Shopify returns for this order on a 200 response: 12 (about an hour), since it
+ *   is usually a passing Shopify-side failure.
+ * Throttling, HTTP 5xx, credential failures and an order that changed mid-read are transient and
+ * never skip an order.
  */
-const DETERMINISTIC_ORDER_READ: ReadonlySet<string> = new Set<PurchaseDiscoverySkip['failureKind']>([
-  'invalid_provider_shape',
-  'incomplete_order',
-  'order_unavailable',
+const DISCOVERY_SKIP_AFTER: ReadonlyMap<string, number> = new Map<PurchaseDiscoverySkip['failureKind'], number>([
+  ['invalid_provider_shape', 3],
+  ['incomplete_order', 3],
+  ['order_unavailable', 3],
+  ['provider_order_error', 12],
 ]);
-/**
- * Consecutive window attempts on which one order version must fail deterministically before
- * discovery skips it. A single failure can still come from a broken response, so the window is
- * retried first.
- */
-const DISCOVERY_SKIP_AFTER = 3;
 /** Bounds the in-memory attempt counts; losing them (a restart) only delays a skip. */
 const DISCOVERY_SKIP_TRACKED = 1000;
 /** Skipped orders read again per pass. */
@@ -35,7 +35,7 @@ const DISCOVERY_SKIP_RETRIES = 5;
 function deterministicOrderRead(error: unknown): PurchaseDiscoverySkip['failureKind'] | undefined {
   if (!(error instanceof Error) || error.name !== 'ShopifyOrderReadError' || !('kind' in error)) return undefined;
   const kind = String(error.kind);
-  return DETERMINISTIC_ORDER_READ.has(kind) ? (kind as PurchaseDiscoverySkip['failureKind']) : undefined;
+  return DISCOVERY_SKIP_AFTER.has(kind) ? (kind as PurchaseDiscoverySkip['failureKind']) : undefined;
 }
 type Observation = Parameters<PurchasePorts['store']['reconcile']>[0];
 
@@ -157,7 +157,7 @@ export function createPurchaseRunner(input: {
       }
       // The count is kept until the skip is stored, in case a later order fails the window first.
       unreadable.set(key, attempts);
-      if (attempts >= DISCOVERY_SKIP_AFTER)
+      if (attempts >= (DISCOVERY_SKIP_AFTER.get(failureKind) ?? Number.POSITIVE_INFINITY))
         return { skip: { orderId: target.orderId, updatedAt, failureKind }, error, key };
       throw error;
     }

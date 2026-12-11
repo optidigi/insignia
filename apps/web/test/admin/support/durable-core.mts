@@ -124,6 +124,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       claimPurchaseDiscovery: unexpected,
       completePurchaseDiscovery: unexpected,
       failPurchaseDiscovery: unexpected,
+      claimPurchaseDiscoverySkips: unexpected,
+      resolvePurchaseDiscoverySkip: unexpected,
       ...overrides.purchases,
     },
     buyers: {

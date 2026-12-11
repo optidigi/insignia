@@ -68,6 +68,8 @@ export class ShopifyOrderReadError extends Error {
       | 'throttled'
       | 'provider_unavailable'
       | 'order_unavailable'
+      /** Shopify answered 200 with an INTERNAL_SERVER_ERROR or unrecognised GraphQL error for this order. */
+      | 'provider_order_error'
       | 'invalid_provider_shape'
       | 'incomplete_order'
       | 'order_changed'
@@ -222,9 +224,9 @@ async function createOrderReadClient(
       const codes = errors.map((e) => (e as { extensions?: { code?: unknown } } | null)?.extensions?.code);
       if (codes.includes('ACCESS_DENIED')) return fail('access_denied');
       if (codes.includes('THROTTLED')) return fail('throttled');
-      // INTERNAL_SERVER_ERROR and any other reported error say nothing about the order's shape;
-      // only a shape that reads the same way every time may be treated as unsupported.
-      return fail('provider_unavailable');
+      // INTERNAL_SERVER_ERROR and any other reported error say nothing about the order's shape. HTTP
+      // 5xx and throttling stay provider_unavailable; this kind may still recur for one order.
+      return fail('provider_order_error');
     }
     return record(payload.data);
   }

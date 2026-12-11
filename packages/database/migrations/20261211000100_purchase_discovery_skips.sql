@@ -8,7 +8,7 @@ CREATE TABLE public.purchase_discovery_skips (
   installation_generation bigint NOT NULL,
   order_id text NOT NULL CHECK (order_id ~ '^gid://shopify/Order/[1-9][0-9]{0,19}$'),
   order_updated_at timestamptz NOT NULL CHECK (isfinite(order_updated_at)),
-  failure_kind text NOT NULL CHECK (failure_kind IN ('invalid_provider_shape','incomplete_order','order_unavailable')),
+  failure_kind text NOT NULL CHECK (failure_kind IN ('invalid_provider_shape','incomplete_order','order_unavailable','provider_order_error')),
   skipped_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   last_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   resolved_at timestamptz,

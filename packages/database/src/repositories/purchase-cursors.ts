@@ -14,7 +14,7 @@ export type PurchaseDiscoverySkip = {
   orderId: string;
   /** The order version the discovery page listed. */
   updatedAt: string;
-  failureKind: 'invalid_provider_shape' | 'incomplete_order' | 'order_unavailable';
+  failureKind: 'invalid_provider_shape' | 'incomplete_order' | 'order_unavailable' | 'provider_order_error';
 };
 /** A skipped order due for another read. */
 export type PurchaseDiscoverySkipRetry = {
@@ -23,7 +23,12 @@ export type PurchaseDiscoverySkipRetry = {
   orderId: string;
   updatedAt: string;
 };
-const SKIP_FAILURE_KINDS = new Set(['invalid_provider_shape', 'incomplete_order', 'order_unavailable']);
+const SKIP_FAILURE_KINDS = new Set([
+  'invalid_provider_shape',
+  'incomplete_order',
+  'order_unavailable',
+  'provider_order_error',
+]);
 function assertDiscoverySkips(skipped: readonly PurchaseDiscoverySkip[]): void {
   if (
     skipped.length > 20 ||
@@ -128,6 +133,7 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
     /**
      * Claims at most `limit` unresolved skips of current, readable installations whose last read
      * was over an hour ago, and marks this attempt. Another worker does not claim them for an hour.
+     * Retries stop a week after the skip; the row stays unresolved for review.
      */
     async claimPurchaseDiscoverySkips(limit = 5): Promise<PurchaseDiscoverySkipRetry[]> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error('INVALID_DISCOVERY_BUDGET');
@@ -142,6 +148,7 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
         JOIN installation_generations i ON i.shop_id=k.shop_id AND i.generation=k.installation_generation
         JOIN shop_credentials c ON c.shop_id=k.shop_id AND c.installation_generation=k.installation_generation
         WHERE k.resolved_at IS NULL AND k.last_attempt_at<=clock_timestamp()-interval '1 hour'
+         AND k.skipped_at>clock_timestamp()-interval '7 days'
          AND i.deactivated_at IS NULL AND c.state IN ('active','refresh-in-progress') AND 'read_orders'=ANY(string_to_array(c.scopes,','))
         ORDER BY k.last_attempt_at LIMIT ${limit} FOR UPDATE OF k SKIP LOCKED)
       UPDATE purchase_discovery_skips k SET last_attempt_at=clock_timestamp() FROM due

@@ -79,7 +79,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     const skip = {
       orderId: 'gid://shopify/Order/1001',
       updatedAt: '2026-10-12T00:00:00.000Z',
-      failureKind: 'invalid_provider_shape' as const,
+      failureKind: 'provider_order_error' as const,
     };
     const claim = (await repository.claimPurchaseDiscovery(20)).find((x) => x.shopId === shopId)!;
     await expect(
@@ -99,7 +99,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
       {
         order_id: skip.orderId,
         order_updated_at: new Date(skip.updatedAt),
-        failure_kind: 'invalid_provider_shape',
+        failure_kind: 'provider_order_error',
         resolved: false,
       },
     ]);
@@ -114,6 +114,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     ]);
     // A claimed retry is not handed out again within the hour.
     expect((await repository.claimPurchaseDiscoverySkips(20)).filter((x) => x.shopId === shopId)).toEqual([]);
+    // Retries stop a week after the skip; the row stays unresolved for review.
+    await sql`UPDATE purchase_discovery_skips SET skipped_at=skipped_at-interval '8 days',last_attempt_at=last_attempt_at-interval '8 days' WHERE shop_id=${shopId}`.execute(
+      db,
+    );
+    expect((await repository.claimPurchaseDiscoverySkips(20)).filter((x) => x.shopId === shopId)).toEqual([]);
+    expect((await rows()).map((x) => x.resolved)).toEqual([false]);
     await repository.resolvePurchaseDiscoverySkip(due[0]!);
     expect((await rows()).map((x) => x.resolved)).toEqual([true]);
     // Shop erasure deletes the discovery cursor; its skipped order references go with it.
