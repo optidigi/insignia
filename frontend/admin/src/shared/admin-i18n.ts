@@ -1,8 +1,6 @@
 import {
   type AdminLocaleController,
   type AdminLocaleSnapshot,
-  type AdminMessageKey,
-  type AdminTranslationParams,
   createAdminLocaleController,
   createAdminTranslator,
 } from '@insignia/ui-localization/admin';
@@ -122,13 +120,6 @@ export function getAdminLocaleController(document: Document): AdminLocaleControl
 /** SSR callers receive a fresh snapshot; mutable language never crosses requests. */
 export function getAdminLocalization(): AdminLocaleSnapshot {
   return typeof document === 'undefined' ? createAdminTranslator() : getAdminLocaleController(document).getSnapshot();
-}
-
-export function adminText<Key extends AdminMessageKey>(
-  key: Key,
-  ...args: [keyof AdminTranslationParams<Key>] extends [never] ? [] : [values: AdminTranslationParams<Key>]
-): string {
-  return getAdminLocalization().t(key, ...args);
 }
 
 /** Stable provider wrapper for each independently hydrated Astro island. */

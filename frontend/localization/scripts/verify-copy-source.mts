@@ -50,7 +50,7 @@ const visibleAttributes = new Set([
 ]);
 
 const excludedMarkupTags = new Set(['code', 'pre', 'script', 'style']);
-const translationCalls = new Set(['adminMessage', 'customerMessage', 'guestMessage', 't']);
+const translationCalls = new Set(['adminMessage', 'customerMessage', 't']);
 const technicalSchemaDefaults = new Set(['proxy_prefix']);
 const fixedBranding = new Set(['Insignia']);
 

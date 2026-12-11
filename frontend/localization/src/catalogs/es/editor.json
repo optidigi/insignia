@@ -1,15 +1,4 @@
 {
-  "priceReview": {
-    "heading": "Revisar los precios de personalización",
-    "description": "Elige un diseño de ejemplo para comprobar el importe total que se añade a cada artículo. El precio del artículo se calcula aparte.",
-    "placementDecoration": "{{placementName}} · personalización",
-    "noDecoration": "Sin personalización",
-    "noPlacements": "Añade zonas de diseño y permite sus técnicas y tamaños antes de revisar los precios.",
-    "choosePlacement": "Elige al menos una zona de diseño para revisar su precio de personalización.",
-    "missingPrice": "Añade un precio para {{placementName}} / {{methodName}} / {{sizeName}}.",
-    "invalidPrice": "Comprueba que los precios estén en la moneda admitida de la tienda, tengan como máximo dos decimales y no superen el importe permitido.",
-    "totalPerGarment": "Total de personalización por artículo: {{amount}}"
-  },
   "canvas": {
     "measureImage": "Medir imagen",
     "canvasZoom": "Zoom del lienzo",

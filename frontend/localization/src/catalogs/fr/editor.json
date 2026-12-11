@@ -169,17 +169,6 @@
     },
     "draftVersion": "Version du brouillon {{version}}"
   },
-  "priceReview": {
-    "heading": "Vérifier les prix de personnalisation",
-    "description": "Choisissez un exemple de personnalisation pour vérifier le supplément total ajouté à chaque article. Le prix de l’article est distinct.",
-    "placementDecoration": "Personnalisation de {{placementName}}",
-    "noDecoration": "Aucune personnalisation",
-    "noPlacements": "Ajoutez des zones de personnalisation et autorisez leurs techniques et leurs tailles avant de vérifier les prix.",
-    "choosePlacement": "Choisissez au moins une zone de personnalisation pour vérifier son prix.",
-    "missingPrice": "Ajoutez un prix pour {{placementName}} / {{methodName}} / {{sizeName}}.",
-    "invalidPrice": "Vérifiez que les prix utilisent la devise de la boutique, comportent au maximum deux décimales et respectent le montant autorisé.",
-    "totalPerGarment": "Supplément total par article : {{amount}}"
-  },
   "merchantConfigEditor": {
     "unavailable": "Indisponible",
     "publicationNeedsAttention": "La publication nécessite votre attention",

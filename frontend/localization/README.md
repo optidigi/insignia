@@ -4,13 +4,12 @@ See [frontend/README.md](../README.md) for current ownership, launch commands an
 
 # Frontend localization
 
-This package owns application text for the merchant admin, the selected customer modal in `apps/designer`, and the embedded guest artwork input. English, Dutch, German, French, Spanish and Italian have complete built-in catalogs. `en-XA` is an opt-in expanded English test catalog, not a supported customer language.
+This package owns application text for the merchant admin, and the selected customer modal in `apps/designer`. English, Dutch, German, French, Spanish and Italian have complete built-in catalogs. `en-XA` is an opt-in expanded English test catalog, not a supported customer language.
 
 The public entry points separate audiences:
 
 - `@insignia/ui-localization/admin` includes merchant screens and the editor-launched artwork preview.
 - `@insignia/ui-localization/customer` includes customer modal copy.
-- `@insignia/ui-localization/guest` includes embedded artwork input and theme launcher copy.
 - `@insignia/ui-localization/core` contains locale resolution, controllers, typed language-preference transitions, message descriptors and exact count formatting.
 - `@insignia/ui-localization/preact` provides native Preact context bindings. Create a stable binding once per audience and give each modal or document its own controller.
 

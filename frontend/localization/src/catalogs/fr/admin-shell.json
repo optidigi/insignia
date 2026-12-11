@@ -94,7 +94,6 @@
     },
     "filters": {
       "defaultLabel": "Filtres",
-      "add": "Ajouter un filtre",
       "withCount": " ({{formattedCount}})"
     },
     "loading": {
@@ -124,8 +123,7 @@
       "productDiscardBody": "Vos modifications non enregistrées du produit seront perdues. La dernière configuration enregistrée et le produit publié resteront inchangés."
     },
     "search": {
-      "clear": "Effacer la recherche",
-      "searchBy": "Rechercher par"
+      "clear": "Effacer la recherche"
     },
     "summary": {
       "empty": "Aucun",

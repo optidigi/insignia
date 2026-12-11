@@ -94,7 +94,6 @@
     },
     "filters": {
       "defaultLabel": "Filters",
-      "add": "Filter toevoegen",
       "withCount": " ({{formattedCount}})"
     },
     "loading": {
@@ -124,8 +123,7 @@
       "productDiscardBody": "Je niet-opgeslagen productwijzigingen gaan verloren. De laatst opgeslagen configuratie en het gepubliceerde product blijven ongewijzigd."
     },
     "search": {
-      "clear": "Zoekopdracht wissen",
-      "searchBy": "Zoeken op"
+      "clear": "Zoekopdracht wissen"
     },
     "summary": {
       "empty": "Geen",
