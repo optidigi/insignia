@@ -293,6 +293,27 @@ test('an order Shopify answers with a GraphQL error on every read is skipped onl
   assert.deepEqual(reconciled, ['gid://shopify/Order/1002']);
 });
 
+test('a change of failure kind starts the count again, so one shape failure after provider errors does not skip', async () => {
+  const kinds: ('provider_order_error' | 'invalid_provider_shape')[] = [
+    'provider_order_error',
+    'provider_order_error',
+    'invalid_provider_shape',
+    'invalid_provider_shape',
+    'invalid_provider_shape',
+  ];
+  let read = 0;
+  const { runner, outcomes, skips } = stallFixture(
+    fails('1001', () => new ShopifyOrderReadError(kinds[read++] ?? 'invalid_provider_shape')),
+  );
+  for (let pass = 0; pass < 4; pass++) await runner.discoverChanges();
+  assert.deepEqual(outcomes, Array(4).fill('failed'));
+  await runner.discoverChanges();
+  assert.deepEqual(outcomes, [...Array(4).fill('failed'), 'complete']);
+  assert.deepEqual(skips, [
+    [{ orderId: 'gid://shopify/Order/1001', updatedAt: SINCE, failureKind: 'invalid_provider_shape' }],
+  ]);
+});
+
 test('an order that keeps failing transiently keeps retrying the window and is never skipped', async () => {
   for (const kind of ['throttled', 'provider_unavailable', 'order_changed', 'credential_unavailable'] as const) {
     const { runner, outcomes, reconciled, errors } = stallFixture(fails('1001', () => new ShopifyOrderReadError(kind)));
@@ -372,6 +393,7 @@ test('a skipped order is read again and resolved once its read succeeds', async 
   ];
   const resolved: unknown[] = [];
   const reconciled: string[] = [];
+  const errors: { errorClass: string; failure: unknown }[] = [];
   let claimed = 0;
   const runner = createPurchaseRunner({
     core: durableCoreFixture({
@@ -401,12 +423,21 @@ test('a skipped order is read again and resolved once its read succeeds', async 
         return orderFixture({ ...target, lines: [] });
       },
     },
+    onError: (errorClass, failure) => errors.push({ errorClass, failure }),
   });
   assert.equal(await runner.retryDiscoverySkips(), 1);
   assert.equal(claimed, 5);
   assert.deepEqual(reconciled, ['gid://shopify/Order/1001']);
-  // The order that still fails stays an unresolved exception.
+  // The order that still fails stays an unresolved exception, reported once with its failure kind.
   assert.deepEqual(resolved, [due[0]]);
+  assert.equal(errors.length, 1);
+  const [reported] = errors;
+  assert.equal(reported?.errorClass, 'PURCHASE_DISCOVERY_UNAVAILABLE');
+  const failure = reported?.failure;
+  assert(failure instanceof Error && 'target' in failure);
+  assert.deepEqual(failure.target, { shopId: 'shop', installationGeneration: '1' });
+  assert(failure.cause instanceof ShopifyOrderReadError);
+  assert.equal(failure.cause.kind, 'invalid_provider_shape');
 });
 
 test('a reinstalled generation without checkout Functions reconciles earlier-generation orders and completes its window', {

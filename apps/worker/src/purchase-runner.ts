@@ -127,8 +127,8 @@ export function createPurchaseRunner(input: {
       throw new WorkerTargetFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
     }
   }
-  /** Deterministic read failures per shop, generation, order and order version. */
-  const unreadable = new Map<string, number>();
+  /** The current streak of one deterministic read failure kind per shop, generation, order and version. */
+  const unreadable = new Map<string, { kind: PurchaseDiscoverySkip['failureKind']; attempts: number }>();
   const reconcileDiscovered = (target: OrderTarget) =>
     reconcile(target, { reconcile: (observation) => input.core.purchases.reconcile(observation) });
   /**
@@ -146,17 +146,19 @@ export function createPurchaseRunner(input: {
       return undefined;
     } catch (error) {
       const failureKind = deterministicOrderRead(error);
-      const attempts = (unreadable.get(key) ?? 0) + 1;
+      const streak = unreadable.get(key);
+      // Only consecutive failures of one kind count: each kind has its own threshold, so a change
+      // of kind, like any transient failure, starts the count again.
+      const attempts = streak?.kind === failureKind ? streak.attempts + 1 : 1;
       // Re-inserted below, so eviction drops the least recently failed order first.
       unreadable.delete(key);
-      // Only consecutive deterministic failures count; any other failure starts the count again.
       if (!failureKind) throw error;
       if (unreadable.size >= DISCOVERY_SKIP_TRACKED) {
         const [oldest] = unreadable.keys();
         if (oldest !== undefined) unreadable.delete(oldest);
       }
       // The count is kept until the skip is stored, in case a later order fails the window first.
-      unreadable.set(key, attempts);
+      unreadable.set(key, { kind: failureKind, attempts });
       if (attempts >= (DISCOVERY_SKIP_AFTER.get(failureKind) ?? Number.POSITIVE_INFINITY))
         return { skip: { orderId: target.orderId, updatedAt, failureKind }, error, key };
       throw error;
@@ -228,7 +230,15 @@ export function createPurchaseRunner(input: {
           await reconcileDiscovered(skip);
           await input.core.purchases.resolvePurchaseDiscoverySkip(skip);
           resolved++;
-        } catch {}
+        } catch (error) {
+          // The skip stays unresolved; the log names the shop and the failure kind only.
+          try {
+            input.onError?.(
+              'PURCHASE_DISCOVERY_UNAVAILABLE',
+              new WorkerTargetFailure(skip, error, 'Discovery skip retry failed'),
+            );
+          } catch {}
+        }
       }
       return resolved;
     },
