@@ -117,9 +117,6 @@ export function createBrowserCustomerTranslationsStorage(): CustomerTranslations
   }
 }
 
-/** Compatibility name for callers that prefer the explicit browser-port wording. */
-export const createBrowserCustomerTranslationsStoragePort = createBrowserCustomerTranslationsStorage;
-
 export function createCustomerTranslationsWorkflow(
   options: CustomerTranslationsWorkflowOptions,
 ): CustomerTranslationsWorkflow {

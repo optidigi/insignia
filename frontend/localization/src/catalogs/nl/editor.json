@@ -1066,17 +1066,6 @@
     },
     "draftVersion": "Conceptversie {{version}}"
   },
-  "priceReview": {
-    "heading": "Decoratieprijzen controleren",
-    "description": "Kies een voorbeeldontwerp om te controleren welk bedrag aan elk artikel wordt toegevoegd. De artikelprijs staat hier los van.",
-    "placementDecoration": "Decoratie voor {{placementName}}",
-    "noDecoration": "Geen decoratie",
-    "noPlacements": "Voeg decoratieplekken toe en stel de toegestane decoratiemethoden en -formaten in voordat je de prijzen controleert.",
-    "choosePlacement": "Kies ten minste één decoratieplek om de decoratieprijs te controleren.",
-    "missingPrice": "Voeg een prijs toe voor {{placementName}} / {{methodName}} / {{sizeName}}.",
-    "invalidPrice": "Controleer of de prijzen de ondersteunde winkelvaluta gebruiken, maximaal twee decimalen hebben en binnen het toegestane bedrag vallen.",
-    "totalPerGarment": "Totale decoratiekosten per artikel: {{amount}}"
-  },
   "merchantConfigEditor": {
     "unavailable": "Niet beschikbaar",
     "publicationNeedsAttention": "Publicatie vereist aandacht",

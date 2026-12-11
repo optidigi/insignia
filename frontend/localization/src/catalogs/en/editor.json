@@ -168,17 +168,6 @@
     },
     "draftVersion": "Draft version {{version}}"
   },
-  "priceReview": {
-    "heading": "Review decoration prices",
-    "description": "Choose an example design to check the total added to each item. The item price is separate.",
-    "placementDecoration": "{{placementName}} decoration",
-    "noDecoration": "No decoration",
-    "noPlacements": "Add print areas and allow their methods and sizes before reviewing prices.",
-    "choosePlacement": "Choose at least one print area to review its decoration price.",
-    "missingPrice": "Add a price for {{placementName}} / {{methodName}} / {{sizeName}}.",
-    "invalidPrice": "Check that prices use the supported shop currency, contain no more than two decimal places and fit the allowed amount.",
-    "totalPerGarment": "Decoration total per item: {{amount}}"
-  },
   "merchantConfigEditor": {
     "unavailable": "Unavailable",
     "publicationNeedsAttention": "Publication needs attention",

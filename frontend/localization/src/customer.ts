@@ -51,8 +51,6 @@ export type CustomerLocaleController = Omit<LocaleController<CustomerTranslator,
 export type CustomerTranslatorOptions = TranslatorOptions & {
   /** Sparse merchant-authored customer copy for one exact canonical locale. */
   readonly wordingOverlay?: CustomerWordingOverlay | null;
-  /** Optional host direction. If omitted, common RTL tags are inferred for the matching overlay. */
-  readonly textDirection?: 'ltr' | 'rtl';
 };
 export type CustomerControllerOptions = LocaleControllerOptions & CustomerTranslatorOptions;
 
@@ -83,7 +81,7 @@ export function createCustomerTranslator(
   requestedLocale: LocaleInput = null,
   options: CustomerTranslatorOptions = {},
 ): CustomerLocaleSnapshot {
-  const { wordingOverlay, textDirection, ...translatorOptions } = options;
+  const { wordingOverlay, ...translatorOptions } = options;
   const validation = wordingOverlay ? validateCustomerWordingOverlay(wordingOverlay) : null;
   const canonicalRequestedLocale = resolveLocale(requestedLocale, translatorOptions).canonicalRequestedLocale;
   const activeOverlay =
@@ -135,7 +133,7 @@ export function createCustomerTranslator(
       ? {
           formatLocale: customerIntlSupports(activeOverlay.locale) ? activeOverlay.locale : 'en',
           lang: activeOverlay.locale,
-          dir: textDirection ?? customerDirectionForLocale(activeOverlay.locale),
+          dir: customerDirectionForLocale(activeOverlay.locale),
         }
       : {}),
     wordingLocale,

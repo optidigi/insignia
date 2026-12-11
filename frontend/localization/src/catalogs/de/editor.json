@@ -168,17 +168,6 @@
     },
     "draftVersion": "Entwurfsversion {{version}}"
   },
-  "priceReview": {
-    "heading": "Veredelungspreise prüfen",
-    "description": "Wählen Sie eine Beispielgestaltung aus, um den Gesamtbetrag zu prüfen, der zu jedem Artikel hinzukommt. Der Artikelpreis wird separat berechnet.",
-    "placementDecoration": "Veredelung an {{placementName}}",
-    "noDecoration": "Keine Veredelung",
-    "noPlacements": "Fügen Sie Veredelungspositionen hinzu und erlauben Sie dort Verfahren und Größen, bevor Sie die Preise prüfen.",
-    "choosePlacement": "Wählen Sie mindestens eine Veredelungsposition aus, um den Veredelungspreis zu prüfen.",
-    "missingPrice": "Fügen Sie einen Preis für {{placementName}} / {{methodName}} / {{sizeName}} hinzu.",
-    "invalidPrice": "Prüfen Sie, ob die Preise in der unterstützten Shop-Währung angegeben sind, höchstens zwei Nachkommastellen haben und innerhalb des zulässigen Betrags liegen.",
-    "totalPerGarment": "Gesamter Veredelungsaufpreis pro Artikel: {{amount}}"
-  },
   "merchantConfigEditor": {
     "unavailable": "Nicht verfügbar",
     "publicationNeedsAttention": "Veröffentlichung muss geprüft werden",

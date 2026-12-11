@@ -28,7 +28,7 @@ const config = {
     defaultNS: false,
     primaryLanguage: 'en',
     nsSeparator: ':',
-    functions: ['t', '*.t', 'adminMessage', 'customerMessage', 'guestMessage'],
+    functions: ['t', '*.t', 'adminMessage', 'customerMessage'],
   },
   lint: {
     acceptedTags: ['all'],

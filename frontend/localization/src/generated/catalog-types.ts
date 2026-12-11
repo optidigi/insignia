@@ -76,7 +76,6 @@ export interface AdminMessageTable {
   'admin-shell:shared.actions.action': object;
   'admin-shell:shared.actions.discard': object;
   'admin-shell:shared.actions.reviewPermissions': object;
-  'admin-shell:shared.filters.add': object;
   'admin-shell:shared.filters.defaultLabel': object;
   'admin-shell:shared.filters.withCount': { formattedCount: string };
   'admin-shell:shared.loading.results': object;
@@ -96,7 +95,6 @@ export interface AdminMessageTable {
   'admin-shell:shared.saveBar.save': object;
   'admin-shell:shared.saveBar.saveDraft': object;
   'admin-shell:shared.search.clear': object;
-  'admin-shell:shared.search.searchBy': object;
   'admin-shell:shared.summary.empty': object;
   'admin-shell:shared.summary.view': object;
   'admin-shell:shared.summary.viewAllValues': object;
@@ -1147,15 +1145,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.viewsPlacements': object;
   'editor:placementWorkflowPreview.yourChangesSinceTheLastSaveWillBeLost': object;
   'editor:placementWorkflowPreview.yourUnsavedChangesWillBeLost': object;
-  'editor:priceReview.choosePlacement': object;
-  'editor:priceReview.description': object;
-  'editor:priceReview.heading': object;
-  'editor:priceReview.invalidPrice': object;
-  'editor:priceReview.missingPrice': { methodName: string; placementName: string; sizeName: string };
-  'editor:priceReview.noDecoration': object;
-  'editor:priceReview.noPlacements': object;
-  'editor:priceReview.placementDecoration': { placementName: string };
-  'editor:priceReview.totalPerGarment': { amount: string };
   'editor:variantPanel.add': object;
   'editor:variantPanel.addAnotherOption': object;
   'editor:variantPanel.additionalOption': object;
@@ -2937,43 +2926,4 @@ export interface CustomerMessageTable {
   'customer:validation.issueCount': { count: number };
   'customer:validation.quantityForSelection': { maxQuantity: number; rowName: string; sizeLabel: string };
   'customer:validation.removeUnavailableSelections': object;
-}
-export interface GuestMessageTable {
-  'common:actions.action': object;
-  'common:actions.cancel': object;
-  'common:actions.close': object;
-  'common:actions.done': object;
-  'common:actions.retry': object;
-  'common:actions.save': object;
-  'common:counts.exactTotal': { formattedCount: string };
-  'common:counts.items': { count: number };
-  'common:resources.remove': { resourceName: string };
-  'common:summary.unavailable': object;
-  'guest-artwork:launcher.configurationUnavailable': object;
-  'guest-artwork:launcher.customize': object;
-  'guest-artwork:launcher.reviewCart': object;
-  'guest-artwork:launcher.unavailable': object;
-  'guest-artwork:upload.accessDenied': object;
-  'guest-artwork:upload.allocating': object;
-  'guest-artwork:upload.downloadFailed': object;
-  'guest-artwork:upload.downloadPrepared': object;
-  'guest-artwork:upload.expired': object;
-  'guest-artwork:upload.failed': object;
-  'guest-artwork:upload.inspectionRejected': object;
-  'guest-artwork:upload.invalidFormat': object;
-  'guest-artwork:upload.previewFailed': object;
-  'guest-artwork:upload.previewHeading': object;
-  'guest-artwork:upload.previewRenewed': object;
-  'guest-artwork:upload.privateArtwork': object;
-  'guest-artwork:upload.processing': object;
-  'guest-artwork:upload.processingTimeout': object;
-  'guest-artwork:upload.requirements': object;
-  'guest-artwork:upload.resumeFailed': object;
-  'guest-artwork:upload.retryPreview': object;
-  'guest-artwork:upload.retryUpload': object;
-  'guest-artwork:upload.tooLarge': object;
-  'guest-artwork:upload.uploadAction': object;
-  'guest-artwork:upload.uploading': object;
-  'guest-artwork:upload.verified': { expiresAt: string };
-  'guest-artwork:upload.verifiedPreview': object;
 }

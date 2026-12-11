@@ -50,8 +50,6 @@ export type PublicationAbandonmentOptions = {
   onEvent?(event: PublicationAbandonmentEvent): void;
   /** One row's database or provider failure; the pass continues with the next row. */
   onRowError?(error: unknown): void;
-  /** Rows read per pass (default ABANDONMENT_PASS_LIMITS.scan); tests lower it. */
-  scanLimit?: number;
   now?: () => number;
 };
 export const ABANDONMENT_PASS_LIMITS = { claims: 2, finalizes: 10, flags: 10, budgetMs: 20_000, scan: 50 } as const;
@@ -501,7 +499,6 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
       if (options.mode === 'off') return result;
       const started = clock();
       const limits = ABANDONMENT_PASS_LIMITS;
-      const scanLimit = options.scanLimit ?? limits.scan;
       const scan = (after: Cursor | null) =>
         sql<Identity & { kind: ActivationStateKind; operationGeneration: string; cursorAt: string; operator: boolean }>`
         SELECT a.shop_id AS "shopId", a.config_id AS "configId", a.operation_id AS "operationId", a.kind,
@@ -530,7 +527,7 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
           OR (a.kind='ABANDON_RESTORED' AND p.phase='prepared')
           OR (a.kind='RESTORATION_CLAIMED'
             AND a.updated_at <= clock_timestamp() - ${options.claimStaleMs} * interval '1 millisecond'))
-        ORDER BY a.updated_at, a.shop_id, a.config_id, a.operation_id LIMIT ${scanLimit}`.execute(database);
+        ORDER BY a.updated_at, a.shop_id, a.config_id, a.operation_id LIMIT ${limits.scan}`.execute(database);
       let rows = await scan(cursor);
       if (rows.rows.length === 0 && cursor) {
         cursor = null; // wrap around
@@ -576,7 +573,7 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
         }
       }
       // A short page visited to its end is the end of the rotation: start over next pass.
-      if (rows.rows.length < scanLimit && visited === rows.rows.length) cursor = null;
+      if (rows.rows.length < limits.scan && visited === rows.rows.length) cursor = null;
       const flagged = await sql<{ count: string }>`SELECT count(*)::text AS count FROM m5_activation_state
         WHERE kind='OPERATOR_HOLD' AND hold IS NOT NULL
           ${scope ? sql`AND shop_id = ANY(${[...scope.shopIds]}::text[])` : sql``}`.execute(database);

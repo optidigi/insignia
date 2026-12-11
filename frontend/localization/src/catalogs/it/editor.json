@@ -169,17 +169,6 @@
     },
     "draftVersion": "Versione della bozza {{version}}"
   },
-  "priceReview": {
-    "heading": "Controlla i prezzi della decorazione",
-    "description": "Scegli una personalizzazione di esempio per controllare il totale aggiunto a ogni articolo. Il prezzo dell'articolo è separato.",
-    "placementDecoration": "Decorazione per {{placementName}}",
-    "noDecoration": "Nessuna decorazione",
-    "noPlacements": "Aggiungi le aree di decorazione e abilita le relative tecniche e dimensioni prima di controllare i prezzi.",
-    "choosePlacement": "Scegli almeno un'area di decorazione per controllare il relativo prezzo.",
-    "missingPrice": "Aggiungi un prezzo per {{placementName}} / {{methodName}} / {{sizeName}}.",
-    "invalidPrice": "Verifica che i prezzi siano nella valuta supportata dal negozio, abbiano al massimo due cifre decimali e non superino l'importo consentito.",
-    "totalPerGarment": "Totale della decorazione per articolo: {{amount}}"
-  },
   "merchantConfigEditor": {
     "unavailable": "Non disponibile",
     "publicationNeedsAttention": "La pubblicazione richiede attenzione",

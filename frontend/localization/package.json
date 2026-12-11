@@ -23,11 +23,6 @@
       "import": "./dist/customer.js",
       "default": "./dist/customer.js"
     },
-    "./guest": {
-      "types": "./dist/guest.d.ts",
-      "import": "./dist/guest.js",
-      "default": "./dist/guest.js"
-    },
     "./preact": {
       "types": "./dist/preact.d.ts",
       "import": "./dist/preact.js",

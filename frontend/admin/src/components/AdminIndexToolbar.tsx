@@ -20,7 +20,6 @@ interface Props {
   onSubmit?: (value: string) => void;
   filter?: ToolbarFilter;
   clearLabel?: string;
-  loadingLabel?: string;
   resultStatus?: string;
   actions?: ComponentChildren;
   appliedFilters?: ComponentChildren;
@@ -40,7 +39,6 @@ export default function AdminIndexToolbar({
   onSubmit,
   filter,
   clearLabel,
-  loadingLabel,
   resultStatus,
   actions,
   appliedFilters,
@@ -107,7 +105,7 @@ export default function AdminIndexToolbar({
         )}
         <div class="admin-index-search-glyph">
           {loading ? (
-            <s-spinner size="base" accessibilityLabel={loadingLabel ?? t('admin-shell:shared.loading.results')} />
+            <s-spinner size="base" accessibilityLabel={t('admin-shell:shared.loading.results')} />
           ) : (
             <s-icon type="search" color="subdued" />
           )}
