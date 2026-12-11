@@ -26,7 +26,12 @@ export {
   PurchaseStateError,
   webhookIdParsingSupported,
 } from './repositories/purchase.js';
-export { assertPurchaseDiscoveryBudget, type PurchaseDiscoveryClaim } from './repositories/purchase-cursors.js';
+export {
+  assertPurchaseDiscoveryBudget,
+  type PurchaseDiscoveryClaim,
+  type PurchaseDiscoverySkip,
+  type PurchaseDiscoverySkipRetry,
+} from './repositories/purchase-cursors.js';
 export type {
   AcquisitionAttempt,
   AcquisitionIdentity,

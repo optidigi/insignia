@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { currencyExponent } from '@insignia/cart-authorization';
+import type { PurchaseDiscoverySkip } from '@insignia/database';
 import { createDurableCore } from '@insignia/database';
-import { ShopifyOrderReadError } from '@insignia/shopify';
+import { readShopifyOrder, ShopifyOrderReadError } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { createDatabase } from '../../../packages/database/dist/client/database.js';
 import { createPurchaseRunner } from '../dist/purchase-runner.js';
@@ -150,26 +152,34 @@ test('a failed order within a discovered page retains the durable window; retry 
   assert.equal(last.nextCursor, 'page-2');
 });
 
-function stallFixture(poison: () => Error) {
+type Page = { orderId: string; updatedAt: string }[];
+const SINCE = '2026-10-12T00:00:00.000Z';
+const order = (id: string, updatedAt = SINCE) => ({ orderId: `gid://shopify/Order/${id}`, updatedAt });
+
+/** One shop's discovery with a page the test controls and a reader that fails as `failures` says. */
+function stallFixture(failures: Map<string, () => Error>, page: Page = [order('1001'), order('1002')]) {
   const claim = {
     shopId: 'shop',
     installationGeneration: '1',
-    since: '2026-10-12T00:00:00.000Z',
+    since: SINCE,
     until: '2026-10-13T00:00:00.000Z',
     cursor: null,
     claimToken: 'token',
   };
   const outcomes: string[] = [];
+  const skips: PurchaseDiscoverySkip[][] = [];
   const reconciled: string[] = [];
   const errors: { errorClass: string; failure: unknown }[] = [];
+  const state = { page };
   const runner = createPurchaseRunner({
     core: durableCoreFixture({
       purchases: {
         async claimPurchaseDiscovery(_limit, seen = []) {
           return seen.includes(claim.shopId) ? [] : [claim];
         },
-        async completePurchaseDiscovery() {
+        async completePurchaseDiscovery(x) {
           outcomes.push('complete');
+          skips.push([...(x.skipped ?? [])]);
         },
         async failPurchaseDiscovery() {
           outcomes.push('failed');
@@ -185,48 +195,93 @@ function stallFixture(poison: () => Error) {
     }),
     orders: {
       async changes() {
-        return {
-          ...claim,
-          orders: [
-            { orderId: 'gid://shopify/Order/1001', updatedAt: claim.since },
-            { orderId: 'gid://shopify/Order/1002', updatedAt: claim.since },
-          ],
-          observedAt: claim.until,
-          nextCursor: null,
-        };
+        return { ...claim, orders: state.page, observedAt: claim.until, nextCursor: null };
       },
       async read(target) {
-        if (target.orderId.endsWith('/1001')) throw poison();
+        const failure = failures.get(target.orderId);
+        if (failure) throw failure();
         return orderFixture({ ...target, lines: [] });
       },
     },
     onError: (errorClass, failure) => errors.push({ errorClass, failure }),
   });
-  return { runner, outcomes, reconciled, errors };
+  return { runner, outcomes, skips, reconciled, errors, state };
 }
+const fails = (id: string, error: () => Error) => new Map([[`gid://shopify/Order/${id}`, error]]);
 
-test('an order Shopify reports in an unreadable shape is skipped as an explicit exception, so later orders are still discovered', async () => {
-  // An ordinary order in a presentment currency without a known exponent (COP) reads this way on every attempt.
-  const { runner, outcomes, reconciled, errors } = stallFixture(
-    () => new ShopifyOrderReadError('invalid_provider_shape'),
+for (const kind of ['invalid_provider_shape', 'incomplete_order', 'order_unavailable'] as const)
+  test(`an order whose read fails with ${kind} every time is skipped as a stored exception, so later orders are still discovered`, async () => {
+    const { runner, outcomes, skips, reconciled, errors } = stallFixture(
+      fails('1001', () => new ShopifyOrderReadError(kind)),
+    );
+    for (let pass = 0; pass < 5 && !outcomes.includes('complete'); pass++) await runner.discoverChanges();
+    // A single failure may be transient, so the window is retried before the order is given up.
+    assert.deepEqual(outcomes, ['failed', 'failed', 'complete']);
+    assert.deepEqual(skips, [[{ orderId: 'gid://shopify/Order/1001', updatedAt: SINCE, failureKind: kind }]]);
+    assert.deepEqual(reconciled, ['gid://shopify/Order/1002']);
+    const skipped = errors.filter((x) => x.errorClass === 'PURCHASE_DISCOVERY_ORDER_SKIPPED');
+    assert.equal(skipped.length, 1);
+    const failure = skipped[0]?.failure;
+    assert(failure instanceof Error && 'target' in failure && 'final' in failure);
+    assert.deepEqual(failure.target, { shopId: 'shop', installationGeneration: '1' });
+    assert.equal(failure.final, true);
+    assert(failure.cause instanceof ShopifyOrderReadError);
+    assert.equal(failure.cause.kind, kind);
+  });
+
+test('a customized order in a currency without a known exponent is skipped as a stored exception', async () => {
+  // The real reader rejects the currency before it reads the order's Insignia line markers.
+  const reader = (orderId: string) =>
+    readShopifyOrder(
+      { shopId: 'shop', installationGeneration: '1', orderId },
+      {
+        credentials: {
+          acquire: async () => ({
+            kind: 'usable',
+            shopDomain: 'owned.myshopify.com',
+            accessToken: 'synthetic',
+            accessExpiresAt: new Date(Date.now() + 3_600_000),
+          }),
+        },
+        currency: { exponent: (code) => currencyExponent(code) ?? null },
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              data: {
+                order: {
+                  id: orderId,
+                  presentmentCurrencyCode: 'COP',
+                  checkoutToken: null,
+                  app: null,
+                  sourceName: 'web',
+                  edited: false,
+                  lineItems: {
+                    nodes: [{ customAttributes: [{ key: '_insignia_line_v3', value: 'signed-carrier' }] }],
+                  },
+                },
+              },
+            }),
+          ),
+      },
+    );
+  const readFailure = await reader('gid://shopify/Order/1001').then(
+    () => assert.fail('a COP order must not read'),
+    (error: unknown) => error,
   );
-  for (let pass = 0; pass < 5 && !outcomes.includes('complete'); pass++) await runner.discoverChanges();
-  // A single failure may be transient, so the window is retried before the order is given up.
+  assert(readFailure instanceof ShopifyOrderReadError);
+  assert.equal(readFailure.kind, 'invalid_provider_shape');
+  const { runner, outcomes, skips, reconciled } = stallFixture(fails('1001', () => readFailure));
+  for (let pass = 0; pass < 3; pass++) await runner.discoverChanges();
   assert.deepEqual(outcomes, ['failed', 'failed', 'complete']);
+  assert.deepEqual(skips, [
+    [{ orderId: 'gid://shopify/Order/1001', updatedAt: SINCE, failureKind: 'invalid_provider_shape' }],
+  ]);
   assert.deepEqual(reconciled, ['gid://shopify/Order/1002']);
-  const skipped = errors.filter((x) => x.errorClass === 'PURCHASE_DISCOVERY_ORDER_SKIPPED');
-  assert.equal(skipped.length, 1);
-  const failure = skipped[0]?.failure;
-  assert(failure instanceof Error && 'target' in failure && 'final' in failure);
-  assert.deepEqual(failure.target, { shopId: 'shop', installationGeneration: '1' });
-  assert.equal(failure.final, true);
-  assert(failure.cause instanceof ShopifyOrderReadError);
-  assert.equal(failure.cause.kind, 'invalid_provider_shape');
 });
 
 test('an order that keeps failing transiently keeps retrying the window and is never skipped', async () => {
   for (const kind of ['throttled', 'provider_unavailable', 'order_changed', 'credential_unavailable'] as const) {
-    const { runner, outcomes, reconciled, errors } = stallFixture(() => new ShopifyOrderReadError(kind));
+    const { runner, outcomes, reconciled, errors } = stallFixture(fails('1001', () => new ShopifyOrderReadError(kind)));
     for (let pass = 0; pass < 6; pass++) await runner.discoverChanges();
     assert.deepEqual(outcomes, Array(6).fill('failed'), kind);
     assert.deepEqual(reconciled, [], kind);
@@ -235,9 +290,109 @@ test('an order that keeps failing transiently keeps retrying the window and is n
       kind,
     );
   }
-  const { runner, outcomes } = stallFixture(() => new Error('database unavailable'));
+  const { runner, outcomes } = stallFixture(fails('1001', () => new Error('database unavailable')));
   for (let pass = 0; pass < 6; pass++) await runner.discoverChanges();
   assert.deepEqual(outcomes, Array(6).fill('failed'));
+});
+
+test('only consecutive deterministic failures of one order version count toward a skip', async () => {
+  let next: 'shape' | 'throttled' = 'shape';
+  const { runner, outcomes, skips, state } = stallFixture(
+    fails('1001', () => new ShopifyOrderReadError(next === 'shape' ? 'invalid_provider_shape' : 'throttled')),
+  );
+  await runner.discoverChanges();
+  await runner.discoverChanges();
+  // A transient failure in between starts the count again.
+  next = 'throttled';
+  await runner.discoverChanges();
+  next = 'shape';
+  await runner.discoverChanges();
+  await runner.discoverChanges();
+  assert.deepEqual(outcomes, Array(5).fill('failed'));
+  // A new version of the order (Shopify updated it) is counted on its own.
+  state.page = [order('1001', '2026-10-12T06:00:00.000Z'), order('1002')];
+  await runner.discoverChanges();
+  await runner.discoverChanges();
+  assert.deepEqual(outcomes, Array(7).fill('failed'));
+  await runner.discoverChanges();
+  assert.deepEqual(outcomes, [...Array(7).fill('failed'), 'complete']);
+  assert.deepEqual(skips, [
+    [
+      {
+        orderId: 'gid://shopify/Order/1001',
+        updatedAt: '2026-10-12T06:00:00.000Z',
+        failureKind: 'invalid_provider_shape',
+      },
+    ],
+  ]);
+});
+
+test('a skip is stored only with a completed window; a later failing order on the page holds both', async () => {
+  const failures = new Map<string, () => Error>([
+    ['gid://shopify/Order/1001', () => new ShopifyOrderReadError('invalid_provider_shape')],
+    ['gid://shopify/Order/1003', () => new ShopifyOrderReadError('throttled')],
+  ]);
+  const { runner, outcomes, skips, reconciled, errors } = stallFixture(failures, [
+    order('1001'),
+    order('1002'),
+    order('1003'),
+  ]);
+  for (let pass = 0; pass < 4; pass++) await runner.discoverChanges();
+  assert.deepEqual(outcomes, Array(4).fill('failed'));
+  assert.deepEqual(skips, []);
+  assert.equal(errors.filter((x) => x.errorClass === 'PURCHASE_DISCOVERY_ORDER_SKIPPED').length, 0);
+  failures.delete('gid://shopify/Order/1003');
+  // The skip already earned is not counted again from the start.
+  await runner.discoverChanges();
+  assert.deepEqual(outcomes, [...Array(4).fill('failed'), 'complete']);
+  assert.deepEqual(skips, [
+    [{ orderId: 'gid://shopify/Order/1001', updatedAt: SINCE, failureKind: 'invalid_provider_shape' }],
+  ]);
+  assert.deepEqual(reconciled.slice(-2), ['gid://shopify/Order/1002', 'gid://shopify/Order/1003']);
+});
+
+test('a skipped order is read again and resolved once its read succeeds', async () => {
+  const due = [
+    { shopId: 'shop', installationGeneration: '1', orderId: 'gid://shopify/Order/1001', updatedAt: SINCE },
+    { shopId: 'shop', installationGeneration: '1', orderId: 'gid://shopify/Order/1002', updatedAt: SINCE },
+  ];
+  const resolved: unknown[] = [];
+  const reconciled: string[] = [];
+  let claimed = 0;
+  const runner = createPurchaseRunner({
+    core: durableCoreFixture({
+      purchases: {
+        async claimPurchaseDiscoverySkips(limit) {
+          claimed = limit ?? 0;
+          return due;
+        },
+        async resolvePurchaseDiscoverySkip(x) {
+          resolved.push(x);
+        },
+        async getOffer() {
+          return null;
+        },
+        async reconcile(x) {
+          reconciled.push(x.order.orderId);
+          return { kind: 'not_customized' };
+        },
+      },
+    }),
+    orders: {
+      async changes() {
+        throw new Error('not used');
+      },
+      async read(target) {
+        if (target.orderId.endsWith('/1002')) throw new ShopifyOrderReadError('invalid_provider_shape');
+        return orderFixture({ ...target, lines: [] });
+      },
+    },
+  });
+  assert.equal(await runner.retryDiscoverySkips(), 1);
+  assert.equal(claimed, 5);
+  assert.deepEqual(reconciled, ['gid://shopify/Order/1001']);
+  // The order that still fails stays an unresolved exception.
+  assert.deepEqual(resolved, [due[0]]);
 });
 
 test('a reinstalled generation without checkout Functions reconciles earlier-generation orders and completes its window', {

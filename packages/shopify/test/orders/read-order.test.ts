@@ -615,6 +615,19 @@ describe('independent Shopify order reconciliation', () => {
     );
     await expect(readShopifyOrder(target, d)).rejects.toThrow('access_denied');
   });
+  it('reports a Shopify-side or unrecognised GraphQL error as unavailable, not as an unsupported order shape', async () => {
+    // Discovery skips an order whose shape is unsupported; a provider error must stay retryable.
+    const d = fixture();
+    for (const errors of [
+      [{ message: 'Internal error', extensions: { code: 'INTERNAL_SERVER_ERROR' } }],
+      [{ message: 'Something new', extensions: { code: 'SOMETHING_NEW' } }],
+      [{ message: 'No code' }],
+      'not a list',
+    ]) {
+      d.fetchImpl.mockImplementation(async () => new Response(JSON.stringify({ data: { order: order() }, errors })));
+      await expect(readShopifyOrder(target, d)).rejects.toThrow('provider_unavailable');
+    }
+  });
   it('preserves unavailable pending transaction timing without substituting creation or observation time', async () => {
     const d = fixture();
     const o = order();

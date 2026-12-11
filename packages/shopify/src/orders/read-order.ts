@@ -218,10 +218,13 @@ async function createOrderReadClient(
       return fail();
     }
     if (payload.errors !== undefined) {
-      const errors = Array.isArray(payload.errors) ? payload.errors : [];
-      if (errors.some((e) => record(record(e).extensions).code === 'ACCESS_DENIED')) return fail('access_denied');
-      if (errors.some((e) => record(record(e).extensions).code === 'THROTTLED')) return fail('throttled');
-      return fail();
+      const errors: unknown[] = Array.isArray(payload.errors) ? payload.errors : [];
+      const codes = errors.map((e) => (e as { extensions?: { code?: unknown } } | null)?.extensions?.code);
+      if (codes.includes('ACCESS_DENIED')) return fail('access_denied');
+      if (codes.includes('THROTTLED')) return fail('throttled');
+      // INTERNAL_SERVER_ERROR and any other reported error say nothing about the order's shape;
+      // only a shape that reads the same way every time may be treated as unsupported.
+      return fail('provider_unavailable');
     }
     return record(payload.data);
   }

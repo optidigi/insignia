@@ -9,6 +9,33 @@ export type PurchaseDiscoveryClaim = {
   cursor: string | null;
   claimToken: string;
 };
+/** An order discovery skipped after it failed to read the same way on repeated attempts. */
+export type PurchaseDiscoverySkip = {
+  orderId: string;
+  /** The order version the discovery page listed. */
+  updatedAt: string;
+  failureKind: 'invalid_provider_shape' | 'incomplete_order' | 'order_unavailable';
+};
+/** A skipped order due for another read. */
+export type PurchaseDiscoverySkipRetry = {
+  shopId: string;
+  installationGeneration: string;
+  orderId: string;
+  updatedAt: string;
+};
+const SKIP_FAILURE_KINDS = new Set(['invalid_provider_shape', 'incomplete_order', 'order_unavailable']);
+function assertDiscoverySkips(skipped: readonly PurchaseDiscoverySkip[]): void {
+  if (
+    skipped.length > 20 ||
+    skipped.some(
+      (skip) =>
+        !/^gid:\/\/shopify\/Order\/[1-9][0-9]{0,19}$/.test(skip.orderId) ||
+        !Number.isFinite(Date.parse(skip.updatedAt)) ||
+        !SKIP_FAILURE_KINDS.has(skip.failureKind),
+    )
+  )
+    throw new Error('INVALID_DISCOVERY_SKIP');
+}
 export function assertPurchaseDiscoveryBudget(limit: number): void {
   if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error('INVALID_DISCOVERY_BUDGET');
 }
@@ -61,13 +88,22 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
         return claims;
       });
     },
-    async completePurchaseDiscovery(input: PurchaseDiscoveryClaim & { nextCursor: string | null }) {
+    /**
+     * Advances the window. Orders the page skipped are recorded in the same transaction, so a skip
+     * row exists exactly when the watermark can pass the order.
+     */
+    async completePurchaseDiscovery(
+      input: PurchaseDiscoveryClaim & { nextCursor: string | null; skipped?: readonly PurchaseDiscoverySkip[] },
+    ) {
       if (
         input.nextCursor !== null &&
         (!input.nextCursor || input.nextCursor.length > 1024 || input.nextCursor === input.cursor)
       )
         throw new Error('INVALID_DISCOVERY_CURSOR');
-      const result = await sql`UPDATE purchase_reconciliation_cursors p SET
+      const skipped = input.skipped ?? [];
+      assertDiscoverySkips(skipped);
+      await db.transaction().execute(async (tx) => {
+        const result = await sql`UPDATE purchase_reconciliation_cursors p SET
       watermark=CASE WHEN ${input.nextCursor}::text IS NULL THEN window_until ELSE watermark END,
       window_since=CASE WHEN ${input.nextCursor}::text IS NULL THEN NULL ELSE window_since END,
       window_until=CASE WHEN ${input.nextCursor}::text IS NULL THEN NULL ELSE window_until END,
@@ -80,8 +116,52 @@ export function createPurchaseCursorRepository(db: Kysely<Database>) {
          JOIN shop_credentials c ON c.shop_id=s.shop_id AND c.installation_generation=s.current_generation
          WHERE s.shop_id=p.shop_id AND s.current_generation=p.installation_generation AND i.deactivated_at IS NULL
           AND c.state IN ('active','refresh-in-progress') AND 'read_orders'=ANY(string_to_array(c.scopes,',')))
-      RETURNING p.shop_id`.execute(db);
-      if (!result.rows.length) throw new Error('STALE_DISCOVERY_CLAIM');
+      RETURNING p.shop_id`.execute(tx);
+        if (!result.rows.length) throw new Error('STALE_DISCOVERY_CLAIM');
+        for (const skip of skipped)
+          await sql`INSERT INTO purchase_discovery_skips(shop_id,installation_generation,order_id,order_updated_at,failure_kind)
+        VALUES(${input.shopId},${input.installationGeneration}::bigint,${skip.orderId},${skip.updatedAt}::timestamptz,${skip.failureKind})
+        ON CONFLICT(shop_id,installation_generation,order_id,order_updated_at) DO UPDATE
+        SET failure_kind=EXCLUDED.failure_kind,last_attempt_at=clock_timestamp(),resolved_at=NULL`.execute(tx);
+      });
+    },
+    /**
+     * Claims at most `limit` unresolved skips of current, readable installations whose last read
+     * was over an hour ago, and marks this attempt. Another worker does not claim them for an hour.
+     */
+    async claimPurchaseDiscoverySkips(limit = 5): Promise<PurchaseDiscoverySkipRetry[]> {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error('INVALID_DISCOVERY_BUDGET');
+      const result = await sql<{
+        shop_id: string;
+        installation_generation: string;
+        order_id: string;
+        order_updated_at: Date;
+      }>`WITH due AS (
+        SELECT k.shop_id,k.installation_generation,k.order_id,k.order_updated_at FROM purchase_discovery_skips k
+        JOIN shops s ON s.shop_id=k.shop_id AND s.current_generation=k.installation_generation
+        JOIN installation_generations i ON i.shop_id=k.shop_id AND i.generation=k.installation_generation
+        JOIN shop_credentials c ON c.shop_id=k.shop_id AND c.installation_generation=k.installation_generation
+        WHERE k.resolved_at IS NULL AND k.last_attempt_at<=clock_timestamp()-interval '1 hour'
+         AND i.deactivated_at IS NULL AND c.state IN ('active','refresh-in-progress') AND 'read_orders'=ANY(string_to_array(c.scopes,','))
+        ORDER BY k.last_attempt_at LIMIT ${limit} FOR UPDATE OF k SKIP LOCKED)
+      UPDATE purchase_discovery_skips k SET last_attempt_at=clock_timestamp() FROM due
+      WHERE k.shop_id=due.shop_id AND k.installation_generation=due.installation_generation
+       AND k.order_id=due.order_id AND k.order_updated_at=due.order_updated_at
+      RETURNING k.shop_id,k.installation_generation::text,k.order_id,k.order_updated_at`.execute(db);
+      return result.rows.map((row) => ({
+        shopId: row.shop_id,
+        installationGeneration: row.installation_generation,
+        orderId: row.order_id,
+        updatedAt: row.order_updated_at.toISOString(),
+      }));
+    },
+    /** A later read of a skipped order succeeded and its facts are stored. */
+    async resolvePurchaseDiscoverySkip(input: PurchaseDiscoverySkipRetry) {
+      await sql`UPDATE purchase_discovery_skips SET resolved_at=clock_timestamp()
+      WHERE shop_id=${input.shopId} AND installation_generation=${input.installationGeneration}::bigint
+       AND order_id=${input.orderId} AND order_updated_at=${input.updatedAt}::timestamptz AND resolved_at IS NULL`.execute(
+        db,
+      );
     },
     async failPurchaseDiscovery(input: PurchaseDiscoveryClaim) {
       await sql`UPDATE purchase_reconciliation_cursors SET claim_token=NULL,claim_until=NULL,last_error_class='PURCHASE_DISCOVERY_UNAVAILABLE',next_attempt_at=clock_timestamp()+interval '5 minutes'
