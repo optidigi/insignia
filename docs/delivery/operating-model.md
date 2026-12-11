@@ -35,19 +35,25 @@ Definition of done for any code or app change: at least two independent approval
 
 [One CI workflow](../../.github/workflows/ci.yml) runs for every pull request, merge group and
 push to `main`. Its first job routes the change and, on the full route, builds the workspace once.
-The suites, database (PostgreSQL 18), qualification, web-backend, packages and site jobs then
-run in parallel. One required check, `ci`, passes only when every job the route selected succeeded.
+The suites, database (PostgreSQL 18), qualification, web-backend, packages, web-images and site jobs
+then run in parallel. One required check, `ci`, passes only when every job the route selected succeeded.
 Pull requests merge through the merge queue as squash commits. A newer push to a PR cancels its
 older run.
 
-Full-route pushes to `main` build the release images. Pull requests and merge groups run the packages
-job only when they touch the [release path](../../scripts/ci/release-scope.mts) (pull requests from a
-`release/` branch always do); failed packaging and qualification steps keep their logs. Full archives are retained for `main`
-runs and same-repository `release/` PRs that need those bytes for
-[Shopify version binding](../../deployment/m5-runtime/README.md#deploy-next).
-[Release image custody](../../.github/workflows/images.yml) publishes the qualified
-`main` archives (the five app images, private, and the public marketing site image) to GHCR and
-verifies their manifest digests. App and site are one product with one
+Merge groups build the release images: on the full route their packages, web-images and site jobs
+always run and keep the archives. The merge queue fast-forwards `main` to the merge-group commit, so the
+push to `main` [reuses](../../scripts/ci/release-source.mts) that run while it qualifies (successful,
+every archive job green, no archive expired): it takes the `reused` route, runs no suite again and
+keeps a `release-source` marker naming that run. The push runs everything and keeps its own archives
+when the lookup times out or fails, when the merge-group archives expired or are missing (a re-run
+days later), or when the commit's last merge-group entry took the docs route (a batched queue merge).
+Pull requests run the packaging jobs only when they touch the
+[release path](../../scripts/ci/release-scope.mts) (pull requests from a `release/` branch always do);
+failed packaging and qualification steps keep their logs. Same-repository `release/` PRs also keep the
+full archives for [Shopify version binding](../../deployment/m5-runtime/README.md#deploy-next).
+[Release image custody](../../.github/workflows/images.yml) publishes the archives of the marked
+merge-group run, or of the push run itself (the five app images, private, and the public marketing site
+image), to GHCR and verifies their manifest digests; only a docs-route push publishes nothing. App and site are one product with one
 [release](../../deployment/m5-runtime/README.md#release-channels).
 Production keeps the current running images and the data and configuration needed to run them.
 Use the repository's [artifact custody procedure](../../deployment/m5-runtime/README.md#production-artifact-custody)

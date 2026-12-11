@@ -2,8 +2,13 @@ name: CI
 
 # One workflow and one required check (`ci`) for every pull request, merge group and push to main.
 # The build job classifies the change from the real commit trees (full or docs; anything unrecognised
-# is full), builds the workspace once and shares it with every later job. Release image
-# custody (images.yml) publishes the archives a successful push run keeps.
+# is full), builds the workspace once and shares it with every later job. Merge groups always package
+# and keep the release archives. The merge queue fast-forwards main to the merge-group commit, so a
+# full-route push of a commit whose merge-group run still qualifies (scripts/ci/release-source.mts)
+# takes the `reused` route: it runs nothing again and names that run in a release-source marker, whose
+# archives release image custody (images.yml) publishes. A full-route push runs everything itself when
+# the lookup times out or errors, when that run's archives expired or are missing, or when the commit's
+# last merge-group entry took the docs route (a batched queue merge).
 on:
   pull_request:
   merge_group:
@@ -22,8 +27,11 @@ jobs:
     name: Route and build
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # a push to main reads the merge-group run of its commit
     outputs:
-      route: ${{ steps.changes.outputs.route }}
+      route: ${{ steps.route.outputs.route }}
       release: ${{ steps.changes.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,33 +46,70 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: |
-          node --test scripts/ci/status-docs.test.mts scripts/ci/release-scope.test.mts
+          node --test scripts/ci/status-docs.test.mts scripts/ci/release-scope.test.mts scripts/ci/release-source.test.mts
           node scripts/ci/status-docs.mts
-          # Pull requests and merge groups outside the release path skip packaging and images; pushes never do.
+          # Pull requests outside the release path skip packaging and images; merge groups and pushes never do.
           node scripts/ci/release-scope.mts
           # Every route, docs-only included: exact Node runtime pins must all match .node-version.
           node --test scripts/ci/node-runtime-pins.test.mts
+      - name: Reuse the merge-group run of this commit
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUTE: ${{ steps.changes.outputs.route }}
+        run: |
+          set -euo pipefail
+          route=$ROUTE
+          if [ "$GITHUB_EVENT_NAME:$ROUTE" = push:full ]; then
+            # Waits for a merge-group run of this commit that is still finishing. Any lookup error
+            # falls back to running everything, which is always safe.
+            source=$(node scripts/ci/release-source.mts --sha "$GITHUB_SHA" --reuse --wait 180) || {
+              echo "::warning::Merge-group lookup failed; running every check."
+              source=
+            }
+            if [ -n "$source" ]; then
+              route=reused
+              echo "source=$source" >> "$GITHUB_OUTPUT"
+              echo "### Reused merge-group run $source" >> "$GITHUB_STEP_SUMMARY"
+              echo "It qualified and packaged this exact commit; images.yml publishes its archives." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "route=$route" >> "$GITHUB_OUTPUT"
+          echo "CI route: $route"
+      - name: Name the reused run for release image custody
+        if: steps.route.outputs.route == 'reused'
+        env:
+          SOURCE: ${{ steps.route.outputs.source }}
+        run: printf '%s\n' "$SOURCE" > "$RUNNER_TEMP/release-source"
+      - name: Keep the release-source marker
+        if: steps.route.outputs.route == 'reused'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-source-${{ github.run_id }}-${{ steps.route.outputs.source }}
+          path: ${{ runner.temp }}/release-source
+          if-no-files-found: error
+          retention-days: 7
       # The classifier already refused likely credentials in the changed Markdown.
       - name: Check current-document links and command targets
-        if: steps.changes.outputs.route == 'docs'
+        if: steps.route.outputs.route == 'docs'
         run: |
           npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
           corepack pnpm install --frozen-lockfile
           corepack pnpm check:source
       - name: Build workspace once
-        if: steps.changes.outputs.route == 'full'
+        if: steps.route.outputs.route == 'full'
         run: |
           npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
           corepack pnpm install --frozen-lockfile
           bash scripts/ci/check-workspace.sh build
       - name: Archive workspace build outputs
-        if: steps.changes.outputs.route == 'full'
+        if: steps.route.outputs.route == 'full'
         run: |
           tar -czf "$RUNNER_TEMP/workspace-build.tar.gz" \
             apps/*/dist apps/web/.astro packages/*/dist frontend/*/dist frontend/*/dist-library frontend/admin/.astro \
             extensions/insignia-theme/assets/insignia-*.js extensions/insignia-theme/assets/insignia-*.css
       - name: Share the build with every later job
-        if: steps.changes.outputs.route == 'full'
+        if: steps.route.outputs.route == 'full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: workspace-build-${{ github.sha }}
@@ -385,7 +430,8 @@ jobs:
         working-directory: apps/web
         env:
           SHARD: ${{ matrix.shard }}
-        # Also covers buyer HTTP, purchase/artwork HTTP, and admin publication.
+        # Also covers buyer HTTP, purchase/artwork HTTP, and admin publication. The two slow
+        # publication-latency*.test.mts files sort next to each other, so they land in different shards.
         run: |
           mapfile -t insignia_backend_tests < <(find test -type f -name '*.test.mts' ! -name '*browser*' -print | sort)
           (( ${#insignia_backend_tests[@]} > 0 ))
@@ -394,7 +440,8 @@ jobs:
   packages:
     name: Runtime / release packages and images
     needs: build
-    # Pushes and release/* branches always package; images.yml publishes these archives from main.
+    # Merge groups, pushes and release/* branches always package and keep the archives images.yml
+    # publishes. Packaging is split in two jobs that run in parallel (with web-images).
     if: needs.build.outputs.route == 'full' && needs.build.outputs.release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
@@ -414,7 +461,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      KEEP_RUNTIME_ARCHIVES: ${{ github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
+      KEEP_RUNTIME_ARCHIVES: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
@@ -474,24 +521,6 @@ jobs:
           path: ${{ runner.temp }}/insignia-operations-artifact
           if-no-files-found: error
           retention-days: 3
-      - name: Versioned inspector host artifact qualification (no inspection or provider effects)
-        env:
-          M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
-        run: |
-          node --test scripts/ci/artwork-inspector-package.test.mts
-          node scripts/ci/package-artwork-inspector.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-inspector-package"
-          mkdir -m 700 "$RUNNER_TEMP/insignia-inspector-artifact"
-          tar --sort=name --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/insignia-inspector-artifact/inspector.tar" -C "$RUNNER_TEMP/insignia-inspector-package" .
-          cp "$RUNNER_TEMP/insignia-inspector-package/receipt.json" "$RUNNER_TEMP/insignia-inspector-artifact/receipt.json"
-          (cd "$RUNNER_TEMP/insignia-inspector-artifact" && sha256sum inspector.tar > inspector.tar.sha256)
-      - name: Preserve versioned inspector host artifact (native handover remains unqualified)
-        if: env.KEEP_RUNTIME_ARCHIVES == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: artwork-inspector-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/insignia-inspector-artifact
-          if-no-files-found: error
-          retention-days: 3
       - name: Independent immutable verifier package and offline image qualification
         env:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
@@ -513,6 +542,79 @@ jobs:
         with:
           name: release-verifier-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/insignia-verifier-artifact
+          if-no-files-found: error
+          retention-days: 3
+
+  web-images:
+    name: Runtime / web and worker images
+    needs: build
+    # The other half of release packaging (see packages): the same route, release scope and archives.
+    # It builds its own worker package for the inspector and worker image, so it runs the guards too.
+    if: needs.build.outputs.route == 'full' && needs.build.outputs.release == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
+        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: synthetic_runtime_owner
+          POSTGRES_PASSWORD: insignia_test
+          POSTGRES_DB: insignia_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U synthetic_runtime_owner -d insignia_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      KEEP_RUNTIME_ARCHIVES: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
+      DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
+      INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
+      - run: corepack pnpm install --frozen-lockfile
+      - name: Download workspace build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: workspace-build-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - name: Initialize runtime schema
+        # The database job owns migration idempotence and the full database suite on the same image.
+        run: corepack pnpm db:migrate
+      - name: Offline portable worker and drift guards
+        run: |
+          # Prepare policy metadata for the derived frozen lockfile using normal npm reads.
+          # The actual candidate packaging below stays offline; no trust/policy bypass.
+          corepack pnpm --filter @insignia/worker deploy --prod --frozen-lockfile --config.inject-workspace-packages=true /tmp/insignia-m5-024-cache-primer
+          corepack pnpm install --offline --frozen-lockfile --ignore-scripts --prod=false
+          bash scripts/worker/build-worker.sh /tmp/insignia-m5-024-worker
+          M5_WORKER_PACKAGE_ENTRY=/tmp/insignia-m5-024-worker/dist/main.js node --test scripts/worker/worker-guards.test.mts scripts/worker/portable-process.test.mts
+      - name: Versioned inspector host artifact qualification (no inspection or provider effects)
+        env:
+          M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
+        run: |
+          node --test scripts/ci/artwork-inspector-package.test.mts
+          node scripts/ci/package-artwork-inspector.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-inspector-package"
+          mkdir -m 700 "$RUNNER_TEMP/insignia-inspector-artifact"
+          tar --sort=name --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/insignia-inspector-artifact/inspector.tar" -C "$RUNNER_TEMP/insignia-inspector-package" .
+          cp "$RUNNER_TEMP/insignia-inspector-package/receipt.json" "$RUNNER_TEMP/insignia-inspector-artifact/receipt.json"
+          (cd "$RUNNER_TEMP/insignia-inspector-artifact" && sha256sum inspector.tar > inspector.tar.sha256)
+      - name: Preserve versioned inspector host artifact (native handover remains unqualified)
+        if: env.KEEP_RUNTIME_ARCHIVES == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artwork-inspector-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/insignia-inspector-artifact
           if-no-files-found: error
           retention-days: 3
       - name: Actual disposable worker image and OS controls
@@ -585,12 +687,12 @@ jobs:
     name: Runtime / site image
     needs: build
     # The marketing site (apps/site) is released with the app images, so every full route builds and
-    # smoke-tests it; main pushes keep the archive, which images.yml publishes with the other five.
+    # smoke-tests it; merge groups and full main pushes keep the archive for images.yml.
     if: needs.build.outputs.route == 'full'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
-      KEEP_RUNTIME_ARCHIVES: ${{ github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
+      KEEP_RUNTIME_ARCHIVES: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -641,14 +743,15 @@ jobs:
 
   ci:
     name: ci
-    needs: [build, suites, database, qualification, web-backend, packages, site]
+    needs: [build, suites, database, qualification, web-backend, packages, web-images, site]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Require every job the route selected
         # A job the route did not select must be skipped; every selected job must succeed. A failed,
-        # cancelled or unexpectedly skipped job, or a missing route, fails the gate.
+        # cancelled or unexpectedly skipped job, or a missing route, fails the gate. The `reused` route
+        # (a push whose merge-group run already qualified and packaged the commit) selects only build.
         env:
           EVENT: ${{ github.event_name }}
           ROUTE: ${{ needs.build.outputs.route }}
@@ -656,23 +759,23 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           set -euo pipefail
-          case "$ROUTE" in
-            full|docs) ;;
-            *) echo "::error::No route was recorded (route='$ROUTE')"; exit 1 ;;
+          case "$EVENT:$ROUTE" in
+            *:full | *:docs | push:reused) ;;
+            *) echo "::error::No valid route was recorded (event $EVENT, route='$ROUTE')"; exit 1 ;;
           esac
-          if [ "$EVENT:$ROUTE" = push:full ] && [ "$RELEASE" != true ]; then
-            echo "::error::A full push run must package the release images (release='$RELEASE')"; exit 1
+          if [ "$EVENT" != pull_request ] && [ "$ROUTE" = full ] && [ "$RELEASE" != true ]; then
+            echo "::error::A full $EVENT run must package the release images (release='$RELEASE')"; exit 1
           fi
           want() {
             case "$ROUTE:$1" in
               *:build | full:suites | full:database | full:qualification | full:web-backend | full:site) echo success ;;
-              full:packages) if [ "$RELEASE" = true ]; then echo success; else echo skipped; fi ;;
+              full:packages | full:web-images) if [ "$RELEASE" = true ]; then echo success; else echo skipped; fi ;;
               *) echo skipped ;;
             esac
           }
           bad=0
           # A fixed list: a job missing from NEEDS (or unreadable NEEDS) fails instead of being skipped over.
-          for job in build suites database qualification web-backend packages site; do
+          for job in build suites database qualification web-backend packages web-images site; do
             expected=$(want "$job")
             result=$(jq -er --arg job "$job" '.[$job].result' <<<"$NEEDS") || result=missing
             echo "$job: $result (route $ROUTE expects $expected)"
