@@ -8,7 +8,7 @@
  * Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run] [--allow-manual]
  * The operations image ships this script, the migrations and the pinned dbmate.
  *
- * A migration that mentions `insignia:manual-apply` anywhere (any case or spelling variant) is refused, like
+ * A migration that mentions `insignia:manual-apply` anywhere (compared by letters only, so any spelling) is refused, like
  * `transaction:false`, so the automatic staging deploy stops before the new images start. An operator applies it
  * by hand with --allow-manual; the automatic deploy never passes that option.
  */
@@ -25,8 +25,14 @@ export function readMigrations(directory: string): Migration[] {
     .map((file) => ({ version: file.slice(0, 14), file, source: readFileSync(join(directory, file), 'utf8') }));
 }
 
-// Keeps a migration out of automatic deploys. Fails closed: any mention, in any comment style, case or spelling.
-const manualApply = /insignia\s*:\s*manual[-_\s]?apply/i;
+// Keeps a migration out of automatic deploys. Fails closed: only the letters are compared, case-folded after NFKC,
+// so any spelling of "manual apply" anywhere in the file refuses it. infra's bin/insignia-migrate folds the same way.
+export const marksManualApply = (source: string) =>
+  source
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}]/gu, '')
+    .includes('manualapply');
 
 const ledgerIs = (versions: string[]) =>
   `(SELECT coalesce(array_agg(version::text ORDER BY version), '{}') FROM public.schema_migrations) IS DISTINCT FROM ARRAY[${versions.map((version) => `'${version}'`).join(',')}]::text[]`;
@@ -49,7 +55,7 @@ export function guardedMigrationSql(
   const next = migrations[at + 1];
   if (!next) throw new Error(`A ledger ending at ${last} already holds every migration in this image`);
   if (next.source.includes('transaction:false')) throw new Error(`${next.file} uses transaction:false: not supported`);
-  if (!allowManual && manualApply.test(next.source))
+  if (!allowManual && marksManualApply(next.source))
     throw new Error(`${next.file} is marked insignia:manual-apply: apply it by hand with --allow-manual`);
   // dbmate's own markers: `--` then optional spaces, `migrate:up` / `migrate:down`, options to the line end.
   const up = next.source.match(/^--\s*migrate:up[^\n]*\n([\s\S]*?)(?=^--\s*migrate:down|(?![\s\S]))/m);

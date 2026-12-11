@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { guardedMigrationSql, readMigrations } from './guarded-migration.mts';
+import { guardedMigrationSql, marksManualApply, readMigrations } from './guarded-migration.mts';
 
 const migrationsDir = fileURLToPath(new URL('../../packages/database/migrations/', import.meta.url));
 const migrations = readMigrations(migrationsDir);
@@ -102,6 +102,13 @@ test('a migration marked for manual apply is refused unless the operator allows 
   }
 });
 
+test('no shipped migration carries the manual-apply marker, so staging applies them all automatically', () => {
+  assert.deepEqual(
+    migrations.filter(({ source }) => marksManualApply(source)).map(({ file }) => file),
+    [],
+  );
+});
+
 test('the manual-apply marker fails closed: any spelling anywhere in the file is refused', () => {
   const first = { version: '20260101000000', file: '20260101000000_a.sql', source: '-- migrate:up\nSELECT 1;\n' };
   for (const source of [
@@ -117,7 +124,17 @@ test('the manual-apply marker fails closed: any spelling anywhere in the file is
     '-- insignia:manualapply\n-- migrate:up\nSELECT 2;\n',
     '/* insignia:manual-apply */\n-- migrate:up\nSELECT 2;\n',
     '-- migrate:up\nSELECT 2; /* Insignia:Manual-Apply */\n',
+    '-- insignia manual-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia::manual-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual - apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual\u2013apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual\u00adapply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual\u200bapply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual\u200b-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual-\n-- apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:\uff4d\uff41\uff4e\uff55\uff41\uff4c-apply\n-- migrate:up\nSELECT 2;\n',
   ]) {
+    assert.ok(marksManualApply(source), JSON.stringify(source));
     const next = { version: '20260101000100', file: '20260101000100_b.sql', source };
     assert.throws(
       () => guardedMigrationSql([first, next], { rows: '1', last: '20260101000000' }),
