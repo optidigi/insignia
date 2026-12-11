@@ -332,22 +332,6 @@ jobs:
         run: node --test --test-concurrency=1 scripts/worker/queue-privileges.test.mts scripts/worker/crash-recovery.test.mts
       - name: Ordinary canonical web and worker Compose rendering controls
         run: node --test scripts/runtime/production-compose.test.mts scripts/runtime/web-compose.test.mts scripts/runtime/signing-owner-compose.test.mts scripts/runtime/signer-compose.test.mts
-      - name: Generic webhook quarantine through real HTTP and worker
-        env:
-          M5_025_REQUIRE_SAFE_UNINSTALL: '1'
-        working-directory: apps/web
-        run: node --test test/webhook-metadata-boundary.test.mts
-      - name: Uninstall authority quarantine and unresolved obligation controls
-        env:
-          DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_m5_025_http?sslmode=disable
-          M5_025_REQUIRE_SAFE_UNINSTALL: '1'
-        # Dedicated disposable DB prevents unrelated recovery backlog competing
-        # with this bounded process control. Safety assertions are unconditional;
-        # transport completion does not fulfill uninstall/privacy obligations.
-        run: |
-          corepack pnpm exec dbmate create
-          corepack pnpm db:migrate
-          node --test apps/web/test/uninstall-authority.test.mts
 
   web-backend:
     name: Runtime / web backend ${{ matrix.shard }}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -135,9 +135,15 @@ test('likely credentials are refused without printing their value', () =>
       () => classifyStatusDocs({ cwd, base, head: commit() }),
       (error: unknown) =>
         error instanceof Error &&
-        error.message === `STATUS_SECRET_REFUSED ${state}` &&
+        error.message === `STATUS_SECRET_REFUSED ${JSON.stringify(state)}` &&
         !error.message.includes(sentinel),
     );
+  }));
+
+test('a Markdown path with a control character takes the full route', () =>
+  fixture(({ put, cwd, base, commit }) => {
+    put('a\n::warning::injected\n.md', 'shpat_SYNTHETIC_NOT_A_REAL_SECRET\n');
+    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'full');
   }));
 
 test('the real CLI records explicit docs-only scope without emitting document contents', () =>
@@ -251,13 +257,17 @@ function workflowSafety(source: string) {
   assert.match(qualification, /run: corepack pnpm --filter @insignia\/worker test\n/);
   // Migration idempotence is the database job's (check:database migrates twice); runtime jobs migrate once.
   assert.match(qualification, /run: corepack pnpm db:migrate\n/);
-  for (const kept of [
-    'scripts/release/collector.test.mts',
-    'scripts/database/owner-settlement.test.mts',
-    'test/webhook-metadata-boundary.test.mts',
-    'apps/web/test/uninstall-authority.test.mts',
-  ])
+  assert.equal(
+    JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['check:database'],
+    'corepack pnpm db:migrate && corepack pnpm db:migrate && corepack pnpm test:database',
+  );
+  for (const kept of ['scripts/release/collector.test.mts', 'scripts/database/owner-settlement.test.mts'])
     assert.ok(qualification.includes(kept), kept);
+  // web-backend runs every apps/web non-browser test, including the webhook quarantine and uninstall authority tests.
+  const backend = stepsOf(source, 'web-backend').block;
+  assert.ok(backend.includes("find test -type f -name '*.test.mts' ! -name '*browser*'"));
+  for (const kept of ['webhook-metadata-boundary.test.mts', 'uninstall-authority.test.mts'])
+    assert.ok(existsSync(join(root, 'apps/web/test', kept)), kept);
   // The gate needs every other job, so none can fail or be cancelled unseen.
   const work = jobIds(source).filter((id) => id !== 'ci');
   assert.match(

@@ -63,7 +63,7 @@ export function classifyStatusDocs({
   } catch {
     return full('REFS_UNAVAILABLE');
   }
-  if (!changes.length || changes.some(({ status, file }) => !/^[ADM]$/.test(status) || !prose.test(file)))
+  if (!changes.length || changes.some(({ status, file }) => !/^[ADM]$/.test(status) || !prose.test(file) || /\p{Cc}/u.test(file)))
     return full('UNRECOGNIZED_CHANGE');
   for (const { status, file } of changes) {
     if (status === 'D') continue;
@@ -75,7 +75,7 @@ export function classifyStatusDocs({
       return full('REFS_UNAVAILABLE');
     }
     if (Buffer.byteLength(after) > 1048576) return full('UNRECOGNIZED_CHANGE');
-    if (likelySecret.test(after)) refuse(`STATUS_SECRET_REFUSED ${file}`);
+    if (likelySecret.test(after)) refuse(`STATUS_SECRET_REFUSED ${JSON.stringify(file)}`);
   }
   return { route: 'docs', reason: 'PROSE_ONLY' };
 }
