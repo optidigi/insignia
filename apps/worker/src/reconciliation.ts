@@ -17,7 +17,6 @@ export function createWorkerReconciliation(input: {
   core: DurableCore;
   queue: PgBossRuntime;
   artwork?: Pick<ReturnType<typeof createArtworkService>, 'cleanup'>;
-  usage?: { runOnce(): Promise<{ failed: number }>; stop(): Promise<void> };
   purchases?: {
     recover(): Promise<unknown>;
     discoverChanges(): Promise<unknown>;
@@ -68,11 +67,6 @@ export function createWorkerReconciliation(input: {
           try {
             await operation.run();
           } catch (error) {
-            // Reporting failures cannot become another cross-operation barrier.
-            try {
-              if (operation.errorClass === 'USAGE_QUALIFICATION_UNAVAILABLE')
-                input.queue.observability.metrics.usageQualification('failure');
-            } catch {}
             await reportFailure(operation.errorClass, error);
           }
         }
@@ -99,14 +93,6 @@ export function createWorkerReconciliation(input: {
     {
       errorClass: 'UNINSTALL_RECOVERY_UNAVAILABLE',
       run: () => recoverPendingUninstalls(input.core, input.queue, held),
-    },
-    {
-      errorClass: 'USAGE_QUALIFICATION_UNAVAILABLE',
-      run: async () => {
-        const summary = await input.usage?.runOnce();
-        if (summary && summary.failed > 0) throw new Error('USAGE_QUALIFICATION_UNAVAILABLE');
-        if (summary) input.queue.observability.metrics.usageQualification('success');
-      },
     },
     { errorClass: 'PURCHASE_PAYLOAD_CLEANUP_UNAVAILABLE', run: () => input.core.purchases?.cleanupDue(100) },
     { errorClass: 'ARTWORK_CLEANUP_UNAVAILABLE', run: () => input.artwork?.cleanup(20) },
@@ -150,11 +136,7 @@ export function createWorkerReconciliation(input: {
     runOnce,
     async stop() {
       stopped = true;
-      try {
-        await input.usage?.stop();
-      } finally {
-        await Promise.all([maintenance(), purchases()]);
-      }
+      await Promise.all([maintenance(), purchases()]);
     },
   };
 }

@@ -123,7 +123,7 @@ function fixture(): Omit<Input, 'queue'> & {
     },
     observability: {
       ...createObservability(),
-      metrics: { ...createObservability().metrics, queue() {}, usageQualification() {} },
+      metrics: { ...createObservability().metrics, queue() {} },
       logger: {
         info() {},
         warn() {},
@@ -416,130 +416,6 @@ test('slow purchase discovery allows another cleanup tick and shutdown drains th
   assert.equal(stopped, true);
 });
 
-test('usage failure cannot suppress private cleanup and shutdown drains usage', async () => {
-  const input = fixture();
-  let cleaned = 0,
-    stopped = 0;
-  input.usage = {
-    async runOnce() {
-      throw new Error('private usage source');
-    },
-    async stop() {
-      stopped++;
-    },
-  };
-  input.core.purchases.cleanupDue = async () => {
-    cleaned++;
-    return 0;
-  };
-  const maintenance = createWorkerReconciliation(input);
-  await maintenance.runOnce();
-  assert.equal(cleaned, 1);
-  assert.ok(input.errors.some((entry) => entry.metadata?.errorClass === 'USAGE_QUALIFICATION_UNAVAILABLE'));
-  await maintenance.stop();
-  assert.equal(stopped, 1);
-});
-
-test('shutdown awaits an active usage pass and prevents subsequent maintenance work', async () => {
-  const input = fixture();
-  let begin: () => void = () => {
-    throw new Error('Fixture not started');
-  };
-  let release: () => void = () => {
-    throw new Error('Fixture not started');
-  };
-  let active: Promise<{ failed: number }> | undefined;
-  let drained = false;
-  const began = new Promise<void>((resolve) => {
-    begin = resolve;
-  });
-  const blocked = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  input.usage = {
-    runOnce() {
-      active = (async () => {
-        begin();
-        await blocked;
-        return { failed: 0 };
-      })();
-      return active;
-    },
-    async stop() {
-      await active;
-      drained = true;
-    },
-  };
-  const maintenance = createWorkerReconciliation(input);
-  const pass = maintenance.runOnce();
-  await began;
-  const stopping = maintenance.stop();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(drained, false);
-  release();
-  await Promise.all([pass, stopping]);
-  assert.equal(drained, true);
-  assert.equal(input.seen.includes('artwork-cleanup'), false);
-});
-
-test('returned usage failure summary is reported without blocking private cleanup', async () => {
-  const input = fixture();
-  let cleaned = 0;
-  input.usage = {
-    async runOnce() {
-      return { failed: 1 };
-    },
-    async stop() {},
-  };
-  input.core.purchases.cleanupDue = async () => {
-    cleaned++;
-    return 0;
-  };
-  const maintenance = createWorkerReconciliation(input);
-  await maintenance.runOnce();
-  assert.equal(cleaned, 1);
-  assert.equal(
-    input.errors.filter((entry) => entry.metadata?.errorClass === 'USAGE_QUALIFICATION_UNAVAILABLE').length,
-    1,
-  );
-  await maintenance.stop();
-});
-
-test('usage maintenance exposes completed passes and failures without purchase data or suppressing cleanup', async () => {
-  const input = fixture();
-  input.queue.observability = createObservability({
-    stream: new Writable({
-      write(_chunk, _encoding, done) {
-        done();
-      },
-    }),
-  });
-  let pass = 0,
-    cleaned = 0;
-  input.usage = {
-    async runOnce() {
-      pass++;
-      if (pass === 3) throw new Error('private source');
-      return { processed: 0, staged: 0, held: 0, failed: pass === 2 ? 1 : 0 };
-    },
-    async stop() {},
-  };
-  input.core.purchases.cleanupDue = async () => {
-    cleaned++;
-    return 0;
-  };
-  const maintenance = createWorkerReconciliation(input);
-  await maintenance.runOnce();
-  await maintenance.runOnce();
-  await maintenance.runOnce();
-  assert.equal(cleaned, 3);
-  const metrics = await input.queue.observability.registry.metrics();
-  assert.match(metrics, /insignia_usage_qualification_pass_total\{outcome="success"\} 1/);
-  assert.match(metrics, /insignia_usage_qualification_pass_total\{outcome="failure"\} 2/);
-  assert.doesNotMatch(metrics, /private source|purchaseId|shop_id/);
-  await maintenance.stop();
-});
-
 test('signing key destruction runs once per UTC day, logs only a count, and retries a failed day', async () => {
   const input = fixture();
   const infos: { event: RuntimeEvent; metadata?: RuntimeLogDetails }[] = [];
@@ -644,7 +520,6 @@ test('every class reconciliation reports reaches the operator through the real l
   input.core.buyers.cleanupDue = fail;
   input.artwork.cleanup = fail;
   input.purchases = { recover: fail, discoverChanges: fail };
-  input.usage = { runOnce: async () => ({ failed: 1 }), stop: async () => {} };
   input.lifecycle = { runOnce: fail };
   let keysFail = true;
   input.signingKeys = { destroyExpired: async () => (keysFail ? fail() : 0) };
@@ -655,7 +530,6 @@ test('every class reconciliation reports reaches the operator through the real l
   Object.assign(input.core, clean.core);
   input.artwork.cleanup = clean.artwork.cleanup;
   input.purchases = { recover: async () => undefined, discoverChanges: async () => undefined };
-  input.usage = { runOnce: async () => ({ failed: 0 }), stop: async () => {} };
   input.lifecycle = { runOnce: async () => {} };
   keysFail = false;
   input.core.uninstallPrivacy.status = async () => ({
@@ -679,7 +553,7 @@ test('every class reconciliation reports reaches the operator through the real l
   await maintenance.runOnce();
   await maintenance.stop();
 
-  assert.equal(emitted.length, 20);
+  assert.equal(emitted.length, 19);
   assert.ok(emitted.every((errorClass) => typeof errorClass === 'string'));
   assert.deepEqual(
     lines.filter((line) => line.level === 50).map((line) => [line.event, line.errorClass]),
