@@ -320,7 +320,7 @@ async function main() {
     process.exit(1);
   }
   console.log(
-    "\nAll checks pass. Production is frozen: promote only with the owner's go. Pins for apps/insignia/prod.env:",
+    "\nAll checks pass. Move :stable only with the owner's go. Pins for apps/insignia/prod.env:",
   );
   for (const pin of result.pins) console.log(pin);
 }

@@ -7,8 +7,8 @@ name: release
 # and walking back to the newest commit that has all images when the chosen one lacks any.
 #
 # Moves the :stable channel to the images CI already built for one commit. Staging follows :main.
-# Prod follows :stable only while its infra env tracks it (Optidigi/infra README, "Release
-# channels"); while prod is frozen its env pins digests, so moving :stable deploys nothing. Nothing
+# Prod follows :stable while its infra env tracks it (Optidigi/infra README, "Release
+# channels"; restored 11 Dec 2026), so moving :stable deploys production. Nothing
 # is rebuilt: :stable is exactly the bytes CI tested. The git tag STABLE_GIT_TAG marks the chosen
 # commit; when that commit has no images of its own, the summary names the commit whose images
 # were released.
@@ -157,5 +157,5 @@ jobs:
 
           git tag -f "$STABLE_GIT_TAG" "$commit"
           git push -fq origin "refs/tags/$STABLE_GIT_TAG"
-          say "Released ${commit:0:7} (images of ${found:0:7}) as :stable$( ((auto)) && echo ' (automatic: Renovate updates only)'). Prod moves only if its infra env tracks :stable; while prod is frozen nothing deploys:"
+          say "Released ${commit:0:7} (images of ${found:0:7}) as :stable$( ((auto)) && echo ' (automatic: Renovate updates only)'). Prod follows :stable through its infra tracker:"
           sed 's/^/- /' released >> "$GITHUB_STEP_SUMMARY"
