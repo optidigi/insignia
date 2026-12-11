@@ -30,7 +30,7 @@ const input = () => ({
   verifierManifestSha256: 'b'.repeat(64),
 });
 
-test('a consistent promotion passes and prints the exact pins the owner sets', () => {
+test('a consistent promotion passes and prints the exact pins to set', () => {
   const result = checkPromotion(input());
   assert.deepEqual(
     result.checks.filter((check) => !check.ok),

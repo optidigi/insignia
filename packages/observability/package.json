@@ -11,8 +11,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "node --test test/*.test.mts",
-    "typecheck:test": "tsc -p tsconfig.test.json"
+    "test": "node --test test/*.test.mts"
   },
   "dependencies": {
     "pino": "10.4.0",

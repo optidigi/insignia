@@ -1,8 +1,8 @@
 /**
- * Read-only production promote check (owner). Given a commit, prints a checklist and the exact pins the owner
- * sets in infra `apps/insignia/prod.env`. It never writes anything and never connects to a database: the
+ * Read-only production promote check. Given a commit, prints a checklist and the exact pins to set in infra
+ * `apps/insignia/prod.env`. It never writes anything and never connects to a database: the
  * production ledger is the operator-supplied output of a read-only query. Exits 1 on any mismatch.
- * Usage: deployment/m5-runtime/README.md, "Promote to production (owner)".
+ * Usage: deployment/m5-runtime/README.md, "Promote to production".
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -319,7 +319,9 @@ async function main() {
     console.log('\nNot ready to promote: fix every FAIL above and run this again.');
     process.exit(1);
   }
-  console.log("\nAll checks pass. Move :stable only with the owner's go. Pins for apps/insignia/prod.env:");
+  console.log(
+    "\nAll checks pass. You may move :stable to this staging-verified commit. Production migrations, other production database writes, activating a production Shopify version and installs or reinstalls on production stores still need the owner's go. Pins for apps/insignia/prod.env:",
+  );
   for (const pin of result.pins) console.log(pin);
 }
 

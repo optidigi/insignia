@@ -39,23 +39,7 @@ Store a domain reason or a typed message descriptor in state, then render it wit
 
 Use `count` for safe numeric plural selection and a separate `formattedCount` when a count needs locale formatting. `formatExactCount` preserves BigInt precision and distinguishes safe plural counts from values beyond the safe integer range. Money, dates, quantities and file sizes retain their source units and values; translation must not change arithmetic or input parsing.
 
-`corepack pnpm check:localization` checks generated contracts and visible copy sources. The official i18next CLI checks supported TSX source shapes. The companion source check uses TypeScript and Astro parsers plus Liquid schema validation for the other templates. Selected presentation files under `apps/web/test/admin/support` are included. Developer hosts, fixture product content and the older integration customizer are separate from the selected UI. The sibling customer application has its own source-copy and interaction checks.
-
-## Customer package artifact
-
-The selected customer application is a separate npm project. It consumes an immutable, content-hashed package artifact rather than a live filesystem link.
-
-Run artifact and complete frontend commands from the repository root. Set `INSIGNIA_DESIGNER_PROTOTYPE_ROOT` to the customer's absolute path and run:
-
-```sh
-node scripts/ci/localization-artifact.mts --sync
-```
-
-This builds the canonical package, creates the hash-named archive, updates the sibling manifest and installs its lockfile. Running the command without `--sync` checks the canonical archive, dependency path and lock integrity. Add `--clean-install` to run `npm ci` and a strict production build in a disposable copy with no existing dependencies or build output. Keep the archive with the consuming application's changes.
-
-The complete frontend check is `corepack pnpm test:frontend`, with the same environment variable. It includes catalog/runtime/type contracts, copy checks, the package artifact, both builds and the frontend regression suites. Local previews do not prove Shopify cart mutations or native host behavior.
-
-For a build rollback, restore the previous application source, dependency archive, manifest and lockfile together. Keep the archive's hash-named bytes unchanged. This is separate from runtime locale recovery, which retains the current complete snapshot when preparation of a replacement fails.
+`corepack pnpm --filter @insignia/ui-localization typecheck` checks generated contracts and the target catalogs. The source-copy checks in [scripts/README.md](scripts/README.md) are not wired into a package script or CI job.
 
 ## Adding a language
 
@@ -80,5 +64,3 @@ The Settings authoring UI shows the English source separately and the selected l
 
 The Settings authoring UI currently uses a shop-scoped browser storage port.
 Shared persistence and live delivery remain separate integration work.
-
-Current repository delivery uses `workspace:*` for both consumers. Tarball records below describe the former standalone customer checkout.
