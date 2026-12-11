@@ -54,7 +54,6 @@ export const settingsExamples = {
   billing: [
     ['trial', 'Trial'],
     ['active', 'Active subscription'],
-    ['discounted', 'Subscription discount'],
     ['development', 'Development test terms'],
     ['cancelling', 'Cancellation scheduled'],
     ['pending', 'Change pending'],
@@ -199,10 +198,6 @@ export function settingsPreviewResponse(path: string, example: string): { status
       recurringPrice: ['inactive', 'unverified', 'unverified-cancelling'].includes(example)
         ? null
         : { amount: example === 'development' ? '0.00' : '49.99', currency: 'USD', billingPeriod: 'EVERY_30_DAYS' },
-      recurringDiscount:
-        example === 'discounted'
-          ? { amount: '5.00', percentage: null, remainingCycles: 2, endsAt: '2026-12-14T10:30:00Z' }
-          : null,
       developmentTerms: example === 'development',
       managementUrl: '/__preview/settings/billing-handoff',
     };

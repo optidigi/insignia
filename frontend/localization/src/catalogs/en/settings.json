@@ -53,7 +53,6 @@
     "per30Days": "per 30 days",
     "perYear": "per year",
     "standardPlanPrice": "Standard plan price",
-    "discount": "Discount",
     "trialEnds": "Trial ends",
     "currentBillingPeriod": "Current billing period",
     "cancellationScheduled": "Cancellation scheduled",
@@ -77,7 +76,6 @@
     "reopenAccess": "Reopen Insignia from Shopify Admin to verify your access.",
     "verificationFailed": "Billing status could not be verified.",
     "developmentTerms": "Development test terms",
-    "baseRate": "Base rate before discount",
     "afterTrial": "Price after trial",
     "subscriptionRate": "Subscription rate",
     "chooseSubscription": "Choose a subscription in Shopify to publish products and accept new customizations.",
@@ -86,11 +84,6 @@
     "needsAttention": "Subscription needs attention",
     "standardRate_one": "{{amount}} per {{count}} day",
     "standardRate_other": "{{amount}} per {{count}} days",
-    "percentageDiscount": "{{percentage}} off the base rate",
-    "amountDiscount": "{{amount}} off the base rate",
-    "remainingCycles_one": "{{count}} billing cycle remaining",
-    "remainingCycles_other": "{{count}} billing cycles remaining",
-    "discountEnds": "Ends {{date}}",
     "standardPlanName": "Insignia Standard"
   },
   "merchantPermissions": {

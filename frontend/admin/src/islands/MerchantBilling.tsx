@@ -3,7 +3,7 @@ import { BillingContentSkeleton } from '../components/AdminPageSkeleton';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request.js';
-import { billingMoney, billingPercentage } from '../shared/billing-display';
+import { billingMoney } from '../shared/billing-display';
 import { billingStatus, cancellationNotice } from '../shared/billing-status';
 import type { BillingView } from '../shared/billing-view.js';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
@@ -134,11 +134,9 @@ function MerchantBilling() {
                 <s-text color="subdued">
                   {view.developmentTerms
                     ? translateUi('settings:merchantBilling.developmentTerms')
-                    : view.recurringDiscount
-                      ? translateUi('settings:merchantBilling.baseRate')
-                      : view.status === 'trial'
-                        ? translateUi('settings:merchantBilling.afterTrial')
-                        : translateUi('settings:merchantBilling.subscriptionRate')}
+                    : view.status === 'trial'
+                      ? translateUi('settings:merchantBilling.afterTrial')
+                      : translateUi('settings:merchantBilling.subscriptionRate')}
                 </s-text>
                 <div class="billing-price-value">
                   <span class="billing-amount">
@@ -158,7 +156,7 @@ function MerchantBilling() {
                   : translateUi('settings:merchantBilling.priceUnverified')}
               </s-paragraph>
             )}
-            {(standardPrice || view.trialEndsAt || view.currentCycle || view.recurringDiscount) && (
+            {(standardPrice || view.trialEndsAt || view.currentCycle) && (
               <>
                 <s-divider />
                 <dl class="billing-facts">
@@ -174,49 +172,6 @@ function MerchantBilling() {
                           amount: billingMoney(standardPrice.amount, standardPrice.currency, formatLocale),
                           count: standardPrice.intervalDays,
                         })}
-                      </dd>
-                    </div>
-                  )}
-                  {view.recurringDiscount && view.recurringPrice && (
-                    <div>
-                      <dt>
-                        <s-text color="subdued">{translateUi('settings:merchantBilling.discount')}</s-text>
-                      </dt>
-                      <dd>
-                        <s-stack gap="small-200">
-                          {view.recurringDiscount.percentage !== null && (
-                            <s-text>
-                              {translateUi('settings:merchantBilling.percentageDiscount', {
-                                percentage: billingPercentage(view.recurringDiscount.percentage, formatLocale),
-                              })}
-                            </s-text>
-                          )}
-                          {view.recurringDiscount.amount !== null && (
-                            <s-text>
-                              {translateUi('settings:merchantBilling.amountDiscount', {
-                                amount: billingMoney(
-                                  view.recurringDiscount.amount,
-                                  view.recurringPrice.currency,
-                                  formatLocale,
-                                ),
-                              })}
-                            </s-text>
-                          )}
-                          {view.recurringDiscount.remainingCycles !== null && (
-                            <s-text color="subdued">
-                              {translateUi('settings:merchantBilling.remainingCycles', {
-                                count: view.recurringDiscount.remainingCycles,
-                              })}
-                            </s-text>
-                          )}
-                          {view.recurringDiscount.endsAt && (
-                            <s-text color="subdued" data-date-time={view.recurringDiscount.endsAt}>
-                              {translateUi('settings:merchantBilling.discountEnds', {
-                                date: date(view.recurringDiscount.endsAt, formatLocale),
-                              })}
-                            </s-text>
-                          )}
-                        </s-stack>
                       </dd>
                     </div>
                   )}

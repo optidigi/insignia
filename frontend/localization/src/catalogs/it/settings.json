@@ -53,7 +53,6 @@
     "per30Days": "ogni 30 giorni",
     "perYear": "all’anno",
     "standardPlanPrice": "Prezzo del piano Standard",
-    "discount": "Sconto",
     "trialEnds": "Fine del periodo di prova",
     "currentBillingPeriod": "Periodo di fatturazione attuale",
     "cancellationScheduled": "Annullamento programmato",
@@ -77,7 +76,6 @@
     "reopenAccess": "Riapri Insignia da Shopify Admin per verificare il tuo accesso.",
     "verificationFailed": "Non è stato possibile verificare lo stato della fatturazione.",
     "developmentTerms": "Condizioni di prova per lo sviluppo",
-    "baseRate": "Tariffa base prima dello sconto",
     "afterTrial": "Prezzo al termine del periodo di prova",
     "subscriptionRate": "Tariffa dell'abbonamento",
     "chooseSubscription": "Scegli un abbonamento in Shopify per pubblicare prodotti e accettare nuove personalizzazioni.",
@@ -87,12 +85,6 @@
     "standardRate_one": "{{amount}} ogni {{count}} giorno",
     "standardRate_many": "{{amount}} ogni {{count}} giorni",
     "standardRate_other": "{{amount}} ogni {{count}} giorni",
-    "percentageDiscount": "{{percentage}} di sconto sulla tariffa base",
-    "amountDiscount": "{{amount}} di sconto sulla tariffa base",
-    "remainingCycles_one": "Resta {{count}} ciclo di fatturazione",
-    "remainingCycles_many": "Restano {{count}} cicli di fatturazione",
-    "remainingCycles_other": "Restano {{count}} cicli di fatturazione",
-    "discountEnds": "Termina il {{date}}",
     "standardPlanName": "Insignia Standard"
   },
   "merchantPermissions": {
