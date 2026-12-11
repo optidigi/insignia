@@ -1001,6 +1001,68 @@ test('real pg-boss terminal retry metadata cannot be reset or recreated', postgr
   }
 });
 
+test(
+  'a privacy receipt whose real pg-boss job is exhausted and marked failed is recovered (#863)',
+  postgres,
+  async () => {
+    const f = await fixture();
+    try {
+      const domain = required(await f.core.webhooks.getById(f.receipt.id)).shopDomain;
+      await f.core.transactions.run((tx) =>
+        f.core.tenants.createShop(tx, { shopId: randomUUID(), shopDomain: domain, shopifyShopId: '123' }),
+      );
+      const delivery = {
+        shopDomain: domain,
+        topic: 'customers/redact',
+        apiVersion: '2026-07',
+        deliveryId: randomUUID(),
+        triggeredAt: new Date(),
+        eventId: null,
+        name: null,
+        rawBody: Buffer.from('{"shop_id":123,"customer":{"id":1},"orders_to_redact":[99]}'),
+      };
+      const redact = await f.core.webhooks.receive(delivery);
+      await f.queue.ensureWebhookEnqueued(redact.id);
+      // Every queue attempt fails; pg-boss exhausts the job.
+      for (let attempt = 0; attempt <= 5; attempt++) {
+        const [job] = await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 1, includeMetadata: true });
+        assert(job);
+        assert.equal(job.id, redact.id);
+        await f.boss.fail(WEBHOOK_QUEUE, { id: job.id, retryCount: job.retryCount }, { errorClass: 'Synthetic' });
+        if (attempt < 5) await f.boss.update(WEBHOOK_QUEUE, undefined, { id: job.id, startAfter: new Date(0) });
+      }
+      assert.equal(required((await f.boss.findJobs(WEBHOOK_QUEUE, { id: redact.id }))[0]).state, 'failed');
+      // Shopify redelivers: the handoff finds the failed job and marks the receipt failed and exhausted.
+      await assert.rejects(f.queue.ensureWebhookEnqueued(redact.id), /exhausted/);
+      const before = required(
+        await f.pool.query(
+          `SELECT inbox.state,delivery.queue_handoff_state FROM inbox_messages inbox
+         JOIN shopify_webhook_deliveries delivery ON delivery.inbox_id=inbox.id WHERE inbox.id=$1`,
+          [redact.id],
+        ),
+      ).rows[0];
+      assert.deepEqual(before, { state: 'failed', queue_handoff_state: 'exhausted' });
+      await f.pool.query(`UPDATE inbox_messages SET received_at=received_at-interval '2 hours' WHERE id=$1`, [
+        redact.id,
+      ]);
+      const recovery = await durableHandlers.recoverCustomerPrivacy(f.core, f.queue);
+      assert.equal(recovery.recovered, 1);
+      assert.equal(recovery.overdue, 0);
+      assert.equal(
+        required(await f.pool.query('SELECT state FROM inbox_messages WHERE id=$1', [redact.id])).rows[0].state,
+        'processed',
+      );
+      assert.equal(
+        required(await f.pool.query('SELECT operation FROM customer_privacy_receipts WHERE inbox_id=$1', [redact.id]))
+          .rows[0].operation,
+        'ERASURE_STAGED',
+      );
+    } finally {
+      await f.close();
+    }
+  },
+);
+
 test('restricted consumer grants permit only required retention and queue metadata writes', postgres, async () => {
   const f = await fixture();
   const role = `retention_${randomUUID().replaceAll('-', '')}`;

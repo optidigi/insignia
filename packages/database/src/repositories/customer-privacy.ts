@@ -18,25 +18,33 @@ export type PrivacyRequest = {
   matchedPurchaseCount: number;
 };
 export type PrivacyOrderLink = { orderId: string; purchaseId: string | null };
-export type CustomerPrivacyRecovery = { recovered: number; failed: number; overdue: number };
+/** `failures` carries each failed receipt's error for classification; callers log codes, never messages. */
+export type CustomerPrivacyRecovery = {
+  recovered: number;
+  failed: number;
+  overdue: number;
+  failures: { inboxId: string; error: unknown }[];
+};
 
 /** Shopify privacy topics. Topic only routes; the definer rederives purpose from the signed body. */
 const PRIVACY_TOPICS = sql.join(['customers/data_request', 'customers/redact', 'shop/redact'].map((t) => sql.lit(t)));
 /** Recovery starts after the queue's own retries (6 attempts, up to 120 s each) and waits this long
- * between attempts on one receipt. A receipt still pending after an hour is reported as overdue. */
+ * between attempts on one receipt. A receipt still unprocessed after an hour is reported as overdue. */
 const RECOVERY_GRACE = sql.lit('15 minutes');
 const RECOVERY_OVERDUE = sql.lit('1 hour');
+/** A redelivery after the queue job is exhausted marks the receipt failed; the definer ignores state. */
+const UNPROCESSED = sql`inbox.state IN ('pending','failed')`;
 
 /** Processing accepts only the durable inbox identity. The definer rederives
  * signed-body purpose, shop and orders; callers cannot assert erasure authority.
  * This is not export delivery or confirmation that R2 objects are already gone. */
 export function createCustomerPrivacyRepository(db: Kysely<Database>) {
-  async function processInbox(inboxId: string): Promise<CustomerPrivacyProcessing> {
+  async function processInbox(inboxId: string, executor: Kysely<Database> = db): Promise<CustomerPrivacyProcessing> {
     if (!uuid(inboxId)) throw new Error('Invalid privacy inbox identity');
     const row = (
       await sql<{
         result: CustomerPrivacyProcessing;
-      }>`SELECT public.process_customer_privacy_inbox(${inboxId}::uuid) AS result`.execute(db)
+      }>`SELECT public.process_customer_privacy_inbox(${inboxId}::uuid) AS result`.execute(executor)
     ).rows[0];
     if (!row) throw new Error('Privacy processing returned no durable outcome');
     return row.result;
@@ -65,10 +73,11 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
     },
     /**
      * #863: the queue job is the only other caller of processInbox and gives up after about a minute.
-     * Re-run retained, still-pending privacy receipts until they are staged, before their bytes expire.
+     * Re-run retained, unprocessed (pending or failed) privacy receipts until they are staged, before their bytes expire.
      * Selection stamps queue_recovery_selected_at (committed first) so a receipt that keeps failing is
      * retried once per grace period rather than on every pass. The definer is idempotent and takes
-     * the inbox row with NOWAIT, so racing a live queue attempt only fails this attempt.
+     * the inbox row with NOWAIT, so racing a live queue attempt only fails this attempt. Each receipt
+     * runs in its own transaction with a 2 s lock wait, so a held shop lock cannot stall the pass.
      */
     async recoverPending(limit = 100): Promise<CustomerPrivacyRecovery> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Invalid privacy recovery budget');
@@ -77,7 +86,7 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
           SELECT delivery.inbox_id FROM shopify_webhook_deliveries delivery
           JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id
           WHERE delivery.topic IN (${PRIVACY_TOPICS}) AND inbox.source='shopify'
-            AND inbox.retention_class='shopify-webhook' AND inbox.state='pending' AND inbox.erasure_state='retained'
+            AND inbox.retention_class='shopify-webhook' AND ${UNPROCESSED} AND inbox.erasure_state='retained'
             AND isfinite(inbox.purge_after) AND inbox.purge_after>clock_timestamp()
             AND inbox.received_at<=clock_timestamp()-${RECOVERY_GRACE}::interval
             AND (delivery.queue_recovery_selected_at IS NULL
@@ -90,23 +99,26 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
             WHERE inbox_id=ANY(${selected}::uuid[])`.execute(tx);
         return selected;
       });
-      let recovered = 0,
-        failed = 0;
+      let recovered = 0;
+      const failures: CustomerPrivacyRecovery['failures'] = [];
       for (const id of ids) {
         try {
-          await processInbox(id);
+          await db.transaction().execute(async (tx) => {
+            await sql`SET LOCAL lock_timeout = '2s'`.execute(tx);
+            await processInbox(id, tx);
+          });
           recovered++;
-        } catch {
-          failed++;
+        } catch (error) {
+          failures.push({ inboxId: id, error });
         }
       }
       const overdue = await sql<{ count: string }>`
         SELECT count(*) AS count FROM shopify_webhook_deliveries delivery
         JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id
         WHERE delivery.topic IN (${PRIVACY_TOPICS}) AND inbox.source='shopify'
-          AND inbox.retention_class='shopify-webhook' AND inbox.state='pending' AND inbox.erasure_state='retained'
+          AND inbox.retention_class='shopify-webhook' AND ${UNPROCESSED} AND inbox.erasure_state='retained'
           AND inbox.received_at<=clock_timestamp()-${RECOVERY_OVERDUE}::interval`.execute(db);
-      return { recovered, failed, overdue: Number(overdue.rows[0]?.count ?? 0) };
+      return { recovered, failed: failures.length, overdue: Number(overdue.rows[0]?.count ?? 0), failures };
     },
     async cleanupInboxes(limit = 100): Promise<number> {
       if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('Invalid privacy inbox budget');
@@ -159,7 +171,7 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
         ).rows[0]?.value ?? null
       );
     },
-    processInbox,
+    processInbox: (inboxId: string) => processInbox(inboxId),
   };
 }
 export type CustomerPrivacyRepository = ReturnType<typeof createCustomerPrivacyRepository>;

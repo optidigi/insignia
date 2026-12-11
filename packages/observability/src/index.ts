@@ -687,6 +687,14 @@ export const WORKER_FAILURE_KINDS = [
   'uninstall_subscription.unavailable',
   /** A durable purchase command refused the attempt by its fixed code (e.g. a lost claim). */
   ...providerKinds('purchase_state', ['not_found', 'conflict', 'invalid', 'locked', 'expired', 'not_ready'] as const),
+  /** A privacy receipt the recovery pass could not stage, by SQLSTATE class (#863). */
+  ...providerKinds('privacy_recovery', [
+    'lock_unavailable',
+    'canceled',
+    'data_invalid',
+    'refused',
+    'unexpected',
+  ] as const),
   /** Not a classified failure; `errorSite` names where it was thrown. */
   'unexpected.error',
 ] as const;

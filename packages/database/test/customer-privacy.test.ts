@@ -642,4 +642,57 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
     await repo.recoverPending(100);
     expect(await fences()).toBe(1);
   });
+  async function backdate(inbox: string) {
+    await sql`UPDATE inbox_messages SET received_at=received_at-interval '2 hours' WHERE id=${inbox}::uuid`.execute(db);
+  }
+  async function settled(inbox: string) {
+    return (
+      await sql<{ state: string; operation: string | null }>`SELECT inbox.state,receipt.operation
+        FROM inbox_messages inbox LEFT JOIN customer_privacy_receipts receipt ON receipt.inbox_id=inbox.id
+        WHERE inbox.id=${inbox}::uuid`.execute(db)
+    ).rows[0];
+  }
+  it('recovery records a data request for merchant export (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    const purchaseId = await order(f, '7002');
+    const inbox = await receive(f.shopifyShopId, ['7002'], 'request', 'customers/data_request');
+    await backdate(inbox);
+    const result = await repo.recoverPending(100);
+    expect(result.failures).toEqual([]);
+    expect(await settled(inbox)).toEqual({ state: 'processed', operation: 'DATA_REQUEST_PENDING_EXPORT' });
+    const manifest = await repo.readDataRequest({ shopId: f.shopId, installationGeneration: '1' }, inbox);
+    expect(manifest).toMatchObject({ orders: [{ orderId: 'gid://shopify/Order/7002', purchaseId }] });
+  });
+  it('recovery settles shop/redact for an installed shop as blocked, without a shop fence (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    await sql`UPDATE shops SET shop_domain=shop_id||'.myshopify.com' WHERE shop_id=${f.shopId}`.execute(db);
+    const inbox = await receive(
+      f.shopifyShopId,
+      [],
+      'redact',
+      'shop/redact',
+      `{"shop_id":${f.shopifyShopId},"shop_domain":"${f.shopId}.myshopify.com"}`,
+    );
+    await backdate(inbox);
+    expect((await repo.recoverPending(100)).failures).toEqual([]);
+    expect(await settled(inbox)).toEqual({ state: 'processed', operation: 'SHOP_ERASURE_BLOCKED' });
+    expect((await sql`SELECT 1 FROM shop_privacy_fences WHERE shop_id=${f.shopId}`.execute(db)).rows).toHaveLength(0);
+  });
+  it('a held shop lock fails one recovery attempt after the bounded wait instead of stalling the pass (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    await order(f, '7003');
+    const inbox = await receive(f.shopifyShopId, ['7003'], 'redact');
+    await backdate(inbox);
+    await db.transaction().execute(async (transaction) => {
+      await sql`SELECT 1 FROM shops WHERE shop_id=${f.shopId} FOR UPDATE`.execute(transaction);
+      const started = Date.now();
+      const result = await repo.recoverPending(100);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(result.failures).toEqual([{ inboxId: inbox, error: expect.objectContaining({ code: '55P03' }) }]);
+    });
+    expect(await settled(inbox)).toEqual({ state: 'pending', operation: null });
+  });
 });
