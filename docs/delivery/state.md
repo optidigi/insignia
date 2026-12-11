@@ -36,19 +36,19 @@ Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public Engli
 
 `Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and environment for both environments. A manual production change records its identities here.
 
-**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Read back 11 December 2026. The app follows `:stable`, which is main `f0a2dcf` (released 22:18Z, read back 22:21Z). Data is on the encrypted volume at `/srv/data/insignia/prod`.
+**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Read back 11 December 2026. The app follows `:stable`, which is main `b736070` (released 22:40Z, read back 22:47Z). Data is on the encrypted volume at `/srv/data/insignia/prod`.
 
 | Component | Identity | Source |
 | --- | --- | --- |
 | Shopify Active version | `1291182505985`, profile `prod-staging5-33e9328b-20261211`. All 62 version IDs were observed. The active 15-module digest is `e954d2b49be1…`. Version `1248762724353` must never be released. | [Production release binding](../../deployment/m5-runtime/prod-staging5-33e9328b-20261211-release-binding.json), [#853](https://github.com/Optidigi/insignia/pull/853) |
 | Functions | Cart transform WASM `1a37de24…`, module `197e3925…`, query `02ab5bce…`. Cart validation WASM `43d207cc…`, module `3474848a…`, query `5867e61f…`. Both use the existing production registrations and API version 2026-07. | `47527bab` |
-| Web | `ghcr.io/optidigi/insignia-web@sha256:55d88d99…`. EUR v2 binds `1291182505985` and Function source `47527bab`. | `f0a2dcf` |
-| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:cfa301d1…` for both services. Automatic shop erasure is enabled. The signer mounts the wrapping key from `files/signing-wrap-keys.json` under the secrets directory. | `f0a2dcf` |
-| Verifier | `ghcr.io/optidigi/insignia-verifier@sha256:8a07bbda…`, code manifest `1d3bf191…`, production profile `prod-staging5-33e9328b-20261211`. | `f0a2dcf` |
-| Monitor | Services `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:89eadb03…`. State is in `/srv/data/insignia/prod/monitor`. | `f0a2dcf` |
-| Host inspector | `insignia-prod-inspector.service` from private `ghcr.io/optidigi/insignia-inspector-host@sha256:23fcd119…`. Startup file is `/srv/secrets/insignia/prod/files/inspection.env`. | `f0a2dcf` |
+| Web | `ghcr.io/optidigi/insignia-web@sha256:66151b7d…`. EUR v2 binds `1291182505985` and Function source `47527bab`. | `b736070` |
+| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:18a2394b…` for both services. Automatic shop erasure is enabled. The signer mounts the wrapping key from `files/signing-wrap-keys.json` under the secrets directory. | `b736070` |
+| Verifier | `ghcr.io/optidigi/insignia-verifier@sha256:e426b552…`, code manifest `017855d1…`, production profile `prod-staging5-33e9328b-20261211`. | `b736070` |
+| Monitor | Services `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:137368b4…`. State is in `/srv/data/insignia/prod/monitor`. | `b736070` |
+| Host inspector | `insignia-prod-inspector.service` from private `ghcr.io/optidigi/insignia-inspector-host@sha256:b2151bf8…`. Startup file is `/srv/secrets/insignia/prod/files/inspection.env`. | `b736070` |
 | Database | PostgreSQL 18.6, database and owner `insignia`, container `insignia-prod-db-1`. The private aliases include `database` and `insignia-rewrite-m5-019-database`. Production has the reviewed 13-column renewal grant. | Application schema 82 through `20261211000100` (migration 82, `purchase_discovery_skips` (#865) and its grant delta, applied 11 December 2026 at 19:00:58Z by owner decision; relation ACL digest `d61a2aca…`), queue schema 48 (pg-boss 12.40.0) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker ([Optidigi/infra#57](https://github.com/Optidigi/infra/pull/57)). It runs `ghcr.io/optidigi/insignia-site@sha256:cf6362b3…` from main `f0a2dcf`. | `f0a2dcf` |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker ([Optidigi/infra#57](https://github.com/Optidigi/infra/pull/57)). It runs `ghcr.io/optidigi/insignia-site@sha256:16b3dbcb…` from main `b736070`. | `b736070` |
 
 Only the owner's development and review stores are installed in production.
 
