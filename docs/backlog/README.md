@@ -6,6 +6,8 @@ The [technical audit checklist](technical-audit.md) tracks every item from the 2
 
 ## After Shopify App Store review
 
+Since 11 December 2026 these may be worked on now where it makes sense ([operating model](../delivery/operating-model.md#engineering-ownership)).
+
 - [#711](https://github.com/Optidigi/insignia/issues/711) simplifies the empty product editor guidance.
 - [#712](https://github.com/Optidigi/insignia/issues/712) shortens the successful save toast to “Draft saved.”
 - [#713](https://github.com/Optidigi/insignia/issues/713) measures first and repeat merchant draft saves and tracks the verified speedup.
