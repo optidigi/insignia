@@ -73,6 +73,8 @@ The 13 November standing approval for rewrite-dev deploys is superseded; product
 4. Replace the verifier (re-pinning its code manifest), then web (`--no-deps`), then the worker, under the current profile. Leave the signer and inspector alone unless their code changed.
 5. Read back: no error-level lines, fresh web and quiesced worker reads of the same release record, expected ACL digests and unchanged protected facts.
 
+**Historical single-plan policy.** [`entitlement-policy.json`](entitlement-policy.json) is a historical single-plan policy (Standard only). It is not the current plan mapping. The current mapping is [monthly-plan-entitlement-policy-candidate.json](../m8-journey/monthly-plan-entitlement-policy-candidate.json).
+
 **Shopify plan changes.** Follow the [monthly plan rollout](../m8-journey/monthly-plan-rollout.md)
 for plan handles, listing pricing, legacy annual contracts and downgrade behavior. Verify effective
 pricing and access on the authorized test store. The

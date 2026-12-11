@@ -4,9 +4,9 @@ The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps
 
 | Shopify handle | Display name | Provider billing | Insignia access |
 | --- | --- | --- | --- |
-| `insignia-free` | Insignia Free | Free | Draft and preview, one selected product for publication and new storefront quotes, required artwork before checkout, individual order artwork |
-| `insignia-standard` | Insignia Standard | USD 49.99 every 30 days | Multi-product catalog, placement and decoration pricing, reusable methods, individual order artwork and production tools |
-| `insignia-pro` | Insignia Pro | USD 69.99 every 30 days | Standard plus artwork after checkout, setup copying across products, batch artwork ZIP downloads and production sheets |
+| `insignia-free` | Insignia Free | Free | Everything in the designer on one live product: placements, print methods, price rules, production options and required artwork before checkout. Per-order original artwork downloads and per-order production sheets |
+| `insignia-standard` | Insignia Standard | USD 49.99 every 30 days | Everything in Free across the whole catalog |
+| `insignia-pro` | Insignia Pro | USD 69.99 every 30 days | Standard plus artwork after checkout, setup copying across products, and batch artwork ZIP downloads and batch production sheets |
 
 In Shopify Partner Dashboard, open **Distribution → Manage listing → Published languages → Pricing content**. Configure Free as free and the paid prices as monthly. Verify the exact handles against the Partner observation and each listing locale's descriptions. Keep any subscribed legacy annual contract readable through its actual effective period. Removing the annual option from Shopify's current selector is a provider plan change.
 
