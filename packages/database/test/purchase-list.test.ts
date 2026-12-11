@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../src/client/database.js';
 import { createPurchaseRepository } from '../src/repositories/purchase.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
+import { unverifiedCustomizedLine } from './support/purchase-fixture.js';
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list queries', () => {
   let db: Awaited<ReturnType<typeof openTestDatabase>>;
@@ -49,7 +50,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
           complete: true,
           financialStatus: 'PENDING',
           cancelledAt: null,
-          lines: [],
+          lines: [unverifiedCustomizedLine()],
           transactions: [],
           refunds: [],
         },

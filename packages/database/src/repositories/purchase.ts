@@ -594,7 +594,10 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         const hasMarkers = order.lines.some((line) =>
           line.attributes.some((attribute) => attribute.key.startsWith('_insignia_')),
         );
-        if (!previous && input.bindings.length === 0 && input.exception === null && !hasMarkers) {
+        // An order without Insignia markers is ordinary commerce: verification exceptions about it
+        // (an edit, an unusual payment time) are not customization facts and must not create a record.
+        // A known purchase keeps reconciling, so it can still record lost markers or edits.
+        if (!previous && input.bindings.length === 0 && !hasMarkers) {
           await completeDelivery();
           return null;
         }

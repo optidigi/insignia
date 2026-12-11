@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPurchaseRepository } from '../src/repositories/purchase.js';
 import { createUsageLedgerRepository } from '../src/repositories/usage-ledger.js';
 import { openTestDatabase, openTestDurableCore } from './support/postgres.js';
-import { purchaseFixture } from './support/purchase-fixture.js';
+import { purchaseFixture, unverifiedCustomizedLine } from './support/purchase-fixture.js';
 
 const policy = { id: 'single-plan', version: '2026-10-10' };
 const occurredAt = '2026-10-15T12:00:00.000Z';
@@ -74,7 +74,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable first-paid usage qual
         cancelledAt: null,
         lines:
           options.bound === false
-            ? []
+            ? [unverifiedCustomizedLine()]
             : binding.lines.map((line) => ({
                 lineId: line.orderLineId,
                 productId: line.productId,
