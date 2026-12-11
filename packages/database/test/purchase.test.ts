@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID, sign } from 'node:crypto';
-import type { PurchaseObservation } from '@insignia/application';
+import { type PurchaseObservation, type PurchasePorts, reconcilePurchase } from '@insignia/application';
 import { decodeEnvelope, decodeMember, encodeHeader, wholeQuoteSignBytes } from '@insignia/cart-authorization';
 import { canonicalDesignIdentity } from '@insignia/domain';
 import { sql } from 'kysely';
@@ -14,7 +14,7 @@ import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createPurchaseRepository, webhookIdParsingSupported } from '../src/repositories/purchase.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
-import { purchaseFixture } from './support/purchase-fixture.js';
+import { purchaseFixture, unverifiedCustomizedLine } from './support/purchase-fixture.js';
 
 function requirePurchase(value: Awaited<ReturnType<ReturnType<typeof createPurchaseRepository>['reconcile']>>) {
   assert('purchaseId' in value, 'Expected materialized purchase');
@@ -65,7 +65,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         complete: true,
         financialStatus: 'PAID',
         cancelledAt: null,
-        lines: [],
+        lines: [unverifiedCustomizedLine()],
         transactions: [],
         refunds: [],
       },
@@ -941,6 +941,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       repo = createPurchaseRepository(db);
     ordinary.exception = null;
     ordinary.firstPaidAt = '2026-10-13T10:00:00.000Z';
+    ordinary.order.lines = [];
     expect(await repo.reconcile(ordinary)).toEqual({ kind: 'not_customized' });
     expect(await repo.list({ shopId: ordinary.order.shopId, installationGeneration: '1', kind: 'merchant' })).toEqual(
       [],
@@ -974,6 +975,174 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(result.firstPaidAt).toBe(original.firstPaidAt);
     expect(result.observations[0]?.exception).toBe('CUSTOMIZATION_MARKERS_MISSING');
     expect(result.refunds[0]?.amountMinor).toBe('200');
+  });
+  it('never stores an ordinary order, whatever order-level or payment exception verification raised', async () => {
+    const repo = createPurchaseRepository(db);
+    const marker = [{ key: '_insignia_line_v3', value: 'unverifiable-carrier' }];
+    async function ordinaryOrder(
+      change: (order: PurchaseObservation['order']) => void = () => undefined,
+      attributes = [{ key: 'gift_note', value: 'ordinary line property' }],
+    ) {
+      const { order } = await observation();
+      order.lines = [
+        {
+          lineId: 'gid://shopify/LineItem/1',
+          productId: 'gid://shopify/Product/1',
+          variantId: 'gid://shopify/ProductVariant/1',
+          quantity: 1,
+          currentQuantity: 1,
+          originalUnitPriceMinor: '9100',
+          sellingPlanId: null,
+          attributes,
+        },
+      ];
+      order.transactions = [
+        {
+          transactionId: 'gid://shopify/OrderTransaction/1',
+          kind: 'SALE',
+          status: 'SUCCESS',
+          occurredAt: order.createdAt,
+          currency: 'EUR',
+          amountMinor: '9100',
+        },
+      ];
+      change(order);
+      return order;
+    }
+    async function reconcileThroughApplication(order: PurchaseObservation['order']) {
+      const ports: PurchasePorts = {
+        orders: { read: async () => order },
+        offers: {
+          get: async () => {
+            throw new Error('an ordinary order must not look up an offer');
+          },
+        },
+        store: { reconcile: (input) => repo.reconcile(input) },
+      };
+      return {
+        result: await reconcilePurchase(
+          { shopId: order.shopId, installationGeneration: order.installationGeneration, orderId: order.orderId },
+          ports,
+        ),
+        listed: await repo.list({ ...order, kind: 'merchant' }),
+      };
+    }
+    const cases: [string, (order: PurchaseObservation['order']) => void][] = [
+      ['unedited', () => undefined],
+      [
+        'merchant-edited',
+        (order) => {
+          order.edited = true;
+          order.updatedAt = '2026-10-13T10:00:30.000Z';
+        },
+      ],
+      [
+        'paid two hours before creation',
+        (order) => {
+          order.transactions = order.transactions.map((payment) => ({
+            ...payment,
+            occurredAt: '2026-10-13T08:00:00.000Z',
+          }));
+        },
+      ],
+      ['updated before creation', (order) => (order.updatedAt = '2026-10-13T09:00:00.000Z')],
+    ];
+    for (const [label, change] of cases)
+      expect(await reconcileThroughApplication(await ordinaryOrder(change)), label).toEqual({
+        result: { kind: 'not_customized' },
+        listed: [],
+      });
+
+    // The same exceptions on an order that carries Insignia markers are recorded for review.
+    for (const exception of ['UNSUPPORTED_ORDER_EDIT', 'INVALID_PAYMENT_TIME']) {
+      const order = await ordinaryOrder(undefined, marker);
+      const recorded = requirePurchase(await repo.reconcile({ order, bindings: [], exception, firstPaidAt: null }));
+      expect(recorded.observations[0]?.exception, exception).toBe(exception);
+      expect((await repo.list({ ...order, kind: 'merchant' })).map((row) => row?.purchaseId)).toEqual([
+        recorded.purchaseId,
+      ]);
+    }
+    const edited = await reconcileThroughApplication(
+      await ordinaryOrder((value) => {
+        value.edited = true;
+        value.updatedAt = '2026-10-13T10:00:30.000Z';
+      }, marker),
+    );
+    const purchase = requirePurchase(edited.result as Parameters<typeof requirePurchase>[0]);
+    expect(purchase.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(edited.listed.map((row) => row?.purchaseId)).toEqual([purchase.purchaseId]);
+
+    // A marker on a line the merchant removed by an edit still makes the order customized.
+    const removedMarked = await reconcileThroughApplication(
+      await ordinaryOrder((value) => {
+        value.edited = true;
+        value.updatedAt = '2026-10-13T10:00:30.000Z';
+        value.lines = [
+          ...value.lines,
+          {
+            lineId: 'gid://shopify/LineItem/2',
+            productId: 'gid://shopify/Product/2',
+            variantId: 'gid://shopify/ProductVariant/2',
+            quantity: 1,
+            currentQuantity: 0,
+            originalUnitPriceMinor: '0',
+            sellingPlanId: null,
+            attributes: marker,
+          },
+        ];
+      }),
+    );
+    const removed = requirePurchase(removedMarked.result as Parameters<typeof requirePurchase>[0]);
+    expect(removed.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(removedMarked.listed.map((row) => row?.purchaseId)).toEqual([removed.purchaseId]);
+
+    // An existing unbound purchase re-read without markers is kept: marker presence is not stored,
+    // so a known row cannot be told apart from a customized order whose markers were edited away.
+    const unboundOrder = await ordinaryOrder(undefined, marker);
+    const unbound = requirePurchase(
+      await repo.reconcile({
+        order: unboundOrder,
+        bindings: [],
+        exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE',
+        firstPaidAt: null,
+      }),
+    );
+    const reread = requirePurchase(
+      await repo.reconcile({
+        order: {
+          ...unboundOrder,
+          updatedAt: '2026-10-13T10:00:30.000Z',
+          lines: unboundOrder.lines.map((line) => ({ ...line, attributes: [] })),
+        },
+        bindings: [],
+        exception: null,
+        firstPaidAt: '2026-10-13T10:00:00.000Z',
+      }),
+    );
+    expect(reread.purchaseId).toBe(unbound.purchaseId);
+    expect((await repo.list({ ...unboundOrder, kind: 'merchant' })).map((row) => row?.purchaseId)).toEqual([
+      unbound.purchaseId,
+    ]);
+
+    // A known purchase that later loses its markers still records the new exception.
+    const { input } = await bound();
+    const original = requirePurchase(await repo.reconcile(input));
+    const unmarked = requirePurchase(
+      await repo.reconcile({
+        ...input,
+        bindings: [],
+        exception: 'UNSUPPORTED_ORDER_EDIT',
+        order: {
+          ...input.order,
+          edited: true,
+          updatedAt: '2026-10-13T10:05:00.000Z',
+          lines: input.order.lines.map((line) => ({ ...line, attributes: [] })),
+        },
+      }),
+    );
+    expect(unmarked.purchaseId).toBe(original.purchaseId);
+    expect(unmarked.bindings).toEqual(original.bindings);
+    expect(unmarked.observations[0]?.exception).toBe('CUSTOMIZATION_MARKERS_MISSING');
   });
   it('reads numeric Order and Refund identities losslessly and denies ambiguous or out-of-u64 ID literals', async () => {
     const { shopId } = await createTestShop(db),
