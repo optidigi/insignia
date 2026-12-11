@@ -420,19 +420,31 @@ test('only a plan that grants artwork after checkout reports it; without monthly
       { ...plan, planHandle: 'insignia-pro', policyId: 'pro', features: ['m5.configure', 'm5.logo-later'] },
     ],
   };
+  const view = (source: () => Promise<BoundSubscription>) =>
+    createMerchantBillingReader({
+      appId: 'gid://shopify/App/2',
+      appHandle: 'insignia-staging-2',
+      policy: monthly,
+      now: () => at,
+      current: async () => {},
+      read: source,
+    })(actor);
   const on = async (handle: string) =>
-    (
-      await createMerchantBillingReader({
-        appId: 'gid://shopify/App/2',
-        appHandle: 'insignia-staging-2',
-        policy: monthly,
-        now: () => at,
-        current: async () => {},
-        read: async () => snapshot({ items: [{ ...snapshot().items[0]!, handle }] }),
-      })(actor)
-    ).logoLater;
+    (await view(async () => snapshot({ items: [{ ...snapshot().items[0]!, handle }] }))).logoLater;
   assert.equal(await on('insignia-free'), false);
   assert.equal(await on('insignia-standard'), false);
   assert.equal(await on('insignia-pro'), true);
   assert.equal('logoLater' in (await reader(snapshot())(actor)), false);
+  // An unknown plan never claims the setting needs Pro: the field is left out.
+  const pro = { items: [{ ...snapshot().items[0]!, handle: 'insignia-pro' }] };
+  for (const unknown of [
+    await view(async () => snapshot({ ...pro, observedAt: '2026-10-17T09:00:00Z' })),
+    await view(async () => snapshot({ items: [{ ...snapshot().items[0]!, handle: 'insignia-legacy' }] })),
+    await view(async () => {
+      throw new PartnerSubscriptionError('network_or_timeout');
+    }),
+  ]) {
+    assert.equal('logoLater' in unknown, false, JSON.stringify(unknown));
+    assert.equal(unknown.productionTools, false);
+  }
 });

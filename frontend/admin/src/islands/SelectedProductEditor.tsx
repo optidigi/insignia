@@ -742,6 +742,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const view = product.views.find((item) => item.id === viewId) ?? product.views[0];
   const placement = view?.placements.find((item) => item.id === selectedId);
   const logoLater = logoLaterSetting(adapter.logoLaterAllowed ?? null, !!placement?.logoLaterAllowed);
+  const planLink = useRef<HTMLElement | null>(null);
+  /** Turning the downgraded setting off disables the focused switch, so focus moves to the plan link. */
+  const focusPlanLink = useRef(false);
+  useEffect(() => {
+    if (!focusPlanLink.current || logoLater !== 'upgrade') return;
+    focusPlanLink.current = false;
+    planLink.current?.focus();
+  });
   const photoGroups = getVariantPhotoGroups(product);
   const photoTargetGroups = photoGroups.filter((group) => variantImageTargets?.includes(group.key));
   const photoTargetVariantCount = photoTargetGroups.reduce((sum, group) => sum + group.variantIds.length, 0);
@@ -4322,26 +4330,32 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   <s-heading>{translateUi('editor:placementWorkflowPreview.customerOptions')}</s-heading>
                   <s-switch
                     label={translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtwork')}
-                    details={translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails')}
+                    details={[
+                      translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails'),
+                      logoLater === 'upgrade' &&
+                        translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnly'),
+                      logoLater === 'turn-off' &&
+                        translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnlyOn'),
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                     checked={placement.logoLaterAllowed}
                     disabled={logoLater === 'upgrade'}
-                    onChange={(event) => patchPlacement({ logoLaterAllowed: event.currentTarget.checked })}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      if (logoLater === 'turn-off' && !checked) focusPlanLink.current = true;
+                      patchPlacement({ logoLaterAllowed: checked });
+                    }}
                   />
                   {logoLater !== 'available' && (
-                    <s-stack gap="small-300">
-                      {logoLater === 'turn-off' ? (
-                        <s-text tone="warning">
-                          {translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnlyOn')}
-                        </s-text>
-                      ) : (
-                        <s-text color="subdued">
-                          {translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnly')}
-                        </s-text>
-                      )}
-                      <s-link href="/admin/settings/billing">
-                        {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
-                      </s-link>
-                    </s-stack>
+                    <s-link
+                      ref={(element) => {
+                        planLink.current = element;
+                      }}
+                      href="/admin/settings/billing"
+                    >
+                      {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
+                    </s-link>
                   )}
                 </section>
                 <div class="placement-property-section placement-remove-action">

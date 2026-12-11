@@ -1095,7 +1095,7 @@
       "geometryInvalid": "A placement area doesn’t fit its view, or refers to a view or variant that no longer exists. Adjust the area, then save again.",
       "publicationIncomplete": "This setup isn’t ready to publish: {{reason}}",
       "planFeatureRequired": "Your Insignia plan doesn’t include everything this setup uses. Review your plan in Billing, then publish again.",
-      "logoLaterPlanRequired": "Orders without artwork need Insignia Pro. Turn them off for this product, or upgrade in Billing, then publish again.",
+      "logoLaterPlanRequired": "Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade in Billing, then publish again.",
       "publicationUnavailable": "Publishing isn’t available for this store right now, so nothing was published. Try again in a few minutes. If it keeps happening, contact support.",
       "installationChanged": "Insignia was reinstalled after this publish started, so nothing was published. Reload this page, then publish again.",
       "shopCurrencyChanged": "The shop currency changed after this draft was made. Reload to review your prices in the new currency. Reloading discards the changes you have not saved.",

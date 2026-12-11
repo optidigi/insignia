@@ -34,7 +34,7 @@ export function publicationFeatures(
       allowed: false,
       code: 'LOGO_LATER_PLAN_REQUIRED',
       reason:
-        'Orders without artwork need Insignia Pro. Turn them off for this product, or upgrade, then publish again.',
+        'Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade, then publish again.',
     };
   return {
     allowed: false,

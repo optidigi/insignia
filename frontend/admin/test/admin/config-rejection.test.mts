@@ -128,7 +128,7 @@ test('a plan refusal for orders without artwork says how to publish; other plan 
     configRejectionText({ code, reason: 'The server reason', path: null }, t);
   assert.equal(
     say('LOGO_LATER_PLAN_REQUIRED'),
-    'Orders without artwork need Insignia Pro. Turn them off for this product, or upgrade in Billing, then publish again.',
+    'Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade in Billing, then publish again.',
   );
   assert.equal(
     say('PLAN_FEATURE_REQUIRED'),
@@ -138,5 +138,7 @@ test('a plan refusal for orders without artwork says how to publish; other plan 
     const translated = createAdminTranslator(language).t;
     const text = configRejectionText({ code: 'LOGO_LATER_PLAN_REQUIRED', reason: '', path: null }, translated);
     assert.match(text, /Insignia Pro/, language);
+    // The error appears away from the switch, so it names the setting by its exact label.
+    assert.ok(text.includes(translated('editor:placementWorkflowPreview.allowOrdersWithoutArtwork')), language);
   }
 });

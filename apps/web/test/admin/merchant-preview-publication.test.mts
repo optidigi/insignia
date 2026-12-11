@@ -253,7 +253,7 @@ test('failed capture leaves no durable intent and an already stale draft never c
 
 test('a plan refusal for artwork after checkout reaches the merchant as its own code, before any capture', async () => {
   const reason =
-    'Orders without artwork need Insignia Pro. Turn them off for this product, or upgrade, then publish again.';
+    'Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade, then publish again.';
   for (const code of ['LOGO_LATER_PLAN_REQUIRED', 'PLAN_FEATURE_REQUIRED', undefined] as const) {
     let captures = 0;
     const { service, revisions } = fixture(

@@ -385,7 +385,7 @@
       "geometryInvalid": "Een decoratieplek past niet binnen de weergave of verwijst naar een weergave of variant die niet meer bestaat. Pas het gebied aan en sla daarna opnieuw op.",
       "publicationIncomplete": "Deze instelling is nog niet klaar om te publiceren: {{reason}}",
       "planFeatureRequired": "Je Insignia-abonnement bevat niet alles wat deze instelling gebruikt. Controleer je abonnement bij Facturering en publiceer daarna opnieuw.",
-      "logoLaterPlanRequired": "Bestellen zonder ontwerp vereist Insignia Pro. Zet dit uit voor dit product of stap bij Facturering over op Insignia Pro, en publiceer daarna opnieuw.",
+      "logoLaterPlanRequired": "Bestellen zonder ontwerp vereist Insignia Pro. Zet ‘Bestellen zonder ontwerp toestaan’ uit voor dit product of stap bij Facturering over op Insignia Pro en publiceer daarna opnieuw.",
       "publicationUnavailable": "Publiceren is op dit moment niet mogelijk voor deze winkel, dus er is niets gepubliceerd. Probeer het over een paar minuten opnieuw. Blijft dit gebeuren, neem dan contact op met support.",
       "installationChanged": "Insignia is opnieuw geïnstalleerd nadat deze publicatie was gestart, dus er is niets gepubliceerd. Laad de pagina opnieuw en publiceer daarna opnieuw.",
       "shopCurrencyChanged": "De winkelvaluta is gewijzigd nadat dit concept is gemaakt. Laad de pagina opnieuw om je prijzen in de nieuwe valuta te controleren. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",

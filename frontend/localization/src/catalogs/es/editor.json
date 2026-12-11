@@ -1227,7 +1227,7 @@
       "geometryInvalid": "Una posición no cabe en su vista, o hace referencia a una vista o variante que ya no existe. Ajusta el área y vuelve a guardar.",
       "publicationIncomplete": "Esta configuración aún no está lista para publicarse: {{reason}}",
       "planFeatureRequired": "Tu plan de Insignia no incluye todo lo que usa esta configuración. Revisa tu plan en Facturación y vuelve a publicar.",
-      "logoLaterPlanRequired": "Los pedidos sin diseño requieren Insignia Pro. Desactiva esta opción para este producto o cámbiate a Insignia Pro en Facturación y vuelve a publicar.",
+      "logoLaterPlanRequired": "Los pedidos sin diseño requieren Insignia Pro. Desactiva «Permitir pedidos sin diseño» para este producto o cámbiate a Insignia Pro en Facturación y vuelve a publicar.",
       "publicationUnavailable": "Ahora mismo no se puede publicar en esta tienda, así que no se ha publicado nada. Vuelve a intentarlo en unos minutos. Si sigue ocurriendo, contacta con soporte.",
       "installationChanged": "Insignia se reinstaló después de iniciar esta publicación, así que no se ha publicado nada. Recarga la página y vuelve a publicar.",
       "shopCurrencyChanged": "La moneda de la tienda cambió después de crear este borrador. Recarga la página para revisar tus precios en la nueva moneda. Al recargar se descartan los cambios que no hayas guardado.",

@@ -1095,7 +1095,7 @@
       "geometryInvalid": "Eine Veredelungsposition passt nicht in ihre Ansicht oder verweist auf eine Ansicht oder Variante, die es nicht mehr gibt. Passen Sie den Bereich an und speichern Sie danach erneut.",
       "publicationIncomplete": "Diese Konfiguration ist noch nicht bereit zur Veröffentlichung: {{reason}}",
       "planFeatureRequired": "Ihr Insignia-Tarif umfasst nicht alles, was diese Konfiguration verwendet. Prüfen Sie Ihren Tarif unter Abrechnung und veröffentlichen Sie dann erneut.",
-      "logoLaterPlanRequired": "Bestellungen ohne Motiv erfordern Insignia Pro. Deaktivieren Sie diese Option für dieses Produkt oder wechseln Sie unter Abrechnung zu Insignia Pro und veröffentlichen Sie dann erneut.",
+      "logoLaterPlanRequired": "Bestellungen ohne Motiv erfordern Insignia Pro. Deaktivieren Sie „Bestellungen ohne Motiv erlauben“ für dieses Produkt oder wechseln Sie unter Abrechnung zu Insignia Pro und veröffentlichen Sie dann erneut.",
       "publicationUnavailable": "Veröffentlichen ist für diesen Shop gerade nicht möglich, daher wurde nichts veröffentlicht. Versuchen Sie es in einigen Minuten erneut. Wenn das Problem bleibt, wenden Sie sich an den Support.",
       "installationChanged": "Insignia wurde neu installiert, nachdem diese Veröffentlichung begonnen hatte, daher wurde nichts veröffentlicht. Laden Sie die Seite neu und veröffentlichen Sie dann erneut.",
       "shopCurrencyChanged": "Die Shopwährung hat sich geändert, nachdem dieser Entwurf erstellt wurde. Laden Sie die Seite neu, um Ihre Preise in der neuen Währung zu prüfen. Beim Neuladen gehen die nicht gespeicherten Änderungen verloren.",
