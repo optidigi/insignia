@@ -269,14 +269,14 @@ export async function purchaseFixture(
  * One order line carrying an Insignia marker that verification could not bind. The store records
  * only orders with markers (or an existing purchase), so fixtures of failed verification need one.
  */
-export function unverifiedCustomizedLine(originalUnitPriceMinor = '0') {
+export function unverifiedCustomizedLine() {
   return {
     lineId: 'gid://shopify/LineItem/1',
     productId: 'gid://shopify/Product/1',
     variantId: 'gid://shopify/ProductVariant/1',
     quantity: 1,
     currentQuantity: 1,
-    originalUnitPriceMinor,
+    originalUnitPriceMinor: '0',
     sellingPlanId: null,
     attributes: [{ key: '_insignia_line_v3', value: 'unverified-carrier' }],
   };

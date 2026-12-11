@@ -1072,6 +1072,58 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(purchase.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
     expect(edited.listed.map((row) => row?.purchaseId)).toEqual([purchase.purchaseId]);
 
+    // A marker on a line the merchant removed by an edit still makes the order customized.
+    const removedMarked = await reconcileThroughApplication(
+      await ordinaryOrder((value) => {
+        value.edited = true;
+        value.updatedAt = '2026-10-13T10:00:30.000Z';
+        value.lines = [
+          ...value.lines,
+          {
+            lineId: 'gid://shopify/LineItem/2',
+            productId: 'gid://shopify/Product/2',
+            variantId: 'gid://shopify/ProductVariant/2',
+            quantity: 1,
+            currentQuantity: 0,
+            originalUnitPriceMinor: '0',
+            sellingPlanId: null,
+            attributes: marker,
+          },
+        ];
+      }),
+    );
+    const removed = requirePurchase(removedMarked.result as Parameters<typeof requirePurchase>[0]);
+    expect(removed.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(removedMarked.listed.map((row) => row?.purchaseId)).toEqual([removed.purchaseId]);
+
+    // An existing unbound purchase re-read without markers is kept: marker presence is not stored,
+    // so a known row cannot be told apart from a customized order whose markers were edited away.
+    const unboundOrder = await ordinaryOrder(undefined, marker);
+    const unbound = requirePurchase(
+      await repo.reconcile({
+        order: unboundOrder,
+        bindings: [],
+        exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE',
+        firstPaidAt: null,
+      }),
+    );
+    const reread = requirePurchase(
+      await repo.reconcile({
+        order: {
+          ...unboundOrder,
+          updatedAt: '2026-10-13T10:00:30.000Z',
+          lines: unboundOrder.lines.map((line) => ({ ...line, attributes: [] })),
+        },
+        bindings: [],
+        exception: null,
+        firstPaidAt: '2026-10-13T10:00:00.000Z',
+      }),
+    );
+    expect(reread.purchaseId).toBe(unbound.purchaseId);
+    expect((await repo.list({ ...unboundOrder, kind: 'merchant' })).map((row) => row?.purchaseId)).toEqual([
+      unbound.purchaseId,
+    ]);
+
     // A known purchase that later loses its markers still records the new exception.
     const { input } = await bound();
     const original = requirePurchase(await repo.reconcile(input));
