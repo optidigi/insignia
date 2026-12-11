@@ -89,6 +89,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       readDataRequest: unexpected,
       exportOrder: unexpected,
       processInbox: unexpected,
+      recoverPending: unexpected,
       ...overrides.customerPrivacy,
     },
     usageLedger: {

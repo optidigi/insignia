@@ -595,4 +595,51 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
       requestedOrderCount: 1,
     });
   });
+  it('recovery stages a privacy receipt whose queue job is exhausted, with backoff and an overdue count (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    await order(f, '7001');
+    const inbox = await receive(f.shopifyShopId, ['7001'], 'redact');
+    const fences = async () =>
+      (
+        await sql`SELECT 1 FROM customer_order_erasure_fences WHERE shop_id=${f.shopId} AND order_id='gid://shopify/Order/7001'`.execute(
+          db,
+        )
+      ).rows.length;
+    const inboxState = async () =>
+      (await sql<{ state: string }>`SELECT state FROM inbox_messages WHERE id=${inbox}::uuid`.execute(db)).rows[0]
+        ?.state;
+    // The last queue attempt fails transiently; pg-boss will not run it again.
+    await db.transaction().execute(async (transaction) => {
+      await sql`SELECT 1 FROM inbox_messages WHERE id=${inbox}::uuid FOR UPDATE`.execute(transaction);
+      await expect(repo.processInbox(inbox)).rejects.toMatchObject({ code: '55P03' });
+    });
+    // A receipt inside the queue's own retry window is left to the queue.
+    expect(await repo.recoverPending(100)).toMatchObject({ recovered: 0 });
+    expect(await inboxState()).toBe('pending');
+    await sql`UPDATE inbox_messages SET received_at=received_at-interval '2 hours' WHERE id=${inbox}::uuid`.execute(db);
+    // Contention during recovery leaves it pending, counted overdue, and backed off.
+    await db.transaction().execute(async (transaction) => {
+      await sql`SELECT 1 FROM inbox_messages WHERE id=${inbox}::uuid FOR SHARE`.execute(transaction);
+      const contended = await repo.recoverPending(100);
+      expect(contended.failed).toBeGreaterThanOrEqual(1);
+      expect(contended.overdue).toBeGreaterThanOrEqual(1);
+    });
+    const backedOff = await repo.recoverPending(100);
+    expect(backedOff.overdue).toBeGreaterThanOrEqual(1);
+    expect(await inboxState()).toBe('pending');
+    expect(await fences()).toBe(0);
+    await sql`UPDATE shopify_webhook_deliveries SET queue_recovery_selected_at=clock_timestamp()-interval '1 hour' WHERE inbox_id=${inbox}::uuid`.execute(
+      db,
+    );
+    expect((await repo.recoverPending(100)).recovered).toBeGreaterThanOrEqual(1);
+    expect(await inboxState()).toBe('processed');
+    expect(await fences()).toBe(1);
+    // Idempotent: a processed receipt is never selected again.
+    await sql`UPDATE shopify_webhook_deliveries SET queue_recovery_selected_at=NULL WHERE inbox_id=${inbox}::uuid`.execute(
+      db,
+    );
+    await repo.recoverPending(100);
+    expect(await fences()).toBe(1);
+  });
 });

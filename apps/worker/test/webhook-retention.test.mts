@@ -1060,6 +1060,24 @@ test('restricted consumer grants permit only required retention and queue metada
       ).rows[0].allowed,
       false,
     );
+    // #863: privacy recovery runs on the existing queue and privacy grants alone.
+    const redact = await f.core.webhooks.receive({
+      shopDomain: domain,
+      topic: 'customers/redact',
+      apiVersion: '2026-07',
+      deliveryId: randomUUID(),
+      triggeredAt: new Date(),
+      eventId: null,
+      name: null,
+      rawBody: Buffer.from('{"shop_id":123,"customer":{"id":1},"orders_to_redact":[99]}'),
+    });
+    await f.pool.query(`UPDATE inbox_messages SET received_at=received_at-interval '2 hours' WHERE id=$1`, [redact.id]);
+    const recovery = await durableHandlers.recoverCustomerPrivacy(restrictedCore, restrictedQueue);
+    assert.deepEqual(recovery, { recovered: 1, failed: 0, overdue: 0 });
+    assert.equal(
+      required(await f.pool.query('SELECT state FROM inbox_messages WHERE id=$1', [redact.id])).rows[0].state,
+      'processed',
+    );
     await restrictedQueue.ensureWebhookEnqueued(f.receipt.id);
     await f.pool.query(
       `UPDATE inbox_messages SET purge_after=clock_timestamp()+interval '20 milliseconds' WHERE id=$1`,

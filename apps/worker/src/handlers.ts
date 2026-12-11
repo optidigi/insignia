@@ -118,6 +118,19 @@ export async function maintainCustomerPrivacy(core: DurableCore, queue: PgBossRu
   reportHeld(held, queue.observability.logger, 'ShopPrivacyAuthorityRequired', blockedShopErasures);
 }
 
+/** #863: a privacy receipt whose queue job is exhausted is re-run here until staged. Receipts still
+ * pending after an hour alert while their bytes are retained, before PrivacyRetentionBlocked. */
+export async function recoverCustomerPrivacy(
+  core: DurableCore,
+  queue: PgBossRuntime,
+  held?: HeldRowReporter,
+): Promise<{ recovered: number; failed: number; overdue: number }> {
+  const result = await core.customerPrivacy.recoverPending(100);
+  if (result.overdue) queue.observability.metrics.queue('failure');
+  reportHeld(held, queue.observability.logger, 'PrivacyReceiptUnprocessed', result.overdue);
+  return result;
+}
+
 /** Independent from unrelated transport expiry failures. */
 export async function recoverUninstallPrivacy(core: DurableCore) {
   await core.uninstallPrivacy.recoverPending(100);
