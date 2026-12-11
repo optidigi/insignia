@@ -351,6 +351,12 @@ test('CI runs the frontend gate and the browser suites with their pinned tools',
     workflow,
     /corepack pnpm --filter @insignia\/designer exec playwright install --with-deps "\$\{browsers\[@\]\}"/,
   );
+  // The empty-apt-source repair (actions/runner-images#15501) must run before Playwright calls apt.
+  assert.ok(
+    workflow.indexOf('sudo bash scripts/ci/repair-apt-sources.sh') > 0 &&
+      workflow.indexOf('sudo bash scripts/ci/repair-apt-sources.sh') <
+        workflow.indexOf('exec playwright install --with-deps'),
+  );
   assert.match(workflow, /suite: workspace-ui\n\s+browsers: chromium firefox/);
   assert.match(workflow, /suite: storefront\n\s+shard: 1\/3\n\s+browsers: chromium firefox/);
   assert.match(workflow, /theme check --path extensions\/insignia-theme --config theme-check:theme-app-extension/);
