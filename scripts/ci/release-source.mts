@@ -38,6 +38,7 @@ export type Run = {
   conclusion: string | null;
   created_at: string;
   head_repository: { full_name: string } | null;
+  run_attempt: number;
 };
 export type Job = { name: string; conclusion: string | null };
 export type Artifact = { name: string; expired: boolean };
@@ -70,8 +71,12 @@ export function archivesPresent(artifacts: Artifact[], id: number) {
   );
 }
 
-/** The marker a `reused` push run keeps: its own run id, then the merge-group run it reused. */
-export const markerPattern = (runId: number) => new RegExp(`^release-source-${runId}-(\\d+)$`);
+/**
+ * The marker a `reused` push run attempt keeps: its own run id and attempt, then the merge-group run it
+ * reused. Artifacts of earlier attempts survive a re-run, so only the triggering attempt's marker counts.
+ */
+export const markerPattern = (runId: number, attempt: number) =>
+  new RegExp(`^release-source-${runId}-${attempt}-(\\d+)$`);
 
 export async function qualifies(github: Github, run: Run, repository: string, sha: string) {
   return (
@@ -93,8 +98,9 @@ export async function reusableMergeGroup(github: Github, repository: string, sha
 }
 
 /**
- * images.yml: the run whose archives to publish for the successful push run `trigger` of `sha`.
- * A `reused` push names its merge-group run in a marker; that exact run must still qualify. Without a
+ * images.yml: the run whose archives to publish for the successful push run `trigger` of `sha` (its
+ * latest attempt, which triggered custody). A `reused` attempt names its merge-group run in a marker;
+ * that exact run must still qualify. Without a
  * marker the push run ran its own jobs: null when it built no archives (docs route), else it must
  * qualify. Anything else throws, so custody fails instead of reporting success without images.
  */
@@ -105,9 +111,12 @@ export async function publicationSource(github: Github, repository: string, sha:
   const marked = new Set(
     (await github.artifacts(trigger))
       .filter((artifact) => !artifact.expired)
-      .flatMap((artifact) => markerPattern(trigger).exec(artifact.name)?.[1] ?? []),
+      .flatMap((artifact) => markerPattern(trigger, run.run_attempt).exec(artifact.name)?.[1] ?? []),
   );
-  if (marked.size > 1) throw new Error(`Run ${trigger} names more than one source run: ${[...marked].join(', ')}`);
+  if (marked.size > 1)
+    throw new Error(
+      `Run ${trigger} attempt ${run.run_attempt} names more than one source run: ${[...marked].join(', ')}`,
+    );
   const [source] = marked;
   if (source) {
     const reused = await github.run(Number(source));

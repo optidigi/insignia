@@ -5,8 +5,8 @@ name: CI
 # is full), builds the workspace once and shares it with every later job. Merge groups always package
 # and keep the release archives. The merge queue fast-forwards main to the merge-group commit, so a
 # full-route push of a commit whose merge-group run still qualifies (scripts/ci/release-source.mts)
-# takes the `reused` route: it runs nothing again and names that run in a release-source marker, whose
-# archives release image custody (images.yml) publishes. A full-route push runs everything itself when
+# takes the `reused` route: it runs nothing again and names that run in a release-source marker of this
+# attempt, whose archives release image custody (images.yml) publishes. A full-route push runs everything itself when
 # the lookup times out or errors, when that run's archives expired or are missing, or when the commit's
 # last merge-group entry took the docs route (a batched queue merge).
 on:
@@ -85,7 +85,7 @@ jobs:
         if: steps.route.outputs.route == 'reused'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-source-${{ github.run_id }}-${{ steps.route.outputs.source }}
+          name: release-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.route.outputs.source }}
           path: ${{ runner.temp }}/release-source
           if-no-files-found: error
           retention-days: 7

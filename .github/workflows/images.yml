@@ -3,9 +3,10 @@ name: Release image custody
 # Durable image custody (owner decision D6). After a successful CI run (ci.yml) for a push to main,
 # copy the exact qualified image archives of that commit to GHCR: the five app images (private) and
 # the marketing site image insignia-site (public). The archives come from a CI run that qualifies for
-# exactly that commit (scripts/ci/release-source.mts): the merge-group run a `reused` push names in its
-# release-source marker, or the push run's own when it ran everything (lookup timeout or error, expired
-# or missing merge-group archives, or a batched queue merge whose last entry took the docs route).
+# exactly that commit (scripts/ci/release-source.mts): the merge-group run a `reused` push attempt names
+# in its release-source marker (only the triggering attempt's counts), or the push run's own when it ran
+# everything (lookup timeout or error, expired or missing merge-group archives, or a batched queue merge
+# whose last entry took the docs route).
 # A marked run that no longer qualifies, or a full-route push without its archives, fails; only a
 # docs-route push publishes nothing. Each gets the tag sha-<commit>; the app images also keep the
 # plain <commit> tag. Manifest digests must match their qualified archives. The inspector's

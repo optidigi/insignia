@@ -44,7 +44,7 @@ Merge groups build the release images: on the full route their packages, web-ima
 always run and keep the archives. The merge queue fast-forwards `main` to the merge-group commit, so the
 push to `main` [reuses](../../scripts/ci/release-source.mts) that run while it qualifies (successful,
 every archive job green, no archive expired): it takes the `reused` route, runs no suite again and
-keeps a `release-source` marker naming that run. The push runs everything and keeps its own archives
+keeps a `release-source-<run>-<attempt>-<source>` marker naming that run for this attempt. The push runs everything and keeps its own archives
 when the lookup times out or fails, when the merge-group archives expired or are missing (a re-run
 days later), or when the commit's last merge-group entry took the docs route (a batched queue merge).
 Pull requests run the packaging jobs only when they touch the

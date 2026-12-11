@@ -24,6 +24,7 @@ const run = (id: number, changes: Partial<Run> = {}): Run => ({
   conclusion: 'success',
   created_at: `2026-12-11T10:00:${String(id).padStart(2, '0')}Z`,
   head_repository: { full_name: repository },
+  run_attempt: 1,
   ...changes,
 });
 const archived: Job[] = archiveJobs.map((name) => ({ name, conclusion: 'success' }));
@@ -84,8 +85,8 @@ test('an expired or missing archive means the push runs everything again', async
 });
 
 const push = (id: number, changes: Partial<Run> = {}) => run(id, { event: 'push', ...changes });
-const marker = (trigger: number, source: number): Artifact => ({
-  name: `release-source-${trigger}-${source}`,
+const marker = (trigger: number, source: number, attempt = 1): Artifact => ({
+  name: `release-source-${trigger}-${attempt}-${source}`,
   expired: false,
 });
 const publish = (runs: Run[], trigger: number, jobs?: Record<number, Job[]>, artifacts?: Record<number, Artifact[]>) =>
@@ -104,6 +105,32 @@ test('custody publishes exactly the merge-group run a reused push names, and fai
   );
   // A marker of another run is ignored.
   assert.equal(await publish([run(1), push(5)], 5, { 5: [] }, { 5: [marker(4, 1)] }), null);
+});
+
+test('only the triggering attempt of the push run names its source', async () => {
+  // Attempt 1 reused merge group 1; days later its archives expired and attempt 2 ran everything itself.
+  const expired = { 1: archives(1).map((a) => ({ ...a, expired: true })) };
+  assert.equal(
+    await publish(
+      [run(1), push(5, { run_attempt: 2 })],
+      5,
+      {},
+      { ...expired, 5: [marker(5, 1, 1), ...archives(5, 2)] },
+    ),
+    5,
+  );
+  // Markers of two attempts: the triggering (latest) attempt's wins.
+  assert.equal(
+    await publish(
+      [run(1), run(2), push(5, { run_attempt: 2 })],
+      5,
+      { 5: [] },
+      { 5: [marker(5, 1, 1), marker(5, 2, 2)] },
+    ),
+    2,
+  );
+  // A marker of a later attempt than the triggering one is ignored too.
+  assert.equal(await publish([run(1), push(5)], 5, { 5: [] }, { 5: [marker(5, 1, 2)] }), null);
 });
 
 test('without a marker custody publishes the push run itself, nothing for a docs route, and fails otherwise', async () => {
@@ -126,6 +153,9 @@ test('ci.yml and images.yml use this rule and name every archive job and family'
     assert.ok(images.includes(family), family);
   }
   assert.match(ci, /node scripts\/ci\/release-source\.mts --sha "\$GITHUB_SHA" --reuse --wait \d+/);
-  assert.match(ci, /name: release-source-\$\{\{ github\.run_id \}\}-\$\{\{ steps\.route\.outputs\.source \}\}\n/);
+  assert.match(
+    ci,
+    /name: release-source-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}-\$\{\{ steps\.route\.outputs\.source \}\}\n/,
+  );
   assert.match(images, /node scripts\/ci\/release-source\.mts --sha "\$SOURCE_SHA" --trigger "\$RUN_ID"/);
 });
