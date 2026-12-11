@@ -595,4 +595,133 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
       requestedOrderCount: 1,
     });
   });
+  it('recovery stages a privacy receipt whose queue job is exhausted, with backoff and an overdue count (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    await order(f, '7001');
+    const inbox = await receive(f.shopifyShopId, ['7001'], 'redact');
+    const fences = async () =>
+      (
+        await sql`SELECT 1 FROM customer_order_erasure_fences WHERE shop_id=${f.shopId} AND order_id='gid://shopify/Order/7001'`.execute(
+          db,
+        )
+      ).rows.length;
+    const inboxState = async () =>
+      (await sql<{ state: string }>`SELECT state FROM inbox_messages WHERE id=${inbox}::uuid`.execute(db)).rows[0]
+        ?.state;
+    // The last queue attempt fails transiently; pg-boss will not run it again.
+    await db.transaction().execute(async (transaction) => {
+      await sql`SELECT 1 FROM inbox_messages WHERE id=${inbox}::uuid FOR UPDATE`.execute(transaction);
+      await expect(repo.processInbox(inbox)).rejects.toMatchObject({ code: '55P03' });
+    });
+    // A receipt inside the queue's own retry window is left to the queue.
+    expect(await repo.recoverPending(100)).toMatchObject({ recovered: 0 });
+    expect(await inboxState()).toBe('pending');
+    await sql`UPDATE inbox_messages SET received_at=received_at-interval '2 hours' WHERE id=${inbox}::uuid`.execute(db);
+    // Contention during recovery leaves it pending, counted overdue, and backed off.
+    await db.transaction().execute(async (transaction) => {
+      await sql`SELECT 1 FROM inbox_messages WHERE id=${inbox}::uuid FOR SHARE`.execute(transaction);
+      const contended = await repo.recoverPending(100);
+      expect(contended.failed).toBeGreaterThanOrEqual(1);
+      expect(contended.overdue).toBeGreaterThanOrEqual(1);
+    });
+    const backedOff = await repo.recoverPending(100);
+    expect(backedOff.overdue).toBeGreaterThanOrEqual(1);
+    expect(await inboxState()).toBe('pending');
+    expect(await fences()).toBe(0);
+    await sql`UPDATE shopify_webhook_deliveries SET queue_recovery_selected_at=clock_timestamp()-interval '1 hour' WHERE inbox_id=${inbox}::uuid`.execute(
+      db,
+    );
+    expect((await repo.recoverPending(100)).recovered).toBeGreaterThanOrEqual(1);
+    expect(await inboxState()).toBe('processed');
+    expect(await fences()).toBe(1);
+    // Idempotent: a processed receipt is never selected again.
+    await sql`UPDATE shopify_webhook_deliveries SET queue_recovery_selected_at=NULL WHERE inbox_id=${inbox}::uuid`.execute(
+      db,
+    );
+    await repo.recoverPending(100);
+    expect(await fences()).toBe(1);
+  });
+  async function backdate(inbox: string) {
+    await sql`UPDATE inbox_messages SET received_at=received_at-interval '2 hours' WHERE id=${inbox}::uuid`.execute(db);
+  }
+  async function settled(inbox: string) {
+    return (
+      await sql<{ state: string; operation: string | null }>`SELECT inbox.state,receipt.operation
+        FROM inbox_messages inbox LEFT JOIN customer_privacy_receipts receipt ON receipt.inbox_id=inbox.id
+        WHERE inbox.id=${inbox}::uuid`.execute(db)
+    ).rows[0];
+  }
+  it('recovery records a data request for merchant export (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    const purchaseId = await order(f, '7002');
+    const inbox = await receive(f.shopifyShopId, ['7002'], 'request', 'customers/data_request');
+    await backdate(inbox);
+    const result = await repo.recoverPending(100);
+    expect(result.failures).toEqual([]);
+    expect(await settled(inbox)).toEqual({ state: 'processed', operation: 'DATA_REQUEST_PENDING_EXPORT' });
+    const manifest = await repo.readDataRequest({ shopId: f.shopId, installationGeneration: '1' }, inbox);
+    expect(manifest).toMatchObject({ orders: [{ orderId: 'gid://shopify/Order/7002', purchaseId }] });
+  });
+  it('recovery settles shop/redact for an installed shop as blocked, without a shop fence (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    await sql`UPDATE shops SET shop_domain=shop_id||'.myshopify.com' WHERE shop_id=${f.shopId}`.execute(db);
+    const inbox = await receive(
+      f.shopifyShopId,
+      [],
+      'redact',
+      'shop/redact',
+      `{"shop_id":${f.shopifyShopId},"shop_domain":"${f.shopId}.myshopify.com"}`,
+    );
+    await backdate(inbox);
+    expect((await repo.recoverPending(100)).failures).toEqual([]);
+    expect(await settled(inbox)).toEqual({ state: 'processed', operation: 'SHOP_ERASURE_BLOCKED' });
+    expect((await sql`SELECT 1 FROM shop_privacy_fences WHERE shop_id=${f.shopId}`.execute(db)).rows).toHaveLength(0);
+  });
+  it('a held shop lock fails one recovery attempt after the bounded wait instead of stalling the pass (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    await order(f, '7003');
+    const inbox = await receive(f.shopifyShopId, ['7003'], 'redact');
+    await backdate(inbox);
+    await db.transaction().execute(async (transaction) => {
+      await sql`SELECT 1 FROM shops WHERE shop_id=${f.shopId} FOR UPDATE`.execute(transaction);
+      const started = Date.now();
+      const result = await repo.recoverPending(100);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(result.failures.filter((failure) => failure.inboxId === inbox)).toEqual([
+        { inboxId: inbox, error: expect.objectContaining({ code: '55P03' }) },
+      ]);
+    });
+    expect(await settled(inbox)).toEqual({ state: 'pending', operation: null });
+  });
+  it('recovery neither selects nor counts order receipts or privacy receipts whose bytes are gone (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    const baseline = (await repo.recoverPending(100)).overdue;
+    const paid = await receive(f.shopifyShopId, [], 'redact', 'orders/paid', '{"id":7004}');
+    const expired = await receive(f.shopifyShopId, ['7005'], 'redact');
+    const erased = await receive(f.shopifyShopId, ['7006'], 'redact');
+    const ids = [paid, expired, erased];
+    await sql`UPDATE inbox_messages SET state='failed',received_at=received_at-interval '2 hours'
+      WHERE id=ANY(${ids}::uuid[])`.execute(db);
+    await sql`UPDATE inbox_messages SET purge_after=collected_at+interval '1 millisecond' WHERE id=${expired}::uuid`.execute(
+      db,
+    );
+    await sql`UPDATE inbox_messages SET payload=''::bytea,erasure_state='erased' WHERE id=${erased}::uuid`.execute(db);
+    const result = await repo.recoverPending(100);
+    expect(result.overdue).toBe(baseline);
+    expect(result.failures.filter((failure) => ids.includes(failure.inboxId))).toEqual([]);
+    const rows = (
+      await sql<{
+        state: string;
+        selected: Date | null;
+      }>`SELECT inbox.state,delivery.queue_recovery_selected_at AS selected
+        FROM inbox_messages inbox JOIN shopify_webhook_deliveries delivery ON delivery.inbox_id=inbox.id
+        WHERE inbox.id=ANY(${ids}::uuid[])`.execute(db)
+    ).rows;
+    expect(rows).toEqual(ids.map(() => ({ state: 'failed', selected: null })));
+  });
 });

@@ -5,6 +5,7 @@ import { createWorkerFailureReporter } from './failure-detail.js';
 import {
   maintainCustomerPrivacy,
   maintainWebhookRetention,
+  recoverCustomerPrivacy,
   recoverPendingUninstalls,
   recoverUninstallPrivacy,
 } from './handlers.js';
@@ -79,6 +80,10 @@ export function createWorkerReconciliation(input: {
   };
   const maintenance = pass([
     { errorClass: 'UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE', run: () => recoverUninstallPrivacy(input.core) },
+    {
+      errorClass: 'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE',
+      run: () => recoverCustomerPrivacy(input.core, input.queue, held),
+    },
     {
       errorClass: 'CUSTOMER_PRIVACY_CLEANUP_UNAVAILABLE',
       run: () => maintainCustomerPrivacy(input.core, input.queue, held),

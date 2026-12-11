@@ -611,6 +611,7 @@ const RUNTIME_ERROR_CLASSES = [
   'WebhookQueueExhausted',
   'TransientPayloadExpiredUnresolved',
   'PrivacyRetentionBlocked',
+  'PrivacyReceiptUnprocessed',
   'UnknownPayloadRetentionBlocked',
   'UnsupportedPayloadRetentionBlocked',
   'UninstallRecoveryUnresolved',
@@ -630,6 +631,7 @@ const RUNTIME_ERROR_CLASSES = [
   'QueueRuntimeError',
   'UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE',
   'CUSTOMER_PRIVACY_CLEANUP_UNAVAILABLE',
+  'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE',
   'SHOP_PRIVACY_FINALIZATION_UNAVAILABLE',
   'SHOP_PRIVACY_DEPENDENCY_PENDING',
   'ShopPrivacyAuthorityRequired',
@@ -685,6 +687,15 @@ export const WORKER_FAILURE_KINDS = [
   'uninstall_subscription.unavailable',
   /** A durable purchase command refused the attempt by its fixed code (e.g. a lost claim). */
   ...providerKinds('purchase_state', ['not_found', 'conflict', 'invalid', 'locked', 'expired', 'not_ready'] as const),
+  /** A privacy receipt the recovery pass could not stage, by SQLSTATE class (#863). */
+  ...providerKinds('privacy_recovery', [
+    'lock_unavailable',
+    'canceled',
+    'conflict',
+    'data_invalid',
+    'refused',
+    'unexpected',
+  ] as const),
   /** Not a classified failure; `errorSite` names where it was thrown. */
   'unexpected.error',
 ] as const;

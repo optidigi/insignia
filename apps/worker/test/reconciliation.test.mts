@@ -75,6 +75,10 @@ function fixture(): Omit<Input, 'queue'> & {
       async cleanupInboxes() {
         return 0;
       },
+      async recoverPending(limit) {
+        assert.equal(limit, 100);
+        return { recovered: 0, failed: 0, overdue: 0, failures: [] };
+      },
       async blockedShopErasureCount() {
         return 0;
       },
@@ -150,6 +154,81 @@ test('privacy cleanup failure cannot suppress ordinary transport retention or in
   assert.ok(input.seen.includes('artwork-cleanup'));
   assert.ok(input.seen.includes('shop-privacy-finalization'));
   assert.ok(input.errors.some((entry) => entry.metadata?.errorClass === 'CUSTOMER_PRIVACY_CLEANUP_UNAVAILABLE'));
+});
+
+test('privacy receipt recovery runs every pass, logs each failure by class and reports overdue receipts (#863)', async () => {
+  const input = fixture();
+  let overdue = 2,
+    calls = 0,
+    failures = 0;
+  input.core.customerPrivacy.recoverPending = async (limit) => {
+    assert.equal(limit, 100);
+    calls++;
+    const lock = Object.assign(new Error('could not obtain lock'), { code: '55P03' });
+    const invalid = Object.assign(new Error('private payload text'), { code: '22P02' });
+    return {
+      recovered: 1,
+      failed: 2,
+      overdue,
+      failures: [
+        { inboxId: '00000000-0000-4000-8000-000000000001', error: lock },
+        { inboxId: '00000000-0000-4000-8000-000000000002', error: invalid },
+      ],
+    };
+  };
+  const warnings: unknown[] = [];
+  input.queue.observability.logger.warn = (event, metadata) => warnings.push({ event, metadata });
+  input.queue.removeExpiredWebhookJob = async () => true;
+  input.queue.observability.metrics.queue = (outcome) => {
+    if (outcome === 'failure') failures++;
+  };
+  const maintenance = createWorkerReconciliation(input);
+  await maintenance.runOnce();
+  assert.equal(calls, 1);
+  assert.equal(failures, 1);
+  assert.deepEqual(
+    input.errors.filter((entry) => entry.metadata?.errorClass === 'PrivacyReceiptUnprocessed'),
+    [{ event: 'queue_job_rejected', metadata: { errorClass: 'PrivacyReceiptUnprocessed', count: 2 } }],
+  );
+  // Each failed receipt logs its id and fixed SQLSTATE class only: a lock wait warns, bad data is an error.
+  assert.deepEqual(warnings, [
+    {
+      event: 'queue_job_rejected',
+      metadata: {
+        errorClass: 'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE',
+        inboxId: '00000000-0000-4000-8000-000000000001',
+        failureKind: 'privacy_recovery.lock_unavailable',
+      },
+    },
+  ]);
+  assert.deepEqual(
+    input.errors.filter((entry) => entry.metadata?.errorClass === 'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE'),
+    [
+      {
+        event: 'queue_job_rejected',
+        metadata: {
+          errorClass: 'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE',
+          inboxId: '00000000-0000-4000-8000-000000000002',
+          failureKind: 'privacy_recovery.data_invalid',
+        },
+      },
+    ],
+  );
+  assert.ok(!JSON.stringify([warnings, input.errors]).includes('private payload text'));
+  overdue = 0;
+  await maintenance.runOnce();
+  assert.equal(calls, 2);
+  assert.equal(failures, 2, 'failed receipts count as a queue failure even when none is overdue');
+  // A recovery failure is reported under its own class and cannot block later maintenance.
+  input.core.customerPrivacy.recoverPending = async () => {
+    throw new Error('privacy recovery unavailable');
+  };
+  input.seen.length = 0;
+  await maintenance.runOnce();
+  assert.ok(input.seen.includes('payload-erasure'));
+  assert.ok(input.seen.includes('shop-privacy-finalization'));
+  assert.ok(input.errors.some((entry) => entry.metadata?.errorClass === 'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE'));
+  await maintenance.stop();
 });
 
 test('persistent expired-job removal failure never blocks independent uninstall recovery or artwork erasure', async () => {
@@ -558,6 +637,7 @@ test('every class reconciliation reports reaches the operator through the real l
   // Pass 1: every maintenance operation fails.
   input.core.uninstallPrivacy.recoverPending = fail;
   input.core.customerPrivacy.cleanupInboxes = fail;
+  input.core.customerPrivacy.recoverPending = fail;
   input.core.webhooks.eraseExpiredPayloads = fail;
   input.core.webhooks.selectUninstallRecoveryIds = fail;
   input.core.purchases.cleanupDue = fail;
@@ -585,6 +665,7 @@ test('every class reconciliation reports reaches the operator through the real l
     activeGenerationHoldCount: 1,
     unrecoveredBlockedReceiptCount: 0,
   });
+  input.core.customerPrivacy.recoverPending = async () => ({ recovered: 0, failed: 0, overdue: 1, failures: [] });
   const erase = clean.core.webhooks.eraseExpiredPayloads;
   input.core.webhooks.eraseExpiredPayloads = async (limit) => ({
     ...(await erase(limit)),
@@ -598,7 +679,7 @@ test('every class reconciliation reports reaches the operator through the real l
   await maintenance.runOnce();
   await maintenance.stop();
 
-  assert.equal(emitted.length, 18);
+  assert.equal(emitted.length, 20);
   assert.ok(emitted.every((errorClass) => typeof errorClass === 'string'));
   assert.deepEqual(
     lines.filter((line) => line.level === 50).map((line) => [line.event, line.errorClass]),
