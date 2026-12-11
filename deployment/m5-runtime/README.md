@@ -432,7 +432,7 @@ Then deploy that image ID through the usual qualified path, exactly as with a lo
 
 ### Promote to production (owner)
 
-Production follows `:stable`. Moving it for a release with app changes needs the owner's go (only Renovate-only releases move it automatically), and this check promotes nothing.
+Production follows `:stable`. Agents may move it to a staging-verified commit once this check passes ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); Renovate-only releases also move it automatically. The check itself promotes nothing.
 
 [promote-check.mts](../../scripts/release/promote-check.mts) is a read-only preflight for one commit. It writes nothing and never connects to a database. It checks that:
 
@@ -457,8 +457,8 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
      --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification '<INSIGNIA_EUR_NL_QUALIFICATION, or "" for EUR off>' \
      --ledger ~/prod-ledger.txt
    ```
-3. Apply any missing migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. Then run the check again.
-4. With the owner's go, set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
+3. Apply any missing migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. A production migration needs the owner's go. Then run the check again.
+4. Set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
 
 ## Apply a migration through the guarded schema owner
 
