@@ -6,9 +6,9 @@ The last resubmission was on 30 November 2026. Review is paused. The Partner Das
 
 ## 9 December review feedback
 
-Shopify reported the behavior below. The Market switch and Browse files fixes are active on Staging 5.
+Shopify reported the behavior below. The Market switch and Browse files fixes are active on Staging 5 and production.
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
-Production promotion and independent reviewer access remain open.
+The independent reviewer walkthrough and exact reviewer localization path remain open.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
 | Requirement | Reviewer finding and resubmission check |
@@ -20,7 +20,7 @@ Production promotion and independent reviewer access remain open.
 Earlier December feedback covered embedded launch under browser restrictions, order scopes and artwork
 selection. A fresh dev-store install passed. Observe the next fresh review-store install for the
 credential rejection tracked in [#790](https://github.com/Optidigi/insignia/issues/790).
-The 1 December Products/Billing fix is merged and verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
+The 1 December Products/Billing fix is deployed in production and was verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
 
 ### 10 December staging verification
 
@@ -53,9 +53,9 @@ The 1 December Products/Billing fix is merged and verified on staging. [#781](ht
   was unavailable. The native Safari chooser remains unverified. [#834](https://github.com/Optidigi/insignia/pull/834)
 
 The exact reviewer localization path remains open. The cause of the reviewer's reported chooser
-failure remains unconfirmed. The independent reviewer identity and walkthrough, promoted
-order-scope readback and the owner's explicit production go remain open. See
-[delivery state](state.md#active-assignment) for the production freeze and privacy hold.
+failure remains unconfirmed. The independent reviewer identity and walkthrough remain open.
+See the [production checkout and scope readback](#11-december-production-checkout-and-order-scopes)
+and the [delivery state](state.md#active-assignment) for the current privacy hold.
 
 ### 10 December Staging 5 EUR qualification
 
@@ -118,8 +118,19 @@ The audit used the same Shopify owner identity to inspect the production listing
 Staging 5 navigation and labels. It confirmed the listing declares that Insignia requires no
 separate account. The revised reviewer instructions are prepared in private custody. The
 independent Shopify Admin and storefront walkthrough remains open for the current review setup.
-After production promotion, refresh the installed scope readback for `read_orders` and confirm
-`read_all_orders` is absent before resubmission. The actual Shopify submission remains open.
+The [production installed-scope readback](#11-december-production-checkout-and-order-scopes) was completed after promotion. The Shopify submission remains open.
+
+### 11 December production checkout and order scopes
+
+Shopify reported `1291182505985` as sole Active and all 17 served theme assets matched the
+qualified build. Web and Worker read the same fresh verifier record. A signed USD 30.00 checkout
+and signed NL/EUR 25.00 checkout passed on the two development fixtures. Both carts were emptied
+without submitting payment or an order. Production now uses the approved EUR v2 record and tracks
+`:stable`. The EUR checkout evidence covers NL within the approved country envelope.
+
+A read-only Shopify Admin API query verified `read_orders` on both production development-store
+installations. Both omitted `read_all_orders`. The exact reviewer localization path, native Safari
+chooser and independent reviewer-equivalent walkthrough still need evidence.
 
 ### 10 December production pricing and Terms
 
