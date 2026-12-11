@@ -640,7 +640,22 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             </s-button>
           </s-empty-state>
         )}
-        {state.kind === 'ready' && page && page.products.length === 0 && (
+        {state.kind === 'ready' && page && page.products.length === 0 && page.nextCursor && (
+          <s-empty-state heading={t('products:empty.noneOnPage')}>
+            <s-paragraph slot="subheading">{t('products:empty.laterPagesMayMatch')}</s-paragraph>
+            <s-button
+              slot="primary-action"
+              variant="primary"
+              disabled={loading}
+              onClick={(): void => {
+                if (page.nextCursor) void load(appliedSearch, [...cursors, page.nextCursor]);
+              }}
+            >
+              {t('products:actions.keepSearching')}
+            </s-button>
+          </s-empty-state>
+        )}
+        {state.kind === 'ready' && page && page.products.length === 0 && !page.nextCursor && (
           <s-empty-state
             heading={
               hasCursor

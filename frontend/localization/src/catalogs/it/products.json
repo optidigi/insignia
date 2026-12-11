@@ -19,7 +19,8 @@
     "clearSelection": "Cancella la selezione",
     "firstPage": "Prima pagina",
     "showAll": "Mostra tutti i prodotti",
-    "clearFilter": "Cancella il filtro della configurazione"
+    "clearFilter": "Cancella il filtro della configurazione",
+    "keepSearching": "Continua a cercare"
   },
   "selection": {
     "selected_one": "{{formattedCount}} selezionato",
@@ -82,6 +83,7 @@
     "changeProductSearch": "Prova un altro nome di prodotto o cancella la ricerca.",
     "noProductsFound": "Nessun prodotto trovato",
     "noProductsYet": "Non ci sono ancora prodotti",
-    "addInShopify": "Aggiungi un prodotto in Shopify, poi torna qui per configurarne la personalizzazione."
+    "addInShopify": "Aggiungi un prodotto in Shopify, poi torna qui per configurarne la personalizzazione.",
+    "laterPagesMayMatch": "Potrebbero esserci prodotti corrispondenti nelle pagine successive. Continua a cercare per controllare il resto del catalogo."
   }
 }
