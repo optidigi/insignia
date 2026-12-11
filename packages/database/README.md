@@ -29,7 +29,7 @@ The real launcher isolation regression is `node --test scripts/database/isolated
 
 ## Writing a migration
 
-Staging applies new migrations automatically on deploy, one file at a time, while the previous release still serves ([runtime README](../../deployment/m5-runtime/README.md#migrations)). Write each migration for that:
+Staging applies new migrations automatically on deploy, one file at a time, while the previous release still serves ([runtime README](../../deployment/m5-runtime/README.md#release-channels)). Write each migration for that:
 
 - **Keep the previous release working (expand/contract).** Add tables, columns, functions and grants the new code needs; leave what the running release uses. Drop or tighten the old shape (the contract step) in a later merge, after the release that stops using it is deployed everywhere.
 - **Put the grants it needs inside the migration**, each guarded by role existence, as `20261009000200`, `20261014000100` and `20261112000200` do:
@@ -41,4 +41,6 @@ Staging applies new migrations automatically on deploy, one file at a time, whil
   END $$;
   ```
   In the same PR, add the same grant to that role's fresh-install provisioning file (`scripts/database/*-grants.sql`, `scripts/worker/queue-roles.sql`, `deployment/m8-journey/web-runtime-grants.sql` or `deployment/m5-runtime/signer-runtime-grants.sql`). A fresh installation runs the migrations before those files create the roles, so the guarded grant is skipped there. Do not add a separate `deployment/*-grants.sql` delta for existing installations.
-- **Mark everything else `-- insignia:manual-apply`**, on its own line at the top of the file with the reason after it: SQL that needs psql variables or roles from private custody, a separate grants file, or a step that must run after the new images start. The migrator refuses a marked file, so the staging deploy stops before the new images start. Apply it by hand on staging, with `--allow-manual`, before the merge reaches staging ([commands](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner)), and describe its steps in the runtime README. The migrator always refuses `transaction:false`; avoid it.
+- **Mark everything else `-- insignia:manual-apply`**, on its own line at the top of the file with the reason after it: SQL that needs psql variables or roles from private custody, a separate grants file, or a step that must run after the new images start. Any mention of the marker, in any case or spelling, counts. Describe the extra steps in the runtime README. The migrator always refuses `transaction:false`; avoid it.
+
+A marked migration merges normally. The staging deploy then refuses it before the new images start, and the previous release keeps serving. The migration file runs first, by hand after the merge, with `--allow-manual` and the merged commit's image; any separate grants file follows; then the deploy is rerun, and only an "after the images" step runs once the new images are up ([staging steps](../../deployment/m5-runtime/README.md#release-channels)).

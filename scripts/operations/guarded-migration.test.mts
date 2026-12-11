@@ -83,11 +83,7 @@ test('a migration marked for manual apply is refused unless the operator allows 
       join(dir, '20260101000100_b.sql'),
       '-- insignia:manual-apply needs a role from private custody\n-- migrate:up\nSELECT 2;\n-- migrate:down\n',
     );
-    // Only a line that starts with the marker counts; a mention inside another comment does not.
-    writeFileSync(
-      join(dir, '20260101000200_c.sql'),
-      '-- migrate:up\n-- unlike -- insignia:manual-apply, this runs automatically\nSELECT 3;\n-- migrate:down\n',
-    );
+    writeFileSync(join(dir, '20260101000200_c.sql'), '-- migrate:up\nSELECT 3;\n-- migrate:down\n');
     const local = readMigrations(dir);
     assert.throws(
       () => guardedMigrationSql(local, { rows: '1', last: '20260101000000' }),
@@ -96,6 +92,7 @@ test('a migration marked for manual apply is refused unless the operator allows 
     const manual = guardedMigrationSql(local, { rows: '1', last: '20260101000000', allowManual: true });
     assert.equal(manual.version, '20260101000100');
     assert.ok(manual.sql.includes('SELECT 2;'));
+    // A file without the marker gives the same SQL either way.
     assert.equal(
       guardedMigrationSql(local, { rows: '2', last: '20260101000100' }).sql,
       guardedMigrationSql(local, { rows: '2', last: '20260101000100', allowManual: true }).sql,
@@ -105,15 +102,53 @@ test('a migration marked for manual apply is refused unless the operator allows 
   }
 });
 
-test('--allow-manual is passed through by the command, and unknown options are refused', () => {
+test('the manual-apply marker fails closed: any spelling anywhere in the file is refused', () => {
+  const first = { version: '20260101000000', file: '20260101000000_a.sql', source: '-- migrate:up\nSELECT 1;\n' };
+  for (const source of [
+    '-- migrate:up\n-- unlike -- insignia:manual-apply, this runs automatically\nSELECT 2;\n',
+    '-- insignia:manual-apply: needs psql variables\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual-apply.\n-- migrate:up\nSELECT 2;\n',
+    '-- INSIGNIA:MANUAL-APPLY\n-- migrate:up\nSELECT 2;\n',
+    '-- migrate:up\n    -- insignia:manual-apply\nSELECT 2;\n',
+    '﻿-- insignia:manual-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia: manual-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual_apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia : manual apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manualapply\n-- migrate:up\nSELECT 2;\n',
+    '/* insignia:manual-apply */\n-- migrate:up\nSELECT 2;\n',
+    '-- migrate:up\nSELECT 2; /* Insignia:Manual-Apply */\n',
+  ]) {
+    const next = { version: '20260101000100', file: '20260101000100_b.sql', source };
+    assert.throws(
+      () => guardedMigrationSql([first, next], { rows: '1', last: '20260101000000' }),
+      /is marked insignia:manual-apply/,
+      JSON.stringify(source),
+    );
+    assert.ok(guardedMigrationSql([first, next], { rows: '1', last: '20260101000000', allowManual: true }).sql);
+  }
+});
+
+test('--allow-manual is passed through by the command, and anything but the two options is refused', () => {
   const script = fileURLToPath(new URL('./guarded-migration.mts', import.meta.url));
   const both = spawnSync(process.execPath, [script, '2', second, '--allow-manual', '--dry-run'], { encoding: 'utf8' });
   assert.equal(both.status, 0, both.stderr);
   assert.equal(both.stdout, guardedMigrationSql(migrations, { rows: '2', last: second, dryRun: true }).sql);
-  const unknown = spawnSync(process.execPath, [script, '2', second, '--force'], { encoding: 'utf8' });
-  assert.equal(unknown.status, 2);
-  assert.equal(unknown.stdout, '');
-  assert.match(unknown.stderr, /Usage: /);
+  for (const args of [
+    ['2', second, '--force'],
+    ['2', second, '--allow-manual=1'],
+    ['2', second, '-n'],
+    ['2', second, ''],
+    ['--dry-run', '2', second],
+    ['--allow-manual', '2', second],
+    ['-n', '2', second],
+    ['', '2', second],
+    ['2', '-n', second],
+  ]) {
+    const refused = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+    assert.equal(refused.status, 2, JSON.stringify(args));
+    assert.equal(refused.stdout, '');
+    assert.match(refused.stderr, /Usage: /);
+  }
 });
 
 test('the command prints only SQL on stdout and names the migration on stderr', () => {

@@ -8,9 +8,9 @@
  * Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run] [--allow-manual]
  * The operations image ships this script, the migrations and the pinned dbmate.
  *
- * A migration with a line starting `-- insignia:manual-apply` is refused, like `transaction:false`, so the
- * automatic staging deploy stops before the new images start. An operator applies it by hand with
- * --allow-manual; the automatic deploy never passes that option.
+ * A migration that mentions `insignia:manual-apply` anywhere (any case or spelling variant) is refused, like
+ * `transaction:false`, so the automatic staging deploy stops before the new images start. An operator applies it
+ * by hand with --allow-manual; the automatic deploy never passes that option.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -25,8 +25,8 @@ export function readMigrations(directory: string): Migration[] {
     .map((file) => ({ version: file.slice(0, 14), file, source: readFileSync(join(directory, file), 'utf8') }));
 }
 
-// A line that starts with this marker keeps a migration out of automatic deploys.
-const manualApply = /^--\s*insignia:manual-apply(?:\s|$)/m;
+// Keeps a migration out of automatic deploys. Fails closed: any mention, in any comment style, case or spelling.
+const manualApply = /insignia\s*:\s*manual[-_\s]?apply/i;
 
 const ledgerIs = (versions: string[]) =>
   `(SELECT coalesce(array_agg(version::text ORDER BY version), '{}') FROM public.schema_migrations) IS DISTINCT FROM ARRAY[${versions.map((version) => `'${version}'`).join(',')}]::text[]`;
@@ -75,7 +75,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const options = new Set(['--dry-run', '--allow-manual']);
   const args = process.argv.slice(2);
   const [rows, last, ...rest] = args;
-  if (!rows || !last || rows.startsWith('--') || last.startsWith('--') || !rest.every((arg) => options.has(arg))) {
+  if (!rows || !last || rows.startsWith('-') || last.startsWith('-') || !rest.every((arg) => options.has(arg))) {
     console.error(
       'Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run] [--allow-manual]',
     );
