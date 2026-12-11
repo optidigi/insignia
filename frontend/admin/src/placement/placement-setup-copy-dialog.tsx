@@ -1,18 +1,18 @@
 /** Selected staged copy dialog; persistence and catalog ownership are supplied by its host. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
+import { useAdminLocale } from '../shared/admin-i18n.js';
 import PlacementCopyDestinations from './placement-copy-destinations.tsx';
 import {
   type CopyPlacementSetupError,
   type CopyPlacementSetupSummary,
   copyPlacementSetup,
-} from '../../../src/placement/placement-setup-copy.mts';
+} from './placement-setup-copy.mts';
 import PlacementSetupCopyReview from './placement-setup-copy-review.tsx';
 import {
   type PlacementProduct,
   placementProductSchema,
   validatePlacementProduct,
-} from '../../../src/placement/placement-workflow-model.mts';
+} from './placement-workflow-model.mts';
 
 const reportPrefix = 'insignia-placement-copy-report-v1:';
 

@@ -1,7 +1,7 @@
 import type { AdminTranslator } from '@insignia/ui-localization/admin';
 /** Shared selected image assignment controls, embedded in the existing view settings. */
 import { useEffect, useId, useState } from 'preact/hooks';
-import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
+import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
   filterVariantPhotoGroups,
   getRegroupedVariantPhotoGroupKey,
@@ -12,8 +12,8 @@ import {
   setVariantPhotoImage,
   VariantPhotoError,
   type VariantPhotoErrorReason,
-} from '../../../src/placement/placement-variant-photos.mts';
-import type { PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
+} from './placement-variant-photos.mts';
+import type { PlacementProduct } from './placement-workflow-model.mts';
 
 const sharedPreviewValue = '__shared-image__';
 

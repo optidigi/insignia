@@ -4,7 +4,7 @@ import type {
   PlacementProductSnapshot,
   PlacementSetupCopyDiscovery,
   PlacementSetupCopyPorts,
-} from '../../examples/admin/support/placement-setup-copy-dialog.tsx';
+} from '../placement/placement-setup-copy-dialog.tsx';
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';

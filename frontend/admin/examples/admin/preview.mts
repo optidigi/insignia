@@ -373,7 +373,7 @@ const server = createServer(async (request, reply) => {
             'placement-image-picker.css',
             'placement-setup-copy-dialog.css',
             'placement-setup-copy-review.css',
-          ].map((name) => readFile(new URL(`./support/${name}`, import.meta.url), 'utf8')),
+          ].map((name) => readFile(new URL(`../../src/placement/${name}`, import.meta.url), 'utf8')),
         );
         reply.end(sheets.join('\n'));
       } else {

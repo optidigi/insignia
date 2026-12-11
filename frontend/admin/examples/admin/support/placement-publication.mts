@@ -9,13 +9,10 @@ import {
   writePlacementPreviewState,
 } from './placement-preview-storage.mts';
 import { placementProductSchema, type PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
-import { placementPublicationIssues, type PlacementPublicationIssue } from '../../../src/islands/selected-product-publication.ts';
+import { placementPublicationIssues, type PlacementPublishResult } from '../../../src/islands/selected-product-publication.ts';
 export { placementPublicationIssues, type PlacementPublicationIssue, type PlacementPublicationReason } from '../../../src/islands/selected-product-publication.ts';
-export type PublishPlacementPreviewResult =
-  | { status: 'published'; state: PlacementPreviewState }
-  | { status: 'invalid'; issues: PlacementPublicationIssue[] }
-  | { status: 'conflict'; currentRevision: number }
-  | { status: 'storage-error'; reason: 'unavailable' | 'malformed-state' | 'write-failed' };
+/** The local preview reports the same outcomes as the editor's production publication port. */
+export type PublishPlacementPreviewResult = PlacementPublishResult;
 
 /**
  * Publish the reviewed current candidate as one tab-local snapshot. A production adapter

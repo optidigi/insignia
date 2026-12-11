@@ -3,6 +3,7 @@
 import type { ProductConfigurationSummary } from '../../../src/shared/admin-view.js';
 import { isVariantPhotoExample, variantPhotoExamples } from './placement-variant-photo-examples.mts';
 import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
+import type { PlacementPublicationState } from '../../../src/islands/selected-product-publication.ts';
 
 export const SETUP_EXAMPLE_STORAGE_KEY = 'insignia-placement-example';
 const placementDraftPrefix = 'insignia-placement-preview-v2:';
@@ -22,12 +23,8 @@ export const placementSetupExamples = [
 export type PlacementSetupExample = (typeof placementSetupExamples)[number];
 export type PlacementPreviewStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
-export type PlacementPreviewState = {
-  version: 1;
-  draft: PlacementProduct;
-  published: PlacementProduct | null;
-  revision: number;
-};
+/** Tab-local stand-in for the editor's production publication state. */
+export type PlacementPreviewState = PlacementPublicationState;
 
 type StoredPlacementPreview =
   | { kind: 'missing' }

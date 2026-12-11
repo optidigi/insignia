@@ -1,9 +1,9 @@
 /** Compact review of the source setup before it is copied to other products. */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
-import { placementColor } from '../../../src/placement/placement-canvas-tools.mts';
-import type { EditorView, PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
+import { useAdminLocale } from '../shared/admin-i18n.js';
+import { placementColor } from './placement-canvas-tools.mts';
+import type { EditorView, PlacementProduct } from './placement-workflow-model.mts';
 
 export interface PlacementSetupCopyReviewProps {
   source: PlacementProduct;

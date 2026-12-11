@@ -1,20 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
-import { DecimalField } from '../../../src/components/DecimalField.tsx';
+import { DecimalField } from '../components/DecimalField.tsx';
 import {
   availablePlacementMethods,
   type PlacementMethodCatalog,
-} from '../../../src/islands/selected-method-choices.ts';
-import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
-import Dialog from '../../../src/methods/method-dialog.tsx';
-import { currencyPrefix, formatPrice, parsePrice } from '../../../src/methods/method-workflow-prices.mts';
+} from '../islands/selected-method-choices.ts';
+import { useAdminLocale } from '../shared/admin-i18n.js';
+import Dialog from '../methods/method-dialog.tsx';
+import { currencyPrefix, formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
 import {
   createPlacementMethodManagerState,
   type PlacementMethodManagerError,
   type PlacementMethodManagerEvent,
   type PlacementMethodNameError,
   placementMethodManagerReducer,
-} from '../../../src/placement/placement-method-manager-state.mts';
-import type { EditorMethod, EditorPlacement, PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
+} from './placement-method-manager-state.mts';
+import type { EditorMethod, EditorPlacement, PlacementProduct } from './placement-workflow-model.mts';
 
 type MethodChanges = Pick<EditorPlacement, 'methodIds' | 'sizes'>;
 
