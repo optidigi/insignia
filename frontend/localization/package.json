@@ -39,8 +39,7 @@
     "generate:types": "node scripts/generate-types.mts",
     "build": "tsc -p tsconfig.tools.json && node scripts/generate-types.mts && node scripts/validate-target-catalogs.mts && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.tools.json && node scripts/generate-types.mts --check && node scripts/validate-target-catalogs.mts && tsc -p tsconfig.json --noEmit",
-    "test": "vitest run src && node --test scripts/*.test.mts",
-    "typecheck:test": "tsc -p tsconfig.test.json"
+    "test": "vitest run src && node --test scripts/*.test.mts"
   },
   "dependencies": {
     "i18next": "27.2.11"

@@ -9,8 +9,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build && node scripts/copy-theme-asset.mts",
     "dev": "vite --host 127.0.0.1",
-    "test": "node --test test/*.test.mts",
-    "typecheck:test": "tsc -p tsconfig.test.json && tsc -p tsconfig.test-browser.json"
+    "test": "node --test test/*.test.mts"
   },
   "dependencies": {
     "@insignia/contracts": "workspace:*",
