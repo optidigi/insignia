@@ -2100,9 +2100,7 @@ export interface AdminMessageTable {
   'settings:merchantBilling.accessUntil': { date: string };
   'settings:merchantBilling.activeUntil': { date: string };
   'settings:merchantBilling.afterTrial': object;
-  'settings:merchantBilling.amountDiscount': { amount: string };
   'settings:merchantBilling.aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri': object;
-  'settings:merchantBilling.baseRate': object;
   'settings:merchantBilling.billing': object;
   'settings:merchantBilling.billingManagementIsUnavailableContactSupport': object;
   'settings:merchantBilling.billingStatusUnavailable': object;
@@ -2114,8 +2112,6 @@ export interface AdminMessageTable {
   'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds': object;
   'settings:merchantBilling.currentBillingPeriod': object;
   'settings:merchantBilling.developmentTerms': object;
-  'settings:merchantBilling.discount': object;
-  'settings:merchantBilling.discountEnds': { date: string };
   'settings:merchantBilling.managePlan': object;
   'settings:merchantBilling.needsAttention': object;
   'settings:merchantBilling.newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain': object;
@@ -2123,10 +2119,8 @@ export interface AdminMessageTable {
   'settings:merchantBilling.notVerified': object;
   'settings:merchantBilling.ownerAccess': object;
   'settings:merchantBilling.per30Days': object;
-  'settings:merchantBilling.percentageDiscount': { percentage: string };
   'settings:merchantBilling.perYear': object;
   'settings:merchantBilling.priceUnverified': object;
-  'settings:merchantBilling.remainingCycles': { count: number };
   'settings:merchantBilling.reopenAccess': object;
   'settings:merchantBilling.settings': object;
   'settings:merchantBilling.standardPlanName': object;

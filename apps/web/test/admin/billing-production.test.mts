@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdir, rm } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { EntitlementPolicyConfig } from '@insignia/application';
+import { BillingViewSchema } from '@insignia/contracts';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import { build } from 'esbuild';
 import { createMerchantBillingReader } from '../../src/server/admin/billing.ts';
@@ -354,4 +355,57 @@ test('the actual provider decoder feeds the authenticated annual billing respons
   assert.equal('items' in value, false);
   assert.equal('shopId' in value, false);
   assert.equal(JSON.stringify(value).includes('"standard"'), false);
+});
+
+test('every billing projection satisfies the shared browser contract', async () => {
+  const plans = policy.plans[0]!;
+  const tiered = createMerchantBillingReader({
+    appId: 'gid://shopify/App/2',
+    appHandle: 'insignia-staging-2',
+    policy: {
+      ...policy,
+      plans: [
+        { ...plans, planHandle: 'insignia-pro', policyId: 'pro', features: ['m5.production-tools'] },
+        { ...plans, planHandle: 'insignia-free', policyId: 'free' },
+      ],
+    },
+    now: () => at,
+    current: async () => {},
+    read: async () =>
+      snapshot({
+        items: [{ ...snapshot().items[0]!, handle: 'insignia-pro' }],
+        pendingUpdate: { billingPeriod: 'EVERY_30_DAYS', itemHandles: ['insignia-free'] },
+      }),
+    readFreeProduct: async () => 'gid://shopify/Product/9',
+  });
+  const failed = createMerchantBillingReader({
+    appId: 'gid://shopify/App/2',
+    appHandle: 'insignia-staging-2',
+    policy,
+    now: () => at,
+    current: async () => {},
+    read: async () => {
+      throw new PartnerSubscriptionError('network_or_timeout');
+    },
+  });
+  const views = [
+    await reader(snapshot())(actor),
+    await reader(snapshot({ billingPeriod: 'ANNUAL' }))(actor),
+    await reader(
+      snapshot({
+        trialEndsAt: null,
+        currentBillingCycle: { startTime: '2026-10-01T00:00:00.000Z', endTime: '2026-10-31T00:00:00.000Z' },
+        cancelAtEndOfCycle: true,
+        pendingUpdate: { billingPeriod: 'ANNUAL', itemHandles: ['standard'] },
+      }),
+    )(actor),
+    await reader(snapshot({ active: false, trialEndsAt: null, items: [], currentBillingCycle: null }))(actor),
+    await reader(snapshot({ items: [] }))(actor),
+    await tiered(actor),
+    await failed(actor),
+  ];
+  for (const view of views) assert.deepEqual(BillingViewSchema.parse(view), view);
+  assert.equal(views[5]?.productionTools, true);
+  assert.equal(views[5]?.freeProductId, 'gid://shopify/Product/9');
+  assert.equal(BillingViewSchema.safeParse({ ...views[0], recurringDiscount: null }).success, false);
 });

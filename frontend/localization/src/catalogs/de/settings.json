@@ -53,7 +53,6 @@
     "per30Days": "pro 30 Tage",
     "perYear": "pro Jahr",
     "standardPlanPrice": "Preis des Standardtarifs",
-    "discount": "Rabatt",
     "trialEnds": "Testphase endet",
     "currentBillingPeriod": "Aktueller Abrechnungszeitraum",
     "cancellationScheduled": "Kündigung vorgemerkt",
@@ -77,7 +76,6 @@
     "reopenAccess": "Öffnen Sie Insignia erneut über den Shopify-Adminbereich, um Ihren Zugriff zu prüfen.",
     "verificationFailed": "Der Abrechnungsstatus konnte nicht bestätigt werden.",
     "developmentTerms": "Entwicklungs-Testbedingungen",
-    "baseRate": "Grundpreis vor Rabatt",
     "afterTrial": "Preis nach der Testphase",
     "subscriptionRate": "Abonnementpreis",
     "chooseSubscription": "Wählen Sie in Shopify ein Abonnement aus, um Produkte zu veröffentlichen und neue Produktanpassungen anzunehmen.",
@@ -86,11 +84,6 @@
     "needsAttention": "Abonnement erfordert Aufmerksamkeit",
     "standardRate_one": "{{amount}} pro {{count}} Tag",
     "standardRate_other": "{{amount}} pro {{count}} Tage",
-    "percentageDiscount": "{{percentage}} Rabatt auf den Grundpreis",
-    "amountDiscount": "{{amount}} Rabatt auf den Grundpreis",
-    "remainingCycles_one": "{{count}} Abrechnungszeitraum verbleibend",
-    "remainingCycles_other": "{{count}} Abrechnungszeiträume verbleibend",
-    "discountEnds": "Endet am {{date}}",
     "standardPlanName": "Insignia Standard"
   },
   "merchantPermissions": {
