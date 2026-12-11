@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { archiveJobs } from './release-source.mts';
 import { classifyStatusDocs } from './status-docs.mts';
 
 const state = 'docs/delivery/state.md';
@@ -218,19 +219,32 @@ function workflowSafety(source: string) {
   assert.match(classifier, /node scripts\/ci\/release-scope\.mts/);
   assert.match(classifier, /CI_BASE_SHA:.*github\.event\.merge_group\.base_sha/);
   assert.match(classifier, /CI_HEAD_SHA:.*github\.event\.merge_group\.head_sha/);
-  for (const step of build.steps.slice(3)) {
+  // Only a full-route push can reuse its merge-group run; every later step follows the final route.
+  const route = build.steps[3] ?? '';
+  assert.match(route, /id: route\n/);
+  assert.doesNotMatch(route, /^ {8}if:/m);
+  assert.match(route, /if \[ "\$GITHUB_EVENT_NAME:\$ROUTE" = push:full \]; then/);
+  assert.match(route, /--reuse --wait \d+\)/);
+  assert.match(build.block, /^ {6}route: \$\{\{ steps\.route\.outputs\.route \}\}$/m);
+  assert.match(build.block, /^ {6}actions: read\b/m);
+  for (const step of build.steps.slice(4)) {
     if (/check:source/.test(step)) {
-      assert.match(step, /^ {8}if: steps\.changes\.outputs\.route == 'docs'$/m);
+      assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'docs'$/m);
       continue;
     }
-    assert.match(step, /^ {8}if: steps\.changes\.outputs\.route == 'full'$/m);
+    // A reused push only keeps the marker naming the run whose archives images.yml publishes.
+    if (/release-source/.test(step)) {
+      assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'reused'$/m);
+      continue;
+    }
+    assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'full'$/m);
   }
   assert.match(build.block, /bash scripts\/ci\/check-workspace\.sh build\n/);
-  for (const name of ['suites', 'database', 'qualification', 'web-backend', 'packages', 'site']) {
+  for (const name of ['suites', 'database', 'qualification', 'web-backend', 'packages', 'web-images', 'site']) {
     const { block } = stepsOf(source, name);
     assert.match(
       block,
-      name === 'packages'
+      ['packages', 'web-images'].includes(name)
         ? /^ {4}needs: build\n(?: {4}#.*\n)* {4}if: needs\.build\.outputs\.route == 'full' && needs\.build\.outputs\.release == 'true'\n/m
         : /^ {4}needs: build\n(?: {4}#.*\n)* {4}if: needs\.build\.outputs\.route == 'full'\n/m,
       name,
@@ -285,7 +299,8 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
     source.replace('run: corepack pnpm db:migrate\n', 'run: true\n'),
     source.replace('      - run: corepack pnpm check:database\n', ''),
     source.replaceAll("if: needs.build.outputs.route == 'full'", 'if: false'),
-    source.replaceAll("if: steps.changes.outputs.route == 'full'", 'if: false'),
+    source.replaceAll("if: steps.route.outputs.route == 'full'", 'if: false'),
+    source.replace('push:full ]; then', 'push:docs ]; then'),
     source.replace('needs: [build, suites, database, ', 'needs: [build, suites, '),
     source.replace('  merge_group:\n', ''),
     source.replace('    branches: [main]\n', "    branches: [main]\n    paths: ['apps/**']\n"),
@@ -363,20 +378,26 @@ test('the ci gate passes only when every job the route selected succeeded and th
   const command = runOf(readFileSync(ciPath, 'utf8'), 'Require every job the route selected');
   const all = (result: string) =>
     Object.fromEntries(
-      ['build', 'suites', 'database', 'qualification', 'web-backend', 'packages', 'site'].map((job) => [
+      ['build', 'suites', 'database', 'qualification', 'web-backend', 'packages', 'web-images', 'site'].map((job) => [
         job,
         { result: job === 'build' ? 'success' : result },
       ]),
     );
   const full = (packages: string, changes: Record<string, string> = {}) => {
-    const needs = { ...all('success'), packages: { result: packages } } as Record<string, { result: string }>;
+    const needs = { ...all('success'), packages: { result: packages }, 'web-images': { result: packages } } as Record<
+      string,
+      { result: string }
+    >;
     for (const [job, result] of Object.entries(changes)) needs[job] = { result };
     return needs;
   };
   for (const [event, route, release, needs, status] of [
     ['pull_request', 'full', 'false', full('skipped'), 0],
-    ['merge_group', 'full', 'false', full('skipped'), 0],
+    ['merge_group', 'full', 'false', full('skipped'), 1],
+    ['merge_group', 'full', 'true', full('success'), 0],
+    ['merge_group', 'full', 'true', full('success', { 'web-images': 'skipped' }), 1],
     ['pull_request', 'full', 'true', full('success'), 0],
+    ['pull_request', 'full', 'true', full('success', { 'web-images': 'failure' }), 1],
     ['push', 'full', 'true', full('success'), 0],
     ['push', 'full', 'false', full('skipped'), 1],
     ['push', 'full', 'true', full('skipped'), 1],
@@ -387,6 +408,12 @@ test('the ci gate passes only when every job the route selected succeeded and th
     ['pull_request', 'full', 'false', full('success'), 1],
     ['pull_request', 'full', 'false', full('skipped', { build: 'failure' }), 1],
     ['pull_request', 'docs', 'false', all('skipped'), 0],
+    // A push whose merge-group run already qualified and packaged the commit runs only build.
+    ['push', 'reused', 'true', all('skipped'), 0],
+    ['push', 'reused', 'true', { ...all('skipped'), build: { result: 'failure' } }, 1],
+    ['push', 'reused', 'true', { ...all('skipped'), suites: { result: 'success' } }, 1],
+    ['merge_group', 'reused', 'true', all('skipped'), 1],
+    ['pull_request', 'reused', 'false', all('skipped'), 1],
     ['push', 'docs', 'true', all('skipped'), 0],
     ['pull_request', 'status-docs', 'false', all('skipped'), 1],
     ['push', 'docs', 'true', { ...all('skipped'), site: { result: 'success' } }, 1],
@@ -438,10 +465,12 @@ test('custody follows the CI workflow and the job names it reads', () => {
     images,
     /if: github\.event\.workflow_run\.conclusion == 'success' && github\.event\.workflow_run\.event == 'push'/,
   );
-  for (const job of ['packages', 'site']) {
-    const jobName = stepsOf(workflow, job).block.match(/^ {4}name: (.+)$/m)?.[1];
-    assert.ok(jobName && images.includes(`"${jobName}"`), `images.yml must read the ${job} job name`);
-  }
+  // The archive source is chosen by the shared rule, which names exactly the jobs that keep archives.
+  const jobNames = ['packages', 'web-images', 'site'].map(
+    (job) => stepsOf(workflow, job).block.match(/^ {4}name: (.+)$/m)?.[1],
+  );
+  assert.deepEqual(jobNames, [...archiveJobs]);
+  assert.match(images, /run-id: \$\{\{ steps\.source\.outputs\.run-id \}\}\n/);
 });
 /** The `run: |` script of the named step, as the runner gets it (indentation kept; bash ignores it). */
 function runOf(source: string, step: string) {
@@ -485,7 +514,7 @@ test('custody publishes all six images under sha-<commit>', () => {
   const workflow = readFileSync(join(root, '.github/workflows/images.yml'), 'utf8');
   assert.match(
     workflow,
-    /pattern: '\{m5-web-image,m5-024-worker-image,release-verifier,operations-runtime,artwork-inspector,site-image\}-\$\{\{ github\.event\.workflow_run\.id \}\}-\*'/,
+    /pattern: '\{m5-web-image,m5-024-worker-image,release-verifier,operations-runtime,artwork-inspector,site-image\}-\$\{\{ steps\.source\.outputs\.run-id \}\}-\*'/,
   );
   assert.match(workflow, /app_tags=\("sha-\$SOURCE_SHA" "\$SOURCE_SHA"\)/);
   for (const name of appImages)
@@ -501,11 +530,11 @@ test('custody publishes all six images under sha-<commit>', () => {
     'site-image.tar',
   ])
     assert.ok(push.includes(` ${file}`), `custody must require ${file}`);
-  // A full-route run (packaging or site job succeeded in any attempt) without archives fails.
-  assert.ok(push.includes('actions/runs/$RUN_ID/jobs?filter=all'));
-  assert.ok(push.includes('"Runtime / release packages and images"') && push.includes('"Runtime / site image"'));
-  assert.match(push, /if \[ "\$built" != 0 \]; then\n[^\n]*::error::[^\n]*\n {14}exit 1/);
-  assert.ok(push.indexOf('$built') < push.indexOf('skopeo login'));
+  // Only a docs-route push has no source (release-source.mts refuses everything else); a source run
+  // whose archives cannot be downloaded fails.
+  assert.match(push, /if \[ -z "\$RUN_ID" \]; then\n[^\n]*nothing pushed[^\n]*\n {12}exit 0/);
+  assert.match(push, /-name '\*-image\.tar'[^\n]*\n[^\n]*::error::[^\n]*\n {12}exit 1/);
+  assert.ok(push.indexOf('-z "$RUN_ID"') < push.indexOf('skopeo login'));
 });
 test('the site checksum written by CI verifies where custody downloads it', () => {
   const runtime = readFileSync(ciPath, 'utf8');

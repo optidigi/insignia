@@ -1,9 +1,15 @@
 name: Release image custody
 
 # Durable image custody (owner decision D6). After a successful CI run (ci.yml) for a push to main,
-# copy that run's exact qualified image archives to GHCR: the five app images (private) and the
-# marketing site image insignia-site (public). Each gets the tag sha-<commit>; the app images also
-# keep the plain <commit> tag. Manifest digests must match their qualified archives. The inspector's
+# copy the exact qualified image archives of that commit to GHCR: the five app images (private) and
+# the marketing site image insignia-site (public). The archives come from a CI run that qualifies for
+# exactly that commit (scripts/ci/release-source.mts): the merge-group run a `reused` push attempt names
+# in its release-source marker (only the triggering attempt's counts), or the push run's own when it ran
+# everything (lookup timeout or error, expired or missing merge-group archives, or a batched queue merge
+# whose last entry took the docs route).
+# A marked run that no longer qualifies, or a full-route push without its archives, fails; only a
+# docs-route push publishes nothing. Each gets the tag sha-<commit>; the app images also keep the
+# plain <commit> tag. Manifest digests must match their qualified archives. The inspector's
 # qualified host tar is wrapped without changing its bytes. Runs only from the default branch's
 # workflow file. The main job then points :main (staging follows it) at the newest main commit that has
 # all six images; it is serialized and converges, so overlapping runs cannot split or rewind :main.
@@ -24,20 +30,39 @@ jobs:
     timeout-minutes: 15
     permissions:
       actions: read
+      contents: read
       packages: write
     steps:
+      # The default branch's own code (this workflow's ref), not the triggering run's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Find the CI run that kept this commit's archives
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          run_id=$(node scripts/ci/release-source.mts --sha "$SOURCE_SHA" --trigger "$RUN_ID")
+          echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
       - name: Download the qualified image archives of that run
+        if: steps.source.outputs.run-id != ''
         # Every attempt of the run: "Re-run failed jobs" keeps the archives of jobs that already passed
         # under their earlier attempt number.
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.source.outputs.run-id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          pattern: '{m5-web-image,m5-024-worker-image,release-verifier,operations-runtime,artwork-inspector,site-image}-${{ github.event.workflow_run.id }}-*'
+          pattern: '{m5-web-image,m5-024-worker-image,release-verifier,operations-runtime,artwork-inspector,site-image}-${{ steps.source.outputs.run-id }}-*'
           path: ${{ runner.temp }}/images
       - name: Keep the newest attempt of each archive
         env:
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ steps.source.outputs.run-id }}
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/images"
@@ -58,8 +83,7 @@ jobs:
         id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ steps.source.outputs.run-id }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
@@ -69,18 +93,16 @@ jobs:
             echo "### Release images for $SOURCE_SHA"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
-          # The CI run's own jobs say whether it built images: the packaging and site jobs run only on
-          # the full route. A docs-only route skips both; then there is nothing to keep.
-          built_jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=all" \
-            --jq '.jobs[] | select(.name == "Runtime / release packages and images" or .name == "Runtime / site image") | select(.conclusion == "success") | .name')
-          built=$(printf '%s\n' "$built_jobs" | grep -c . || true)
-          if ! find "$dir" -name '*-image.tar' -print -quit 2>/dev/null | grep -q .; then
-            if [ "$built" != 0 ]; then
-              echo "::error::Run $RUN_ID took the full route but none of its image archives could be downloaded."
-              exit 1
-            fi
-            echo "No image archives in run $RUN_ID (docs-only route); nothing pushed." >> "$GITHUB_STEP_SUMMARY"
+          # No source only for a docs-route push, which builds no images; every other case failed above.
+          # A source run's archives were all present when it was chosen, so it must still hold them.
+          if [ -z "$RUN_ID" ]; then
+            echo "The push run of $SOURCE_SHA took the docs route; nothing pushed." >> "$GITHUB_STEP_SUMMARY"
             exit 0
+          fi
+          echo "Archives of CI run $RUN_ID." >> "$GITHUB_STEP_SUMMARY"
+          if ! find "$dir" -name '*-image.tar' -print -quit 2>/dev/null | grep -q .; then
+            echo "::error::Run $RUN_ID kept every release archive but none could be downloaded."
+            exit 1
           fi
           # All six archives or none: a run with app images but no site image (or the reverse) pushes nothing.
           for file in web-image.tar worker-image.tar verifier-image.tar heartbeat-image.tar inspector.tar site-image.tar; do

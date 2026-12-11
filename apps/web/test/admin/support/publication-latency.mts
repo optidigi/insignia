@@ -1,0 +1,641 @@
+// Shared model of production publication latency (#436, #466, #468, owner decisions of 25 Nov 2026 and
+// decision 3). Its tests are split over publication-latency*.test.mts so the web-backend CI shards
+// run them in parallel; each test still builds its own durable core and synthetic store.
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import type { ExpectedFunctionBuild, FunctionArtifactIdentity } from '@insignia/application';
+import { SigningKeyLifecycle } from '@insignia/application';
+import type { DurableCore } from '@insignia/database';
+import type { PublicationTimingDiagnostic } from '@insignia/observability';
+import {
+  createShopifyAvailabilityHoldV3Port,
+  PublicationAdminError,
+  resolveRuntimeReleaseProfile,
+} from '@insignia/shopify';
+import { adminAuthorityExpiry } from '../../../src/server/admin/auth.ts';
+import type { AdminActor } from '../../../src/server/admin/contracts.ts';
+import { handleAdminRequest } from '../../../src/server/admin/http.ts';
+import {
+  createPublicationReleaseRefresh,
+  lastingReleaseRecords,
+  PUBLICATION_RELEASE_REFRESH_AFTER_MS,
+  PUBLICATION_STEP_RELEASE_LEAD_MS,
+} from '../../../src/server/admin/publication-release.ts';
+import {
+  createDemandDrivenReleaseReader,
+  createServerActivationReadiness,
+} from '../../../src/server/admin/release-evidence.ts';
+import { RELEASE_REFRESH_LEAD_MS } from '../../../src/server/admin/release-verification.ts';
+import { RELEASE_FRESHNESS_MS } from '../../../src/server/buyer/release-refresh.ts';
+import { createMerchantConfigService } from '../../../src/server/merchant-config.ts';
+import { adminServices } from './fixtures.mts';
+import { captureSyntheticPublicationPreviews } from './publication-previews.mts';
+
+export type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
+
+export const database = process.env.DATABASE_URL;
+// Every synthetic provider call waits this long, so the request time reflects its serial provider work.
+export const latencyMs = Number(process.env.PUBLICATION_LATENCY_MS ?? 100);
+export const delay = () => new Promise((resolve) => setTimeout(resolve, latencyMs));
+// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS.
+export const LARGEST_STEP_ROUNDS = 15;
+
+/** Production's measured Admin call latency: a first publication's 69 rounds took ~24 s. */
+export const VIRTUAL_CALL_MS = 350;
+/** A trusted release collection (spec: ~4.5–6 s). */
+export const COLLECTION_MS = 5_000;
+/** How much earlier than its delay (real ms) the model's refresh timers fire; see releaseModel. */
+export const TIMER_EARLY_MS = 2;
+export type ReleaseModel = {
+  /** Keep the record fresh in the background while the publish runs (production.ts). */
+  background: boolean;
+  /** Age of the stored record when the publish starts; null when there is none. */
+  recordAgeMs: number | null;
+  /** Collections (1-based, in start order) that stop without a record. */
+  failing?: (collection: number) => boolean;
+};
+
+/**
+ * Release verification as production.ts composes it for a publish, on a clock that runs
+ * VIRTUAL_CALL_MS / latencyMs faster than real time, so a synthetic provider call takes production
+ * time: the real demand-driven reader under the unchanged 30 s freshness, a collector that takes
+ * COLLECTION_MS (and, like the collector process, reuses a record fresh for another RELEASE_REFRESH_LEAD_MS), the write
+ * gate on the step's own evidence and, when enabled, the publish-scoped background refresh sharing
+ * the reader's single-flight map.
+ */
+export function releaseModel(config: ReleaseModel) {
+  const scale = VIRTUAL_CALL_MS / latencyMs;
+  const origin = performance.now();
+  const base = Date.parse('2026-10-01T12:00:00.000Z');
+  const clock = () => base + (performance.now() - origin) * scale;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  let stored: { recordId: string; observedAt: number } | null =
+    config.recordAgeMs === null ? null : { recordId: randomUUID(), observedAt: clock() - config.recordAgeMs };
+  const evidenceAt = (at: number) =>
+    stored && stored.observedAt <= at && at - stored.observedAt <= RELEASE_FRESHNESS_MS
+      ? ({
+          record: {
+            recordId: stored.recordId,
+            attestation: {
+              observedAt: iso(stored.observedAt),
+              expiresAt: iso(stored.observedAt + RELEASE_FRESHNESS_MS),
+            },
+          },
+        } as never as Awaited<ReturnType<ReturnType<typeof createDemandDrivenReleaseReader>['read']>>)
+      : null;
+  const stats = {
+    /** Collections started by a publication step, which waits for them. */
+    synchronous: 0,
+    /** Collections started by the background refresh. */
+    background: 0,
+    maxConcurrent: 0,
+    /** Virtual time the publish spent in its release checks (critical path). */
+    waitMs: 0,
+    /** Each release check's virtual wait, in order (a request's first check is its preparation). */
+    waits: [] as number[],
+    /** Synchronous collections each release check started, in the same order. */
+    collectedBy: [] as number[],
+    /** Virtual start time of each background collection. */
+    backgroundStarts: [] as number[],
+    checks: 0,
+    /** Writes the release write gate refused because the step's own evidence lapsed mid-step. */
+    refusedWrites: 0,
+    /** Of those, writes refused within PUBLICATION_STEP_RELEASE_LEAD_MS of their step's release check:
+     * the step rule makes this impossible, however slow the runner. */
+    refusedWithinLead: 0,
+  };
+  let running = 0;
+  const collector = (kind: 'synchronous' | 'background') => ({
+    async collect(request: { requestId: string }) {
+      const reusable = evidenceAt(clock() + RELEASE_REFRESH_LEAD_MS);
+      if (reusable)
+        return { requestId: request.requestId, recordId: reusable.record.recordId, state: 'COMPLETE' as const };
+      stats[kind]++;
+      if (kind === 'background') stats.backgroundStarts.push(clock());
+      stats.maxConcurrent = Math.max(stats.maxConcurrent, ++running);
+      const begun = clock();
+      try {
+        await new Promise((resolve) => setTimeout(resolve, COLLECTION_MS / scale));
+      } finally {
+        running--;
+      }
+      if (config.failing?.(stats.synchronous + stats.background))
+        return { requestId: request.requestId, recordId: null, state: 'STOPPED' as const };
+      stored = { recordId: randomUUID(), observedAt: begun + 1_000 };
+      return { requestId: request.requestId, recordId: stored.recordId, state: 'COMPLETE' as const };
+    },
+  });
+  const binding = {
+    shopId: 'synthetic-tenant',
+    installationGeneration: '1',
+    appClientId: 'a'.repeat(32),
+    authorizationGeneration: randomUUID(),
+    authorizationEpoch: 0,
+    externalInstallationId: 'gid://shopify/AppInstallation/1',
+  };
+  const activeVersionRef = resolveRuntimeReleaseProfile().activeVersionRef;
+  const collecting = new Map<string, Promise<string | null>>();
+  const reader = (refreshAhead: boolean) =>
+    createDemandDrivenReleaseReader({
+      // As production.ts: the refresh reads 13 s ahead (asks at 17 s of age); a step reuses only a record that outlasts its writes.
+      records: refreshAhead
+        ? {
+            read: async (request) =>
+              evidenceAt(+request.now + RELEASE_FRESHNESS_MS - PUBLICATION_RELEASE_REFRESH_AFTER_MS),
+          }
+        : lastingReleaseRecords({ read: async (request) => evidenceAt(+request.now) }),
+      binding,
+      collector: collector(refreshAhead ? 'background' : 'synchronous'),
+      isCurrent: async () => {},
+      deadline: () => clock() + 300_000,
+      now: () => new Date(clock()),
+      inFlight: collecting,
+      // As production.ts: a publication step that joined a collection it did not start, which ended
+      // without a record, collects once on its own; the background refresh does not.
+      ...(refreshAhead ? {} : { collectAfterJoinedMiss: true }),
+    });
+  const read = (target: ReturnType<typeof reader>) =>
+    target.read({ scope: binding, expectedActiveAppVersionRef: activeVersionRef, now: new Date(clock()) });
+  const publishing = reader(false);
+  let verified: ReturnType<typeof evidenceAt> = null;
+  let checkedAt = Number.NEGATIVE_INFINITY;
+  const refreshing = reader(true);
+  const refresh = createPublicationReleaseRefresh<AdminActor>({
+    async refresh() {
+      const evidence = await read(refreshing);
+      return evidence ? Date.parse(evidence.record.attestation.observedAt) : null;
+    },
+    async observedAt() {
+      const evidence = evidenceAt(clock());
+      return evidence ? Date.parse(evidence.record.attestation.observedAt) : null;
+    },
+    clock,
+    // Node runs a timer up to ~2 ms before its delay as performance.now() measures it (and 1 ms by
+    // Date.now()); always firing that early keeps the refresh's due-time guard exercised on any runner.
+    setTimer: (run, delayMs) => setTimeout(run, Math.max(0, delayMs / scale - TIMER_EARLY_MS)),
+  });
+  return {
+    stats,
+    clock,
+    /** A publication step's release check, as production.ts `verifyPublicationRelease`. */
+    async verify() {
+      const started = clock();
+      const collected = stats.synchronous;
+      stats.checks++;
+      try {
+        checkedAt = started;
+        verified = await read(publishing);
+        return verified !== null;
+      } finally {
+        stats.waitMs += clock() - started;
+        stats.waits.push(Math.round(clock() - started));
+        // Checks run one at a time, so a synchronous collection belongs to the check in progress.
+        stats.collectedBy.push(stats.synchronous - collected);
+      }
+    },
+    /** The release part of production.ts `publicationAuthorityFresh`, on the step's own evidence. */
+    fresh() {
+      const at = clock();
+      const observed = Date.parse(verified?.record.attestation.observedAt ?? '');
+      const fresh = Number.isFinite(observed) && observed <= at && at - observed <= RELEASE_FRESHNESS_MS;
+      if (!fresh) stats.refusedWrites++;
+      if (!fresh && verified && at - checkedAt <= PUBLICATION_STEP_RELEASE_LEAD_MS) stats.refusedWithinLead++;
+      return fresh;
+    },
+    begin: (actor: AdminActor) => (config.background ? refresh.begin(actor) : () => {}),
+    close: () => refresh.close(),
+  };
+}
+
+/**
+ * A first publication (ACTIVE product, so the owned availability hold and restore really
+ * dispatch) through the real admin HTTP route, merchant-config loop and PG activation coordinator.
+ * Every provider port is a counted double with the same latency, so the provider-call budget is
+ * the request's serial wait. `authenticate` answers the current `actor` (one per request session).
+ * With `tokens` set it models session tokens instead: a request's bearer names its token's expiry
+ * (`Bearer synthetic-identity.<ms>`), an expired one is rejected, and the actor's authority is derived
+ * as auth.ts derives it (`legacy`: the rule before the owner decision of 25 Nov 2026, ending with the token).
+ */
+export type Preparation = (actor: AdminActor) => Promise<{ ready: boolean; reason: string | null; resend?: true }>;
+export async function firstPublication(
+  core: DurableCore,
+  options: { preparePublication?: Preparation; release?: ReturnType<typeof releaseModel> } = {},
+) {
+  const release = options.release;
+  const shopId = randomUUID();
+  const configId = randomUUID();
+  const clientId = 'a'.repeat(32);
+  const appId = '99999001';
+  const productId = '42';
+  const providerShop = String(BigInt(`0x${shopId.replaceAll('-', '').slice(0, 15)}`));
+  const now = () => new Date('2026-10-01T12:00:00.000Z');
+  await core.transactions.run(async (tx) => {
+    await core.tenants.createShop(tx, {
+      shopId,
+      shopDomain: `s${shopId.replaceAll('-', '')}.myshopify.com`,
+      shopifyShopId: providerShop,
+    });
+    await core.configs.createConfig(tx, {
+      shopId,
+      configId,
+      externalProductId: productId,
+      draftSchemaVersion: 'm3-config-draft-v1',
+      draftValue: {
+        version: 'm5-merchant-draft-v1',
+        mode: 'required',
+        shopCurrency: 'USD',
+        methods: [{ id: 'print' }],
+        placements: [{ id: 'front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: false }],
+        productionOptions: [],
+        pricingRules: [],
+        geometry: {
+          version: 'm5-geometry-v1',
+          views: [
+            {
+              id: 'front',
+              image: { revisionId: 'product_42', width: 800, height: 900 },
+              variantImages: [],
+              placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
+            },
+          ],
+          steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 80, height: 60 } }],
+        },
+      },
+    });
+  });
+  const scope = await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' });
+  assert(scope);
+  const lifecycle = new SigningKeyLifecycle(core.signingKeys, {
+    currentKeyId: 'synthetic-wrap',
+    keys: { 'synthetic-wrap': Buffer.alloc(32, 1) },
+  });
+  await lifecycle.createPending({ scope, keyId: 7, firstDay: 20000, lastDay: 30000, seed: Buffer.alloc(32, 2) });
+  await lifecycle.activate(scope, 7);
+
+  const calls = new Map<string, number>();
+  let tokens: { legacy: boolean; grantExpiresAtMs: number } | null = null;
+  // Shopify refuses every call with a revoked online staff token.
+  let grantRevoked = false;
+  // Runs after each acknowledged provider write, between two persisted publication steps.
+  let afterWrite: ((label: string) => void) | undefined;
+  // Runs as each provider call starts, inside a publication step.
+  let beforeCall: ((label: string) => void) | undefined;
+  // A round is a stretch of time with at least one provider call in flight: calls made
+  // concurrently share a round, so rounds x latency is the request's provider wait.
+  let inFlight = 0;
+  let rounds = 0;
+  const count = async (label: string) => {
+    if (grantRevoked) throw new PublicationAdminError('unauthorized');
+    beforeCall?.(label);
+    calls.set(label, (calls.get(label) ?? 0) + 1);
+    if (inFlight++ === 0) rounds++;
+    try {
+      await delay();
+    } finally {
+      inFlight--;
+    }
+  };
+  const cells = new Map();
+  const keys = {
+    public_config: 'insignia_public_config_v2',
+    registration: 'insignia_registration_v2',
+    policy: 'insignia_policy_v2',
+  };
+  const remote: Remote = {
+    read: async (target) => {
+      await count('metafield read');
+      return cells.get(target.field) ?? null;
+    },
+    set: async (target, beforeSend?: () => boolean) => {
+      // As composed in production.ts: a field write is sent only while the staff session is current.
+      if (!authorityFresh() || beforeSend?.() === false) throw new PublicationAdminError('not_dispatched');
+      await count('metafield write');
+      assert.equal(cells.get(target.field)?.compareDigest ?? null, target.compareDigest);
+      const observed = {
+        ownerId: target.productId ?? target.shopifyShopId,
+        namespace: `app--${appId}`,
+        key: keys[target.field],
+        type: target.field === 'public_config' ? 'json' : 'single_line_text_field',
+        value: target.value,
+        compareDigest: createHash('sha256').update(target.value).digest('hex'),
+      };
+      cells.set(target.field, observed);
+      afterWrite?.('metafield write');
+      return { observed };
+    },
+  };
+  // Four sales channels, as on the development store's published products.
+  const channels = [301, 302, 303, 304];
+  let status = 'ACTIVE';
+  let version = 0;
+  const product = () => ({
+    __typename: 'Product',
+    id: `gid://shopify/Product/${productId}`,
+    status,
+    updatedAt: `2026-10-01T11:00:0${version}.000Z`,
+    publishedAt: null,
+    onlineStoreUrl: null,
+    resourcePublications: {
+      nodes:
+        status === 'ACTIVE'
+          ? channels.map((id) => ({
+              publication: { id: `gid://shopify/Publication/${id}` },
+              isPublished: true,
+              publishDate: '2026-10-01T11:00:00Z',
+            }))
+          : [],
+      pageInfo: { hasNextPage: false, hasPreviousPage: false },
+    },
+  });
+  const availability = createShopifyAvailabilityHoldV3Port({
+    now,
+    beforeWrite: () => authorityFresh(),
+    isCurrent: async (supplied) =>
+      supplied.shopifyShopId === `gid://shopify/Shop/${providerShop}` && supplied.appClientId === clientId,
+    credentials: {
+      acquire: async () => ({
+        kind: 'usable',
+        shopDomain: 'synthetic.myshopify.com',
+        accessToken: 'synthetic-test-only',
+        accessExpiresAt: new Date('2026-10-02T00:00:00Z'),
+      }),
+    },
+    fetchImpl: (url, init) => providerFetch(url, init),
+  });
+  async function providerFetch(_url: unknown, init?: RequestInit): Promise<Response> {
+    {
+      const body = JSON.parse(String(init?.body));
+      if (body.query.startsWith('mutation')) {
+        await count('product status write');
+        status = body.variables.product.status;
+        version++;
+        afterWrite?.('product status write');
+        return Response.json({ data: { productUpdate: { product: product(), userErrors: [] } } });
+      }
+      await count(body.query.includes('publication(id:') ? 'sales channel read' : 'product availability read');
+      return Response.json({
+        data: {
+          shop: { id: `gid://shopify/Shop/${providerShop}` },
+          currentAppInstallation: {
+            app: { apiKey: clientId },
+            accessScopes: [{ handle: 'read_products' }, { handle: 'write_products' }, { handle: 'read_publications' }],
+          },
+          node: product(),
+          ...(body.query.includes('publication(id:')
+            ? {
+                publication: {
+                  __typename: 'Publication',
+                  id: body.variables.publicationId,
+                  autoPublish: true,
+                  supportsFuturePublishing: true,
+                  includedProducts: {
+                    nodes: [{ id: `gid://shopify/Product/${productId}` }],
+                    pageInfo: { hasNextPage: false, hasPreviousPage: false },
+                  },
+                },
+              }
+            : {}),
+        },
+      });
+    }
+  }
+  const object = (kind: 'transform' | 'validation'): FunctionArtifactIdentity => ({
+    functionId: `gid://shopify/ShopifyFunction/${kind === 'transform' ? '1' : '2'}`,
+    handle: `synthetic-${kind}`,
+    apiType: kind === 'transform' ? 'cart_transform' : 'cart_checkout_validation',
+    apiVersion: '2026-07',
+    inputQuerySha256: 'b'.repeat(64),
+    wasmSha256: 'c'.repeat(64),
+  });
+  const artifactScope = { shopId, installationGeneration: '1', appClientId: clientId };
+  const build: ExpectedFunctionBuild = {
+    ...artifactScope,
+    schemaVersion: 1,
+    sourceCommit: 'd'.repeat(40),
+    appVersionRef: 'synthetic-release',
+    devPreviewRef: null,
+    transform: object('transform'),
+    validation: object('validation'),
+  };
+  const strip = ({ wasmSha256: _wasm, ...rest }: FunctionArtifactIdentity) => rest;
+  const readiness = createServerActivationReadiness(
+    {
+      expectedBuild: { read: async () => build },
+      observeFunctions: async () => {
+        await count('function read');
+        return {
+          transform: 'present',
+          validation: 'present',
+          observation: {
+            ...artifactScope,
+            observedAt: now().toISOString(),
+            transform: strip(build.transform),
+            validation: strip(build.validation),
+          },
+        };
+      },
+      currentDay: () => 20727,
+    },
+    {
+      read: async () => ({
+        version: 'm5-trusted-release-v1',
+        recordId: 'synthetic-release-1',
+        activeAppVersionRef: 'synthetic-release',
+        attestation: {
+          ...build,
+          evidenceKind: 'RELEASE_BOUND',
+          observedAt: now().toISOString(),
+          expiresAt: '2026-10-02T00:00:00Z',
+        },
+      }),
+    },
+  );
+  const activation = core.productionActivations.create({
+    appId,
+    appClientId: clientId,
+    remote,
+    availability,
+    readiness,
+    now,
+    maxObservationAgeMs: 1000,
+    beforeWrite: () => authorityFresh(),
+  });
+  // Each publication or activation advance is one step between persisted states (#468 margin).
+  const steps: { kind: string; ms: number; rounds: number }[] = [];
+  const step =
+    <A extends unknown[], R>(kind: string, advance: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      const started = performance.now();
+      const before = rounds;
+      try {
+        return await advance(...args);
+      } finally {
+        steps.push({ kind, ms: Math.round(performance.now() - started), rounds: rounds - before });
+      }
+    };
+  // As production.ts: each advance first checks (and if stale collects) its own release record.
+  const releaseChecked =
+    <A extends unknown[], R>(advance: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      if (release && !(await release.verify())) throw new Error('Publication verification unavailable');
+      return advance(...args);
+    };
+  const measured = {
+    ...activation,
+    advance: step('activation', releaseChecked(activation.advance)),
+    publications: {
+      ...activation.publications,
+      advance: step('publication', releaseChecked(activation.publications.advance)),
+    },
+  };
+  let actor: AdminActor = {
+    shop: `s${shopId.replaceAll('-', '')}.myshopify.com`,
+    shopId: `gid://shopify/Shop/${providerShop}`,
+    tenantShopId: shopId,
+    installationGeneration: '1',
+    installationId: 'synthetic-install',
+    staffId: 'synthetic-staff',
+    sessionId: 'synthetic-session',
+    expiresAtMs: Date.now() + 60000,
+    canRead: true,
+    canEdit: true,
+  };
+  // The session part of production.ts's publicationAuthorityFresh, checked before every write.
+  const authorityFresh = () => actor.expiresAtMs > Date.now() && (release?.fresh() ?? true);
+  const catalog = {
+    get: async (_actor: unknown, gid: string) => {
+      await count('product read');
+      return gid === `gid://shopify/Product/${productId}`
+        ? { id: gid, title: 'Synthetic admin shirt', status, imageUrl: null, variants: [] }
+        : null;
+    },
+    shopCurrency: async () => {
+      await count('shop currency read');
+      return 'USD';
+    },
+  };
+  let denials = 0;
+  const configs = createMerchantConfigService({
+    core,
+    catalog,
+    eligibility: async () => {
+      await count('subscription read');
+      if (denials > 0) {
+        denials--;
+        return { allowed: false, reason: 'Synthetic subscription lapsed' };
+      }
+      return { allowed: true, reason: null };
+    },
+    publication: () => measured.publications,
+    activation: () => measured,
+    capturePublicationPreviews: (owner, input) => captureSyntheticPublicationPreviews(core, owner, input),
+    ...(options.preparePublication ? { preparePublication: options.preparePublication } : {}),
+    ...(release
+      ? {
+          preparePublication: async () =>
+            (await release.verify())
+              ? { ready: true, reason: null }
+              : { ready: false, reason: 'Publication verification is unavailable. Contact support.' },
+        }
+      : {}),
+  });
+  const timings: PublicationTimingDiagnostic[] = [];
+  const services = adminServices({
+    appOrigin: 'https://synthetic.example',
+    recordPublicationTiming: (timing) => timings.push(timing),
+    authenticate: async (request, options) => {
+      const bearer = /^Bearer synthetic-identity\.([0-9]+)$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+      if (!tokens || bearer === undefined) return actor;
+      const tokenExpiresAtMs = Number(bearer);
+      if (tokenExpiresAtMs <= Date.now()) return null;
+      actor = {
+        ...actor,
+        expiresAtMs: adminAuthorityExpiry(tokenExpiresAtMs, tokens.grantExpiresAtMs, tokens.legacy ? {} : options),
+        sessionTokenExpiresAtMs: tokenExpiresAtMs,
+      };
+      return actor;
+    },
+    catalog,
+    configs: {
+      ...configs,
+      // As production.ts: the background refresh runs while this publish request is in progress.
+      async publish(...args: Parameters<typeof configs.publish>) {
+        const end = release?.begin(args[0]) ?? (() => {});
+        try {
+          return await configs.publish(...args);
+        } finally {
+          end();
+        }
+      },
+    },
+  });
+  const publish = (key: string, authorization = 'Bearer synthetic-identity') =>
+    handleAdminRequest(
+      new Request(`https://synthetic.example/api/admin/products/${productId}/config`, {
+        method: 'POST',
+        headers: {
+          Authorization: authorization,
+          Origin: 'https://synthetic.example',
+          'Content-Type': 'application/json',
+          'Idempotency-Key': key,
+        },
+        body: JSON.stringify({ action: 'publish', configId, draftVersion: '1' }),
+      }),
+      services,
+      { kind: 'config', productId: `gid://shopify/Product/${productId}` },
+    );
+  return {
+    shopId,
+    configId,
+    configs,
+    productGid: `gid://shopify/Product/${productId}`,
+    /** #466 B: the worker pass with a per-row port on this store's synthetic Shopify. */
+    worker: () =>
+      core.publicationAbandonment.create({
+        appClientId: clientId,
+        mode: 'restore',
+        abandonAfterMs: 0,
+        releaseWaitFlagMs: 0,
+        claimStaleMs: 60_000,
+        acquireToken: async () => ({
+          kind: 'usable',
+          shopDomain: 'synthetic.myshopify.com',
+          accessToken: 'synthetic-offline-token',
+          accessExpiresAt: new Date(Date.now() + 3_600_000),
+        }),
+        availability: ({ credentials, isCurrent }) =>
+          createShopifyAvailabilityHoldV3Port({ now, credentials, isCurrent, fetchImpl: providerFetch }),
+      }),
+    calls,
+    rounds: () => rounds,
+    status: () => status,
+    removeRegistration: () => cells.delete('registration'),
+    actor: () => actor,
+    session: (next: Partial<AdminActor>) => {
+      actor = { ...actor, ...next };
+      return actor;
+    },
+    /** Model session tokens (see above); the online staff grant lasts `grantMs` from now (24 h by default). */
+    tokens: (model: { legacy?: boolean; grantMs?: number } = {}) => {
+      tokens = { legacy: model.legacy === true, grantExpiresAtMs: Date.now() + (model.grantMs ?? 86_399_000) };
+    },
+    revokeGrant: () => {
+      grantRevoked = true;
+    },
+    afterWrite: (hook: (label: string) => void) => {
+      afterWrite = hook;
+    },
+    beforeCall: (hook: (label: string) => void) => {
+      beforeCall = hook;
+    },
+    steps,
+    timings,
+    publish,
+    setDenials: (value: number) => {
+      denials = value;
+    },
+  };
+}
+
+export const writesSoFar = (f: Awaited<ReturnType<typeof firstPublication>>) =>
+  (f.calls.get('product status write') ?? 0) + (f.calls.get('metafield write') ?? 0);
