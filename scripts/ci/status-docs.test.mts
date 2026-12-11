@@ -751,3 +751,40 @@ if (( count <= UNKNOWN + STALE )); then printf '{"old":1}'; else printf '{"new":
     rmSync(skopeo.bin, { recursive: true, force: true });
   }
 });
+
+test('a runner with an empty Ubuntu apt source gets it back, and a configured source is left alone', () => {
+  const apt = mkdtempSync(join(tmpdir(), 'insignia-apt-'));
+  try {
+    const sources = join(apt, 'sources.list.d/ubuntu.sources');
+    const mirrors = join(apt, 'apt-mirrors.txt');
+    const release = join(apt, 'os-release');
+    mkdirSync(dirname(sources));
+    writeFileSync(sources, '');
+    writeFileSync(mirrors, 'http://mirror.example.invalid/ubuntu\tpriority:1\n');
+    writeFileSync(release, 'ID=ubuntu\nVERSION_CODENAME=resolute\n');
+    const repair = () => execFileSync('bash', [join(root, 'scripts/ci/repair-apt-sources.sh'), apt, release]);
+    const source = (uri: string) =>
+      [
+        'Types: deb',
+        `URIs: ${uri}`,
+        'Suites: resolute resolute-updates resolute-backports resolute-security',
+        'Components: main restricted universe multiverse',
+        'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',
+        '',
+      ].join('\n');
+
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), source(`mirror+file:${mirrors}`));
+
+    writeFileSync(sources, 'Types: deb\n');
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), 'Types: deb\n');
+
+    rmSync(sources);
+    rmSync(mirrors);
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), source('http://archive.ubuntu.com/ubuntu'));
+  } finally {
+    rmSync(apt, { recursive: true, force: true });
+  }
+});
