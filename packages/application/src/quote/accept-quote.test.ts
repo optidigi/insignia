@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { artworkManifest, artworkRow } from '../../test/artwork-fixtures.js';
 import { createArtworkUsabilityPort } from '../artwork/artwork.js';
@@ -8,6 +9,7 @@ import {
   prepareQuote,
   proposeQuote,
   type QuoteAuthorityPorts,
+  quoteRequestDigest,
 } from './accept-quote.js';
 
 import { materialHash } from './material.js';
@@ -1110,5 +1112,68 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
     };
     await expect(acceptQuote(request, ports)).rejects.toMatchObject({ name: 'ShopDayChangedError' });
     expect(ports.authorization.issue).not.toHaveBeenCalled();
+  });
+});
+
+// Stored request digests and material hashes are durable idempotency and signing evidence: these pin exact bytes.
+describe('quote canonical encoding compatibility', () => {
+  const sha256 = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
+
+  it('digests the acceptance request as key-sorted canonical JSON', () => {
+    const { ports } = fixture();
+    const edgeGroup = {
+      variants: [{ quantity: 3, variantId: 'v\u00e9-\u2603' }],
+      productId: 'product',
+      zeta: { b: [1, -0, 1.5e-7, 1e21, null, true], a: { '\u{1d11e}': 'say "hi"\n\u2028' } },
+      Alpha: [],
+    } as unknown as typeof group;
+    const edgeRequest = {
+      groups: [{ group: edgeGroup }, { group: edgeGroup, sellingPlanId: null }],
+      capacity: { inputBytes: 0, ordinaryLineCount: 7 },
+      marketId: 'gid://shopify/Market/42',
+      idempotencyKey: 'cl\u00e9-\u{1f600}',
+      country: 'NL',
+      installationGeneration: '12',
+      shopId: 'shop',
+    };
+    const groupBytes =
+      '{"Alpha":[],"productId":"product","variants":[{"quantity":3,"variantId":"v\u00e9-\u2603"}],' +
+      '"zeta":{"a":{"\u{1d11e}":"say \\"hi\\"\\n\u2028"},"b":[1,0,1.5e-7,1e+21,null,true]}}';
+    const expectedBytes =
+      '{"capacity":{"inputBytes":0,"ordinaryLineCount":7},"country":"NL",' +
+      `"groups":[{"group":${groupBytes}},{"group":${groupBytes},"sellingPlanId":null}],` +
+      '"idempotencyKey":"cl\u00e9-\u{1f600}","installationGeneration":"12","marketId":"42","shopId":"shop"}';
+    const digest = quoteRequestDigest(edgeRequest, ports);
+    expect(digest).toBe(sha256(expectedBytes));
+    expect(digest).toBe('4bac0e0e8a9f64207b8f06c74d24b915e6d8207a904db6cb546e090aebbc967e');
+    expect(quoteRequestDigest(edgeRequest, ports)).toBe(digest);
+  });
+
+  it('replays the fixture request to its stored digest', async () => {
+    const { ports } = fixture();
+    const expectedBytes =
+      '{"capacity":{"inputBytes":100,"ordinaryLineCount":0},"country":"US","groups":[{"group":' +
+      '{"configRevisionId":"revision","design":{"options":[],"placements":[{"artwork":{"kind":"revision","revisionId":"art"},' +
+      '"methodId":"method","placementId":"front","stepId":"step"}]},"productId":"product",' +
+      `"revisionContentHash":"${hash}","shopId":"shop","variants":[{"quantity":2,"variantId":"variant"}],` +
+      '"version":"m2-customization-group-v1"},"sellingPlanId":null}],"idempotencyKey":"key",' +
+      '"installationGeneration":"1","marketId":"42","shopId":"shop"}';
+    expect(quoteRequestDigest(request, ports)).toBe(sha256(expectedBytes));
+    expect((await prepareQuote(request, ports)).requestDigest).toBe(
+      'e20dfda79f25971418aa11a2b850362b6ea28c147737dfe03add9f1fb3104f6c',
+    );
+  });
+
+  it('keeps the stored material hash of a representative accepted quote', async () => {
+    const { ports } = fixture();
+    const quote = (await prepareQuote(request, ports)).quote;
+    expect(materialHash(quote)).toBe('3724f27f2bf4ef7c3567081e115920332328541fc1d50f73b723643b68d047fa');
+    const unicode = {
+      ...quote,
+      shopTimezone: 'Europe/Z\u00fcrich-\u{1f600}',
+      policyVersion: 'p"\\',
+      recognizedPolicyId: undefined,
+    };
+    expect(materialHash(unicode)).toBe('2c11351d7dfce7c1e755229a9d64c4d7f284e50407814a284604f57ab47acf31');
   });
 });
