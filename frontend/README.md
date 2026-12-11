@@ -37,7 +37,9 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 | `admin/src/islands/SelectedProductEditor.tsx`, `SelectedProductContainer.tsx` | Selected product presentation and authenticated backend composition |
 | `admin/examples/admin/support/placement-*` | Shared selected presentation/reducers and explicit isolated example adapters |
 | `admin/src/islands/SelectedMethods.tsx`, `MethodsContainer.tsx` | Selected Methods presentation and authenticated catalogue composition |
-| `admin/examples/admin/support/method-*` | Shared selected Method helpers and explicit isolated example adapters |
+| `admin/src/methods` | Selected Method configuration, prices, index, summary, dialog and editor state used by production and the examples |
+| `admin/src/shared/decimal-input.mts` | Decimal parsing/formatting shared by price fields, Methods and the placement editor |
+| `admin/examples/admin/support/method-*` | Method demo catalog, fixtures, product setups and isolated example adapters |
 | `designer/src` | Selected light/dark customer configurator and its reducer/runtime |
 | `designer/src/demo`, preview shell and scenario files | Optional sample data, local upload/cart results and Shopify host stand-in |
 | `localization` | Shared English, Dutch, German, French, Spanish and Italian UI text and locale state |

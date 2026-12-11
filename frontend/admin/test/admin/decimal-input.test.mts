@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import {
   canonicalDecimalText,
   parseDecimalNumber,
-} from '../../examples/admin/support/decimal-input.mts';
-import { canonicalPriceText, parsePrice } from '../../examples/admin/support/method-workflow-prices.mts';
+} from '../../src/shared/decimal-input.mts';
+import { canonicalPriceText, parsePrice } from '../../src/methods/method-workflow-prices.mts';
 
 const minor = (text: string) => {
   const result = parsePrice(text);

@@ -1,5 +1,5 @@
 /** Staged method, size-price, and catalog transitions for one placement dialog. */
-import { parsePrice } from './method-workflow-prices.mts';
+import { parsePrice } from '../../../src/methods/method-workflow-prices.mts';
 import type { EditorMethod, EditorPlacement } from './placement-workflow-model.mts';
 
 export type PlacementMethodChanges = Pick<EditorPlacement, 'methodIds' | 'sizes'>;

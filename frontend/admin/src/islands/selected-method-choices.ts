@@ -1,4 +1,4 @@
-import type { MethodConfiguration } from '../../examples/admin/support/method-configuration.mts';
+import type { MethodConfiguration } from '../methods/method-configuration.mts';
 import type { EditorMethod, PlacementProduct } from '@insignia/contracts';
 export type PlacementMethodCatalog = { methods: MethodConfiguration[] };
 

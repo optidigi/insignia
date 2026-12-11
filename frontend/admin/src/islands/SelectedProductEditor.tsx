@@ -11,9 +11,9 @@ import { leavePage } from '../shared/leave-page.ts';
 import { configRejectionFrom } from '../shared/config-rejection.ts';
 import { productEditorReturnPath } from '../shared/products-return-path.ts';
 import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
-import Dialog from '../../examples/admin/support/method-dialog.tsx';
-import { currencyPrefix, formatPrice, parsePrice } from '../../examples/admin/support/method-workflow-prices.mts';
-import { parseDecimalNumber } from '../../examples/admin/support/decimal-input.mts';
+import Dialog from '../methods/method-dialog.tsx';
+import { currencyPrefix, formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
+import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import {
   approximatePlacementDimensions,
   calibrationMatchesImage,

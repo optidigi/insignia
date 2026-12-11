@@ -1,7 +1,7 @@
 import { MethodCatalogViewSchema, type MethodConfiguration } from '@insignia/contracts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { z } from 'zod';
-import { type MethodProduct, methodProductSchema } from '../../examples/admin/support/method-configuration.mts';
+import { type MethodProduct, methodProductSchema } from '../methods/method-configuration.mts';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request.js';

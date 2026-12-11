@@ -1,5 +1,5 @@
 /** Explicit interaction and dialog transitions for the local placement editor. */
-import { parseDecimalNumber } from './decimal-input.mts';
+import { parseDecimalNumber } from '../../../src/shared/decimal-input.mts';
 import type { PlacementPublicationIssue } from './placement-publication.mts';
 import type { EditorPlacement, PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
 

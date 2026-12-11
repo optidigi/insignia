@@ -1,4 +1,4 @@
-import { parseDecimalText } from './decimal-input.mts';
+import { parseDecimalText } from '../shared/decimal-input.mts';
 
 export type PriceResult = { kind: 'valid'; minor: bigint } | { kind: 'invalid' };
 

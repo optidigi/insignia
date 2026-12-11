@@ -1,16 +1,16 @@
 /** Selected Methods index using the same search, table and selection shell as Products. */
 import { useMemo, useRef, useState } from 'preact/hooks';
-import AdminActionChip from '../../../src/components/AdminActionChip.tsx';
-import AdminIndexToolbar, { AdminFilterChip } from '../../../src/components/AdminIndexToolbar.tsx';
-import AdminResourceName from '../../../src/components/AdminResourceName.tsx';
+import AdminActionChip from '../components/AdminActionChip.tsx';
+import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar.tsx';
+import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminResourceTable, {
   ResourceTableBody,
   ResourceTableCell,
   ResourceTableHead,
   ResourceTableHeader,
   ResourceTableRow,
-} from '../../../src/components/AdminResourceTable.tsx';
-import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
+} from '../components/AdminResourceTable.tsx';
+import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
   type MethodConfiguration,
   type MethodProduct,

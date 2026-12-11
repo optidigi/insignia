@@ -66,7 +66,7 @@
     "frontend/admin/src/components/AdminIndexToolbar.tsx": {
       "b46651496ca73ccdaacd23a973c8c6ac99e8dbe832eef5bd37dca0ccaca19b76": 1
     },
-    "frontend/admin/examples/admin/support/method-index.tsx": {
+    "frontend/admin/src/methods/method-index.tsx": {
       "62867589ce3c906bd9f9657e20f893b52c8eea772ffe1b12e31b868bbe54b538": 1,
       "52d4ee9216cae96c656114349e7917f1a8002b5864075dd2b111f4a08ff4a4ef": 1,
       "aa1433f03f5e4d37149b9d297096ba5e172bc7161370b8809b93555be25f4730": 4,
