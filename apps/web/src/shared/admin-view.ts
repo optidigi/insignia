@@ -1,6 +1,12 @@
 import type { ConfigRejectionCode } from './config-rejection.ts';
 
 /** Browser-safe Admin response shapes. Values are produced by authenticated server commands. */
+export type ProductConfigurationSummary = {
+  state: 'not_configured' | 'draft' | 'published';
+  methods: string[] | null;
+  locations: string[] | null;
+};
+
 export interface CatalogProduct {
   id: string;
   title: string;
@@ -12,11 +18,7 @@ export interface CatalogProduct {
     imageUrl: string | null;
     selectedOptions: { name: string; value: string }[];
   }[];
-  configurationSummary?: {
-    state: 'not_configured' | 'draft' | 'published';
-    methods: string[] | null;
-    locations: string[] | null;
-  };
+  configurationSummary?: ProductConfigurationSummary;
   variantsTruncated?: boolean;
   /** Shopify's whole-product variant total; `variants` holds only a bounded first slice in list reads. */
   variantsCount?: { count: number; precision: 'EXACT' | 'AT_LEAST' };
