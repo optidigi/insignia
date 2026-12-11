@@ -1504,11 +1504,13 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       db,
     );
     const number = input.order.orderId.split('/').at(-1);
-    const orders = ['1', '2', '3', '4', '5', '6', '7'].map((prefix) => ({
+    const orders = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((prefix) => ({
       ...input,
       order: { ...input.order, orderId: `gid://shopify/Order/${prefix}${number}` },
     }));
-    const [clean, payment, edited, stripped, refunded, erased, unbound] = orders as [
+    const [clean, payment, edited, stripped, refunded, erased, unbound, sameGeneration, otherCode] = orders as [
+      PurchaseObservation,
+      PurchaseObservation,
       PurchaseObservation,
       PurchaseObservation,
       PurchaseObservation,
@@ -1518,13 +1520,31 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       PurchaseObservation,
     ];
     const original = new Map<string, Awaited<ReturnType<typeof requirePurchase>>>();
-    for (const observation of [clean, payment, edited, stripped, refunded, erased])
+    for (const observation of [clean, payment, edited, stripped, refunded, erased, sameGeneration, otherCode])
       original.set(observation.order.orderId, requirePurchase(await repo.reconcile(observation)));
     for (const purchase of original.values()) {
       expect(purchase.bindings).toHaveLength(1);
       expect(purchase.observations[0]?.exception).toBeNull();
       expect(purchase.firstPaidAt).toBeNull();
     }
+    // The installation that bound an order still flags its own admission refusal on a re-read.
+    const refused = requirePurchase(
+      await repo.reconcile({
+        ...sameGeneration,
+        bindings: [],
+        exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
+        paymentException: null,
+        firstPaidAt: '2026-10-13T10:00:00.000Z',
+        order: {
+          ...sameGeneration.order,
+          updatedAt: '2026-10-14T10:00:00.000Z',
+          observedAt: '2026-10-14T10:01:00.000Z',
+        },
+      }),
+    );
+    expect(refused.bindings).toHaveLength(1);
+    expect(refused.observations[0]?.exception).toBe('CHECKOUT_ENFORCEMENT_UNVERIFIED');
+    expect(refused.firstPaidAt).toBeNull();
     const generation = await db
       .transaction()
       .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));
@@ -1564,6 +1584,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       expect(
         (await sql`SELECT 1 FROM ${sql.table(table)} WHERE purchase_id=${verified.purchaseId}::uuid`.execute(db)).rows,
       ).toEqual([]);
+
+    // Only an admission refusal is kept: any other verification failure on the re-read stays flagged.
+    const origin = await kept(otherCode, {
+      exception: 'CHECKOUT_ORIGIN_UNVERIFIED',
+      firstPaidAt: '2026-10-13T10:00:00.000Z',
+    });
+    expect(origin.observations[0]?.exception).toBe('CHECKOUT_ORIGIN_UNVERIFIED');
+    expect(origin.firstPaidAt).toBeNull();
 
     const unpaid = await kept(payment, { paymentException: 'PAYMENT_TIME_UNAVAILABLE' });
     expect(unpaid.observations[0]?.exception).toBe('PAYMENT_TIME_UNAVAILABLE');
