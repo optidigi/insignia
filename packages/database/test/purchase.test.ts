@@ -1496,6 +1496,142 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(await reinstalled('unavailable')).toEqual(expect.arrayContaining([pending.purchaseId, erased.purchaseId]));
     expect(await reinstalled('needed')).toEqual([]);
   });
+  it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers, payment errors and unbound orders (#818)', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db);
+    // Generation 1 was active when these orders were created and bound them.
+    await sql`UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=${fixture.shopId}`.execute(
+      db,
+    );
+    const number = input.order.orderId.split('/').at(-1);
+    const orders = ['1', '2', '3', '4', '5', '6', '7'].map((prefix) => ({
+      ...input,
+      order: { ...input.order, orderId: `gid://shopify/Order/${prefix}${number}` },
+    }));
+    const [clean, payment, edited, stripped, refunded, erased, unbound] = orders as [
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+    ];
+    const original = new Map<string, Awaited<ReturnType<typeof requirePurchase>>>();
+    for (const observation of [clean, payment, edited, stripped, refunded, erased])
+      original.set(observation.order.orderId, requirePurchase(await repo.reconcile(observation)));
+    for (const purchase of original.values()) {
+      expect(purchase.bindings).toHaveLength(1);
+      expect(purchase.observations[0]?.exception).toBeNull();
+      expect(purchase.firstPaidAt).toBeNull();
+    }
+    const generation = await db
+      .transaction()
+      .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));
+    // Generation 2 re-reads each order after Shopify updated it. It never admits generation 1's offer.
+    type Change = Partial<Omit<PurchaseObservation, 'order'>> & { order?: Partial<PurchaseObservation['order']> };
+    const reread = (observation: PurchaseObservation, { order, ...change }: Change = {}) =>
+      repo.reconcile({
+        ...observation,
+        bindings: [],
+        exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
+        paymentException: null,
+        firstPaidAt: null,
+        ...change,
+        order: {
+          ...observation.order,
+          installationGeneration: generation,
+          updatedAt: '2026-10-14T10:00:00.000Z',
+          observedAt: '2026-10-14T10:01:00.000Z',
+          ...order,
+        },
+      });
+    const kept = async (observation: PurchaseObservation, change: Change = {}) => {
+      const result = requirePurchase(await reread(observation, change));
+      const before = original.get(observation.order.orderId);
+      expect(result.purchaseId).toBe(before?.purchaseId);
+      expect(result.installationGeneration).toBe('1');
+      expect(result.bindings.map(({ economics }) => economics)).toEqual(before?.bindings.map((b) => b.economics));
+      expect(result.observations).toHaveLength(2);
+      return result;
+    };
+
+    const verified = await kept(clean, { firstPaidAt: '2026-10-13T10:00:00.000Z' });
+    expect(verified.observations[0]?.exception).toBeNull();
+    // The paid fact records Shopify's payment only: no customer notice or usage for an earlier installation.
+    expect(verified.firstPaidAt).toBe('2026-10-13T10:00:00.000Z');
+    for (const table of ['customer_artwork_notifications', 'm9_order_usage'])
+      expect(
+        (await sql`SELECT 1 FROM ${sql.table(table)} WHERE purchase_id=${verified.purchaseId}::uuid`.execute(db)).rows,
+      ).toEqual([]);
+
+    const unpaid = await kept(payment, { paymentException: 'PAYMENT_TIME_UNAVAILABLE' });
+    expect(unpaid.observations[0]?.exception).toBe('PAYMENT_TIME_UNAVAILABLE');
+    expect(unpaid.firstPaidAt).toBeNull();
+
+    const changed = await kept(edited, {
+      order: {
+        lines: edited.order.lines.map((line, index) => (index ? line : { ...line, quantity: 2, currentQuantity: 2 })),
+      },
+    });
+    expect(changed.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+
+    // Without markers verification finds nothing to bind and raises no exception of its own.
+    const unmarked = await kept(stripped, {
+      exception: null,
+      order: {
+        lines: stripped.order.lines.map((line) => ({ ...line, attributes: [] })),
+      },
+    });
+    expect(unmarked.observations[0]?.exception).toBe('CUSTOMIZATION_MARKERS_MISSING');
+
+    const refund = {
+      refundId: `gid://shopify/Refund/${number}`,
+      occurredAt: '2026-10-14T09:00:00.000Z',
+      currency: 'EUR',
+      amountMinor: '9100',
+      lines: [],
+    };
+    const cancelled = await kept(refunded, {
+      order: {
+        cancelledAt: '2026-10-14T09:00:00.000Z',
+        financialStatus: 'REFUNDED',
+        refunds: [refund],
+      },
+    });
+    expect(cancelled.observations[0]).toMatchObject({
+      exception: null,
+      cancelledAt: '2026-10-14T09:00:00.000Z',
+      financialStatus: 'REFUNDED',
+    });
+    expect(cancelled.refunds).toEqual([refund]);
+
+    await sql`UPDATE purchase_design_payloads SET payload=NULL,erased_at=clock_timestamp() WHERE purchase_id=${original.get(erased.order.orderId)?.purchaseId}::uuid`.execute(
+      db,
+    );
+    expect((await kept(erased)).observations[0]?.exception).toBeNull();
+
+    // An order generation 1 never bound stays unverified: generation 2 cannot vouch for its checkout.
+    const never = requirePurchase(await reread(unbound));
+    expect(never.installationGeneration).toBe('1');
+    expect(never.bindings).toEqual([]);
+    expect(never.observations[0]?.exception).toBe('CHECKOUT_ENFORCEMENT_UNVERIFIED');
+
+    // After a shop erasure of generation 1, its orders are not stored again.
+    const inbox = randomUUID();
+    await sql`INSERT INTO inbox_messages(id,source,payload,payload_sha256,received_at,collected_at,retention_class,purge_after) VALUES(${inbox}::uuid,'synthetic','synthetic'::bytea,encode(sha256('synthetic'::bytea),'hex'),clock_timestamp(),clock_timestamp(),'synthetic',clock_timestamp()+interval '1 day')`.execute(
+      db,
+    );
+    await sql`INSERT INTO customer_privacy_receipts(inbox_id,shop_id,raw_body_sha256,operation,requested_order_count,matched_purchase_count) VALUES(${inbox}::uuid,${fixture.shopId},${'c'.repeat(64)},'SHOP_ERASURE_STAGED',0,0)`.execute(
+      db,
+    );
+    await sql`INSERT INTO shop_privacy_fences(shop_id,installation_generation,source_inbox_id) VALUES(${fixture.shopId},1,${inbox}::uuid)`.execute(
+      db,
+    );
+    expect(
+      await reread(clean, { order: { updatedAt: '2026-10-15T10:00:00.000Z', observedAt: '2026-10-15T10:01:00.000Z' } }),
+    ).toEqual({ kind: 'not_customized' });
+  });
   it('a subset order needs artwork only for ordered designs and keeps signed design indices', async () => {
     const { input, fixture, now } = await bound(),
       repo = createPurchaseRepository(db),
