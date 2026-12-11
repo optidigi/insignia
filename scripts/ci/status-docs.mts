@@ -63,7 +63,10 @@ export function classifyStatusDocs({
   } catch {
     return full('REFS_UNAVAILABLE');
   }
-  if (!changes.length || changes.some(({ status, file }) => !/^[ADM]$/.test(status) || !prose.test(file) || /\p{Cc}/u.test(file)))
+  if (
+    !changes.length ||
+    changes.some(({ status, file }) => !/^[ADM]$/.test(status) || !prose.test(file) || /\p{Cc}/u.test(file))
+  )
     return full('UNRECOGNIZED_CHANGE');
   for (const { status, file } of changes) {
     if (status === 'D') continue;
