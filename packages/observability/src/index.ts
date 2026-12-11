@@ -691,6 +691,7 @@ export const WORKER_FAILURE_KINDS = [
   ...providerKinds('privacy_recovery', [
     'lock_unavailable',
     'canceled',
+    'conflict',
     'data_invalid',
     'refused',
     'unexpected',

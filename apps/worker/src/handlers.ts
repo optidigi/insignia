@@ -119,11 +119,13 @@ export async function maintainCustomerPrivacy(core: DurableCore, queue: PgBossRu
   reportHeld(held, queue.observability.logger, 'ShopPrivacyAuthorityRequired', blockedShopErasures);
 }
 
-/** Fixed SQLSTATE classes only; never the message. Lock waits and cancellations are transient. */
+/** Fixed SQLSTATE classes only; never the message. Lock waits, cancellations, deadlocks and
+ * serialization failures are transient. */
 function privacyRecoveryFailure(error: unknown): { kind: WorkerFailureKind; transient: boolean } {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   if (code === '55P03') return { kind: 'privacy_recovery.lock_unavailable', transient: true };
   if (code === '57014') return { kind: 'privacy_recovery.canceled', transient: true };
+  if (code === '40P01' || code === '40001') return { kind: 'privacy_recovery.conflict', transient: true };
   if (typeof code === 'string' && code.startsWith('22'))
     return { kind: 'privacy_recovery.data_invalid', transient: false };
   if (code === 'P0001' || (typeof code === 'string' && code.startsWith('23')))

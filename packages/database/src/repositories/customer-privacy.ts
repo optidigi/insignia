@@ -117,6 +117,7 @@ export function createCustomerPrivacyRepository(db: Kysely<Database>) {
         JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id
         WHERE delivery.topic IN (${PRIVACY_TOPICS}) AND inbox.source='shopify'
           AND inbox.retention_class='shopify-webhook' AND ${UNPROCESSED} AND inbox.erasure_state='retained'
+          AND isfinite(inbox.purge_after) AND inbox.purge_after>clock_timestamp()
           AND inbox.received_at<=clock_timestamp()-${RECOVERY_OVERDUE}::interval`.execute(db);
       return { recovered, failed: failures.length, overdue: Number(overdue.rows[0]?.count ?? 0), failures };
     },

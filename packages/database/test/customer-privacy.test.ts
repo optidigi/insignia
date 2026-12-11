@@ -691,8 +691,37 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('body-bound customer privacy p
       const started = Date.now();
       const result = await repo.recoverPending(100);
       expect(Date.now() - started).toBeLessThan(10_000);
-      expect(result.failures).toEqual([{ inboxId: inbox, error: expect.objectContaining({ code: '55P03' }) }]);
+      expect(result.failures.filter((failure) => failure.inboxId === inbox)).toEqual([
+        { inboxId: inbox, error: expect.objectContaining({ code: '55P03' }) },
+      ]);
     });
     expect(await settled(inbox)).toEqual({ state: 'pending', operation: null });
+  });
+  it('recovery neither selects nor counts order receipts or privacy receipts whose bytes are gone (#863)', async () => {
+    const f = await purchaseFixture(db),
+      repo = createCustomerPrivacyRepository(db);
+    const baseline = (await repo.recoverPending(100)).overdue;
+    const paid = await receive(f.shopifyShopId, [], 'redact', 'orders/paid', '{"id":7004}');
+    const expired = await receive(f.shopifyShopId, ['7005'], 'redact');
+    const erased = await receive(f.shopifyShopId, ['7006'], 'redact');
+    const ids = [paid, expired, erased];
+    await sql`UPDATE inbox_messages SET state='failed',received_at=received_at-interval '2 hours'
+      WHERE id=ANY(${ids}::uuid[])`.execute(db);
+    await sql`UPDATE inbox_messages SET purge_after=collected_at+interval '1 millisecond' WHERE id=${expired}::uuid`.execute(
+      db,
+    );
+    await sql`UPDATE inbox_messages SET payload=''::bytea,erasure_state='erased' WHERE id=${erased}::uuid`.execute(db);
+    const result = await repo.recoverPending(100);
+    expect(result.overdue).toBe(baseline);
+    expect(result.failures.filter((failure) => ids.includes(failure.inboxId))).toEqual([]);
+    const rows = (
+      await sql<{
+        state: string;
+        selected: Date | null;
+      }>`SELECT inbox.state,delivery.queue_recovery_selected_at AS selected
+        FROM inbox_messages inbox JOIN shopify_webhook_deliveries delivery ON delivery.inbox_id=inbox.id
+        WHERE inbox.id=ANY(${ids}::uuid[])`.execute(db)
+    ).rows;
+    expect(rows).toEqual(ids.map(() => ({ state: 'failed', selected: null })));
   });
 });
