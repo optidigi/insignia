@@ -149,7 +149,7 @@ export function createPurchaseRunner(input: {
       const streak = unreadable.get(key);
       // Only consecutive failures of one kind count: each kind has its own threshold, so a change
       // of kind, like any transient failure, starts the count again.
-      const attempts = streak?.kind === failureKind ? streak.attempts + 1 : 1;
+      const attempts = streak?.kind === failureKind ? (streak?.attempts ?? 0) + 1 : 1;
       // Re-inserted below, so eviction drops the least recently failed order first.
       unreadable.delete(key);
       if (!failureKind) throw error;
