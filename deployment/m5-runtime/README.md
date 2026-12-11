@@ -66,7 +66,7 @@ deployed-version record and live Shopify binding before recreating the service.
 
 ## Deploy next
 
-Rewrite-dev deploys and theme releases run autonomously under the standing 13 November owner approval in the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope); check its limits before any effect outside them. The deploys of 12–13 November followed these steps; their exact records are in [past transitions](#past-transitions) and the [deploy history](../../docs/delivery/history-2026-11-12-bug-batch.md).
+The 13 November standing approval for rewrite-dev deploys is superseded; production and rewrite-dev follow the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope). The deploys of 12–13 November followed these steps; their exact records are in [past transitions](#past-transitions) and the [deploy history](../../docs/delivery/history-2026-11-12-bug-batch.md).
 
 **Server images (web, worker, verifier)** follow the [bounded deployment and recovery sequence](#bounded-deployment-and-recovery-sequence):
 1. Freeze the baseline: applied migration ledger, ACL digests, protected facts, prior images and configurations. Check available space for the running images and live data. Use the streamed image load from [Production artifact custody](#production-artifact-custody).
@@ -430,9 +430,9 @@ Then deploy that image ID through the usual qualified path, exactly as with a lo
 
 **Owner, once:** in GitHub → Optidigi → Packages, confirm the five app packages (`insignia-web`, `-worker`, `-verifier`, `-heartbeat`, `-inspector-host`) are **private** (organisation packages are private by default) and linked to this repository. `insignia-site` is the public marketing site and stays public.
 
-### Promote to production (owner)
+### Promote to production
 
-Production follows `:stable`. Moving it for a release with app changes needs the owner's go (only Renovate-only releases move it automatically), and this check promotes nothing.
+Production follows `:stable`. Agents may move it to a staging-verified commit once this check passes ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); Renovate-only releases also move it automatically. The check itself promotes nothing.
 
 [promote-check.mts](../../scripts/release/promote-check.mts) is a read-only preflight for one commit. It writes nothing and never connects to a database. It checks that:
 
@@ -457,8 +457,9 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
      --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification '<INSIGNIA_EUR_NL_QUALIFICATION, or "" for EUR off>' \
      --ledger ~/prod-ledger.txt
    ```
-3. Apply any missing migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. Then run the check again.
-4. With the owner's go, set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
+3. Apply any missing migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. A production migration needs the owner's go. Then run the check again.
+4. Set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
+5. Verify production after the release: read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Activating a new production Shopify version needs the owner's go.
 
 ## Apply a migration through the guarded schema owner
 

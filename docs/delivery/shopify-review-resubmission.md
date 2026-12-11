@@ -110,7 +110,7 @@ so the operator exercised the normal app-proxy renewal command directly. Renewal
 retry each returned HTTP 200 with the same accepted quote, replacement set, cart application and
 signed bucket. Readback found one new renewal, set and application, with zero extra rows on retry.
 The cart was emptied and the fixture order count stayed at zero. The operator retains the staging
-reports privately. Production changes still require a separate owner go.
+reports privately. Production changes then required a separate owner go (since 11 December see the [operating model](operating-model.md#effective-resource-scope)).
 
 ### 10 December reviewer access audit
 
