@@ -19,7 +19,8 @@
     "clearSelection": "Selectie wissen",
     "firstPage": "Eerste pagina",
     "showAll": "Alle producten weergeven",
-    "clearFilter": "Configuratiefilter wissen"
+    "clearFilter": "Configuratiefilter wissen",
+    "keepSearching": "Verder zoeken"
   },
   "selection": {
     "selected_one": "{{formattedCount}} geselecteerd",
@@ -80,6 +81,7 @@
     "changeProductSearch": "Probeer een andere productnaam of wis je zoekopdracht.",
     "noProductsFound": "Geen producten gevonden",
     "noProductsYet": "Nog geen producten",
-    "addInShopify": "Voeg een product toe in Shopify en kom daarna terug om de personalisatie in te stellen."
+    "addInShopify": "Voeg een product toe in Shopify en kom daarna terug om de personalisatie in te stellen.",
+    "laterPagesMayMatch": "Er kunnen overeenkomende producten op volgende pagina's staan. Zoek verder om de rest van je catalogus te bekijken."
   }
 }

@@ -2016,6 +2016,7 @@ export interface AdminMessageTable {
   'products:actions.copySetupAccessible': object;
   'products:actions.downloadSummary': object;
   'products:actions.firstPage': object;
+  'products:actions.keepSearching': object;
   'products:actions.previewCustomization': object;
   'products:actions.selectAllShown': object;
   'products:actions.selectionActions': object;
@@ -2030,6 +2031,7 @@ export interface AdminMessageTable {
   'products:empty.addInShopify': object;
   'products:empty.changeFilterOrPage': object;
   'products:empty.changeProductSearch': object;
+  'products:empty.laterPagesMayMatch': object;
   'products:empty.noneOnPage': object;
   'products:empty.noProductsFound': object;
   'products:empty.noProductsYet': object;

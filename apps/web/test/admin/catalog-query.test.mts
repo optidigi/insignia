@@ -59,3 +59,57 @@ test('unfiltered reads preserve provider cursor behavior and repeated scans fail
     /advance/,
   );
 });
+const pagedCatalog = (pages: number, isPublished: (page: number, index: number) => boolean) => {
+  const reads: (string | null)[] = [];
+  const read = async (cursor: string | null, limit: number) => {
+    reads.push(cursor);
+    const page = cursor === null ? 0 : Number(cursor);
+    return {
+      products: Array.from({ length: limit }, (_, index) =>
+        product(page * limit + index + 1, isPublished(page, index) ? 'published' : 'not_configured'),
+      ),
+      nextCursor: page + 1 < pages ? String(page + 1) : null,
+    };
+  };
+  return { read, reads };
+};
+test('a full filtered page is returned with a resume cursor when the scan budget runs out before the catalog ends', async () => {
+  // 20 published products first, then 600 unconfigured ones, then one more published product.
+  const catalog = pagedCatalog(32, (page) => page === 0 || page === 31);
+  const query = { query: '', cursor: null, limit: 20, configuration: 'published' as const };
+  const page = await filteredCatalogPage('shop:1', query, catalog.read);
+  assert.deepEqual(
+    page.products.map((item) => item.id),
+    Array.from({ length: 20 }, (_, index) => `gid://shopify/Product/${index + 1}`),
+  );
+  assert.ok(page.nextCursor);
+  const ids: string[] = [];
+  let cursor: string | null = page.nextCursor;
+  for (let request = 0; cursor && request < 5; request++) {
+    const next = await filteredCatalogPage('shop:1', { ...query, cursor }, catalog.read);
+    ids.push(...next.products.map((item) => item.id));
+    cursor = next.nextCursor;
+  }
+  assert.equal(cursor, null);
+  assert.deepEqual(
+    ids,
+    Array.from({ length: 20 }, (_, index) => `gid://shopify/Product/${31 * 20 + index + 1}`),
+  );
+});
+test('sparse matches collected before the scan budget runs out are returned with a cursor that resumes after them', async () => {
+  // One published product on page 0, one on page 40; 50 provider pages in total.
+  const catalog = pagedCatalog(50, (page, index) => (page === 0 || page === 40) && index === 3);
+  const query = { query: '', cursor: null, limit: 20, configuration: 'published' as const };
+  const first = await filteredCatalogPage('shop:1', query, catalog.read);
+  assert.deepEqual(
+    first.products.map((item) => item.id),
+    ['gid://shopify/Product/4'],
+  );
+  assert.ok(first.nextCursor);
+  const second = await filteredCatalogPage('shop:1', { ...query, cursor: first.nextCursor }, catalog.read);
+  assert.deepEqual(
+    second.products.map((item) => item.id),
+    ['gid://shopify/Product/804'],
+  );
+  assert.equal(second.nextCursor, null);
+});

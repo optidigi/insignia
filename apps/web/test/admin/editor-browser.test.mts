@@ -584,6 +584,49 @@ test('a product filter with no match offers to clear it instead of claiming the 
   assert.equal(await page.getByRole('searchbox', { name: 'Search products', exact: true }).inputValue(), '');
 });
 
+test('a filtered page cut short by the scan budget shows its matches and keeps searching later pages', {
+  timeout: 20000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-picker-token' };
+  });
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) =>
+    route.fulfill({ body: '', contentType: 'text/javascript' }),
+  );
+  const published = (number: number, title: string) => ({
+    id: `gid://shopify/Product/${number}`,
+    title,
+    imageUrl: null,
+    variants: [],
+    variantsTruncated: false,
+    configurationSummary: { state: 'published', methods: [], locations: [] },
+  });
+  const cursors: (string | null)[] = [];
+  await page.route('**/api/admin/products?*', (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    cursors.push(cursor);
+    const pages: Record<string, { products: unknown[]; nextCursor: string | null }> = {
+      first: { products: [published(1, 'Early shirt')], nextCursor: 'scan-2' },
+      'scan-2': { products: [], nextCursor: 'scan-3' },
+      'scan-3': { products: [published(3, 'Late shirt')], nextCursor: null },
+    };
+    return route.fulfill({ json: pages[cursor ?? 'first'] });
+  });
+  await page.goto(`${server.base}/admin/products?configuration=published`);
+  await page.getByRole('link', { name: 'Early shirt', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Go to next page', exact: true }).click();
+  await page.getByText('Matching products may be on later pages.', { exact: false }).waitFor();
+  assert.equal(await page.getByText('No products yet', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Keep searching', exact: true }).click();
+  await page.getByRole('link', { name: 'Late shirt', exact: true }).waitFor();
+  assert.deepEqual(cursors, [null, 'scan-2', 'scan-3']);
+});
+
 test('settings owns billing and privacy and storefront guidance opens exact unsaved Shopify theme links', {
   timeout: 15000,
 }, async (t) => {

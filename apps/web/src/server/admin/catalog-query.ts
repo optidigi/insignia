@@ -18,7 +18,11 @@ export class CatalogQueryError extends Error {
 const prefix = 'selected-catalog-v1:';
 const configState = (product: CatalogProduct) => product.configurationSummary?.state ?? 'unavailable';
 
-/** Filter before pagination. Cursor content only resumes reads; it never selects tenant authority. */
+/**
+ * Filter before pagination. Each request scans a bounded number of provider pages; when the budget runs out,
+ * the page may hold fewer than `limit` matches but still carries a cursor that resumes the scan.
+ * Cursor content only resumes reads; it never selects tenant authority.
+ */
 export async function filteredCatalogPage(
   scope: string,
   input: CatalogListInput,
@@ -85,5 +89,6 @@ export async function filteredCatalogPage(
     after = page.nextCursor;
     offset = 0;
   }
-  throw new CatalogQueryError(503, 'Narrow the product search before applying this configuration filter');
+  // Scan budget spent: return what was collected and resume after the last scanned position.
+  return { products, nextCursor: continuation ?? token(after, 0) };
 }
