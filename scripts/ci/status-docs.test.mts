@@ -351,6 +351,12 @@ test('CI runs the frontend gate and the browser suites with their pinned tools',
     workflow,
     /corepack pnpm --filter @insignia\/designer exec playwright install --with-deps "\$\{browsers\[@\]\}"/,
   );
+  // The empty-apt-source repair (actions/runner-images#15501) must run before Playwright calls apt.
+  assert.ok(
+    workflow.indexOf('sudo bash scripts/ci/repair-apt-sources.sh') > 0 &&
+      workflow.indexOf('sudo bash scripts/ci/repair-apt-sources.sh') <
+        workflow.indexOf('exec playwright install --with-deps'),
+  );
   assert.match(workflow, /suite: workspace-ui\n\s+browsers: chromium firefox/);
   assert.match(workflow, /suite: storefront\n\s+shard: 1\/3\n\s+browsers: chromium firefox/);
   assert.match(workflow, /theme check --path extensions\/insignia-theme --config theme-check:theme-app-extension/);
@@ -749,5 +755,42 @@ if (( count <= UNKNOWN + STALE )); then printf '{"old":1}'; else printf '{"new":
   } finally {
     rmSync(temp, { recursive: true, force: true });
     rmSync(skopeo.bin, { recursive: true, force: true });
+  }
+});
+
+test('a runner with an empty Ubuntu apt source gets it back, and a configured source is left alone', () => {
+  const apt = mkdtempSync(join(tmpdir(), 'insignia-apt-'));
+  try {
+    const sources = join(apt, 'sources.list.d/ubuntu.sources');
+    const mirrors = join(apt, 'apt-mirrors.txt');
+    const release = join(apt, 'os-release');
+    mkdirSync(dirname(sources));
+    writeFileSync(sources, '');
+    writeFileSync(mirrors, 'http://mirror.example.invalid/ubuntu\tpriority:1\n');
+    writeFileSync(release, 'ID=ubuntu\nVERSION_CODENAME=resolute\n');
+    const repair = () => execFileSync('bash', [join(root, 'scripts/ci/repair-apt-sources.sh'), apt, release]);
+    const source = (uri: string) =>
+      [
+        'Types: deb',
+        `URIs: ${uri}`,
+        'Suites: resolute resolute-updates resolute-backports resolute-security',
+        'Components: main restricted universe multiverse',
+        'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',
+        '',
+      ].join('\n');
+
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), source(`mirror+file:${mirrors}`));
+
+    writeFileSync(sources, 'Types: deb\n');
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), 'Types: deb\n');
+
+    rmSync(sources);
+    rmSync(mirrors);
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), source('http://archive.ubuntu.com/ubuntu'));
+  } finally {
+    rmSync(apt, { recursive: true, force: true });
   }
 });
