@@ -44,7 +44,7 @@
     "@types/tar-stream": "3.1.5",
     "aws4fetch": "1.0.20",
     "dbmate": "2.38.2",
-    "dependency-cruiser": "18.9.0",
+    "dependency-cruiser": "18.9.1",
     "esbuild": "0.28.2",
     "graphql": "17.1.0",
     "pg": "8.23.1",
