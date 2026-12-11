@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPurchaseCursorRepository } from '../src/repositories/purchase-cursors.js';
@@ -56,6 +57,76 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     await expect(repository.completePurchaseDiscovery({ ...stale, nextCursor: null })).rejects.toThrow(
       'STALE_DISCOVERY_CLAIM',
     );
+  });
+  it('records skipped orders only with a completed window, retries them hourly and resolves them', async () => {
+    const { shopId, generation } = await createTestShop(db);
+    await sql`INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
+    VALUES(${shopId},${generation}::bigint,'active',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day','read_orders','synthetic','{}','{}')`.execute(
+      db,
+    );
+    const repository = createPurchaseCursorRepository(db);
+    const rows = async () =>
+      (
+        await sql<{
+          order_id: string;
+          order_updated_at: Date;
+          failure_kind: string;
+          resolved: boolean;
+        }>`SELECT order_id,order_updated_at,failure_kind,resolved_at IS NOT NULL AS resolved FROM purchase_discovery_skips WHERE shop_id=${shopId} ORDER BY order_id`.execute(
+          db,
+        )
+      ).rows;
+    const skip = {
+      orderId: 'gid://shopify/Order/1001',
+      updatedAt: '2026-10-12T00:00:00.000Z',
+      failureKind: 'provider_order_error' as const,
+    };
+    const claim = (await repository.claimPurchaseDiscovery(20)).find((x) => x.shopId === shopId)!;
+    await expect(
+      repository.completePurchaseDiscovery({
+        ...claim,
+        nextCursor: null,
+        skipped: [{ ...skip, orderId: 'gid://shopify/Order/0' }],
+      }),
+    ).rejects.toThrow('INVALID_DISCOVERY_SKIP');
+    // A stale claim neither advances the window nor records its skips.
+    await expect(
+      repository.completePurchaseDiscovery({ ...claim, claimToken: randomUUID(), nextCursor: null, skipped: [skip] }),
+    ).rejects.toThrow('STALE_DISCOVERY_CLAIM');
+    expect(await rows()).toEqual([]);
+    await repository.completePurchaseDiscovery({ ...claim, nextCursor: null, skipped: [skip] });
+    expect(await rows()).toEqual([
+      {
+        order_id: skip.orderId,
+        order_updated_at: new Date(skip.updatedAt),
+        failure_kind: 'provider_order_error',
+        resolved: false,
+      },
+    ]);
+    // Not due until an hour after the skip.
+    expect((await repository.claimPurchaseDiscoverySkips(20)).filter((x) => x.shopId === shopId)).toEqual([]);
+    await sql`UPDATE purchase_discovery_skips SET skipped_at=skipped_at-interval '2 hours',last_attempt_at=last_attempt_at-interval '2 hours' WHERE shop_id=${shopId}`.execute(
+      db,
+    );
+    const due = (await repository.claimPurchaseDiscoverySkips(20)).filter((x) => x.shopId === shopId);
+    expect(due).toEqual([
+      { shopId, installationGeneration: generation, orderId: skip.orderId, updatedAt: skip.updatedAt },
+    ]);
+    // A claimed retry is not handed out again within the hour.
+    expect((await repository.claimPurchaseDiscoverySkips(20)).filter((x) => x.shopId === shopId)).toEqual([]);
+    // Retries stop a week after the skip; the row stays unresolved for review.
+    await sql`UPDATE purchase_discovery_skips SET skipped_at=skipped_at-interval '8 days',last_attempt_at=last_attempt_at-interval '8 days' WHERE shop_id=${shopId}`.execute(
+      db,
+    );
+    expect((await repository.claimPurchaseDiscoverySkips(20)).filter((x) => x.shopId === shopId)).toEqual([]);
+    expect((await rows()).map((x) => x.resolved)).toEqual([false]);
+    await repository.resolvePurchaseDiscoverySkip(due[0]!);
+    expect((await rows()).map((x) => x.resolved)).toEqual([true]);
+    // Shop erasure deletes the discovery cursor; its skipped order references go with it.
+    await sql`DELETE FROM purchase_reconciliation_cursors WHERE shop_id=${shopId}`.execute(db);
+    expect(await rows()).toEqual([]);
+    // Leave no claimable shop behind for the shared database's later discovery tests.
+    await sql`DELETE FROM shop_credentials WHERE shop_id=${shopId}`.execute(db);
   });
   it('seeds an eligible new shop when an already visited shop has no cursor', async () => {
     const shops = [await createTestShop(db), await createTestShop(db)].sort((a, b) => a.shopId.localeCompare(b.shopId));

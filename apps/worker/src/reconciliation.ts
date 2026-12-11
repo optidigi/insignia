@@ -18,7 +18,11 @@ export function createWorkerReconciliation(input: {
   queue: PgBossRuntime;
   artwork?: Pick<ReturnType<typeof createArtworkService>, 'cleanup'>;
   usage?: { runOnce(): Promise<{ failed: number }>; stop(): Promise<void> };
-  purchases?: { recover(): Promise<unknown>; discoverChanges(): Promise<unknown> };
+  purchases?: {
+    recover(): Promise<unknown>;
+    discoverChanges(): Promise<unknown>;
+    retryDiscoverySkips?(): Promise<unknown>;
+  };
   lifecycle?: { runOnce(): Promise<void> };
   signingKeys?: { destroyExpired?(maximumRows?: number): Promise<number> };
   /** #466 B, absent when INSIGNIA_PUBLICATION_ABANDONMENT=off. */
@@ -134,6 +138,7 @@ export function createWorkerReconciliation(input: {
   const purchases = pass([
     { errorClass: 'PURCHASE_RECOVERY_UNAVAILABLE', run: () => input.purchases?.recover() },
     { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.discoverChanges() },
+    { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.retryDiscoverySkips?.() },
   ]);
   const runOnce = () => {
     if (stopped) return Promise.resolve();
