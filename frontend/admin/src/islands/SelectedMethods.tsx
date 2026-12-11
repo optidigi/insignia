@@ -7,16 +7,16 @@ import {
   newMethod,
   productReadiness,
   productsUsing,
-} from '../../examples/admin/support/method-configuration.mts';
-import Dialog from '../../examples/admin/support/method-dialog.tsx';
-import MethodIndex from '../../examples/admin/support/method-index.tsx';
+} from '../methods/method-configuration.mts';
+import Dialog from '../methods/method-dialog.tsx';
+import MethodIndex from '../methods/method-index.tsx';
 import {
   downloadMethodSummary,
   duplicateConfiguration,
   methodPreviewLimit,
-} from '../../examples/admin/support/method-management.mts';
-import MethodSummary from '../../examples/admin/support/method-summary.tsx';
-import { canonicalPriceText, currencyPrefix } from '../../examples/admin/support/method-workflow-prices.mts';
+} from '../methods/method-management.mts';
+import MethodSummary from '../methods/method-summary.tsx';
+import { canonicalPriceText, currencyPrefix } from '../methods/method-workflow-prices.mts';
 import {
   confirmMethodNavigation,
   createMethodWorkflowState,
@@ -25,7 +25,7 @@ import {
   methodWorkflowDirty,
   methodWorkflowReducer,
   requestMethodNavigation,
-} from '../../examples/admin/support/method-workflow-state.mts';
+} from '../methods/method-workflow-state.mts';
 import AdminIndexToolbar from '../components/AdminIndexToolbar.tsx';
 import AdminSaveBar from '../components/AdminSaveBar.tsx';
 import { DecimalField } from '../components/DecimalField.tsx';

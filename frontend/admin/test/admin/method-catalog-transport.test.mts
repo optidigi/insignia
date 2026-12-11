@@ -80,7 +80,7 @@ test('Method command journals cannot be resumed under another authorization gene
 
 test('API reload keeps stored legacy product identities, and method usage comes from product setups', async () => {
   const { methodConfigurationForPicker } = await import('../../src/islands/method-catalog-transport.ts');
-  const { productsUsing } = await import('../../examples/admin/support/method-configuration.mts');
+  const { productsUsing } = await import('../../src/methods/method-configuration.mts');
   const record = { ...configuration, productIds: ['111'] };
   const product = { id: 'gid://shopify/Product/111', title: 'Shirt', image: '', tags: [], setup: [] };
   assert.deepEqual(methodConfigurationForPicker(record).productIds, [product.id]);

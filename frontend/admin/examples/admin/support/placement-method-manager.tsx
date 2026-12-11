@@ -5,8 +5,8 @@ import {
   type PlacementMethodCatalog,
 } from '../../../src/islands/selected-method-choices.ts';
 import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
-import Dialog from './method-dialog.tsx';
-import { currencyPrefix, formatPrice, parsePrice } from './method-workflow-prices.mts';
+import Dialog from '../../../src/methods/method-dialog.tsx';
+import { currencyPrefix, formatPrice, parsePrice } from '../../../src/methods/method-workflow-prices.mts';
 import {
   createPlacementMethodManagerState,
   type PlacementMethodManagerError,

@@ -1,5 +1,5 @@
 /** Read product-owned saved snapshots for Methods. Eligibility does not establish usage or readiness. */
-import type { MethodProduct } from './method-configuration.mts';
+import type { MethodProduct } from '../../../src/methods/method-configuration.mts';
 import {
   inspectPlacementPreviewState,
   type PlacementPreviewStorage,

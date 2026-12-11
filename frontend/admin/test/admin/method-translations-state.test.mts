@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createMethodWorkflowState, methodWorkflowDirty, methodWorkflowReducer } from '../../examples/admin/support/method-workflow-state.mts';
-import { newMethod } from '../../examples/admin/support/method-configuration.mts';
+import { createMethodWorkflowState, methodWorkflowDirty, methodWorkflowReducer } from '../../src/methods/method-workflow-state.mts';
+import { newMethod } from '../../src/methods/method-configuration.mts';
 
 test('Method translation editing preserves default text and other-language drafts, with sparse fallback and stale-session fencing', () => {
   const method = { ...newMethod(), id: 'method', name: 'Print', explanation: 'Full colour', pricing: 'product' as const };

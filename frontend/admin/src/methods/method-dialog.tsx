@@ -1,7 +1,7 @@
 /** Shared Polaris modal wrapper for the selected editor and Methods UI. */
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
+import { useAdminLocale } from '../shared/admin-i18n.js';
 export default function MethodDialog({
   heading,
   children,
