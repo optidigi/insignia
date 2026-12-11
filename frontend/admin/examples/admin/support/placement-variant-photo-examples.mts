@@ -1,6 +1,6 @@
 /** Local scenarios using the buyer prototype's existing garment photography. */
-import { getVariantPhotoGroups } from './placement-variant-photos.mts';
-import type { PlacementProduct } from './placement-workflow-model.mts';
+import { getVariantPhotoGroups } from '../../../src/placement/placement-variant-photos.mts';
+import type { PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 
 export const variantPhotoExamples = [
   'variant-photos',

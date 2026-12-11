@@ -2,7 +2,7 @@
 
 import type { PlacementSetupExample } from './placement-preview-storage.mts';
 import { isVariantPhotoExample, variantPhotoExample } from './placement-variant-photo-examples.mts';
-import type { PlacementProduct } from './placement-workflow-model.mts';
+import type { PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 
 export function applyPlacementSetupExample(
   product: PlacementProduct,

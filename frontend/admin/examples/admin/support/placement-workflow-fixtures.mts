@@ -9,7 +9,7 @@ import {
   type PlacementProduct,
   type PlacementSize,
   placementProductSchema,
-} from './placement-workflow-model.mts';
+} from '../../../src/placement/placement-workflow-model.mts';
 
 const methodSeeds = [
   { id: 'demo-method-printing', name: 'Printing', pricing: 'fixed' as const, amount: '5.00' },

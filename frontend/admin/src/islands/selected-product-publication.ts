@@ -1,10 +1,10 @@
-import { variantPhotoCoverageIssues } from '../../examples/admin/support/placement-variant-photos.mts';
+import { variantPhotoCoverageIssues } from '../placement/placement-variant-photos.mts';
 import {
   type PlacementProduct,
   type PlacementValidationError,
   placementSetupIssue,
   validatePlacementProduct,
-} from '../../examples/admin/support/placement-workflow-model.mts';
+} from '../placement/placement-workflow-model.mts';
 
 export type PlacementPublicationIssue = {
   key: string;

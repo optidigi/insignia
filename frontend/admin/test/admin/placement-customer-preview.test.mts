@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { customerPreviewReadiness } from '../../examples/admin/support/placement-customer-preview.mts';
+import { customerPreviewReadiness } from '../../src/placement/placement-customer-preview.mts';
 
 const methodId = 'cc756ade-f50a-4f5c-94b7-fd320a7a75e6';
 const imageUrl = 'https://cdn.shopify.com/synthetic/shirt-front.jpg';

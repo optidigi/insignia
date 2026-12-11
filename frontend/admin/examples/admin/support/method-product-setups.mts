@@ -6,7 +6,7 @@ import {
   type PlacementSetupExample,
 } from './placement-preview-storage.mts';
 import { applyPlacementSetupExample } from './placement-workflow-examples.mts';
-import { type PlacementProduct, placementSetupIssue } from './placement-workflow-model.mts';
+import { type PlacementProduct, placementSetupIssue } from '../../../src/placement/placement-workflow-model.mts';
 
 export function projectMethodProducts(
   products: readonly MethodProduct[],

@@ -13,8 +13,8 @@ import {
   type PlacementMethodManagerEvent,
   type PlacementMethodNameError,
   placementMethodManagerReducer,
-} from './placement-method-manager-state.mts';
-import type { EditorMethod, EditorPlacement, PlacementProduct } from './placement-workflow-model.mts';
+} from '../../../src/placement/placement-method-manager-state.mts';
+import type { EditorMethod, EditorPlacement, PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 
 type MethodChanges = Pick<EditorPlacement, 'methodIds' | 'sizes'>;
 

@@ -8,7 +8,7 @@ import {
   resolvePlacementPreviewStorage,
   writePlacementPreviewState,
 } from './placement-preview-storage.mts';
-import { placementProductSchema, type PlacementProduct } from './placement-workflow-model.mts';
+import { placementProductSchema, type PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 import { placementPublicationIssues, type PlacementPublicationIssue } from '../../../src/islands/selected-product-publication.ts';
 export { placementPublicationIssues, type PlacementPublicationIssue, type PlacementPublicationReason } from '../../../src/islands/selected-product-publication.ts';
 export type PublishPlacementPreviewResult =

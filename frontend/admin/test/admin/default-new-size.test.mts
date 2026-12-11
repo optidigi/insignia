@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultNewSizeScale } from '../../examples/admin/support/placement-workflow-model.mts';
+import { defaultNewSizeScale } from '../../src/placement/placement-workflow-model.mts';
 
 const sizes = (...scales: string[]) => scales.map((widthPercent) => ({ widthPercent }));
 

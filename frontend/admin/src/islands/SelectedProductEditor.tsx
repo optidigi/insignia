@@ -18,9 +18,9 @@ import {
   approximatePlacementDimensions,
   calibrationMatchesImage,
   placementCalibrationSchema,
-} from '../../examples/admin/support/placement-calibration.mts';
-import { placementColor } from '../../examples/admin/support/placement-canvas-tools.mts';
-import { type CustomerPreviewFailure } from '../../examples/admin/support/placement-customer-preview.mts';
+} from '../placement/placement-calibration.mts';
+import { placementColor } from '../placement/placement-canvas-tools.mts';
+import { type CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import {
   commitPlacementDraftChange,
   createPlacementHistory,
@@ -29,9 +29,9 @@ import {
   redoPlacementHistory,
   resetPlacementHistory,
   undoPlacementHistory,
-} from '../../examples/admin/support/placement-history.mts';
+} from '../placement/placement-history.mts';
 import ImagePicker from '../../examples/admin/support/placement-image-picker.tsx';
-import { getProductImageUsage } from '../../examples/admin/support/placement-image-usage.mts';
+import { getProductImageUsage } from '../placement/placement-image-usage.mts';
 import { importPlacementMethods } from './selected-method-choices.ts';
 import PlacementMethodManager from '../../examples/admin/support/placement-method-manager.tsx';
 import {
@@ -39,7 +39,7 @@ import {
   confirmPlacementPhotoPicker,
   nextUnassignedPhotoGroup,
   placementPhotoPickerReducer,
-} from '../../examples/admin/support/placement-photo-assignment.mts';
+} from '../placement/placement-photo-assignment.mts';
 
 import {
   type PlacementPublicationIssue,
@@ -53,7 +53,7 @@ import {
   placementVariantEditorSelectionKey,
   resolvePlacementVariantEditorSelection,
   serializePlacementVariantEditorSelection,
-} from '../../examples/admin/support/placement-variant-editor-selection.mts';
+} from '../placement/placement-variant-editor-selection.mts';
 import VariantPhotoPanel, {
   VariantPhotoSelector,
 } from '../../examples/admin/support/placement-variant-photo-panel.tsx';
@@ -65,7 +65,7 @@ import {
   resolveVariantPhotoView,
   setVariantPhotoImage,
   setVariantPhotoPlacementRect,
-} from '../../examples/admin/support/placement-variant-photos.mts';
+} from '../placement/placement-variant-photos.mts';
 import PlacementCanvas, { type CanvasDrawFailure } from '../../examples/admin/support/placement-workflow-canvas.tsx';
 import {
   addPlacement,
@@ -88,14 +88,14 @@ import {
   type PlacementValidationError,
   placementSetupIssue,
   validatePlacementProduct,
-} from '../../examples/admin/support/placement-workflow-model.mts';
+} from '../placement/placement-workflow-model.mts';
 import {
   initialPlacementDialogState,
   initialPlacementWorkspaceState,
   placementDialogReducer,
   placementDialogTargetMatches,
   placementWorkspaceReducer,
-} from '../../examples/admin/support/placement-workflow-state.mts';
+} from '../placement/placement-workflow-state.mts';
 
 import type { PlacementPreviewState } from '../../examples/admin/support/placement-preview-storage.mts';
 import type { PublishPlacementPreviewResult } from '../../examples/admin/support/placement-publication.mts';
@@ -144,7 +144,7 @@ export interface ProductEditorAdapter {
   createMethod(input: { id: string; key: string; name: string }): Promise<EditorMethod>;
   copyPorts: PlacementSetupCopyPorts;
   upload?(image: EditorProductImage): Promise<EditorProductImage>;
-  preview: typeof import('../../examples/admin/support/placement-customer-preview.mts').launchCustomerPreview;
+  preview: typeof import('../placement/placement-customer-preview.mts').launchCustomerPreview;
   methodsApplied?(
     placementId: string,
     change: Pick<EditorPlacement, 'methodIds' | 'sizes'>,

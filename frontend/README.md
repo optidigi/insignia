@@ -35,7 +35,8 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 | `admin/src` | Merchant UI components, pages, browser workflows, reducers and styles |
 | `admin/examples/admin` | Optional local demo host, example orders/catalogs, fake responses and browser storage |
 | `admin/src/islands/SelectedProductEditor.tsx`, `SelectedProductContainer.tsx` | Selected product presentation and authenticated backend composition |
-| `admin/examples/admin/support/placement-*` | Shared selected presentation/reducers and explicit isolated example adapters |
+| `admin/src/placement` | Selected placement model, editor/dialog reducers, history, calibration, canvas helpers, variant photos, photo assignment, image usage, customer preview, setup copy and Method-manager state used by production and the examples |
+| `admin/examples/admin/support/placement-*` | Selected placement UI components and CSS still shared with the examples, plus the local preview storage/publication adapters and demo scenarios |
 | `admin/src/islands/SelectedMethods.tsx`, `MethodsContainer.tsx` | Selected Methods presentation and authenticated catalogue composition |
 | `admin/src/methods` | Selected Method configuration, prices, index, summary, dialog and editor state used by production and the examples |
 | `admin/src/shared/decimal-input.mts` | Decimal parsing/formatting shared by price fields, Methods and the placement editor |
