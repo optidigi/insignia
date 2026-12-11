@@ -319,9 +319,7 @@ async function main() {
     console.log('\nNot ready to promote: fix every FAIL above and run this again.');
     process.exit(1);
   }
-  console.log(
-    "\nAll checks pass. Move :stable only with the owner's go. Pins for apps/insignia/prod.env:",
-  );
+  console.log("\nAll checks pass. Move :stable only with the owner's go. Pins for apps/insignia/prod.env:");
   for (const pin of result.pins) console.log(pin);
 }
 
