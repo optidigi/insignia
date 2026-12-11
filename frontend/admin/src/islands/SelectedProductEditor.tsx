@@ -30,10 +30,10 @@ import {
   resetPlacementHistory,
   undoPlacementHistory,
 } from '../placement/placement-history.mts';
-import ImagePicker from '../../examples/admin/support/placement-image-picker.tsx';
+import ImagePicker from '../placement/placement-image-picker.tsx';
 import { getProductImageUsage } from '../placement/placement-image-usage.mts';
 import { importPlacementMethods } from './selected-method-choices.ts';
-import PlacementMethodManager from '../../examples/admin/support/placement-method-manager.tsx';
+import PlacementMethodManager from '../placement/placement-method-manager.tsx';
 import {
   closedPlacementPhotoPicker,
   confirmPlacementPhotoPicker,
@@ -46,7 +46,7 @@ import {
   type PlacementPublicationReason,
   placementPublicationIssues,
 } from './selected-product-publication.ts';
-import PlacementSetupCopyDialog from '../../examples/admin/support/placement-setup-copy-dialog.tsx';
+import PlacementSetupCopyDialog from '../placement/placement-setup-copy-dialog.tsx';
 import {
   type PlacementVariantEditorSelection,
   parsePlacementVariantEditorSelection,
@@ -56,7 +56,7 @@ import {
 } from '../placement/placement-variant-editor-selection.mts';
 import VariantPhotoPanel, {
   VariantPhotoSelector,
-} from '../../examples/admin/support/placement-variant-photo-panel.tsx';
+} from '../placement/placement-variant-photo-panel.tsx';
 import {
   confirmVariantPhotoAlignment,
   getVariantPhotoGroups,
@@ -66,7 +66,7 @@ import {
   setVariantPhotoImage,
   setVariantPhotoPlacementRect,
 } from '../placement/placement-variant-photos.mts';
-import PlacementCanvas, { type CanvasDrawFailure } from '../../examples/admin/support/placement-workflow-canvas.tsx';
+import PlacementCanvas, { type CanvasDrawFailure } from '../placement/placement-workflow-canvas.tsx';
 import {
   addPlacement,
   addViewsFromImages,
@@ -100,7 +100,7 @@ import {
 import type { PlacementPreviewState } from '../../examples/admin/support/placement-preview-storage.mts';
 import type { PublishPlacementPreviewResult } from '../../examples/admin/support/placement-publication.mts';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
-import type { PlacementSetupCopyPorts } from '../../examples/admin/support/placement-setup-copy-dialog.tsx';
+import type { PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import { minimumRectSize, type EditorProductImage, type EditorMethod, type MethodDraftBinding } from '@insignia/contracts';
 /** Typed decimal text as a number; NaN keeps schema checks failing for text the shared parser rejects. */
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;

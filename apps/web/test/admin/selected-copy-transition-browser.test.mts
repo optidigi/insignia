@@ -13,7 +13,7 @@ async function fixture(t: import('node:test').TestContext) {
     stdin: {
       contents: `
       import { h, render } from 'preact';
-      import Dialog from './examples/admin/support/placement-setup-copy-dialog.tsx';
+      import Dialog from './src/placement/placement-setup-copy-dialog.tsx';
       class Modal extends HTMLElement {
         onshow = null;
         showOverlay() { queueMicrotask(() => this.dispatchEvent(new Event('show'))); }

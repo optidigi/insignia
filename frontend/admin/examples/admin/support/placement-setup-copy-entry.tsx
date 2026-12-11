@@ -3,7 +3,7 @@ import { render } from 'preact';
 import { AdminLocaleProvider, getAdminLocaleController } from '../../../src/shared/admin-i18n.js';
 import { launchCustomerPreview } from '../../../src/placement/placement-customer-preview.mts';
 import { readPlacementPreviewProduct, readPlacementSetupExample } from './placement-preview-storage.mts';
-import PlacementSetupCopyDialog from './placement-setup-copy-dialog.tsx';
+import PlacementSetupCopyDialog from '../../../src/placement/placement-setup-copy-dialog.tsx';
 import { createDemoPlacementSetupCopyPorts } from './placement-setup-copy-demo.mts';
 import { applyPlacementSetupExample } from './placement-workflow-examples.mts';
 import { placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';

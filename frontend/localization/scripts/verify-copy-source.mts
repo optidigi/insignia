@@ -621,14 +621,7 @@ const selectedSupportComponents = [
   'method-index.tsx',
   'method-summary.tsx',
   'method-workflow-preview.tsx',
-  'placement-copy-destinations.tsx',
-  'placement-image-picker.tsx',
-  'placement-method-manager.tsx',
-  'placement-setup-copy-dialog.tsx',
   'placement-setup-copy-entry.tsx',
-  'placement-setup-copy-review.tsx',
-  'placement-variant-photo-panel.tsx',
-  'placement-workflow-canvas.tsx',
   'placement-workflow-preview.tsx',
 ] as const;
 
