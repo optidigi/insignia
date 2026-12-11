@@ -432,7 +432,7 @@ Then deploy that image ID through the usual qualified path, exactly as with a lo
 
 ### Promote to production (owner)
 
-Production is frozen. Every production deploy needs the owner's go. Nothing promotes automatically, and this check promotes nothing either.
+Production follows `:stable`. Moving it for a release with app changes needs the owner's go (only Renovate-only releases move it automatically), and this check promotes nothing.
 
 [promote-check.mts](../../scripts/release/promote-check.mts) is a read-only preflight for one commit. It writes nothing and never connects to a database. It checks that:
 
