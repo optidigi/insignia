@@ -1,6 +1,6 @@
 /** Selected editor geometry helpers; data validation is shared with the server. */
-import { canonicalDecimalText, parseDecimalNumber } from '../../../src/shared/decimal-input.mts';
-import { canonicalPriceText, parsePrice } from '../../../src/methods/method-workflow-prices.mts';
+import { canonicalDecimalText, parseDecimalNumber } from '../shared/decimal-input.mts';
+import { canonicalPriceText, parsePrice } from '../methods/method-workflow-prices.mts';
 import {
   minimumRectSize,
   movementRectContainsPlacementRect,

@@ -6,13 +6,13 @@ import {
   type CopyPlacementSetupError,
   type CopyPlacementSetupSummary,
   copyPlacementSetup,
-} from './placement-setup-copy.mts';
+} from '../../../src/placement/placement-setup-copy.mts';
 import PlacementSetupCopyReview from './placement-setup-copy-review.tsx';
 import {
   type PlacementProduct,
   placementProductSchema,
   validatePlacementProduct,
-} from './placement-workflow-model.mts';
+} from '../../../src/placement/placement-workflow-model.mts';
 
 const reportPrefix = 'insignia-placement-copy-report-v1:';
 

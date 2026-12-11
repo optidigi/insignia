@@ -17,7 +17,7 @@ import {
   configRejectionText,
   type ConfigRejection,
 } from '../shared/config-rejection';
-import { launchCustomerPreview } from '../../examples/admin/support/placement-customer-preview.mts';
+import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
 import type { PlacementPublicationIssue } from './selected-product-publication';
 import { PlacementEditor, type ProductEditorAdapter, type ProductPublicationResult } from './SelectedProductEditor';
 import {

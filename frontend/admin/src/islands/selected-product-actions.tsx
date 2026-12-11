@@ -4,7 +4,7 @@ import { AdminLocaleProvider, getAdminLocaleController } from '../shared/admin-i
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import PlacementSetupCopyDialog from '../../examples/admin/support/placement-setup-copy-dialog.tsx';
-import { launchCustomerPreview } from '../../examples/admin/support/placement-customer-preview.mts';
+import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
 import { createSelectedProductCopyPorts } from './selected-product-copy.ts';
 import { selectedProductFromConfig } from './selected-product-view.ts';
 import '../../examples/admin/support/placement-setup-copy-dialog.css';

@@ -14,15 +14,15 @@ import {
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
-import type { CalibrationPoint } from './placement-calibration.mts';
+import type { CalibrationPoint } from '../../../src/placement/placement-calibration.mts';
 import {
   type CanvasCamera,
   clampCanvasCamera,
   placementColor,
   snapPlacementRect,
   zoomCameraAt,
-} from './placement-canvas-tools.mts';
-import { clampPlacementRect, type EditorView, type PlacementRect } from './placement-workflow-model.mts';
+} from '../../../src/placement/placement-canvas-tools.mts';
+import { clampPlacementRect, type EditorView, type PlacementRect } from '../../../src/placement/placement-workflow-model.mts';
 
 type MeasurementLine = { a: CalibrationPoint; b: CalibrationPoint };
 

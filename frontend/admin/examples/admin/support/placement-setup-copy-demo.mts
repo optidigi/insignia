@@ -9,7 +9,7 @@ import {
 } from './placement-preview-storage.mts';
 import type { PlacementSetupCopyPorts } from './placement-setup-copy-dialog.tsx';
 import { applyPlacementSetupExample } from './placement-workflow-examples.mts';
-import { type PlacementProduct, placementProductSchema } from './placement-workflow-model.mts';
+import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 
 export function createDemoPlacementSetupCopyPorts(): PlacementSetupCopyPorts {
   const example = readPlacementSetupExample();

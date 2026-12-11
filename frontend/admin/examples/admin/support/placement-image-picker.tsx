@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import AdminTruncatedLabel from '../../../src/components/AdminTruncatedLabel.tsx';
 import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
 import { StoredPreviewUnreadableError } from '../../../src/shared/stored-preview-error.ts';
-import type { EditorProductImage } from './placement-workflow-model.mts';
+import type { EditorProductImage } from '../../../src/placement/placement-workflow-model.mts';
 
 const maxFileSize = 5 * 1024 * 1024;
 const maxDataUrlLength = 1_000_000;

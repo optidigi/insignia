@@ -15,7 +15,7 @@ import {
   createPlacementHistory,
   commitPlacementDraftChange,
   undoPlacementHistory,
-} from '../../examples/admin/support/placement-history.mts';
+} from '../../src/placement/placement-history.mts';
 const methodId = '11111111-1111-4111-8111-111111111111';
 const product = placementProductSchema.parse({ id: '111', title: 'T-shirt', images: [], views: [], methods: [] });
 const record = VersionedMethodConfigurationSchema.parse({

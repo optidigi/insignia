@@ -12,8 +12,8 @@ import {
   setVariantPhotoImage,
   VariantPhotoError,
   type VariantPhotoErrorReason,
-} from './placement-variant-photos.mts';
-import type { PlacementProduct } from './placement-workflow-model.mts';
+} from '../../../src/placement/placement-variant-photos.mts';
+import type { PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 
 const sharedPreviewValue = '__shared-image__';
 

@@ -2,7 +2,7 @@
 
 import type { ProductConfigurationSummary } from '../../../src/shared/admin-view.js';
 import { isVariantPhotoExample, variantPhotoExamples } from './placement-variant-photo-examples.mts';
-import { type PlacementProduct, placementProductSchema } from './placement-workflow-model.mts';
+import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 
 export const SETUP_EXAMPLE_STORAGE_KEY = 'insignia-placement-example';
 const placementDraftPrefix = 'insignia-placement-preview-v2:';

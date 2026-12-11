@@ -1,7 +1,7 @@
 /** Compact, inspectable recipient context for the staged copy task. */
 import { useState } from 'preact/hooks';
 import { useAdminLocale } from '../../../src/shared/admin-i18n.js';
-import type { PlacementProduct } from './placement-workflow-model.mts';
+import type { PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 
 function DestinationImage({ url }: { url?: string }) {
   const [failedUrl, setFailedUrl] = useState<string>();
