@@ -635,12 +635,19 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             tx,
           );
         const originalGeneration = purchaseGeneration;
-        let exception = changedOrder ? 'UNSUPPORTED_ORDER_EDIT' : input.exception;
         const existing = (
           await sql<{
             set_id: string;
           }>`SELECT set_id::text FROM purchase_bindings WHERE purchase_id=${purchaseId}::uuid`.execute(tx)
         ).rows;
+        // An earlier installation already bound this order. A later installation's admission never vouches
+        // for that earlier checkout (§5.5), so its refusal adds nothing: the stored binding is kept, and
+        // edits, markers and payment are still checked below.
+        const keptBinding =
+          existing.length > 0 &&
+          originalGeneration !== order.installationGeneration &&
+          input.exception === 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
+        let exception = changedOrder ? 'UNSUPPORTED_ORDER_EDIT' : keptBinding ? null : input.exception;
         if (existing.length) {
           if (!hasMarkers) exception = 'CUSTOMIZATION_MARKERS_MISSING';
           const expected = await sql<{
@@ -746,6 +753,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             );
           }
         }
+        exception ??= input.paymentException ?? null;
         const { observedAt: _observedAt, ...source } = order;
         const digest = sha256CanonicalJson({
           ...source,
@@ -755,7 +763,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception}) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
           tx,
         );
-        if (input.firstPaidAt && !exception && input.bindings.length)
+        // A paid fact records only Shopify's payment; a kept binding is as verified as a new one.
+        if (input.firstPaidAt && !exception && (input.bindings.length || keptBinding))
           await sql`INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES(${purchaseId}::uuid,${order.shopId},${originalGeneration}::bigint,${new Date(input.firstPaidAt)}) ON CONFLICT DO NOTHING`.execute(
             tx,
           );

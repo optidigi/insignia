@@ -468,10 +468,11 @@ export async function reconcilePurchase(
     exception = error instanceof Error ? error.message : 'PURCHASE_BINDING_FAILED';
   }
   let firstPaidAt: string | null = null;
+  let paymentException: string | null = null;
   try {
     firstPaidAt = order.edited ? null : firstFullyPaid(order);
   } catch (error) {
-    exception ??= error instanceof Error ? error.message : 'PAYMENT_FACT_UNVERIFIED';
+    paymentException = error instanceof Error ? error.message : 'PAYMENT_FACT_UNVERIFIED';
   }
-  return ports.store.reconcile({ order, bindings, exception, firstPaidAt });
+  return ports.store.reconcile({ order, bindings, exception, paymentException, firstPaidAt });
 }

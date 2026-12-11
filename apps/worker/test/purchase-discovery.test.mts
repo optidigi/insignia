@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { reconcilePurchase } from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
 import type { PurchaseDiscoverySkip } from '@insignia/database';
 import { createDurableCore } from '@insignia/database';
@@ -535,6 +536,53 @@ test("a reinstalled generation records an earlier generation's customized order 
       "INSERT INTO purchase_offer_payloads(shop_id,installation_generation,quote_id,collected_at,expires_at,payload,erased_at) VALUES($1,1,$2,'2026-09-29T11:00:00Z','2026-10-06T11:00:00Z',NULL,'2026-10-06T11:00:00Z')",
       [fixture.shopId, fixture.quote.quoteId],
     );
+    // #818: generation 1's checkout enforcement admitted and bound this order before the reinstall.
+    const bound = 'gid://shopify/Order/730001';
+    const customizedOrder = (target: { shopId: string; installationGeneration: string; orderId: string }) =>
+      orderFixture({
+        ...target,
+        createdAt: '2026-09-29T13:00:00.000Z',
+        updatedAt: '2026-09-29T13:00:00.000Z',
+        observedAt: new Date().toISOString(),
+        currency: 'USD',
+        totalPriceMinor: '2001',
+        checkoutOrigin: {
+          creatorAppId: 'gid://shopify/App/77',
+          sourceName: 'web',
+          checkoutTokenDigest: 'a'.repeat(64),
+        },
+        lines: fixture.quote.economics.lines.map((line) => ({
+          lineId: `gid://shopify/LineItem/${target.orderId.slice(-6)}${line.lineIndex}`,
+          productId: '101',
+          variantId: line.variantId,
+          quantity: 1,
+          currentQuantity: 1,
+          originalUnitPriceMinor: line.unitPriceMinor,
+          sellingPlanId: null,
+          attributes: [
+            { key: '_insignia_quote_v2', value: fixture.authorization.envelopeCarrier },
+            { key: '_insignia_member_v2', value: fixture.authorization.members[line.lineIndex]?.carrier ?? '' },
+          ],
+        })),
+      });
+    const scope1 = { shopId: fixture.shopId, installationGeneration: '1' };
+    const verified = (await reconcilePurchase(
+      { ...scope1, orderId: bound },
+      {
+        checkout: {
+          admit: async ({ order }) => ({
+            creatorAppId: 'gid://shopify/App/77',
+            enforcementObservedAt: order.observedAt,
+          }),
+        },
+        orders: { read: async (target) => customizedOrder(target) },
+        offers: { get: (target) => core.purchases.getOffer(target) },
+        store: core.purchases,
+      },
+    )) as Awaited<ReturnType<typeof core.purchases.reconcile>>;
+    assert.ok('purchaseId' in verified);
+    assert.equal(verified.bindings.length, 1);
+    const purchaseId = verified.purchaseId;
     assert.equal(await core.transactions.run((tx) => core.tenants.startInstallation(tx, fixture.shopId)), '2');
     await pool.query(
       `INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
@@ -574,13 +622,18 @@ test("a reinstalled generation records an earlier generation's customized order 
             ...target,
             orders:
               target.shopId === fixture.shopId
-                ? [customized, 'gid://shopify/Order/720002'].map((orderId) => ({ orderId, updatedAt: target.since }))
+                ? [customized, 'gid://shopify/Order/720002', bound].map((orderId) => ({
+                    orderId,
+                    updatedAt: target.since,
+                  }))
                 : [],
             observedAt: target.until,
             nextCursor: null,
           };
         },
         async read(target) {
+          // Shopify updated the bound order after the reinstall, so generation 2 records a new observation.
+          if (target.orderId === bound) return { ...customizedOrder(target), updatedAt: '2026-10-02T00:00:00.000Z' };
           const plain = target.orderId !== customized;
           return orderFixture({
             ...target,
@@ -632,6 +685,12 @@ test("a reinstalled generation records an earlier generation's customized order 
         { orderId: 'gid://shopify/Order/720002', exception: null, bindings: 0 },
       ],
     );
+    // Generation 2 does not admit it again, and keeps generation 1's binding without flagging it for review.
+    const kept = await core.purchases.get({ ...scope1, installationGeneration: '2' }, purchaseId);
+    assert.ok(kept && 'bindings' in kept);
+    assert.equal(kept.bindings.length, 1);
+    assert.equal(kept.observations.length, 2);
+    assert.equal(kept.observations[0]?.exception, null);
   } finally {
     await db.destroy();
     await core.close();
