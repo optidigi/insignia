@@ -16,7 +16,6 @@ import {
 } from '../pricing/catalog-context.js';
 import { BuyerRejectedError, ShopDayChangedError } from './buyer-errors.js';
 import { canonicalJson } from './canonical-json.js';
-import { materialHash } from './material.js';
 
 export type ActiveQuoteTenant = {
   shopId: string;

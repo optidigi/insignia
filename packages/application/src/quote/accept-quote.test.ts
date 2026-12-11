@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { artworkManifest, artworkRow } from '../../test/artwork-fixtures.js';
 import { createArtworkUsabilityPort } from '../artwork/artwork.js';
 import {
+  type AcceptedQuote,
   acceptQuote,
   localDay,
   normalizeMarketId,
@@ -1124,7 +1125,10 @@ describe('quote canonical encoding compatibility', () => {
     const edgeGroup = {
       variants: [{ quantity: 3, variantId: 'v\u00e9-\u2603' }],
       productId: 'product',
-      zeta: { b: [1, -0, 1.5e-7, 1e21, null, true], a: { '\u{1d11e}': 'say "hi"\n\u2028' } },
+      zeta: { b: [1, -0, 1.5e-7, 1e21, null, true], a: { '\uff61': 0, '\u{1d11e}': 'say "hi"\n\u2028' } },
+      alpha: 2,
+      'q"\\k': 'escaped key',
+      Zeta: 1,
       Alpha: [],
     } as unknown as typeof group;
     const edgeRequest = {
@@ -1137,15 +1141,16 @@ describe('quote canonical encoding compatibility', () => {
       shopId: 'shop',
     };
     const groupBytes =
-      '{"Alpha":[],"productId":"product","variants":[{"quantity":3,"variantId":"v\u00e9-\u2603"}],' +
-      '"zeta":{"a":{"\u{1d11e}":"say \\"hi\\"\\n\u2028"},"b":[1,0,1.5e-7,1e+21,null,true]}}';
+      '{"Alpha":[],"Zeta":1,"alpha":2,"productId":"product","q\\"\\\\k":"escaped key",' +
+      '"variants":[{"quantity":3,"variantId":"v\u00e9-\u2603"}],' +
+      '"zeta":{"a":{"\u{1d11e}":"say \\"hi\\"\\n\u2028","\uff61":0},"b":[1,0,1.5e-7,1e+21,null,true]}}';
     const expectedBytes =
       '{"capacity":{"inputBytes":0,"ordinaryLineCount":7},"country":"NL",' +
       `"groups":[{"group":${groupBytes}},{"group":${groupBytes},"sellingPlanId":null}],` +
       '"idempotencyKey":"cl\u00e9-\u{1f600}","installationGeneration":"12","marketId":"42","shopId":"shop"}';
     const digest = quoteRequestDigest(edgeRequest, ports);
     expect(digest).toBe(sha256(expectedBytes));
-    expect(digest).toBe('4bac0e0e8a9f64207b8f06c74d24b915e6d8207a904db6cb546e090aebbc967e');
+    expect(digest).toBe('bf643ce0e649c7dc569d0f90bc5e2148ff28b1dcc2b474a6fec161025763cdff');
     expect(quoteRequestDigest(edgeRequest, ports)).toBe(digest);
   });
 
@@ -1173,7 +1178,13 @@ describe('quote canonical encoding compatibility', () => {
       shopTimezone: 'Europe/Z\u00fcrich-\u{1f600}',
       policyVersion: 'p"\\',
       recognizedPolicyId: undefined,
-    };
+    } as unknown as AcceptedQuote;
     expect(materialHash(unicode)).toBe('2c11351d7dfce7c1e755229a9d64c4d7f284e50407814a284604f57ab47acf31');
+    // An undefined array slot encodes as an empty element today ("[1,]"), unlike null ("[1,null]").
+    const holey = { ...quote, physicalGroups: [1, undefined] } as unknown as AcceptedQuote;
+    expect(materialHash(holey)).toBe('8924c7e2a69ab6c5e4e04699f4d94fb71bdd5a258d17232117cca338678e13e9');
+    expect(materialHash({ ...holey, physicalGroups: [1, null] } as unknown as AcceptedQuote)).not.toBe(
+      materialHash(holey),
+    );
   });
 });
