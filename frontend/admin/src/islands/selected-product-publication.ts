@@ -14,6 +14,24 @@ export type PlacementPublicationIssue = {
   groupKey?: string;
 };
 
+/**
+ * The draft, published setup and revision the product editor shows. The production
+ * container builds it from the merchant draft; the local preview reads it from tab storage.
+ */
+export type PlacementPublicationState = {
+  version: 1;
+  draft: PlacementProduct;
+  published: PlacementProduct | null;
+  revision: number;
+};
+
+/** What a publication port reports back to the product editor after one publish attempt. */
+export type PlacementPublishResult =
+  | { status: 'published'; state: PlacementPublicationState }
+  | { status: 'invalid'; issues: PlacementPublicationIssue[] }
+  | { status: 'conflict'; currentRevision: number }
+  | { status: 'storage-error'; reason: 'unavailable' | 'malformed-state' | 'write-failed' };
+
 export type PlacementPublicationReason =
   | PlacementValidationError
   | 'capacity-exceeded'

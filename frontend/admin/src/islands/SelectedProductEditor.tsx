@@ -44,6 +44,8 @@ import {
 import {
   type PlacementPublicationIssue,
   type PlacementPublicationReason,
+  type PlacementPublicationState,
+  type PlacementPublishResult,
   placementPublicationIssues,
 } from './selected-product-publication.ts';
 import PlacementSetupCopyDialog from '../placement/placement-setup-copy-dialog.tsx';
@@ -97,8 +99,6 @@ import {
   placementWorkspaceReducer,
 } from '../placement/placement-workflow-state.mts';
 
-import type { PlacementPreviewState } from '../../examples/admin/support/placement-preview-storage.mts';
-import type { PublishPlacementPreviewResult } from '../../examples/admin/support/placement-publication.mts';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import type { PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import { minimumRectSize, type EditorProductImage, type EditorMethod, type MethodDraftBinding } from '@insignia/contracts';
@@ -107,7 +107,7 @@ const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Numbe
 type MethodBindings = Record<string, MethodDraftBinding>;
 type EditorSnapshot = { product: PlacementProduct; bindings: MethodBindings };
 export type ProductPublicationResult =
-  | PublishPlacementPreviewResult
+  | PlacementPublishResult
   | { status: 'pending' }
   | { status: 'retry-required' }
   | { status: 'rejected' }
@@ -131,7 +131,7 @@ export interface ProductEditorAdapter {
   reviewMethod?(product: PlacementProduct, methodId: string, decision: 'keep' | 'remove'): PlacementProduct;
   publicationIssues?(product: PlacementProduct): PlacementPublicationIssue[];
   saveIssues?(product: PlacementProduct): PlacementPublicationIssue[];
-  publication: PlacementPreviewState | null;
+  publication: PlacementPublicationState | null;
   settled?: PlacementProduct;
   revision(): number;
   pending(): boolean;
