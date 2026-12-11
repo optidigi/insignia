@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -186,20 +187,18 @@ function fixture(options: { statuses?: number[]; refusals?: Refusal[]; hold?: Pr
   };
   return { live, saves, changed, reverted, shared };
 }
-/** Lets fetch, digest and promise chains run between mocked timer ticks. */
+/**
+ * The product hashes with Web Crypto, which answers from the libuv thread pool: real time that neither the mocked
+ * timers nor a fixed number of turns waits for. On a loaded runner a save could then still be hashing when the test
+ * looked for the next save queued behind it. Hashing on the main thread leaves only work that `settle` drains.
+ */
+mock.method(crypto.subtle, 'digest', async (algorithm: string, data: Uint8Array) => {
+  assert.equal(algorithm, 'SHA-256');
+  return new Uint8Array(createHash('sha256').update(data).digest()).buffer;
+});
+/** Lets fetch and promise chains run between mocked timer ticks. */
 async function settle() {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
-}
-/**
- * Waits, in real time, for work that no mocked timer drives (fetch and SHA-256 digests on the thread pool), which a
- * loaded runner can take longer than a fixed number of turns to finish.
- */
-async function eventually(check: () => boolean, message: string) {
-  const deadline = performance.now() + 5_000;
-  while (!check()) {
-    assert.ok(performance.now() < deadline, message);
-    await new Promise((resolve) => setImmediate(resolve));
-  }
 }
 async function advance(ms: number) {
   for (let left = ms; left > 0; left -= 100) {
@@ -341,7 +340,8 @@ test('overlapping saves refused with a 429 end with the newest design, never an 
   await advance(15_000);
   assert.equal(saves.length, 1, 'save 2 is queued behind save 1');
   first.open();
-  await eventually(() => saves.length === 2, 'save 2 is sent once save 1 is refused');
+  await settle();
+  assert.equal(saves.length, 2, 'save 2 is sent once save 1 is refused');
   await advance(10_000);
   assert.equal(saves.length, 2, 'paused after both refusals');
   await advance(40_000);
@@ -360,7 +360,8 @@ test('a failed older save is not retried once a newer save has started', async (
   changed(design(2));
   await advance(15_000);
   first.open();
-  await eventually(() => saves.length === 2, 'save 2 is sent once save 1 has failed');
+  await settle();
+  assert.equal(saves.length, 2, 'save 2 is sent once save 1 has failed');
   await advance(60_000);
   assert.deepEqual(
     saves.map((save) => save.group.variants),
@@ -413,8 +414,9 @@ test('a new design emptied after its autosave cancels the pending save and is no
   changed(design(0));
   await advance(3_000);
   assert.equal(saves.length, 1);
-  await eventually(
-    () => JSON.parse(shared.data.get(LATEST) ?? 'null')?.id === DESIGN_ID,
+  assert.equal(
+    JSON.parse(shared.data.get(LATEST) ?? 'null')?.id,
+    DESIGN_ID,
     'the saved design is offered after a reload',
   );
   changed(design(2));
@@ -422,7 +424,7 @@ test('a new design emptied after its autosave cancels the pending save and is no
   // The buyer removes the artwork before that edit is saved.
   reverted();
   await advance(15_000);
-  await eventually(() => shared.data.get(LATEST) === undefined, 'nothing is offered after a reload');
+  assert.equal(shared.data.get(LATEST), undefined, 'nothing is offered after a reload');
   assert.equal(saves.length, 1, 'the pending edit is not saved');
 });
 
@@ -435,7 +437,7 @@ test('a cart line undone back to the cart saves the cart version, so reopening i
   assert.deepEqual(saves.at(-1)?.group.variants, [{ variantId: '101', quantity: 5 }]);
   reverted();
   await advance(12_000);
-  await eventually(() => saves.length === 2, 'the reverted cart version is saved');
+  assert.equal(saves.length, 2, 'the reverted cart version is saved');
   assert.equal(saves[1]?.expectedVersion, 1);
   assert.deepEqual(saves.at(-1)?.group.variants, [{ variantId: '101', quantity: 3 }]);
   assert.equal(shared.data.get(LATEST), undefined, 'a cart line is never offered as an unfinished new design');
