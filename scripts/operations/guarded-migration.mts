@@ -8,7 +8,8 @@
  * Usage: guarded-migration.mts <ledger rows before> <last version before> [--dry-run] [--allow-manual]
  * The operations image ships this script, the migrations and the pinned dbmate.
  *
- * A migration that mentions `insignia:manual-apply` anywhere (compared by letters only, so any spelling) is refused, like
+ * A migration whose letters, with everything else removed, contain "manualapply" (the `insignia:manual-apply` marker in
+ * any spelling, with or without "insignia") is refused, like
  * `transaction:false`, so the automatic staging deploy stops before the new images start. An operator applies it
  * by hand with --allow-manual; the automatic deploy never passes that option.
  */
