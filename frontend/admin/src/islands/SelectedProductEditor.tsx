@@ -5,6 +5,7 @@ import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import { logoLaterSetting } from '../shared/plan-features.js';
 import { isShopifyBusy } from '../shared/admin-request.ts';
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
@@ -120,6 +121,8 @@ export interface ProductEditorAdapter {
   shopifyDraft?: boolean;
   hasPublished?: boolean;
   setupCopyAllowed?: boolean;
+  /** Whether the plan includes orders without artwork; null or omitted while unknown. */
+  logoLaterAllowed?: boolean | null;
   publicationBlocked?: boolean;
   publicationFailed?: boolean;
   /** A publish request ended without an answer and is being followed until it settles. */
@@ -738,6 +741,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const pointerSort = useRef<PointerSortSession | null>(null);
   const view = product.views.find((item) => item.id === viewId) ?? product.views[0];
   const placement = view?.placements.find((item) => item.id === selectedId);
+  const logoLater = logoLaterSetting(adapter.logoLaterAllowed ?? null, !!placement?.logoLaterAllowed);
+  const planLink = useRef<HTMLElement | null>(null);
+  /** Turning the downgraded setting off disables the focused switch, so focus moves to the plan link. */
+  const focusPlanLink = useRef(false);
+  useEffect(() => {
+    if (!focusPlanLink.current || logoLater !== 'upgrade') return;
+    focusPlanLink.current = false;
+    planLink.current?.focus();
+  });
   const photoGroups = getVariantPhotoGroups(product);
   const photoTargetGroups = photoGroups.filter((group) => variantImageTargets?.includes(group.key));
   const photoTargetVariantCount = photoTargetGroups.reduce((sum, group) => sum + group.variantIds.length, 0);
@@ -4318,10 +4330,33 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   <s-heading>{translateUi('editor:placementWorkflowPreview.customerOptions')}</s-heading>
                   <s-switch
                     label={translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtwork')}
-                    details={translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails')}
+                    details={[
+                      translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails'),
+                      logoLater === 'upgrade' &&
+                        translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnly'),
+                      logoLater === 'turn-off' &&
+                        translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnlyOn'),
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                     checked={placement.logoLaterAllowed}
-                    onChange={(event) => patchPlacement({ logoLaterAllowed: event.currentTarget.checked })}
+                    disabled={logoLater === 'upgrade'}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      if (logoLater === 'turn-off' && !checked) focusPlanLink.current = true;
+                      patchPlacement({ logoLaterAllowed: checked });
+                    }}
                   />
+                  {logoLater !== 'available' && (
+                    <s-link
+                      ref={(element) => {
+                        planLink.current = element;
+                      }}
+                      href="/admin/settings/billing"
+                    >
+                      {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
+                    </s-link>
+                  )}
                 </section>
                 <div class="placement-property-section placement-remove-action">
                   <s-button

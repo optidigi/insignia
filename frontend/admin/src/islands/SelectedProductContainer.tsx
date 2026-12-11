@@ -411,6 +411,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           copyPorts,
           readOnly: !canEdit.current || currencyReview,
           setupCopyAllowed: billing.productionTools,
+          logoLaterAllowed: billing.logoLater,
           shopifyDraft: view.product.status === 'DRAFT',
           hasPublished: !!view.config?.publication.activeRevisionId,
           publicationFailed:

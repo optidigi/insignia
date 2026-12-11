@@ -66,6 +66,7 @@ import { createMerchantPublicationCapture } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
 import { createMerchantPreferences } from './preferences.js';
 import { productSummary } from './product-summary.js';
+import { type FeatureRules, publicationFeatures } from './publication-features.ts';
 import {
   createPublicationReleaseRefresh,
   lastingReleaseRecords,
@@ -123,7 +124,6 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
   if (!value) throw new Error('Admin configuration incomplete');
   return value;
 }
-type FeatureRules = { base: string; required: string; logoLater: string; options: string; pricing: string };
 function featurePolicy(env: NodeJS.ProcessEnv): { catalog: EntitlementPolicyConfig; features: FeatureRules } | null {
   if (!env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON || !env.INSIGNIA_M5_FEATURES_JSON) return null;
   const catalog = JSON.parse(env.INSIGNIA_M5_ENTITLEMENT_POLICY_JSON) as EntitlementPolicyConfig;
@@ -729,18 +729,8 @@ export function createProductionAdminServices(
         installationGeneration: actor.installationGeneration,
         now: entitlementClock(),
       });
-      const needed = [policy.features.base];
-      if (draft.mode === 'required') needed.push(policy.features.required);
-      if (draft.placements.some((item) => item.logoLaterAllowed)) needed.push(policy.features.logoLater);
-      if (draft.productionOptions.length) needed.push(policy.features.options);
-      if (draft.pricingRules.length) needed.push(policy.features.pricing);
-      const allowed =
-        entitlement.freshness === 'fresh' &&
-        entitlement.active &&
-        entitlement.recognizedPolicyId !== null &&
-        entitlement.qualifyingUsageDisposition === 'NOT_METERED' &&
-        needed.every((feature) => entitlement.features.includes(feature));
-      if (!allowed) return { allowed: false, reason: 'Current subscription does not grant every configured feature' };
+      const features = publicationFeatures(entitlement, policy.features, draft);
+      if (!features.allowed) return features;
       if (entitlement.features.includes('m5.one-product')) {
         const selected = await core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration);
         if (

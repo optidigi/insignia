@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { required } from './support/fixtures.mts';
 import {
   browserFixture,
+  draft,
+  fixture,
   polarisUrl,
   preferences,
   routePolaris,
@@ -1009,4 +1011,60 @@ test('Settings exposes the standard Privacy row only after an authenticated priv
   } finally {
     release?.();
   }
+});
+
+test('orders without artwork follow the plan: unavailable on Free or Standard, still turnable off after a downgrade', {
+  timeout: 60000,
+}, async (t) => {
+  const withoutArtwork = structuredClone(draft);
+  for (const placement of withoutArtwork.placements) placement.logoLaterAllowed = false;
+  for (const placement of withoutArtwork.selectedSetup?.product.views[0]?.placements ?? [])
+    placement.logoLaterAllowed = false;
+  const notPro = { productionTools: false, logoLater: false };
+  const note = 'Orders without artwork are part of Insignia Pro.';
+  const warning =
+    'Orders without artwork are part of Insignia Pro. Turn this off, or upgrade, to publish this product.';
+  async function open(scenario: Parameters<typeof fixture>[1]) {
+    const editor = await fixture(t, scenario);
+    await editor.open();
+    const control = editor.page.getByRole('checkbox', { name: 'Allow orders without artwork', exact: true });
+    const link = editor.page.locator('s-link[href="/admin/settings/billing"]');
+    /** What a screen reader announces with the switch. */
+    const description = () =>
+      control.evaluate((input) => {
+        const root = input.getRootNode() as Document | ShadowRoot;
+        return (input.getAttribute('aria-describedby') ?? '')
+          .split(/\s+/)
+          .map((id) => root.getElementById(id)?.textContent ?? '')
+          .join(' ');
+      });
+    return { page: editor.page, control, link, description };
+  }
+
+  // Pro: an ordinary switch with no plan note.
+  const pro = await open({ initialDraft: withoutArtwork, billing: { productionTools: true, logoLater: true } });
+  assert.equal(await pro.control.isEnabled(), true);
+  assert.equal((await pro.description()).includes('Insignia Pro'), false);
+  assert.equal(await pro.link.count(), 0);
+
+  // Free or Standard with the setting off: it can't be turned on, and the switch itself says why.
+  const upgrade = await open({ initialDraft: withoutArtwork, billing: notPro });
+  assert.equal(await upgrade.control.isDisabled(), true);
+  assert.equal(await upgrade.control.isChecked(), false);
+  assert.ok((await upgrade.description()).endsWith(note), await upgrade.description());
+  assert.equal(await upgrade.link.innerText(), 'See plans in Billing');
+
+  // Downgraded with the setting on: still shown, warned, and turning it off moves focus to the plan link.
+  const downgraded = await open({ billing: notPro });
+  assert.equal(await downgraded.control.isEnabled(), true);
+  assert.equal(await downgraded.control.isChecked(), true);
+  assert.ok((await downgraded.description()).endsWith(warning), await downgraded.description());
+  await downgraded.control.focus();
+  await downgraded.page.keyboard.press('Space');
+  await downgraded.page.waitForFunction(() =>
+    document.activeElement?.matches('s-link[href="/admin/settings/billing"]'),
+  );
+  assert.equal(await downgraded.control.isChecked(), false);
+  assert.equal(await downgraded.control.isDisabled(), true);
+  assert.ok((await downgraded.description()).endsWith(note));
 });

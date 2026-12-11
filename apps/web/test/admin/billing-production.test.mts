@@ -409,3 +409,42 @@ test('every billing projection satisfies the shared browser contract', async () 
   assert.equal(views[5]?.freeProductId, 'gid://shopify/Product/9');
   assert.equal(BillingViewSchema.safeParse({ ...views[0], recurringDiscount: null }).success, false);
 });
+
+test('only a plan that grants artwork after checkout reports it; without monthly plans the field is absent', async () => {
+  const plan = policy.plans[0]!;
+  const monthly = {
+    ...policy,
+    plans: [
+      { ...plan, planHandle: 'insignia-free', policyId: 'free', features: ['m5.configure', 'm5.one-product'] },
+      { ...plan, planHandle: 'insignia-standard', policyId: 'standard', features: ['m5.configure'] },
+      { ...plan, planHandle: 'insignia-pro', policyId: 'pro', features: ['m5.configure', 'm5.logo-later'] },
+    ],
+  };
+  const view = (source: () => Promise<BoundSubscription>) =>
+    createMerchantBillingReader({
+      appId: 'gid://shopify/App/2',
+      appHandle: 'insignia-staging-2',
+      policy: monthly,
+      now: () => at,
+      current: async () => {},
+      read: source,
+    })(actor);
+  const on = async (handle: string) =>
+    (await view(async () => snapshot({ items: [{ ...snapshot().items[0]!, handle }] }))).logoLater;
+  assert.equal(await on('insignia-free'), false);
+  assert.equal(await on('insignia-standard'), false);
+  assert.equal(await on('insignia-pro'), true);
+  assert.equal('logoLater' in (await reader(snapshot())(actor)), false);
+  // An unknown plan never claims the setting needs Pro: the field is left out.
+  const pro = { items: [{ ...snapshot().items[0]!, handle: 'insignia-pro' }] };
+  for (const unknown of [
+    await view(async () => snapshot({ ...pro, observedAt: '2026-10-17T09:00:00Z' })),
+    await view(async () => snapshot({ items: [{ ...snapshot().items[0]!, handle: 'insignia-legacy' }] })),
+    await view(async () => {
+      throw new PartnerSubscriptionError('network_or_timeout');
+    }),
+  ]) {
+    assert.equal('logoLater' in unknown, false, JSON.stringify(unknown));
+    assert.equal(unknown.productionTools, false);
+  }
+});

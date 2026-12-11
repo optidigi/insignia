@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { after, type TestContext } from 'node:test';
 import {
+  type BillingView,
   type MerchantDraft,
   MerchantDraftSchema,
   MerchantPreferencesViewSchema,
@@ -168,6 +169,19 @@ const product: ConfigView['product'] = {
   methodSetup: [{ methodId, locations: 1, pricedLocations: 1 }],
   configurationSummary: { state: 'draft', methods: ['Printing'], locations: ['Right chest'] },
 };
+const billingView: BillingView = {
+  status: 'active',
+  observedAt: '2026-10-17T10:00:00.000Z',
+  trialEndsAt: null,
+  currentCycle: null,
+  scheduledCancellation: false,
+  pendingChange: false,
+  newActionsAllowed: true,
+  standardPrice: null,
+  recurringPrice: null,
+  developmentTerms: false,
+  managementUrl: null,
+};
 let browser: Browser;
 let server: { base: string; child: ChildProcess; exited: Promise<unknown> };
 let polaris: Buffer;
@@ -194,12 +208,18 @@ async function startBrowser() {
     ),
   );
   await mkdir(artifacts, { recursive: true });
+  server = await startServer();
+  browser = await chromium.launch({ headless: true });
+}
+/** Starts the built app. Extra environment selects server-rendered capabilities such as monthly billing. */
+async function startServer(extra: Record<string, string> = {}) {
   const child = spawn(process.execPath, [new URL('../../../dist/server/entry.mjs', import.meta.url).pathname], {
     env: {
       PATH: process.env.PATH,
       HOST: '127.0.0.1',
       PORT: '0',
       SHOPIFY_CLIENT_ID: '11111111111111111111111111111111',
+      ...extra,
     },
   });
   const exited = new Promise((resolve) => child.once('close', resolve));
@@ -222,13 +242,22 @@ async function startBrowser() {
     await exited;
     throw new Error(`Built selected app did not start: ${output}`);
   }
-  server = { base, child, exited };
-  browser = await chromium.launch({ headless: true });
+  return { base, child, exited };
+}
+/** A second built app whose pages enable monthly billing, so plan-limited controls read `/api/admin/billing`. */
+let monthlyServer: Promise<typeof server> | undefined;
+function ensureMonthlyServer() {
+  monthlyServer ??= startServer({
+    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
+  });
+  return monthlyServer;
 }
 after(async () => {
   await browser?.close();
-  server?.child.kill('SIGTERM');
-  await server?.exited;
+  for (const started of [server, await monthlyServer?.catch(() => undefined)]) {
+    started?.child.kill('SIGTERM');
+    await started?.exited;
+  }
 });
 
 type Mutation = { method: string; body: string; key: string | null; authority: string | null };
@@ -241,9 +270,12 @@ type Scenario = {
   loseSaveReply?: boolean;
   holdSave?: boolean;
   publicationPending?: boolean;
+  /** Serve the page with monthly billing on and answer `/api/admin/billing` with these plan features. */
+  billing?: Pick<BillingView, 'productionTools' | 'logoLater'>;
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
+  const app = scenario.billing ? await ensureMonthlyServer() : server;
   const context = await browser.newContext({ viewport: { width: 1280, height: 696 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
   t.after(async () => {
@@ -385,13 +417,15 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
         body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M2 2h16v16H2z"/></svg>',
         contentType: 'image/svg+xml',
       });
-    if (url.origin !== server.base) return route.abort('blockedbyclient');
+    if (url.origin !== app.base) return route.abort('blockedbyclient');
     if (!url.pathname.startsWith('/api/')) return route.continue();
     // A test may mint expiring tokens (`synthetic-selected-token.<payload>.sig`) with App Bridge's caching.
     assert.match(route.request().headers().authorization ?? '', /^Bearer synthetic-selected-token(?:\.|$)/);
     if (url.pathname === '/api/admin/preferences')
       return route.fulfill({ json: { ...preferences, canEdit: !scenario.readOnly } });
     if (url.pathname === '/api/admin/methods') return route.fulfill({ json: catalog });
+    if (url.pathname === '/api/admin/billing' && scenario.billing)
+      return route.fulfill({ json: { ...billingView, ...scenario.billing } });
     if (url.pathname !== '/api/admin/products/111/config')
       return route.fulfill({ status: 404, json: { error: 'No synthetic endpoint' } });
     if (route.request().method() === 'GET') return route.fulfill({ json: view() });
@@ -463,7 +497,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
       await page.route(`**/_astro/${modules[0]}`, (route) => route.abort('failed'));
       t.diagnostic('STRESS_RENDERER_BLOCKED: actual built createVisualizer module');
     }
-    await page.goto(`${server.base}/admin/products/111/config?locale=en&view=front&placement=chest`);
+    await page.goto(`${app.base}/admin/products/111/config?locale=en&view=front&placement=chest`);
     try {
       await page.locator('.placement-editor').waitFor({ state: 'visible' });
       await page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
@@ -492,7 +526,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
     reconciliations,
     read: () => currentDraft,
     view,
-    base: server.base,
+    base: app.base,
     context,
     saveReceived,
     release: () => {
