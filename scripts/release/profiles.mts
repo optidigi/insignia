@@ -96,6 +96,9 @@ import uiFixBinding from '../../deployment/m5-runtime/native-uifix-release-bindi
 import unsupportedRepairBinding from '../../deployment/m5-runtime/native-unsupported-repair-release-binding.json' with {
   type: 'json',
 };
+import productionStaging5Binding from '../../deployment/m5-runtime/prod-staging5-33e9328b-20261211-release-binding.json' with {
+  type: 'json',
+};
 import refreshCandidate from '../../deployment/m5-runtime/selected-refresh-release-binding.json' with { type: 'json' };
 import selectedCandidate from '../../deployment/m5-runtime/selected-ui-release-binding.json' with { type: 'json' };
 import proxyCandidate from '../../deployment/m8-journey/app-proxy-release-binding.json' with { type: 'json' };
@@ -259,6 +262,20 @@ const rustRefreshFunctions = {
     },
   },
 };
+/** Production uses the same Function binaries as Staging 5 under its own existing registrations. */
+const productionStaging5Functions = {
+  ...rustRefreshFunctions,
+  targetModules: {
+    transform: {
+      ...rustRefreshFunctions.targetModules.transform,
+      moduleId: productionStaging5Binding.functionModuleIds.transform,
+    },
+    validation: {
+      ...rustRefreshFunctions.targetModules.validation,
+      moduleId: productionStaging5Binding.functionModuleIds.validation,
+    },
+  },
+};
 /** Every reviewed Function build a profile can name. */
 export const FUNCTION_BUILDS = {
   originalFunctions,
@@ -266,12 +283,19 @@ export const FUNCTION_BUILDS = {
   cartLineV3Functions,
   dependencyRefreshFunctions,
   rustRefreshFunctions,
+  productionStaging5Functions,
 };
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI
  * Functions suite) fails when the rebuilt Wasm differs. Change it only with a reviewed new build. */
 export const CURRENT_FUNCTION_BUILD = rustRefreshFunctions;
 
 const profiles = {
+  'prod-staging5-33e9328b-20261211': {
+    versionId: productionStaging5Binding.versionId,
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: productionStaging5Functions,
+    app: PRODUCTION_APP,
+  },
   /** Inactive Insignia Staging candidate from main 6a32f870. App Management readback found only
    * the theme extension configuration changed from insignia-staging-4. */
   'staging-insignia-staging-5-6a32f870': {

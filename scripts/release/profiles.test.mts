@@ -104,10 +104,14 @@ test('the current Function source is the rustRefreshFunctions build: new Wasm fo
       CURRENT_FUNCTION_BUILD[kind].inputQuerySha256,
       FUNCTION_BUILDS.dependencyRefreshFunctions[kind].inputQuerySha256,
     );
-    // New bytes are a new build: no earlier build may share its Wasm or its Function modules.
+    // The same source can ship under distinct app registrations with the same Wasm.
     for (const build of Object.values(FUNCTION_BUILDS)) {
       if (build === CURRENT_FUNCTION_BUILD) continue;
-      assert.notEqual(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
+      if (build.sourceCommit === CURRENT_FUNCTION_BUILD.sourceCommit) {
+        assert.equal(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
+      } else {
+        assert.notEqual(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
+      }
       assert.notEqual(CURRENT_FUNCTION_BUILD.targetModules[kind].moduleId, build.targetModules[kind].moduleId);
     }
   }
@@ -557,6 +561,46 @@ test('Insignia Staging version 5 keeps the version 4 app, grants and Function bu
   };
   assert.deepEqual(parseReleaseVerificationRequest(request, staging.versionId), request);
   assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
+});
+
+test('the production Staging 5 candidate binds its own version and Function modules', () => {
+  const name = 'prod-staging5-33e9328b-20261211';
+  const production = releaseProfile(name);
+  const previous = releaseProfile('native-qa-guidance-81434785');
+  const staging = releaseProfile('staging-insignia-staging-5-6a32f870');
+  assert.equal(production.versionId, '1291182505985');
+  assert.equal(production.app, SHOPIFY_APPS.production);
+  assert.deepEqual(production.grants, previous.grants);
+  assert.equal(production.functions.sourceCommit, staging.functions.sourceCommit);
+  assert.deepEqual(production.functions.transform, staging.functions.transform);
+  assert.deepEqual(production.functions.validation, staging.functions.validation);
+  assert.deepEqual(
+    [production.functions.targetModules.transform.moduleId, production.functions.targetModules.validation.moduleId],
+    ['197e3925-ad16-4461-9e87-53f80da4d330', '3474848a-51a6-40ef-a19c-6f29082d0fcb'],
+  );
+  assert.equal(resolveRuntimeReleaseProfile(name).functionsSourceCommit, production.functions.sourceCommit);
+
+  const request = {
+    requestId: randomUUID(),
+    binding: {
+      shopId: 'synthetic-tenant',
+      installationGeneration: '1',
+      appClientId: production.app.appClientId,
+      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+      authorizationEpoch: 0,
+      externalInstallationId: 'gid://shopify/AppInstallation/321',
+    },
+    expectedActiveAppVersionRef: production.versionId,
+    deadlineMs: Date.now() + 60_000,
+  };
+  assert.deepEqual(parseReleaseVerificationRequest(request, production.versionId), request);
+  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
+  assert.throws(() =>
+    parseReleaseVerificationRequest(
+      { ...request, binding: { ...request.binding, appClientId: staging.app.appClientId } },
+      production.versionId,
+    ),
+  );
 });
 
 test("the Insignia Staging profile is the staging app with production's scopes and Function build", () => {
