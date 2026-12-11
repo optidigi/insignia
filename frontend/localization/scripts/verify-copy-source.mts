@@ -617,9 +617,6 @@ async function filesUnder(directory: string, extension: string): Promise<string[
 }
 
 const selectedSupportComponents = [
-  'method-dialog.tsx',
-  'method-index.tsx',
-  'method-summary.tsx',
   'method-workflow-preview.tsx',
   'placement-setup-copy-entry.tsx',
   'placement-workflow-preview.tsx',
