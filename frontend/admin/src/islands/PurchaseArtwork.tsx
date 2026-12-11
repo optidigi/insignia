@@ -645,11 +645,20 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     }
   }
 
+  // The page title is the order, under an Orders breadcrumb. Until the order is read there is no name,
+  // so the page is titled Orders with no breadcrumb rather than repeating it as "Orders / Orders".
+  const orderTitle = purchase
+    ? (purchase.orderName ??
+      t('orders:order.reference', { orderNumber: purchase.orderId.slice(purchase.orderId.lastIndexOf('/') + 1) }))
+    : null;
+
   return (
-    <s-page inlineSize="base" heading={t('orders:pageTitle')}>
-      <s-link slot="breadcrumb-actions" href={ordersReturnPath(returnTo ?? null)}>
-        {t('orders:pageTitle')}
-      </s-link>
+    <s-page inlineSize="base" heading={orderTitle ?? t('orders:pageTitle')}>
+      {orderTitle && (
+        <s-link slot="breadcrumb-actions" href={ordersReturnPath(returnTo ?? null)}>
+          {t('orders:pageTitle')}
+        </s-link>
+      )}
       {purchase && (
         <>
           {!artworkUnavailable && (
@@ -717,12 +726,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
               <div class="admin-record-id">
                 <s-stack gap="small">
                   <s-stack direction="inline" gap="small" alignItems="center">
-                    <s-heading fontSize="large-200">
-                      {purchase.orderName ??
-                        t('orders:order.reference', {
-                          orderNumber: purchase.orderId.slice(purchase.orderId.lastIndexOf('/') + 1),
-                        })}
-                    </s-heading>
+                    <s-heading fontSize="large-200">{orderTitle}</s-heading>
                     <s-badge
                       icon={
                         ['PAID', 'REFUNDED', 'VOIDED'].includes(purchase.financialStatus) ? 'enabled' : 'incomplete'
