@@ -42,7 +42,7 @@ older run.
 
 Full-route pushes to `main` build the release images. Pull requests and merge groups run the packages
 job only when they touch the [release path](../../scripts/ci/release-scope.mts) (pull requests from a
-`release/` branch always do) and keep its receipts and logs. Full archives are retained for `main`
+`release/` branch always do); failed packaging and qualification steps keep their logs. Full archives are retained for `main`
 runs and same-repository `release/` PRs that need those bytes for
 [Shopify version binding](../../deployment/m5-runtime/README.md#deploy-next).
 [Release image custody](../../.github/workflows/images.yml) publishes the qualified

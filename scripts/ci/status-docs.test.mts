@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { classifyStatusDocs } from './status-docs.mts';
 
@@ -55,19 +55,6 @@ function fixture(run: (fixture: Fixture) => void) {
   }
 }
 
-test('actual current-progress prose edits select the bounded route', () =>
-  fixture(({ cwd, base, update, commit }) => {
-    update(state);
-    assert.deepEqual(classifyStatusDocs({ cwd, base, head: commit() }), {
-      route: 'status-docs',
-      reason: 'CURRENT_DOCS_VALIDATED',
-    });
-  }));
-test('a single status document update can qualify', () =>
-  fixture(({ cwd, base, update, commit }) => {
-    update(state);
-    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'status-docs');
-  }));
 test('executable, workflow, source-tree and evidence-data edits require full checks', () => {
   const mutations: ((fixture: Fixture) => void)[] = [
     ({ put }) => put('scripts/ci/changed.mts', 'export const changed=true;\n'),
@@ -127,29 +114,19 @@ test('missing, invalid, absent and noncommit refs fail closed without using call
     assert.equal(classifyStatusDocs({ cwd, base, head: blob }).route, 'full');
     assert.equal(classifyStatusDocs({ cwd, base, head: base }).route, 'full');
   }));
-test('an absent linked receipt fails validation rather than claiming docs success', () =>
-  fixture(({ cwd, put, base, commit }) => {
-    put(state, readFileSync(join(cwd, state), 'utf8').replace('receipt1.json', 'receipt9.json'));
-    assert.throws(() => classifyStatusDocs({ cwd, base, head: commit() }), /STATUS_LINK_INVALID/);
-  }));
 test('prose about bearer values passes; an Authorization bearer token is refused', () => {
   fixture(({ cwd, put, base, commit }) => {
     put(
       state,
       '# Current progress\n\nRedacted fixtures exclude bearer tokens; a guest capability is a bearer value.\n',
     );
-    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'status-docs');
+    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'docs');
   });
   fixture(({ cwd, put, base, commit }) => {
     put(state, '# Current progress\n\nAuthorization: Bearer SYNTHETICxNOTxAxREALxTOKEN0123\n');
     assert.throws(() => classifyStatusDocs({ cwd, base, head: commit() }), /STATUS_SECRET_REFUSED/);
   });
 });
-test('current documents need no special status-line prefix', () =>
-  fixture(({ cwd, put, base, commit }) => {
-    put(state, '# Current progress\n\nComposition review is in progress.\n');
-    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'status-docs');
-  }));
 test('likely credentials are refused without printing their value', () =>
   fixture(({ cwd, put, base, commit }) => {
     const sentinel = 'shpat_SYNTHETIC_NOT_A_REAL_SECRET';
@@ -157,8 +134,16 @@ test('likely credentials are refused without printing their value', () =>
     assert.throws(
       () => classifyStatusDocs({ cwd, base, head: commit() }),
       (error: unknown) =>
-        error instanceof Error && error.message === 'STATUS_SECRET_REFUSED' && !error.message.includes(sentinel),
+        error instanceof Error &&
+        error.message === `STATUS_SECRET_REFUSED ${JSON.stringify(state)}` &&
+        !error.message.includes(sentinel),
     );
+  }));
+
+test('a Markdown path with a control character takes the full route', () =>
+  fixture(({ put, cwd, base, commit }) => {
+    put('a\n::warning::injected\n.md', 'shpat_SYNTHETIC_NOT_A_REAL_SECRET\n');
+    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'full');
   }));
 
 test('the real CLI records explicit docs-only scope without emitting document contents', () =>
@@ -178,10 +163,9 @@ test('the real CLI records explicit docs-only scope without emitting document co
         GITHUB_STEP_SUMMARY: summary,
       },
     });
-    assert.equal(readFileSync(output, 'utf8'), 'route=status-docs\n');
+    assert.equal(readFileSync(output, 'utf8'), 'route=docs\n');
     assert.match(readFileSync(summary, 'utf8'), /suites were \*\*not selected\*\*/);
-    assert.match(readFileSync(summary, 'utf8'), /no new product or native qualification/);
-    assert.equal(stdout.trim(), 'CI route: status-docs (CURRENT_DOCS_VALIDATED)');
+    assert.equal(stdout.trim(), 'CI route: docs (PROSE_ONLY)');
   }));
 
 const classifierStep = (steps: string[]) => steps.find((step) => /id: changes/.test(step)) ?? '';
@@ -271,14 +255,19 @@ function workflowSafety(source: string) {
   assert.match(packages, /scripts\/operations\/guarded-migration\.mts 1 "\$first" --dry-run \| grep -qx 'ROLLBACK;'/);
   const qualification = stepsOf(source, 'qualification').block;
   assert.match(qualification, /run: corepack pnpm --filter @insignia\/worker test\n/);
-  assert.match(qualification, /corepack pnpm db:migrate\n {10}corepack pnpm db:migrate/);
-  for (const kept of [
-    'scripts/release/collector.test.mts',
-    'scripts/database/owner-settlement.test.mts',
-    'test/webhook-metadata-boundary.test.mts',
-    'apps/web/test/uninstall-authority.test.mts',
-  ])
+  // Migration idempotence is the database job's (check:database migrates twice); runtime jobs migrate once.
+  assert.match(qualification, /run: corepack pnpm db:migrate\n/);
+  assert.equal(
+    JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['check:database'],
+    'corepack pnpm db:migrate && corepack pnpm db:migrate && corepack pnpm test:database',
+  );
+  for (const kept of ['scripts/release/collector.test.mts', 'scripts/database/owner-settlement.test.mts'])
     assert.ok(qualification.includes(kept), kept);
+  // web-backend runs every apps/web non-browser test, including the webhook quarantine and uninstall authority tests.
+  const backend = stepsOf(source, 'web-backend').block;
+  assert.ok(backend.includes("find test -type f -name '*.test.mts' ! -name '*browser*'"));
+  for (const kept of ['webhook-metadata-boundary.test.mts', 'uninstall-authority.test.mts'])
+    assert.ok(existsSync(join(root, 'apps/web/test', kept)), kept);
   // The gate needs every other job, so none can fail or be cancelled unseen.
   const work = jobIds(source).filter((id) => id !== 'ci');
   assert.match(
@@ -293,7 +282,7 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
   workflowSafety(source);
   for (const changed of [
     source.replace('run: corepack pnpm --filter @insignia/worker test', 'run: true'),
-    source.replace('          corepack pnpm db:migrate\n          corepack pnpm db:migrate', '          true'),
+    source.replace('run: corepack pnpm db:migrate\n', 'run: true\n'),
     source.replace('      - run: corepack pnpm check:database\n', ''),
     source.replaceAll("if: needs.build.outputs.route == 'full'", 'if: false'),
     source.replaceAll("if: steps.changes.outputs.route == 'full'", 'if: false'),
@@ -322,28 +311,6 @@ test('every CI PostgreSQL pin names one PG18 tag and digest', () => {
   assert.equal(values.size, 1, `CI PostgreSQL pins differ:\n${pins.join('\n')}`);
   assert.match([...values][0] ?? '', /^docker\.io\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}$/);
 });
-
-test('the real current state supports prose updates with its actual local links', () =>
-  fixture(({ cwd, put, commit, update }) => {
-    for (const file of [state]) put(file, readFileSync(join(root, file), 'utf8'));
-    for (const file of [state]) {
-      const source = readFileSync(join(cwd, file), 'utf8');
-      for (const match of source.matchAll(/\[[^\]\n]*\]\(([^)\n]+)\)/g)) {
-        const target = match[1]?.split('#')[0];
-        if (!target || /^[a-z]+:/i.test(target)) continue;
-        const path = posix.normalize(posix.join(posix.dirname(file), target));
-        if ([state].includes(path)) continue;
-        if (target.endsWith('/')) put(`${path}/fixture.md`, 'Tracked fixture directory.\n');
-        else put(path, 'Fixture target for actual current document link.\n');
-      }
-    }
-    const base = commit();
-    update(state);
-    assert.deepEqual(classifyStatusDocs({ cwd, base, head: commit() }), {
-      route: 'status-docs',
-      reason: 'CURRENT_DOCS_VALIDATED',
-    });
-  }));
 
 test('CI runs the frontend gate and the browser suites with their pinned tools', () => {
   const workflow = readFileSync(ciPath, 'utf8');
@@ -420,7 +387,8 @@ test('the ci gate passes only when every job the route selected succeeded and th
     ['pull_request', 'full', 'false', full('success'), 1],
     ['pull_request', 'full', 'false', full('skipped', { build: 'failure' }), 1],
     ['pull_request', 'docs', 'false', all('skipped'), 0],
-    ['push', 'status-docs', 'true', all('skipped'), 0],
+    ['push', 'docs', 'true', all('skipped'), 0],
+    ['pull_request', 'status-docs', 'false', all('skipped'), 1],
     ['push', 'docs', 'true', { ...all('skipped'), site: { result: 'success' } }, 1],
     ['pull_request', 'docs', 'false', { ...all('skipped'), build: { result: 'failure' } }, 1],
     ['pull_request', '', '', { ...all('skipped'), build: { result: 'failure' } }, 1],

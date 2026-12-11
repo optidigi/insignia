@@ -1,8 +1,8 @@
 name: CI
 
 # One workflow and one required check (`ci`) for every pull request, merge group and push to main.
-# The build job classifies the change from the real commit trees (full, docs or status-docs; anything
-# unrecognised is full), builds the workspace once and shares it with every later job. Release image
+# The build job classifies the change from the real commit trees (full or docs; anything unrecognised
+# is full), builds the workspace once and shares it with every later job. Release image
 # custody (images.yml) publishes the archives a successful push run keeps.
 on:
   pull_request:
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # fixed-ref historical integrity checks require archived commits
+          fetch-depth: 0 # the route and release-scope classifiers diff the event's base and head commits
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -84,11 +84,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # history: full where a check reads fixed historical refs; shallow elsewhere.
+        # history: full where a check reads fixed historical refs (storefront's d490e4d CSS baseline).
         include:
           - suite: workspace-static
             browsers: ''
-            history: full
           - suite: workspace-ui
             browsers: chromium firefox
           - suite: web
@@ -246,21 +245,11 @@ jobs:
           name: workspace-build-${{ github.sha }}
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
-      - name: Inspect migration state
-        run: corepack pnpm exec dbmate --migrations-dir packages/database/migrations status
       - run: corepack pnpm check:database
       - name: Qualify restricted web journey grants with actual LOGINs
         run: WEB_RUNTIME_GRANTS_TEST_URL="$DATABASE_URL" CREDENTIAL_RECONNECT_TEST=1 corepack pnpm --filter @insignia/database exec vitest run test/web-runtime-grants.test.ts
       - name: 100k actual read-seam query plans
-        run: M5_QUERY_PLAN_OUTPUT=/tmp/m5-query-plan.json corepack pnpm test:database-query-plan
-      - name: Preserve actual PostgreSQL plans and build hashes
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: m5-003-query-plans-${{ github.sha }}
-          path: /tmp/m5-query-plan.json
-          if-no-files-found: error
-          retention-days: 14
-          overwrite: false
+        run: corepack pnpm test:database-query-plan
       - name: Rehearse disposable down and up
         # V2 data cannot be downgraded into v1. Rehearse schema rollback in a separate,
         # empty disposable database; qualification rows and historical JSONB stay intact.
@@ -320,12 +309,9 @@ jobs:
         run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts scripts/release/promote-check.test.mts scripts/release/immutable-code.test.mts scripts/release/private-pipe.test.mts
       - name: Current signing and historical settlement controls
         run: node --test --test-concurrency=1 scripts/database/owner-settlement.test.mts scripts/release/append.test.mts scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
-      - name: Initialize runtime schema and verify migration idempotence
-        # The database job runs the full database suite on the same pinned PostgreSQL18 image.
-        # The runtime jobs retain actual worker/HTTP/LOGIN/process/image qualification.
-        run: |
-          corepack pnpm db:migrate
-          corepack pnpm db:migrate
+      - name: Initialize runtime schema
+        # The database job owns migration idempotence and the full database suite on the same image.
+        run: corepack pnpm db:migrate
       - name: Operator signing key destruction for one deactivated generation
         run: node --test scripts/database/destroy-generation-signing-keys.test.mts
       - run: corepack pnpm --filter @insignia/worker test
@@ -334,7 +320,7 @@ jobs:
           node --test scripts/runtime/qualify-purchases.test.mts
           node scripts/runtime/qualify-purchases.mts
       - name: Preserve actual runtime-role qualification
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: m8-runtime-role-${{ github.run_id }}-${{ github.run_attempt }}
@@ -347,22 +333,6 @@ jobs:
         run: node --test --test-concurrency=1 scripts/worker/queue-privileges.test.mts scripts/worker/crash-recovery.test.mts
       - name: Ordinary canonical web and worker Compose rendering controls
         run: node --test scripts/runtime/production-compose.test.mts scripts/runtime/web-compose.test.mts scripts/runtime/signing-owner-compose.test.mts scripts/runtime/signer-compose.test.mts
-      - name: Generic webhook quarantine through real HTTP and worker
-        env:
-          M5_025_REQUIRE_SAFE_UNINSTALL: '1'
-        working-directory: apps/web
-        run: node --test test/webhook-metadata-boundary.test.mts
-      - name: Uninstall authority quarantine and unresolved obligation controls
-        env:
-          DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_m5_025_http?sslmode=disable
-          M5_025_REQUIRE_SAFE_UNINSTALL: '1'
-        # Dedicated disposable DB prevents unrelated recovery backlog competing
-        # with this bounded process control. Safety assertions are unconditional;
-        # transport completion does not fulfill uninstall/privacy obligations.
-        run: |
-          corepack pnpm exec dbmate create
-          corepack pnpm db:migrate
-          node --test apps/web/test/uninstall-authority.test.mts
 
   web-backend:
     name: Runtime / web backend ${{ matrix.shard }}
@@ -408,12 +378,9 @@ jobs:
           name: workspace-build-${{ github.sha }}
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
-      - name: Initialize runtime schema and verify migration idempotence
-        # The database job runs the full database suite on the same pinned PostgreSQL18 image.
-        # The runtime jobs retain actual worker/HTTP/LOGIN/process/image qualification.
-        run: |
-          corepack pnpm db:migrate
-          corepack pnpm db:migrate
+      - name: Initialize runtime schema
+        # The database job owns migration idempotence and the full database suite on the same image.
+        run: corepack pnpm db:migrate
       - name: Actual PostgreSQL merchant and customer integration
         working-directory: apps/web
         env:
@@ -466,12 +433,9 @@ jobs:
           name: workspace-build-${{ github.sha }}
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
-      - name: Initialize runtime schema and verify migration idempotence
-        # The database job runs the full database suite on the same pinned PostgreSQL18 image.
-        # The runtime jobs retain actual worker/HTTP/LOGIN/process/image qualification.
-        run: |
-          corepack pnpm db:migrate
-          corepack pnpm db:migrate
+      - name: Initialize runtime schema
+        # The database job owns migration idempotence and the full database suite on the same image.
+        run: corepack pnpm db:migrate
       - name: Offline portable worker and drift guards
         run: |
           # Prepare policy metadata for the derived frozen lockfile using normal npm reads.
@@ -485,7 +449,6 @@ jobs:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
         run: |
           corepack pnpm test:operations
-          corepack pnpm exec biome check scripts/ci/package-operations.mts scripts/ci/portable-worker.mts scripts/ci/operations-package.test.mts
           node --test scripts/ci/operations-package.test.mts
           node scripts/ci/package-operations.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-operations-package"
           mkdir -m 700 "$RUNNER_TEMP/insignia-operations-artifact"
@@ -515,7 +478,6 @@ jobs:
         env:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
         run: |
-          corepack pnpm exec biome check scripts/ci/package-artwork-inspector.mts scripts/ci/artwork-inspector-package.test.mts deployment/artwork-inspector/start.mts
           node --test scripts/ci/artwork-inspector-package.test.mts
           node scripts/ci/package-artwork-inspector.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-inspector-package"
           mkdir -m 700 "$RUNNER_TEMP/insignia-inspector-artifact"
@@ -534,7 +496,6 @@ jobs:
         env:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
         run: |
-          corepack pnpm exec biome check deployment/release-verifier/artifact.mts deployment/release-verifier/bootstrap.mts scripts/ci/package-release-verifier.mts scripts/ci/release-verifier-artifact.test.mts scripts/ci/release-verifier-compose.test.mts scripts/ci/verifier-private-input.test.mts
           node --test scripts/ci/release-verifier-artifact.test.mts scripts/ci/release-verifier-compose.test.mts scripts/ci/verifier-private-input.test.mts
           mkdir -m 700 "$RUNNER_TEMP/insignia-verifier-context" "$RUNNER_TEMP/insignia-verifier-artifact"
           node scripts/ci/package-release-verifier.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-verifier-context/verifier-package"
@@ -566,7 +527,7 @@ jobs:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
         run: node --test scripts/runtime/image-identity.test.mts
       - name: Preserve image qualification receipts and raw logs
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: m5-024-image-controls-${{ github.run_id }}-${{ github.run_attempt }}
@@ -595,7 +556,7 @@ jobs:
           M5_WEB_IMAGE_EVIDENCE_DIR: ${{ runner.temp }}/m5-web-image-evidence
         run: node --test scripts/runtime/web-image.test.mts
       - name: Preserve web image qualification receipts and logs
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: m5-web-image-evidence-${{ github.run_id }}-${{ github.run_attempt }}
@@ -614,20 +575,6 @@ jobs:
             ${{ runner.temp }}/m5-web-image-evidence/receipt.json
           if-no-files-found: error
           retention-days: 3
-      - name: Preserve ordinary PR package receipts
-        if: env.KEEP_RUNTIME_ARCHIVES == 'false'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: runtime-package-receipts-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/insignia-operations-artifact/receipt.json
-            ${{ runner.temp }}/insignia-operations-artifact/offline-image-probe.json
-            ${{ runner.temp }}/insignia-inspector-artifact/receipt.json
-            ${{ runner.temp }}/insignia-verifier-artifact/receipt.json
-            ${{ runner.temp }}/insignia-verifier-artifact/offline-image-probe.json
-            ${{ runner.temp }}/m5-024-worker-image/receipt.json
-          if-no-files-found: error
-          retention-days: 7
       - name: Packaged HTTP ingress with PostgreSQL and upgraded queue handoff
         env:
           M5_WEB_PACKAGE: /tmp/insignia-m5-web
@@ -710,7 +657,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$ROUTE" in
-            full|docs|status-docs) ;;
+            full|docs) ;;
             *) echo "::error::No route was recorded (route='$ROUTE')"; exit 1 ;;
           esac
           if [ "$EVENT:$ROUTE" = push:full ] && [ "$RELEASE" != true ]; then
