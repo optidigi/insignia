@@ -1256,6 +1256,43 @@ test('a shop without customized orders keeps the first-run empty state', { timeo
   assert.equal(await page.getByText('No orders found', { exact: true }).count(), 0);
 });
 
+test('order detail titles the page with the order name under an Orders breadcrumb, never Orders / Orders', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const named = view();
+  named.orderName = '#1003';
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/purchases/v1/${id}`, async (r) => {
+    await gate;
+    return r.fulfill({ json: named });
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  const shellPage = page.locator('s-page');
+  const breadcrumb = page.locator('s-page > s-link[slot="breadcrumb-actions"]');
+  await shellPage.waitFor({ state: 'attached' });
+  // Before the order loads there is no order name yet: a plain Orders title, and no breadcrumb repeating it.
+  assert.equal(await shellPage.getAttribute('heading'), 'Orders');
+  assert.equal(await breadcrumb.count(), 0, 'a loading order page never reads "Orders / Orders"');
+  release();
+  await page.getByText('Payment information', { exact: true }).waitFor();
+  assert.equal(await shellPage.getAttribute('heading'), '#1003');
+  assert.equal((await breadcrumb.innerText()).trim(), 'Orders');
+  assert.equal(await breadcrumb.getAttribute('href'), '/admin/orders');
+});
+
+test('order detail without a Shopify order name falls back to the order reference as its title', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: view() }));
+  await page.goto(`${base}/admin/orders/${id}`);
+  await page.getByText('Payment information', { exact: true }).waitFor();
+  assert.equal(await page.locator('s-page').getAttribute('heading'), 'Order 1');
+  assert.equal((await page.locator('s-page > s-link[slot="breadcrumb-actions"]').innerText()).trim(), 'Orders');
+});
+
 test('Download ZIP closes the artwork dialog and confirms the download; a failure keeps it open', {
   timeout: 20000,
 }, async (t) => {
