@@ -9,6 +9,35 @@ import type { ShopifyOrderChangesPage, ShopifyOrderChangesTarget } from '@insign
 import { WorkerTargetFailure } from './failure-detail.js';
 
 type OrderTarget = { shopId: string; installationGeneration: string; orderId: string };
+
+/**
+ * Order read failures that recur on every read of the same order version: an unsupported shape or
+ * currency, a list beyond the reader's limits, or an order Shopify no longer returns. Throttling,
+ * provider and credential failures, and an order that changed mid-read are transient.
+ */
+const DETERMINISTIC_ORDER_READ = new Set([
+  'invalid_provider_shape',
+  'incomplete_order',
+  'order_unavailable',
+  'unsupported_edit',
+]);
+/**
+ * Consecutive window attempts on which one order version must fail deterministically before
+ * discovery skips it. A single unreadable response (an unrecognised GraphQL error also reads as an
+ * invalid shape) is retried with the window first.
+ */
+const DISCOVERY_SKIP_AFTER = 3;
+/** Bounds the in-memory attempt counts; losing them (a restart) only delays a skip. */
+const DISCOVERY_SKIP_TRACKED = 1000;
+
+function deterministicOrderRead(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === 'ShopifyOrderReadError' &&
+    'kind' in error &&
+    DETERMINISTIC_ORDER_READ.has(String(error.kind))
+  );
+}
 type Observation = Parameters<PurchasePorts['store']['reconcile']>[0];
 
 /** Only a customized order without complete verified context can reach checkout admission. */
@@ -30,7 +59,10 @@ export function createPurchaseRunner(input: {
   };
   /** `failure` names the installation and keeps the cause, when one installation failed. */
   onError?: (
-    errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE' | 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+    errorClass:
+      | 'PURCHASE_DISCOVERY_UNAVAILABLE'
+      | 'PURCHASE_DISCOVERY_ORDER_SKIPPED'
+      | 'PURCHASE_RECONCILIATION_UNAVAILABLE',
     failure?: WorkerTargetFailure,
   ) => void;
 }) {
@@ -96,6 +128,31 @@ export function createPurchaseRunner(input: {
       throw new WorkerTargetFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
     }
   }
+  /** Deterministic read failures per shop, generation, order and order version. */
+  const unreadable = new Map<string, number>();
+  /**
+   * Reads and reconciles one discovered order. Returns the read failure when this order version has
+   * now failed deterministically on enough consecutive attempts that the window should skip it.
+   */
+  async function discoverOrder(target: OrderTarget, updatedAt: string): Promise<{ skipped: unknown } | undefined> {
+    const key = JSON.stringify([target.shopId, target.installationGeneration, target.orderId, updatedAt]);
+    try {
+      await reconcile(target, { reconcile: (observation) => input.core.purchases.reconcile(observation) });
+      unreadable.delete(key);
+      return undefined;
+    } catch (error) {
+      if (!deterministicOrderRead(error)) throw error;
+      const attempts = (unreadable.get(key) ?? 0) + 1;
+      unreadable.delete(key);
+      if (attempts >= DISCOVERY_SKIP_AFTER) return { skipped: error };
+      if (unreadable.size >= DISCOVERY_SKIP_TRACKED) {
+        const [oldest] = unreadable.keys();
+        if (oldest !== undefined) unreadable.delete(oldest);
+      }
+      unreadable.set(key, attempts);
+      throw error;
+    }
+  }
   return {
     processInbox,
     async discoverChanges(limit = 5) {
@@ -117,13 +174,22 @@ export function createPurchaseRunner(input: {
             page.orders.length > 20
           )
             throw new Error('INVALID_DISCOVERY_PAGE');
-          for (const order of page.orders)
-            await reconcile(
-              { ...claim, orderId: order.orderId },
-              { reconcile: (observation) => input.core.purchases.reconcile(observation) },
-            );
+          const skipped: unknown[] = [];
+          for (const order of page.orders) {
+            const outcome = await discoverOrder({ ...claim, orderId: order.orderId }, order.updatedAt);
+            if (outcome) skipped.push(outcome.skipped);
+          }
           await input.core.purchases.completePurchaseDiscovery({ ...claim, nextCursor: page.nextCursor });
-          processed += page.orders.length;
+          processed += page.orders.length - skipped.length;
+          // An order that can never be read must not pin the window, which would hide every later
+          // order of the shop. Each skip is an explicit exception in the worker's error log.
+          for (const error of skipped)
+            try {
+              input.onError?.(
+                'PURCHASE_DISCOVERY_ORDER_SKIPPED',
+                new WorkerTargetFailure(claim, error, 'Discovery skipped an unreadable order', true),
+              );
+            } catch {}
         } catch (error) {
           await input.core.purchases.failPurchaseDiscovery(claim);
           try {
