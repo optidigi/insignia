@@ -34,7 +34,13 @@ async function renderTheme(
   t: TestContext,
   mode: 'required' | 'optional' | null,
   manual = false,
-  options: { locale?: 'en.default' | 'fr'; buttonLabel?: string; market?: StorefrontMarket } = {},
+  options: {
+    locale?: 'en.default' | 'fr';
+    buttonLabel?: string;
+    market?: StorefrontMarket;
+    /** Shopify's product.available; the fixture leaves it unset (nil) unless a test states it. */
+    available?: boolean;
+  } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'insignia-liquid-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -70,6 +76,7 @@ async function renderTheme(
     ? flattenLocale(JSON.parse(await readFile(new URL(`locales/${options.locale}.json`, source), 'utf8')))
     : {
         'insignia.customise': "Customise it's",
+        'insignia.sold_out': 'Sold out & gone',
         'insignia.cart_review.label': 'Review customized items',
         'insignia.cart_review.message': 'Customized items changed & need review.',
         'insignia.cart_review.renew_label': 'Renew prices',
@@ -88,6 +95,7 @@ async function renderTheme(
   const values = {
     product: {
       id: '111',
+      ...(options.available === undefined ? {} : { available: options.available }),
       variants: [{ id: '101' }, { id: '102', available: false }, { id: '103', available: true }],
       metafields: { $app: mode ? { insignia_policy_v2: { value: `${generation}:1:${mode}` } } : {} },
     },
@@ -1022,4 +1030,126 @@ test('the manual Customise block falls back to its translated label, escaped onc
     html,
   );
   assert.equal(await page.locator('insignia-buyer').getAttribute('trigger-label'), "Customise it's");
+});
+
+test('a product Shopify reports sold out keeps Customise visible but disabled with its translated reason (#793)', async (t) => {
+  for (const manual of [false, true]) {
+    const html = await renderTheme(t, 'required', manual, { locale: 'fr', available: false });
+    const page = await browserFixture(t);
+    const configReads: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/apps/insignia/v1/config')) configReads.push(request.url());
+    });
+    await page.evaluate(
+      (markup) =>
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          `<section><product-form-component data-product-id="111"><form action="/cart/add"><input name="id" value="102"><button type="submit" name="add" class="button">Buy</button></form></product-form-component>${markup}</section>`,
+        ),
+      html,
+    );
+    const owner = manual ? 'insignia-buyer:not([data-insignia-auto])' : 'insignia-buyer[data-insignia-auto]';
+    assert.equal(await page.locator('insignia-theme-integration').getAttribute('sold-out'), 'Épuisé');
+    await page.locator(owner).waitFor({ state: 'attached' });
+    assert.equal(await page.locator(owner).getAttribute('sold-out'), 'Épuisé');
+    const trigger = page.getByRole('button', { name: 'Customise & draw', exact: true });
+    await trigger.waitFor();
+    assert.equal(await trigger.getAttribute('aria-disabled'), 'true', manual ? 'manual block' : 'automatic placement');
+    assert.equal(
+      await trigger.evaluate((button) =>
+        (button.getAttribute('aria-describedby') ?? '')
+          .split(' ')
+          .map((id) => document.getElementById(id)?.textContent)
+          .join(' '),
+      ),
+      'Épuisé',
+    );
+    assert.equal(await page.getByText('Épuisé', { exact: true }).isVisible(), true);
+    // Still focusable, so a keyboard or screen-reader user meets the reason; activation opens nothing.
+    await trigger.focus();
+    assert.equal(await trigger.evaluate((button) => button === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    // Playwright refuses to click an aria-disabled control; force the pointer activation a buyer can still make.
+    await trigger.click({ force: true });
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('iframe, dialog[open]').count(), 0);
+    assert.deepEqual(configReads, []);
+    // The purchase controls stay replaced: the native button would only offer the same sold-out state.
+    assert.equal(await page.locator('button[name=add]').isVisible(), false);
+  }
+});
+
+test('the manual block server-renders its sold-out reason and the upgrade reuses it (#653, #793)', async (t) => {
+  const html = await renderTheme(t, 'required', true, { available: false });
+  const page = await browserFixture(t);
+  // An inert parse never upgrades custom elements, so this is the markup a buyer sees before the script runs.
+  const before = await page.evaluate((markup) => {
+    const buyer = new DOMParser().parseFromString(markup, 'text/html').querySelector('insignia-buyer');
+    const trigger = buyer?.querySelector('button[slot="trigger"]');
+    const reason = buyer?.querySelector(':scope > [slot="availability"]');
+    return {
+      disabled: trigger?.getAttribute('aria-disabled'),
+      describedby: trigger?.getAttribute('aria-describedby'),
+      reasonId: reason?.id,
+      reasonText: reason?.textContent,
+      reasonStyle: reason?.getAttribute('style'),
+    };
+  }, html);
+  assert.deepEqual(before, {
+    disabled: 'true',
+    describedby: 'insignia-availability-111',
+    reasonId: 'insignia-availability-111',
+    reasonText: 'Sold out & gone',
+    reasonStyle: 'display:block;margin-block-start:.5em',
+  });
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', `<section>${markup}</section>`), html);
+  const buyer = page.locator('insignia-buyer:not([data-insignia-auto])');
+  await buyer.waitFor({ state: 'attached' });
+  const trigger = buyer.locator('button[slot="trigger"]');
+  assert.equal(await trigger.getAttribute('aria-disabled'), 'true');
+  assert.equal(await buyer.locator(':scope > [slot="availability"]').count(), 1, 'The upgrade adds no second reason');
+  assert.equal(await trigger.getAttribute('aria-describedby'), 'insignia-availability-111');
+  // The reason still leaves with the sold-out state.
+  await buyer.evaluate((element) => element.removeAttribute('sold-out'));
+  assert.equal(await buyer.locator(':scope > [slot="availability"]').count(), 0);
+  assert.equal(await trigger.getAttribute('aria-disabled'), null);
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+});
+
+test('a Customise for repairing a cart line ignores sold-out', async (t) => {
+  const page = await browserFixture(t);
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<insignia-buyer repair sold-out="Sold out" product-id="111"><button slot="trigger">Review</button></insignia-buyer>',
+    ),
+  );
+  const trigger = page.locator('insignia-buyer[repair] button[slot="trigger"]');
+  await trigger.waitFor();
+  assert.equal(await trigger.getAttribute('aria-disabled'), null);
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+  assert.equal(await page.locator('insignia-buyer [slot="availability"]').count(), 0);
+});
+
+test('a product with any variant for sale, including one that continues selling, keeps Customise enabled', async (t) => {
+  // Shopify reports product.available true when a variant has stock, is untracked or continues selling when out of
+  // stock; only its sold-out variants are hinted, and the Designer warns about those (#637).
+  const html = await renderTheme(t, 'required', true, { available: true });
+  assert.equal(html.includes('sold-out='), false);
+  // The reason is a translation: Shopify's `t` escapes it once.
+  assert.match(await renderTheme(t, 'required', true, { available: false }), /sold-out="Sold out &amp; gone"/);
+  const page = await browserFixture(t);
+  await page.evaluate(
+    (markup) =>
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        `<section><product-form-component data-product-id="111"><form action="/cart/add"><input name="id" value="102"><button type="submit" name="add">Buy</button></form></product-form-component>${markup}</section>`,
+      ),
+    html,
+  );
+  const trigger = page.getByRole('button', { name: 'Customise & draw', exact: true });
+  await trigger.waitFor();
+  assert.equal(await trigger.getAttribute('aria-disabled'), null);
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+  assert.equal(await page.locator('insignia-buyer').getAttribute('unavailable-variant-ids'), '102');
 });

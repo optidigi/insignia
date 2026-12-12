@@ -16,6 +16,11 @@
   endif
   if required and localization.country.iso_code != blank
     assign unavailable_variant_ids = product.variants | where: 'available', false | map: 'id' | join: ','
+    # product.available is false only when no variant can be bought here: tracked stock is gone and no variant
+    # continues selling. Customise is then a dead end, as the theme's own sold-out button is (#793).
+    if product.available == false
+      assign sold_out_label = 'insignia.sold_out' | t
+    endif
   endif
 -%}
 {%- if control == 'automatic' and required -%}
@@ -45,6 +50,7 @@
     {% if unavailable_variant_ids != blank %}
       unavailable-variant-ids="{{ unavailable_variant_ids }}"
     {% endif %}
+    {% if sold_out_label != blank %}sold-out="{{ sold_out_label }}"{% endif %}
     {% if control == 'automatic' %}
       variant-ids="{{ product.variants | map: 'id' | join: ',' }}"
       auto-placement="{{ block.settings.auto_placement }}"
@@ -85,9 +91,17 @@
         slot="trigger"
         class="button insignia-customise{% if block.settings.button_style == 'primary' %} button--primary{% elsif block.settings.button_style == 'secondary' %} button--secondary button-secondary{% endif %}"
         {% if trigger_style != blank %}style="{{ trigger_style | escape }}"{% endif %}
+        {% if sold_out_label != blank %}aria-disabled="true" aria-describedby="insignia-availability-{{ product.id }}"{% endif %}
       >
         {{- trigger_label -}}
       </button>
+      {%- if sold_out_label != blank -%}
+        {%- comment -%}
+          The sold-out reason is server-rendered too (the same id, slot and block display the script's
+          syncAvailability uses), so the upgrade reuses it and nothing shifts (#653, #793).
+        {%- endcomment -%}
+        <span slot="availability" id="insignia-availability-{{ product.id }}" style="display:block;margin-block-start:.5em">{{ sold_out_label }}</span>
+      {%- endif -%}
     {%- endunless -%}
   </{{ control_tag }}>
 {%- elsif request.design_mode -%}

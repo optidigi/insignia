@@ -1,6 +1,7 @@
 {
   "insignia": {
     "customise": "Customise",
+    "sold_out": "Sold out",
     "cart_review": {
       "label": "Review customized items",
       "message": "Your customized items changed, so customization prices are not applied. Review them before checkout.",

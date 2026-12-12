@@ -12,6 +12,22 @@ import { connectThemeIntegration, styleThemeTrigger } from './theme-integration'
 const loadDesignerModal = () => import('./designer/modal');
 // Touch devices have no hover: the first press is the earliest intent, ahead of its click.
 const intentEvents = ['pointerenter', 'focus', 'pointerdown', 'touchstart'] as const;
+// The open Designer's context: a change discards a prepared or retained Designer.
+const contextAttributes = [
+  'product-id',
+  'proxy-base',
+  'country',
+  'market-id',
+  'language',
+  'cart-root',
+  'store-name',
+  'repair',
+  'unavailable-variant-ids',
+];
+// Shadow styles yield to the theme's own disabled-button rules on the slotted trigger.
+const shadowStyle =
+  '::slotted([slot="trigger"][aria-disabled="true"]){cursor:not-allowed;opacity:.5}::slotted([slot="availability"]){display:block;margin-block-start:.5em}';
+let availabilityReasons = 0;
 // Every chunk the open path needs (modal, buyer, controller, frame host, frame entry and their imports), written
 // here by the build. Fetching them together replaces a chain of round trips; a source host has none.
 const openPathChunks: string = '__INSIGNIA_OPEN_PATH_CHUNKS__';
@@ -44,8 +60,11 @@ export class InsigniaBuyer extends HTMLElement {
   private mounting = false;
   private cancelOpening?: () => void;
   private stopBusy?: () => void;
-  private readonly triggerClick = () => void this.mount();
+  private readonly triggerClick = () => {
+    if (!this.soldOut()) void this.mount();
+  };
   private readonly triggerIntent = () => {
+    if (this.soldOut()) return;
     preloadOpenPath();
     void loadDesignerModal().catch(() => {});
     this.prepare();
@@ -60,23 +79,10 @@ export class InsigniaBuyer extends HTMLElement {
     removeAssets?: () => void;
   };
   static get observedAttributes() {
-    return [
-      'product-id',
-      'proxy-base',
-      'country',
-      'market-id',
-      'language',
-      'cart-root',
-      'store-name',
-      'repair',
-      'unavailable-variant-ids',
-    ];
+    return [...contextAttributes, 'sold-out'];
   }
   private context() {
-    return JSON.stringify([
-      ...InsigniaBuyer.observedAttributes.map((name) => this.getAttribute(name)),
-      document.documentElement.lang,
-    ]);
+    return JSON.stringify([...contextAttributes.map((name) => this.getAttribute(name)), document.documentElement.lang]);
   }
   private clearPreparation() {
     if (InsigniaBuyer.preparationOwner === this) InsigniaBuyer.preparationOwner = undefined;
@@ -170,8 +176,57 @@ export class InsigniaBuyer extends HTMLElement {
       .catch(() => {});
     void import('./designer/controller').catch(() => {});
   }
-  attributeChangedCallback(_name: string, previous: string | null, next: string | null) {
+  /**
+   * Shopify reports no variant of this product for sale in the buyer's Market (the theme's `sold-out` reason). Like
+   * the theme's own sold-out button, Customise stays visible and focusable but does nothing, and says why (#793).
+   * A single sold-out variant does not disable it: the Designer warns and offers the product's other variants.
+   */
+  private soldOut() {
+    return this.hasAttribute('sold-out') && !this.hasAttribute('repair');
+  }
+  private quietLabel = false;
+  private syncAvailability() {
+    const trigger = this.querySelector<HTMLButtonElement>('button[slot="trigger"]');
+    let reason: HTMLElement | null = this.querySelector<HTMLElement>(':scope > [slot="availability"]');
+    const described = new Set((trigger?.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean));
+    if (reason) described.delete(reason.id);
+    // `sold-out-quiet` (the sticky add-to-cart copy) renders no reason block, which could break a one-row bar; the
+    // reason is announced as part of the button's accessible name instead, and the visible text stays its prefix.
+    const quiet = this.hasAttribute('sold-out-quiet');
+    if (this.quietLabel && trigger) {
+      trigger.removeAttribute('aria-label');
+      this.quietLabel = false;
+    }
+    if (!trigger || !this.soldOut()) {
+      reason?.remove();
+      trigger?.removeAttribute('aria-disabled');
+    } else if (quiet) {
+      reason?.remove();
+      reason = null;
+      trigger.setAttribute('aria-disabled', 'true');
+      trigger.setAttribute(
+        'aria-label',
+        `${trigger.textContent?.trim() ?? ''}, ${this.getAttribute('sold-out')?.trim() || 'Sold out'}`,
+      );
+      this.quietLabel = true;
+    } else {
+      if (!reason) {
+        reason = document.createElement('span');
+        reason.slot = 'availability';
+        reason.id = `insignia-availability-${++availabilityReasons}`;
+        this.append(reason);
+      }
+      reason.textContent = this.getAttribute('sold-out')?.trim() || 'Sold out';
+      trigger.setAttribute('aria-disabled', 'true');
+      described.add(reason.id);
+    }
+    if (described.size) trigger?.setAttribute('aria-describedby', [...described].join(' '));
+    else trigger?.removeAttribute('aria-describedby');
+  }
+  attributeChangedCallback(name: string, previous: string | null, next: string | null) {
     if (previous === next || !this.isConnected) return;
+    if (name === 'sold-out' || name === 'repair') this.syncAvailability();
+    if (name === 'sold-out') return;
     this.generation++;
     this.cancelOpening?.();
     this.cancelOpening = undefined;
@@ -193,9 +248,14 @@ export class InsigniaBuyer extends HTMLElement {
     if (!button.parentNode) this.append(button);
     const slot = document.createElement('slot');
     slot.name = 'trigger';
-    this.root.replaceChildren(slot);
+    const availability = document.createElement('slot');
+    availability.name = 'availability';
+    const style = document.createElement('style');
+    style.textContent = shadowStyle;
+    this.root.replaceChildren(style, slot, availability);
     button.addEventListener('click', this.triggerClick);
     for (const event of intentEvents) button.addEventListener(event, this.triggerIntent, { passive: true });
+    this.syncAvailability();
   }
   private async createController(
     source: BuyerConfig,
