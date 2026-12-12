@@ -31,16 +31,28 @@ test('first publication stops before the policy write if registration disappears
   const core = createDurableCore(new Pool({ connectionString: database }));
   try {
     const f = await firstPublication(core);
-    let heldRead = 0;
+    // From the first hold check after the second field write (the next step's), every provider call in
+    // order as it starts and ends, and every call already in flight then as it ends.
+    const events: string[] = [];
+    let recording = false;
     f.beforeCall((label) => {
-      // The next hold check brackets the channel reads with two product reads.
-      // Change Shopify's registration in the final product round, after an early field read could finish.
-      if (f.calls.get('metafield write') !== 2 || label !== 'product availability read') return;
-      heldRead++;
-      if (heldRead === 2) f.removeRegistration();
+      if (f.calls.get('metafield write') === 2 && label === 'product availability read') recording = true;
+      if (recording) events.push(`start ${label}`);
+    });
+    f.afterCall((label) => {
+      if (!recording) return;
+      events.push(`end ${label}`);
+      // The step's hold check is one document since #656 O2. Shopify's registration changes as it ends:
+      // a field read overlapping the hold check would still see the registration and write the policy.
+      if (label === 'product availability read' && events.filter((e) => e === `end ${label}`).length === 1)
+        f.removeRegistration();
     });
     const response = await f.publish('registration-drift-while-checking-hold');
-    assert.ok(heldRead >= 2);
+    // The field read follows the hold check: none starts, or is still in flight, before it ends.
+    const holdEnd = events.indexOf('end product availability read');
+    assert.ok(holdEnd >= 0, `${events}`);
+    assert.ok(!events.slice(0, holdEnd).some((e) => e.endsWith('metafield read')), `${events}`);
+    assert.ok(events.indexOf('start metafield read') > holdEnd, `${events}`);
     assert.equal(f.calls.get('metafield write'), 2, 'no policy write after registration evidence disappears');
     assert.equal(response.status, 202);
     assert.equal((await response.json()).state, 'OPERATOR_HOLD');
@@ -60,18 +72,18 @@ test('#656: a product reactivated right after the acquisition readback the hold 
     let heldReads = 0;
     let changedInStep = -1;
     f.beforeCall((label) => {
-      // The DRAFT write's readback is two product reads; the next one starts the first field
-      // step's own hold check. The merchant reactivates the product in between.
+      // The DRAFT write's readback is one product read (#656 O2: one document with its sales channels);
+      // the next one is the first field step's own hold check. The merchant reactivates the product in between.
       if (f.calls.get('product status write') !== 1 || label !== 'product availability read') return;
-      if (++heldReads === 3) {
+      if (++heldReads === 2) {
         f.setStatus('ACTIVE');
         changedInStep = f.steps.length;
       }
     });
     const response = await f.publish('m5-656-reactivated-after-acquisition');
-    assert.equal(heldReads >= 3, true);
+    assert.equal(heldReads >= 2, true);
     // The acquisition step ended without reading the product after its readback: its hold check reused
-    // that readback. A fresh read there would have been this third read, inside the acquisition step.
+    // that readback. A fresh read there would have been this second read, inside the acquisition step.
     assert.equal(f.steps[changedInStep - 1]?.kind, 'activation', JSON.stringify(f.steps));
     assert.equal(f.steps[changedInStep]?.kind, 'publication', JSON.stringify(f.steps));
     assert.equal(f.calls.get('metafield write') ?? 0, 0, 'no field write without a fresh held observation');
@@ -97,8 +109,8 @@ test('#656: a sales channel removed after the observation the restore reuses is 
       // a call is counted after this hook).
       if (label === 'product status write' && f.calls.get('product status write') === 1) {
         f.unpublish(304);
-        // The product reads right before this write: one held observation (two product reads), as the
-        // restore reuses it. A restore reading again before its write would make it four.
+        // The product reads right before this write: one held observation (one document since #656 O2),
+        // as the restore reuses it. A restore reading again before its write would make it two.
         let index = labels.length;
         while (index > 0 && ['product availability read', 'sales channel read'].includes(labels[index - 1] ?? ''))
           index--;
@@ -107,7 +119,7 @@ test('#656: a sales channel removed after the observation the restore reuses is 
       labels.push(label);
     });
     const response = await f.publish('m5-656-unpublished-before-restore');
-    assert.equal(readsBeforeRestore, 2, JSON.stringify(labels));
+    assert.equal(readsBeforeRestore, 1, JSON.stringify(labels));
     assert.equal(response.status, 202);
     // The activated publication's restore is held for the operator (spec §3.1).
     assert.equal((await response.json()).state, 'RESTORATION_CONFLICT');
@@ -216,13 +228,17 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     // #656 O1 (69 rounds before): publish reuses the route's product read; the hold check after
     // acquisition reuses its held readback, and the restore's pre-write check the observation just
     // before it; an activation decision observes the hold once; independent release, projection,
-    // snapshot and hold reads run together.
+    // snapshot and hold reads run together. #656 O2 (54 rounds before): each availability check reads
+    // the product and its known sales channels in one aliased document.
     assert.ok(rounds <= FIRST_PUBLICATION_ROUNDS, `${rounds} rounds ${JSON.stringify(budget)}`);
     assert.equal(calls.get('product read'), 1, 'publish reuses the route product read');
-    // Eleven availability observations, each bracketing its channel reads with two product reads.
-    // Before O1 there were fourteen: the hold check right after acquisition, the activation's first
-    // hold check and the restore's pre-write read repeated a read with no write since.
-    assert.equal(calls.get('product availability read'), 22, JSON.stringify(budget));
+    // Eleven availability observations. Before O1 there were fourteen: the hold check right after
+    // acquisition, the activation's first hold check and the restore's pre-write read repeated a read
+    // with no write since. Each bracketed its channel reads with two product reads (22 reads after O1);
+    // since O2 an observation whose sales channels are known reads them with the product in one
+    // document. Only the first snapshot, which learns them from the product, needs a second (12).
+    assert.equal(calls.get('product availability read'), 12, JSON.stringify(budget));
+    assert.equal(calls.get('sales channel read') ?? 0, 0, JSON.stringify(budget));
 
     // A denial is never reused: the next request reads the subscription again and proceeds.
     const read = () => calls.get('subscription read') ?? 0;

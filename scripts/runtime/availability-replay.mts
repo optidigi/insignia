@@ -192,6 +192,9 @@ const port = createShopifyAvailabilityHoldV3Port({
   now: () => new Date(clock),
   timeoutMs: 30000,
   fetchImpl,
+  // The recorded events are the serial read's documents (before #656 O2); the aliased read's snapshots
+  // are pinned equal to the serial read's by packages/shopify/test/availability-hold-v3-aliased.test.ts.
+  readMode: 'serial',
 });
 const result = await port.restore(hold.before.scope, hold, snapshot(fixture.observed), () => true);
 assert.equal(result.kind, 'RESTORED');

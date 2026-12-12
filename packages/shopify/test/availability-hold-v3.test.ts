@@ -5,6 +5,7 @@ import {
   isAvailabilityV3,
   type ProductAvailabilitySnapshotV3,
 } from '@insignia/application';
+import { aliased } from './aliased-reads.js';
 import { graphqlRequest, record, required, roundTripFixture, string } from './fixture-assertions.js';
 
 function compensation(value: AnyAvailabilityRestoreResult) {
@@ -83,7 +84,7 @@ test('PR47 hidden effective Publication is qualified by direct anchor without ge
       }),
     },
     isCurrent: async () => true,
-    fetchImpl,
+    fetchImpl: aliased(fetchImpl),
     now,
     timeoutMs: 10000,
   });
@@ -146,7 +147,7 @@ test('acquire preserves the hidden anchor and accepts distinct ACK/readback upda
       }),
     },
     isCurrent: async () => true,
-    fetchImpl,
+    fetchImpl: aliased(fetchImpl),
     now,
     timeoutMs: 10000,
   });
@@ -204,7 +205,7 @@ function throttledStore(throttle: (read: number, state: string) => boolean, code
         }),
       },
       isCurrent: async () => true,
-      fetchImpl,
+      fetchImpl: aliased(fetchImpl),
       now,
       timeoutMs: 10000,
     });
@@ -316,7 +317,7 @@ test('#446 review: MAX_COST_EXCEEDED is not retried and an observation reports a
   expect(store.reads - reads).toBe(1);
 });
 
-test('#436: sales-channel reads run at most eight at once and a failure drains every started read', async () => {
+test('#436 (serial read): sales-channel reads run at most eight at once and a failure drains every started read', async () => {
   const channels = Array.from({ length: 12 }, (_, index) => `gid://shopify/Publication/${400 + index}`);
   let inFlight = 0,
     peak = 0,
@@ -368,6 +369,7 @@ test('#436: sales-channel reads run at most eight at once and a failure drains e
     fetchImpl,
     now,
     timeoutMs: 10000,
+    readMode: 'serial',
   });
   await expect(port.snapshot(scope, productId)).rejects.toMatchObject({ kind: 'owner_mismatch' });
   // Rejected only after every started sibling read settled; none started after the failure.
@@ -517,7 +519,7 @@ function lifecycle(options: Scenario = {}) {
       }),
     },
     isCurrent: async () => true,
-    fetchImpl,
+    fetchImpl: aliased(fetchImpl),
     now: () => clock,
     timeoutMs: 10000,
     beforeWrite: options.beforeWrite,
@@ -743,6 +745,53 @@ const credentials = {
     accessExpiresAt: new Date('2099-01-01T00:00:00Z'),
   }),
 };
+test('#656 O2: anchor-only documents run boundedly and a failure drains every started document', async () => {
+  // 64 effective channels: the product read, then three anchor-only documents of 16 together, then the
+  // last 16 with the product readback. One anchor in the first anchor-only document fails.
+  const channels = Array.from({ length: 64 }, (_, index) => `gid://shopify/Publication/${400 + index}`);
+  let inFlight = 0,
+    peak = 0,
+    productDocuments = 0,
+    anchorDocuments = 0;
+  const fetchImpl = vi.fn<typeof fetch>(async (_url: unknown, init?: RequestInit) => {
+    const request = graphqlRequest(String(init?.body));
+    const data: Record<string, unknown> = { ...identity };
+    if (request.variables.productId !== undefined) {
+      productDocuments++;
+      data.node = {
+        ...product(),
+        resourcePublications: {
+          nodes: channels.map((id) => ({
+            publication: { id },
+            isPublished: true,
+            publishDate: '2026-10-07T10:00:00Z',
+          })),
+          pageInfo: complete,
+        },
+      };
+    } else anchorDocuments++;
+    const ids = Object.entries(request.variables).filter(([key]) => /^a[0-9]+$/.test(key));
+    for (const [key, id] of ids) data[key] = { ...anchor(), id: id === channels[0] ? 'other' : id };
+    if (!ids.length) return Response.json({ data });
+    peak = Math.max(peak, ++inFlight);
+    try {
+      // The document holding the first channel answers at once; the others answer later.
+      if (!ids.some(([, id]) => id === channels[0])) await new Promise((resolve) => setTimeout(resolve, 40));
+      return Response.json({ data });
+    } finally {
+      inFlight--;
+    }
+  });
+  const port = createShopifyAvailabilityHoldV3Port({ credentials, isCurrent: async () => true, fetchImpl, now });
+  await expect(port.snapshot(scope, productId)).rejects.toMatchObject({ kind: 'owner_mismatch' });
+  // Rejected only after every started document settled; the readback document never started.
+  expect(inFlight).toBe(0);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(3);
+  expect(anchorDocuments).toBeLessThanOrEqual(3);
+  expect(productDocuments).toBe(1);
+});
+
 test.each([
   null,
   { ...anchor(), id: 'gid://shopify/Publication/999' },
@@ -760,14 +809,16 @@ test.each([
       data: r.query.includes('publication(id:') ? { ...identity, publication } : { ...identity, node: product() },
     });
   });
+  const transport = aliased(fetchImpl);
   const port = createShopifyAvailabilityHoldV3Port({
     credentials,
     isCurrent: async () => true,
-    fetchImpl,
+    fetchImpl: transport,
     now,
   });
   await expect(port.snapshot(scope, productId)).rejects.toBeInstanceOf(Error);
-  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  // The product read, then the anchor read with the product readback in one document.
+  expect(transport.documents).toHaveLength(2);
 });
 test('65 effective IDs exceed the engineering anchor guard before direct queries or mutation', async () => {
   const node = {
@@ -785,7 +836,7 @@ test('65 effective IDs exceed the engineering anchor guard before direct queries
   const port = createShopifyAvailabilityHoldV3Port({
     credentials,
     isCurrent: async () => true,
-    fetchImpl,
+    fetchImpl: aliased(fetchImpl),
     now,
   });
   await expect(port.snapshot(scope, productId)).rejects.toMatchObject({ kind: 'provider_shape' });
@@ -802,7 +853,7 @@ test.each(['shop', 'app', 'grants'] as const)(
     const port = createShopifyAvailabilityHoldV3Port({
       credentials,
       isCurrent: async () => true,
-      fetchImpl,
+      fetchImpl: aliased(fetchImpl),
       now,
     });
     await expect(port.snapshot(scope, productId)).rejects.toMatchObject({
@@ -818,11 +869,11 @@ test('one high-level deadline expires before a slow response and permanently qua
     isCurrent: async () => true,
     now,
     timeoutMs: 100,
-    fetchImpl: async () => {
+    fetchImpl: aliased(async () => {
       outbound++;
       await new Promise((r) => setTimeout(r, 150));
       return Response.json({ data: { ...identity, node: product() } });
-    },
+    }),
   });
   await expect(port.snapshot(scope, productId)).rejects.toMatchObject({ kind: 'network_or_timeout' });
   await expect(port.snapshot(scope, productId)).rejects.toMatchObject({ kind: 'ambiguous_write' });
@@ -841,7 +892,7 @@ test('expired credential preparation never reaches the external transport even w
     isCurrent: async () => true,
     now,
     timeoutMs: 100,
-    fetchImpl,
+    fetchImpl: aliased(fetchImpl),
   });
   await expect(port.snapshot(scope, productId)).rejects.toMatchObject({ kind: 'network_or_timeout' });
   await new Promise((r) => setTimeout(r, 160));
@@ -853,7 +904,7 @@ test('oversized provider body fails closed under the same operation budget', asy
     credentials,
     isCurrent: async () => true,
     now,
-    fetchImpl,
+    fetchImpl: aliased(fetchImpl),
   });
   await expect(port.snapshot(scope, productId)).rejects.toMatchObject({ kind: 'provider_shape' });
   expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -864,7 +915,7 @@ test('original exact DRAFT needs no acquire or restore mutation', async () => {
     credentials,
     isCurrent: async () => true,
     now,
-    fetchImpl,
+    fetchImpl: aliased(fetchImpl),
   });
   const before = v3Snapshot(await port.snapshot(scope, productId));
   if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong version');
@@ -886,7 +937,7 @@ test('quiescent wall-clock deadline expiry also denies every later provider requ
     now: () => clock,
     timeoutMs: 1000,
     isCurrent: async () => true,
-    fetchImpl,
+    fetchImpl: aliased(fetchImpl),
     credentials: {
       acquire: async () => {
         clock = new Date(clock.getTime() + 1001);
@@ -1086,7 +1137,7 @@ for (const [publishDate, blocking] of [
     const port = createShopifyAvailabilityHoldV3Port({
       credentials,
       isCurrent: async () => true,
-      fetchImpl,
+      fetchImpl: aliased(fetchImpl),
       now: () => clock,
     });
     const current = v3Snapshot(await port.snapshot(scope, productId));
@@ -1157,6 +1208,7 @@ test('expired request authority denies acquisition at the actual provider dispat
 });
 
 // #656: a caller may hand back the port's own read in place of an identical one, within one step.
+// Since #656 O2 an observation reads the product once, in the same document as its anchors.
 const productReads = (requests: { query: string }[]) =>
   requests.filter((r) => !r.query.startsWith('mutation') && !r.query.includes('publication(id:')).length;
 test('#656: the hold check after acquisition reuses its held readback; without it, it reads again', async () => {
@@ -1166,7 +1218,7 @@ test('#656: the hold check after acquisition reuses its held readback; without i
   expect(reused).toMatchObject({ kind: 'HELD', current: f.current });
   expect(productReads(f.requests)).toBe(reads);
   expect((await f.port.observe(scope, f.hold)).kind).toBe('HELD');
-  expect(productReads(f.requests)).toBe(reads + 2);
+  expect(productReads(f.requests)).toBe(reads + 1);
 });
 test('#656: any status write since the read ends its reuse, even one refused before dispatch', async () => {
   const refused = await acquiredFixture();
@@ -1175,7 +1227,7 @@ test('#656: any status write since the read ends its reuse, even one refused bef
   expect(refused.writes).toEqual(['DRAFT']);
   const reads = productReads(refused.requests);
   expect((await refused.port.observe(scope, refused.hold, refused.current)).kind).toBe('HELD');
-  expect(productReads(refused.requests)).toBe(reads + 2);
+  expect(productReads(refused.requests)).toBe(reads + 1);
 
   // After the restore's ACTIVE write the earlier held read is stale: observe reads the product again.
   const f = await acquiredFixture();
@@ -1186,7 +1238,7 @@ test('#656: any status write since the read ends its reuse, even one refused bef
   const observed = await f.port.observe(scope, f.hold, f.current);
   expect(observed.kind).toBe('CONFLICT');
   expect(observed.current?.state).toBe('available');
-  expect(productReads(f.requests)).toBe(after + 2);
+  expect(productReads(f.requests)).toBe(after + 1);
 });
 test('#656: a copy, a changed snapshot, a read of other anchors or another port read is read again', async () => {
   const f = await acquiredFixture();
@@ -1199,14 +1251,14 @@ test('#656: a copy, a changed snapshot, a read of other anchors or another port 
   for (const [label, reuse, port] of supplied) {
     const reads = productReads(f.requests);
     expect((await port.observe(scope, f.hold, reuse)).kind, label).toBe('HELD');
-    expect(productReads(f.requests), label).toBe(reads + 2);
+    expect(productReads(f.requests), label).toBe(reads + 1);
   }
   // The port's own read, edited after it was returned, no longer matches what was read.
   const own = v3Snapshot(await f.port.snapshot(scope, productId, 'v3', [publicationId]));
   Object.assign(own, { observedAt: '2026-10-07T11:59:59.000Z' });
   const reads = productReads(f.requests);
   expect((await f.port.observe(scope, f.hold, own)).kind).toBe('HELD');
-  expect(productReads(f.requests)).toBe(reads + 2);
+  expect(productReads(f.requests)).toBe(reads + 1);
 });
 test('#656: a read of another product, store scope or installation is read again', async () => {
   const f = await acquiredFixture();
@@ -1224,7 +1276,7 @@ test('#656: a read of another product, store scope or installation is read again
     const observed = await f.port.observe(scope, f.hold, reuse);
     expect(observed.kind, label).toBe('HELD');
     expect(observed.current, label).not.toBe(reuse);
-    expect(productReads(f.requests), label).toBe(reads + 2);
+    expect(productReads(f.requests), label).toBe(reads + 1);
   }
 });
 test('#656: the restore reuses the observation just before it; a product change after it still fails closed', async () => {
@@ -1239,8 +1291,8 @@ test('#656: the restore reuses the observation just before it; a product change 
   expect(compensation(result)?.mismatch).toContain('effective_publication_ids');
   expect(result.current?.state).toBe('unavailable');
   expect(f.writes).toEqual(['DRAFT', 'ACTIVE', 'DRAFT']);
-  // No pre-write read: the readback after the restore and after the re-hold, two product reads each.
-  expect(productReads(f.requests)).toBe(reads + 4);
+  // No pre-write read: the readback after the restore and after the re-hold, one product read each.
+  expect(productReads(f.requests)).toBe(reads + 2);
 });
 test('#656: a read older than the reuse bound on the port clock is read again', async () => {
   expect(AVAILABILITY_READ_REUSE_MAX_AGE_MS).toBeLessThanOrEqual(5000);
@@ -1256,7 +1308,7 @@ test('#656: a read older than the reuse bound on the port clock is read again', 
   const observed = await f.port.observe(scope, f.hold, f.current);
   expect(observed.kind).toBe('HELD');
   expect(observed.current).not.toBe(f.current);
-  expect(productReads(f.requests)).toBe(reads + 2);
+  expect(productReads(f.requests)).toBe(reads + 1);
 });
 test('#656: a historical-version status write also ends every earlier read reuse', async () => {
   const f = await acquiredFixture();
@@ -1267,5 +1319,5 @@ test('#656: a historical-version status write also ends every earlier read reuse
   await f.port.restore(scope, historical, f.current).catch(() => undefined);
   const reads = productReads(f.requests);
   expect((await f.port.observe(scope, f.hold, f.current)).kind).toBe('HELD');
-  expect(productReads(f.requests)).toBe(reads + 2);
+  expect(productReads(f.requests)).toBe(reads + 1);
 });
