@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { EventEmitter } from 'node:events';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -37,6 +38,12 @@ test('a pool survives Postgres ending idle, in-transaction and mid-query connect
     new Pool({ connectionString: tagged.href, max: 3 }),
     databasePoolErrorReporter(logger, 'worker-core'),
   );
+  const liveClients = new Set<EventEmitter>();
+  pool.on('connect', (client) => liveClients.add(client));
+  pool.on('remove', (client) => liveClients.delete(client));
+  const warnings: string[] = [];
+  const recordWarning = (warning: Error) => warnings.push(warning.name);
+  process.on('warning', recordWarning);
   const admin = new Pool({ connectionString, max: 1 });
   const terminate = async () =>
     (await admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1`, [tag]))
@@ -102,7 +109,16 @@ test('a pool survives Postgres ending idle, in-transaction and mid-query connect
       rows.map((result) => result.rows[0]?.n),
       [1, 2, 3],
     );
+    // Reusing a client must not add listeners to it.
+    for (let checkout = 0; checkout < 50; checkout += 1) (await pool.connect()).release();
+    for (let query = 0; query < 50; query += 1) await pool.query('SELECT 1');
+    // Node emits process warnings on a later tick.
+    await delay(0);
+    assert.ok(liveClients.size > 0);
+    for (const client of liveClients) assert.ok(client.listenerCount('error') <= 2, 'error listeners accumulate');
+    assert.ok(!warnings.includes('MaxListenersExceededWarning'));
   } finally {
+    process.off('warning', recordWarning);
     await pool.end();
     await admin.end();
   }

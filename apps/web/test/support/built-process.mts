@@ -39,7 +39,11 @@ function reportedUrl(kind: keyof typeof entries, stdout: string): string | undef
 export async function startBuilt(
   kind: keyof typeof entries,
   env: NodeJS.ProcessEnv,
-  { reportWithinMs = 30_000, webPackage }: { reportWithinMs?: number; webPackage?: string | undefined } = {},
+  {
+    reportWithinMs = 30_000,
+    webPackage,
+    outputTail = 8192,
+  }: { reportWithinMs?: number; webPackage?: string | undefined; outputTail?: number } = {},
 ): Promise<BuiltProcess> {
   const packageDirectory = kind === 'web' && webPackage ? resolve(webPackage) : undefined;
   const child = spawn(
@@ -64,10 +68,10 @@ export async function startBuilt(
     stdout += chunk;
     url ??= reportedUrl(kind, stdout);
     // Keep draining the pipe; retain only a bounded tail for diagnostics once the address is known.
-    if (url) stdout = stdout.slice(-8192);
+    if (url) stdout = stdout.slice(-outputTail);
   });
   child.stderr.setEncoding('utf8').on('data', (chunk) => {
-    stderr = (stderr + chunk).slice(-8192);
+    stderr = (stderr + chunk).slice(-outputTail);
   });
   const output = () => `${stdout}${stderr}`;
   async function stop() {

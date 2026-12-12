@@ -52,10 +52,17 @@ test('built web and worker survive Postgres ending their connections and keep pr
     return url.href;
   };
   const secret = 'synthetic-webhook-hmac-test-secret';
+  const metricsToken = 'synthetic-metrics-token';
+  // Both processes keep their whole output, so the leak assertions below see all of it.
   const server = await startBuilt(
     'web',
-    { ...process.env, DATABASE_URL: tagged('web'), SHOPIFY_WEBHOOK_SECRET: secret },
-    { webPackage: process.env.M5_WEB_PACKAGE },
+    {
+      ...process.env,
+      DATABASE_URL: tagged('web'),
+      SHOPIFY_WEBHOOK_SECRET: secret,
+      INSIGNIA_METRICS_TOKEN: metricsToken,
+    },
+    { webPackage: process.env.M5_WEB_PACKAGE, outputTail: Number.POSITIVE_INFINITY },
   );
   let worker: BuiltProcess | undefined;
   const pool = new Pool({ connectionString, max: 2 });
@@ -95,15 +102,19 @@ test('built web and worker survive Postgres ending their connections and keep pr
     await core.transactions.run((tx) =>
       core.tenants.createShop(tx, { shopId: randomUUID(), shopDomain: domain, shopifyShopId }),
     );
-    worker = await startBuilt('worker', {
-      ...process.env,
-      DATABASE_URL: tagged('worker'),
-      APP_URL: 'https://synthetic.example',
-      INSIGNIA_CREDENTIAL_KEY_ID: 'synthetic-k1',
-      INSIGNIA_CREDENTIAL_KEY_BASE64: Buffer.alloc(32, 7).toString('base64'),
-      SHOPIFY_CLIENT_ID: 'synthetic-client-id',
-      SHOPIFY_CLIENT_SECRET: 'synthetic-client-secret',
-    });
+    worker = await startBuilt(
+      'worker',
+      {
+        ...process.env,
+        DATABASE_URL: tagged('worker'),
+        APP_URL: 'https://synthetic.example',
+        INSIGNIA_CREDENTIAL_KEY_ID: 'synthetic-k1',
+        INSIGNIA_CREDENTIAL_KEY_BASE64: Buffer.alloc(32, 7).toString('base64'),
+        SHOPIFY_CLIENT_ID: 'synthetic-client-id',
+        SHOPIFY_CLIENT_SECRET: 'synthetic-client-secret',
+      },
+      { outputTail: Number.POSITIVE_INFINITY },
+    );
     const ready = async (url: string) => {
       try {
         return (await fetch(`${url}/ready`)).status === 200;
@@ -115,6 +126,13 @@ test('built web and worker survive Postgres ending their connections and keep pr
     assert.ok(await until(() => ready(started.url), 15_000), `worker not ready\n${started.output()}`);
     // Both core pools now hold idle clients (pg closes them only after 10 s idle).
     await deliver();
+
+    // Waiting for the job can outlast the web pool's idle timeout; a scrape leaves it a fresh idle client.
+    const scrape = await fetch(`${server.url}/api/internal/metrics`, {
+      headers: { authorization: `Bearer ${metricsToken}` },
+    });
+    assert.equal(scrape.status, 200, server.output());
+    await scrape.arrayBuffer();
 
     // As during a Postgres container replace: every backend of both processes ends with 57P01.
     const ended = await pool.query<{ application_name: string }>(
