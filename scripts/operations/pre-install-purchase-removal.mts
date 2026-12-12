@@ -7,16 +7,22 @@
  * Usage: pre-install-purchase-removal.mts --shop <shop id> --row <purchase id>,<order number>,<exception>,<observations>,<refunds> [--row …] [--dry-run]
  *
  * Each --row names one purchase exactly and states what it must still look like: the exception on every
- * observation, and how many observations and Shopify refund facts it has. Inside one transaction, under each
- * order's reconciliation lock and a 5 s lock_timeout, the SQL refuses unless every named row
+ * observation, and how many observations and Shopify refund facts it has. Inside one transaction with a 5 s
+ * lock_timeout, the SQL first takes each order's reconciliation lock and then one SHARE ROW EXCLUSIVE lock on
+ * purchase_orders, purchase_observations and purchase_refund_facts, in the order reconcile() takes them, so it
+ * cannot deadlock with the worker and no write lands between the guard and the delete. It refuses unless every
+ * named row
  * - belongs to the shop and order, was created before the shop's first installation and has no binding, lines,
  *   design payload, paid fact, artwork event, usage, customer artwork grant or notification;
- * - has exactly the stated observations (all with the stated exception) and refund facts;
+ * - has exactly the stated observations (all with the stated exception), refund facts and one label;
  * - is not named by a customer privacy request or order erasure fence, on a shop without a privacy fence.
  * It then deletes the order's label, observations, refund facts and order row. The three immutability triggers
  * involved are disabled only inside that transaction, and the deleted counts are checked before COMMIT.
- * Foreign keys stay enforced, so a reference the guard missed aborts the delete. The summary lines show the
- * shop's purchase count and the named rows' counts before, inside and after the transaction.
+ * Foreign keys stay enforced, so a reference the guard missed aborts the delete.
+ *
+ * Output: an `expected` line, then `before`, `inside` and `after` lines. `named` lines count the named rows
+ * (expected before; 0 inside and after a COMMIT). `shop` lines count the shop's purchase orders and how many
+ * fewer there are than before; that drop equals the named row count unless an order arrived meanwhile.
  */
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +55,9 @@ const TRIGGERS = [
   ['purchase_orders', 'purchase_orders_immutable'],
 ] as const;
 
+// reconcile() writes these in this order; the removal locks them in the same order.
+const TABLE_LOCK_ORDER = ['purchase_orders', 'purchase_observations', 'purchase_refund_facts'] as const;
+
 // Tables that must hold nothing for a named purchase: the purchase was never bound or used.
 const UNREFERENCED = [
   'purchase_bindings',
@@ -77,13 +86,16 @@ export function removalSql({ shop, rows, dryRun = false }: { shop: string; rows:
     .join(',\n    ');
   const triggerRows = `(tgrelid::regclass::text,tgname) IN (${TRIGGERS.map(([table, trigger]) => `('${table}','${trigger}')`).join(',')})`;
   const total = (field: 'observations' | 'refunds') => rows.reduce((sum, row) => sum + row[field], 0);
-  const summary = (phase: string) =>
-    `SELECT format('${phase}|shop_purchase_orders=%s|orders=%s|observations=%s|refund_facts=%s|labels=%s',
-  (SELECT count(*) FROM public.purchase_orders WHERE shop_id='${shop}'),
+  const named = (phase: string) =>
+    `SELECT format('${phase}|named|orders=%s|observations=%s|refund_facts=%s|labels=%s',
   (SELECT count(*) FROM public.purchase_orders WHERE purchase_id=ANY(${ids})),
   (SELECT count(*) FROM public.purchase_observations WHERE purchase_id=ANY(${ids})),
   (SELECT count(*) FROM public.purchase_refund_facts WHERE purchase_id=ANY(${ids})),
   (SELECT count(*) FROM public.purchase_order_labels WHERE purchase_id=ANY(${ids})));`;
+  // psql keeps the shop's count from `before`, so later lines show the drop directly.
+  const shopCount = `(SELECT count(*) FROM public.purchase_orders WHERE shop_id='${shop}')`;
+  const shopLine = (phase: string) =>
+    `SELECT format('${phase}|shop|purchase_orders=%s|removed=%s', c, :removal_shop_before - c) FROM ${shopCount} AS s(c);`;
   const guard = `DO $removal$
 DECLARE
   target record;
@@ -91,6 +103,15 @@ DECLARE
   first_activation timestamptz;
   n bigint;
 BEGIN
+  -- reconcile() takes its order's advisory lock and then writes purchase_orders, purchase_observations and
+  -- purchase_refund_facts. Take the locks in that order: every advisory lock, then the tables. SHARE ROW EXCLUSIVE
+  -- is what disabling a trigger needs; taking it before any check keeps every writer out until COMMIT.
+  FOR target IN SELECT * FROM (VALUES
+    ${targets}
+  ) AS t(purchase_id, order_id, exception, observations, refunds) ORDER BY order_id LOOP
+    PERFORM pg_advisory_xact_lock(hashtextextended('${shop}:' || target.order_id, 0));
+  END LOOP;
+  LOCK TABLE ${TABLE_LOCK_ORDER.map((table) => `public.${table}`).join(', ')} IN SHARE ROW EXCLUSIVE MODE;
   IF EXISTS (SELECT 1 FROM public.shop_privacy_fences WHERE shop_id='${shop}') THEN
     RAISE EXCEPTION 'removal guard: shop % has a privacy fence', '${shop}';
   END IF;
@@ -99,8 +120,6 @@ BEGIN
   FOR target IN SELECT * FROM (VALUES
     ${targets}
   ) AS t(purchase_id, order_id, exception, observations, refunds) ORDER BY order_id LOOP
-    -- The lock reconcile() takes for this order, so no re-read interleaves.
-    PERFORM pg_advisory_xact_lock(hashtextextended('${shop}:' || target.order_id, 0));
     SELECT * INTO stored FROM public.purchase_orders WHERE purchase_id=target.purchase_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'removal guard: % is not stored', target.purchase_id; END IF;
     IF stored.shop_id<>'${shop}' OR stored.order_id<>target.order_id THEN
@@ -130,6 +149,8 @@ BEGIN
     IF n<>target.refunds THEN
       RAISE EXCEPTION 'removal guard: % has % refund facts, expected %', target.purchase_id, n, target.refunds;
     END IF;
+    SELECT count(*) INTO n FROM public.purchase_order_labels WHERE purchase_id=target.purchase_id;
+    IF n<>1 THEN RAISE EXCEPTION 'removal guard: % has % labels, expected 1', target.purchase_id, n; END IF;
   END LOOP;
   IF (SELECT count(*) FROM pg_trigger WHERE ${triggerRows} AND tgenabled='O')<>${TRIGGERS.length} THEN
     RAISE EXCEPTION 'removal guard: an immutability trigger is not in its normal state';
@@ -138,6 +159,8 @@ BEGIN
   -- Owner-only, transactional: other sessions never see the triggers disabled.
   ${TRIGGERS.map(([table, trigger]) => `ALTER TABLE public.${table} DISABLE TRIGGER ${trigger};`).join('\n  ')}
   DELETE FROM public.purchase_order_labels WHERE shop_id='${shop}' AND purchase_id=ANY(${ids});
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n<>${rows.length} THEN RAISE EXCEPTION 'removal post-guard: deleted % labels', n; END IF;
   DELETE FROM public.purchase_observations WHERE shop_id='${shop}' AND purchase_id=ANY(${ids});
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n<>${total('observations')} THEN RAISE EXCEPTION 'removal post-guard: deleted % observations', n; END IF;
@@ -156,11 +179,16 @@ END $removal$;`;
     '\\set ON_ERROR_STOP 1',
     'BEGIN;',
     "SET LOCAL lock_timeout = '5s';",
-    summary('before'),
+    `SELECT format('expected|named|orders=%s|observations=%s|refund_facts=%s|labels=%s', ${rows.length}, ${total('observations')}, ${total('refunds')}, ${rows.length});`,
+    named('before'),
+    `SELECT ${shopCount} AS removal_shop_before \\gset`,
+    shopLine('before'),
     guard,
-    summary('inside'),
+    named('inside'),
+    shopLine('inside'),
     dryRun ? 'ROLLBACK;' : 'COMMIT;',
-    summary('after'),
+    named('after'),
+    shopLine('after'),
     '',
   ].join('\n');
 }

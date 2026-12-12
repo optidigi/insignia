@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -64,6 +64,14 @@ test('the removal is one guarded transaction; a dry run rolls the same transacti
   assert.equal(apply.match(/DELETE FROM/g)?.length, 4);
   assert.equal(apply.match(/DISABLE TRIGGER/g)?.length, 3);
   assert.equal(apply.match(/ENABLE TRIGGER/g)?.length, 3);
+  // One table lock, in reconcile()'s write order, after the order locks and before any check or trigger change.
+  const lock =
+    'LOCK TABLE public.purchase_orders, public.purchase_observations, public.purchase_refund_facts IN SHARE ROW EXCLUSIVE MODE;';
+  assert.equal(apply.split(lock).length, 2);
+  assert.equal(apply.match(/LOCK TABLE/g)?.length, 1);
+  assert.ok(apply.lastIndexOf('pg_advisory_xact_lock') < apply.indexOf(lock));
+  assert.ok(apply.indexOf(lock) < apply.indexOf('removal guard:'));
+  assert.ok(apply.indexOf(lock) < apply.indexOf('ALTER TABLE'));
   assert.equal(removalSql({ shop, rows, dryRun: true }), apply.replace(/^COMMIT;$/m, 'ROLLBACK;'));
 });
 
@@ -101,10 +109,57 @@ const pgBin = (name: string) => (process.env.INSIGNIA_PG_BIN ? join(process.env.
 test('on PostgreSQL the removal deletes exactly the named rows and refuses any mismatch', {
   skip: !database && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 120_000,
-}, () => {
+}, async () => {
   assert.ok(database, 'DATABASE_URL is required');
-  const psql = (input: string) =>
-    spawnSync(pgBin('psql'), ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-d', database], { input, encoding: 'utf8' });
+  const psqlArgs = ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-d', database];
+  const psql = (input: string) => spawnSync(pgBin('psql'), psqlArgs, { input, encoding: 'utf8' });
+  const until = async (done: () => boolean, what: string) => {
+    for (const start = Date.now(); !done(); await new Promise((accept) => setTimeout(accept, 25)))
+      assert.ok(Date.now() - start < 4000, `timed out waiting for ${what}`);
+  };
+  /** A second connection that keeps its transaction or lock open between steps. */
+  const session = () => {
+    const child = spawn(pgBin('psql'), psqlArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk;
+    });
+    const exited = new Promise<number | null>((accept) => child.once('exit', accept));
+    let step = 0;
+    return {
+      async send(statement: string) {
+        const marker = `step-${++step}-done`;
+        child.stdin.write(`${statement}\n\\echo ${marker}\n`);
+        await until(() => stdout.includes(marker) || child.exitCode !== null, marker);
+        assert.ok(stdout.includes(marker), stderr);
+      },
+      async end() {
+        child.stdin.end();
+        return { status: await exited, stderr };
+      },
+    };
+  };
+  /** Runs SQL on its own connection without blocking this process, so a session can act while it waits. */
+  const psqlAsync = (input: string) => {
+    const child = spawn(pgBin('psql'), psqlArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk;
+    });
+    child.stdin.end(input);
+    return new Promise<{ status: number | null; stdout: string; stderr: string }>((accept) =>
+      child.once('exit', (status) => accept({ status, stdout, stderr })),
+    );
+  };
+  const waiting = () => run('SELECT count(*) FROM pg_locks WHERE NOT granted;') !== '0';
   const run = (input: string) => {
     const result = psql(input);
     assert.equal(result.status, 0, result.stderr);
@@ -156,7 +211,7 @@ test('on PostgreSQL the removal deletes exactly the named rows and refuses any m
     ];
     return { shopId, rows, kept };
   };
-  const summary = (output: string) => output.split('\n').filter((line) => line.includes('|shop_purchase_orders='));
+  const summary = (output: string) => output.split('\n').filter((line) => /^\w+\|(?:named|shop)\|/.test(line));
   const state = (shopId: string) =>
     run(`SELECT format('%s|%s|%s|%s', (SELECT count(*) FROM purchase_orders WHERE shop_id='${shopId}'),
       (SELECT count(*) FROM purchase_observations WHERE shop_id='${shopId}'),
@@ -221,14 +276,161 @@ test('on PostgreSQL the removal deletes exactly the named rows and refuses any m
     `INSERT INTO shop_privacy_fences(shop_id,installation_generation,source_inbox_id) VALUES('${fenced.shopId}',1,'${randomUUID()}');`,
   );
   refused(fenced.shopId, fenced.rows, /has a privacy fence/);
+  const erased = seed();
+  unchecked(
+    `INSERT INTO customer_order_erasure_fences(shop_id,order_id,source_inbox_id) VALUES('${erased.shopId}','gid://shopify/Order/${erased.rows[2]!.orderNumber}','${randomUUID()}');`,
+  );
+  refused(erased.shopId, erased.rows, /is named by a customer privacy request/);
+  const bound = seed();
+  unchecked(
+    `INSERT INTO purchase_bindings VALUES('${bound.shopId}',1,'${bound.rows[5]!.purchaseId}','${randomUUID()}','${randomUUID()}','{}');`,
+  );
+  refused(bound.shopId, bound.rows, /has purchase_bindings/);
+  const unlabelled = seed();
+  run(`DELETE FROM purchase_order_labels WHERE purchase_id='${unlabelled.rows[4]!.purchaseId}';`);
+  refused(unlabelled.shopId, unlabelled.rows, /has 0 labels, expected 1/);
+
+  // An immutability trigger that is already off is refused, and the removal never leaves one off.
+  const disabled = seed();
+  run('ALTER TABLE purchase_refund_facts DISABLE TRIGGER purchase_refunds_immutable;');
+  try {
+    const before = state(disabled.shopId);
+    const result = psql(removalSql({ shop: disabled.shopId, rows: disabled.rows }));
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /an immutability trigger is not in its normal state/);
+    assert.equal(state(disabled.shopId), before);
+  } finally {
+    run('ALTER TABLE purchase_refund_facts ENABLE TRIGGER purchase_refunds_immutable;');
+  }
+  assert.equal(triggersEnabled(), '3');
+
+  // A reconcile() holding one named order's lock makes the removal wait, and lock_timeout ends the wait.
+  const busy = seed();
+  const holder = session();
+  await holder.send(
+    `SELECT pg_advisory_lock(hashtextextended('${busy.shopId}:gid://shopify/Order/${busy.rows[7]!.orderNumber}',0));`,
+  );
+  try {
+    refused(busy.shopId, busy.rows, /lock timeout/);
+  } finally {
+    assert.equal((await holder.end()).status, 0);
+  }
+
+  // The deleted counts are checked: rows the guard counted but the shop-scoped delete misses abort the removal.
+  const strayObservation = seed();
+  unchecked(
+    `INSERT INTO purchase_observations VALUES('${randomUUID()}','stray-shop',1,'${strayObservation.rows[1]!.purchaseId}','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','${'c'.repeat(64)}','PAID',NULL,'AUTHORIZATION_HISTORY_UNAVAILABLE');`,
+  );
+  refused(
+    strayObservation.shopId,
+    strayObservation.rows.map((row, index) => (index === 1 ? { ...row, observations: 2 } : row)),
+    /deleted 10 observations/,
+  );
+  const strayRefund = seed();
+  unchecked(
+    `INSERT INTO purchase_refund_facts VALUES('stray-shop',1,'${strayRefund.rows[9]!.purchaseId}','gid://shopify/Refund/${++orderSeed}','2026-10-01T00:00:00Z','EUR',100,'[]');`,
+  );
+  refused(
+    strayRefund.shopId,
+    [...strayRefund.rows.slice(0, 9), { ...strayRefund.rows[9]!, refunds: 3 }],
+    /deleted 2 refund facts/,
+  );
+  // A trigger this removal does not know about that skips one order's delete leaves the order count short.
+  const skipping = seed();
+  {
+    const before = state(skipping.shopId);
+    run(`CREATE FUNCTION public.removal_test_keep_one_order() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RETURN CASE WHEN OLD.purchase_id='${skipping.rows[0]!.purchaseId}' THEN NULL ELSE OLD END; END $$;
+      CREATE TRIGGER removal_test_keep_one_order BEFORE DELETE ON purchase_orders
+        FOR EACH ROW EXECUTE FUNCTION public.removal_test_keep_one_order();`);
+    try {
+      const result = psql(removalSql({ shop: skipping.shopId, rows: skipping.rows }));
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /deleted 9 orders/);
+    } finally {
+      run(
+        'DROP TRIGGER removal_test_keep_one_order ON purchase_orders; DROP FUNCTION public.removal_test_keep_one_order();',
+      );
+    }
+    assert.equal(state(skipping.shopId), before);
+    assert.equal(triggersEnabled(), '3');
+  }
+  // Labels are not table-locked: one erased after the guard read it makes the delete count short.
+  const erasing = seed();
+  {
+    const before = state(erasing.shopId);
+    const eraser = session();
+    await eraser.send(`BEGIN; DELETE FROM purchase_order_labels WHERE purchase_id='${erasing.rows[6]!.purchaseId}';`);
+    const removal = psqlAsync(removalSql({ shop: erasing.shopId, rows: erasing.rows }));
+    await until(waiting, 'the removal to wait for the erased label');
+    await eraser.send('COMMIT;');
+    assert.equal((await eraser.end()).status, 0);
+    const result = await removal;
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /deleted 9 labels/);
+    assert.equal(state(erasing.shopId), before.replace(/\|11$/, '|10'));
+    assert.equal(triggersEnabled(), '3');
+  }
+
+  // reconcile() writes purchase_orders and then refund facts. The removal locks the tables in that order, so a
+  // concurrent new order finishes first instead of deadlocking, and the shop count drops by one less than named.
+  const arriving = seed();
+  {
+    const writer = session();
+    const purchaseId = randomUUID();
+    await writer.send(`BEGIN; INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test)
+      VALUES('${purchaseId}','${arriving.shopId}',1,'gid://shopify/Order/${++orderSeed}','2026-12-12T00:00:00Z','EUR',2500,true);`);
+    const removal = psqlAsync(removalSql({ shop: arriving.shopId, rows: arriving.rows }));
+    await until(waiting, 'the removal to wait for the new order');
+    await writer.send(
+      `INSERT INTO purchase_refund_facts VALUES('${arriving.shopId}',1,'${purchaseId}','gid://shopify/Refund/${orderSeed}','2026-12-12T00:00:00Z','EUR',100,'[]'); COMMIT;`,
+    );
+    assert.equal((await writer.end()).status, 0);
+    const result = await removal;
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(summary(result.stdout).slice(-4), [
+      'inside|named|orders=0|observations=0|refund_facts=0|labels=0',
+      'inside|shop|purchase_orders=3|removed=9',
+      'after|named|orders=0|observations=0|refund_facts=0|labels=0',
+      'after|shop|purchase_orders=3|removed=9',
+    ]);
+    assert.equal(triggersEnabled(), '3');
+  }
+  // A reconcile() of a named order holds that order's lock and then writes. The removal takes the order locks
+  // before the table lock, so it waits for that write and its guard sees it, instead of deadlocking.
+  const reconciling = seed();
+  {
+    const before = state(reconciling.shopId);
+    const target = reconciling.rows[8]!;
+    const writer = session();
+    await writer.send(
+      `BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('${reconciling.shopId}:gid://shopify/Order/${target.orderNumber}',0));`,
+    );
+    const removal = psqlAsync(removalSql({ shop: reconciling.shopId, rows: reconciling.rows }));
+    await until(waiting, 'the removal to wait for the order lock');
+    await writer.send(
+      `INSERT INTO purchase_observations VALUES('${randomUUID()}','${reconciling.shopId}',1,'${target.purchaseId}','2026-12-12T00:00:00Z','2026-12-12T00:00:00Z','${'d'.repeat(64)}','PAID',NULL,'AUTHORIZATION_HISTORY_UNAVAILABLE'); COMMIT;`,
+    );
+    assert.equal((await writer.end()).status, 0);
+    const result = await removal;
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /has 2 observations, expected 1/);
+    assert.equal(state(reconciling.shopId), before.replace(/^12\|12\|/, '12|13|'));
+    assert.equal(triggersEnabled(), '3');
+  }
 
   // Dry run: the summary shows the removal inside the transaction, and nothing after it.
-  const before = 'shop_purchase_orders=12|orders=10|observations=10|refund_facts=2|labels=10';
+  const named = 'orders=10|observations=10|refund_facts=2|labels=10';
+  const gone = 'orders=0|observations=0|refund_facts=0|labels=0';
   const dry = run(removalSql({ shop: shopId, rows, dryRun: true }));
   assert.deepEqual(summary(dry), [
-    `before|${before}`,
-    'inside|shop_purchase_orders=2|orders=0|observations=0|refund_facts=0|labels=0',
-    `after|${before}`,
+    `expected|named|${named}`,
+    `before|named|${named}`,
+    'before|shop|purchase_orders=12|removed=0',
+    `inside|named|${gone}`,
+    'inside|shop|purchase_orders=2|removed=10',
+    `after|named|${named}`,
+    'after|shop|purchase_orders=12|removed=0',
   ]);
   assert.match(dry, /^ROLLBACK$/m);
   assert.equal(state(shopId), '12|12|3|11');
@@ -236,9 +438,13 @@ test('on PostgreSQL the removal deletes exactly the named rows and refuses any m
 
   const applied = run(removalSql({ shop: shopId, rows }));
   assert.deepEqual(summary(applied), [
-    `before|${before}`,
-    'inside|shop_purchase_orders=2|orders=0|observations=0|refund_facts=0|labels=0',
-    'after|shop_purchase_orders=2|orders=0|observations=0|refund_facts=0|labels=0',
+    `expected|named|${named}`,
+    `before|named|${named}`,
+    'before|shop|purchase_orders=12|removed=0',
+    `inside|named|${gone}`,
+    'inside|shop|purchase_orders=2|removed=10',
+    `after|named|${gone}`,
+    'after|shop|purchase_orders=2|removed=10',
   ]);
   assert.match(applied, /^COMMIT$/m);
   assert.equal(
