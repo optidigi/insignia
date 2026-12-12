@@ -7,7 +7,7 @@
  * Usage: pre-install-purchase-removal.mts --shop <shop id> --row <purchase id>,<order number>,<exception>,<observations>,<refunds> [--row …] [--dry-run]
  *
  * Each --row names one purchase exactly and states what it must still look like: the exception on every
- * observation, and how many observations and Shopify refund facts it has. Inside one transaction with a 5 s
+ * observation, and how many observations and Shopify refund facts it has. Inside one transaction with a 2 s
  * lock_timeout, the SQL first takes each order's reconciliation lock and then one SHARE ROW EXCLUSIVE lock on
  * purchase_orders, purchase_observations and purchase_refund_facts, in the order reconcile() takes them, so it
  * cannot deadlock with the worker and no write lands between the guard and the delete. It refuses unless every
@@ -178,11 +178,12 @@ END $removal$;`;
   return [
     '\\set ON_ERROR_STOP 1',
     'BEGIN;',
-    "SET LOCAL lock_timeout = '5s';",
+    "SET LOCAL lock_timeout = '2s';",
     `SELECT format('expected|named|orders=%s|observations=%s|refund_facts=%s|labels=%s', ${rows.length}, ${total('observations')}, ${total('refunds')}, ${rows.length});`,
     named('before'),
     `SELECT ${shopCount} AS removal_shop_before \\gset`,
-    shopLine('before'),
+    // Printed from the stored count, so a concurrent order cannot make this line differ from the baseline.
+    "SELECT format('before|shop|purchase_orders=%s|removed=0', :removal_shop_before);",
     guard,
     named('inside'),
     shopLine('inside'),

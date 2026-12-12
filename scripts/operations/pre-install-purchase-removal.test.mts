@@ -51,7 +51,7 @@ test('the removal is one guarded transaction; a dry run rolls the same transacti
   const rows = [row('f37a3f10-e780-4582-9d9d-cbe039c83936', '1'), row('cd4be74e-ec95-4551-b8a4-f5c165123dcb', '2')];
   const apply = removalSql({ shop, rows });
   const lines = apply.split('\n');
-  assert.deepEqual(lines.slice(0, 3), ['\\set ON_ERROR_STOP 1', 'BEGIN;', "SET LOCAL lock_timeout = '5s';"]);
+  assert.deepEqual(lines.slice(0, 3), ['\\set ON_ERROR_STOP 1', 'BEGIN;', "SET LOCAL lock_timeout = '2s';"]);
   assert.equal(apply.match(/^(?:BEGIN|COMMIT|ROLLBACK);$/gm)?.join(), 'BEGIN;,COMMIT;');
   // Rows are named exactly; no delete selects by anything but the named ids and the shop.
   for (const statement of apply.match(/DELETE FROM [^;]+;/g) ?? [])
@@ -69,7 +69,13 @@ test('the removal is one guarded transaction; a dry run rolls the same transacti
     'LOCK TABLE public.purchase_orders, public.purchase_observations, public.purchase_refund_facts IN SHARE ROW EXCLUSIVE MODE;';
   assert.equal(apply.split(lock).length, 2);
   assert.equal(apply.match(/LOCK TABLE/g)?.length, 1);
-  assert.ok(apply.lastIndexOf('pg_advisory_xact_lock') < apply.indexOf(lock));
+  // Advisory locks are transaction-scoped: released at COMMIT/ROLLBACK, never left on a pooled session.
+  assert.ok(apply.includes('pg_advisory_xact_lock('));
+  assert.ok(!apply.includes('pg_advisory_lock('));
+  const lastAdvisory = apply.lastIndexOf('pg_advisory_xact_lock(');
+  assert.ok(lastAdvisory >= 0, 'the order locks are taken');
+  assert.ok(apply.indexOf(lock) >= 0, 'the table lock is taken');
+  assert.ok(lastAdvisory < apply.indexOf(lock));
   assert.ok(apply.indexOf(lock) < apply.indexOf('removal guard:'));
   assert.ok(apply.indexOf(lock) < apply.indexOf('ALTER TABLE'));
   assert.equal(removalSql({ shop, rows, dryRun: true }), apply.replace(/^COMMIT;$/m, 'ROLLBACK;'));
