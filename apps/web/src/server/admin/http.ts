@@ -16,10 +16,10 @@ import {
   PublicationAdminError,
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
-import type { ConfigRejectionCode } from '../../shared/config-rejection.ts';
+import { type ConfigRejectionCode, EDIT_PERMISSION_REQUIRED } from '../../shared/config-rejection.ts';
 import { ConfigProductNotFoundError, PUBLICATION_REQUEST_DEADLINE_MS } from '../merchant-config.ts';
 import { logOriginDenial } from '../observability.ts';
-import { SelectedSetupAuthorityError } from '../selected-product.ts';
+import { SelectedEditPermissionError, SelectedSetupAuthorityError } from '../selected-product.ts';
 import { selectedMediaUrlsValid } from '../selected-product-media-urls.ts';
 import { AdminAuthenticationBusyError, type AdminAuthenticationOptions, AdminRecoveryAuthorityError } from './auth.ts';
 import { CatalogQueryError } from './catalog-query.ts';
@@ -573,7 +573,7 @@ async function handleAuthenticatedAdminRequest(
     if (route.kind !== 'config' || !PRODUCT_ID.test(route.productId) || !['POST', 'PUT'].includes(request.method))
       return adminJson(405, { error: 'Method not allowed' });
     if (!mutationOrigin(request, services.appOrigin)) return adminJson(403, { error: 'Origin denied' });
-    if (!actor.canEdit) return adminJson(403, { error: 'Edit permission required' });
+    if (!actor.canEdit) return adminJson(403, { error: 'Edit permission required', code: EDIT_PERMISSION_REQUIRED });
     const key = request.headers.get('Idempotency-Key') ?? '';
     if (!KEY.test(key))
       return configRejected(services, 'command', 'IDEMPOTENCY_KEY_REQUIRED', { error: 'Idempotency key required' });
@@ -678,7 +678,8 @@ async function handleAuthenticatedAdminRequest(
         if (fresh instanceof Response) return fresh;
         if (fresh.shop !== actor.shop || fresh.staffId !== actor.staffId || fresh.tenantShopId !== actor.tenantShopId)
           return adminJson(401, { error: 'Authentication required' });
-        if (!fresh.canEdit) return adminJson(403, { error: 'Edit permission required' });
+        if (!fresh.canEdit)
+          return adminJson(403, { error: 'Edit permission required', code: EDIT_PERMISSION_REQUIRED });
         return services.configs.publish(fresh, route.productId, {
           configId,
           draftVersion,
@@ -757,7 +758,10 @@ async function handleAuthenticatedAdminRequest(
     }
     if (sessionRefreshRequired(error)) return sessionRefreshResponse();
     if (error instanceof SelectedSetupAuthorityError)
-      return adminJson(403, { error: 'Current setup authority required' });
+      return adminJson(403, {
+        error: 'Current setup authority required',
+        ...(error instanceof SelectedEditPermissionError ? { code: EDIT_PERMISSION_REQUIRED } : {}),
+      });
     if (error instanceof CatalogQueryError) return adminJson(error.status, { error: error.message });
     if (error instanceof MethodCurrencyConflictError) return adminJson(409, { error: error.message });
     if (error instanceof MethodAuthorizationError)

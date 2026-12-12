@@ -278,13 +278,100 @@ for (const denied of [401, 403])
     await f.open();
     await editName(f.page, 'Must be cleared after denial');
     revoked = true;
-    await hostSave(f.page);
+    // A status check notices the lost session before any save.
+    await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await f.page.locator('.placement-editor').waitFor({ state: 'detached' });
     assert.ok(checks >= 1);
     assert.equal(f.mutations.length, 0);
     assert.equal(await storedIntent(f.page), null);
     assert.equal(await f.page.getByText('Synthetic selected hoodie', { exact: true }).count(), 0);
   });
+
+for (const denied of [401, 403])
+  test(`#713: a save the server refuses with ${denied} clears private selected state and keeps only the operation identity`, {
+    timeout: 20000,
+  }, async (t) => {
+    const f = await fixture(t);
+    const sent: string[] = [];
+    f.page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path === '/api/admin/preferences' || path === '/api/admin/products/111/config')
+        sent.push(`${request.method()} ${path.endsWith('/config') ? 'config' : 'preferences'}`);
+    });
+    // The server checks edit permission and setup authority on the write itself.
+    await f.page.route('**/api/admin/products/111/config', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      return route.fulfill({ status: denied, json: { error: 'Current authorization required' } });
+    });
+    await f.open();
+    await editName(f.page, 'Must be cleared after denial');
+    await settleFrame(f.page);
+    sent.length = 0;
+    await hostSave(f.page);
+    await f.page.locator('.placement-editor').waitFor({ state: 'detached' });
+    await settleFrame(f.page);
+    assert.equal(sent[0], 'PUT config', 'the save is the first request after the click');
+    assert.equal(sent.includes('GET preferences'), false);
+    const marker = JSON.parse((await storedIntent(f.page))!);
+    assert.equal(marker.requiresReconciliation, true);
+    assert.equal('setup' in marker, false);
+    assert.equal('draft' in marker, false);
+    assert.equal(await f.page.getByText('Must be cleared after denial', { exact: true }).count(), 0);
+    assert.equal(await f.page.getByText('Synthetic selected hoodie', { exact: true }).count(), 0);
+  });
+
+test('#713: a save refused for lost edit permission keeps the editor and its draft, read-only, with no custody', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  // Edit permission was revoked after load; read access remains. The route refuses before any effect.
+  let revoked = false;
+  await f.page.route('**/api/admin/products/111/config', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    revoked = true;
+    return route.fulfill({
+      status: 403,
+      json: { error: 'Edit permission required', code: 'EDIT_PERMISSION_REQUIRED' },
+    });
+  });
+  // The refusal is verified once against the same setup authority, which now reports no edit permission.
+  await f.page.route('**/api/admin/preferences', async (route) =>
+    revoked ? route.fulfill({ json: { ...preferences, canEdit: false } }) : route.fallback(),
+  );
+  await f.open();
+  await editName(f.page, 'Kept after permission loss');
+  await settleFrame(f.page);
+  await acknowledgedSave(f.page);
+  await f.page.getByText(/Your changes could not be confirmed/).waitFor();
+  await settleFrame(f.page);
+  assert.equal(await f.page.locator('.placement-editor').count(), 1, 'the editor is not disposed');
+  assert.equal(
+    await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
+    'Kept after permission loss',
+  );
+  assert.equal(await storedIntent(f.page), null, 'nothing is left to reconcile');
+  assert.equal(await f.page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+  assert.equal(await f.page.locator('.placement-workflow-content[inert]').count(), 1, 'the editor is read-only');
+});
+
+test('#713: a status read that sees edit permission revoked makes the editor read-only and keeps its draft', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  let revoked = false;
+  await f.page.route('**/api/admin/preferences', async (route) => {
+    if (!revoked) return route.fallback();
+    return route.fulfill({ json: { ...preferences, canEdit: false } });
+  });
+  await f.open();
+  await editName(f.page, 'Kept while read-only');
+  assert.equal(await f.page.locator('.placement-workflow-content[inert]').count(), 0);
+  revoked = true;
+  await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await f.page.locator('.placement-workflow-content[inert]').waitFor({ state: 'attached' });
+  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Kept while read-only');
+  assert.equal(f.mutations.length, 0);
+});
 
 for (const state of ['OPERATOR_HOLD', 'RESTORATION_CONFLICT', 'CONFLICT'] as const)
   test(`${state} prevents another selected publication even when stale eligibility is allowed`, {
@@ -694,6 +781,11 @@ test('#713: focus during a save starts no status check; a session lost during th
     await settleFrame(f.page);
     assert.equal(await f.page.locator('.placement-editor').count(), 0);
     assert.equal(await f.page.getByText('Pending private value', { exact: true }).count(), 0);
+    // The refused save had an unknown outcome when the session ended: only its operation identity is kept.
+    const marker = JSON.parse((await storedIntent(f.page))!);
+    assert.equal(marker.requiresReconciliation, true);
+    assert.equal('setup' in marker, false);
+    assert.equal('draft' in marker, false);
     assert.equal(reads(), 0);
   } finally {
     release?.();
@@ -729,8 +821,8 @@ test('#713: the Shopify save bar focuses the frame before its Save click; that f
       ),
   );
   await new Promise((resolve) => setTimeout(resolve, 900));
-  // Only the save's own permission check, the save and its readback.
-  assert.deepEqual(requests, ['GET preferences', 'PUT config', 'GET config']);
+  // Only the save and its readback: the server checks permission and setup authority on the save itself.
+  assert.deepEqual(requests, ['PUT config', 'GET config']);
   assert.equal(
     await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
     'Saved from the Shopify save bar',

@@ -23,6 +23,7 @@ import {
   selectedMethodPublicationIsCurrent,
 } from './selected-method-reconciliation.ts';
 import {
+  SelectedEditPermissionError,
   SelectedSetupAuthorityError,
   SelectedSetupValidationError,
   selectedProductDraft,
@@ -426,8 +427,10 @@ export function createMerchantConfigService(input: {
       throw new Error('Current tenant installation required');
   }
   async function currentLocked(actor: Actor, tx: DurableTransaction, authority?: string): Promise<void> {
-    if (!actor.canRead || !actor.canEdit || actor.expiresAtMs <= Date.now())
+    if (!actor.canRead || actor.expiresAtMs <= Date.now())
       throw new SelectedSetupAuthorityError('Current edit permission required');
+    // The first lock of every command, before any of its effects; this transaction rolls back.
+    if (!actor.canEdit) throw new SelectedEditPermissionError('Current edit permission required');
     const scope = await core.tenants.lockActiveAuthorizationScope(tx, {
       shopId: actor.tenantShopId,
       installationGeneration: actor.installationGeneration,
