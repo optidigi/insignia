@@ -1,6 +1,7 @@
 {
   "insignia": {
     "customise": "Anpassen",
+    "sold_out": "Ausverkauft",
     "cart_review": {
       "label": "Personalisierte Artikel prüfen",
       "message": "Ihre personalisierten Artikel wurden geändert, daher werden keine Personalisierungspreise angewendet. Prüfen Sie sie vor dem Checkout.",

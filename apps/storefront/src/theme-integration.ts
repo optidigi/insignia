@@ -348,6 +348,8 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
         buyer.setAttribute('product-id', id);
         const unavailableVariants = id === mainId ? host.getAttribute('unavailable-variant-ids') : null;
         if (unavailableVariants) buyer.setAttribute('unavailable-variant-ids', unavailableVariants);
+        const soldOut = id === mainId ? host.getAttribute('sold-out') : null;
+        if (soldOut !== null) buyer.setAttribute('sold-out', soldOut);
         for (const key of contextAttributes) {
           const value = host.getAttribute(key);
           if (value) buyer.setAttribute(key, value);

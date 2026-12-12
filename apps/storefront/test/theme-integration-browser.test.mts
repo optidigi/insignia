@@ -557,3 +557,59 @@ for (const engine of [chromium, firefox]) {
     });
   }
 }
+
+test('a sold-out product keeps a disabled Customise across variant changes and enables it when Shopify reports stock again', async (t) => {
+  const page = await fixture(t);
+  const configReads: string[] = [];
+  await page.route('**/apps/insignia/v1/config?*', (route) => {
+    configReads.push(route.request().url());
+    return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } });
+  });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `
+      <product-form-component data-product-id="111"><form id="configured" action="/cart/add">
+        <input name="id" value="101"><button type="submit" name="add" class="button" disabled>Sold out</button>
+      </form></product-form-component>
+      <insignia-theme-integration product-id="111" variant-ids="101,102" unavailable-variant-ids="101,102" sold-out="Sold out"
+        known-required proxy-base="/apps/insignia" country="US" market-id="42" trigger-label="Customise"></insignia-theme-integration>
+    `,
+    );
+  });
+  const trigger = page.locator('#configured insignia-buyer').getByRole('button', { name: 'Customise', exact: true });
+  await trigger.waitFor();
+  const reason = () =>
+    trigger.evaluate((button) =>
+      (button.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent ?? '')
+        .join(' '),
+    );
+  assert.equal(await trigger.getAttribute('aria-disabled'), 'true');
+  assert.equal(await reason(), 'Sold out');
+  // Playwright refuses to click an aria-disabled control; force the pointer activation a buyer can still make.
+  await trigger.click({ force: true });
+  // A plain form submission (Enter in a theme field) is routed to Customise, which still opens nothing.
+  await page.evaluate(() => document.querySelector<HTMLFormElement>('#configured')?.requestSubmit());
+  await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('#configured [name=id]');
+    if (!input) throw new Error('Missing variant fixture');
+    input.value = '102';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#configured insignia-buyer').count(), 1);
+  assert.equal(await trigger.getAttribute('aria-disabled'), 'true', 'Every variant is still sold out');
+  assert.equal(await page.locator('dialog[open], iframe').count(), 0);
+  assert.deepEqual(configReads, []);
+  // A theme re-render that no longer reports the product sold out enables Customise in place.
+  await page.evaluate(() => document.querySelector('#configured insignia-buyer')?.removeAttribute('sold-out'));
+  assert.equal(await trigger.getAttribute('aria-disabled'), null);
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+  assert.equal(await page.getByText('Sold out', { exact: true }).count(), 1, 'Only the hidden native button remains');
+  const configRead = page.waitForRequest('**/apps/insignia/v1/config?*');
+  await trigger.click();
+  await configRead;
+  await page.waitForFunction(() => document.querySelector('dialog[open]') !== null);
+});
