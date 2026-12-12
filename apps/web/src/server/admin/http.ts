@@ -17,7 +17,7 @@ import {
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
 import type { ConfigRejectionCode } from '../../shared/config-rejection.ts';
-import { PUBLICATION_REQUEST_DEADLINE_MS } from '../merchant-config.ts';
+import { ConfigProductNotFoundError, PUBLICATION_REQUEST_DEADLINE_MS } from '../merchant-config.ts';
 import { logOriginDenial } from '../observability.ts';
 import { SelectedSetupAuthorityError } from '../selected-product.ts';
 import { selectedMediaUrlsValid } from '../selected-product-media-urls.ts';
@@ -194,10 +194,21 @@ async function bodyObject(request: Request): Promise<Record<string, unknown> | n
   }
 }
 
-function outcome(services: AdminServices, action: ConfigRejectionAction, result: CommandOutcome): Response {
+/** #713: an editor opts in to the create answer's draft, version and installation with this header. An editor
+ * loaded before it parses the id-only answer strictly, so without the header create and its replays answer as
+ * they always did. */
+const CREATE_RESULT_HEADER = 'X-Insignia-Create-Result';
+const CREATE_RESULT_VERSION = 'version';
+
+function outcome(
+  services: AdminServices,
+  action: ConfigRejectionAction,
+  result: CommandOutcome,
+  createResult = false,
+): Response {
   switch (result.kind) {
     case 'created':
-      return adminJson(201, result);
+      return adminJson(201, createResult ? result : { kind: result.kind, configId: result.configId });
     case 'saved':
       return adminJson(200, result);
     case 'accepted':
@@ -288,10 +299,19 @@ export async function readWithCurrentGrant<T>(
 }
 
 async function readProductConfig(services: AdminServices, actor: AdminActor, productId: string): Promise<Response> {
-  const product = await configStage('product-read', () => services.catalog.get(actor, productId));
-  if (!product || product.id !== productId) return adminJson(404, { error: 'Product not found' });
-  // #713: the view is built from this request's product read; the service reads the product no second time.
-  const view = await services.configs.read(actor, productId, product);
+  // #713: the view is built from this request's product read, which the service overlaps with its own reads
+  // and reads no second time. A missing product still answers 404, and the service discards those reads.
+  let view: Awaited<ReturnType<AdminServices['configs']['read']>>;
+  const product = configStage('product-read', () => services.catalog.get(actor, productId));
+  // The service awaits this promise itself; observing it here keeps a wrapper that drops it from leaving an
+  // unhandled rejection. The promise handed on still rejects normally.
+  product.catch(() => undefined);
+  try {
+    view = await services.configs.read(actor, productId, product);
+  } catch (error) {
+    if (error instanceof ConfigProductNotFoundError) return adminJson(404, { error: 'Product not found' });
+    throw error;
+  }
   if (view.product.id !== productId) return adminJson(503, { error: 'Product identity mismatch' });
   return adminJson(200, view);
 }
@@ -632,6 +652,7 @@ async function handleAuthenticatedAdminRequest(
           request.headers.get('X-Insignia-Setup-Authority') ?? undefined,
           identity,
         ),
+        request.headers.get(CREATE_RESULT_HEADER) === CREATE_RESULT_VERSION,
       );
     if (
       request.method === 'POST' &&

@@ -76,7 +76,8 @@ export interface ConfigView {
 }
 
 export type CommandOutcome =
-  | { kind: 'created'; configId: string }
+  /** #713: the created draft, its version and installation; sent only to a request with X-Insignia-Create-Result: version, and absent on a replay of an older receipt. */
+  | { kind: 'created'; configId: string; draftVersion?: string; installationGeneration?: string; draft?: unknown }
   | { kind: 'saved'; draftVersion: string }
   | { kind: 'accepted'; state: PublicationState; revisionId?: string }
   /** #468: the staff session ended between publication steps; re-send the same request with a

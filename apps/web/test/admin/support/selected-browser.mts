@@ -462,7 +462,17 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
         selectedSetup: undefined,
         geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', placements: [], variantImages: [] }], steps: [] },
       });
-      return route.fulfill({ status: 201, json: { kind: 'created', configId: 'cfg-selected-111' } });
+      // #713: like the server, the answer carries the created draft and its version.
+      return route.fulfill({
+        status: 201,
+        json: {
+          kind: 'created',
+          configId: 'cfg-selected-111',
+          draftVersion: version,
+          installationGeneration: '1',
+          draft: currentDraft,
+        },
+      });
     }
     if (body.action === 'save') {
       assert.ok('draft' in body);

@@ -3,7 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { MerchantDraftSchema, PublishedConfigSchema } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
-import { CONFIG_DRAFT_STORAGE_VERSION, createDurableCore, PublicationAnchorConflictError } from '@insignia/database';
+import {
+  CONFIG_DRAFT_STORAGE_VERSION,
+  createDurableCore,
+  PublicationAnchorConflictError,
+  sha256CanonicalJson,
+} from '@insignia/database';
 import type { CatalogProductIdentity } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
@@ -1209,6 +1214,108 @@ test('#713: save and create use one identity read; currency, product, retry and 
   }
 });
 
+test('#713: create answers with the version and draft its transaction created; a same-key replay answers the same', {
+  skip: !database,
+  timeout: 30000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  const shopId = randomUUID();
+  const shop = `m${randomUUID().replaceAll('-', '')}.myshopify.com`;
+  const shopifyShopId = String(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`) + 1n);
+  const staff = actor(shopId, shop, shopifyShopId);
+  try {
+    await core.transactions.run((tx) =>
+      core.tenants.createShop(tx, {
+        shopId,
+        shopDomain: shop,
+        shopifyShopId,
+        externalInstallationId: staff.installationId,
+      }),
+    );
+    const service = createProductionConfigService({
+      core,
+      catalog: {
+        get: async () => assert.fail('create makes no full product read'),
+        shopCurrency: async () => assert.fail('the currency comes with the identity read'),
+        identity: async () => assert.fail('the route hands its identity read'),
+      },
+      eligibility: async () => ({ allowed: false, reason: 'Synthetic' }),
+      publication: () => assert.fail('create never publishes'),
+    });
+    const routed = (shopCurrency: string, id = productA): CatalogProductIdentity => ({ product: { id }, shopCurrency });
+    const created = await service.create(staff, productA, 'create-713-version', undefined, routed('EUR'));
+    assert.equal(created.kind, 'created');
+    if (created.kind !== 'created') return;
+    const stored = required(await core.configs.getByProduct(shopId, '111'));
+    assert.deepEqual(created, {
+      kind: 'created',
+      configId: stored.configId,
+      draftVersion: stored.draftVersion,
+      installationGeneration: staff.installationGeneration,
+      draft: stored.draftValue,
+    });
+    assert.equal(created.draftVersion, '1');
+    assert.equal(MerchantDraftSchema.parse(created.draft).shopCurrency, 'EUR');
+
+    // A save moves the draft on and the shop currency changes; the same create key still answers what it created.
+    const draft = { ...baseDraft(), shopCurrency: 'EUR', pricingRules: [] };
+    assert.deepEqual(
+      await service.save(
+        staff,
+        productA,
+        { configId: created.configId, draftVersion: '1', draft, idempotencyKey: 'save-713-version' },
+        routed('EUR'),
+      ),
+      { kind: 'saved', draftVersion: '2' },
+    );
+    assert.deepEqual(await service.create(staff, productA, 'create-713-version', undefined, routed('USD')), created);
+    // Another key is still a conflict.
+    assert.equal(
+      (await service.create(staff, productA, 'create-713-other', undefined, routed('EUR'))).kind,
+      'conflict',
+    );
+
+    // A receipt recorded before #713 holds the bare config id; its replay answers with the id alone.
+    const legacyId = randomUUID();
+    const legacy = {
+      shopId,
+      namespace: 'm5-create-config',
+      key: 'create-713-legacy',
+      requestDigest: sha256CanonicalJson({ productId: productB }),
+    };
+    await core.transactions.run(async (tx) => {
+      await core.configs.createConfig(tx, {
+        shopId,
+        configId: legacyId,
+        externalProductId: '222',
+        draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+        draftValue: {
+          version: 'm5-merchant-draft-v1',
+          mode: 'required',
+          shopCurrency: 'EUR',
+          methods: [],
+          placements: [],
+          productionOptions: [],
+          pricingRules: [],
+          geometry: {
+            version: 'm5-geometry-v1',
+            views: [{ id: 'front', variantImages: [], placements: [] }],
+            steps: [],
+          },
+        },
+      });
+      assert.equal((await core.commands.reserve(tx, legacy)).kind, 'reserved');
+      await core.commands.complete(tx, legacy, legacyId);
+    });
+    assert.deepEqual(await service.create(staff, productB, 'create-713-legacy', undefined, routed('EUR', productB)), {
+      kind: 'created',
+      configId: legacyId,
+    });
+  } finally {
+    await core.close();
+  }
+});
+
 test('#713: through the route, a save, a create and an editor read each make one Shopify catalog call', {
   skip: !database,
   timeout: 30000,
@@ -1259,6 +1366,7 @@ test('#713: through the route, a save, a create and an editor read each make one
       catalog: { list: unexpected, get: catalog.get, identity: catalog.identity },
       configs: { read: configs.read, create: configs.create, save: configs.save },
     });
+    let optIn = false;
     const send = (method: string, key: string, body?: unknown) =>
       handleAdminRequest(
         new Request(`${origin}/api/admin/products/111/config`, {
@@ -1266,16 +1374,32 @@ test('#713: through the route, a save, a create and an editor read each make one
           headers: {
             Authorization: 'Bearer synthetic',
             ...(body ? { Origin: origin, 'Content-Type': 'application/json', 'Idempotency-Key': key } : {}),
+            ...(optIn && (body as { action?: string } | undefined)?.action === 'create'
+              ? { 'X-Insignia-Create-Result': 'version' }
+              : {}),
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
         }),
         services,
         { kind: 'config', productId: productA },
       );
+    // Without the opt-in header the same create answers with the id alone, as an older editor expects.
+    const plain = await send('POST', 'route-create-713', { action: 'create' });
+    assert.equal(plain.status, 201);
+    assert.deepEqual(calls.splice(0), ['identity']);
+    const plainBody = record(await plain.json());
+    assert.deepEqual(Object.keys(plainBody).sort(), ['configId', 'kind']);
+    // The same key replays the same receipt, now in the opted-in shape.
+    optIn = true;
     const created = await send('POST', 'route-create-713', { action: 'create' });
     assert.equal(created.status, 201);
     assert.deepEqual(calls.splice(0), ['identity']);
-    const { configId } = record(await created.json()) as { configId: string };
+    const createdBody = record(await created.json());
+    const { configId } = createdBody as { configId: string };
+    // The create answer carries what the first save needs (#713).
+    assert.equal(createdBody.draftVersion, '1');
+    assert.equal(createdBody.installationGeneration, staff.installationGeneration);
+    assert.equal(MerchantDraftSchema.parse(createdBody.draft).shopCurrency, 'USD');
     const saved = await send('PUT', 'route-save-713', {
       action: 'save',
       configId,

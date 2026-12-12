@@ -49,7 +49,18 @@ const journalSchema = custodyBase.extend({ setup: SelectedProductSetupSchema, dr
 const markerSchema = custodyBase.extend({ requiresReconciliation: z.literal(true) });
 const custodySchema = z.union([journalSchema, markerSchema]);
 const savedSchema = z.strictObject({ kind: z.literal('saved'), draftVersion: z.string() });
-const createdSchema = z.strictObject({ kind: z.literal('created'), configId: z.string() });
+/** #713: the create answer, asked for with X-Insignia-Create-Result, carries the created draft, its version and installation, so the first save needs no
+ * editor read in between. A replay of a receipt from before this answers with the config id alone. */
+const createdSchema = z.union([
+  z.strictObject({
+    kind: z.literal('created'),
+    configId: z.string(),
+    draftVersion: z.string(),
+    installationGeneration: z.string(),
+    draft: MerchantDraftSchema,
+  }),
+  z.strictObject({ kind: z.literal('created'), configId: z.string() }),
+]);
 const acceptedSchema = z.object({ kind: z.literal('accepted'), state: z.string(), revisionId: z.string().optional() });
 const resendSchema = z.object({
   kind: z.literal('resend'),
@@ -113,6 +124,8 @@ export function createSelectedProductClient(input: {
   let busy = false;
   let disposed = false;
   let unverified = false;
+  /** A configuration this editor created and has not read back yet (#713). */
+  let created: { configId: string; installationGeneration: string } | null = null;
   function assertCurrent() {
     if (disposed) throw new Error('Product context is no longer available');
   }
@@ -195,11 +208,12 @@ export function createSelectedProductClient(input: {
   async function read() {
     const view = AdminConfigViewSchema.parse(await request(endpoint));
     if (view.product.id !== input.productId) throw new Error('Product identity changed');
+    const known = current?.config ?? created;
     if (
-      current?.config &&
+      known &&
       (!view.config ||
-        current.config.configId !== view.config.configId ||
-        current.config.installationGeneration !== view.config.installationGeneration)
+        known.configId !== view.config.configId ||
+        known.installationGeneration !== view.config.installationGeneration)
     ) {
       dispose(true);
       throw new Error('Product installation changed');
@@ -238,25 +252,33 @@ export function createSelectedProductClient(input: {
   async function apply(value: z.infer<typeof journalSchema>) {
     if (!current || !scope) throw new Error('Load product before saving');
     if (value.stage === 'create') {
-      const created = createdSchema.parse(
+      const outcome = createdSchema.parse(
         await request(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Idempotency-Key': `${value.key}:create`,
+            'X-Insignia-Create-Result': 'version',
             'X-Insignia-Setup-Authority': value.authority,
           },
           body: jsonBody({ action: 'create' }),
         }),
       );
-      const view = await refresh();
-      if (view.config?.configId !== created.configId) throw new Error('Created configuration changed');
+      let config: { draftVersion: string; installationGeneration: string; draft: unknown };
+      if ('draftVersion' in outcome) {
+        config = outcome;
+        created = { configId: outcome.configId, installationGeneration: outcome.installationGeneration };
+      } else {
+        const view = await refresh();
+        if (view.config?.configId !== outcome.configId) throw new Error('Created configuration changed');
+        config = view.config;
+      }
       value = {
         ...value,
-        configId: created.configId,
-        draftVersion: view.config.draftVersion,
-        installationGeneration: view.config.installationGeneration,
-        draft: { ...MerchantDraftSchema.parse(view.config.draft), selectedSetup: value.setup },
+        configId: outcome.configId,
+        draftVersion: config.draftVersion,
+        installationGeneration: config.installationGeneration,
+        draft: { ...MerchantDraftSchema.parse(config.draft), selectedSetup: value.setup },
         stage: 'save',
       };
       try {
@@ -268,17 +290,25 @@ export function createSelectedProductClient(input: {
       store(value);
     }
     if (value.stage === 'save') {
-      const saved = savedSchema.parse(
-        await request(endpoint, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': `${value.key}:save`,
-            'X-Insignia-Setup-Authority': value.authority,
-          },
-          body: saveBody(value),
-        }),
-      );
+      let saved: z.infer<typeof savedSchema>;
+      try {
+        saved = savedSchema.parse(
+          await request(endpoint, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': `${value.key}:save`,
+              'X-Insignia-Setup-Authority': value.authority,
+            },
+            body: saveBody(value),
+          }),
+        );
+      } catch (error) {
+        // #713: the create answer replaced the editor read before this first save. When the save fails, read the
+        // created configuration now, so the next write saves it instead of creating it again.
+        if (created && !current?.config && !disposed) await refresh().catch(() => undefined);
+        throw error;
+      }
       if (!value.publish) {
         input.storage.removeItem(key());
         unverified = true;

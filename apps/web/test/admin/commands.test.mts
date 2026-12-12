@@ -8,6 +8,7 @@ import {
 } from '@insignia/shopify';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { adminRouteOf, requestCorrelationId } from '../../src/server/admin/request-context.ts';
+import { ConfigProductNotFoundError } from '../../src/server/merchant-config.ts';
 import { adminServices } from './support/fixtures.mts';
 
 const productId = 'gid://shopify/Product/10485042479387';
@@ -37,10 +38,21 @@ function deps(overrides: Parameters<typeof adminServices>[0] = {}) {
           id === productId ? { id, title: 'Synthetic shirt', status: 'ACTIVE', imageUrl: null, variants: [] } : null,
       },
       configs: {
-        read: async () => ({
-          product: { id: productId, title: 'Synthetic shirt', status: 'ACTIVE', imageUrl: null, variants: [] },
-          config: null,
-        }),
+        // Like the service, the view waits for the route's product read (#713) and refuses a missing product.
+        read: async (_actor, id, product) => {
+          const found = await product;
+          if (product && (!found || found.id !== id)) throw new ConfigProductNotFoundError();
+          return {
+            product: found ?? {
+              id: productId,
+              title: 'Synthetic shirt',
+              status: 'ACTIVE',
+              imageUrl: null,
+              variants: [],
+            },
+            config: null,
+          };
+        },
         create: async (actor, id, key) => {
           calls.push(['create', actor.shopId, id, key]);
           return { kind: 'created', configId: 'config-1' };
@@ -262,7 +274,6 @@ test('reading a product the verified shop does not have is a not-found answer, n
   const h = deps({
     recordAdminFailure: (failure) => recorded.push(failure),
     catalog: { list: async () => ({ products: [], nextCursor: null }), get: async () => null },
-    configs: { read: async () => assert.fail('a missing product has no configuration read') },
   });
   const response = await handleAdminRequest(request('/api/admin/products/10485042479387/config'), h.services, {
     kind: 'config',
@@ -678,6 +689,30 @@ test('#713: save and create make one light identity read and hand it to the comm
   }
 });
 
+test('#713: create answers with the id alone unless the request opts in to the draft and version', async () => {
+  const full = {
+    kind: 'created' as const,
+    configId: 'config-1',
+    draftVersion: '1',
+    installationGeneration: '1',
+    draft: { version: 'm5-merchant-draft-v1' },
+  };
+  const h = deps({ configs: { create: async () => full } });
+  const send = async (headers: Record<string, string>) => {
+    const response = await handleAdminRequest(
+      request('/api/admin/products/10485042479387/config', 'POST', { action: 'create' }, headers),
+      h.services,
+      { kind: 'config', productId },
+    );
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  // A tab loaded before the opt-in parses the answer strictly: the id-only shape, exactly as before.
+  for (const headers of [{}, { 'X-Insignia-Create-Result': 'other' }] as Record<string, string>[])
+    assert.deepEqual(await send(headers), { kind: 'created', configId: 'config-1' });
+  assert.deepEqual(await send({ 'X-Insignia-Create-Result': 'version' }), full);
+});
+
 test('#713: a missing product, or one Shopify answers for another product, is 404 before any save or create', async () => {
   for (const answered of [null, { id: 'gid://shopify/Product/999' }])
     for (const [method, body] of [
@@ -764,21 +799,29 @@ test('#713: publish keeps the full product read at the route', async () => {
   assert.deepEqual(reads, ['get']);
 });
 
-test('#713: the editor GET hands its one product read to the view', async () => {
+test('#713: the editor GET hands its one product read, still in flight, to the view', { timeout: 5000 }, async () => {
   let gets = 0;
   const handed: unknown[] = [];
+  let answer: (() => void) | undefined;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
   const product = { id: productId, title: 'Synthetic shirt', status: 'ACTIVE' as const, imageUrl: null, variants: [] };
   const h = deps({
     catalog: {
       list: async () => ({ products: [], nextCursor: null }),
       get: async () => {
         gets++;
+        await answered;
         return product;
       },
     },
     configs: {
       read: async (_actor, _id, read) => {
-        handed.push(read);
+        // The view's own reads start before the product read answers.
+        assert.ok(read instanceof Promise);
+        answer?.();
+        handed.push(await read);
         return { product, config: null };
       },
     },
@@ -790,6 +833,27 @@ test('#713: the editor GET hands its one product read to the view', async () => 
   assert.equal(response.status, 200);
   assert.equal(gets, 1);
   assert.deepEqual(handed, [product]);
+});
+
+test('#713: a product another shop answers for is 404 from the in-flight read too', async () => {
+  const h = deps({
+    catalog: {
+      list: async () => ({ products: [], nextCursor: null }),
+      get: async () => ({
+        id: 'gid://shopify/Product/999',
+        title: 'Other',
+        status: 'ACTIVE',
+        imageUrl: null,
+        variants: [],
+      }),
+    },
+  });
+  const response = await handleAdminRequest(request('/api/admin/products/10485042479387/config'), h.services, {
+    kind: 'config',
+    productId,
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: 'Product not found' });
 });
 
 test('#713: one timing line per save, create and read, by stage and outcome only; other commands log none', async () => {

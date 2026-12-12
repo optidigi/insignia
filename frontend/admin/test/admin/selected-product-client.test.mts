@@ -1030,3 +1030,106 @@ test('an accepted publish still in progress after the overall bound keeps custod
   );
   assert.equal(f.sent.length, 61);
 });
+
+/** #713: a product without a configuration; `create` answers with the given shape. */
+function firstSave(created: 'versioned' | 'legacy', saves: ('reject' | 'ok')[] = ['ok']) {
+  const sent: string[] = [];
+  const bodies: Record<string, unknown>[] = [];
+  const createHeaders: (string | null)[] = [];
+  let exists = false;
+  let version = '1';
+  const createdDraft = { ...draft, geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', variantImages: [], placements: [] }], steps: [] } };
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) {
+      sent.push('GET preferences');
+      return preferences;
+    }
+    if (!init) {
+      sent.push('GET config');
+      if (!exists) return { product, config: null };
+      const view = configView(version);
+      return { ...view, config: { ...view.config, draft: version === '1' ? createdDraft : view.config.draft } };
+    }
+    const body = JSON.parse(String(init.body));
+    bodies.push(body);
+    sent.push(`${init.method} ${body.action}`);
+    if (body.action === 'create') {
+      createHeaders.push(new Headers(init.headers).get('X-Insignia-Create-Result'));
+      exists = true;
+      return created === 'versioned'
+        ? { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft: createdDraft }
+        : { kind: 'created', configId: 'config-1' };
+    }
+    if (body.action === 'reconcile') return { kind: 'resolved' };
+    if (saves.shift() === 'reject')
+      throw Object.assign(new Error('Review the configuration validation errors before saving or publishing.'), {
+        status: 422,
+        code: 'SETUP_SIZE_INVALID',
+        noEffect: true,
+      });
+    version = '2';
+    return { kind: 'saved', draftVersion: '2' };
+  };
+  return { request, sent, bodies, createHeaders };
+}
+
+test('#713: a first save sends its create answer straight to the save, with no editor read in between', async () => {
+  const f = fixture();
+  const server = firstSave('versioned');
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  server.sent.length = 0;
+  const view = await client.save(setup);
+  assert.deepEqual(server.sent, ['GET preferences', 'POST create', 'PUT save', 'GET config']);
+  const save = server.bodies.find((body) => body.action === 'save');
+  assert.equal(save?.configId, 'config-1');
+  assert.equal(save?.draftVersion, '1');
+  assert.deepEqual(MerchantDraftSchema.parse(save?.draft).selectedSetup, setup);
+  assert.equal(MerchantDraftSchema.parse(save?.draft).shopCurrency, 'USD');
+  assert.equal(view.config?.draftVersion, '2');
+  assert.equal(client.hasPending(), false);
+  assert.deepEqual(server.createHeaders, ['version']);
+});
+
+test('#713: a readback that shows another configuration or installation than create returned disposes the editor', async () => {
+  for (const changed of [{ configId: 'config-2' }, { installationGeneration: '2' }]) {
+    const f = fixture();
+    const server = firstSave('versioned');
+    let created = false;
+    const request = async (path: string, init?: RequestInit) => {
+      const answer = await server.request(path, init);
+      if (init && JSON.parse(String(init.body)).action === 'create') created = true;
+      if (created && !init && !path.endsWith('preferences'))
+        return { ...answer, config: { ...(answer as { config: object }).config, ...changed } };
+      return answer;
+    };
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
+    await client.load();
+    await assert.rejects(client.save(setup), /Product installation changed/);
+    await assert.rejects(client.load(), /no longer available/);
+  }
+});
+
+test('#713: a create answer from an older receipt still reads the created configuration before saving', async () => {
+  const f = fixture();
+  const server = firstSave('legacy');
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  server.sent.length = 0;
+  await client.save(setup);
+  assert.deepEqual(server.sent, ['GET preferences', 'POST create', 'GET config', 'PUT save', 'GET config']);
+  assert.equal(server.bodies.find((body) => body.action === 'save')?.draftVersion, '1');
+});
+
+test('#713: when the first save after a create is rejected, the next save saves the created configuration', async () => {
+  const f = fixture();
+  const server = firstSave('versioned', ['reject', 'ok']);
+  const keys = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => keys.shift()! });
+  await client.load();
+  await assert.rejects(client.save(setup), { status: 422 });
+  server.sent.length = 0;
+  await client.save({ ...setup, product: { ...setup.product, title: 'Corrected' } });
+  assert.deepEqual(server.sent, ['GET preferences', 'PUT save', 'GET config']);
+  assert.equal(server.bodies.filter((body) => body.action === 'create').length, 1);
+});
