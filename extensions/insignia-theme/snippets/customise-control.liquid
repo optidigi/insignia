@@ -91,9 +91,17 @@
         slot="trigger"
         class="button insignia-customise{% if block.settings.button_style == 'primary' %} button--primary{% elsif block.settings.button_style == 'secondary' %} button--secondary button-secondary{% endif %}"
         {% if trigger_style != blank %}style="{{ trigger_style | escape }}"{% endif %}
+        {% if sold_out_label != blank %}aria-disabled="true" aria-describedby="insignia-availability-{{ product.id }}"{% endif %}
       >
         {{- trigger_label -}}
       </button>
+      {%- if sold_out_label != blank -%}
+        {%- comment -%}
+          The sold-out reason is server-rendered too (the same id, slot and block display the script's
+          syncAvailability uses), so the upgrade reuses it and nothing shifts (#653, #793).
+        {%- endcomment -%}
+        <span slot="availability" id="insignia-availability-{{ product.id }}" style="display:block;margin-block-start:.5em">{{ sold_out_label }}</span>
+      {%- endif -%}
     {%- endunless -%}
   </{{ control_tag }}>
 {%- elsif request.design_mode -%}

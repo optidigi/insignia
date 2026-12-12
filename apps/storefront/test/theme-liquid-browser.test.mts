@@ -1079,6 +1079,58 @@ test('a product Shopify reports sold out keeps Customise visible but disabled wi
   }
 });
 
+test('the manual block server-renders its sold-out reason and the upgrade reuses it (#653, #793)', async (t) => {
+  const html = await renderTheme(t, 'required', true, { available: false });
+  const page = await browserFixture(t);
+  // An inert parse never upgrades custom elements, so this is the markup a buyer sees before the script runs.
+  const before = await page.evaluate((markup) => {
+    const buyer = new DOMParser().parseFromString(markup, 'text/html').querySelector('insignia-buyer');
+    const trigger = buyer?.querySelector('button[slot="trigger"]');
+    const reason = buyer?.querySelector(':scope > [slot="availability"]');
+    return {
+      disabled: trigger?.getAttribute('aria-disabled'),
+      describedby: trigger?.getAttribute('aria-describedby'),
+      reasonId: reason?.id,
+      reasonText: reason?.textContent,
+      reasonStyle: reason?.getAttribute('style'),
+    };
+  }, html);
+  assert.deepEqual(before, {
+    disabled: 'true',
+    describedby: 'insignia-availability-111',
+    reasonId: 'insignia-availability-111',
+    reasonText: 'Sold out & gone',
+    reasonStyle: 'display:block;margin-block-start:.5em',
+  });
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', `<section>${markup}</section>`), html);
+  const buyer = page.locator('insignia-buyer:not([data-insignia-auto])');
+  await buyer.waitFor({ state: 'attached' });
+  const trigger = buyer.locator('button[slot="trigger"]');
+  assert.equal(await trigger.getAttribute('aria-disabled'), 'true');
+  assert.equal(await buyer.locator(':scope > [slot="availability"]').count(), 1, 'The upgrade adds no second reason');
+  assert.equal(await trigger.getAttribute('aria-describedby'), 'insignia-availability-111');
+  // The reason still leaves with the sold-out state.
+  await buyer.evaluate((element) => element.removeAttribute('sold-out'));
+  assert.equal(await buyer.locator(':scope > [slot="availability"]').count(), 0);
+  assert.equal(await trigger.getAttribute('aria-disabled'), null);
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+});
+
+test('a Customise for repairing a cart line ignores sold-out', async (t) => {
+  const page = await browserFixture(t);
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<insignia-buyer repair sold-out="Sold out" product-id="111"><button slot="trigger">Review</button></insignia-buyer>',
+    ),
+  );
+  const trigger = page.locator('insignia-buyer[repair] button[slot="trigger"]');
+  await trigger.waitFor();
+  assert.equal(await trigger.getAttribute('aria-disabled'), null);
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+  assert.equal(await page.locator('insignia-buyer [slot="availability"]').count(), 0);
+});
+
 test('a product with any variant for sale, including one that continues selling, keeps Customise enabled', async (t) => {
   // Shopify reports product.available true when a variant has stock, is untracked or continues selling when out of
   // stock; only its sold-out variants are hinted, and the Designer warns about those (#637).

@@ -184,14 +184,31 @@ export class InsigniaBuyer extends HTMLElement {
   private soldOut() {
     return this.hasAttribute('sold-out') && !this.hasAttribute('repair');
   }
+  private quietLabel = false;
   private syncAvailability() {
     const trigger = this.querySelector<HTMLButtonElement>('button[slot="trigger"]');
-    let reason = this.querySelector<HTMLElement>(':scope > [slot="availability"]');
+    let reason: HTMLElement | null = this.querySelector<HTMLElement>(':scope > [slot="availability"]');
     const described = new Set((trigger?.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean));
     if (reason) described.delete(reason.id);
+    // `sold-out-quiet` (the sticky add-to-cart copy) renders no reason block, which could break a one-row bar; the
+    // reason is announced as part of the button's accessible name instead, and the visible text stays its prefix.
+    const quiet = this.hasAttribute('sold-out-quiet');
+    if (this.quietLabel && trigger) {
+      trigger.removeAttribute('aria-label');
+      this.quietLabel = false;
+    }
     if (!trigger || !this.soldOut()) {
       reason?.remove();
       trigger?.removeAttribute('aria-disabled');
+    } else if (quiet) {
+      reason?.remove();
+      reason = null;
+      trigger.setAttribute('aria-disabled', 'true');
+      trigger.setAttribute(
+        'aria-label',
+        `${trigger.textContent?.trim() ?? ''}, ${this.getAttribute('sold-out')?.trim() || 'Sold out'}`,
+      );
+      this.quietLabel = true;
     } else {
       if (!reason) {
         reason = document.createElement('span');
@@ -461,7 +478,7 @@ export class InsigniaBuyer extends HTMLElement {
     } catch (error) {
       if (opening.signal.aborted || generation !== this.generation) return;
       const unsupported = (error as { code?: unknown } | null)?.code === 'UNSUPPORTED_MARKET';
-      if (unsupported && !this.hasAttribute('repair')) {
+      if (unsupported) {
         pending.failed('unsupported-market');
         // Keep ownership with the element until the shopper closes the message.
         this.liveFrame = { open: pending.show, destroy: pending.destroy };

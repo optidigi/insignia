@@ -558,6 +558,39 @@ for (const engine of [chromium, firefox]) {
   }
 }
 
+test('the sticky copy of a sold-out Customise is disabled without a visible reason block', async (t) => {
+  const page = await fixture(t);
+  const configReads: string[] = [];
+  await page.route('**/apps/insignia/v1/config?*', (route) => {
+    configReads.push(route.request().url());
+    return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } });
+  });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `
+      <sticky-add-to-cart data-product-id="111">
+        <button class="sticky-add-to-cart__button" disabled>Sold out</button>
+      </sticky-add-to-cart>
+      <insignia-theme-integration product-id="111" known-required sold-out="Sold out" trigger-label="Customise"></insignia-theme-integration>
+      `,
+    );
+  });
+  const buyer = page.locator('sticky-add-to-cart insignia-buyer');
+  await buyer.waitFor({ state: 'attached' });
+  const trigger = buyer.locator('button[slot="trigger"]');
+  assert.equal(await trigger.getAttribute('aria-disabled'), 'true');
+  assert.equal(await trigger.getAttribute('aria-label'), 'Customise, Sold out');
+  assert.equal(await buyer.locator('[slot="availability"]').count(), 0, 'No reason block in the one-row bar');
+  await trigger.click({ force: true });
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('dialog[open], iframe').count(), 0);
+  assert.deepEqual(configReads, []);
+  await buyer.evaluate((element) => element.removeAttribute('sold-out'));
+  assert.equal(await trigger.getAttribute('aria-disabled'), null);
+  assert.equal(await trigger.getAttribute('aria-label'), null);
+});
+
 test('a sold-out product keeps a disabled Customise across variant changes and enables it when Shopify reports stock again', async (t) => {
   const page = await fixture(t);
   const configReads: string[] = [];
