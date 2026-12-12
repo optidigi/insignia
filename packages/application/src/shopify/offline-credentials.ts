@@ -262,6 +262,9 @@ export async function refreshExpiringOfflineCredentials(
       await credentials.releaseClaim(claim);
       return { kind: 'retryable', failure };
     }
+    // `invalid_request` is the transport refusing to send the call at all (in the Shopify adapter: a stored shop
+    // domain outside `*.myshopify.com`, which the shops table does not enforce, a refresh token it rejects, or an
+    // invalid clock). A local fault that no immediate retry fixes, so it backs off like an unexplained answer.
     const blocked =
       error instanceof InvalidOfflineCredentialError
         ? 'malformed_response'

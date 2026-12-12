@@ -152,7 +152,13 @@ describe('expiring offline credential lifecycle', () => {
   });
 
   test('#790: an answer naming no cause keeps the claim as a short backoff; a transient one releases it', async () => {
-    for (const error of [{ kind: 'unexpected_status', status: 403 }, { kind: 'malformed_response' }]) {
+    // `invalid_request`: the Shopify transport refused to send the call (a stored shop domain it does not accept,
+    // a refresh token it rejects, an invalid clock). Nothing reached Shopify and retrying at once cannot help.
+    for (const error of [
+      { kind: 'unexpected_status', status: 403 },
+      { kind: 'malformed_response' },
+      { kind: 'invalid_request' },
+    ]) {
       const port = credentials();
       const result = await refreshExpiringOfflineCredentials(
         port,

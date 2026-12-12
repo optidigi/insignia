@@ -31,6 +31,21 @@ export type ClaimIdentity = CredentialIdentity & { claimId: string; credentialVe
  */
 export const ACQUISITION_UNRESOLVED_GRACE_MS = 300_000;
 
+type OpenAcquisition = { state: string; reserved_until: Date };
+/**
+ * When an open acquisition attempt has certainly ended (#790): a reservation when its lease lapses (it can no
+ * longer dispatch), a dispatched exchange ACQUISITION_UNRESOLVED_GRACE_MS after that. Until then it blocks the
+ * credential; afterwards it blocks nothing. `reserveAcquisition` closes it then; `acquire` and `readUsable`
+ * pass over it (the worker role may only read attempts), so a credential refreshes again by itself after a
+ * failed or abandoned exchange. `LIVE_ACQUISITION_SQL` is the same predicate over an attempt aliased `a`.
+ */
+function acquisitionEndsAt(row: OpenAcquisition): Date {
+  return new Date(row.reserved_until.getTime() + (row.state === 'dispatched' ? ACQUISITION_UNRESOLVED_GRACE_MS : 0));
+}
+const LIVE_ACQUISITION_SQL = sql<boolean>`(a.state IN ('reserved','dispatched')
+  AND a.reserved_until+CASE WHEN a.state='dispatched' THEN ${ACQUISITION_UNRESOLVED_GRACE_MS} ELSE 0 END
+    *interval '1 millisecond'>clock_timestamp())`;
+
 /**
  * Fleet guard for terminal refresh refusals (#790), documented or not. When this many refusals of distinct shops
  * (this one included) fall within the window, the cause is app-wide (a wrong client secret, an
@@ -46,13 +61,19 @@ export const REFUSAL_FLEET_WINDOW_MS = 15 * 60_000;
 export const REFUSAL_HOLD_MS = 15 * 60_000;
 /** The longest ordinary refresh claim (`acquire`, `releaseClaim` backoff). A longer claim marks a held row. */
 export const MAXIMUM_CLAIM_LEASE_MS = 300_000;
+/**
+ * The longest a shop stays held, from its first held refusal (`updated_at` of a held row): a refusal after
+ * this marks it `reauth-required` whatever the fleet count, so dead shops cannot hold each other forever.
+ */
+export const MAXIMUM_REFUSAL_HOLD_MS = 6 * 60 * 60_000;
 /** Serializes fleet-guard decisions across workers, so concurrent refusals never all count zero others. */
 const REFUSAL_FLEET_LOCK = 790_000_790;
 
 /**
  * A held credential (#790): the fleet guard kept a refused claim instead of clearing it. Its marker is a claim
- * lease longer than any ordinary one, measured from the row's last state change, whether or not the hold has
- * lapsed: `acquire` keeps `updated_at` when it claims a lapsed hold, so the marker survives that refresh too.
+ * lease longer than any ordinary one, measured from `updated_at`, whether or not the hold has lapsed. A held
+ * row's `updated_at` is when its first hold began: a re-hold, `acquire` claiming a lapsed hold and a backoff
+ * all keep it, so the marker survives them (every later lease ends after that start plus a hold).
  * A held credential is exchangeable exactly like a `reauth-required` one (`reserveAcquisition`), and the
  * guard counts it. `HELD_SQL` is the same predicate over the `shop_credentials` columns.
  */
@@ -258,7 +279,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         AND c.refresh_expires_at>clock_timestamp()
         AND NOT EXISTS (SELECT 1 FROM shop_credential_acquisitions a
           WHERE a.shop_id=c.shop_id AND a.installation_generation=c.installation_generation
-            AND a.state IN ('reserved','dispatched'))`.execute(database);
+            AND ${LIVE_ACQUISITION_SQL})`.execute(database);
     const pair = usable.rows[0];
     if (pair)
       return {
@@ -302,28 +323,22 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         // and Shopify retires every other refresh token of the app on the store when it issues a new one.
         // This exit supersedes the header of migration 20261014000100 ("dispatched attempts never become
         // retryable through elapsed time"), which no longer holds; applied migrations stay unedited.
-        if (pending?.state === 'dispatched') {
+        if (pending) {
           if (
+            pending.state === 'dispatched' &&
             pending.reserved_until > now &&
             pending.authorization_generation === input.authorizationGeneration &&
             Number(pending.authorization_epoch) === input.authorizationEpoch
           )
             return { kind: 'busy' };
-          if (pending.reserved_until.getTime() + ACQUISITION_UNRESOLVED_GRACE_MS > now.getTime())
-            return { kind: 'unresolved' };
+          if (acquisitionEndsAt(pending) > now) return { kind: pending.state === 'dispatched' ? 'unresolved' : 'busy' };
           await tx
             .updateTable('shop_credential_acquisitions')
-            .set({ state: 'rejected', completed_at: now })
+            .set({ state: pending.state === 'dispatched' ? 'rejected' : 'abandoned', completed_at: now })
             .where('attempt_id', '=', pending.attempt_id)
-            .where('state', '=', 'dispatched')
+            .where('state', '=', pending.state)
             .executeTakeFirstOrThrow();
-        } else if (pending && pending.reserved_until > now) return { kind: 'busy' };
-        else if (pending)
-          await tx
-            .updateTable('shop_credential_acquisitions')
-            .set({ state: 'abandoned', completed_at: now })
-            .where('attempt_id', '=', pending.attempt_id)
-            .execute();
+        }
         const credential = await tx
           .selectFrom('shop_credentials')
           .selectAll()
@@ -492,8 +507,16 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
       return database.transaction().execute(async (tx) => {
         const installation = await activeInstallation(tx, input);
         if (!installation) return { kind: 'inactive' };
+        const now = await databaseNow(tx);
+        // An exchange still open blocks the refresh; one that has certainly ended no longer does (#790), so a
+        // held or lapsed credential refreshes again by itself after a failed exchange. It stays open for the
+        // next reservation to close: this path may run as the worker, which only reads attempts.
         const pending = await currentAcquisition(tx, input);
-        if (pending) return { kind: 'busy', retryAt: pending.reserved_until };
+        if (pending && acquisitionEndsAt(pending) > now)
+          return {
+            kind: 'busy',
+            retryAt: pending.reserved_until > now ? pending.reserved_until : acquisitionEndsAt(pending),
+          };
         const row = await tx
           .selectFrom('shop_credentials')
           .selectAll()
@@ -504,7 +527,6 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         if (!row) return { kind: 'missing' };
         if (row.schema_version !== 1) throw new Error('Unsupported credential schema version');
         if (row.state === 'reauth-required' || row.state === 'revoked') return { kind: 'reauth_required' };
-        const now = await databaseNow(tx);
         if (row.refresh_expires_at <= now) {
           await tx
             .updateTable('shop_credentials')
@@ -704,10 +726,13 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
      * The guard holds when at least REFUSAL_FLEET_THRESHOLD refusals of distinct shops count within
      * REFUSAL_FLEET_WINDOW_MS. It counts this refusal, this shop's own earlier hold when this claim refreshes a
      * lapsed one, and each other shop whose credential either moved to `reauth-required` within the window with
-     * an unexpired refresh token (a refusal; never an expiry) or is held with its hold live within the window.
-     * So a shop re-refused after its own hold stays held while at least one other shop is still held or newly
-     * refused. A transaction-scoped advisory lock serializes the decision with its own write, so concurrent
-     * refusals see each other's outcome.
+     * an unexpired refresh token (a refusal; never an expiry) or is held with its first hold live within the
+     * window. A held row's `updated_at` is when its first hold began (a re-hold keeps it), so a hold that is
+     * only being retried or re-held counts for other shops once, not as a fresh refusal each cycle. So a shop
+     * re-refused after its own hold stays held while at least one other shop was newly refused (marked or held
+     * for the first time) recently enough; a shop held for MAXIMUM_REFUSAL_HOLD_MS since its first hold is
+     * marked at its next refusal whatever the count. A transaction-scoped advisory lock serializes the decision
+     * with its own write, so concurrent refusals see each other's outcome.
      */
     async markRefusedReauthRequired(input: ClaimIdentity): Promise<'marked' | 'held' | 'stale' | 'inactive'> {
       return database.transaction().execute(async (tx): Promise<'marked' | 'held' | 'stale' | 'inactive'> => {
@@ -725,21 +750,29 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           .forUpdate()
           .executeTakeFirst();
         if (!row) return 'stale';
+        const held = isHeld(row);
         const since = sql`${now}::timestamptz-${REFUSAL_FLEET_WINDOW_MS}*interval '1 millisecond'`;
         const others = await sql<{ shops: string }>`
           SELECT count(DISTINCT shop_id)::text AS shops FROM shop_credentials
           WHERE shop_id<>${input.shopId}
             AND ((state='reauth-required' AND refresh_expires_at>updated_at AND updated_at>${since})
-              OR (${HELD_SQL} AND refresh_claim_until>${since}))`.execute(tx);
-        const refusals = Number(others.rows[0]?.shops ?? 0) + 1 + (isHeld(row) ? 1 : 0);
+              OR (${HELD_SQL} AND LEAST(refresh_claim_until,
+                updated_at+${REFUSAL_HOLD_MS}*interval '1 millisecond')>${since}))`.execute(tx);
+        const refusals = Number(others.rows[0]?.shops ?? 0) + 1 + (held ? 1 : 0);
+        const capped = held && now.getTime() - row.updated_at.getTime() > MAXIMUM_REFUSAL_HOLD_MS;
         const claimed = tx
           .updateTable('shop_credentials')
           .where('shop_id', '=', input.shopId)
           .where('installation_generation', '=', input.installationGeneration)
           .where('refresh_claim_id', '=', input.claimId);
-        if (refusals >= REFUSAL_FLEET_THRESHOLD) {
+        if (refusals >= REFUSAL_FLEET_THRESHOLD && !capped) {
+          // A re-hold keeps `updated_at` (when the first hold began): the cap runs from it, and other shops'
+          // refusals count this hold only once.
           await claimed
-            .set({ refresh_claim_until: new Date(now.getTime() + REFUSAL_HOLD_MS), updated_at: now })
+            .set({
+              refresh_claim_until: new Date(now.getTime() + REFUSAL_HOLD_MS),
+              updated_at: held ? row.updated_at : now,
+            })
             .executeTakeFirstOrThrow();
           return 'held';
         }

@@ -8,6 +8,7 @@ import {
   ACQUISITION_UNRESOLVED_GRACE_MS,
   isHeld,
   MAXIMUM_CLAIM_LEASE_MS,
+  MAXIMUM_REFUSAL_HOLD_MS,
   REFUSAL_FLEET_THRESHOLD,
   REFUSAL_FLEET_WINDOW_MS,
   REFUSAL_HOLD_MS,
@@ -726,7 +727,7 @@ describe('#790 fleet guard for terminal refresh refusals', () => {
     }
   });
 
-  it('holds a shop re-refused after its own hold while another shop is still refused (small fleet)', async () => {
+  it('counts a re-held shop for others only through its first hold (small fleet)', async () => {
     const c = core(),
       db = await openTestDatabase();
     const shops: string[] = [];
@@ -754,21 +755,99 @@ describe('#790 fleet guard for terminal refresh refusals', () => {
         expect(isHeld(row)).toBe(true);
         return { ...target, claimId: claim.claimId, credentialVersion: claim.credentialVersion };
       };
+      const firstHold = async (shopId: string) =>
+        (
+          await db
+            .selectFrom('shop_credentials')
+            .select('updated_at')
+            .where('shop_id', '=', shopId)
+            .executeTakeFirstOrThrow()
+        ).updated_at.getTime();
       const [, , third = '', fourth = ''] = shops;
-      // Each counts the other's hold and its own earlier one: both stay held, cycle after cycle.
+      const started = await firstHold(third);
+      // Each counts the other's first hold (ended a minute ago) and its own earlier one: both are held again.
       expect(await c.credentials.markRefusedReauthRequired(await reclaim(third))).toBe('held');
       expect(await c.credentials.markRefusedReauthRequired(await reclaim(fourth))).toBe('held');
+      // A re-hold keeps when the first hold began.
+      expect(await firstHold(third)).toBe(started);
+      // Another hold later, each first hold ended long before the window: re-holds are not fresh refusals, so
+      // the third is alone with its own two refusals and is marked. That mark is a fresh refusal for the fourth.
       await age(db, REFUSAL_HOLD_MS + 60_000, [third, fourth]);
-      expect(await c.credentials.markRefusedReauthRequired(await reclaim(third))).toBe('held');
+      expect(await c.credentials.markRefusedReauthRequired(await reclaim(third))).toBe('marked');
       expect(await c.credentials.markRefusedReauthRequired(await reclaim(fourth))).toBe('held');
-      // Once the other shop recovers, the remaining one is alone (its own two refusals): marked.
+      // Once that mark leaves the window, the fourth is alone too.
+      await age(db, REFUSAL_HOLD_MS + 60_000, [third, fourth]);
+      expect(await c.credentials.markRefusedReauthRequired(await reclaim(fourth))).toBe('marked');
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('marks held shops once MAXIMUM_REFUSAL_HOLD_MS passed since their first hold, and stale holds hold no one', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    const refuse = async () => {
+      const claim = await claimedShop(c);
+      shops.push(claim.shopId);
+      return c.credentials.markRefusedReauthRequired(claim);
+    };
+    /** Moves only when the first hold began, as if these shops had been re-held ever since. */
+    const heldSince = (shopIds: string[], ms: number) =>
+      sql`UPDATE shop_credentials SET updated_at=clock_timestamp()-${ms}*interval '1 millisecond'
+        WHERE shop_id=ANY(${shopIds}::text[])`.execute(db);
+    /** Lets a hold lapse without touching when it began, then claims it again and reports Shopify's refusal. */
+    const refuseAgain = async (shopId: string) => {
       await db
         .updateTable('shop_credentials')
-        .set({ state: 'active', refresh_claim_id: null, refresh_claim_until: null })
-        .where('shop_id', '=', fourth)
+        .set({ refresh_claim_until: new Date(Date.now() - 1000) })
+        .where('shop_id', '=', shopId)
         .execute();
-      await age(db, REFUSAL_HOLD_MS + 60_000, [third]);
-      expect(await c.credentials.markRefusedReauthRequired(await reclaim(third))).toBe('marked');
+      const target = { shopId, installationGeneration: '1' };
+      const claim = await c.credentials.acquire({ ...target, minimumRemainingMs: 0, claimLeaseMs: 10_000 });
+      if (claim.kind !== 'claimed') throw new Error(`Expected a claim, got ${claim.kind}`);
+      return c.credentials.markRefusedReauthRequired({
+        ...target,
+        claimId: claim.claimId,
+        credentialVersion: claim.credentialVersion,
+      });
+    };
+    try {
+      await quietFleet(db);
+      const first = [await refuse(), await refuse(), await refuse(), await refuse()];
+      expect(first).toEqual(['marked', 'marked', 'held', 'held']);
+      const [markedA = '', markedB = '', a = '', b = ''] = shops;
+      await quietFleet(db, [markedA, markedB]);
+      // A mutual pair, live holds, whose first holds ended before the window: being re-held is not a fresh
+      // refusal, so a lone refusal elsewhere is marked rather than held by the pair.
+      await heldSince([a, b], REFUSAL_HOLD_MS + REFUSAL_FLEET_WINDOW_MS + 10 * 60_000);
+      for (const shopId of [a, b]) {
+        const row = await db
+          .selectFrom('shop_credentials')
+          .select(['state', 'refresh_claim_until', 'updated_at'])
+          .where('shop_id', '=', shopId)
+          .executeTakeFirstOrThrow();
+        expect(isHeld(row)).toBe(true);
+        expect(row.refresh_claim_until?.getTime() ?? 0).toBeGreaterThan(Date.now());
+      }
+      expect(await refuse()).toBe('marked');
+      expect(await refuse()).toBe('marked');
+      // Past the cap the pair is marked at its next refusals, though the two fresh refusals above and each
+      // shop's own earlier hold would otherwise hold both.
+      await heldSince([a, b], MAXIMUM_REFUSAL_HOLD_MS + 60_000);
+      expect(await refuseAgain(a)).toBe('marked');
+      expect(await refuseAgain(b)).toBe('marked');
+      for (const shopId of [a, b])
+        expect(await c.credentials.metadata({ shopId, installationGeneration: '1' })).toMatchObject({
+          state: 'reauth-required',
+          refresh_claim_until: null,
+        });
+      // Just under the cap, with the same fresh refusals around, a held shop is held again.
+      expect(await refuse()).toBe('held');
+      const underCap = shops.at(-1) ?? '';
+      await heldSince([underCap], MAXIMUM_REFUSAL_HOLD_MS - 60_000);
+      expect(await refuseAgain(underCap)).toBe('held');
     } finally {
       await quietFleet(db, shops).catch(() => {});
       await Promise.all([c.close(), db.destroy()]);
@@ -999,5 +1078,151 @@ describe('#790 B2: a held credential is exchangeable like a reauth-required one'
       await quietFleet(db, shops).catch(() => {});
       await Promise.all([c.close(), db.destroy()]);
     }
+  });
+
+  describe('B3: an exchange that has certainly ended no longer blocks a held credential', () => {
+    /** Lets the hold lapse (both columns, so the row stays held) and moves the attempt's lease back `ms`. */
+    const lapse = async (
+      db: Awaited<ReturnType<typeof openTestDatabase>>,
+      shopId: string,
+      attemptId: string,
+      ms: number,
+    ) => {
+      await age(db, REFUSAL_HOLD_MS + 1000, [shopId]);
+      await db
+        .updateTable('shop_credential_acquisitions')
+        .set({ reserved_until: new Date(Date.now() - ms) })
+        .where('attempt_id', '=', attemptId)
+        .execute();
+    };
+    const attemptState = async (db: Awaited<ReturnType<typeof openTestDatabase>>, attemptId: string) =>
+      (
+        await db
+          .selectFrom('shop_credential_acquisitions')
+          .select('state')
+          .where('attempt_id', '=', attemptId)
+          .executeTakeFirstOrThrow()
+      ).state;
+
+    it('a failed exchange: busy until its grace ends, then the held credential refreshes again by itself', async () => {
+      const c = core(),
+        db = await openTestDatabase();
+      const shops: string[] = [];
+      try {
+        await quietFleet(db);
+        const [held] = await heldFleet(c, shops, 1);
+        if (!held) throw new Error('Missing held shop');
+        // The merchant opens the app during the fault: reserve (re-keying the claim) and dispatch, then the
+        // exchange fails and the attempt is left unresolved.
+        const reserved = await c.credentials.reserveAcquisition(held);
+        if (reserved.kind !== 'reserved') throw new Error(`Expected a reservation, got ${reserved.kind}`);
+        const attempt = { ...held, attemptId: reserved.attemptId };
+        expect(await c.credentials.dispatchAcquisition(attempt)).toBe(true);
+        await c.credentials.settleUnresolved(attempt);
+        const refresh = { ...held, minimumRemainingMs: 0, claimLeaseMs: 10_000 };
+        // The hold lapsed but the exchange may still be finishing: still busy, until the end of its grace.
+        await lapse(db, held.shopId, attempt.attemptId, ACQUISITION_UNRESOLVED_GRACE_MS - 5_000);
+        const busy = await c.credentials.acquire(refresh);
+        expect(busy).toMatchObject({ kind: 'busy' });
+        if (busy.kind !== 'busy') throw new Error('Expected busy');
+        expect(busy.retryAt.getTime()).toBeGreaterThan(Date.now());
+        // Once it has certainly ended, the refresh resumes with the kept refresh token, no merchant visit needed.
+        await lapse(db, held.shopId, attempt.attemptId, ACQUISITION_UNRESOLVED_GRACE_MS + 1_000);
+        const claim = await c.credentials.acquire(refresh);
+        expect(claim).toMatchObject({ kind: 'claimed', refreshToken: `synthetic-refresh-${held.shopId}` });
+        if (claim.kind !== 'claimed') throw new Error('Expected a claim');
+        expect(
+          await c.credentials.replaceClaim({
+            ...held,
+            claimId: claim.claimId,
+            credentialVersion: claim.credentialVersion,
+            pair: pair('refreshed'),
+          }),
+        ).toBe('replaced');
+        // The ended attempt hides the refreshed pair from no reader, buyers' snapshot read included.
+        expect(await c.credentials.readUsable({ ...held, minimumRemainingMs: 0 })).toMatchObject({
+          kind: 'usable',
+          accessToken: 'synthetic-access-refreshed',
+          credentialVersion: '2',
+        });
+        expect(await c.credentials.acquire(refresh)).toMatchObject({ kind: 'usable', credentialVersion: '2' });
+        // Both readers apply the same end: inside the grace the attempt would still hide the pair.
+        await db
+          .updateTable('shop_credential_acquisitions')
+          .set({ reserved_until: new Date(Date.now() - ACQUISITION_UNRESOLVED_GRACE_MS + 5_000) })
+          .where('attempt_id', '=', attempt.attemptId)
+          .execute();
+        expect(await c.credentials.readUsable({ ...held, minimumRemainingMs: 0 })).toBeNull();
+        expect(await c.credentials.acquire(refresh)).toMatchObject({ kind: 'busy' });
+        await db
+          .updateTable('shop_credential_acquisitions')
+          .set({ reserved_until: new Date(Date.now() - ACQUISITION_UNRESOLVED_GRACE_MS - 1_000) })
+          .where('attempt_id', '=', attempt.attemptId)
+          .execute();
+        // It stays open until the next admin session closes it; its answer can no longer install.
+        expect(await attemptState(db, attempt.attemptId)).toBe('dispatched');
+        expect(await c.credentials.reserveAcquisition(held)).toEqual({ kind: 'existing' });
+        expect(await attemptState(db, attempt.attemptId)).toBe('rejected');
+        expect(await c.credentials.completeAcquisition({ ...attempt, pair: pair('late') })).toBe('stale');
+      } finally {
+        await quietFleet(db, shops).catch(() => {});
+        await Promise.all([c.close(), db.destroy()]);
+      }
+    });
+
+    it('a reservation never dispatched: busy while its lease lasts, then the held credential refreshes', async () => {
+      const c = core(),
+        db = await openTestDatabase();
+      const shops: string[] = [];
+      try {
+        await quietFleet(db);
+        const [held] = await heldFleet(c, shops, 1);
+        if (!held) throw new Error('Missing held shop');
+        const reserved = await c.credentials.reserveAcquisition(held);
+        if (reserved.kind !== 'reserved') throw new Error(`Expected a reservation, got ${reserved.kind}`);
+        const refresh = { ...held, minimumRemainingMs: 0, claimLeaseMs: 10_000 };
+        // The hold lapsed, but the reservation may still dispatch: busy until its lease ends.
+        await lapse(db, held.shopId, reserved.attemptId, -5_000);
+        expect(await c.credentials.acquire(refresh)).toMatchObject({ kind: 'busy' });
+        await lapse(db, held.shopId, reserved.attemptId, 1_000);
+        expect(await c.credentials.acquire(refresh)).toMatchObject({
+          kind: 'claimed',
+          refreshToken: `synthetic-refresh-${held.shopId}`,
+        });
+        // The lapsed reservation can no longer dispatch.
+        expect(await c.credentials.dispatchAcquisition({ ...held, attemptId: reserved.attemptId })).toBe(false);
+      } finally {
+        await quietFleet(db, shops).catch(() => {});
+        await Promise.all([c.close(), db.destroy()]);
+      }
+    });
+
+    it('an exchange still open keeps a lapsed hold busy: reserved, dispatched in its lease, or in its grace', async () => {
+      const c = core(),
+        db = await openTestDatabase();
+      const shops: string[] = [];
+      try {
+        await quietFleet(db);
+        const [held] = await heldFleet(c, shops, 1);
+        if (!held) throw new Error('Missing held shop');
+        const refresh = { ...held, minimumRemainingMs: 0, claimLeaseMs: 10_000 };
+        const reserved = await c.credentials.reserveAcquisition(held);
+        if (reserved.kind !== 'reserved') throw new Error(`Expected a reservation, got ${reserved.kind}`);
+        await age(db, REFUSAL_HOLD_MS + 1000, [held.shopId]);
+        const live = await c.credentials.acquire(refresh);
+        expect(live).toMatchObject({ kind: 'busy' });
+        const attempt = { ...held, attemptId: reserved.attemptId };
+        expect(await c.credentials.dispatchAcquisition(attempt)).toBe(true);
+        expect(await c.credentials.acquire(refresh)).toMatchObject({ kind: 'busy' });
+        await lapse(db, held.shopId, attempt.attemptId, 1_000);
+        expect(await c.credentials.acquire(refresh)).toMatchObject({ kind: 'busy' });
+        // The exchange completes after all: installed, and usable.
+        expect(await c.credentials.completeAcquisition({ ...attempt, pair: pair('exchanged') })).toBe('installed');
+        expect(await c.credentials.acquire(refresh)).toMatchObject({ kind: 'usable', credentialVersion: '2' });
+      } finally {
+        await quietFleet(db, shops).catch(() => {});
+        await Promise.all([c.close(), db.destroy()]);
+      }
+    });
   });
 });
