@@ -1185,12 +1185,24 @@ describe('#790 B2: a held credential is exchangeable like a reauth-required one'
         await lapse(db, held.shopId, reserved.attemptId, -5_000);
         expect(await c.credentials.acquire(refresh)).toMatchObject({ kind: 'busy' });
         await lapse(db, held.shopId, reserved.attemptId, 1_000);
-        expect(await c.credentials.acquire(refresh)).toMatchObject({
-          kind: 'claimed',
-          refreshToken: `synthetic-refresh-${held.shopId}`,
-        });
+        const claim = await c.credentials.acquire(refresh);
+        expect(claim).toMatchObject({ kind: 'claimed', refreshToken: `synthetic-refresh-${held.shopId}` });
+        if (claim.kind !== 'claimed') throw new Error('Expected a claim');
         // The lapsed reservation can no longer dispatch.
         expect(await c.credentials.dispatchAcquisition({ ...held, attemptId: reserved.attemptId })).toBe(false);
+        expect(
+          await c.credentials.replaceClaim({
+            ...held,
+            claimId: claim.claimId,
+            credentialVersion: claim.credentialVersion,
+            pair: pair('refreshed'),
+          }),
+        ).toBe('replaced');
+        // A never-dispatched reservation gets no grace: buyers read the pair as soon as its lease has ended.
+        expect(await c.credentials.readUsable({ ...held, minimumRemainingMs: 0 })).toMatchObject({
+          kind: 'usable',
+          accessToken: 'synthetic-access-refreshed',
+        });
       } finally {
         await quietFleet(db, shops).catch(() => {});
         await Promise.all([c.close(), db.destroy()]);
