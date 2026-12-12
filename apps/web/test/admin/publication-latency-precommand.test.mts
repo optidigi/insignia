@@ -3,6 +3,7 @@
 // exchange; every effect still waits for that exchange and the eligibility decision, and every gate
 // answers as before.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createDurableCore, type DurableCore } from '@insignia/database';
 import { Pool } from 'pg';
@@ -200,23 +201,189 @@ test(
     }),
 );
 
-test('#656 O3: reads ahead for another installation or draft version are not used', options, async () =>
+test(
+  '#656 O3: reads ahead for another installation, product, config or draft version are not used',
+  options,
+  async () =>
+    withCore(async (core) => {
+      for (const other of ['installation', 'product', 'config', 'draft'] as const) {
+        const f = await fixture(core);
+        const actor = f.actor();
+        const key = `m5-656-o3-other-${other}`;
+        const ahead = f.configs.readAhead(
+          { ...actor, installationGeneration: other === 'installation' ? '2' : actor.installationGeneration },
+          other === 'product' ? 'gid://shopify/Product/43' : f.productGid,
+          {
+            configId: other === 'config' ? randomUUID() : f.configId,
+            draftVersion: other === 'draft' ? '2' : '1',
+            idempotencyKey: key,
+          },
+        );
+        await ahead.settled;
+        const reads = f.calls.get('subscription read') ?? 0;
+        const previews = f.calls.get('preview product read') ?? 0;
+        const outcome = await f.configs.publish(actor, f.productGid, {
+          configId: f.configId,
+          draftVersion: '1',
+          idempotencyKey: key,
+          readAhead: ahead,
+        });
+        assert.equal(outcome.kind, 'accepted', JSON.stringify(outcome));
+        // The decision read the subscription again, and capture read its image itself.
+        assert.ok((f.calls.get('subscription read') ?? 0) > reads, other);
+        assert.equal(f.calls.get('preview product read'), previews + 1, other);
+      }
+    }),
+);
+
+test('#656 O3: a staff member without edit permission reads nothing ahead', options, async () =>
   withCore(async (core) => {
-    for (const [other, installationGeneration, draftVersion] of [
-      ['installation', '2', '1'],
-      ['draft', '1', '2'],
-    ] as const) {
+    const f = await fixture(core, { fresh: () => 'no-edit' });
+    const noEdit = () => {
+      for (const label of READS_AHEAD) assert.equal(f.events.filter((event) => event.label === label).length, 0, label);
+      assert.equal(f.previewRowReads(), 0);
+    };
+    // The read-ahead itself starts nothing for such an actor.
+    const ahead = f.configs.readAhead({ ...f.actor(), canEdit: false }, f.productGid, {
+      configId: f.configId,
+      draftVersion: '1',
+      idempotencyKey: 'm5-656-o3-no-edit-ahead',
+    });
+    await ahead.settled;
+    assert.equal(await ahead.eligibility, null);
+    assert.equal(await ahead.previews, null);
+    noEdit();
+    // The route refuses such a staff member before its exchange.
+    f.session({ canEdit: false });
+    const response = await f.publish('m5-656-o3-route-no-edit');
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, 'EDIT_PERMISSION_REQUIRED');
+    noEdit();
+    await assertNoEffect(core, f);
+  }),
+);
+
+test(
+  '#656 O3: a refused exchange stops the preview reads ahead: the image read is aborted, nothing inspected',
+  options,
+  async () =>
+    withCore(async (core) => {
+      const f = await fixture(core, { authenticationRounds: 1, fresh: () => 'refuse', imageReadRounds: 6 });
+      const response = await f.publish('m5-656-o3-refused-abort');
+      assert.equal(response.status, 401);
+      assert.ok(f.events.some((event) => event.label === 'product image read aborted'));
+      assert.equal(f.calls.get('inspection') ?? 0, 0);
+      await assertNoEffect(core, f);
+      await assertSettled(f);
+    }),
+);
+
+test(
+  '#656 O3: a publish that ends before capture stops the preview reads ahead, and answers once they settle',
+  options,
+  async () =>
+    withCore(async (core) => {
+      // The image read is still running at the denial: it is aborted and nothing is inspected.
+      const reading = await fixture(core, { imageReadRounds: 8 });
+      reading.setDenials(1);
+      const denied = await reading.publish('m5-656-o3-ineligible-abort');
+      assert.equal(denied.status, 422);
+      assert.ok(reading.events.some((event) => event.label === 'product image read aborted'));
+      assert.equal(reading.calls.get('inspection') ?? 0, 0);
+      await assertNoEffect(core, reading);
+      await assertSettled(reading);
+
+      // An inspection already sent is never cut short (the host keeps its decoder until it settles): the
+      // answer waits for it, so it does not outlive the request.
+      const inspecting = await fixture(core, { inspectionRounds: 10 });
+      inspecting.setDenials(1);
+      const refused = await inspecting.publish('m5-656-o3-ineligible-inspecting');
+      assert.equal(refused.status, 422);
+      assert.equal(inspecting.calls.get('inspection'), 10);
+      await assertNoEffect(core, inspecting);
+      await assertSettled(inspecting);
+    }),
+);
+
+test(
+  '#656 O3: a replay reads no preview ahead, and its post-command decision reads the subscription afresh',
+  options,
+  async () =>
+    withCore(async (core) => {
       const f = await fixture(core);
+      const key = 'm5-656-o3-replay';
+      const first = await f.publish(key);
+      assert.equal(first.status, 202, await first.clone().text());
+      const rowReads = f.previewRowReads();
+      const imageReads = f.calls.get('product image read');
+      const mark = f.events.length;
+      const replay = await f.publish(key);
+      assert.equal(replay.status, 202, await replay.clone().text());
+      assert.equal((await replay.json()).state, 'ACTIVE');
+      // The recorded command captures nothing: the read-ahead did not even look up its preview rows.
+      assert.equal(f.previewRowReads(), rowReads);
+      assert.equal(f.calls.get('product image read'), imageReads);
+      // The read ahead of the subscription is not a post-command decision's: that one reads after the exchange.
+      const events = f.events.slice(mark);
+      const confirmed = events.find((event) => event.label === 'fresh authenticated')?.at;
+      assert.ok(confirmed !== undefined);
+      assert.ok(
+        events.some((event) => event.label === 'subscription read' && event.at > confirmed),
+        JSON.stringify(events),
+      );
+    }),
+);
+
+test('#656 O3: a resend whose previews were stored before the command reads none of them ahead', options, async () =>
+  withCore(async (core) => {
+    let resend = true;
+    const f = await firstPublication(core, {
+      preCommand: STAGING_PRE_COMMAND,
+      // The first request stores its previews, then answers resend before the command.
+      preparePublication: async () => {
+        if (!resend) return { ready: true, reason: null };
+        resend = false;
+        return { ready: false, reason: null, resend: true };
+      },
+    });
+    const key = 'm5-656-o3-resend-stored';
+    const first = await f.publish(key);
+    assert.equal(first.status, 202, await first.clone().text());
+    assert.equal((await first.json()).kind, 'resend');
+    assert.equal(f.calls.get('product image read'), 1);
+    const inspections = f.calls.get('inspection');
+    const again = await f.publish(key);
+    assert.equal(again.status, 202, await again.clone().text());
+    assert.equal((await again.json()).state, 'ACTIVE');
+    assert.equal(f.calls.get('product image read'), 1);
+    assert.equal(f.calls.get('inspection'), inspections);
+  }),
+);
+
+test('#656 O3: a decision made with the read-ahead is reused only from when that read started', options, async (t) =>
+  withCore(async (core) => {
+    // The clock ends at the real time: stored rows compare their own timestamps with the database's.
+    const base = Date.now() - 35_000;
+    t.mock.timers.enable({ apis: ['Date'], now: base });
+    try {
+      const f = await firstPublication(core, {
+        preCommand: STAGING_PRE_COMMAND,
+        // 35 s after the read ahead started, 15 s after its decision.
+        preparePublication: async () => {
+          t.mock.timers.setTime(base + 35_000);
+          return { ready: true, reason: null };
+        },
+      });
       const actor = f.actor();
-      const key = `m5-656-o3-other-${other}`;
-      const ahead = f.configs.readAhead({ ...actor, installationGeneration }, f.productGid, {
+      const key = 'm5-656-o3-reuse-window';
+      const ahead = f.configs.readAhead(actor, f.productGid, {
         configId: f.configId,
-        draftVersion,
+        draftVersion: '1',
         idempotencyKey: key,
       });
       await ahead.settled;
+      t.mock.timers.setTime(base + 20_000);
       const reads = f.calls.get('subscription read') ?? 0;
-      const previews = f.calls.get('preview product read') ?? 0;
       const outcome = await f.configs.publish(actor, f.productGid, {
         configId: f.configId,
         draftVersion: '1',
@@ -224,9 +391,41 @@ test('#656 O3: reads ahead for another installation or draft version are not use
         readAhead: ahead,
       });
       assert.equal(outcome.kind, 'accepted', JSON.stringify(outcome));
-      // The decision read the subscription again, and capture read its image itself.
-      assert.ok((f.calls.get('subscription read') ?? 0) > reads, other);
-      assert.equal(f.calls.get('preview product read'), previews + 1, other);
+      // The pre-command decision used the read ahead; the post-command one is over 30 s past it, so it read again.
+      assert.ok((f.calls.get('subscription read') ?? 0) > reads);
+    } finally {
+      t.mock.timers.reset();
     }
+  }),
+);
+
+test('#656 O3: publish drops a read-ahead for another installation at once', options, async () =>
+  withCore(async (core) => {
+    let ahead: Awaited<ReturnType<Fixture['configs']['readAhead']>> | undefined;
+    let heldAtPreparation: number | undefined;
+    const f = await firstPublication(core, {
+      preCommand: STAGING_PRE_COMMAND,
+      preparePublication: async () => {
+        heldAtPreparation = (await ahead?.previews)?.held();
+        return { ready: true, reason: null };
+      },
+    });
+    const actor = f.actor();
+    const key = 'm5-656-o3-other-installation-dropped';
+    ahead = f.configs.readAhead({ ...actor, installationGeneration: '2' }, f.productGid, {
+      configId: f.configId,
+      draftVersion: '1',
+      idempotencyKey: key,
+    });
+    await ahead.settled;
+    assert.equal((await ahead.previews)?.held(), 1, 'its image was read ahead');
+    const outcome = await f.configs.publish(actor, f.productGid, {
+      configId: f.configId,
+      draftVersion: '1',
+      idempotencyKey: key,
+      readAhead: ahead,
+    });
+    assert.equal(outcome.kind, 'accepted', JSON.stringify(outcome));
+    assert.equal(heldAtPreparation, 0, 'and dropped before capture, not when the request ended');
   }),
 );

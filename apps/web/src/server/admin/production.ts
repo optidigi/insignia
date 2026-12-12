@@ -61,6 +61,7 @@ import { createMerchantBillingReader } from './billing.js';
 import { type CatalogListInput, filteredCatalogPage } from './catalog-query.js';
 import type { AdminActor, AdminServices, CatalogProduct } from './contracts.js';
 import { ensureStoreFunctions } from './function-automatic.js';
+import { createInspectionGate } from './inspection-gate.js';
 import { createMerchantMediaService, MerchantMediaError } from './merchant-media.js';
 import { createMerchantPublicationPreviews } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
@@ -530,6 +531,11 @@ export function createProductionAdminServices(
       return currency;
     },
   };
+  // #656 O3: this web instance's one private decoder, shared by media uploads, preview capture and the
+  // publish read-ahead, which inspects only while it is free.
+  const inspection = createInspectionGate((bytes) =>
+    inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
+  );
   const media =
     env.INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED === '1'
       ? createMerchantMediaService({
@@ -541,7 +547,7 @@ export function createProductionAdminServices(
               bucket: required(env, 'ARTWORK_R2_BUCKET'),
               prefix: required(env, 'ARTWORK_R2_PREFIX'),
             }),
-          inspect: (bytes) => inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
+          inspect: inspection.inspect,
           current: async (actor, expectedAuthority) => {
             await active(actor);
             grant(actor);
@@ -749,9 +755,10 @@ export function createProductionAdminServices(
           readUploadedImage: media
             ? (actor, productId, imageRevisionId) => media.readOriginal(actor, productId, imageRevisionId)
             : undefined,
-          readImage: async (product, imageRevisionId) =>
-            (await createCatalogImageReader().read(product, imageRevisionId))?.bytes ?? null,
-          inspect: (bytes) => inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
+          readImage: async (product, imageRevisionId, signal) =>
+            (await createCatalogImageReader().read(product, imageRevisionId, signal))?.bytes ?? null,
+          inspect: inspection.inspect,
+          inspectAhead: inspection.inspectAhead,
         })
       : undefined;
   const service = createMerchantConfigService({

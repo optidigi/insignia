@@ -171,9 +171,11 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
       [...byStage.keys()],
       [
         'authentication',
-        // #656 O3: the subscription read starts alongside the fresh staff exchange.
-        'eligibility',
+        // #656 O3: the Partner subscription read starts alongside the fresh staff exchange; the decision
+        // (`eligibility`) that waits for it is its own span.
+        'partner-read',
         'product-read',
+        'eligibility',
         'shop-currency',
         'preview-capture',
         'preview-verify',

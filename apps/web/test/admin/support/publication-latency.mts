@@ -15,6 +15,7 @@ import {
 import { adminAuthorityExpiry } from '../../../src/server/admin/auth.ts';
 import type { AdminActor } from '../../../src/server/admin/contracts.ts';
 import { handleAdminRequest } from '../../../src/server/admin/http.ts';
+import { createInspectionGate } from '../../../src/server/admin/inspection-gate.ts';
 import { createMerchantPublicationPreviews } from '../../../src/server/admin/merchant-previews.ts';
 import {
   createPublicationReleaseRefresh,
@@ -243,6 +244,8 @@ export type PreCommandModel = {
   subscriptionFails?: () => boolean;
   /** The image's inspected width; the draft says 800. */
   inspectedWidth?: () => number;
+  /** The product image read's rounds (1 by default); an aborted read stops at the next round. */
+  imageReadRounds?: number;
 };
 export const STAGING_PRE_COMMAND: PreCommandModel = {
   authenticationRounds: 5,
@@ -568,10 +571,28 @@ export async function firstPublication(
   // Effects the gates must precede: preview rows, claims and stored objects, and preparation.
   const effects: { label: string; at: number }[] = [];
   const effect = (label: string) => effects.push({ label, at: performance.now() });
+  let previewRowReads = 0;
+  // As production.ts: one private decoder per web instance, which the read-ahead uses only while it is free.
+  const inspection = createInspectionGate(async (bytes) => {
+    for (let round = 0; round < (preCommand?.inspectionRounds ?? 0); round++) await count('inspection');
+    return {
+      version: 'm6-inspection-v1',
+      mimeType: 'image/png',
+      width: preCommand?.inspectedWidth?.() ?? 800,
+      height: 900,
+      originalSha256: createHash('sha256').update(bytes).digest('hex'),
+      preview: Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      previewMimeType: 'image/png',
+    };
+  });
   const previews = preCommand
     ? createMerchantPublicationPreviews({
         store: {
           ...core.merchantPreviews,
+          get: (...args) => {
+            previewRowReads++;
+            return core.merchantPreviews.get(...args);
+          },
           prepare: (...args) => {
             effect('preview row');
             return core.merchantPreviews.prepare(...args);
@@ -617,22 +638,18 @@ export async function firstPublication(
             variantsTruncated: false,
           };
         },
-        readImage: async () => {
-          await count('product image read');
+        readImage: async (_product, _id, signal) => {
+          for (let round = 0; round < (preCommand.imageReadRounds ?? 1); round++) {
+            if (signal?.aborted) {
+              events.push({ label: 'product image read aborted', at: performance.now() });
+              throw new Error('Synthetic image read aborted');
+            }
+            await count('product image read');
+          }
           return imageBytes;
         },
-        inspect: async (bytes) => {
-          for (let round = 0; round < preCommand.inspectionRounds; round++) await count('inspection');
-          return {
-            version: 'm6-inspection-v1',
-            mimeType: 'image/png',
-            width: preCommand.inspectedWidth?.() ?? 800,
-            height: 900,
-            originalSha256: createHash('sha256').update(bytes).digest('hex'),
-            preview: Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]),
-            previewMimeType: 'image/png',
-          };
-        },
+        inspect: inspection.inspect,
+        inspectAhead: inspection.inspectAhead,
       })
     : undefined;
   let preparations = 0;
@@ -760,6 +777,8 @@ export async function firstPublication(
     events,
     effects,
     preparations: () => preparations,
+    /** Preview row lookups (capture's, and the read-ahead's). */
+    previewRowReads: () => previewRowReads,
     rounds: () => rounds,
     status: () => status,
     /** A merchant change in Shopify: the product's status, or its removal from one sales channel. */

@@ -677,15 +677,16 @@ async function handleAuthenticatedAdminRequest(
             authorityUntilMs: acceptedAtMs + PUBLICATION_REQUEST_DEADLINE_MS,
           }),
         );
-        // #656 O3: the publish reads that have no effect run alongside that exchange instead of after it. Publish
-        // decides with them only once the exchange has confirmed the staff member, and a refused request
-        // answers only after they settle, so none outlives it.
+        // #656 O3: the publish reads that have no effect run alongside that exchange instead of after it (the
+        // route actor may edit: checked above). Publish decides with them only once the exchange has confirmed
+        // the staff member. A refused request stops them and answers once they settle, so none outlives it.
         const readAhead = services.configs.readAhead?.(actor, route.productId, {
           configId,
           draftVersion,
           idempotencyKey: key,
         });
         const refused = async (response: Response) => {
+          readAhead?.abort();
           await readAhead?.settled;
           return response;
         };
@@ -693,6 +694,7 @@ async function handleAuthenticatedAdminRequest(
         try {
           fresh = await authenticating;
         } catch (error) {
+          readAhead?.abort();
           await readAhead?.settled;
           throw error;
         }
