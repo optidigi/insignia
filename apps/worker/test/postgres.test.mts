@@ -175,3 +175,53 @@ test('pg-boss retry after quarantine retains pending receipt and active installa
     await pool.end();
   }
 });
+
+test('a pg-boss error from dropped connections faults the queue until its probe passes again', {
+  skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
+  timeout: 30_000,
+}, async () => {
+  const connectionString = process.env.DATABASE_URL;
+  assert.ok(connectionString);
+  await installQueue(connectionString, schema);
+  // Tagged so the test drops only this queue's connections, as a Postgres restart would.
+  const tagged = new URL(connectionString);
+  tagged.searchParams.set('application_name', 'insignia_queue_fault_test');
+  const queue = createPgBossRuntime({
+    connectionString: tagged.href,
+    schema,
+    webhookHandoff: queueBoundaryHandoff,
+    credentialKeysReady: true,
+  });
+  const admin = new Pool({ connectionString, max: 1 });
+  let faults = 0;
+  queue.onFault(() => faults++);
+  try {
+    await queue.start();
+    await queue.work({
+      async processInbox() {
+        throw new Error('unexpected webhook job');
+      },
+      async refreshCredential() {
+        throw new Error('unexpected refresh job');
+      },
+    });
+    assert.equal(queue.durableReady, true);
+    const deadline = Date.now() + 10_000;
+    while (faults === 0 && Date.now() < deadline) {
+      await admin.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'insignia_queue_fault_test'`,
+      );
+      await delay(100);
+    }
+    assert.ok(faults > 0, 'pg-boss emitted no error for its dropped connections');
+    assert.equal(queue.durableReady, false);
+    assert.equal(await queue.checkDurableReady(), false);
+    // pg-boss heals the drop itself: the pool opens new connections, so the probe passes and clears the fault.
+    assert.equal(await queue.recoverFromFault(), true);
+    assert.equal(queue.durableReady, true);
+    assert.equal(await queue.checkDurableReady(), true);
+  } finally {
+    await queue.stop();
+    await admin.end();
+  }
+});

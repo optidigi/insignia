@@ -119,6 +119,7 @@ if (process.argv.includes('--diagnostic')) {
     handlers: createDurableWorkerHandlers(core, transport, purchaseRunner),
     port,
     host: healthHost,
+    queueFault: { cleanup: () => core.close() },
   }).catch((error: unknown) => exitAfterFailedStart(error, { cleanup: () => core.close() }));
   console.log(JSON.stringify({ url: running.url, durableReady: running.durableReady }));
   const lifecycle = createUninstallEnrollmentReconciliation({

@@ -15,6 +15,8 @@ const EVENTS = new Set([
   'worker_started',
   'worker_stopped',
   'worker_start_failed',
+  'worker_queue_fault_recovered',
+  'worker_queue_fault_exit',
   'webhook_enqueued',
   'webhook_process_ok',
   'webhook_process_deferred',
@@ -53,6 +55,10 @@ export type RuntimeEvent =
   | 'worker_started'
   | 'worker_stopped'
   | 'worker_start_failed'
+  /** Info: a queue that pg-boss reported faulted passed its readiness probe again; /ready returns to 200. */
+  | 'worker_queue_fault_recovered'
+  /** Error: the queue stayed faulted past its recovery window; the worker stops and exits 1 so it is restarted. */
+  | 'worker_queue_fault_exit'
   | 'webhook_enqueued'
   | 'webhook_process_ok'
   /** Info: the attempt left the delivery for a later attempt (not due, held or unverified); not processed. */
