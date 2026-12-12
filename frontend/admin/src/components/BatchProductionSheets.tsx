@@ -20,11 +20,14 @@ export default function BatchProductionSheets({
   disabled,
   deny,
   compact = false,
+  describedBy,
 }: {
   purchases: PurchaseView[];
   disabled: boolean;
   deny(error: unknown): void;
   compact?: boolean;
+  /** Id of the element that explains why the trigger is disabled. */
+  describedBy?: string;
 }) {
   const id = useId();
   const localization = useAdminLocale();
@@ -197,11 +200,12 @@ export default function BatchProductionSheets({
           commandFor={id}
           command="--show"
           disabled={disabled}
+          describedBy={describedBy}
         >
           {translateUi('exports:batchProductionSheets.productionSheets')}
         </AdminActionChip>
       ) : (
-        <s-button icon="print" commandFor={id} command="--show" disabled={disabled}>
+        <s-button icon="print" commandFor={id} command="--show" disabled={disabled} aria-describedby={describedBy}>
           {translateUi('exports:batchProductionSheets.productionSheets')}
         </s-button>
       )}

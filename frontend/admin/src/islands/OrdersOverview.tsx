@@ -33,6 +33,8 @@ import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 
 import { initialOrdersState, ordersReducer, type ServerQuery } from './orders-overview-state';
 
+const PRODUCTION_TOOLS_NOTE_ID = 'orders-production-tools-note';
+
 function isArtworkFilter(value: string): value is ArtworkFilter {
   return value === 'all' || value === 'needed' || value === 'complete' || value === 'unavailable';
 }
@@ -145,6 +147,7 @@ function OrdersOverview({
   monthlyBilling = false,
 }: { supportsServerQueries?: boolean; monthlyBilling?: boolean }) {
   const { productionTools, productionToolsUpgrade } = useMonthlyBilling(monthlyBilling);
+  const productionToolsNoteId = productionToolsUpgrade ? PRODUCTION_TOOLS_NOTE_ID : undefined;
   // Production queries cover the whole retained matching dataset; local examples remain isolated.
   const serverQueries =
     supportsServerQueries ||
@@ -366,10 +369,10 @@ function OrdersOverview({
       </div>
       <div class="resource-selection-actions orders-selection-actions">
         <div class="orders-export-action" ref={productionAction}>
-          <BatchProductionSheets purchases={selected} disabled={!productionTools || !exportable || busy || status !== 'ready'} deny={denyBulk} compact />
+          <BatchProductionSheets purchases={selected} disabled={!productionTools || !exportable || busy || status !== 'ready'} deny={denyBulk} compact describedBy={productionToolsNoteId} />
         </div>
         <div class="orders-export-action" ref={archiveAction}>
-          <ArtworkArchiveDownload purchases={selected} disabled={!productionTools || !exportable || busy || status !== 'ready'} deny={denyBulk} compact />
+          <ArtworkArchiveDownload purchases={selected} disabled={!productionTools || !exportable || busy || status !== 'ready'} deny={denyBulk} compact describedBy={productionToolsNoteId} />
         </div>
         <div class="orders-mobile-selection-actions">
           <AdminActionChip
@@ -382,6 +385,7 @@ function OrdersOverview({
           <s-menu id="orders-mobile-selection-actions" accessibilityLabel={t('orders:actions.selectionActions')}>
             <s-button
               disabled={!productionTools || !exportable || busy || status !== 'ready'}
+              aria-describedby={productionToolsNoteId}
               onClick={() =>
                 productionAction.current
                   ?.querySelector<HTMLElement>(
@@ -394,6 +398,7 @@ function OrdersOverview({
             </s-button>
             <s-button
               disabled={!productionTools || !exportable || busy || status !== 'ready'}
+              aria-describedby={productionToolsNoteId}
               onClick={() =>
                 archiveAction.current
                   ?.querySelector<HTMLElement>(
@@ -443,7 +448,7 @@ function OrdersOverview({
       )}
       {!hasLoaded && busy && <OrdersTableSkeleton />}
       {productionToolsUpgrade && hasLoaded && !firstRun && status !== 'denied' && (
-        <s-paragraph color="subdued">
+        <s-paragraph id={PRODUCTION_TOOLS_NOTE_ID} color="subdued">
           {t('orders:actions.productionToolsProOnly')}{' '}
           <s-link href="/admin/settings/billing">{t('orders:actions.seePlansInBilling')}</s-link>
         </s-paragraph>

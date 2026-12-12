@@ -1381,19 +1381,27 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   const note = 'Production sheets and artwork downloads are part of Insignia Pro.';
   const hint = page.locator('s-paragraph').filter({ hasText: note });
   const link = page.locator('s-link[href="/admin/settings/billing"]');
+  const noteId = 'orders-production-tools-note';
+  const billed = () => page.waitForResponse((response) => response.url().endsWith('/api/admin/billing'));
   const exports = page.locator('.orders-export-action button.admin-action-chip');
 
   // Free or Standard: the exports stay disabled and the page says why.
   await page.goto(`${base}/admin/orders`);
   await hint.waitFor();
+  assert.equal(await hint.getAttribute('id'), noteId);
   assert.equal(await link.innerText(), 'See plans in Billing');
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
   await exports.first().waitFor();
-  for (const button of await exports.all()) assert.equal(await button.isDisabled(), true);
+  for (const button of await exports.all()) {
+    assert.equal(await button.isDisabled(), true);
+    assert.equal(await button.getAttribute('aria-describedby'), noteId);
+  }
 
   // A stale or unrecognized plan leaves `logoLater` out: exports still disabled, but no Pro note.
   billing = { productionTools: false };
+  let response = billed();
   await page.reload();
+  await response;
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await hint.count(), 0);
@@ -1401,8 +1409,17 @@ test('the orders list names Insignia Pro for disabled exports only when the know
 
   // Pro: no note.
   billing = { productionTools: true, logoLater: true };
+  response = billed();
   await page.reload();
+  await response;
   await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().waitFor();
   await page.waitForLoadState('networkidle');
   assert.equal(await hint.count(), 0);
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await exports.first().waitFor();
+  assert.equal(await exports.count(), 2);
+  for (const button of await exports.all()) {
+    assert.equal(await button.isEnabled(), true);
+    assert.equal(await button.getAttribute('aria-describedby'), null);
+  }
 });

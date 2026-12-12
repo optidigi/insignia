@@ -17,6 +17,7 @@ export default function AdminActionChip({
   loading = false,
   commandFor,
   command,
+  describedBy,
   onClick,
 }: {
   children?: ComponentChildren;
@@ -28,6 +29,8 @@ export default function AdminActionChip({
   loading?: boolean;
   commandFor?: string;
   command?: ActionChipCommand;
+  /** Id of the element that explains the control, e.g. why it is disabled. */
+  describedBy?: string;
   onClick?: ActionChipClick;
 }) {
   const { t } = useAdminLocale();
@@ -65,6 +68,7 @@ export default function AdminActionChip({
       class={`admin-action-chip${iconOnly ? ' admin-action-chip-icon-only' : ''}${hasTrailingIcon ? ' admin-action-chip-with-trailing-icon' : ''}`}
       aria-label={label}
       aria-controls={commandFor}
+      aria-describedby={describedBy}
       aria-haspopup={commandFor ? (command === '--show' ? 'dialog' : 'menu') : undefined}
       aria-expanded={tracksMenu ? expanded : undefined}
       aria-busy={loading ? 'true' : undefined}
