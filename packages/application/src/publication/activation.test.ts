@@ -51,6 +51,9 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
   let delayFinalDay = false;
   let busyCalendar = false;
   let delayRestorationProjection = false;
+  let reactivateDuringProjection = false;
+  let failProjection = false;
+  let failSnapshot = false;
   let finalDayReads = 0;
   let midnightClockRead: number | null = null;
   let clockReads = 0;
@@ -145,7 +148,10 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
     observedAt: now.toISOString(),
   };
   const availability: ProductAvailabilityHoldPort = {
-    snapshot: async () => current,
+    snapshot: async () => {
+      if (failSnapshot) throw new AvailabilityProviderUnavailableError('provider_unavailable');
+      return current;
+    },
     acquire: async (_scope, hold) => {
       if (hold.version !== 'm5-availability-hold-v3') throw new Error('synthetic operation requires v3');
       if (crashBeforeAcquire) {
@@ -178,7 +184,7 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
         },
       };
     },
-    observe: async (_scope, hold) => {
+    observe: async (_scope, hold, reuse) => {
       if (hold.version !== 'm5-availability-hold-v3') throw new Error('synthetic operation requires v3');
       observations++;
       if (failObservations > 0) {
@@ -186,13 +192,17 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
         if (observationFailure === 'deterministic') throw new Error('synthetic deterministic observation failure');
         throw new AvailabilityProviderUnavailableError('throttled');
       }
-      return current.state === 'unavailable'
+      // Models the port's read reuse (#656): a caller's own read from earlier in the step, with no status
+      // write since, stands in for a new read, so a merchant change after that read is not seen.
+      const read = reuse as ProductAvailabilitySnapshot | undefined;
+      const seen = read ?? current;
+      return seen.state === 'unavailable'
         ? {
             kind: 'HELD',
-            current: { ...current, observedAt: clock.toISOString(), receivedAt: clock.toISOString() },
-            hold: { ...hold, held: current },
+            current: read ?? { ...current, observedAt: clock.toISOString(), receivedAt: clock.toISOString() },
+            hold: { ...hold, held: seen },
           }
-        : { kind: 'CONFLICT', current };
+        : { kind: 'CONFLICT', current: seen };
     },
     restore: async (_scope, hold) => {
       if (hold.version !== 'm5-availability-hold-v3') throw new Error('new synthetic operation requires v3');
@@ -292,6 +302,7 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
   let functionReads = 0;
   let missingDeployment = false;
   let driftOnFinal = false;
+  let failReleaseReadAt: number | null = null;
   let rollsDay = false;
   let dayReads = 0;
   const store = {
@@ -370,6 +381,7 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
         trustedEvidence: { read: async () => attestation },
         observeFunctions: async () => {
           functionReads++;
+          if (functionReads === failReleaseReadAt) throw new Error('synthetic Function read failure');
           return {
             transform: 'present',
             validation: missingDeployment ? 'missing' : 'present',
@@ -377,7 +389,18 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
           };
         },
         observeProjection: async () => {
-          if (delayRestorationProjection && candidate.status === 'activated') clock = new Date(now.getTime() + 2000);
+          if (failProjection) throw new Error('synthetic projection read failure');
+          // The merchant reactivates the product while the projection read is in flight.
+          if (reactivateDuringProjection) {
+            reactivateDuringProjection = false;
+            await new Promise((resolve) => setImmediate(resolve));
+            current = { ...current, state: 'available', providerUpdatedAt: '2026-10-01T11:04:00.000Z' };
+          }
+          // A slow read finishes 2 s later, after the release reads started with it (#656) are checked.
+          if (delayRestorationProjection && candidate.status === 'activated') {
+            await new Promise((resolve) => setImmediate(resolve));
+            clock = new Date(now.getTime() + 2000);
+          }
           return { projection, observedAt: clock.toISOString() };
         },
         currentDay: (_candidate, at) => {
@@ -539,6 +562,15 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
     set delayRestorationProjection(value: boolean) {
       delayRestorationProjection = value;
     },
+    set reactivateDuringProjection(value: boolean) {
+      reactivateDuringProjection = value;
+    },
+    set failProjection(value: boolean) {
+      failProjection = value;
+    },
+    set failSnapshot(value: boolean) {
+      failSnapshot = value;
+    },
     set delayFinalDay(value: boolean) {
       delayFinalDay = value;
     },
@@ -603,6 +635,10 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
     },
     set driftOnFinal(value: boolean) {
       driftOnFinal = value;
+    },
+    /** Fails only the Function read this many reads from now (1 = the next one). */
+    failReleaseRead: (after: number) => {
+      failReleaseReadAt = functionReads + after;
     },
     set crashBeforeAcquire(value: boolean) {
       crashBeforeAcquire = value;
@@ -937,6 +973,93 @@ describe('production activation coordinator with injected synthetic boundary fix
     f.phase = 'activation-pending';
     f.projection = { synthetic: 'drift' };
     expect((await f.advance()).kind).toBe('OPERATOR_HOLD');
+    expect(f.evidence).toBeNull();
+    expect(f.restores).toBe(0);
+  });
+});
+
+describe('#656 review: overlapped activation reads keep the hold and release order', () => {
+  it.each(['with its acquisition', 'on an earlier hold'] as const)(
+    'a merchant reactivating the product during the projection read stops a decision %s',
+    async (when) => {
+      const f = fixture();
+      if (when === 'on an earlier hold') {
+        f.phase = 'prepared';
+        expect((await f.advance()).kind).toBe('WAITING_HOLD');
+        expect((await f.advance()).kind).toBe('HELD');
+        f.phase = 'activation-pending';
+      } else expect((await f.advance()).kind).toBe('WAITING_HOLD');
+      f.reactivateDuringProjection = true;
+      // The final hold check reads the product after the projection read; neither an earlier read of
+      // this step nor one started with the projection read may stand in for it.
+      expect((await f.advance()).kind).toBe('OPERATOR_HOLD');
+      expect(f.candidate.state.kind).toBe('OPERATOR_HOLD');
+      expect(f.current.state).toBe('available');
+      expect(f.evidence).toBeNull();
+      expect(f.acquisitions).toBe(1);
+      expect(f.restores).toBe(0);
+    },
+  );
+  it.each(['with its acquisition', 'on an earlier hold'] as const)(
+    'a broken hold wins over a failed final release check for a decision %s',
+    async (when) => {
+      const f = fixture();
+      if (when === 'on an earlier hold') {
+        f.phase = 'prepared';
+        expect((await f.advance()).kind).toBe('WAITING_HOLD');
+        expect((await f.advance()).kind).toBe('HELD');
+        f.phase = 'activation-pending';
+      } else expect((await f.advance()).kind).toBe('WAITING_HOLD');
+      f.reactivateDuringProjection = true;
+      // The first release check passes; only the final one, read together with the hold, fails.
+      f.failReleaseRead(2);
+      expect((await f.advance()).kind).toBe('OPERATOR_HOLD');
+      expect(f.candidate.state.kind).toBe('OPERATOR_HOLD');
+      expect(f.current.state).toBe('available');
+      expect(f.evidence).toBeNull();
+      expect(f.restores).toBe(0);
+    },
+  );
+  it.each(['same mode', 'first publication on an earlier hold'] as const)(
+    'when the release check and the projection read both fail, a %s decision waits for the release',
+    async (when) => {
+      const f = fixture(when === 'same mode' ? 'required' : null);
+      if (when !== 'same mode') {
+        f.phase = 'prepared';
+        expect((await f.advance()).kind).toBe('WAITING_HOLD');
+        expect((await f.advance()).kind).toBe('HELD');
+        f.phase = 'activation-pending';
+      }
+      f.attestation = null;
+      f.failProjection = true;
+      expect((await f.advance()).kind).toBe('WAITING_RELEASE');
+      expect(f.candidate.state.kind).toBe('WAITING_RELEASE');
+      expect(f.evidence).toBeNull();
+    },
+  );
+  it('when the release check and the pre-hold snapshot both fail, publication waits for the release', async () => {
+    const f = fixture();
+    f.attestation = null;
+    f.failSnapshot = true;
+    expect((await f.advance()).kind).toBe('WAITING_RELEASE');
+    expect(f.candidate.state).toMatchObject({ kind: 'WAITING_RELEASE', hold: null });
+    expect(f.acquisitions).toBe(0);
+  });
+  it('a decision during a release outage still observes its hold and stops on an external change', async () => {
+    const f = fixture();
+    f.phase = 'prepared';
+    expect((await f.advance()).kind).toBe('WAITING_HOLD');
+    expect((await f.advance()).kind).toBe('HELD');
+    f.phase = 'activation-pending';
+    f.attestation = null;
+    const observed = f.observations;
+    expect((await f.advance()).kind).toBe('WAITING_RELEASE');
+    expect(f.observations).toBe(observed + 1);
+    expect(f.candidate.state).toMatchObject({ kind: 'WAITING_RELEASE', hold: { held: { state: 'unavailable' } } });
+    // The merchant reactivates the product while the release is still unavailable.
+    f.drift();
+    expect((await f.advance()).kind).toBe('OPERATOR_HOLD');
+    expect(f.candidate.state.kind).toBe('OPERATOR_HOLD');
     expect(f.evidence).toBeNull();
     expect(f.restores).toBe(0);
   });

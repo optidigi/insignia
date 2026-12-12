@@ -24,7 +24,7 @@ import { selectedMediaUrlsValid } from '../selected-product-media-urls.ts';
 import { AdminAuthenticationBusyError, type AdminAuthenticationOptions, AdminRecoveryAuthorityError } from './auth.ts';
 import { CatalogQueryError } from './catalog-query.ts';
 import { configStage, timeConfigRequest } from './config-timing.ts';
-import type { AdminActor, AdminServices, CommandOutcome, ConfigRejectionAction } from './contracts.js';
+import type { AdminActor, AdminServices, CatalogProduct, CommandOutcome, ConfigRejectionAction } from './contracts.js';
 import { MethodAuthorizationError, MethodCurrencyConflictError } from './methods.ts';
 import { publicationStage, timePublication } from './publication-timing.ts';
 import { requestCorrelationId } from './request-context.ts';
@@ -586,6 +586,7 @@ async function handleAuthenticatedAdminRequest(
     // create need only the product's identity and the shop currency: one light read, handed to the command so it
     // reads neither again (#713). Every other command keeps the full product read.
     let identity: CatalogProductIdentity | undefined;
+    let source: CatalogProduct | undefined;
     if (creating || saving) {
       nameConfigOperation(creating ? 'create' : 'save');
       identity = await configStage('product-read', () =>
@@ -595,10 +596,11 @@ async function handleAuthenticatedAdminRequest(
       );
       if (identity.product?.id !== route.productId) return adminJson(404, { error: 'Product not found' });
     } else {
-      const source = await readWithCurrentGrant(request, services, actor, (current) =>
+      const read = await readWithCurrentGrant(request, services, actor, (current) =>
         services.catalog.get(current, route.productId),
       );
-      if (!source || source.id !== route.productId) return adminJson(404, { error: 'Product not found' });
+      if (!read || read.id !== route.productId) return adminJson(404, { error: 'Product not found' });
+      source = read;
     }
     if (request.method === 'POST' && body.action === 'choose-free-product') {
       if (
@@ -684,6 +686,8 @@ async function handleAuthenticatedAdminRequest(
           configId,
           draftVersion,
           idempotencyKey: key,
+          // Publish reuses the route's own product read instead of reading it again (#656).
+          ...(source ? { product: source } : {}),
           ...(request.headers.has('X-Insignia-Setup-Authority')
             ? { authority: request.headers.get('X-Insignia-Setup-Authority')! }
             : {}),

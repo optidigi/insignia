@@ -36,11 +36,20 @@ export const database = process.env.DATABASE_URL;
 // Every synthetic provider call waits this long, so the request time reflects its serial provider work.
 export const latencyMs = Number(process.env.PUBLICATION_LATENCY_MS ?? 100);
 export const delay = () => new Promise((resolve) => setTimeout(resolve, latencyMs));
-// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS.
-export const LARGEST_STEP_ROUNDS = 15;
+// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS. It was 13 before
+// #656 slice O1 (bounded at 15 then) and is 8 since.
+export const LARGEST_STEP_ROUNDS = 8;
 
-/** Production's measured Admin call latency: a first publication's 69 rounds took ~24 s. */
+/** #468: production's Admin call latency as measured in November 2026, 350 ms a call. The timing tests
+ * run at it as the conservative figure; at this rate 69 serial rounds are ~24 s of provider wait. */
 export const VIRTUAL_CALL_MS = 350;
+/** #656: production's later, lower measurement. A first publication of 69 rounds took about 14.8 s
+ * server-side, about 155 ms a serial round. Used only for the diagnostic estimate; the timing tests keep
+ * VIRTUAL_CALL_MS, and the round count is what the latency test bounds. */
+export const PRODUCTION_ROUND_MS = 155;
+/** #656: the first publication's serial provider rounds. 69 before slice O1 dropped or overlapped
+ * redundant reads; every hold-safety read before a write is kept. */
+export const FIRST_PUBLICATION_ROUNDS = 54;
 /** A trusted release collection (spec: ~4.5–6 s). */
 export const COLLECTION_MS = 5_000;
 /** How much earlier than its delay (real ms) the model's refresh timers fire; see releaseModel. */
@@ -279,20 +288,22 @@ export async function firstPublication(
   let afterWrite: ((label: string) => void) | undefined;
   // Runs as each provider call starts, inside a publication step.
   let beforeCall: ((label: string) => void) | undefined;
-  // A round is a stretch of time with at least one provider call in flight: calls made
-  // concurrently share a round, so rounds x latency is the request's provider wait.
-  let inFlight = 0;
+  // A round is one call latency of serial provider wait. Calls started together (within half a
+  // latency of the round's first call) share it; a call started later opens the next round, even
+  // while an overlapping read started a round earlier is still in flight (#656). So rounds x
+  // latency is the request's provider wait.
   let rounds = 0;
+  let roundStartedAt = Number.NEGATIVE_INFINITY;
   const count = async (label: string) => {
     if (grantRevoked) throw new PublicationAdminError('unauthorized');
     beforeCall?.(label);
     calls.set(label, (calls.get(label) ?? 0) + 1);
-    if (inFlight++ === 0) rounds++;
-    try {
-      await delay();
-    } finally {
-      inFlight--;
+    const startedAt = performance.now();
+    if (startedAt - roundStartedAt >= latencyMs / 2) {
+      rounds++;
+      roundStartedAt = startedAt;
     }
+    await delay();
   };
   const cells = new Map();
   const keys = {
@@ -608,6 +619,15 @@ export async function firstPublication(
     calls,
     rounds: () => rounds,
     status: () => status,
+    /** A merchant change in Shopify: the product's status, or its removal from one sales channel. */
+    setStatus: (next: string) => {
+      status = next;
+      version++;
+    },
+    unpublish: (channel: number) => {
+      channels.splice(channels.indexOf(channel), 1);
+      version++;
+    },
     removeRegistration: () => cells.delete('registration'),
     actor: () => actor,
     session: (next: Partial<AdminActor>) => {
