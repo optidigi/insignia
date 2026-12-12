@@ -39,8 +39,8 @@ export const database = process.env.DATABASE_URL;
 export const latencyMs = Number(process.env.PUBLICATION_LATENCY_MS ?? 100);
 export const delay = () => new Promise((resolve) => setTimeout(resolve, latencyMs));
 // #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS. It was 13 before
-// #656 slice O1 (bounded at 15 then) and is 8 since.
-export const LARGEST_STEP_ROUNDS = 8;
+// #656 slice O1 (bounded at 15 then), 8 after O1, and is 4 since O2 read each hold check in one document.
+export const LARGEST_STEP_ROUNDS = 4;
 
 /** #468: production's Admin call latency as measured in November 2026, 350 ms a call. The timing tests
  * run at it as the conservative figure; at this rate 69 serial rounds are ~24 s of provider wait. */
@@ -50,8 +50,9 @@ export const VIRTUAL_CALL_MS = 350;
  * VIRTUAL_CALL_MS, and the round count is what the latency test bounds. */
 export const PRODUCTION_ROUND_MS = 155;
 /** #656: the first publication's serial provider rounds. 69 before slice O1 dropped or overlapped
- * redundant reads; every hold-safety read before a write is kept. */
-export const FIRST_PUBLICATION_ROUNDS = 54;
+ * redundant reads (every hold-safety read before a write is kept), 54 after it, and 33 since O2 reads
+ * each availability check's product and sales channels in one aliased document. */
+export const FIRST_PUBLICATION_ROUNDS = 33;
 /** A trusted release collection (spec: ~4.5–6 s). */
 export const COLLECTION_MS = 5_000;
 /** How much earlier than its delay (real ms) the model's refresh timers fire; see releaseModel. */
@@ -321,6 +322,8 @@ export async function firstPublication(
   let afterWrite: ((label: string) => void) | undefined;
   // Runs as each provider call starts, inside a publication step.
   let beforeCall: ((label: string) => void) | undefined;
+  // Runs as each provider call's latency ends, before it answers.
+  let afterCall: ((label: string) => void) | undefined;
   // A round is one call latency of serial provider wait. Calls started together (within half a
   // latency of the round's first call) share it; a call started later opens the next round, even
   // while an overlapping read started a round earlier is still in flight (#656). So rounds x
@@ -340,6 +343,7 @@ export async function firstPublication(
       roundStartedAt = startedAt;
     }
     await delay();
+    afterCall?.(label);
   };
   const cells = new Map();
   const keys = {
@@ -418,31 +422,30 @@ export async function firstPublication(
         afterWrite?.('product status write');
         return Response.json({ data: { productUpdate: { product: product(), userErrors: [] } } });
       }
-      await count(body.query.includes('publication(id:') ? 'sales channel read' : 'product availability read');
-      return Response.json({
-        data: {
-          shop: { id: `gid://shopify/Shop/${providerShop}` },
-          currentAppInstallation: {
-            app: { apiKey: clientId },
-            accessScopes: [{ handle: 'read_products' }, { handle: 'write_products' }, { handle: 'read_publications' }],
-          },
-          node: product(),
-          ...(body.query.includes('publication(id:')
-            ? {
-                publication: {
-                  __typename: 'Publication',
-                  id: body.variables.publicationId,
-                  autoPublish: true,
-                  supportsFuturePublishing: true,
-                  includedProducts: {
-                    nodes: [{ id: `gid://shopify/Product/${productId}` }],
-                    pageInfo: { hasNextPage: false, hasPreviousPage: false },
-                  },
-                },
-              }
-            : {}),
+      // #656 O2: one aliased document reads the product (`productId`) and its sales channels (a0, a1, ...);
+      // a document without the product reads further channels only.
+      await count(body.variables.productId === undefined ? 'sales channel read' : 'product availability read');
+      const data: Record<string, unknown> = {
+        shop: { id: `gid://shopify/Shop/${providerShop}` },
+        currentAppInstallation: {
+          app: { apiKey: clientId },
+          accessScopes: [{ handle: 'read_products' }, { handle: 'write_products' }, { handle: 'read_publications' }],
         },
-      });
+      };
+      if (body.variables.productId !== undefined) data.node = product();
+      for (const [key, id] of Object.entries(body.variables))
+        if (/^a[0-9]+$/.test(key))
+          data[key] = {
+            __typename: 'Publication',
+            id,
+            autoPublish: true,
+            supportsFuturePublishing: true,
+            includedProducts: {
+              nodes: [{ id: `gid://shopify/Product/${productId}` }],
+              pageInfo: { hasNextPage: false, hasPreviousPage: false },
+            },
+          };
+      return Response.json({ data });
     }
   }
   const object = (kind: 'transform' | 'validation'): FunctionArtifactIdentity => ({
@@ -808,6 +811,9 @@ export async function firstPublication(
     },
     beforeCall: (hook: (label: string) => void) => {
       beforeCall = hook;
+    },
+    afterCall: (hook: (label: string) => void) => {
+      afterCall = hook;
     },
     steps,
     timings,

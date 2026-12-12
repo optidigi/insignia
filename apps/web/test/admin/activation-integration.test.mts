@@ -182,11 +182,15 @@ for (const ending of [
                 ],
               },
               node: product(),
-              ...(body.query.includes('publication(id:')
-                ? {
-                    publication: {
+              // #656 O2: the product and its direct anchor reads (aliases a0, a1, ...) in one document.
+              ...Object.fromEntries(
+                Object.entries(body.variables)
+                  .filter(([key]) => /^a[0-9]+$/.test(key))
+                  .map(([key, id]) => [
+                    key,
+                    {
                       __typename: 'Publication',
-                      id: body.variables.publicationId,
+                      id,
                       autoPublish: true,
                       supportsFuturePublishing: true,
                       includedProducts: {
@@ -194,8 +198,8 @@ for (const ending of [
                         pageInfo: { hasNextPage: false, hasPreviousPage: false },
                       },
                     },
-                  }
-                : {}),
+                  ]),
+              ),
             },
           });
         },

@@ -139,9 +139,41 @@ const IDENTITY = `shop { id } currentAppInstallation { app { apiKey } accessScop
 const PRODUCT_FIELDS = `__typename id status updatedAt publishedAt onlineStoreUrl
  resourcePublications(first:250, onlyPublished:false) { nodes { isPublished publishDate publication { id } } pageInfo { hasNextPage hasPreviousPage } }`;
 const READ = `query InsigniaAvailabilityV3Product($productId:ID!) { ${IDENTITY} node(id:$productId) { ... on Product { ${PRODUCT_FIELDS} } } }`;
+const ANCHOR_FIELDS = `__typename id autoPublish supportsFuturePublishing
+ includedProducts(first:2, query:$productQuery) { nodes { id } pageInfo { hasNextPage hasPreviousPage } }`;
 const ANCHOR = `query InsigniaAvailabilityV3Anchor($publicationId:ID!, $productQuery:String!) { ${IDENTITY}
- publication(id:$publicationId) { __typename id autoPublish supportsFuturePublishing
- includedProducts(first:2, query:$productQuery) { nodes { id } pageInfo { hasNextPage hasPreviousPage } } } }`;
+ publication(id:$publicationId) { ${ANCHOR_FIELDS} } }`;
+/** #656 O2: the most direct anchor reads one aliased document carries. With the product read, a document's
+ * requested cost is at most 604 of Shopify's 1,000 points per query (the test computes it from the text). */
+export const AVAILABILITY_V3_ANCHORS_PER_DOCUMENT = 16;
+const alias = (index: number) => `a${index}`;
+/** The exact-ID reads as one static document per anchor count: the product read (when `product`) and
+ * `count` direct anchor reads under the aliases a0, a1, ... with matching variables. */
+function aliasedDocument(product: boolean, count: number): string {
+  const variables = [
+    ...(product ? ['$productId:ID!'] : []),
+    ...(count ? ['$productQuery:String!'] : []),
+    ...Array.from({ length: count }, (_, i) => `$${alias(i)}:ID!`),
+  ];
+  const anchors = Array.from(
+    { length: count },
+    (_, i) => ` ${alias(i)}: publication(id:$${alias(i)}) { ${ANCHOR_FIELDS} }`,
+  );
+  return `query ${product ? 'InsigniaAvailabilityV3Product' : 'InsigniaAvailabilityV3Anchors'}(${variables.join(', ')}) { ${IDENTITY}${
+    product ? ` node(id:$productId) { ... on Product { ${PRODUCT_FIELDS} } }` : ''
+  }${anchors.join('')} }`;
+}
+const PRODUCT_DOCUMENTS = Array.from({ length: AVAILABILITY_V3_ANCHORS_PER_DOCUMENT + 1 }, (_, n) =>
+  aliasedDocument(true, n),
+);
+const ANCHOR_DOCUMENTS = Array.from({ length: AVAILABILITY_V3_ANCHORS_PER_DOCUMENT + 1 }, (_, n) =>
+  aliasedDocument(false, n),
+);
+/** The documents an aliased read may send, for tests (cost and shape). */
+export const availabilityV3ReadDocuments = (): { product: readonly string[]; anchors: readonly string[] } => ({
+  product: PRODUCT_DOCUMENTS,
+  anchors: ANCHOR_DOCUMENTS.slice(1),
+});
 const UPDATE = `mutation InsigniaAvailabilityV3Status($product:ProductUpdateInput!) { productUpdate(product:$product) { product { ${PRODUCT_FIELDS} } userErrors { field message } } }`;
 function productProjection(raw: unknown, productId: string) {
   const p = record(raw);
@@ -183,7 +215,12 @@ function productProjection(raw: unknown, productId: string) {
   };
 }
 export function createShopifyAvailabilityHoldV3Port(
-  config: Parameters<typeof createShopifyAvailabilityHoldPort>[0] & { beforeWrite?: () => boolean },
+  config: Parameters<typeof createShopifyAvailabilityHoldPort>[0] & {
+    beforeWrite?: () => boolean;
+    /** 'serial' is the read before #656 O2 (one Shopify request per product read and per anchor). It is kept
+     * for the recorded production replay and the equivalence test; production uses the aliased default. */
+    readMode?: 'aliased' | 'serial';
+  },
 ): ProductAvailabilityHoldV3Port {
   const legacy = createShopifyAvailabilityHoldV2Port(config);
   const now = config.now ?? (() => new Date());
@@ -449,53 +486,34 @@ export function createShopifyAvailabilityHoldV3Port(
       isPublished: s.isPublished,
     })),
   });
-  async function read(
-    scope: AvailabilityScope,
-    productId: string,
-    budget: Budget,
-    required: readonly string[] = [],
-  ): Promise<ProductAvailabilitySnapshotV3> {
-    assertScope(scope, productId);
-    if (!canonicalPublicationIdsV3(required)) return fail('invalid_request');
-    const observedAt = time();
-    const first = await executeRead(scope, budget, READ, { productId });
-    identity(first, scope);
-    let projection = productProjection(first.node, productId);
-    const ids = [...new Set([...required, ...projection.effectiveVisibility.publishedPublicationIds])].sort();
-    if (ids.length > AVAILABILITY_V3_ANCHOR_LIMIT) return fail('provider_shape');
-    // The direct anchor reads are independent of each other and bracketed by the two product
-    // reads, so up to ANCHOR_READ_CONCURRENCY run at once (#436). After a failure no further read
-    // starts, every started read is drained before the first failure is rethrown, and results keep
-    // the sorted ID order.
-    const readAnchor = async (publicationId: string) => {
-      const data = await executeRead(scope, budget, ANCHOR, {
-        publicationId,
-        productQuery: `id:${productId.split('/').at(-1)}`,
-      });
-      identity(data, scope);
-      const pub = record(data.publication);
-      if (!pub || pub.__typename !== 'Publication' || pub.id !== publicationId) return fail('owner_mismatch');
-      if (typeof pub.autoPublish !== 'boolean' || typeof pub.supportsFuturePublishing !== 'boolean')
-        return fail('provider_shape');
-      const included = connection(pub.includedProducts);
-      if (included.length !== 1 || included[0]!.id !== productId) return fail('owner_mismatch');
-      return {
-        publicationId,
-        resolved: true as const,
-        productIncluded: true as const,
-        autoPublish: pub.autoPublish,
-        supportsFuturePublishing: pub.supportsFuturePublishing,
-      };
+  function anchorProjection(raw: unknown, publicationId: string, productId: string) {
+    const pub = record(raw);
+    if (!pub || pub.__typename !== 'Publication' || pub.id !== publicationId) return fail('owner_mismatch');
+    if (typeof pub.autoPublish !== 'boolean' || typeof pub.supportsFuturePublishing !== 'boolean')
+      return fail('provider_shape');
+    const included = connection(pub.includedProducts);
+    if (included.length !== 1 || included[0]!.id !== productId) return fail('owner_mismatch');
+    return {
+      publicationId,
+      resolved: true as const,
+      productIncluded: true as const,
+      autoPublish: pub.autoPublish,
+      supportsFuturePublishing: pub.supportsFuturePublishing,
     };
-    const anchors: ProductAvailabilitySnapshotV3['effectiveAnchors'][number][] = [];
+  }
+  type Anchor = ProductAvailabilitySnapshotV3['effectiveAnchors'][number];
+  /** Runs `tasks` with at most ANCHOR_READ_CONCURRENCY in flight. After a failure no further task starts,
+   * every started task is drained before the first failure is rethrown, and results keep the task order. */
+  async function bounded<T>(tasks: readonly (() => Promise<T>)[]): Promise<T[]> {
+    const results: T[] = [];
     let failure: { reason: unknown } | null = null;
     let next = 0;
     await Promise.allSettled(
-      Array.from({ length: Math.min(ANCHOR_READ_CONCURRENCY, ids.length) }, async () => {
-        while (!failure && next < ids.length) {
+      Array.from({ length: Math.min(ANCHOR_READ_CONCURRENCY, tasks.length) }, async () => {
+        while (!failure && next < tasks.length) {
           const index = next++;
           try {
-            anchors[index] = await readAnchor(ids[index]!);
+            results[index] = await tasks[index]!();
           } catch (reason) {
             failure ??= { reason };
           }
@@ -503,16 +521,17 @@ export function createShopifyAvailabilityHoldV3Port(
       }),
     );
     if (failure) throw (failure as { reason: unknown }).reason;
-    let receivedAt = time();
-    if (ids.length) {
-      const final = await executeRead(scope, budget, READ, { productId });
-      identity(final, scope);
-      const after = productProjection(final.node, productId);
-      receivedAt = time();
-      if (activationDigest(frame(projection, receivedAt)) !== activationDigest(frame(after, receivedAt)))
-        return fail('readback_mismatch');
-      projection = after;
-    }
+    return results;
+  }
+  function snapshotOf(
+    scope: AvailabilityScope,
+    productId: string,
+    required: readonly string[],
+    projection: ReturnType<typeof productProjection>,
+    anchors: Anchor[],
+    observedAt: string,
+    receivedAt: string,
+  ): ProductAvailabilitySnapshotV3 {
     const snapshot: ProductAvailabilitySnapshotV3 = {
       version: 'm5-product-availability-snapshot-v3',
       scope: { ...scope },
@@ -533,6 +552,129 @@ export function createShopifyAvailabilityHoldV3Port(
       receivedAt: Date.parse(receivedAt),
     });
     return snapshot;
+  }
+  const effectiveIds = (required: readonly string[], projection: ReturnType<typeof productProjection>) => {
+    const ids = [...new Set([...required, ...projection.effectiveVisibility.publishedPublicationIds])].sort();
+    return ids.length > AVAILABILITY_V3_ANCHOR_LIMIT ? fail('provider_shape') : ids;
+  };
+  const read = (scope: AvailabilityScope, productId: string, budget: Budget, required: readonly string[] = []) =>
+    config.readMode === 'serial'
+      ? readSerial(scope, productId, budget, required)
+      : readAliased(scope, productId, budget, required);
+  /** The read before #656 O2: one product read, the direct anchor reads, then a product readback. */
+  async function readSerial(
+    scope: AvailabilityScope,
+    productId: string,
+    budget: Budget,
+    required: readonly string[],
+  ): Promise<ProductAvailabilitySnapshotV3> {
+    assertScope(scope, productId);
+    if (!canonicalPublicationIdsV3(required)) return fail('invalid_request');
+    const observedAt = time();
+    const first = await executeRead(scope, budget, READ, { productId });
+    identity(first, scope);
+    let projection = productProjection(first.node, productId);
+    const ids = effectiveIds(required, projection);
+    // The direct anchor reads are independent of each other and bracketed by the two product
+    // reads, so up to ANCHOR_READ_CONCURRENCY run at once (#436).
+    const anchors = await bounded(
+      ids.map((publicationId) => async () => {
+        const data = await executeRead(scope, budget, ANCHOR, {
+          publicationId,
+          productQuery: `id:${productId.split('/').at(-1)}`,
+        });
+        identity(data, scope);
+        return anchorProjection(data.publication, publicationId, productId);
+      }),
+    );
+    let receivedAt = time();
+    if (ids.length) {
+      const final = await executeRead(scope, budget, READ, { productId });
+      identity(final, scope);
+      const after = productProjection(final.node, productId);
+      receivedAt = time();
+      if (activationDigest(frame(projection, receivedAt)) !== activationDigest(frame(after, receivedAt)))
+        return fail('readback_mismatch');
+      projection = after;
+    }
+    return snapshotOf(scope, productId, required, projection, anchors, observedAt, receivedAt);
+  }
+  /** #656 O2: one aliased document per read when every effective anchor is known up front. */
+  async function readAliased(
+    scope: AvailabilityScope,
+    productId: string,
+    budget: Budget,
+    required: readonly string[],
+  ): Promise<ProductAvailabilitySnapshotV3> {
+    assertScope(scope, productId);
+    if (!canonicalPublicationIdsV3(required)) return fail('invalid_request');
+    const productQuery = `id:${productId.split('/').at(-1)}`;
+    const found = new Map<string, Anchor>();
+    // One document: the product read (when `product`) and the direct reads of `ids`, under one identity
+    // check. Each requested field is then checked exactly as its separate read checks it, and any GraphQL
+    // error, even a partial one naming a single alias, fails the whole document (unwrap).
+    const send = async (product: boolean, ids: readonly string[]) => {
+      const variables: Record<string, unknown> = {
+        ...(product ? { productId } : {}),
+        ...(ids.length ? { productQuery } : {}),
+      };
+      ids.forEach((id, i) => {
+        variables[alias(i)] = id;
+      });
+      const data = await executeRead(
+        scope,
+        budget,
+        (product ? PRODUCT_DOCUMENTS : ANCHOR_DOCUMENTS)[ids.length]!,
+        variables,
+      );
+      identity(data, scope);
+      return data;
+    };
+    // A missing or null field fails exactly as in its separate read (provider_shape for the product,
+    // owner_mismatch for an anchor), so both reads fail closed with the same kind.
+    const takeProduct = (data: Record<string, unknown>) => productProjection(data.node, productId);
+    const takeAnchors = (data: Record<string, unknown>, ids: readonly string[]) =>
+      ids.forEach((id, i) => {
+        found.set(id, anchorProjection(data[alias(i)], id, productId));
+      });
+    const chunks = (ids: readonly string[]) =>
+      Array.from({ length: Math.ceil(ids.length / AVAILABILITY_V3_ANCHORS_PER_DOCUMENT) }, (_, i) =>
+        ids.slice(i * AVAILABILITY_V3_ANCHORS_PER_DOCUMENT, (i + 1) * AVAILABILITY_V3_ANCHORS_PER_DOCUMENT),
+      );
+    const observedAt = time();
+    // The anchors the caller requires are known before the product is read, so (up to a document's
+    // worth) they ride with it. As in the serial read, the anchor guard is checked before any anchor is
+    // accepted. Shopify does not document the aliases of one document as one atomic read, and this
+    // relies on no such guarantee: every held or visible fact (status, resourcePublications and their
+    // isPublished, publishedAt, onlineStoreUrl) comes from the single product `node` field. An anchor
+    // alias can only add a failure (its included product must be exactly this product) or report
+    // capabilities, which are compared against `before`. So these anchors need no product readback. A
+    // change after the observation is the existing platform residual, covered by the next hold check and
+    // the readback after each write.
+    const known = required.slice(0, AVAILABILITY_V3_ANCHORS_PER_DOCUMENT);
+    const first = await send(true, known);
+    let projection = takeProduct(first);
+    const ids = effectiveIds(required, projection);
+    takeAnchors(first, known);
+    let receivedAt = time();
+    const remaining = ids.filter((id) => !found.has(id));
+    if (remaining.length) {
+      // Anchors read in another document than the product are bracketed, as in the serial read, by a
+      // product readback whose frame must match. Anchor-only documents run first (bounded); the last
+      // chunk rides with the readback.
+      const later = chunks(remaining);
+      const last = later.pop()!;
+      await bounded(later.map((chunk) => async () => takeAnchors(await send(false, chunk), chunk)));
+      const final = await send(true, last);
+      takeAnchors(final, last);
+      const after = takeProduct(final);
+      receivedAt = time();
+      if (activationDigest(frame(projection, receivedAt)) !== activationDigest(frame(after, receivedAt)))
+        return fail('readback_mismatch');
+      projection = after;
+    }
+    const anchors = ids.map((id) => found.get(id) ?? fail('provider_shape'));
+    return snapshotOf(scope, productId, required, projection, anchors, observedAt, receivedAt);
   }
   function validate(scope: AvailabilityScope, hold: AvailabilityHoldV3) {
     assertScope(scope, hold?.before?.productId);
