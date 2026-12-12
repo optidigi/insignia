@@ -572,8 +572,26 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('customer purchase artwork aut
         "UPDATE customer_artwork_grants SET created_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 minute' WHERE purchase_id=$1",
         [f.purchaseId],
       );
+      // Undispatched publication intent records stay pending forever; only consumed event types can stall.
+      const outbox = (eventType: string, state: string) =>
+        owner.query(
+          `INSERT INTO outbox_events(id,shop_id,installation_generation,event_type,schema_version,aggregate_ref,payload,business_key,occurred_at,available_at,state,retention_class,purge_after)
+           VALUES(gen_random_uuid(),$1,$2,$3,1,'config',$4,gen_random_uuid()::text,clock_timestamp()-interval '1 hour',clock_timestamp()-interval '1 hour',$5,'publication-intent',clock_timestamp()+interval '1 day')`,
+          [f.shopId, f.generation, eventType, {}, state],
+        );
+      await outbox('m5.publication.intent', 'pending');
+      await outbox('publication.requested', 'pending');
+      await outbox('synthetic.dispatched', 'failed');
       const after = await collectDatabaseSnapshot(monitor);
       expect(after.processing.stalledCount).toBe(before.processing.stalledCount + 1);
+      const ownerView = await collectDatabaseSnapshot(owner);
+      const consumed = await collectDatabaseSnapshot(owner, Date.now(), 900, ['synthetic.dispatched']);
+      expect(consumed.processing.stalledCount).toBe(ownerView.processing.stalledCount + 1);
+      const allPending = await collectDatabaseSnapshot(owner, Date.now(), 900, [
+        'm5.publication.intent',
+        'publication.requested',
+      ]);
+      expect(allPending.processing.stalledCount).toBe(ownerView.processing.stalledCount + 2);
       expect(after.deletion.overdueCount).toBe(before.deletion.overdueCount + 1);
       for (const query of [
         'SELECT capability_hash FROM customer_artwork_grants',
