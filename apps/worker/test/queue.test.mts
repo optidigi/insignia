@@ -2,12 +2,17 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
-import { PurchaseStateError } from '@insignia/database';
+import {
+  PURCHASE_RECEIPT_ATTEMPTS,
+  PURCHASE_RECEIPT_RETRY_BASE_SECONDS,
+  PURCHASE_RECEIPT_RETRY_CAP_SECONDS,
+  PurchaseStateError,
+} from '@insignia/database';
 import { createObservability } from '@insignia/observability';
 import { ShopifyOrderReadError } from '@insignia/shopify';
 import type { Request as BossRequest, SendOptions } from 'pg-boss';
 import { WorkerTargetFailure } from '../dist/failure-detail.js';
-import { QUEUE_POLICY } from '../dist/queue-contract.js';
+import { QUEUE_POLICY, WEBHOOK_JOB_RETRY_DELAY_SECONDS } from '../dist/queue-contract.js';
 import {
   createPgBossRuntime,
   type QueueAdapter,
@@ -124,6 +129,39 @@ test('enqueue confirms exact inbox identity, including completed job replay', as
   assert.deepEqual(required(boss.jobs.get(inboxId)).data, { inboxId });
   assert.equal(await queue.schemaVersion(), 48);
   await queue.stop();
+});
+
+test('a webhook job carries the order receipt backoff base as its retry delay (#794)', async () => {
+  const boss = fakeBoss();
+  const queue = createPgBossRuntime({ webhookHandoff: queueBoundaryHandoff, boss });
+  const inboxId = randomUUID();
+  await queue.start();
+  await queue.ensureWebhookEnqueued(inboxId);
+  assert.deepEqual(
+    boss.calls.filter((call) => Array.isArray(call) && call[0] === 'send'),
+    [['send', WEBHOOK_QUEUE, { inboxId }, { id: inboxId, retryDelay: PURCHASE_RECEIPT_RETRY_BASE_SECONDS }]],
+  );
+  await queue.stop();
+});
+
+test('no queue retry of an order receipt is due before the receipt (#794)', () => {
+  assert.equal(WEBHOOK_JOB_RETRY_DELAY_SECONDS, PURCHASE_RECEIPT_RETRY_BASE_SECONDS);
+  // pg-boss 12 (plans.js, failJobs): with backoff the next start is
+  // LEAST(retry_delay_max, retry_delay * (2^LEAST(16, retry_count + 1) / 2 * (1 + random()))); the queue
+  // sets no maximum. Its earliest value is the random() = 0 case.
+  const earliestQueueRetry = (retryDelay: number, retryCount: number) =>
+    retryDelay * (2 ** Math.min(16, retryCount + 1) / 2);
+  // failPurchaseReconciliation: after attempt n the receipt waits LEAST(cap, base * 2^(n - 1)).
+  const receiptWait = (attempts: number) =>
+    Math.min(PURCHASE_RECEIPT_RETRY_CAP_SECONDS, PURCHASE_RECEIPT_RETRY_BASE_SECONDS * 2 ** (attempts - 1));
+  // Queue attempt k (retryCount k) is receipt attempt k + 1 when only the queue has attempted it; a
+  // recovery-pass attempt in between only moves the receipt later, and that retry then defers.
+  for (let retryCount = 0; retryCount < QUEUE_POLICY.retryLimit; retryCount++) {
+    assert.ok(retryCount + 1 < PURCHASE_RECEIPT_ATTEMPTS);
+    assert.ok(earliestQueueRetry(WEBHOOK_JOB_RETRY_DELAY_SECONDS, retryCount) >= receiptWait(retryCount + 1));
+    // The queue's own 2 s delay was always early: this is the mismatch #794 removes.
+    assert.ok(2 * (2 ** Math.min(16, retryCount + 1) / 2) * 2 < receiptWait(retryCount + 1));
+  }
 });
 
 test('omitted durable handoff port fails closed before any job inspection or send', async () => {

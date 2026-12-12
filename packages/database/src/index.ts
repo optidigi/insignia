@@ -19,6 +19,8 @@ export {
 } from './repositories/publication-hold-operator.js';
 export {
   PURCHASE_RECEIPT_ATTEMPTS,
+  PURCHASE_RECEIPT_RETRY_BASE_SECONDS,
+  PURCHASE_RECEIPT_RETRY_CAP_SECONDS,
   type PurchaseDesignPayload,
   type PurchaseRecord,
   type PurchaseRepository,

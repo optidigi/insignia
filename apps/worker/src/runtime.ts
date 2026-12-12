@@ -6,7 +6,13 @@ import { createObservability, type Observability } from '@insignia/observability
 import { type JobWithMetadata, PgBoss } from 'pg-boss';
 
 import { describeWorkerFailure } from './failure-detail.js';
-import { assertQueueContract, QUEUE_SCHEMA_VERSION, REFRESH_QUEUE, WEBHOOK_QUEUE } from './queue-contract.js';
+import {
+  assertQueueContract,
+  QUEUE_SCHEMA_VERSION,
+  REFRESH_QUEUE,
+  WEBHOOK_JOB_RETRY_DELAY_SECONDS,
+  WEBHOOK_QUEUE,
+} from './queue-contract.js';
 
 export { REFRESH_QUEUE, WEBHOOK_QUEUE } from './queue-contract.js';
 
@@ -183,7 +189,11 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     async function confirm(state: WebhookQueueHandoffState): Promise<WebhookQueueHandoffOutcome> {
       let existing = await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId });
       if (existing.length === 0 && state === 'unconfirmed') {
-        const sent = await boss.send(WEBHOOK_QUEUE, { inboxId }, { id: inboxId });
+        const sent = await boss.send(
+          WEBHOOK_QUEUE,
+          { inboxId },
+          { id: inboxId, retryDelay: WEBHOOK_JOB_RETRY_DELAY_SECONDS },
+        );
         if (sent === inboxId) return 'enqueued';
         if (sent !== null) throw new Error('Queue returned mismatched inbox job ID');
         // A null ACK is not absence: resolve the pinned exact singleton.
