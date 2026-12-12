@@ -1576,12 +1576,13 @@ test('#914: a first publish whose save changed an inherited default still stops 
 });
 
 test('#914: a value the editor sent and the save replaced from the binding still stops for review', async () => {
-  for (const sent of ['cell price', 'translations'] as const) {
+  for (const sent of ['cell price', 'translations', 'explanation'] as const) {
     const f = fixture();
     // The editor shows its own value, but the binding the save applies holds another.
     const sentSetup = structuredClone(newLibrarySetup);
     if (sent === 'cell price') sentSetup.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '5.00';
-    else sentSetup.product.methods[0]!.translations = { nl: { name: 'Bedrukking' } };
+    else if (sent === 'translations') sentSetup.product.methods[0]!.translations = { nl: { name: 'Bedrukking' } };
+    else sentSetup.product.methods[0]!.explanation = 'Mine';
     const server = firstPublish(() => reconciledLibrarySetup());
     const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
     await client.load();

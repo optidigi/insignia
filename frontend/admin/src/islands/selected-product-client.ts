@@ -27,6 +27,7 @@ const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placeme
  * left them out, for example on a new setup or a newly added Method. The added fields come from the editor's own
  * binding, so they change no inherited default. The comparison fills only absent fields, on both sides, from each
  * side's own binding. A value either side holds is kept, so a value the save changed still counts as a change.
+ * The server's reconciliation normally fills the saved side already, so filling it is a symmetry-keeping no-op.
  */
 function withBindingFields(setup: SelectedProductSetup): SelectedProductSetup {
   const filled = structuredClone(setup);
