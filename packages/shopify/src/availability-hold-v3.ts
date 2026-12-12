@@ -644,7 +644,13 @@ export function createShopifyAvailabilityHoldV3Port(
     const observedAt = time();
     // The anchors the caller requires are known before the product is read, so (up to a document's
     // worth) they ride with it. As in the serial read, the anchor guard is checked before any anchor is
-    // accepted. A product and the anchors in its own document need no readback: they are one response.
+    // accepted. Shopify does not document the aliases of one document as one atomic read, and this
+    // relies on no such guarantee: every held or visible fact (status, resourcePublications and their
+    // isPublished, publishedAt, onlineStoreUrl) comes from the single product `node` field. An anchor
+    // alias can only add a failure (its included product must be exactly this product) or report
+    // capabilities, which are compared against `before`. So these anchors need no product readback. A
+    // change after the observation is the existing platform residual, covered by the next hold check and
+    // the readback after each write.
     const known = required.slice(0, AVAILABILITY_V3_ANCHORS_PER_DOCUMENT);
     const first = await send(true, known);
     let projection = takeProduct(first);

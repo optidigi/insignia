@@ -335,9 +335,37 @@ const failures: [string, 'anchor' | 'product' | 'identity', Edit, string][] = [
     'provider_shape',
   ],
   [
+    'another product included',
+    'anchor',
+    (data) =>
+      ((data.a1 as Record<string, unknown>).includedProducts = {
+        nodes: [{ id: 'gid://shopify/Product/909' }],
+        pageInfo: complete,
+      }),
+    'owner_mismatch',
+  ],
+  [
     'a null capability',
     'anchor',
     (data) => ((data.a1 as Record<string, unknown>).autoPublish = null),
+    'provider_shape',
+  ],
+  [
+    'a missing capability',
+    'anchor',
+    (data) => delete (data.a1 as Record<string, unknown>).autoPublish,
+    'provider_shape',
+  ],
+  [
+    'a null future-publishing capability',
+    'anchor',
+    (data) => ((data.a1 as Record<string, unknown>).supportsFuturePublishing = null),
+    'provider_shape',
+  ],
+  [
+    'a missing future-publishing capability',
+    'anchor',
+    (data) => delete (data.a1 as Record<string, unknown>).supportsFuturePublishing,
     'provider_shape',
   ],
   [
@@ -397,26 +425,63 @@ test.each(failures)('one field fails the whole aliased read closed: %s', async (
   // The hold check of a product whose four original anchors are known: one document of the product and
   // four aliases, with one fault.
   const state = store();
-  const aliased = shopify(state, (body) => edit(body.data as Record<string, unknown>, body));
+  const aliasedFault = () => shopify(state, (body) => edit(body.data as Record<string, unknown>, body));
+  const aliased = aliasedFault();
   await expect(portFor(aliased.fetchImpl).snapshot(scope, productId, 'v3', ids(channels(4)))).rejects.toMatchObject({
     kind,
   });
   expect(aliased.documents).toHaveLength(1);
   expect(Object.keys(aliased.documents[0]!.variables).filter((key) => /^a[0-9]+$/.test(key))).toHaveLength(4);
   // The serial read fails closed with the same kind when the same fault is in its own request.
-  const serial = shopify(state, (body) => {
-    const data = body.data as Record<string, unknown>;
-    if (target === 'identity' || (target === 'product' && 'node' in data)) edit(data, body);
-    else if (target === 'anchor' && (data.publication as { id?: string } | undefined)?.id === publication(301)) {
-      data.a1 = data.publication;
-      edit(data, body);
-      data.publication = data.a1;
-      delete data.a1;
-    }
-  });
+  const serialFault = () =>
+    shopify(state, (body) => {
+      const data = body.data as Record<string, unknown>;
+      if (target === 'identity' || (target === 'product' && 'node' in data)) edit(data, body);
+      else if (target === 'anchor' && (data.publication as { id?: string } | undefined)?.id === publication(301)) {
+        data.a1 = data.publication;
+        edit(data, body);
+        data.publication = data.a1;
+        delete data.a1;
+      }
+    });
   await expect(
-    portFor(serial.fetchImpl, 'serial').snapshot(scope, productId, 'v3', ids(channels(4))),
+    portFor(serialFault().fetchImpl, 'serial').snapshot(scope, productId, 'v3', ids(channels(4))),
   ).rejects.toMatchObject({ kind });
+  // A hold check that meets the fault observes a conflict in either read mode; it never throws past it.
+  const before = v3(await portFor(shopify(state).fetchImpl).snapshot(scope, productId));
+  const hold = { version: 'm5-availability-hold-v3' as const, operationId: 'operation-o2', before, held: null };
+  await expect(portFor(aliasedFault().fetchImpl).observe(scope, hold)).resolves.toEqual({
+    kind: 'CONFLICT',
+    current: null,
+  });
+  await expect(portFor(serialFault().fetchImpl, 'serial').observe(scope, hold)).resolves.toEqual({
+    kind: 'CONFLICT',
+    current: null,
+  });
+});
+
+const foreignIdentities: [string, (data: Record<string, unknown>) => void][] = [
+  [
+    'another shop',
+    (data) => {
+      (data.shop as Record<string, unknown>).id = 'gid://shopify/Shop/999';
+    },
+  ],
+  [
+    'another app',
+    (data) => {
+      (data.currentAppInstallation as { app: Record<string, unknown> }).app.apiKey = 'b'.repeat(32);
+    },
+  ],
+];
+test.each(foreignIdentities)('an anchor-only follow-up document is identity-checked too: %s', async (_, edit) => {
+  // 40 channels, none known: the product document, two anchor-only documents, then the readback.
+  const state = store({ channels: channels(40) });
+  const aliased = shopify(state, (body, document) => {
+    if (document === 2) edit(body.data as Record<string, unknown>);
+  });
+  await expect(portFor(aliased.fetchImpl).snapshot(scope, productId)).rejects.toMatchObject({ kind: 'owner_mismatch' });
+  expect(aliased.documents[1]!.variables.productId).toBeUndefined();
 });
 
 test('a failure in a follow-up anchor document fails the read with nothing after it', async () => {
