@@ -330,6 +330,14 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             {t('products:actions.copySetup')}
           </AdminActionChip>
         )}
+        {setupCopyAvailable && billing.productionToolsUpgrade && (
+          <>
+            <AdminActionChip accessibilityLabel={t('products:actions.copySetupAccessibleProOnly')} disabled>
+              {t('products:actions.copySetupProOnly')}
+            </AdminActionChip>
+            <s-button href="/admin/settings/billing">{t('products:actions.seePlansInBilling')}</s-button>
+          </>
+        )}
         {canChooseFreeProduct && (
           <s-button commandFor="choose-free-product-modal" command="--show">
             {t('products:freeProduct.choose')}
@@ -357,6 +365,12 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         <s-menu id="products-mobile-selection-actions" accessibilityLabel={t('products:actions.selectionActions')}>
           {setupCopyAvailable && billing.productionTools && (
             <s-button onClick={copySetupFromProduct}>{t('products:actions.copySetupAccessible')}</s-button>
+          )}
+          {setupCopyAvailable && billing.productionToolsUpgrade && (
+            <>
+              <s-button disabled>{t('products:actions.copySetupAccessibleProOnly')}</s-button>
+              <s-button href="/admin/settings/billing">{t('products:actions.seePlansInBilling')}</s-button>
+            </>
           )}
           {canChooseFreeProduct && (
             <s-button commandFor="choose-free-product-modal" command="--show">
