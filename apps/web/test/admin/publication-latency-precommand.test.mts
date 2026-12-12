@@ -73,8 +73,10 @@ test(
         `pre-command ${command.offsetMs} ms at ${latencyMs} ms a round: ${overlapped} serial rounds, was ${serial}; ` +
           `at production's ~${PRODUCTION_ROUND_MS} ms a round ${overlapped * PRODUCTION_ROUND_MS} ms, was ${serial * PRODUCTION_ROUND_MS} ms`,
       );
-      // Two rounds of slack for the database work in between.
-      assert.ok(command.offsetMs < (overlapped + 2) * latencyMs, `${command.offsetMs} ms`);
+      // Halfway between the overlapped and serial times: fails if the overlap is lost, with room for runner
+      // jitter (#926 CI took 1041 ms). The harness's round count is not used here: the concurrent read
+      // chains drift apart behind their database work and split rounds.
+      assert.ok(command.offsetMs < ((overlapped + serial) / 2) * latencyMs, `${command.offsetMs} ms`);
       // Every read ahead started before the exchange ended; nothing with an effect did.
       const confirmed = freshAt(f);
       for (const label of READS_AHEAD) {
