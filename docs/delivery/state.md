@@ -4,28 +4,48 @@ This file owns current status, deployed identities, known limits and open owner/
 
 ## Active assignment
 
-Updated 11 December 2026. **Shopify App Store review.** The last resubmission was on 30 November. Review is paused. The Partner Dashboard says “Resubmit after Dec 12, 2026—check your email for updates”. The [Shopify review checklist](shopify-review-resubmission.md) tracks acceptance and evidence.
+Updated 12 December 2026. **Shopify App Store review.** The last resubmission was on 30 November. Review is paused. The Partner Dashboard says “Resubmit after Dec 12, 2026—check your email for updates”. The [Shopify review checklist](shopify-review-resubmission.md) tracks acceptance and evidence.
 
 Still open before resubmission:
 - The exact reviewer localization path (5.1.2). Staging 5 passed the Belgium and Spain secondary-USD refusals and the Spain-to-US Designer return in Chromium ([staging evidence](shopify-review-resubmission.md#10-december-staging-verification)).
 - The native Safari artwork chooser (2.1.1). Safari was unavailable, so it is unverified.
 - An independent reviewer walkthrough (4.5.4 and 4.5.5). The [reviewer access audit](shopify-review-resubmission.md#10-december-reviewer-access-audit) used the owner's identity. Revised private reviewer instructions are ready for review.
+- The combined Shopify app version release: the theme part of [#793](https://github.com/Optidigi/insignia/issues/793) ([#901](https://github.com/Optidigi/insignia/pull/901)) plus anything from #656. It needs the owner's go and the EUR binding decision (blank, rebind or requalify).
 
 Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public English and Dutch Terms were [read back on 10 December](shopify-review-resubmission.md#10-december-production-pricing-and-terms). Production checkout and order scopes were [read back on 11 December](shopify-review-resubmission.md#11-december-production-checkout-and-order-scopes).
 
 **Open production privacy hold.** Review shop `7aa5d5f5` is separate from the six shops erased on 10 December ([P2 runbook](../../deployment/m5-runtime/privacy-apply-2026-12/README.md)). Shopify's generation 2 uninstall proof arrived 61.321 ms after the privacy request, so that request has no successor authority for shop-wide erasure. Generation 2 is inactive and generation 1 has a qualifying fence. Next: after the normal grace interval, inspect read-only for a genuine newer request. If none arrives, track the uninstall-based policy deadline and prepare the documented operator-authorized path for the owner. Manual erasure, overrides, backdating, callback synthesis and receipt rewrites have no approval. The readback is in private operator custody.
 
-**Open issues.** #790 (observe the next fresh review-store install), #794 (queue and inbox backoff alignment) and #728 (Renovate Dependency Dashboard). The open `after-review` issues are #656, #713 (draft-save latency, second pass), #793 (Customise on a sold-out variant) and #896 (products-list Pro hint). #711 and #712 were closed by [#895](https://github.com/Optidigi/insignia/pull/895). #716, #717, #718 and #719 are closed. The [operating model](operating-model.md#engineering-ownership) says when they are worked on; see the [post-review backlog](../backlog/README.md#after-shopify-app-store-review). Also open: the dbmate glibc licence notice. #637 is closed: the native availability hint shipped on 26 November, but the full Market-aware stock check was not built. Keep the EUR/two-Market fixture `insignia-hardening-eu-1125`. New bugs from testing follow the [workflow](operating-model.md#work-in-verifiable-increments).
+**Production releases, 12 December.** `:stable` moved to `d1f9394a` ([release run](https://github.com/Optidigi/insignia/actions/runs/48951642972): [#907](https://github.com/Optidigi/insignia/pull/907), [#911](https://github.com/Optidigi/insignia/pull/911), [#915](https://github.com/Optidigi/insignia/pull/915)), then to the current `79caa5c9` ([release run](https://github.com/Optidigi/insignia/actions/runs/48968464578): adds [#916](https://github.com/Optidigi/insignia/pull/916), [#918](https://github.com/Optidigi/insignia/pull/918), [#919](https://github.com/Optidigi/insignia/pull/919), [#922](https://github.com/Optidigi/insignia/pull/922)). The schema did not change.
+
+**#656 first publish, in progress.** Target: 10 s or less for the merchant. Staging on 12 December:
+
+| Staging build | Client median | Server |
+| --- | --- | --- |
+| Baseline (`588496fa`) | 10.29 s | 8.71 s |
+| After O1 ([#916](https://github.com/Optidigi/insignia/pull/916), 20 runs) | 8.89 s | 7.56 s |
+
+O3 ([#919](https://github.com/Optidigi/insignia/pull/919)) is modelled at about 1.2 s saved in production and has not been measured separately. O2 ([#923](https://github.com/Optidigi/insignia/pull/923)) is in review. After O2: a production measurement with the owner's go, then the combined app version release.
+
+**#790.** The recovery fix ([#907](https://github.com/Optidigi/insignia/pull/907)) is released. A 90-minute reproduction on a fresh development store (`insignia-790-repro-1212`) did not reproduce the refusal. The next real check is the next review-store install.
+
+**Open issues.**
+- [#912](https://github.com/Optidigi/insignia/issues/912): bound repeated forced refreshes. Needs a migration and the owner's go; must land before merchant rollout.
+- [#913](https://github.com/Optidigi/insignia/issues/913): admin latency, low priority.
+- [#921](https://github.com/Optidigi/insignia/issues/921): flaky Firefox storefront CI.
+- #656 and #790 (above), and #728 (Renovate Dependency Dashboard).
+
+Also open: the dbmate glibc licence notice. #637 is closed: the native availability hint shipped on 26 November, but the full Market-aware stock check was not built ([post-review backlog](../backlog/README.md#after-shopify-app-store-review)). Keep the EUR/two-Market fixture `insignia-hardening-eu-1125`. New bugs from testing follow the [workflow](operating-model.md#work-in-verifiable-increments).
 
 **After App Store approval.** Listing visibility, the Dutch listing, the unused billing event and the old review fixtures are tracked in the [submission record](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records).
 
 **Owner decisions, 12 December 2026.**
-- The App Store resubmission is approved, but it is the last step, done when the app is in its best state.
-- The pre-install orders get both the fix and a production cleanup. Done: [#898](https://github.com/Optidigi/insignia/pull/898) and the removal under [Deployed identities](#deployed-identities).
+- The App Store resubmission is approved, but it comes last, when the app is in its best state.
+- The pre-install test orders get both the fix and a production cleanup. Done: [#898](https://github.com/Optidigi/insignia/pull/898) and the removal under [Deployed identities](#deployed-identities).
 - The parked `UNSUPPORTED_ORDER_EDIT` row is cleaned up. Done, as part of the same removal.
 - #790: fresh installs, creating and allocating development stores, and complete testing are allowed.
 - #656 (faster first publish) may be done before App Store approval, as a separate last phase with its own research, implementation, review and testing.
-- "Pro" hints on disabled production-tools actions: approved. Done in [#895](https://github.com/Optidigi/insignia/pull/895).
+- "Pro" hints on disabled production-tools actions are OK. Done in [#895](https://github.com/Optidigi/insignia/pull/895).
 - The infra CI runner work is owned by another agent. Don't touch it.
 
 ### Picking this up
@@ -45,23 +65,27 @@ Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public Engli
 
 `Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and environment for both environments. A manual production change records its identities here.
 
-**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Read back 12 December 2026. The app follows `:stable`, which is main `a23230e6` (released 02:59Z, read back 03:03Z). Data is on the encrypted volume at `/srv/data/insignia/prod`.
+**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Read back 12 December 2026, after the 11:25Z release. The app follows `:stable`, which is main `79caa5c9`. Data is on the encrypted volume at `/srv/data/insignia/prod`.
 
 | Component | Identity | Source |
 | --- | --- | --- |
 | Shopify Active version | `1291182505985`, profile `prod-staging5-33e9328b-20261211`. All 62 version IDs were observed. The active 15-module digest is `e954d2b49be1…`. Version `1248762724353` must never be released. | [Production release binding](../../deployment/m5-runtime/prod-staging5-33e9328b-20261211-release-binding.json), [#853](https://github.com/Optidigi/insignia/pull/853) |
 | Functions | Cart transform WASM `1a37de24…`, module `197e3925…`, query `02ab5bce…`. Cart validation WASM `43d207cc…`, module `3474848a…`, query `5867e61f…`. Both use the existing production registrations and API version 2026-07. | `47527bab` |
-| Web | `ghcr.io/optidigi/insignia-web@sha256:0ccc723d…`. EUR v2 binds `1291182505985` and Function source `47527bab`. | `a23230e6` |
-| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:12e747a0…` for both services. Automatic shop erasure is enabled. The signer mounts the wrapping key from `files/signing-wrap-keys.json` under the secrets directory. | `a23230e6` |
-| Verifier | `ghcr.io/optidigi/insignia-verifier@sha256:96165a59…`, code manifest `03edfbc6…`, production profile `prod-staging5-33e9328b-20261211`. | `a23230e6` |
-| Monitor | Services `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:eb3ca913…`. State is in `/srv/data/insignia/prod/monitor`. | `a23230e6` |
-| Host inspector | `insignia-prod-inspector.service` from private `ghcr.io/optidigi/insignia-inspector-host@sha256:4da02fc0…`. Startup file is `/srv/secrets/insignia/prod/files/inspection.env`. | `a23230e6` |
-| Database | PostgreSQL 18.6, database and owner `insignia`, container `insignia-prod-db-1`. The private aliases include `database` and `insignia-rewrite-m5-019-database`. Production has the reviewed 13-column renewal grant. On 12 December 2026 at 03:04:44Z, by owner decision, the reviewed one-time operation `scripts/operations/pre-install-purchase-removal.mts` ([#898](https://github.com/Optidigi/insignia/pull/898)) removed 10 purchase rows that first discovery had stored for pre-install test orders on the owner's development store (9 `AUTHORIZATION_HISTORY_UNAVAILABLE`, 1 `UNSUPPORTED_ORDER_EDIT`), after a checkpoint was kept on the host; the immutability triggers were verified enabled afterwards. | Application schema 82 through `20261211000100` (migration 82, `purchase_discovery_skips` (#865) and its grant delta, applied 11 December 2026 at 19:00:58Z by owner decision; relation ACL digest `d61a2aca…`), queue schema 48 (pg-boss 12.40.0) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker ([Optidigi/infra#57](https://github.com/Optidigi/infra/pull/57)). It runs `ghcr.io/optidigi/insignia-site@sha256:425c77b1…` from main `a23230e6`. | `a23230e6` |
+| Web | `ghcr.io/optidigi/insignia-web@sha256:4db09342…`. EUR v2 binds `1291182505985` and Function source `47527bab`. | `79caa5c9` |
+| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:78d3a7ae…` for both services. Automatic shop erasure is enabled. The signer mounts the wrapping key from `files/signing-wrap-keys.json` under the secrets directory. | `79caa5c9` |
+| Verifier | `ghcr.io/optidigi/insignia-verifier@sha256:b8903998…`, code manifest `fff796a9…`, production profile `prod-staging5-33e9328b-20261211`. | `79caa5c9` |
+| Monitor | Services `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:9ed74050…`. State is in `/srv/data/insignia/prod/monitor`. | `79caa5c9` |
+| Host inspector | `insignia-prod-inspector.service` from the package for source tree `828b2c1e…` (the tree of `79caa5c9`). Startup file is `/srv/secrets/insignia/prod/files/inspection.env`. | `79caa5c9` |
+| Database | PostgreSQL 18.7, database and owner `insignia`, container `insignia-prod-db-1`. The private aliases include `database` and `insignia-rewrite-m5-019-database`. Production has the reviewed 13-column renewal grant. On 12 December 2026 at 03:04:44Z, by owner decision, the reviewed one-time operation `scripts/operations/pre-install-purchase-removal.mts` ([#898](https://github.com/Optidigi/insignia/pull/898)) removed 10 purchase rows that first discovery had stored for pre-install test orders on the owner's development store (9 `AUTHORIZATION_HISTORY_UNAVAILABLE`, 1 `UNSUPPORTED_ORDER_EDIT`), after a checkpoint was kept on the host; the immutability triggers were verified enabled afterwards. | Application schema 82 through `20261211000100` (migration 82, `purchase_discovery_skips` (#865) and its grant delta, applied 11 December 2026 at 19:00:58Z by owner decision; relation ACL digest `d61a2aca…`), queue schema 48 (pg-boss 12.40.0) |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker ([Optidigi/infra#57](https://github.com/Optidigi/infra/pull/57)). It runs `ghcr.io/optidigi/insignia-site@sha256:fb7a472a…` from main `79caa5c9`. | `79caa5c9` |
 
 Only the owner's development and review stores are installed in production.
 
-**Staging**, Compose project `insignia-staging`, `app-staging.insigniacustomizer.com`. Staging follows `:main` automatically ([release channels](../../deployment/m5-runtime/README.md#release-channels)). Staging has no `heartbeat` or `snapshot` containers. Shopify version `1289858547713` (Staging 5) uses profile `staging-insignia-staging-5-6a32f870` with its own [EUR v2 setting](shopify-review-resubmission.md#10-december-staging-5-eur-qualification). On 11 December, staging had application schema 82 through `20261211000100` and queue schema 48, the same as `main` and production. Migration 82 was applied by hand at 18:23:56Z; the staging relation ACL digest is `d74898ac…`. Since 11 December (#802, [Optidigi/infra#58](https://github.com/Optidigi/infra/pull/58)), each staging deploy first applies pending migrations; a `transaction:false` or `insignia:manual-apply` migration stops it and is applied by hand ([runtime README](../../deployment/m5-runtime/README.md#release-channels)).
+**Operational notes, 12 December.**
+- Infra Renovate updates recreated the production and staging Postgres containers twice (about 08:02Z and 08:55Z). With [#918](https://github.com/Optidigi/insignia/pull/918) and [#922](https://github.com/Optidigi/insignia/pull/922), the worker now survives or restarts cleanly.
+- The production `snapshot` service logs `heartbeat_snapshot_incomplete`. The backup marker is still an owner item ([checklist](#owneroperator-checklist)), and 124 stalled processing items are under investigation.
+
+**Staging**, Compose project `insignia-staging`, `app-staging.insigniacustomizer.com`. Staging follows `:main` automatically ([release channels](../../deployment/m5-runtime/README.md#release-channels)) and ran the `79caa5c9` images at the same readback. Staging has no `heartbeat` or `snapshot` containers. Shopify version `1289858547713` (Staging 5) uses profile `staging-insignia-staging-5-6a32f870` with its own [EUR v2 setting](shopify-review-resubmission.md#10-december-staging-5-eur-qualification). On 11 December, staging had application schema 82 through `20261211000100` and queue schema 48, the same as `main` and production. Migration 82 was applied by hand at 18:23:56Z; the staging relation ACL digest is `d74898ac…`. Since 11 December (#802, [Optidigi/infra#58](https://github.com/Optidigi/infra/pull/58)), each staging deploy first applies pending migrations; a `transaction:false` or `insignia:manual-apply` migration stops it and is applied by hand ([runtime README](../../deployment/m5-runtime/README.md#release-channels)).
 
 **Staging boundaries.** The staging IP allowlist stays enforced. Staging and production run the same per-store verifier image with their own release profiles. Reconcile journals before a verifier rollback across journal versions. See the [verifier runbook](../../deployment/release-verifier/README.md).
 
@@ -120,6 +144,6 @@ Each row is an open obligation. Private access uses existing verified SSH and cu
 | Paid billing evidence | Free, Standard and Pro are live. Plan changes passed at no charge on development stores. | A paid invoice. See [other review items](shopify-review-resubmission.md#other-review-items). |
 | GitHub Actions billing for `Optidigi/infra` | Deferred by the owner. | Owner decision. |
 | Overdue development retention | **Retention operator:** verify and record closure of the [expired development captures and records](../history/delivery-2026-11-12-to-2026-12-09.md#time-bound-retention-and-private-custody-deadlines-passed), or **owner:** close it. Deleting the encrypted dev database dump in `~/.local/share/insignia/archive-20261116/` on prod is the owner's call ([cutover record](../history/delivery-2026-11-12-to-2026-12-09.md#production-cutover-16-november-2026)). These records authorize no new deletion. | Recorded closure per record, or the owner's closure. |
-| Merchant rollout — not approved | **Owner:** authorize rollout after the applicable gates close. **Agent/operator:** verify the exact source, artifacts, configuration and installations first. | Owner authorization. Native smoke tests and internal review are not rollout approval. |
+| Merchant rollout — not approved | **Owner:** authorize rollout after the applicable gates close, including [#912](https://github.com/Optidigi/insignia/issues/912). **Agent/operator:** verify the exact source, artifacts, configuration and installations first. | Owner authorization. Native smoke tests and internal review are not rollout approval. |
 
 
