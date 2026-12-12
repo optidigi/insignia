@@ -111,7 +111,9 @@ test(
       for (const [answer, status, body] of cases) {
         // Also when what was read ahead would refuse or fail: the exchange answers first.
         for (const failing of [false, true]) {
+          // A quick exchange: reads ahead are still running when it answers, and the answer waits for them.
           const f = await fixture(core, {
+            authenticationRounds: 1,
             fresh: () => answer,
             ...(failing ? { subscriptionFails: () => true, inspectedWidth: () => 801 } : {}),
           });

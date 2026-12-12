@@ -639,8 +639,9 @@ export async function firstPublication(
   const configs = createProductionConfigService({
     core,
     catalog,
+    // With `preCommand`, as production.ts: the whole Partner read, then the decision.
     eligibility: async () => {
-      await count('subscription read');
+      for (let round = 0; round < (preCommand?.subscriptionRounds ?? 1); round++) await count('subscription read');
       if (preCommand?.subscriptionFails?.()) throw new Error('Synthetic Partner read failed');
       return decision();
     },
