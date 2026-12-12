@@ -601,13 +601,15 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           await completeDelivery();
           return null;
         }
-        const origin = (
+        const { origin, preInstall } = (
           await sql<{
-            generation: string;
-          }>`SELECT generation::text FROM installation_generations WHERE shop_id=${order.shopId} AND activated_at<=${new Date(order.createdAt)} AND (deactivated_at IS NULL OR deactivated_at>${new Date(order.createdAt)}) ORDER BY generation DESC LIMIT 1`.execute(
+            origin: string | null;
+            preInstall: boolean;
+          }>`SELECT (SELECT generation::text FROM installation_generations WHERE shop_id=${order.shopId} AND activated_at<=${new Date(order.createdAt)} AND (deactivated_at IS NULL OR deactivated_at>${new Date(order.createdAt)}) ORDER BY generation DESC LIMIT 1) AS origin,
+            ${new Date(order.createdAt)}<(SELECT min(activated_at) FROM installation_generations WHERE shop_id=${order.shopId}) AS "preInstall"`.execute(
             tx,
           )
-        ).rows[0]?.generation;
+        ).rows[0]!;
         const purchaseGeneration =
           previous?.installation_generation ??
           input.bindings[0]?.quote.installationGeneration ??
@@ -616,6 +618,13 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         // Falling back to the active installation would reimport pre-install or
         // between-install orders after their former shop data was erased.
         const originUnverified = !previous && input.bindings.length === 0 && !origin;
+        // An order created before the shop's first installation was never this app's to verify: its markers
+        // name quotes another environment issued, so first discovery's look-back must not record it (§6.5).
+        // Orders between two installations are not covered by this rule and still record unbound.
+        if (originUnverified && preInstall) {
+          await completeDelivery();
+          return null;
+        }
         const erasedGeneration = await sql`SELECT 1 FROM public.shop_privacy_fences
           WHERE shop_id=${order.shopId} AND
             (${originUnverified} OR installation_generation IN (${purchaseGeneration}::bigint,${origin ?? null}::bigint))
