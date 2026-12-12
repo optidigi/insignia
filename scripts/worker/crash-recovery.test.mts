@@ -126,6 +126,9 @@ test('real process death before transaction and after quarantine recovers transp
       );
       await maintenance.supervise(WEBHOOK_QUEUE);
       assert.equal((await maintenance.findJobs(WEBHOOK_QUEUE, { id: receipt.id }))[0]?.state, 'retry');
+      // Explicit synthetic backoff seam, like the lease-expiry one: the retry is really scheduled 5-10s out
+      // (spec §11 backoff base); make it due now instead of widening the wait.
+      await pool.query("update pgboss.job set start_after=now() where id=$1 and state='retry'", [receipt.id]);
       child = fork(new URL('./crash-child.mts', import.meta.url), ['normal'], {
         env,
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

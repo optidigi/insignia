@@ -7,7 +7,7 @@ import {
   webhookIdParsingSupported,
 } from '@insignia/database';
 import type { ShopifyOrderChangesPage, ShopifyOrderChangesTarget } from '@insignia/shopify';
-import { WorkerTargetFailure } from './failure-detail.js';
+import { PurchaseReceiptFailure, WorkerTargetFailure } from './failure-detail.js';
 
 type OrderTarget = { shopId: string; installationGeneration: string; orderId: string };
 
@@ -124,7 +124,7 @@ export function createPurchaseRunner(input: {
         failureClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
       });
       const final = hint.attempts >= PURCHASE_RECEIPT_ATTEMPTS;
-      throw new WorkerTargetFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
+      throw new PurchaseReceiptFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
     }
   }
   /** The current streak of one deterministic read failure kind per shop, generation, order and version. */
