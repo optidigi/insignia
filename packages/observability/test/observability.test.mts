@@ -971,6 +971,55 @@ test('publication timing lines whitelist a bounded stage vocabulary and integer 
     );
 });
 
+test('config request timing logs operation, outcome and finite stage spans only (#713)', () => {
+  let output = '';
+  const { logger } = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk;
+        callback();
+      },
+    }),
+  });
+  const span = {
+    id: 1,
+    parentId: null,
+    stage: 'transaction' as const,
+    offsetMs: 12,
+    durationMs: 40,
+    outcome: 'success' as const,
+    draft: 'SECRET',
+  };
+  const configTiming = {
+    correlationId: '01234567-89ab-4cde-8123-456789abcdef',
+    operation: 'save' as const,
+    outcome: 'success' as const,
+    totalMs: 900,
+    truncated: false,
+    spans: [span, { ...span, id: 2, parentId: null, stage: 'product-read' as const }],
+    shop: 'SECRET.myshopify.com',
+  };
+  logger.info('config_request_timing', { configTiming });
+  const line = parseRecord(lastLine(output));
+  assert.equal(line.event, 'config_request_timing');
+  assert.equal(line.operation, 'save');
+  assert.equal(line.outcome, 'success');
+  assert.equal(line.totalMs, 900);
+  assert.deepEqual(
+    (line.spans as Record<string, unknown>[]).map((item) => item.stage),
+    ['transaction', 'product-read'],
+  );
+  assert.doesNotMatch(output, /SECRET/);
+  for (const invalid of [
+    { ...configTiming, operation: 'publish' },
+    { ...configTiming, outcome: 'SECRET' },
+    { ...configTiming, totalMs: -1 },
+    { ...configTiming, correlationId: 'SECRET' },
+    { ...configTiming, spans: [{ ...span, stage: 'release-collect' }] },
+  ])
+    assert.throws(() => logger.info('config_request_timing', { configTiming: invalid as never }), /timing/);
+});
+
 test('market refusal reason and numeric Market IDs pass the buyer filter; anything else is rejected or dropped', () => {
   let output = '';
   const { logger } = createObservability({

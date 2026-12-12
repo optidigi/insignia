@@ -366,3 +366,42 @@ it('lists the Shopify variant count while fetching only the first eight variants
     await expect(reader.list({ first: 1 })).rejects.toThrow('variant count');
   }
 });
+
+describe('product identity read (#713)', () => {
+  it('asks Shopify once for only the product id and shop currency, without variant pages', async () => {
+    const bodies: { query: string; variables: Record<string, unknown> }[] = [];
+    const transport = createCatalogTransport({
+      shop: 'example.myshopify.com',
+      accessToken: 'synthetic',
+      fetchImpl: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ data: { product: { id }, shop: { currencyCode: 'EUR' } } }));
+      },
+    });
+    expect(await createCatalogReader(transport).productIdentity(id)).toEqual({
+      product: { id },
+      shopCurrency: 'EUR',
+    });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.variables).toEqual({ id });
+    expect(bodies[0]?.query.replace(/\s+/g, ' ')).toBe(
+      'query M5001ProductIdentity($id: ID!) { product(id: $id) { id } shop { currencyCode } }',
+    );
+  });
+
+  it('reports a missing product as null and rejects an invalid currency or product shape', async () => {
+    const reader = (data: unknown) => createCatalogReader({ read: async <T>() => data as T }).productIdentity(id);
+    expect(await reader({ product: null, shop: { currencyCode: 'USD' } })).toEqual({
+      product: null,
+      shopCurrency: 'USD',
+    });
+    await expect(reader({ product: { id }, shop: { currencyCode: 'usd' } })).rejects.toThrow('Invalid shop currency');
+    await expect(
+      reader({ product: { id: 'gid://shopify/Collection/1' }, shop: { currencyCode: 'USD' } }),
+    ).rejects.toThrow('Invalid catalog product');
+    await expect(reader({ shop: { currencyCode: 'USD' } })).rejects.toThrow('Invalid catalog response');
+    await expect(createCatalogReader({ read: async <T>() => ({}) as T }).productIdentity('42')).rejects.toThrow(
+      'Invalid product ID',
+    );
+  });
+});

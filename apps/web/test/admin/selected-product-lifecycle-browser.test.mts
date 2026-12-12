@@ -648,36 +648,59 @@ for (const readback of ['failed', 'stale'] as const)
     assert.equal(f.mutations.filter((entry) => JSON.parse(entry.body).action === 'publish').length, 0);
   });
 
-test('authorization denial during a pending save fences its late completion from restoring private selected state', {
+/** GET reads of the product configuration or merchant preferences: what a background status check requests. */
+function countStatusReads(page: Page) {
+  let count = 0;
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && (path === '/api/admin/preferences' || path === '/api/admin/products/111/config'))
+      count++;
+  });
+  return () => count;
+}
+
+test('#713: focus during a save starts no status check; a session lost during the save still clears private state', {
   timeout: 20000,
 }, async (t) => {
-  const f = await fixture(t, { holdSave: true });
-  let denied = false;
-  await f.page.route('**/api/admin/products/111/config', (route) =>
-    denied && route.request().method() === 'GET'
-      ? route.fulfill({ status: 403, json: { error: 'Current authorization required' } })
-      : route.fallback(),
-  );
+  const f = await fixture(t);
+  let announce: (() => void) | undefined;
+  let release: (() => void) | undefined;
+  const received = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // The session ends while the save is in flight: the save itself is refused.
+  await f.page.route('**/api/admin/products/111/config', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    announce?.();
+    await gate;
+    return route.fulfill({ status: 403, json: { error: 'Current authorization required' } });
+  });
   await f.open();
   await editName(f.page, 'Pending private value');
   await hostSave(f.page);
-  await f.saveReceived;
-  denied = true;
+  await received;
+  const reads = countStatusReads(f.page);
+  // Clicking the Shopify save bar fires focus; so does returning to the tab.
   await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await f.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(reads(), 0, 'no permission check or product read runs alongside the save');
   try {
+    release?.();
     await f.page.locator('.placement-editor').waitFor({ state: 'detached' });
-    const response = f.page.waitForResponse((response) => response.request().method() === 'PUT');
-    f.release();
-    await response;
     await settleFrame(f.page);
     assert.equal(await f.page.locator('.placement-editor').count(), 0);
     assert.equal(await f.page.getByText('Pending private value', { exact: true }).count(), 0);
+    assert.equal(reads(), 0);
   } finally {
-    f.release();
+    release?.();
   }
 });
 
-test('a status read begun during a save and answered after it is discarded, not reported as a conflict', {
+test('a status read begun before a save and answered after it is discarded, not reported as a conflict', {
   timeout: 20000,
 }, async (t) => {
   const f = await fixture(t, { holdSave: true });
@@ -701,13 +724,13 @@ test('a status read begun during a save and answered after it is discarded, not 
   });
   await f.open();
   await editName(f.page, 'Saved while a read was in flight');
-  await hostSave(f.page);
-  await f.saveReceived;
   gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await heldRead;
+  await hostSave(f.page);
+  await f.saveReceived;
   const saved = f.page.waitForResponse((response) => response.request().method() === 'PUT');
   f.release();
   await saved;

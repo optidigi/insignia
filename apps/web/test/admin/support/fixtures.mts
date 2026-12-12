@@ -23,14 +23,23 @@ type AdminOverrides = Omit<Partial<AdminServices>, 'catalog' | 'configs' | 'meth
   methods?: Partial<NonNullable<AdminServices['methods']>>;
 };
 export function adminServices(overrides: AdminOverrides = {}): AdminServices {
-  return {
+  const services: AdminServices = {
     appOrigin: 'https://app.example',
     authenticate: unexpected,
     ...overrides,
     methods: overrides.methods
       ? { list: unexpected, create: unexpected, rename: unexpected, delete: unexpected, ...overrides.methods }
       : undefined,
-    catalog: { list: unexpected, get: unexpected, ...overrides.catalog },
+    catalog: {
+      list: unexpected,
+      get: unexpected,
+      // Save and create read the product's identity with the shop currency (#713); by default it follows `get`.
+      identity: async (actor, productId) => {
+        const found = await services.catalog.get(actor, productId);
+        return { product: found ? { id: found.id } : null, shopCurrency: 'USD' };
+      },
+      ...overrides.catalog,
+    },
     configs: {
       read: unexpected,
       create: unexpected,
@@ -39,6 +48,7 @@ export function adminServices(overrides: AdminOverrides = {}): AdminServices {
       ...overrides.configs,
     },
   };
+  return services;
 }
 export function adminActor(
   overrides: Partial<import('../../../src/server/admin/contracts.js').AdminActor> = {},

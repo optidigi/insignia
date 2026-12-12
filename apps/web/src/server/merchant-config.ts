@@ -10,9 +10,11 @@ import {
   sha256CanonicalJson,
 } from '@insignia/database';
 import { parseSignedMinor, validateLeanConfig, validatePublishedConfig } from '@insignia/domain';
+import type { CatalogProductIdentity } from '@insignia/shopify';
 import { GEOMETRY_VERSION, type GeometryV1, validateGeometryBridge } from '@insignia/visualizer/geometry';
 import type { ConfigRejectionCode } from '../shared/config-rejection.ts';
 import { projectActivationPublicationState } from './admin/activation-state.ts';
+import { configStage } from './admin/config-timing.ts';
 import type { AdminActor as Actor, CatalogProduct } from './admin/contracts.js';
 import { publicationStage } from './admin/publication-timing.ts';
 import {
@@ -44,6 +46,25 @@ type Outcome =
       message: string;
       validationIssues?: { path: string; message: string }[];
     };
+type Eligibility = {
+  allowed: boolean;
+  reason: string | null;
+  singleProduct?: boolean;
+  /** The refusal's code; omitted means the generic plan refusal. */
+  code?: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED';
+};
+/** A started read whose failure is observed only when, and if, the caller decides it needs the value. */
+function settle<T>(read: Promise<T>): () => Promise<T> {
+  const settled = read.then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  return async () => {
+    const result = await settled;
+    if ('error' in result) throw result.error;
+    return result.value;
+  };
+}
 type Publication = Pick<ReturnType<DurableCore['productionPublications']['create']>, 'prepare' | 'advance'>;
 /** Within one publish request, an allowed subscription check for the same draft is reused for this
  * long instead of being read again before every publication step (#436). */
@@ -264,18 +285,15 @@ export function createMerchantConfigService(input: {
   catalog: {
     get(actor: Actor, productId: string): Promise<CatalogProduct | null>;
     shopCurrency(actor: Actor): Promise<string>;
+    /** One light read of product identity and shop currency for save and create (#713). Without it a
+     * command that was handed no route read uses `get` and then `shopCurrency`. */
+    identity?(actor: Actor, productId: string): Promise<CatalogProductIdentity>;
   };
-  eligibility(
-    actor: Actor,
-    draft: MerchantDraft,
-    productId: string,
-  ): Promise<{
-    allowed: boolean;
-    reason: string | null;
-    singleProduct?: boolean;
-    /** The refusal's code; omitted means the generic plan refusal. */
-    code?: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED';
-  }>;
+  eligibility(actor: Actor, draft: MerchantDraft, productId: string): Promise<Eligibility>;
+  /** The editor read's first half of `eligibility` (#713): the actor-only reads (the Partner subscription),
+   * started alongside the read's other reads. The returned decision makes the same choice `eligibility`
+   * would for that draft. Without it the read calls `eligibility` once it has decided it needs it. */
+  readEligibility?(actor: Actor): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>>;
   /** Internal preparation on an eligible new publish command only. Reads, saves
    * and durable-request replay must never initialize technical resources.
    * `resend`: preparation needs the session token itself (first signing key) and the request's token
@@ -379,11 +397,28 @@ export function createMerchantConfigService(input: {
       },
     };
   }
-  async function product(actor: Actor, gid: string): Promise<CatalogProduct> {
-    await current(actor);
-    const found = await input.catalog.get(actor, gid);
+  /** `read` is the route's own catalog read of this product for this request (#713). */
+  async function product(actor: Actor, gid: string, read?: CatalogProduct): Promise<CatalogProduct> {
+    await configStage('database-read', () => current(actor));
+    const found = read ?? (await configStage('product-read', () => input.catalog.get(actor, gid)));
     if (!found || found.id !== gid) throw new Error('Product does not belong to current shop');
     return found;
+  }
+  /** Save and create need the product's identity and the current shop currency only: one light read,
+   * or the route's own read for this request (#713). Returns the shop currency. */
+  async function productCurrency(actor: Actor, gid: string, source?: CatalogProductIdentity): Promise<string> {
+    await configStage('database-read', () => current(actor));
+    const identity = input.catalog.identity;
+    const read =
+      source ??
+      (await configStage('product-read', async () => {
+        if (identity) return identity(actor, gid);
+        const found = await input.catalog.get(actor, gid);
+        if (!found || found.id !== gid) return { product: null, shopCurrency: '' };
+        return { product: { id: found.id }, shopCurrency: await input.catalog.shopCurrency(actor) };
+      }));
+    if (!read.product || read.product.id !== gid) throw new Error('Product does not belong to current shop');
+    return read.shopCurrency;
   }
   function command(actor: Actor, namespace: string, key: string, request: unknown) {
     return { shopId: actor.tenantShopId, namespace, key, requestDigest: sha256CanonicalJson(request) };
@@ -438,13 +473,36 @@ export function createMerchantConfigService(input: {
       }
       return { kind: 'resolved', ...(data.stage === 'publish' ? { publicationRecorded } : {}) };
     },
-    async read(actor: Actor, productId: string) {
-      const item = await product(actor, productId);
-      const config = await core.configs.getByProduct(actor.tenantShopId, productNumber(productId));
+    async read(actor: Actor, productId: string, read?: CatalogProduct) {
+      const item = await product(actor, productId, read);
+      const config = await configStage('database-read', () =>
+        core.configs.getByProduct(actor.tenantShopId, productNumber(productId)),
+      );
       if (!config) return { product: item, config: null };
-      const progress = await core.configs.getCurrentPublication(actor.tenantShopId, config.configId);
-      const recovery = await core.configs.getAvailabilityRecovery(actor.tenantShopId, config.configId);
-      const abandonment = await core.configs.getPublicationAbandonment(actor.tenantShopId, config.configId);
+      // #713: every read below depends only on the actor and this config, so all start together; the
+      // decisions after them keep their order, so a failed read the decision never reaches changes nothing.
+      const shopCurrency = settle(configStage('shop-currency', () => input.catalog.shopCurrency(actor)));
+      const readEligibility = input.readEligibility;
+      const decideEligibility = readEligibility
+        ? settle(configStage('partner-read', () => readEligibility(actor)))
+        : async () => (draft: MerchantDraft, id: string) => input.eligibility(actor, draft, id);
+      const selectedRead = MerchantDraftSchema.safeParse(config.draftValue);
+      const [progress, recovery, abandonment, publishedSetup] = await configStage('database-read', () =>
+        Promise.all([
+          core.configs.getCurrentPublication(actor.tenantShopId, config.configId),
+          core.configs.getAvailabilityRecovery(actor.tenantShopId, config.configId),
+          core.configs.getPublicationAbandonment(actor.tenantShopId, config.configId),
+          (async (): Promise<MerchantDraft['selectedSetup'] | null> => {
+            if (!config.effectiveRevisionId || !selectedRead.success || !selectedRead.data.selectedSetup) return null;
+            const source = await core.configs.getRevisionSourceScope(actor.tenantShopId, config.effectiveRevisionId);
+            if (source?.installationGeneration !== actor.installationGeneration) return null;
+            return (
+              (await core.configs.getRevisionPresentation(actor.tenantShopId, config.effectiveRevisionId))
+                ?.selectedSetup ?? null
+            );
+          })(),
+        ]),
+      );
       const otherRecovery =
         recovery !== null &&
         (recovery.operationId !== progress?.operationId ||
@@ -452,7 +510,7 @@ export function createMerchantConfigService(input: {
       let eligibility: { allowed: boolean; reason: string | null };
       let currentShopCurrency: string | null = null;
       try {
-        currentShopCurrency = await input.catalog.shopCurrency(actor);
+        currentShopCurrency = await shopCurrency();
         const draft = validatedDraft(config.draftValue, actor, productId, false);
         validateLeanConfig(PublishedConfigSchema.parse(draftPublished(draft, actor, productId, 'draft')));
         eligibility =
@@ -463,7 +521,7 @@ export function createMerchantConfigService(input: {
               }
             : draft.shopCurrency !== currentShopCurrency
               ? { allowed: false, reason: 'Shop currency changed. Review amounts and adopt the current shop currency.' }
-              : await input.eligibility(actor, draft, productId);
+              : await (await decideEligibility())(draft, productId);
       } catch (error) {
         eligibility = {
           allowed: false,
@@ -487,15 +545,6 @@ export function createMerchantConfigService(input: {
       // #466: after finalize the abandoned request leaves every current read; the view still names it,
       // so a journaled request for it settles as a terminal failure does.
       const abandonedView = publicationState === 'ABANDONED_RESTORED' ? abandonment : null;
-      let publishedSetup: MerchantDraft['selectedSetup'] | null = null;
-      const selectedRead = MerchantDraftSchema.safeParse(config.draftValue);
-      if (config.effectiveRevisionId && selectedRead.success && selectedRead.data.selectedSetup) {
-        const source = await core.configs.getRevisionSourceScope(actor.tenantShopId, config.effectiveRevisionId);
-        if (source?.installationGeneration === actor.installationGeneration)
-          publishedSetup =
-            (await core.configs.getRevisionPresentation(actor.tenantShopId, config.effectiveRevisionId))
-              ?.selectedSetup ?? null;
-      }
       return {
         product: item,
         config: {
@@ -541,42 +590,49 @@ export function createMerchantConfigService(input: {
         },
       };
     },
-    async create(actor: Actor, productId: string, key: string, authority?: string): Promise<Outcome> {
-      await product(actor, productId);
-      const currency = await input.catalog.shopCurrency(actor);
+    async create(
+      actor: Actor,
+      productId: string,
+      key: string,
+      authority?: string,
+      source?: CatalogProductIdentity,
+    ): Promise<Outcome> {
+      const currency = await productCurrency(actor, productId, source);
       let result: { kind: 'executed' | 'replayed'; resultRef: string };
       try {
-        result = await executeCommand(
-          commandTransactions(actor, authority),
-          core.commands,
-          command(actor, 'm5-create-config', key, { productId, ...(authority ? { authority } : {}) }),
-          async (tx) => {
-            if (await core.configs.getByProductForUpdate(tx, actor.tenantShopId, productNumber(productId)))
-              return 'occupied';
-            const id = randomUUID();
-            const draft: MerchantDraft = {
-              version: 'm5-merchant-draft-v1',
-              mode: 'required',
-              shopCurrency: currency,
-              methods: [],
-              placements: [],
-              productionOptions: [],
-              pricingRules: [],
-              geometry: {
-                version: GEOMETRY_VERSION,
-                views: [{ id: 'front', variantImages: [], placements: [] }],
-                steps: [],
-              },
-            };
-            await core.configs.createConfig(tx, {
-              shopId: actor.tenantShopId,
-              configId: id,
-              externalProductId: productNumber(productId),
-              draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
-              draftValue: draft,
-            });
-            return id;
-          },
+        result = await configStage('transaction', () =>
+          executeCommand(
+            commandTransactions(actor, authority),
+            core.commands,
+            command(actor, 'm5-create-config', key, { productId, ...(authority ? { authority } : {}) }),
+            async (tx) => {
+              if (await core.configs.getByProductForUpdate(tx, actor.tenantShopId, productNumber(productId)))
+                return 'occupied';
+              const id = randomUUID();
+              const draft: MerchantDraft = {
+                version: 'm5-merchant-draft-v1',
+                mode: 'required',
+                shopCurrency: currency,
+                methods: [],
+                placements: [],
+                productionOptions: [],
+                pricingRules: [],
+                geometry: {
+                  version: GEOMETRY_VERSION,
+                  views: [{ id: 'front', variantImages: [], placements: [] }],
+                  steps: [],
+                },
+              };
+              await core.configs.createConfig(tx, {
+                shopId: actor.tenantShopId,
+                configId: id,
+                externalProductId: productNumber(productId),
+                draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+                draftValue: draft,
+              });
+              return id;
+            },
+          ),
         );
       } catch (error) {
         if (targetOccupied(error)) return { kind: 'conflict', message: 'Product already has a configuration' };
@@ -595,8 +651,11 @@ export function createMerchantConfigService(input: {
         idempotencyKey: string;
         authority?: string;
       },
+      source?: CatalogProductIdentity,
     ): Promise<Outcome> {
-      await product(actor, productId);
+      // #713: the shop currency comes from the same light read as the product identity; it is compared
+      // with the draft inside the version-checked transaction below, as before.
+      const shopCurrency = await productCurrency(actor, productId, source);
       let draft: MerchantDraft;
       try {
         draft = validatedDraft(data.draft, actor, productId);
@@ -613,58 +672,59 @@ export function createMerchantConfigService(input: {
         };
       if (draft.selectedSetup && !data.authority)
         throw new SelectedSetupAuthorityError('Selected setup authority required');
-      const shopCurrency = await input.catalog.shopCurrency(actor);
       let result: { kind: 'executed' | 'replayed'; resultRef: string };
       try {
-        result = await executeCommand(
-          commandTransactions(actor, data.authority),
-          core.commands,
-          command(actor, 'm5-save-draft', data.idempotencyKey, {
-            productId,
-            configId: data.configId,
-            draftVersion: data.draftVersion,
-            draft,
-            ...(data.authority ? { authority: data.authority } : {}),
-          }),
-          async (tx) => {
-            if (draft.shopCurrency !== shopCurrency) return 'currency';
-            const config = await core.configs.getConfigForUpdate(tx, actor.tenantShopId, data.configId);
-            if (!config || config.externalProductId !== productNumber(productId)) return 'conflict';
-            if (config.draftVersion !== data.draftVersion) return 'conflict';
-            const previousSetup = MerchantDraftSchema.parse(config.draftValue).selectedSetup;
-            if (previousSetup && !draft.selectedSetup) return 'method-links';
-            let resolvedDraft: MerchantDraft;
-            try {
-              resolvedDraft = draft.selectedSetup
-                ? validatedDraft(
-                    {
-                      ...draft,
-                      selectedSetup: await reconcileIncomingSelectedSetup(
-                        core,
-                        tx,
-                        actor,
-                        draft.selectedSetup,
-                        draft.shopCurrency,
-                        previousSetup,
-                      ),
-                    },
-                    actor,
-                    productId,
-                  )
-                : draft;
-            } catch (error) {
-              if (error instanceof SelectedMethodBindingContinuityError) return 'method-links';
-              throw error;
-            }
-            const updated = await core.configs.updateDraft(tx, {
-              shopId: actor.tenantShopId,
+        result = await configStage('transaction', () =>
+          executeCommand(
+            commandTransactions(actor, data.authority),
+            core.commands,
+            command(actor, 'm5-save-draft', data.idempotencyKey, {
+              productId,
               configId: data.configId,
-              expectedVersion: data.draftVersion,
-              schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
-              draftValue: resolvedDraft,
-            });
-            return updated.kind === 'updated' ? `saved:${updated.config.draftVersion}` : 'conflict';
-          },
+              draftVersion: data.draftVersion,
+              draft,
+              ...(data.authority ? { authority: data.authority } : {}),
+            }),
+            async (tx) => {
+              if (draft.shopCurrency !== shopCurrency) return 'currency';
+              const config = await core.configs.getConfigForUpdate(tx, actor.tenantShopId, data.configId);
+              if (!config || config.externalProductId !== productNumber(productId)) return 'conflict';
+              if (config.draftVersion !== data.draftVersion) return 'conflict';
+              const previousSetup = MerchantDraftSchema.parse(config.draftValue).selectedSetup;
+              if (previousSetup && !draft.selectedSetup) return 'method-links';
+              let resolvedDraft: MerchantDraft;
+              try {
+                resolvedDraft = draft.selectedSetup
+                  ? validatedDraft(
+                      {
+                        ...draft,
+                        selectedSetup: await reconcileIncomingSelectedSetup(
+                          core,
+                          tx,
+                          actor,
+                          draft.selectedSetup,
+                          draft.shopCurrency,
+                          previousSetup,
+                        ),
+                      },
+                      actor,
+                      productId,
+                    )
+                  : draft;
+              } catch (error) {
+                if (error instanceof SelectedMethodBindingContinuityError) return 'method-links';
+                throw error;
+              }
+              const updated = await core.configs.updateDraft(tx, {
+                shopId: actor.tenantShopId,
+                configId: data.configId,
+                expectedVersion: data.draftVersion,
+                schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+                draftValue: resolvedDraft,
+              });
+              return updated.kind === 'updated' ? `saved:${updated.config.draftVersion}` : 'conflict';
+            },
+          ),
         );
       } catch (error) {
         // Re-validation after Method reconciliation rolls back the whole command, including its key,
