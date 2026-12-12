@@ -48,13 +48,15 @@ const hintable = sql`inbox_messages m JOIN shopify_webhook_deliveries d ON d.inb
 /** Not processed under a live lease, budget left, due, and its queue handoff confirmed. */
 const recoverable = sql`(m.state IN ('pending','failed') OR (m.state='leased' AND m.lease_until<=clock_timestamp())) AND m.attempts<${PURCHASE_RECEIPT_ATTEMPTS} AND ${due} AND d.queue_handoff_state='confirmed'`;
 /**
- * Whether a failed queue job leaves this receipt to the recovery pass (#903): an order receipt, not
- * processed, with attempts left. A duplicate delivery's queue handoff then stays confirmed instead of
- * exhausting the receipt, whatever failed the job (a read or claim error, an expired attempt).
+ * Whether a failed queue job leaves this receipt to the recovery pass (#903): a receipt the pass may take
+ * hints from (`hintable`) with attempts left, or one whose last attempt runs under a live lease (#910). A
+ * duplicate delivery's queue handoff then stays confirmed instead of exhausting the receipt, whatever
+ * failed the job (a read or claim error, an expired attempt); the attempt in flight ends the receipt itself.
+ * The caller holds the inbox row lock.
  */
 export async function purchaseReceiptOutlastsQueueJob(executor: Kysely<Database>, inboxId: string): Promise<boolean> {
   const { rows } =
-    await sql`SELECT 1 FROM inbox_messages m JOIN shopify_webhook_deliveries d ON d.inbox_id=m.id WHERE m.id=${inboxId}::uuid AND m.state<>'processed' AND m.attempts<${PURCHASE_RECEIPT_ATTEMPTS} AND m.last_error_class IS DISTINCT FROM 'RECEIPT_BODY_UNUSABLE' AND ${ORDER_TOPICS}`.execute(
+    await sql`SELECT 1 FROM ${hintable} AND m.id=${inboxId}::uuid AND (m.attempts<${PURCHASE_RECEIPT_ATTEMPTS} OR (m.state='leased' AND m.lease_until>clock_timestamp()))`.execute(
       executor,
     );
   return rows.length === 1;

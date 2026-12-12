@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createDurableCore, PURCHASE_RECEIPT_ATTEMPTS } from '@insignia/database';
+import { createObservability } from '@insignia/observability';
 import { Pool } from 'pg';
 import { type JobWithMetadata, PgBoss } from 'pg-boss';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
@@ -28,6 +30,13 @@ async function harness(prefix: string, orderNumber: string) {
   const pool = new Pool({ connectionString: url.href });
   const core = createDurableCore(new Pool({ connectionString: url.href }));
   let queue: ReturnType<typeof createPgBossRuntime> | undefined;
+  const logLines: string[] = [];
+  /** The runtime's log records for one event, without their time. */
+  const logged = (event: string) =>
+    logLines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((record) => record.event === event)
+      .map(({ time: _time, ...record }) => record);
   const close = async () => {
     await queue?.stop();
     await core.close();
@@ -51,7 +60,15 @@ async function harness(prefix: string, orderNumber: string) {
       schedule: false,
       supervise: false,
     });
-    queue = createPgBossRuntime({ boss, webhookHandoff: core.webhooks, credentialKeysReady: true });
+    const observability = createObservability({
+      stream: new Writable({
+        write(chunk, _encoding, callback) {
+          logLines.push(...String(chunk).trim().split('\n'));
+          callback();
+        },
+      }),
+    });
+    queue = createPgBossRuntime({ boss, webhookHandoff: core.webhooks, credentialKeysReady: true, observability });
     await queue.start();
 
     const shopId = randomUUID(),
@@ -102,7 +119,7 @@ async function harness(prefix: string, orderNumber: string) {
       }
       return required(settled);
     };
-    return { core, pool, queue, delivery, received, receipt, recoverable, settle, close };
+    return { core, pool, queue, delivery, received, receipt, recoverable, settle, logged, close };
   } catch (error) {
     await close();
     throw error;
@@ -182,7 +199,7 @@ test(
   '#903: a queue job that fails for another reason leaves the order receipt to the recovery pass after a duplicate delivery',
   postgres,
   async () => {
-    const { core, queue, delivery, received, receipt, recoverable, settle, close } = await harness(
+    const { core, queue, delivery, received, receipt, recoverable, settle, logged, close } = await harness(
       'm903_handoff',
       '903001',
     );
@@ -216,6 +233,10 @@ test(
         status: 'already_enqueued',
       });
       assert.deepEqual(required(await receipt()), untouched);
+      // The handover is logged by inbox id only (#910).
+      assert.deepEqual(logged('webhook_receipt_handed_over'), [
+        { level: 30, event: 'webhook_receipt_handed_over', inboxId: received.id },
+      ]);
       assert.equal(await recoverable(), true);
     } finally {
       await close();

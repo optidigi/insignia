@@ -186,7 +186,9 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   }> {
     requireStarted();
     assertUuid(inboxId, 'inbox ID');
+    let jobFailed = false;
     async function confirm(state: WebhookQueueHandoffState): Promise<WebhookQueueHandoffOutcome> {
+      jobFailed = false;
       let existing = await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId });
       if (existing.length === 0 && state === 'unconfirmed') {
         const sent = await boss.send(
@@ -204,7 +206,10 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       const job = existing[0];
       assertJobPayload(job.data, ['inboxId']);
       if (job.name !== WEBHOOK_QUEUE || job.data.inboxId !== inboxId) throw new Error('Queue job identity mismatch');
-      if (job.state === 'failed' || job.state === 'cancelled') return 'exhausted';
+      if (job.state === 'failed' || job.state === 'cancelled') {
+        jobFailed = true;
+        return 'exhausted';
+      }
       if (!['created', 'retry', 'active', 'completed'].includes(job.state))
         throw new Error('Queue job is not eligible for acknowledged handoff');
       // pg-boss owns automatic retryCount/retryLimit. Never reset failed jobs.
@@ -217,6 +222,9 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       throw new Error(`Webhook queue handoff ${status}; work remains unresolved`);
     }
     if (status === 'enqueued') observability.logger.info('webhook_enqueued', { inboxId });
+    // The job failed, but its order receipt outlasts it: the purchase recovery pass makes the remaining
+    // attempts, or the attempt in flight ends the receipt (#903, #910).
+    else if (jobFailed) observability.logger.info('webhook_receipt_handed_over', { inboxId });
     return { inboxId, status };
   }
 
