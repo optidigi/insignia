@@ -9,7 +9,15 @@ import { Pool } from 'pg';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { fixtureCore } from './support/durable-core.mts';
-import { adminServices, configRecord, fixtureTransaction, record, required, unexpected } from './support/fixtures.mts';
+import {
+  adminServices,
+  configRecord,
+  createProductionConfigService,
+  fixtureTransaction,
+  record,
+  required,
+  unexpected,
+} from './support/fixtures.mts';
 import { type FixtureDraft, readConfig, readGeometry } from './support/merchant-draft.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
 
@@ -116,7 +124,7 @@ test('overlapping distinct-key M5 creates serialize before the command FK lock u
         },
       },
     };
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core: delayed,
       catalog: { get: async (_actor, id) => (id === productA ? item(id) : null), shopCurrency: async () => 'USD' },
       eligibility: async () => ({ allowed: false, reason: 'Synthetic' }),
@@ -160,7 +168,7 @@ test('currency precision rejects invalid saved and legacy publication amounts wi
         }),
       );
       let prepares = 0;
-      const service = createMerchantConfigService({
+      const service = createProductionConfigService({
         core,
         catalog: { get: async (_actor, id) => (id === productA ? item(id) : null), shopCurrency: async () => currency },
         eligibility: async () => ({ allowed: true, reason: null }),
@@ -302,7 +310,7 @@ test('durable editor CAS, exact-key replay, independent products, immutable geom
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const service = createMerchantConfigService({
+  const service = createProductionConfigService({
     core,
     catalog: {
       async get(_actor, id) {
@@ -774,7 +782,7 @@ test('a committed publish that never prepared is abandoned after its bound and n
   let failPrepare = false;
   let anchorConflict = false;
   const prepared: string[] = [];
-  const service = createMerchantConfigService({
+  const service = createProductionConfigService({
     core,
     catalog: {
       async get(_actor, id) {
@@ -1010,7 +1018,7 @@ test('publish reports a changed shop currency before a denied plan and drains th
       allowed: true,
       reason: null,
     });
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog: { get: async (_actor, id) => (id === productA ? item(id) : null), shopCurrency: () => currency() },
       eligibility: () => eligibility(),
@@ -1119,7 +1127,7 @@ test('#713: save and create use one identity read; currency, product, retry and 
     );
     const calls: string[] = [];
     let currency = 'USD';
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog: {
         get: async () => assert.fail('save and create make no full product read'),

@@ -71,6 +71,7 @@ function service(reads: Reads = {}) {
       catalog: {
         get: async () => seen(calls, 'catalog:get', product),
         shopCurrency: async () => seen(calls, 'currency', (reads.currency ?? (async () => 'USD'))()),
+        identity: unexpected,
       },
       eligibility: () => assert.fail('the editor read uses the split eligibility read'),
       readEligibility: async () => {
@@ -127,12 +128,30 @@ test('#713: when the currency and Partner reads both fail, the currency failure 
   assert.equal(view.config?.currentShopCurrency, null);
 });
 
-test('#713: an optional or historical draft keeps its reason whatever the Partner read did', async () => {
-  for (const partner of [undefined, providerDown]) {
-    assert.equal(
-      (await eligibility({ partner, draft: draft({ mode: 'optional' }) })).eligibility?.reason,
-      'Configured products require customization. Review and save the required policy.',
-    );
+test('#713: an optional, incomplete or historical draft keeps its reason and makes no Partner read', async () => {
+  const required = 'Configured products require customization. Review and save the required policy.';
+  const unavailable = 'Draft or entitlement unavailable';
+  const historical = 'This historical configuration needs a new Lean price proposal before publication.';
+  const cases: [string, unknown, string][] = [
+    ['optional', draft({ mode: 'optional' }), required],
+    ['incomplete', draft({ methods: [] }), unavailable],
+    ['unparseable', { version: 'm5-merchant-draft-v1' }, unavailable],
+    ['historical', draft({ shopCurrency: 'JPY' }), historical],
+  ];
+  for (const [name, value, reason] of cases) {
+    const { eligibility: result, calls } = await eligibility({ draft: value });
+    assert.deepEqual(result, { allowed: false, reason }, name);
+    assert.equal(calls.filter((call) => call === 'partner').length, 0, name);
+    assert.equal(calls.filter((call) => call === 'currency').length, 1, name);
+  }
+});
+
+test('#713: a valid required draft makes one Partner read, also when the shop currency then differs', async () => {
+  // Valid and required is the condition for the Partner read; a changed currency is learned only from the
+  // currency read it overlaps, so that case still makes the read and discards it.
+  for (const currency of [undefined, async () => 'EUR']) {
+    const { calls } = await eligibility({ currency });
+    assert.equal(calls.filter((call) => call === 'partner').length, 1);
   }
 });
 
@@ -173,7 +192,7 @@ test('#713: the currency, Partner and database reads all start before any of the
   });
   const configs = createMerchantConfigService({
     core,
-    catalog: { get: unexpected, shopCurrency: () => waitFor('currency', 'USD') },
+    catalog: { get: unexpected, shopCurrency: () => waitFor('currency', 'USD'), identity: unexpected },
     eligibility: unexpected,
     readEligibility: () => waitFor('partner', async () => ({ allowed: true, reason: null })),
     publication: unexpected,
@@ -207,7 +226,7 @@ test('#713: a product without a configuration makes no currency or Partner read'
   });
   const configs = createMerchantConfigService({
     core,
-    catalog: { get: unexpected, shopCurrency: async () => seen(calls, 'currency', 'USD') },
+    catalog: { get: unexpected, shopCurrency: async () => seen(calls, 'currency', 'USD'), identity: unexpected },
     eligibility: unexpected,
     readEligibility: async () => seen(calls, 'partner', async () => ({ allowed: true, reason: null })),
     publication: unexpected,

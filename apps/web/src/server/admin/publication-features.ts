@@ -1,5 +1,6 @@
 import type { EntitlementProjection } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
+import type { Eligibility } from '../merchant-config.ts';
 
 export type FeatureRules = { base: string; required: string; logoLater: string; options: string; pricing: string };
 export type PublicationFeatureDecision =
@@ -41,4 +42,29 @@ export function publicationFeatures(
     code: 'PLAN_FEATURE_REQUIRED',
     reason: 'Current subscription does not grant every configured feature',
   };
+}
+
+/**
+ * The publish decision for one draft of one product. Free (`m5.one-product`) allows one live customizable
+ * product: the one chosen for Free, or, before a choice, the first product published.
+ */
+export async function publicationEligibility(input: {
+  entitlement: EntitlementProjection;
+  rules: FeatureRules;
+  draft: MerchantDraft;
+  productId: string;
+  /** The product number chosen for Free, if any. */
+  freeProduct(): Promise<string | null>;
+  hasPublished(): Promise<boolean>;
+}): Promise<Eligibility> {
+  const features = publicationFeatures(input.entitlement, input.rules, input.draft);
+  if (!features.allowed) return features;
+  if (!input.entitlement.features.includes('m5.one-product')) return { allowed: true, reason: null };
+  const selected = await input.freeProduct();
+  if (selected !== null ? input.productId !== `gid://shopify/Product/${selected}` : await input.hasPublished())
+    return {
+      allowed: false,
+      reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
+    };
+  return { allowed: true, reason: null, singleProduct: true };
 }

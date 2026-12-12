@@ -4,14 +4,19 @@ import { test } from 'node:test';
 import { MerchantDraftSchema, SelectedProductSetupSchema } from '@insignia/contracts';
 import { CONFIG_DRAFT_STORAGE_VERSION, createDurableCore, sha256CanonicalJson } from '@insignia/database';
 import { Pool } from 'pg';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import {
   reconcileIncomingSelectedSetup,
   selectedMethodPublicationIsCurrent,
 } from '../../src/server/selected-method-reconciliation.ts';
 import { selectedProductDraft, selectedPublicationProblems } from '../../src/server/selected-product.ts';
 import { fixtureCore } from './support/durable-core.mts';
-import { adminActor, fixtureTransaction, required, unexpected } from './support/fixtures.mts';
+import {
+  adminActor,
+  createProductionConfigService,
+  fixtureTransaction,
+  required,
+  unexpected,
+} from './support/fixtures.mts';
 
 const methodId = '1f71601e-a80b-42cd-b278-d8c135c2ad10';
 const original = MerchantDraftSchema.parse({
@@ -193,7 +198,7 @@ test('the authoritative draft save rejects dropped/rebound review links and sele
         core.tenants.lockActiveAuthorizationScope(tx, { shopId: tenant, installationGeneration: '1' }),
       ),
     );
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog: {
         get: async () => ({
@@ -345,7 +350,7 @@ test('a library Method publishes on any product whatever its legacy tag rule, an
     );
     let captures = 0,
       preparations = 0;
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog: {
         get: async () => ({

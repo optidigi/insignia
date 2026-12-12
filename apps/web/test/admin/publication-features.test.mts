@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EntitlementProjection } from '@insignia/application';
-import { publicationFeatures } from '../../src/server/admin/publication-features.ts';
+import type { MerchantDraft } from '@insignia/contracts';
+import { publicationEligibility, publicationFeatures } from '../../src/server/admin/publication-features.ts';
 
 const rules = {
   base: 'm5.configure',
@@ -74,4 +75,50 @@ test('anything else stays the generic plan refusal', () => {
     { qualifyingUsageDisposition: 'DENY' as const },
   ])
     assert.deepEqual(publicationFeatures(entitlement(standard, extra), rules, draft(true)), generic);
+});
+
+test('Free publishes one product: the first, or the chosen one, and refuses a second', async () => {
+  const free = entitlement([...standard, 'm5.one-product'], { recognizedPolicyId: 'free' });
+  const refused = {
+    allowed: false,
+    reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
+  };
+  const decide = (productId: string, state: { chosen: string | null; published: boolean }) =>
+    publicationEligibility({
+      entitlement: free,
+      rules,
+      draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
+      productId,
+      freeProduct: async () => state.chosen,
+      hasPublished: async () => state.published,
+    });
+  const first = 'gid://shopify/Product/111';
+  const second = 'gid://shopify/Product/222';
+  // Before any product is live, the first publish is allowed and marked so publication records the choice.
+  assert.deepEqual(await decide(first, { chosen: null, published: false }), {
+    allowed: true,
+    reason: null,
+    singleProduct: true,
+  });
+  // Once the first product is the Free product, it stays publishable and a second product is refused.
+  assert.deepEqual(await decide(first, { chosen: '111', published: true }), {
+    allowed: true,
+    reason: null,
+    singleProduct: true,
+  });
+  assert.deepEqual(await decide(second, { chosen: '111', published: true }), refused);
+  // A product already live without a recorded choice also refuses another one.
+  assert.deepEqual(await decide(second, { chosen: null, published: true }), refused);
+  // Paid plans have no one-product limit.
+  assert.deepEqual(
+    await publicationEligibility({
+      entitlement: entitlement(standard),
+      rules,
+      draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
+      productId: second,
+      freeProduct: () => assert.fail('a paid plan reads no Free product'),
+      hasPublished: () => assert.fail('a paid plan reads no publication'),
+    }),
+    { allowed: true, reason: null },
+  );
 });

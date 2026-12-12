@@ -46,7 +46,7 @@ type Outcome =
       message: string;
       validationIssues?: { path: string; message: string }[];
     };
-type Eligibility = {
+export type Eligibility = {
   allowed: boolean;
   reason: string | null;
   singleProduct?: boolean;
@@ -285,15 +285,14 @@ export function createMerchantConfigService(input: {
   catalog: {
     get(actor: Actor, productId: string): Promise<CatalogProduct | null>;
     shopCurrency(actor: Actor): Promise<string>;
-    /** One light read of product identity and shop currency for save and create (#713). Without it a
-     * command that was handed no route read uses `get` and then `shopCurrency`. */
-    identity?(actor: Actor, productId: string): Promise<CatalogProductIdentity>;
+    /** One light read of product identity and shop currency for save and create (#713). */
+    identity(actor: Actor, productId: string): Promise<CatalogProductIdentity>;
   };
   eligibility(actor: Actor, draft: MerchantDraft, productId: string): Promise<Eligibility>;
   /** The editor read's first half of `eligibility` (#713): the actor-only reads (the Partner subscription),
    * started alongside the read's other reads. The returned decision makes the same choice `eligibility`
-   * would for that draft. Without it the read calls `eligibility` once it has decided it needs it. */
-  readEligibility?(actor: Actor): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>>;
+   * would for that draft. */
+  readEligibility(actor: Actor): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>>;
   /** Internal preparation on an eligible new publish command only. Reads, saves
    * and durable-request replay must never initialize technical resources.
    * `resend`: preparation needs the session token itself (first signing key) and the request's token
@@ -408,15 +407,7 @@ export function createMerchantConfigService(input: {
    * or the route's own read for this request (#713). Returns the shop currency. */
   async function productCurrency(actor: Actor, gid: string, source?: CatalogProductIdentity): Promise<string> {
     await configStage('database-read', () => current(actor));
-    const identity = input.catalog.identity;
-    const read =
-      source ??
-      (await configStage('product-read', async () => {
-        if (identity) return identity(actor, gid);
-        const found = await input.catalog.get(actor, gid);
-        if (!found || found.id !== gid) return { product: null, shopCurrency: '' };
-        return { product: { id: found.id }, shopCurrency: await input.catalog.shopCurrency(actor) };
-      }));
+    const read = source ?? (await configStage('product-read', () => input.catalog.identity(actor, gid)));
     if (!read.product || read.product.id !== gid) throw new Error('Product does not belong to current shop');
     return read.shopCurrency;
   }
@@ -479,13 +470,26 @@ export function createMerchantConfigService(input: {
         core.configs.getByProduct(actor.tenantShopId, productNumber(productId)),
       );
       if (!config) return { product: item, config: null };
+      // The draft checks are synchronous; their outcome is applied below, after the currency read, as before.
+      const checked = ((): { draft: MerchantDraft } | { error: unknown } => {
+        try {
+          const draft = validatedDraft(config.draftValue, actor, productId, false);
+          validateLeanConfig(PublishedConfigSchema.parse(draftPublished(draft, actor, productId, 'draft')));
+          return { draft };
+        } catch (error) {
+          return { error };
+        }
+      })();
       // #713: every read below depends only on the actor and this config, so all start together; the
       // decisions after them keep their order, so a failed read the decision never reaches changes nothing.
       const shopCurrency = settle(configStage('shop-currency', () => input.catalog.shopCurrency(actor)));
-      const readEligibility = input.readEligibility;
-      const decideEligibility = readEligibility
-        ? settle(configStage('partner-read', () => readEligibility(actor)))
-        : async () => (draft: MerchantDraft, id: string) => input.eligibility(actor, draft, id);
+      // The Partner read (one app-wide token and rate limit) starts exactly when the draft is valid and
+      // required. Only a changed shop currency, unknown until the currency read it overlaps, can still
+      // leave it unused; every other draft never reads the subscription, as before #713.
+      const decideEligibility =
+        'draft' in checked && checked.draft.mode === 'required'
+          ? settle(configStage('partner-read', () => input.readEligibility(actor)))
+          : null;
       const selectedRead = MerchantDraftSchema.safeParse(config.draftValue);
       const [progress, recovery, abandonment, publishedSetup] = await configStage('database-read', () =>
         Promise.all([
@@ -511,10 +515,10 @@ export function createMerchantConfigService(input: {
       let currentShopCurrency: string | null = null;
       try {
         currentShopCurrency = await shopCurrency();
-        const draft = validatedDraft(config.draftValue, actor, productId, false);
-        validateLeanConfig(PublishedConfigSchema.parse(draftPublished(draft, actor, productId, 'draft')));
+        if ('error' in checked) throw checked.error;
+        const { draft } = checked;
         eligibility =
-          draft.mode !== 'required'
+          draft.mode !== 'required' || !decideEligibility
             ? {
                 allowed: false,
                 reason: 'Configured products require customization. Review and save the required policy.',

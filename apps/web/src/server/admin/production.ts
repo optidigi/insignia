@@ -44,7 +44,7 @@ import { createAutomaticUninstallEnrollment, inspectArtworkPrivately } from '@in
 import { Pool } from 'pg';
 import { loadCredentialKeys } from '../../../../worker/src/config.ts';
 import { RELEASE_FRESHNESS_MS } from '../buyer/release-refresh.ts';
-import { createMerchantConfigService } from '../merchant-config.js';
+import { createMerchantConfigService, type Eligibility } from '../merchant-config.js';
 import { createSignerClient, type SignerClient } from '../signer-client.ts';
 import {
   type AdminAuthenticationDiagnostic,
@@ -66,7 +66,7 @@ import { createMerchantPublicationCapture } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
 import { createMerchantPreferences } from './preferences.js';
 import { productSummary } from './product-summary.js';
-import { type FeatureRules, publicationFeatures } from './publication-features.ts';
+import { type FeatureRules, publicationEligibility } from './publication-features.ts';
 import {
   createPublicationReleaseRefresh,
   lastingReleaseRecords,
@@ -689,12 +689,7 @@ export function createProductionAdminServices(
    * the subscription read alongside its other reads). */
   async function readEligibility(
     actor: AdminActor,
-  ): Promise<
-    (
-      draft: MerchantDraft,
-      productId: string,
-    ) => Promise<Awaited<ReturnType<Parameters<typeof createMerchantConfigService>[0]['eligibility']>>>
-  > {
+  ): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>> {
     if (!partner || !policy || !appGid)
       return async () => ({ allowed: false, reason: 'Publication policy is not configured' });
     const configured = { partner, policy, appGid };
@@ -718,22 +713,14 @@ export function createProductionAdminServices(
         installationGeneration: actor.installationGeneration,
         now: entitlementClock(),
       });
-      const features = publicationFeatures(entitlement, configured.policy.features, draft);
-      if (!features.allowed) return features;
-      if (entitlement.features.includes('m5.one-product')) {
-        const selected = await core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration);
-        if (
-          selected !== null
-            ? productId !== `gid://shopify/Product/${selected}`
-            : await core.configs.hasPublished(actor.tenantShopId)
-        )
-          return {
-            allowed: false,
-            reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
-          };
-        return { allowed: true, reason: null, singleProduct: true };
-      }
-      return { allowed: true, reason: null };
+      return publicationEligibility({
+        entitlement,
+        rules: configured.policy.features,
+        draft,
+        productId,
+        freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
+        hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
+      });
     };
   }
   const service = createMerchantConfigService({

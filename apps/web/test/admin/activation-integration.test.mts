@@ -14,8 +14,7 @@ import { createShopifyAvailabilityHoldV3Port } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { createServerActivationReadiness } from '../../src/server/admin/release-evidence.ts';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
-import { adminServices, required } from './support/fixtures.mts';
+import { adminServices, createProductionConfigService, required } from './support/fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
 
 const database = process.env.DATABASE_URL;
@@ -279,7 +278,7 @@ for (const ending of [
             : null,
         shopCurrency: async () => 'USD',
       };
-      const configs = createMerchantConfigService({
+      const configs = createProductionConfigService({
         core,
         catalog,
         eligibility: async () => ({ allowed: eligible, reason: eligible ? null : 'Synthetic feature revoked' }),

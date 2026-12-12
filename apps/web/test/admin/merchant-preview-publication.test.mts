@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
+import type { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { fixtureCore } from './support/durable-core.mts';
 import {
   adminActor,
   configRecord,
+  createProductionConfigService,
   fixtureTransaction,
   record,
   required,
@@ -167,7 +168,7 @@ function fixture(
     },
     outbox: { add: async () => 'synthetic-outbox-id' },
   });
-  const service = createMerchantConfigService({
+  const service = createProductionConfigService({
     core,
     catalog: {
       get: async () => ({ id: productId, title: 'Synthetic', status: 'ACTIVE', imageUrl: null, variants: [] }),
