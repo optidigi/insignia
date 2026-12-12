@@ -201,7 +201,7 @@ jobs:
           read -ra browsers <<< "$BROWSERS"
           debs="$HOME/.cache/playwright-apt"
           mkdir -p "$debs"
-          sudo bash scripts/ci/repair-apt-sources.sh # actions/runner-images#15501
+          sudo bash scripts/ci/repair-apt-sources.sh # runner image apt faults
           if compgen -G "$debs/*.deb" > /dev/null; then sudo cp "$debs"/*.deb /var/cache/apt/archives/; fi
           corepack pnpm --filter @insignia/designer exec playwright install --with-deps "${browsers[@]}"
           if compgen -G '/var/cache/apt/archives/*.deb' > /dev/null; then cp /var/cache/apt/archives/*.deb "$debs"/; fi
