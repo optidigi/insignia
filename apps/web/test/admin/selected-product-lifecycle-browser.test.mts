@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema, type VersionedMethodConfiguration } from '@insignia/contracts';
-import type { Page } from 'playwright';
+import type { Page, Request } from 'playwright';
 import { reconcileSelectedMethodSetup } from '../../src/server/selected-method-reconciliation.ts';
 import { required } from './support/fixtures.mts';
 import {
@@ -153,6 +153,63 @@ test('#914: publishing a new unsaved setup saves and publishes it with one confi
     0,
   );
   assert.equal(await storedIntent(f.page), null);
+});
+
+test('a status check still unanswered when a first publish is confirmed does not close the editor', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { absent: true });
+  await reconcileSaves(f.page, catalog.methods);
+  let armed = false;
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held: ((request: Request) => void) | undefined;
+  const heldRead = new Promise<Request>((resolve) => {
+    held = resolve;
+  });
+  await f.page.route('**/api/admin/products/111/config', async (route) => {
+    const request = route.request();
+    if (armed && request.method() === 'GET') {
+      armed = false;
+      // The server's answer as it stood before the create, delivered after it.
+      const before = f.view();
+      held?.(request);
+      await gate;
+      return route.fulfill({ json: before });
+    }
+    if (request.method() === 'PUT') {
+      // The create has answered: deliver the old status answer and let the page handle it before the save answers.
+      const stale = await heldRead;
+      const answered = f.page.waitForResponse((response) => response.request() === stale);
+      release?.();
+      await (await answered).finished();
+      await settleFrame(f.page);
+    }
+    return route.fallback();
+  });
+  await f.open();
+  await buildFirstSetup(f.page);
+  armed = true;
+  await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await heldRead;
+  assert.equal(f.mutations.length, 0, 'The status check is in flight before the publish is confirmed');
+  const modal = await openPublication(f.page);
+  await modal.locator('s-button[slot="primary-action"]').click();
+  await modal.waitFor({ state: 'hidden' });
+  await f.page.waitForFunction(
+    () =>
+      sessionStorage.getItem(
+        'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
+      ) === null,
+  );
+  assert.deepEqual(
+    f.mutations.map((entry) => `${entry.method} ${JSON.parse(entry.body).action}`),
+    ['POST create', 'PUT save', 'POST publish'],
+  );
+  assert.equal(await f.page.locator('.placement-editor').count(), 1);
+  assert.equal(await f.page.getByRole('button', { name: /^Reload/ }).count(), 0);
 });
 
 test('#914: a first publish whose save applies a changed library price still shows the review notice', {

@@ -173,6 +173,8 @@ export function createSelectedProductClient(input: {
   /** The shop and setup authority this editor loaded, and the edit permission last observed with them. */
   let scope: { shop: string; authority: string; canEdit: boolean } | null = null;
   let busy = false;
+  /** Writes started so far: a status read that one overtakes is discarded. */
+  let writes = 0;
   let disposed = false;
   let unverified = false;
   /** The idempotency keys the running write has sent; null outside a write. */
@@ -272,9 +274,11 @@ export function createSelectedProductClient(input: {
     return refresh();
   }
   async function read() {
+    // Taken when the read is sent: a read sent before a create may answer after it, and its empty
+    // configuration says nothing about the one this editor knows by then.
+    const known = current?.config ?? created;
     const view = AdminConfigViewSchema.parse(await request(endpoint));
     if (view.product.id !== input.productId) throw new Error('Product identity changed');
-    const known = current?.config ?? created;
     if (
       known &&
       (!view.config ||
@@ -524,6 +528,7 @@ export function createSelectedProductClient(input: {
     assertCurrent();
     if (unverified) throw new Error('Reload the unverified saved draft before continuing');
     busy = true;
+    writes++;
     sentKeys = new Set();
     let applying = false;
     let resumed = false; // The write continues an earlier attempt of the same key.
@@ -630,13 +635,18 @@ export function createSelectedProductClient(input: {
     dispose,
     isBusy: () => busy,
     isUnverified: () => unverified,
+    /** A status read. Null when a write started while it was out: the observation may predate the write's result,
+     * and the write reads the product back itself. */
     peek: async () => {
+      const started = writes;
       await verifyAuthority();
-      return read();
+      if (started !== writes) return null;
+      const view = await read();
+      return started === writes ? view : null;
     },
-    adoptObservation: (view: ConfigView) => {
+    adoptObservation: (view: ConfigView | null) => {
       assertCurrent();
-      if (busy || unverified) return false;
+      if (!view || busy || unverified) return false;
       if (
         current?.config?.configId !== view.config?.configId ||
         current?.config?.installationGeneration !== view.config?.installationGeneration ||
@@ -666,6 +676,7 @@ export function createSelectedProductClient(input: {
       if ('setup' in value) return write(value.setup, value.publish);
       if (busy) throw new Error('A product write is already running');
       busy = true;
+      writes++;
       try {
         const authority = await verifyAuthority();
         if (authority.canEdit !== true) throw new Error('Edit permission required');
