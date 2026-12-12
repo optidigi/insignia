@@ -4,6 +4,8 @@ import {
   type ConfigRejectionCode,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
 
+export { EDIT_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
+
 type Translate = AdminLocaleSnapshot['t'];
 
 /**

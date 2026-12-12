@@ -10,7 +10,7 @@ import { placementDraftEqual } from '../placement/placement-history.mts';
 
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
-import { configRejectionFrom } from '../shared/config-rejection.ts';
+import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
 import {
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
@@ -94,6 +94,20 @@ export class SelectedProductPublicationInProgress extends Error {
   }
 }
 
+/** #713: a write the server refused, before any effect of that request, because this session lost edit
+ * permission but can still read. The editor stays open with its draft. `repeated`: this write had already sent
+ * the same idempotency key, so an earlier send may have had an effect. */
+class SelectedProductEditRefused extends Error {
+  readonly repeated: boolean;
+  constructor(repeated: boolean, cause: unknown) {
+    super('Edit permission required', { cause });
+    this.repeated = repeated;
+  }
+}
+const editPermissionRefused = (error: unknown) =>
+  !!error && typeof error === 'object' && 'status' in error && error.status === 403 &&
+  'code' in error && error.code === EDIT_PERMISSION_REQUIRED;
+
 export class SelectedProductPublicationBlocked extends Error {
   readonly view: ConfigView;
   constructor(view: ConfigView) {
@@ -109,6 +123,8 @@ export function createSelectedProductClient(input: {
   now?: () => number;
   newKey?: () => string;
   onDenied?: () => void;
+  /** The edit permission this editor observed changed (a status read, or a write refused for it). */
+  onEditPermission?: (canEdit: boolean) => void;
   wait?: (ms: number) => Promise<void>;
 }) {
   const number = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(input.productId)?.[1];
@@ -125,6 +141,8 @@ export function createSelectedProductClient(input: {
   let busy = false;
   let disposed = false;
   let unverified = false;
+  /** The idempotency keys the running write has sent; null outside a write. */
+  let sentKeys: Set<string> | null = null;
   /** A configuration this editor created and has not read back yet (#713). */
   let created: { configId: string; installationGeneration: string } | null = null;
   function assertCurrent() {
@@ -145,13 +163,26 @@ export function createSelectedProductClient(input: {
     current = null;
     if (denied) input.onDenied?.();
   }
+  function editPermission(canEdit: boolean) {
+    if (!scope || scope.canEdit === canEdit) return;
+    scope.canEdit = canEdit;
+    input.onEditPermission?.(canEdit);
+  }
   async function request(path: string, init?: RequestInit, resendValidityMs?: number): Promise<unknown> {
     assertCurrent();
+    const idempotencyKey = new Headers(init?.headers).get('Idempotency-Key');
+    const repeated = !!idempotencyKey && !!sentKeys?.has(idempotencyKey);
+    if (idempotencyKey) sentKeys?.add(idempotencyKey);
     try {
       const value = await transport(path, init, resendValidityMs);
       assertCurrent();
       return value;
     } catch (error) {
+      // #713: lost edit permission with read access kept is refused before any effect: keep the editor and its draft.
+      if (!disposed && editPermissionRefused(error)) {
+        editPermission(false);
+        throw new SelectedProductEditRefused(repeated, error);
+      }
       if (error && typeof error === 'object' && 'status' in error && (error.status === 401 || error.status === 403))
         dispose(true);
       throw error;
@@ -232,7 +263,7 @@ export function createSelectedProductClient(input: {
       dispose(true);
       throw new Error('Selected setup authority changed');
     }
-    if (scope) scope.canEdit = observed.canEdit === true;
+    editPermission(observed.canEdit === true);
     return observed;
   }
   async function load() {
@@ -459,12 +490,14 @@ export function createSelectedProductClient(input: {
     assertCurrent();
     if (unverified) throw new Error('Reload the unverified saved draft before continuing');
     busy = true;
+    sentKeys = new Set();
     let applying = false;
     let resumed = false; // The write continues an earlier attempt of the same key.
     try {
       // #713: a write reads no preferences first; that serial read delayed every save. The server checks the
       // session and edit permission before any effect, and this setup authority (X-Insignia-Setup-Authority) in the
-      // write's transaction; its 401/403 disposes this editor and clears private custody, as the read's did.
+      // write's transaction. A 401/403 disposes this editor and clears private custody, as the read's did, except a
+      // refusal for edit permission alone (EDIT_PERMISSION_REQUIRED), which keeps the editor and its draft.
       if (!scope.canEdit) throw new Error('Edit permission required');
       const setup = SelectedProductSetupSchema.parse(setupInput);
       if (setup.product.id !== input.productId) throw new Error('Product identity changed');
@@ -502,6 +535,11 @@ export function createSelectedProductClient(input: {
       applying = true;
       return await apply(value);
     } catch (error) {
+      // Every request of this write before the refused one was answered, and the refused one had no effect: no
+      // outcome is unknown, so nothing needs reconciliation. A key sent before, by this write or an earlier
+      // attempt, may have had an effect, so its custody stays.
+      if (error instanceof SelectedProductEditRefused && !error.repeated && !resumed && !disposed)
+        input.storage.removeItem(key());
       if (
         applying &&
         !disposed &&
@@ -540,6 +578,7 @@ export function createSelectedProductClient(input: {
       throw error;
     } finally {
       busy = false;
+      sentKeys = null;
     }
   }
   return {

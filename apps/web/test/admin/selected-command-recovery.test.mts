@@ -5,6 +5,7 @@ import { CommandDigestConflictError } from '@insignia/application';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
 import { Pool } from 'pg';
+import { SelectedEditPermissionError } from '../../src/server/selected-product.ts';
 import { adminActor, createProductionConfigService, required } from './support/fixtures.mts';
 
 const database = process.env.DATABASE_URL;
@@ -70,7 +71,8 @@ test('authenticated operation reconciliation fences a late create and preserves 
         operationKey: randomUUID(),
         authority,
       }),
-      /permission/,
+      // #713: refused before any effect, as lost edit permission (EDIT_PERMISSION_REQUIRED), not a changed authority.
+      SelectedEditPermissionError,
     );
   } finally {
     await core.close();

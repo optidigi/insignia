@@ -41,3 +41,10 @@ export const CONFIG_REJECTION_CODES = [
   'INSTALLATION_CHANGED',
 ] as const;
 export type ConfigRejectionCode = (typeof CONFIG_REJECTION_CODES)[number];
+
+/**
+ * The `code` of a 403 from the product configuration route when the session lost edit permission but kept read
+ * access. The route answers it before any effect of that request, so the request may be retried once permission
+ * returns. Every other 403 or 401 there means the session, installation or setup authority is gone.
+ */
+export const EDIT_PERMISSION_REQUIRED = 'EDIT_PERMISSION_REQUIRED';

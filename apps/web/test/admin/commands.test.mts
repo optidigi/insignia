@@ -9,6 +9,7 @@ import {
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { adminRouteOf, requestCorrelationId } from '../../src/server/admin/request-context.ts';
 import { ConfigProductNotFoundError } from '../../src/server/merchant-config.ts';
+import { SelectedEditPermissionError, SelectedSetupAuthorityError } from '../../src/server/selected-product.ts';
 import { adminServices } from './support/fixtures.mts';
 
 const productId = 'gid://shopify/Product/10485042479387';
@@ -191,13 +192,74 @@ test('mutation refuses cross-origin and staff denial before invoking command', a
     { kind: 'config', productId },
   );
   assert.equal(denied.status, 403);
+  // #713: lost edit permission alone is named, so the editor keeps its draft instead of closing.
+  assert.deepEqual(await denied.json(), { error: 'Edit permission required', code: 'EDIT_PERMISSION_REQUIRED' });
   const foreign = await handleAdminRequest(
     request('/api/admin/products/10485042479387/config', 'POST', body, { Origin: 'https://evil.example' }),
     h.services,
     { kind: 'config', productId },
   );
   assert.equal(foreign.status, 403);
+  assert.equal('code' in (await foreign.json()), false);
   assert.deepEqual(h.calls, []);
+});
+
+test('#713: a publish whose fresh session lost edit permission names it, before the command', async () => {
+  let published = 0;
+  const h = deps({
+    authenticate: async (_request, options) => (options?.fresh ? { ...identity, canEdit: false } : identity),
+    configs: {
+      publish: async () => {
+        published++;
+        throw new Error('unreachable');
+      },
+    },
+  });
+  const response = await handleAdminRequest(
+    request('/api/admin/products/10485042479387/config', 'POST', {
+      action: 'publish',
+      configId: 'config-1',
+      draftVersion: '1',
+    }),
+    h.services,
+    { kind: 'config', productId },
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: 'Edit permission required', code: 'EDIT_PERMISSION_REQUIRED' });
+  assert.equal(published, 0);
+});
+
+test('#713: a command refused in its transaction names lost edit permission, not a changed setup authority', async () => {
+  for (const [error, body] of [
+    [
+      new SelectedEditPermissionError('Current edit permission required'),
+      { error: 'Current setup authority required', code: 'EDIT_PERMISSION_REQUIRED' },
+    ],
+    [
+      new SelectedSetupAuthorityError('Selected setup authority changed'),
+      { error: 'Current setup authority required' },
+    ],
+  ] as const) {
+    const h = deps({
+      configs: {
+        save: async () => {
+          throw error;
+        },
+      },
+    });
+    const response = await handleAdminRequest(
+      request('/api/admin/products/10485042479387/config', 'PUT', {
+        action: 'save',
+        configId: 'config-1',
+        draftVersion: '1',
+        draft: { version: 'm5-merchant-draft-v1' },
+      }),
+      h.services,
+      { kind: 'config', productId },
+    );
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), body);
+  }
 });
 
 test('save carries exact product, draft version and idempotency to durable command', async () => {

@@ -1231,3 +1231,162 @@ for (const status of [401, 403] as const)
     await assert.rejects(client.load(), /no longer available/);
     assert.deepEqual(server.sent, []);
   });
+
+type Answer = 'ok' | 'permission' | 'network' | 'resend' | 403;
+/** #713: a session whose writes answer from a script, per action; an unscripted write succeeds. */
+function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?: Answer[] }, configured = true) {
+  const sent: string[] = [];
+  let canEdit = true;
+  let exists = configured;
+  let version = '1';
+  let lost = false;
+  const request = async (path: string, init?: RequestInit) => {
+    if (lost) throw Object.assign(new Error('Authentication required'), { status: 401 });
+    if (path.endsWith('preferences')) {
+      sent.push('GET preferences');
+      return { ...preferences, canEdit };
+    }
+    if (!init) {
+      sent.push('GET config');
+      return exists ? configView(version) : { product, config: null };
+    }
+    const body = JSON.parse(String(init.body));
+    sent.push(`${init.method} ${body.action}`);
+    const answer = (script[body.action as 'create' | 'save' | 'publish'] ?? []).shift() ?? 'ok';
+    if (answer === 'permission')
+      // The route's refusal before any effect, for a session that can still read (apps/web admin http.ts).
+      throw Object.assign(new Error('Edit permission required'), { status: 403, code: 'EDIT_PERMISSION_REQUIRED' });
+    if (answer === 403) throw Object.assign(new Error('Current setup authority required'), { status: 403 });
+    if (answer === 'network') throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
+    if (body.action === 'create') {
+      exists = true;
+      return { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft };
+    }
+    if (body.action === 'save') {
+      version = String(Number(version) + 1);
+      return { kind: 'saved', draftVersion: version };
+    }
+    if (answer === 'resend') return { kind: 'resend', minimumValidityMs: 60_000 };
+    return { kind: 'accepted', state: 'PENDING' };
+  };
+  return {
+    request,
+    sent,
+    setCanEdit: (value: boolean) => {
+      canEdit = value;
+    },
+    loseSession: () => {
+      lost = true;
+    },
+  };
+}
+const custodyKey = `insignia:selected-product-write:v1:${preferences.shop}:${product.id}`;
+function session(server: ReturnType<typeof scriptedSession>, storage = fixture().storage) {
+  const events = { denied: 0, permission: [] as boolean[] };
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage,
+    request: server.request,
+    newKey: () => key,
+    wait: async () => undefined,
+    onDenied: () => {
+      events.denied++;
+    },
+    onEditPermission: (value) => {
+      events.permission.push(value);
+    },
+  });
+  return { client, events, storage };
+}
+
+const permissionCases: [string, Parameters<typeof scriptedSession>[0], boolean, string[], string[]][] = [
+  ['a save', { save: ['permission'] }, true, ['PUT save'], ['PUT save', 'GET config']],
+  ['a first save (create)', { create: ['permission'] }, false, ['POST create'], ['POST create', 'PUT save', 'GET config']],
+  ['the save after a create', { save: ['permission'] }, false, ['POST create', 'PUT save', 'GET config'], ['PUT save', 'GET config']],
+];
+for (const [label, script, configured, sent, resent] of permissionCases)
+  test(`#713: ${label} refused for lost edit permission keeps the editor and its draft, with no custody`, async () => {
+    const server = scriptedSession(script, configured);
+    const { client, events, storage } = session(server);
+    await client.load();
+    server.sent.length = 0;
+    await assert.rejects(client.save(setup), /^Error: Edit permission required$/);
+    assert.deepEqual(server.sent, sent);
+    // Not disposed: no denial, nothing stored to reconcile, and the editor can still read.
+    assert.equal(events.denied, 0);
+    assert.deepEqual(events.permission, [false]);
+    assert.equal(storage.getItem(custodyKey), null);
+    assert.equal(client.hasPending(), false);
+    server.sent.length = 0;
+    // The recorded permission now refuses a save before any request.
+    await assert.rejects(client.save(setup), /Edit permission required/);
+    assert.deepEqual(server.sent, []);
+    // Permission returns: a status read restores it, and the same draft saves (the created configuration, once).
+    server.setCanEdit(true);
+    await client.peek();
+    assert.deepEqual(events.permission, [false, true]);
+    server.sent.length = 0;
+    await client.save(setup);
+    assert.deepEqual(server.sent, resent);
+    assert.equal(client.hasPending(), false);
+  });
+
+test('#713: a publish refused for lost edit permission after its save keeps the editor, with no custody', async () => {
+  const server = scriptedSession({ publish: ['permission'] });
+  const { client, events, storage } = session(server);
+  await client.load();
+  server.sent.length = 0;
+  await assert.rejects(client.publish(setup), /Edit permission required/);
+  assert.deepEqual(server.sent, ['PUT save', 'GET config', 'POST publish']);
+  assert.equal(events.denied, 0);
+  assert.equal(storage.getItem(custodyKey), null);
+});
+
+test('#713: a permission refusal for a key already sent keeps its custody, for Retry once permission returns', async () => {
+  // The resent publish: its first send was answered, so the publication may already be under way.
+  const resent = scriptedSession({ publish: ['resend', 'permission'] });
+  const first = session(resent);
+  await first.client.load();
+  await assert.rejects(first.client.publish(setup), /Edit permission required/);
+  assert.equal(first.events.denied, 0);
+  assert.equal(JSON.parse(first.storage.getItem(custodyKey)!).stage, 'publish');
+  assert.equal(first.client.hasPending(), true);
+
+  // A Retry of a save whose reply was lost: the original may have committed.
+  const lost = scriptedSession({ save: ['network', 'permission'] });
+  const second = session(lost);
+  await second.client.load();
+  await assert.rejects(second.client.save(setup), /Failed to fetch/);
+  await assert.rejects(second.client.retry(), /Edit permission required/);
+  assert.equal(second.events.denied, 0);
+  const journal = JSON.parse(second.storage.getItem(custodyKey)!);
+  assert.equal(journal.key, key);
+  assert.equal('setup' in journal, true);
+});
+
+test('#713: a save with no answer keeps its custody, and a later session loss reduces it to a marker', async () => {
+  const server = scriptedSession({ save: ['network'] });
+  const { client, events, storage } = session(server);
+  await client.load();
+  await assert.rejects(client.save(setup), /Failed to fetch/);
+  assert.equal(client.hasPending(), true);
+  assert.equal(JSON.parse(storage.getItem(custodyKey)!).key, key);
+  // Authority lost (not edit permission alone): the status read disposes and keeps the operation identity only.
+  server.loseSession();
+  await assert.rejects(client.peek());
+  assert.equal(events.denied, 1);
+  const marker = JSON.parse(storage.getItem(custodyKey)!);
+  assert.equal(marker.requiresReconciliation, true);
+  assert.equal(marker.key, key);
+  assert.equal('setup' in marker, false);
+});
+
+test('#713: an authority 403 on a save still disposes the editor and keeps only a marker', async () => {
+  const server = scriptedSession({ save: [403] });
+  const { client, events, storage } = session(server);
+  await client.load();
+  await assert.rejects(client.save(setup), { status: 403 });
+  assert.equal(events.denied, 1);
+  assert.deepEqual(events.permission, []);
+  assert.equal(JSON.parse(storage.getItem(custodyKey)!).requiresReconciliation, true);
+});
