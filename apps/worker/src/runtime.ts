@@ -73,6 +73,10 @@ export interface PgBossRuntime {
   stop(): Promise<void>;
   schemaVersion(): ReturnType<QueueAdapter['schemaVersion']>;
   checkDurableReady(): Promise<boolean>;
+  /** Called on each pg-boss `error` after which the queue counts as faulted. */
+  onFault(listener: () => void): void;
+  /** Probes a faulted queue and clears the fault if the probe passes with no newer fault meanwhile. */
+  recoverFromFault(): Promise<boolean>;
   readonly durableReady: boolean;
   readonly observability: Observability;
 }
@@ -123,10 +127,18 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   let workersStarted = false;
   let stopped = false;
   let faulted = false;
+  // Bumped on each fault so a probe that started before a newer fault cannot clear it.
+  let faultGeneration = 0;
+  const faultListeners: (() => void)[] = [];
   if (nativeBoss)
     nativeBoss.on('error', () => {
       faulted = true;
-      observability.logger.error('worker_start_failed', { errorClass: 'QueueRuntimeError' });
+      faultGeneration++;
+      // A fault while starting fails the start; one after it is supervised (see startWorkerProcess).
+      observability.logger.error(workersStarted ? 'worker_queue_fault' : 'worker_start_failed', {
+        errorClass: 'QueueRuntimeError',
+      });
+      for (const listener of faultListeners) listener();
     });
   const workerIds: { name: string; id: string }[] = [];
 
@@ -410,6 +422,23 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       } catch {
         return false;
       }
+    },
+    onFault(listener) {
+      faultListeners.push(listener);
+    },
+    async recoverFromFault() {
+      if (!faulted) return true;
+      if (!started || stopped) return false;
+      const generation = faultGeneration;
+      try {
+        await checkContract();
+      } catch {
+        return false;
+      }
+      if (generation !== faultGeneration || stopped) return false;
+      faulted = false;
+      observability.logger.info('worker_queue_fault_recovered');
+      return true;
     },
     get durableReady() {
       return started && workersStarted && !stopped && !faulted && options.credentialKeysReady === true;

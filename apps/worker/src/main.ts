@@ -18,7 +18,7 @@ import {
   credentialReauthReporter,
   credentialRefusalHeldReporter,
 } from './handlers.js';
-import { startWorkerProcess } from './process.js';
+import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
 import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
 import { createProductionPurchaseAdmission, resolveNativePurchaseQualification } from './purchase-admission.js';
 import { createPurchaseReleasePreparation } from './purchase-release.js';
@@ -119,12 +119,14 @@ if (process.argv.includes('--diagnostic')) {
           onError: (errorClass, failure) => void reportFailure(errorClass, failure),
         })
       : undefined;
+  const resources = createWorkerResources({ closePool: () => core.close() });
   const running = await startWorkerProcess({
     queue,
     handlers: createDurableWorkerHandlers(core, transport, purchaseRunner),
     port,
     host: healthHost,
-  });
+    queueFault: { cleanup: resources.release },
+  }).catch((error: unknown) => exitAfterFailedStart(error, { cleanup: () => core.close() }));
   console.log(JSON.stringify({ url: running.url, durableReady: running.durableReady }));
   const lifecycle = createUninstallEnrollmentReconciliation({
     core,
@@ -150,6 +152,10 @@ if (process.argv.includes('--diagnostic')) {
     void checkSchemaLedger();
   }, 30_000);
   recoveryTimer.unref();
+  resources.attachPasses(async () => {
+    clearInterval(recoveryTimer);
+    await reconciliation.stop();
+  });
   void reconciliation.runOnce();
   void checkSchemaLedger();
   let stopping = false;
@@ -157,12 +163,15 @@ if (process.argv.includes('--diagnostic')) {
     process.on(signal, () => {
       if (stopping) return;
       stopping = true;
-      clearInterval(recoveryTimer);
+      // During a fault exit, running.stop() waits for it, and release() is the one it already began.
       void (async () => {
-        await reconciliation.stop();
+        await resources.stopPasses();
         await running.stop();
-        await core.close();
-      })();
+        await resources.release();
+      })().catch((error: unknown) => {
+        console.error(error);
+        process.exitCode = 1;
+      });
     });
   }
 }
