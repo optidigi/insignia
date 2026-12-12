@@ -5,9 +5,8 @@ import { MerchantDraftSchema, SelectedProductSetupSchema } from '@insignia/contr
 import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
 import { Pool } from 'pg';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { selectedPublicationProblems } from '../../src/server/selected-product.ts';
-import { adminActor, adminServices, required } from './support/fixtures.mts';
+import { adminActor, adminServices, createProductionConfigService, required } from './support/fixtures.mts';
 
 const database = process.env.DATABASE_URL;
 const productId = 'gid://shopify/Product/111';
@@ -79,7 +78,7 @@ test('a draft with a newly added placement that has no method or size yet saves,
     const authority = sha256CanonicalJson(
       required(await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' })),
     );
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog: {
         get: async () => ({ id: productId, title: 'QA tee', status: 'DRAFT', imageUrl: front, variants: [] }),
@@ -226,7 +225,7 @@ test('config validation rejections carry a stable reason code and are recorded w
       get: async () => ({ id: productId, title: 'QA tee', status: 'DRAFT', imageUrl: front, variants: [] }),
       shopCurrency: async () => 'USD',
     };
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog,
       eligibility: async () => ({ allowed: false, reason: 'Incomplete' }),
@@ -350,7 +349,7 @@ test('a draft that becomes invalid after Method reconciliation is a coded 422 an
   } as typeof base;
   try {
     const { actor, authority } = await tenant(base, 'reconciled');
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog: { get: async () => catalogItem(productId), shopCurrency: async () => 'USD' },
       eligibility: async () => ({ allowed: false, reason: 'Incomplete' }),

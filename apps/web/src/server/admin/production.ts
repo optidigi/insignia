@@ -44,7 +44,7 @@ import { createAutomaticUninstallEnrollment, inspectArtworkPrivately } from '@in
 import { Pool } from 'pg';
 import { loadCredentialKeys } from '../../../../worker/src/config.ts';
 import { RELEASE_FRESHNESS_MS } from '../buyer/release-refresh.ts';
-import { createMerchantConfigService } from '../merchant-config.js';
+import { createMerchantConfigService, type Eligibility } from '../merchant-config.js';
 import { createSignerClient, type SignerClient } from '../signer-client.ts';
 import {
   type AdminAuthenticationDiagnostic,
@@ -66,7 +66,7 @@ import { createMerchantPublicationCapture } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
 import { createMerchantPreferences } from './preferences.js';
 import { productSummary } from './product-summary.js';
-import { type FeatureRules, publicationFeatures } from './publication-features.ts';
+import { type FeatureRules, publicationEligibility } from './publication-features.ts';
 import {
   createPublicationReleaseRefresh,
   lastingReleaseRecords,
@@ -507,6 +507,17 @@ export function createProductionAdminServices(
       await active(actor);
       return found ? project(found) : null;
     },
+    async identity(actor: AdminActor, productId: string) {
+      await active(actor);
+      const found = await createCatalogReader(
+        createCatalogTransport({
+          shop: actor.shop,
+          accessToken: grant(actor).accessToken,
+        }),
+      ).productIdentity(productId);
+      await active(actor);
+      return found;
+    },
     async shopCurrency(actor: AdminActor) {
       await active(actor);
       const currency = await createCatalogReader(
@@ -674,6 +685,44 @@ export function createProductionAdminServices(
     activations.set(actor, coordinated);
     return coordinated;
   }
+  /** The Partner subscription read for one actor, then a decision per draft (#713: the editor read starts
+   * the subscription read alongside its other reads). */
+  async function readEligibility(
+    actor: AdminActor,
+  ): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>> {
+    if (!partner || !policy || !appGid)
+      return async () => ({ allowed: false, reason: 'Publication policy is not configured' });
+    const configured = { partner, policy, appGid };
+    await active(actor);
+    const raw = await configured.partner.read({ appId: configured.appGid, shopId: actor.shopId });
+    const bound = await bindProviderSubscription(
+      raw,
+      {
+        appId: configured.appGid,
+        shopId: actor.shopId,
+        tenantShopId: actor.tenantShopId,
+        installationGeneration: actor.installationGeneration,
+      },
+      core.tenants,
+    );
+    return async (draft, productId) => {
+      const entitlement = projectEntitlement(bound, configured.policy.catalog, {
+        appId: configured.appGid,
+        shopId: actor.shopId,
+        tenantShopId: actor.tenantShopId,
+        installationGeneration: actor.installationGeneration,
+        now: entitlementClock(),
+      });
+      return publicationEligibility({
+        entitlement,
+        rules: configured.policy.features,
+        draft,
+        productId,
+        freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
+        hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
+      });
+    };
+  }
   const service = createMerchantConfigService({
     core,
     catalog,
@@ -708,44 +757,8 @@ export function createProductionAdminServices(
             inspect: (bytes) => inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
           })
         : undefined,
-    async eligibility(actor, draft: MerchantDraft, productId) {
-      if (!partner || !policy || !appGid) return { allowed: false, reason: 'Publication policy is not configured' };
-      await active(actor);
-      const raw = await partner.read({ appId: appGid, shopId: actor.shopId });
-      const bound = await bindProviderSubscription(
-        raw,
-        {
-          appId: appGid,
-          shopId: actor.shopId,
-          tenantShopId: actor.tenantShopId,
-          installationGeneration: actor.installationGeneration,
-        },
-        core.tenants,
-      );
-      const entitlement = projectEntitlement(bound, policy.catalog, {
-        appId: appGid,
-        shopId: actor.shopId,
-        tenantShopId: actor.tenantShopId,
-        installationGeneration: actor.installationGeneration,
-        now: entitlementClock(),
-      });
-      const features = publicationFeatures(entitlement, policy.features, draft);
-      if (!features.allowed) return features;
-      if (entitlement.features.includes('m5.one-product')) {
-        const selected = await core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration);
-        if (
-          selected !== null
-            ? productId !== `gid://shopify/Product/${selected}`
-            : await core.configs.hasPublished(actor.tenantShopId)
-        )
-          return {
-            allowed: false,
-            reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
-          };
-        return { allowed: true, reason: null, singleProduct: true };
-      }
-      return { allowed: true, reason: null };
-    },
+    eligibility: async (actor, draft: MerchantDraft, productId) => (await readEligibility(actor))(draft, productId),
+    readEligibility,
     publication: (actor) => activation(actor).publications,
     activation,
     async preparePublication(actor) {
@@ -904,6 +917,9 @@ export function createProductionAdminServices(
     },
     recordPublicationTiming(publicationTiming) {
       authenticationLogger.info('publication_request_timing', { publicationTiming });
+    },
+    recordConfigTiming(configTiming) {
+      authenticationLogger.info('config_request_timing', { configTiming });
     },
     async authenticate(request, options = {}) {
       const recovery = options.recoverFrom;
@@ -1261,7 +1277,7 @@ export function createProductionAdminServices(
       if (!actor.canReadOrders || actor.expiresAtMs <= Date.now()) throw new Error('Order access unavailable');
       return result;
     },
-    catalog: { list: catalog.list, get: catalog.get },
+    catalog: { list: catalog.list, get: catalog.get, identity: catalog.identity },
     configs: {
       ...service,
       async chooseFreeProduct(actor, productId, expectedProductId) {

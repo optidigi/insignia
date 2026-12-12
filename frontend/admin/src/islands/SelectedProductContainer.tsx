@@ -124,17 +124,17 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   useEffect(() => {
     async function inspect() {
       const owned = client.current;
-      if (!owned || inspecting.current) return;
+      // #713: no status read starts while a write (a save, or a publish and its save) is in flight. Its observation
+      // could predate the write's own result, so it was never adopted, and it competed with the write for the
+      // network; the Shopify save bar's own click fires `focus`. A session lost meanwhile is still noticed: the
+      // write's own 401/403 disposes the client, which clears private state (`onDenied`).
+      if (!owned || inspecting.current || owned.isBusy()) return;
       inspecting.current = true;
       const version = requestVersion.current,
         started = activity.current;
-      // A read begun during a write still runs, so a lost session is noticed and private state cleared (the request
-      // boundary does that on 401/403). Its observation may predate the write's own result, so it is never adopted.
-      const duringWrite = owned.isBusy();
       try {
         const fresh = await owned.peek();
         if (
-          duringWrite ||
           version !== requestVersion.current ||
           started !== activity.current ||
           owned.isBusy() ||

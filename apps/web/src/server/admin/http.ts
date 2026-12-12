@@ -2,12 +2,14 @@ import { CommandDigestConflictError } from '@insignia/application';
 import { MethodConfigurationSchema } from '@insignia/contracts';
 import {
   type AdminFailureDiagnostic,
+  type ConfigTimingDiagnostic,
   describeAdminFailureCause,
   describeUnexpectedError,
   type OriginDenialDiagnostic,
 } from '@insignia/observability';
 import {
   AdminOnlineIdentityError,
+  type CatalogProductIdentity,
   CatalogReadError,
   OrderPresentationReadError,
   PartnerSubscriptionError,
@@ -21,6 +23,7 @@ import { SelectedSetupAuthorityError } from '../selected-product.ts';
 import { selectedMediaUrlsValid } from '../selected-product-media-urls.ts';
 import { AdminAuthenticationBusyError, type AdminAuthenticationOptions, AdminRecoveryAuthorityError } from './auth.ts';
 import { CatalogQueryError } from './catalog-query.ts';
+import { configStage, timeConfigRequest } from './config-timing.ts';
 import type { AdminActor, AdminServices, CommandOutcome, ConfigRejectionAction } from './contracts.js';
 import { MethodAuthorizationError, MethodCurrencyConflictError } from './methods.ts';
 import { publicationStage, timePublication } from './publication-timing.ts';
@@ -285,9 +288,10 @@ export async function readWithCurrentGrant<T>(
 }
 
 async function readProductConfig(services: AdminServices, actor: AdminActor, productId: string): Promise<Response> {
-  const product = await services.catalog.get(actor, productId);
+  const product = await configStage('product-read', () => services.catalog.get(actor, productId));
   if (!product || product.id !== productId) return adminJson(404, { error: 'Product not found' });
-  const view = await services.configs.read(actor, productId);
+  // #713: the view is built from this request's product read; the service reads the product no second time.
+  const view = await services.configs.read(actor, productId, product);
   if (view.product.id !== productId) return adminJson(503, { error: 'Product identity mismatch' });
   return adminJson(200, view);
 }
@@ -342,6 +346,17 @@ export function recordAdminFailure(
   }
 }
 
+/** The timing outcome of a configuration request, from its response status alone. */
+function configTimingOutcome(settled: { value: Response } | { error: unknown }): ConfigTimingDiagnostic['outcome'] {
+  if ('error' in settled) return 'failure';
+  const status = settled.value.status;
+  if (status < 300) return 'success';
+  if (status === 404) return 'not_found';
+  if (status === 409) return 'conflict';
+  if (status === 422) return 'invalid';
+  return status >= 500 ? 'failure' : 'refused';
+}
+
 /** Authenticated API boundary. A bare document route contains no private data. */
 export async function handleAdminRequest(
   request: Request,
@@ -351,6 +366,28 @@ export async function handleAdminRequest(
   if (!services) return adminJson(503, { error: 'Admin service unavailable' });
   // A publish's steps may run until PUBLICATION_REQUEST_DEADLINE_MS after this moment (owner, 25 Nov 2026).
   const acceptedAtMs = Date.now();
+  if (route.kind !== 'config' || !services.recordConfigTiming)
+    return handleAuthenticatedAdminRequest(request, services, route, acceptedAtMs);
+  // #713: one timing line per editor read, draft save or draft create; other commands are not reported here.
+  let operation: ConfigTimingDiagnostic['operation'] | null = request.method === 'GET' ? 'read' : null;
+  return timeConfigRequest(
+    requestCorrelationId(request),
+    () =>
+      handleAuthenticatedAdminRequest(request, services, route, acceptedAtMs, (named) => {
+        operation = named;
+      }),
+    (settled) => (operation ? { operation, outcome: configTimingOutcome(settled) } : null),
+    services.recordConfigTiming,
+  );
+}
+
+async function handleAuthenticatedAdminRequest(
+  request: Request,
+  services: AdminServices,
+  route: AdminRoute,
+  acceptedAtMs: number,
+  nameConfigOperation: (operation: 'save' | 'create') => void = () => {},
+): Promise<Response> {
   const url = new URL(request.url);
   const bearer = request.headers.get('Authorization') ?? '';
   if (!/^Bearer [^\s]{1,8192}$/.test(bearer)) {
@@ -372,11 +409,8 @@ export async function handleAdminRequest(
   // revoked the online token every concurrent read of the same screen was using (#480, #482).
   // Decision (Dec 2026, owner-delegated, #781): this narrows #451, which listed the billing route
   // as staff-sensitive; the billing view takes the reused grant within the 5-minute reuse cap.
-  const authenticated = await authenticateAdmin(
-    request,
-    services,
-    failureRoute,
-    route.kind === 'signing' ? { fresh: true } : undefined,
+  const authenticated = await configStage('authentication', () =>
+    authenticateAdmin(request, services, failureRoute, route.kind === 'signing' ? { fresh: true } : undefined),
   );
   if (authenticated instanceof Response) return authenticated;
   const actor = authenticated;
@@ -526,11 +560,26 @@ export async function handleAdminRequest(
     const body = await bodyObject(request);
     if (!body || 'shop' in body || 'shopId' in body || 'staffId' in body)
       return configRejected(services, 'command', 'INVALID_COMMAND', { error: 'Invalid command' });
-    // A pure read before any effect of the command, so only it is repeated after a revoked grant.
-    const source = await readWithCurrentGrant(request, services, actor, (current) =>
-      services.catalog.get(current, route.productId),
-    );
-    if (!source || source.id !== route.productId) return adminJson(404, { error: 'Product not found' });
+    const creating = request.method === 'POST' && body.action === 'create' && Object.keys(body).length === 1;
+    const saving = request.method === 'PUT' && body.action === 'save';
+    // A pure read before any effect of the command, so only it is repeated after a revoked grant. Draft save and
+    // create need only the product's identity and the shop currency: one light read, handed to the command so it
+    // reads neither again (#713). Every other command keeps the full product read.
+    let identity: CatalogProductIdentity | undefined;
+    if (creating || saving) {
+      nameConfigOperation(creating ? 'create' : 'save');
+      identity = await configStage('product-read', () =>
+        readWithCurrentGrant(request, services, actor, (current) =>
+          services.catalog.identity(current, route.productId),
+        ),
+      );
+      if (identity.product?.id !== route.productId) return adminJson(404, { error: 'Product not found' });
+    } else {
+      const source = await readWithCurrentGrant(request, services, actor, (current) =>
+        services.catalog.get(current, route.productId),
+      );
+      if (!source || source.id !== route.productId) return adminJson(404, { error: 'Product not found' });
+    }
     if (request.method === 'POST' && body.action === 'choose-free-product') {
       if (
         Object.keys(body).length !== 2 ||
@@ -572,7 +621,7 @@ export async function handleAdminRequest(
           )
         : adminJson(503, { error: 'Reconciliation unavailable' });
     }
-    if (request.method === 'POST' && body.action === 'create' && Object.keys(body).length === 1)
+    if (creating)
       return outcome(
         services,
         'create',
@@ -581,6 +630,7 @@ export async function handleAdminRequest(
           route.productId,
           key,
           request.headers.get('X-Insignia-Setup-Authority') ?? undefined,
+          identity,
         ),
       );
     if (
@@ -663,15 +713,20 @@ export async function handleAdminRequest(
       return outcome(
         services,
         'save',
-        await services.configs.save(actor, route.productId, {
-          configId: body.configId,
-          draftVersion: body.draftVersion,
-          draft: body.draft,
-          idempotencyKey: key,
-          ...(request.headers.has('X-Insignia-Setup-Authority')
-            ? { authority: request.headers.get('X-Insignia-Setup-Authority')! }
-            : {}),
-        }),
+        await services.configs.save(
+          actor,
+          route.productId,
+          {
+            configId: body.configId,
+            draftVersion: body.draftVersion,
+            draft: body.draft,
+            idempotencyKey: key,
+            ...(request.headers.has('X-Insignia-Setup-Authority')
+              ? { authority: request.headers.get('X-Insignia-Setup-Authority')! }
+              : {}),
+          },
+          identity,
+        ),
       );
     return configRejected(services, 'command', 'INVALID_COMMAND', { error: 'Invalid command' });
   } catch (error) {

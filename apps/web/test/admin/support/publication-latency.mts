@@ -27,8 +27,7 @@ import {
 } from '../../../src/server/admin/release-evidence.ts';
 import { RELEASE_REFRESH_LEAD_MS } from '../../../src/server/admin/release-verification.ts';
 import { RELEASE_FRESHNESS_MS } from '../../../src/server/buyer/release-refresh.ts';
-import { createMerchantConfigService } from '../../../src/server/merchant-config.ts';
-import { adminServices } from './fixtures.mts';
+import { adminServices, createProductionConfigService } from './fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './publication-previews.mts';
 
 export type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
@@ -515,7 +514,7 @@ export async function firstPublication(
     },
   };
   let denials = 0;
-  const configs = createMerchantConfigService({
+  const configs = createProductionConfigService({
     core,
     catalog,
     eligibility: async () => {

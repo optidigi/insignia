@@ -30,6 +30,7 @@ const EVENTS = new Set([
   'publication_abandonment',
   'publication_preparation_stopped',
   'publication_request_timing',
+  'config_request_timing',
   'request_origin_denied',
   'schema_ledger_drift',
   'schema_ledger_unavailable',
@@ -76,6 +77,8 @@ export type RuntimeEvent =
   | 'publication_preparation_stopped'
   /** Info: one line per publish request, its total and its finite-stage timing spans. */
   | 'publication_request_timing'
+  /** Info: one line per product configuration read, draft save or draft create, its total and its stage spans. */
+  | 'config_request_timing'
   /** Warn: a write failed the same-origin check (403 Origin denied); names the method, path and Origin host only. */
   | 'request_origin_denied'
   /** Warn: the applied `schema_migrations` ledger differs from the migrations bundled in the image. */
@@ -560,6 +563,36 @@ export type PublicationTimingDiagnostic = {
   }[];
 };
 
+/** The steps of a product configuration read (GET), draft save or draft create (#713). */
+export const CONFIG_TIMING_STAGES = [
+  'authentication',
+  'product-read',
+  'shop-currency',
+  'partner-read',
+  'database-read',
+  'transaction',
+] as const;
+export type ConfigTimingStage = (typeof CONFIG_TIMING_STAGES)[number];
+export const CONFIG_TIMING_OPERATIONS = ['read', 'save', 'create'] as const;
+export const CONFIG_TIMING_OUTCOMES = ['success', 'not_found', 'conflict', 'invalid', 'refused', 'failure'] as const;
+/** One summary per configuration request; at most 64 spans. Spans nest and overlap: never sum them.
+ * The correlation id is the request's admin correlation id, shared with its authentication lines. */
+export type ConfigTimingDiagnostic = {
+  correlationId: string;
+  operation: (typeof CONFIG_TIMING_OPERATIONS)[number];
+  outcome: (typeof CONFIG_TIMING_OUTCOMES)[number];
+  totalMs: number;
+  truncated: boolean;
+  spans: {
+    id: number;
+    parentId: number | null;
+    stage: ConfigTimingStage;
+    offsetMs: number;
+    durationMs: number;
+    outcome: 'success' | 'failure' | 'unfinished';
+  }[];
+};
+
 const ARTWORK_OPERATIONS = ['begin', 'complete', 'status'] as const;
 const ARTWORK_STATES = [
   'UPLOADING',
@@ -710,6 +743,8 @@ export interface RuntimeLogDetails {
   artworkTiming?: ArtworkTimingDiagnostic;
   /** publication_request_timing only. */
   publicationTiming?: PublicationTimingDiagnostic;
+  /** config_request_timing only. */
+  configTiming?: ConfigTimingDiagnostic;
   buyerStage?: BuyerFailureDiagnostic['buyerStage'];
   proposalStage?: BuyerFailureDiagnostic['proposalStage'];
   refusalReason?: BuyerFailureDiagnostic['refusalReason'];
@@ -829,6 +864,35 @@ function artworkTimingDetails(t: ArtworkTimingDiagnostic | undefined) {
 }
 
 const timingMs = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 86400000;
+function timingSpans<Stage extends string>(
+  spans: { id: number; parentId: number | null; stage: Stage; offsetMs: number; durationMs: number; outcome: string }[],
+  stages: readonly Stage[],
+) {
+  const ids = new Set<number>();
+  return spans.map((s) => {
+    if (
+      !Number.isInteger(s.id) ||
+      s.id < 1 ||
+      s.id > 64 ||
+      ids.has(s.id) ||
+      (s.parentId !== null && !ids.has(s.parentId)) ||
+      !stages.includes(s.stage) ||
+      !timingMs(s.offsetMs) ||
+      !timingMs(s.durationMs) ||
+      !['success', 'failure', 'unfinished'].includes(s.outcome)
+    )
+      throw new Error('Invalid request timing span');
+    ids.add(s.id);
+    return {
+      id: s.id,
+      parentId: s.parentId,
+      stage: s.stage,
+      offsetMs: s.offsetMs,
+      durationMs: s.durationMs,
+      outcome: s.outcome,
+    };
+  });
+}
 function publicationTimingDetails(t: PublicationTimingDiagnostic | undefined) {
   if (
     !t ||
@@ -842,30 +906,12 @@ function publicationTimingDetails(t: PublicationTimingDiagnostic | undefined) {
     t.spans.length > 64
   )
     throw new Error('Invalid publication timing diagnostic');
-  const ids = new Set<number>();
-  const spans = t.spans.map((s) => {
-    if (
-      !Number.isInteger(s.id) ||
-      s.id < 1 ||
-      s.id > 64 ||
-      ids.has(s.id) ||
-      (s.parentId !== null && !ids.has(s.parentId)) ||
-      !PUBLICATION_TIMING_STAGES.includes(s.stage) ||
-      !timingMs(s.offsetMs) ||
-      !timingMs(s.durationMs) ||
-      !['success', 'failure', 'unfinished'].includes(s.outcome)
-    )
-      throw new Error('Invalid publication timing span');
-    ids.add(s.id);
-    return {
-      id: s.id,
-      parentId: s.parentId,
-      stage: s.stage,
-      offsetMs: s.offsetMs,
-      durationMs: s.durationMs,
-      outcome: s.outcome,
-    };
-  });
+  let spans: ReturnType<typeof timingSpans<PublicationTimingStage>>;
+  try {
+    spans = timingSpans(t.spans, PUBLICATION_TIMING_STAGES);
+  } catch {
+    throw new Error('Invalid publication timing span');
+  }
   return {
     correlationId: t.correlationId,
     outcome: t.outcome,
@@ -875,10 +921,33 @@ function publicationTimingDetails(t: PublicationTimingDiagnostic | undefined) {
     spans,
   };
 }
+function configTimingDetails(t: ConfigTimingDiagnostic | undefined) {
+  if (
+    !t ||
+    typeof t.correlationId !== 'string' ||
+    !UUID.test(t.correlationId) ||
+    !CONFIG_TIMING_OPERATIONS.includes(t.operation) ||
+    !CONFIG_TIMING_OUTCOMES.includes(t.outcome) ||
+    !timingMs(t.totalMs) ||
+    typeof t.truncated !== 'boolean' ||
+    !Array.isArray(t.spans) ||
+    t.spans.length > 64
+  )
+    throw new Error('Invalid config timing diagnostic');
+  return {
+    correlationId: t.correlationId,
+    operation: t.operation,
+    outcome: t.outcome,
+    totalMs: t.totalMs,
+    truncated: t.truncated,
+    spans: timingSpans(t.spans, CONFIG_TIMING_STAGES),
+  };
+}
 
 function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (event === 'artwork_request_timing') return artworkTimingDetails(input.artworkTiming);
   if (event === 'publication_request_timing') return publicationTimingDetails(input.publicationTiming);
+  if (event === 'config_request_timing') return configTimingDetails(input.configTiming);
   if (event === 'buyer_request_timing') {
     const t = input.timing;
     const ms = (v: number) => Number.isInteger(v) && v >= 0 && v <= 86400000;

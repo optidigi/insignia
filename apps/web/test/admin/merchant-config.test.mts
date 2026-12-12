@@ -4,11 +4,20 @@ import { test } from 'node:test';
 import { MerchantDraftSchema, PublishedConfigSchema } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import { CONFIG_DRAFT_STORAGE_VERSION, createDurableCore, PublicationAnchorConflictError } from '@insignia/database';
+import type { CatalogProductIdentity } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { fixtureCore } from './support/durable-core.mts';
-import { adminServices, configRecord, fixtureTransaction, record, required, unexpected } from './support/fixtures.mts';
+import {
+  adminServices,
+  configRecord,
+  createProductionConfigService,
+  fixtureTransaction,
+  record,
+  required,
+  unexpected,
+} from './support/fixtures.mts';
 import { type FixtureDraft, readConfig, readGeometry } from './support/merchant-draft.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
 
@@ -115,7 +124,7 @@ test('overlapping distinct-key M5 creates serialize before the command FK lock u
         },
       },
     };
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core: delayed,
       catalog: { get: async (_actor, id) => (id === productA ? item(id) : null), shopCurrency: async () => 'USD' },
       eligibility: async () => ({ allowed: false, reason: 'Synthetic' }),
@@ -159,7 +168,7 @@ test('currency precision rejects invalid saved and legacy publication amounts wi
         }),
       );
       let prepares = 0;
-      const service = createMerchantConfigService({
+      const service = createProductionConfigService({
         core,
         catalog: { get: async (_actor, id) => (id === productA ? item(id) : null), shopCurrency: async () => currency },
         eligibility: async () => ({ allowed: true, reason: null }),
@@ -301,7 +310,7 @@ test('durable editor CAS, exact-key replay, independent products, immutable geom
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const service = createMerchantConfigService({
+  const service = createProductionConfigService({
     core,
     catalog: {
       async get(_actor, id) {
@@ -773,7 +782,7 @@ test('a committed publish that never prepared is abandoned after its bound and n
   let failPrepare = false;
   let anchorConflict = false;
   const prepared: string[] = [];
-  const service = createMerchantConfigService({
+  const service = createProductionConfigService({
     core,
     catalog: {
       async get(_actor, id) {
@@ -1009,7 +1018,7 @@ test('publish reports a changed shop currency before a denied plan and drains th
       allowed: true,
       reason: null,
     });
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog: { get: async (_actor, id) => (id === productA ? item(id) : null), shopCurrency: () => currency() },
       eligibility: () => eligibility(),
@@ -1091,6 +1100,194 @@ test('publish reports a changed shop currency before a denied plan and drains th
       process.off('unhandledRejection', onUnhandled);
     }
     assert.equal(await core.configs.getCurrentPublication(shopId, created.configId), null);
+  } finally {
+    await core.close();
+  }
+});
+
+// #713: save and create take the product's identity and the shop currency from one light read (the route's own,
+// when it hands one over) and compare the currency inside the version-checked transaction, as before.
+test('#713: save and create use one identity read; currency, product, retry and version checks are unchanged', {
+  skip: !database,
+  timeout: 30000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  const shopId = randomUUID();
+  const shop = `m${randomUUID().replaceAll('-', '')}.myshopify.com`;
+  const shopifyShopId = String(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`) + 1n);
+  const staff = actor(shopId, shop, shopifyShopId);
+  try {
+    await core.transactions.run((tx) =>
+      core.tenants.createShop(tx, {
+        shopId,
+        shopDomain: shop,
+        shopifyShopId,
+        externalInstallationId: staff.installationId,
+      }),
+    );
+    const calls: string[] = [];
+    let currency = 'USD';
+    const service = createProductionConfigService({
+      core,
+      catalog: {
+        get: async () => assert.fail('save and create make no full product read'),
+        shopCurrency: async () => assert.fail('the currency comes with the identity read'),
+        identity: async (_actor, id) => {
+          calls.push('identity');
+          return { product: id === productA ? { id } : null, shopCurrency: currency };
+        },
+      },
+      eligibility: async () => ({ allowed: false, reason: 'Synthetic' }),
+      publication: () => assert.fail('save and create never publish'),
+    });
+    const routed = (shopCurrency: string, id = productA): CatalogProductIdentity => ({ product: { id }, shopCurrency });
+
+    // A command handed the route's read reads nothing from Shopify; one without it reads the identity once.
+    const created = await service.create(staff, productA, 'create-713', undefined, routed('USD'));
+    assert.equal(created.kind, 'created');
+    assert.deepEqual(calls, []);
+    const configId = created.kind === 'created' ? created.configId : '';
+    assert.equal(
+      MerchantDraftSchema.parse(required(await core.configs.getConfig(shopId, configId)).draftValue).shopCurrency,
+      'USD',
+    );
+    const draft = { ...baseDraft(), pricingRules: [] };
+    const save = (key: string, draftVersion: string, source?: ReturnType<typeof routed>, value: unknown = draft) =>
+      service.save(staff, productA, { configId, draftVersion, draft: value, idempotencyKey: key }, source);
+    assert.deepEqual(await save('save-713', '1'), { kind: 'saved', draftVersion: '2' });
+    assert.deepEqual(calls, ['identity']);
+    calls.length = 0;
+
+    // The exact retry replays its first answer, whatever the shop currency is now.
+    assert.deepEqual(await save('save-713', '1', routed('EUR')), { kind: 'saved', draftVersion: '2' });
+    // A stale draft version is a no-effect conflict.
+    assert.deepEqual(await save('save-713-stale', '1', routed('USD')), {
+      kind: 'conflict',
+      noEffect: true,
+      message: 'Draft changed. Reload and review the current version.',
+    });
+    // A shop currency that no longer matches the draft is refused inside the transaction, with no effect.
+    const changed = await save('save-713-currency', '2', routed('EUR'));
+    assert.equal(changed.kind, 'invalid');
+    assert.equal(changed.kind === 'invalid' && changed.code, 'SHOP_CURRENCY_CHANGED');
+    currency = 'EUR';
+    const changedLight = await save('save-713-currency-light', '2');
+    assert.equal(changedLight.kind === 'invalid' && changedLight.code, 'SHOP_CURRENCY_CHANGED');
+    assert.equal(required(await core.configs.getConfig(shopId, configId)).draftVersion, '2');
+    assert.deepEqual(calls, ['identity']);
+
+    // A product missing from this shop, or an identity read for another product, is refused before any effect.
+    await assert.rejects(save('save-713-missing', '2', { product: null, shopCurrency: 'USD' }), /does not belong/);
+    await assert.rejects(save('save-713-other', '2', routed('USD', productB)), /does not belong/);
+    await assert.rejects(service.create(staff, productB, 'create-713-missing'), /does not belong/);
+    // Another tenant's actor is refused by the installation check before the product is considered.
+    await assert.rejects(
+      service.save(
+        { ...staff, shop: 'other.myshopify.com' },
+        productA,
+        {
+          configId,
+          draftVersion: '2',
+          draft,
+          idempotencyKey: 'save-713-tenant',
+        },
+        routed('USD'),
+      ),
+      /Current tenant installation required/,
+    );
+    assert.equal(required(await core.configs.getConfig(shopId, configId)).draftVersion, '2');
+    for (const key of ['save-713-missing', 'save-713-other', 'save-713-tenant'])
+      assert.equal(await core.commands.lookup({ shopId, namespace: 'm5-save-draft', key }), null);
+
+    // Created with a different currency, a new draft records the currency read with the identity.
+    const euro = await service.create(staff, productC, 'create-713-eur', undefined, routed('EUR', productC));
+    assert.equal(euro.kind, 'created');
+    const euroDraft = required(await core.configs.getByProduct(shopId, '333')).draftValue;
+    assert.equal(MerchantDraftSchema.parse(euroDraft).shopCurrency, 'EUR');
+  } finally {
+    await core.close();
+  }
+});
+
+test('#713: through the route, a save, a create and an editor read each make one Shopify catalog call', {
+  skip: !database,
+  timeout: 30000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  const shopId = randomUUID();
+  const shop = `m${randomUUID().replaceAll('-', '')}.myshopify.com`;
+  const shopifyShopId = String(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`) + 1n);
+  const staff = actor(shopId, shop, shopifyShopId);
+  const origin = 'https://app.example';
+  try {
+    await core.transactions.run((tx) =>
+      core.tenants.createShop(tx, {
+        shopId,
+        shopDomain: shop,
+        shopifyShopId,
+        externalInstallationId: staff.installationId,
+      }),
+    );
+    const calls: string[] = [];
+    const catalog = {
+      get: async (_actor: unknown, id: string) => {
+        calls.push('get');
+        return id === productA ? item(id) : null;
+      },
+      shopCurrency: async () => {
+        calls.push('currency');
+        return 'USD';
+      },
+      identity: async (_actor: unknown, id: string) => {
+        calls.push('identity');
+        return { product: id === productA ? { id } : null, shopCurrency: 'USD' };
+      },
+    };
+    const configs = createMerchantConfigService({
+      core,
+      catalog,
+      eligibility: unexpected,
+      readEligibility: async () => {
+        calls.push('partner');
+        return async () => ({ allowed: true, reason: null });
+      },
+      publication: unexpected,
+    });
+    const services = adminServices({
+      appOrigin: origin,
+      authenticate: async () => staff,
+      catalog: { list: unexpected, get: catalog.get, identity: catalog.identity },
+      configs: { read: configs.read, create: configs.create, save: configs.save },
+    });
+    const send = (method: string, key: string, body?: unknown) =>
+      handleAdminRequest(
+        new Request(`${origin}/api/admin/products/111/config`, {
+          method,
+          headers: {
+            Authorization: 'Bearer synthetic',
+            ...(body ? { Origin: origin, 'Content-Type': 'application/json', 'Idempotency-Key': key } : {}),
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        }),
+        services,
+        { kind: 'config', productId: productA },
+      );
+    const created = await send('POST', 'route-create-713', { action: 'create' });
+    assert.equal(created.status, 201);
+    assert.deepEqual(calls.splice(0), ['identity']);
+    const { configId } = record(await created.json()) as { configId: string };
+    const saved = await send('PUT', 'route-save-713', {
+      action: 'save',
+      configId,
+      draftVersion: '1',
+      draft: { ...baseDraft(), pricingRules: [] },
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(calls.splice(0), ['identity']);
+    const read = await send('GET', '');
+    assert.equal(read.status, 200);
+    // The product once; the currency and the Partner subscription run alongside the database reads.
+    assert.deepEqual(calls.splice(0).sort(), ['currency', 'get', 'partner']);
   } finally {
     await core.close();
   }

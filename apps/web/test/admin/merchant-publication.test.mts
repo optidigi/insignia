@@ -8,8 +8,7 @@ import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createDurableCore } from '@insignia/database';
 import { Pool } from 'pg';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
-import { required } from './support/fixtures.mts';
+import { createProductionConfigService, required } from './support/fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
 import { createSyntheticActivation } from './support/synthetic-activation.mts';
 
@@ -98,7 +97,7 @@ async function run(mode: string) {
   const activation = createSyntheticActivation({ core, appId, remote, shopId, shopifyShopId, productId });
   const publication =
     mode === 'pending' ? core.productionPublications.create({ appId, remote }) : activation.publications;
-  const service = createMerchantConfigService({
+  const service = createProductionConfigService({
     core,
     catalog: {
       async get(_actor, id) {

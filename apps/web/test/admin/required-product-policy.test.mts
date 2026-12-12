@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { fixtureCore } from './support/durable-core.mts';
-import { adminActor, unexpected } from './support/fixtures.mts';
+import { adminActor, createProductionConfigService, unexpected } from './support/fixtures.mts';
 
 test('new optional authoring is rejected server-side even when a caller omits the selected frontend payload', async () => {
   const actor = adminActor();
@@ -18,7 +17,7 @@ test('new optional authoring is rejected server-side even when a caller omits th
       }),
     },
   });
-  const service = createMerchantConfigService({
+  const service = createProductionConfigService({
     core,
     catalog: {
       get: async () => ({
