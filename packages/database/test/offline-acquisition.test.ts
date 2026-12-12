@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { createDurableCore, MissingCredentialKeyError } from '../src/index.js';
+import { ACQUISITION_UNRESOLVED_GRACE_MS } from '../src/repositories/shop-credentials.js';
 import { openTestDatabase } from './support/postgres.js';
 
 const keys = { currentKeyId: 'acquisition-test', keys: { 'acquisition-test': Buffer.alloc(32, 51) } };
@@ -60,13 +61,13 @@ describe('durable offline credential acquisition', () => {
       try {
         await db
           .updateTable('shop_credential_acquisitions')
-          .set({ reserved_until: new Date(0) })
+          .set({ reserved_until: new Date(Date.now() - 1000) })
           .where('attempt_id', '=', winner.attemptId)
           .execute();
       } finally {
         await db.destroy();
       }
-      // Once the lease lapses without completion the outcome is unknown and stays unresolved.
+      // Once the lease lapses without completion the outcome is unknown and stays unresolved (for its grace).
       expect(await restarted.credentials.reserveAcquisition(input)).toEqual({ kind: 'unresolved' });
     } finally {
       await Promise.all([firstClosed ? undefined : first.close(), peer.close(), restarted?.close()]);
@@ -149,7 +150,7 @@ describe('durable offline credential acquisition', () => {
       expect(await c.credentials.dispatchAcquisition({ ...input, attemptId: second.attemptId })).toBe(true);
       await db
         .updateTable('shop_credential_acquisitions')
-        .set({ reserved_until: new Date(0) })
+        .set({ reserved_until: new Date(Date.now() - 1000) })
         .where('attempt_id', '=', second.attemptId)
         .execute();
       expect(await c.credentials.reserveAcquisition(input)).toEqual({ kind: 'unresolved' });
@@ -318,6 +319,11 @@ describe('durable offline credential acquisition', () => {
         .where('shop_id', '=', input.shopId)
         .execute();
       expect(await c.credentials.reserveAcquisition(input)).toEqual({ kind: 'existing' });
+      // The call that found the refresh token expired says so; later calls only report the state.
+      expect(await c.credentials.acquire({ ...input, minimumRemainingMs: 0 })).toEqual({
+        kind: 'reauth_required',
+        expired: true,
+      });
       expect(await c.credentials.acquire({ ...input, minimumRemainingMs: 0 })).toEqual({ kind: 'reauth_required' });
       await db
         .updateTable('shop_credentials')
@@ -378,6 +384,153 @@ describe('durable offline credential acquisition', () => {
       await workerCore?.close();
       if (created) await owner.query(`DROP OWNED BY ${runtime},${worker}; DROP ROLE ${runtime},${worker}`);
       await Promise.all([c.close(), owner.end()]);
+    }
+  });
+
+  it('#790: closes a dispatched exchange only after its lease and grace, then reserves a new one', async () => {
+    const c = core(),
+      peer = core(),
+      db = await openTestDatabase();
+    try {
+      const input = await fixture(c);
+      const lapse = (attemptId: string, ms: number) =>
+        db
+          .updateTable('shop_credential_acquisitions')
+          .set({ reserved_until: new Date(Date.now() - ms) })
+          .where('attempt_id', '=', attemptId)
+          .execute();
+      const pair = (label: string) => ({
+        accessToken: `synthetic-access-${label}`,
+        refreshToken: `synthetic-refresh-${label}`,
+        accessExpiresAt: new Date(Date.now() + 60_000),
+        refreshExpiresAt: new Date(Date.now() + 86_400_000),
+        scopes: null,
+      });
+      const first = await c.credentials.reserveAcquisition(input);
+      if (first.kind !== 'reserved') throw new Error('No reservation');
+      const lost = { ...input, attemptId: first.attemptId };
+      expect(await c.credentials.dispatchAcquisition(lost)).toBe(true);
+      await c.credentials.settleUnresolved(lost);
+      // Inside the grace the outcome is still unknown: no second exchange.
+      await lapse(first.attemptId, ACQUISITION_UNRESOLVED_GRACE_MS - 5_000);
+      expect(await peer.credentials.reserveAcquisition(input)).toEqual({ kind: 'unresolved' });
+      // After it the lost exchange has certainly ended: concurrent sessions reserve exactly one new one.
+      await lapse(first.attemptId, ACQUISITION_UNRESOLVED_GRACE_MS + 1_000);
+      const raced = await Promise.all([
+        c.credentials.reserveAcquisition(input),
+        peer.credentials.reserveAcquisition(input),
+      ]);
+      expect(raced.map((r) => r.kind).sort()).toEqual(['busy', 'reserved']);
+      const second = raced.find((r) => r.kind === 'reserved');
+      if (second?.kind !== 'reserved') throw new Error('No second reservation');
+      expect(second.attemptId).not.toBe(first.attemptId);
+      const closed = await db
+        .selectFrom('shop_credential_acquisitions')
+        .select(['state', 'completed_at'])
+        .where('attempt_id', '=', first.attemptId)
+        .executeTakeFirstOrThrow();
+      expect(closed.state).toBe('rejected');
+      expect(closed.completed_at).not.toBeNull();
+      // The closed attempt can never install, even if its answer arrives now.
+      const next = { ...input, attemptId: second.attemptId };
+      expect(await c.credentials.dispatchAcquisition(next)).toBe(true);
+      expect(await c.credentials.completeAcquisition({ ...lost, pair: pair('lost') })).toBe('stale');
+      expect(await c.credentials.rejectAcquisition(lost)).toBe(false);
+      expect(await c.credentials.completeAcquisition({ ...next, pair: pair('new') })).toBe('installed');
+      expect(await c.credentials.completeAcquisition({ ...lost, pair: pair('lost') })).toBe('stale');
+      expect(await c.credentials.acquire({ ...input, minimumRemainingMs: 0, claimLeaseMs: 10_000 })).toMatchObject({
+        kind: 'usable',
+        accessToken: 'synthetic-access-new',
+        credentialVersion: '1',
+      });
+    } finally {
+      await Promise.all([c.close(), peer.close(), db.destroy()]);
+    }
+  });
+  it('#790: a lapsed exchange over a reauth-required credential reinstalls it at a higher version', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    try {
+      const input = await fixture(c);
+      const pair = (label: string) => ({
+        accessToken: `synthetic-access-${label}`,
+        refreshToken: `synthetic-refresh-${label}`,
+        accessExpiresAt: new Date(Date.now() + 60_000),
+        refreshExpiresAt: new Date(Date.now() + 86_400_000),
+        scopes: null,
+      });
+      await c.credentials.install({ ...input, pair: pair('v1') });
+      const claim = await c.credentials.acquire({ ...input, minimumRemainingMs: 300_000, claimLeaseMs: 10_000 });
+      if (claim.kind !== 'claimed') throw new Error('No refresh claim');
+      expect(await c.credentials.markReauthRequired({ ...input, ...claim })).toBe(true);
+      const lostReservation = await c.credentials.reserveAcquisition(input);
+      if (lostReservation.kind !== 'reserved') throw new Error('No reservation');
+      expect(await c.credentials.dispatchAcquisition({ ...input, attemptId: lostReservation.attemptId })).toBe(true);
+      await db
+        .updateTable('shop_credential_acquisitions')
+        .set({ reserved_until: new Date(Date.now() - ACQUISITION_UNRESOLVED_GRACE_MS - 1_000) })
+        .where('attempt_id', '=', lostReservation.attemptId)
+        .execute();
+      const retry = await c.credentials.reserveAcquisition(input);
+      if (retry.kind !== 'reserved') throw new Error(`Expected a new reservation, got ${retry.kind}`);
+      expect(await c.credentials.dispatchAcquisition({ ...input, attemptId: retry.attemptId })).toBe(true);
+      expect(await c.credentials.completeAcquisition({ ...input, attemptId: retry.attemptId, pair: pair('v2') })).toBe(
+        'installed',
+      );
+      expect(await c.credentials.metadata(input)).toMatchObject({ state: 'active', credential_version: '2' });
+    } finally {
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+  it('#790: an Admin 401 expires exactly one unexpired active version, once', async () => {
+    const c = core(),
+      peer = core(),
+      db = await openTestDatabase();
+    try {
+      const input = await fixture(c);
+      const lease = { minimumRemainingMs: 30_000, claimLeaseMs: 10_000 };
+      const pair = {
+        accessToken: 'synthetic-access-v1',
+        refreshToken: 'synthetic-refresh-v1',
+        accessExpiresAt: new Date(Date.now() + 3_600_000),
+        refreshExpiresAt: new Date(Date.now() + 86_400_000),
+        scopes: null,
+      };
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '1' })).toBe('stale');
+      await c.credentials.install({ ...input, pair });
+      expect(await c.credentials.acquire({ ...input, ...lease })).toMatchObject({
+        kind: 'usable',
+        credentialVersion: '1',
+      });
+      // Another version (an older report) changes nothing.
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '2' })).toBe('stale');
+      // Two workers report the same 401: exactly one marks it.
+      const reports = await Promise.all([
+        c.credentials.markAccessRejected({ ...input, credentialVersion: '1' }),
+        peer.credentials.markAccessRejected({ ...input, credentialVersion: '1' }),
+      ]);
+      expect(reports.sort()).toEqual(['marked', 'stale']);
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '1' })).toBe('stale');
+      const stored = await db
+        .selectFrom('shop_credentials')
+        .select(['state', 'credential_version', 'access_expires_at', 'refresh_envelope'])
+        .where('shop_id', '=', input.shopId)
+        .executeTakeFirstOrThrow();
+      expect(stored.state).toBe('active');
+      expect(stored.credential_version).toBe('1');
+      expect(stored.access_expires_at.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(stored.refresh_envelope).not.toBeNull();
+      // The stale token is never handed out again; the next acquire claims the refresh.
+      expect(await c.credentials.readUsable({ ...input, minimumRemainingMs: 0 })).toBeNull();
+      const claim = await c.credentials.acquire({ ...input, ...lease });
+      expect(claim).toMatchObject({ kind: 'claimed', credentialVersion: '1', refreshToken: 'synthetic-refresh-v1' });
+      expect(await peer.credentials.acquire({ ...input, ...lease })).toMatchObject({ kind: 'busy' });
+      // A version mid-refresh cannot be marked either.
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '1' })).toBe('stale');
+      await c.transactions.run((tx) => c.tenants.deactivateCurrent(tx, input.shopId, '1'));
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '1' })).toBe('inactive');
+    } finally {
+      await Promise.all([c.close(), peer.close(), db.destroy()]);
     }
   });
 });

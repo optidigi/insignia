@@ -18,6 +18,7 @@ const credentials = (acquire: OfflineCredentialLifecyclePort['acquire']): Offlin
   replaceClaim: unexpected,
   releaseClaim: unexpected,
   markReauthRequired: unexpected,
+  markAccessRejected: unexpected,
 });
 
 describe('M3 Admin credential bridge', () => {
@@ -128,5 +129,108 @@ describe('M3 Admin credential bridge', () => {
         kind: 'temporarily_unavailable',
         cause,
       });
+  });
+
+  describe('#790: an Admin 401 on an unexpired access token', () => {
+    const claimed = {
+      kind: 'claimed' as const,
+      shopDomain: scope.shopDomain,
+      claimId: 'claim-1',
+      credentialVersion: '3',
+      refreshToken: 'synthetic-refresh',
+      refreshExpiresAt: new Date('2027-01-01T00:00:00Z'),
+    };
+    const rejectedVersion = { ...input, credentialVersion: '3' };
+    const fixture = (refreshResult: () => Promise<unknown>, marked: 'marked' | 'stale' | 'inactive' = 'marked') => {
+      const port = {
+        ...credentials(vi.fn(async () => claimed)),
+        markAccessRejected: vi.fn<OfflineCredentialLifecyclePort['markAccessRejected']>(async () => marked),
+        markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'marked'),
+        releaseClaim: vi.fn(async () => {}),
+        replaceClaim: vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => 'replaced'),
+      };
+      const transport = { refresh: vi.fn(refreshResult) } as unknown as OfflineRefreshTransport & {
+        refresh: ReturnType<typeof vi.fn>;
+      };
+      const events: unknown[] = [];
+      const source = createAdminReadCredentialSource({
+        tenants: { getActiveProviderScope: async () => scope },
+        credentials: port,
+        refresh: transport,
+        now: () => new Date('2026-12-01T20:30:00Z'),
+        onReauthRequired: (event) => events.push(event),
+      });
+      return { port, transport, events, source };
+    };
+    const pair = async () => ({
+      schemaVersion: 'm3-offline-credential-v1' as const,
+      accessToken: 'synthetic-new-access',
+      refreshToken: 'synthetic-new-refresh',
+      accessExpiresAt: new Date('2026-12-01T21:30:00Z'),
+      refreshExpiresAt: new Date('2027-03-01T00:00:00Z'),
+      scopes: 'read_orders',
+    });
+
+    test('marks that version stale and refreshes it once; the caller retries later', async () => {
+      const { port, transport, events, source } = fixture(pair);
+      await expect(source.rejected(rejectedVersion)).resolves.toBe('refreshed');
+      expect(port.markAccessRejected).toHaveBeenCalledWith(rejectedVersion);
+      expect(transport.refresh).toHaveBeenCalledTimes(1);
+      expect(port.replaceClaim).toHaveBeenCalledWith(expect.objectContaining({ credentialVersion: '3' }));
+      expect(events).toEqual([]);
+    });
+
+    test('a version already forced (or replaced) is not refreshed again', async () => {
+      const { port, transport, source } = fixture(pair, 'stale');
+      await expect(source.rejected(rejectedVersion)).resolves.toBe('unchanged');
+      expect(port.acquire).not.toHaveBeenCalled();
+      expect(transport.refresh).not.toHaveBeenCalled();
+      const inactive = fixture(pair, 'inactive');
+      await expect(inactive.source.rejected(rejectedVersion)).resolves.toBe('inactive');
+      expect(inactive.transport.refresh).not.toHaveBeenCalled();
+    });
+
+    test('a terminal refusal of the forced refresh moves it to reauth-required and reports it once', async () => {
+      const { port, events, source } = fixture(async () => {
+        throw Object.assign(new Error('refused'), { kind: 'terminal_refused', status: 400 });
+      });
+      await expect(source.rejected(rejectedVersion)).resolves.toBe('reauth_required');
+      expect(port.markReauthRequired).toHaveBeenCalledTimes(1);
+      expect(port.releaseClaim).not.toHaveBeenCalled();
+      expect(events).toEqual([{ ...input, failure: 'refresh_terminal_refused', providerStatus: 400 }]);
+      // The report never carries a token.
+      expect(JSON.stringify(events)).not.toContain('synthetic');
+    });
+
+    test('a transient failure of the forced refresh releases the claim and keeps the credential', async () => {
+      const { port, events, source } = fixture(async () => {
+        throw Object.assign(new Error('busy'), { kind: 'rate_limited', status: 429 });
+      });
+      await expect(source.rejected(rejectedVersion)).resolves.toBe('temporarily_unavailable');
+      expect(port.releaseClaim).toHaveBeenCalledTimes(1);
+      expect(port.markReauthRequired).not.toHaveBeenCalled();
+      expect(events).toEqual([]);
+    });
+
+    test('a throwing reporter cannot change the outcome', async () => {
+      const port = {
+        ...credentials(vi.fn(async () => claimed)),
+        markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'marked'),
+      };
+      const source = createAdminReadCredentialSource({
+        tenants: { getActiveProviderScope: async () => scope },
+        credentials: port,
+        refresh: {
+          refresh: async () => {
+            throw Object.assign(new Error('refused'), { kind: 'terminal_invalid_refresh', status: 401 });
+          },
+        },
+        now: () => new Date('2026-12-01T20:30:00Z'),
+        onReauthRequired: () => {
+          throw new Error('logger down');
+        },
+      });
+      await expect(source.acquire(input)).resolves.toEqual({ kind: 'reauth_required' });
+    });
   });
 });

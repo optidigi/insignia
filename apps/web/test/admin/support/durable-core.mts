@@ -316,6 +316,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       replaceClaim: unexpected,
       releaseClaim: unexpected,
       markReauthRequired: unexpected,
+      markAccessRejected: unexpected,
       metadata: unexpected,
       ...overrides.credentials,
     },

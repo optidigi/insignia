@@ -24,8 +24,15 @@ export type AcquisitionReservation =
 
 export type ClaimIdentity = CredentialIdentity & { claimId: string; credentialVersion: string };
 
+/**
+ * A dispatched exchange whose lease lapsed this long ago has certainly ended: the exchange and its installation
+ * read are bounded by their own request deadlines, far below this. Until then it stays unresolved; afterwards
+ * the next admin session may reserve a new exchange (#790).
+ */
+export const ACQUISITION_UNRESOLVED_GRACE_MS = 300_000;
+
 export type CredentialAcquire =
-  | { kind: 'usable'; accessToken: string; accessExpiresAt: Date }
+  | { kind: 'usable'; accessToken: string; accessExpiresAt: Date; credentialVersion: string }
   | {
       kind: 'claimed';
       shopDomain: string;
@@ -35,7 +42,9 @@ export type CredentialAcquire =
       refreshExpiresAt: Date;
     }
   | { kind: 'busy'; retryAt: Date }
-  | { kind: 'reauth_required' | 'inactive' | 'missing' };
+  /** `expired`: this call found the refresh token expired and moved the credential to `reauth-required`. */
+  | { kind: 'reauth_required'; expired?: true }
+  | { kind: 'inactive' | 'missing' };
 
 function validatePair(pair: ExpiringOfflinePair, now: Date): void {
   if (
@@ -222,6 +231,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           pair.access_envelope,
         ),
         accessExpiresAt: pair.access_expires_at,
+        credentialVersion: pair.credential_version,
       };
     return null;
   }
@@ -244,16 +254,28 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         const now = await databaseNow(tx);
         const pending = await currentAcquisition(tx, input);
         // A dispatched exchange of this same authorization still inside its lease is in flight (concurrent first
-        // requests after an install): report busy so callers carry on and retry. Only a lapsed or superseded
-        // dispatch is unresolved; neither case ever reserves a second issuance.
-        if (pending?.state === 'dispatched')
-          return pending.reserved_until > now &&
+        // requests after an install): report busy so callers carry on and retry. A lapsed or superseded dispatch
+        // is unresolved until ACQUISITION_UNRESOLVED_GRACE_MS after its lease, when it has certainly ended. It
+        // is then closed (as `rejected`, the only closed state a dispatched row has) and a new exchange may be
+        // reserved (#790). That never leaves two live credentials: the closed attempt can no longer complete,
+        // and Shopify retires every other refresh token of the app on the store when it issues a new one.
+        if (pending?.state === 'dispatched') {
+          if (
+            pending.reserved_until > now &&
             pending.authorization_generation === input.authorizationGeneration &&
             Number(pending.authorization_epoch) === input.authorizationEpoch
-            ? { kind: 'busy' }
-            : { kind: 'unresolved' };
-        if (pending && pending.reserved_until > now) return { kind: 'busy' };
-        if (pending)
+          )
+            return { kind: 'busy' };
+          if (pending.reserved_until.getTime() + ACQUISITION_UNRESOLVED_GRACE_MS > now.getTime())
+            return { kind: 'unresolved' };
+          await tx
+            .updateTable('shop_credential_acquisitions')
+            .set({ state: 'rejected', completed_at: now })
+            .where('attempt_id', '=', pending.attempt_id)
+            .where('state', '=', 'dispatched')
+            .executeTakeFirstOrThrow();
+        } else if (pending && pending.reserved_until > now) return { kind: 'busy' };
+        else if (pending)
           await tx
             .updateTable('shop_credential_acquisitions')
             .set({ state: 'abandoned', completed_at: now })
@@ -437,7 +459,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
             .where('shop_id', '=', input.shopId)
             .where('installation_generation', '=', input.installationGeneration)
             .executeTakeFirstOrThrow();
-          return { kind: 'reauth_required' };
+          return { kind: 'reauth_required', expired: true };
         }
         if (row.state === 'refresh-in-progress' && row.refresh_claim_until && row.refresh_claim_until > now)
           return { kind: 'busy', retryAt: row.refresh_claim_until };
@@ -453,6 +475,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
               row.access_envelope,
             ),
             accessExpiresAt: row.access_expires_at,
+            credentialVersion: row.credential_version,
           };
         }
         const claimId = randomUUID();
@@ -589,6 +612,29 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           .where('state', '=', 'refresh-in-progress')
           .executeTakeFirst();
         return result.numUpdatedRows === 1n;
+      });
+    },
+
+    /**
+     * Shopify refused this version's unexpired access token (an Admin 401). Sets its expiry to now, so the next
+     * acquire claims a refresh through the usual single-flight claim. Only an active pair of exactly this
+     * version whose access token is still unexpired is marked: once marked it is expired, so each version is
+     * forced at most once, and a concurrent report for the same version is `stale`.
+     */
+    async markAccessRejected(input: CredentialIdentity & { credentialVersion: string }) {
+      return database.transaction().execute(async (tx): Promise<'marked' | 'stale' | 'inactive'> => {
+        if (!(await activeInstallation(tx, input))) return 'inactive';
+        const now = await databaseNow(tx);
+        const result = await tx
+          .updateTable('shop_credentials')
+          .set({ access_expires_at: now, updated_at: now })
+          .where('shop_id', '=', input.shopId)
+          .where('installation_generation', '=', input.installationGeneration)
+          .where('credential_version', '=', input.credentialVersion)
+          .where('state', '=', 'active')
+          .where('access_expires_at', '>', now)
+          .executeTakeFirst();
+        return result.numUpdatedRows === 1n ? 'marked' : 'stale';
       });
     },
 

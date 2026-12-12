@@ -32,6 +32,7 @@ function credentials(overrides: Partial<OfflineCredentialLifecyclePort> = {}): O
     replaceClaim: vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => 'replaced'),
     releaseClaim: vi.fn(async () => {}),
     markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'marked'),
+    markAccessRejected: vi.fn<OfflineCredentialLifecyclePort['markAccessRejected']>(async () => 'marked'),
     ...overrides,
   };
 }
@@ -95,9 +96,94 @@ describe('expiring offline credential lifecycle', () => {
         target,
         () => now,
       ),
-    ).toEqual({ kind: 'reauth_required' });
+    ).toEqual({ kind: 'reauth_required', transition: { failure: 'refresh_terminal_invalid_refresh' } });
     expect(port.markReauthRequired).toHaveBeenCalledTimes(1);
     expect(port.replaceClaim).not.toHaveBeenCalled();
+  });
+
+  test('#790: any refresh refusal Shopify answers for the token itself is terminal, with its status', async () => {
+    for (const status of [400, 401, 403]) {
+      const port = credentials();
+      const result = await refreshExpiringOfflineCredentials(
+        port,
+        {
+          refresh: async () => {
+            throw { kind: 'terminal_refused', status };
+          },
+        },
+        target,
+        () => now,
+      );
+      expect(result).toEqual({
+        kind: 'reauth_required',
+        transition: { failure: 'refresh_terminal_refused', providerStatus: status },
+      });
+      expect(port.markReauthRequired).toHaveBeenCalledWith({
+        shopId: target.shopId,
+        installationGeneration: '2',
+        claimId: 'claim-1',
+        credentialVersion: '4',
+      });
+      expect(port.releaseClaim).not.toHaveBeenCalled();
+    }
+    // A refusal that is not about this credential (e.g. the app's own client credentials) keeps it.
+    for (const kind of ['unexpected_status', 'rate_limited', 'server_failure', 'network_or_timeout']) {
+      const port = credentials();
+      const result = await refreshExpiringOfflineCredentials(
+        port,
+        {
+          refresh: async () => {
+            throw { kind, status: 401 };
+          },
+        },
+        target,
+        () => now,
+      );
+      expect(result.kind).not.toBe('reauth_required');
+      expect(port.markReauthRequired).not.toHaveBeenCalled();
+      expect(port.releaseClaim).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test('a transition is reported only by the call that made it', async () => {
+    // Another holder already marked the claim: no transition to report.
+    const lost = credentials({
+      markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'stale'),
+    });
+    const refused = {
+      refresh: async () => {
+        throw { kind: 'terminal_refused', status: 400 };
+      },
+    };
+    expect(await refreshExpiringOfflineCredentials(lost, refused, target, () => now)).toEqual({ kind: 'stale' });
+    // Already reauth-required: reported as such, without a transition.
+    const already = credentials({
+      acquire: vi.fn<OfflineCredentialLifecyclePort['acquire']>(async () => ({ kind: 'reauth_required' })),
+    });
+    expect(await refreshExpiringOfflineCredentials(already, refused, target, () => now)).toEqual({
+      kind: 'reauth_required',
+    });
+    // The store found the refresh token expired and marked it in this call.
+    const expired = credentials({
+      acquire: vi.fn<OfflineCredentialLifecyclePort['acquire']>(async () => ({
+        kind: 'reauth_required',
+        expired: true,
+      })),
+    });
+    expect(await refreshExpiringOfflineCredentials(expired, refused, target, () => now)).toEqual({
+      kind: 'reauth_required',
+      transition: { failure: 'refresh_token_expired' },
+    });
+  });
+
+  test('a refreshed result names the stored version, one above the claimed one', async () => {
+    const port = credentials();
+    expect(await refreshExpiringOfflineCredentials(port, { refresh: async () => pair() }, target, () => now)).toEqual({
+      kind: 'refreshed',
+      accessToken: 'access-new',
+      accessExpiresAt: pair().accessExpiresAt,
+      credentialVersion: '5',
+    });
   });
 
   test('stale replacement cannot leak new access token or advance chain', async () => {

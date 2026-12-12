@@ -55,15 +55,44 @@ describe('Shopify expiring offline refresh transport', () => {
   test.each([
     [429, {}, 'rate_limited'],
     [502, {}, 'server_failure'],
+    [503, { error: 'invalid_request' }, 'server_failure'],
     [401, { error: 'invalid_request' }, 'terminal_invalid_refresh'],
     [200, { ...valid, refresh_token: undefined }, 'malformed_response'],
     [200, { ...valid, expires_in: 0 }, 'malformed_response'],
+    // #790: Shopify refusing the refresh token itself with another 400/401/403 answer is terminal too.
+    [400, { error: 'invalid_request' }, 'terminal_refused'],
+    [400, { error: 'invalid_grant' }, 'terminal_refused'],
+    [400, {}, 'terminal_refused'],
+    [401, { error: 'invalid_grant' }, 'terminal_refused'],
+    [401, {}, 'terminal_refused'],
+    [403, { error: 'invalid_grant' }, 'terminal_refused'],
+    // Not about this credential: the app's own client credentials, or a 403 without an OAuth error.
     [401, { error: 'invalid_client' }, 'unexpected_status'],
+    [400, { error: 'unauthorized_client' }, 'unexpected_status'],
+    [403, { error: 'invalid_client' }, 'unexpected_status'],
+    [403, {}, 'unexpected_status'],
+    [404, { error: 'invalid_request' }, 'unexpected_status'],
     [302, {}, 'unexpected_status'],
-  ] as const)('classifies HTTP %i response', async (status, data, kind) => {
+  ] as const)('classifies HTTP %i response %# as %s', async (status, data, kind) => {
     const fetchImpl = vi.fn<typeof fetch>(async () => Response.json(data, { status }));
     const transport = createShopifyOfflineRefreshTransport({ ...configuration, fetchImpl });
-    await expect(transport.refresh(request)).rejects.toMatchObject({ kind });
+    // A refusal keeps Shopify's status (never its body); a malformed success has none.
+    await expect(transport.refresh(request)).rejects.toMatchObject({
+      kind,
+      status: status === 200 ? undefined : status,
+    });
+  });
+
+  test.each([
+    [400, 'terminal_refused'],
+    [401, 'terminal_refused'],
+    [403, 'unexpected_status'],
+  ] as const)('classifies a non-JSON HTTP %i refusal as %s', async (status, kind) => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response('<html>Bad request</html>', { status }));
+    const transport = createShopifyOfflineRefreshTransport({ ...configuration, fetchImpl });
+    const error = await transport.refresh(request).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ kind, status });
+    expect(String(error)).not.toContain('Bad request');
   });
 
   test('network loss remains retryable and exceptions do not include token material', async () => {

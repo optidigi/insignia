@@ -601,6 +601,10 @@ describe('independent Shopify order reconciliation', () => {
       await expect(readShopifyOrder(target, d)).rejects.toThrow(
         status === 429 ? 'throttled' : status === 500 ? 'provider_unavailable' : 'access_denied',
       );
+      // Only a 401 says Shopify refused the token itself (#790): the worker then forces one refresh.
+      await expect(readShopifyOrder(target, d)).rejects.toMatchObject({
+        status: status === 401 ? 401 : undefined,
+      });
     }
     d.fetchImpl.mockImplementation(async () => new Response(JSON.stringify({ data: { order: null } })));
     await expect(readShopifyOrder(target, d)).rejects.toThrow('order_unavailable');

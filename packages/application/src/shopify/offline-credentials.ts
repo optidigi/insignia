@@ -18,9 +18,12 @@ export type CredentialClaim = {
 };
 
 export type CredentialAcquire =
-  | { kind: 'usable'; accessToken: string; accessExpiresAt: Date }
+  /** `credentialVersion` names the stored pair the token belongs to, for `markAccessRejected`. */
+  | { kind: 'usable'; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
   | CredentialClaim
-  | { kind: 'busy' | 'reauth_required' | 'inactive' | 'missing' };
+  /** `expired`: this call found the stored refresh token expired and marked the credential. */
+  | { kind: 'reauth_required'; expired?: boolean }
+  | { kind: 'busy' | 'inactive' | 'missing' };
 
 export interface OfflineCredentialLifecyclePort {
   /** Must reject stale/deactivated generations and persist both encrypted values atomically. */
@@ -52,15 +55,34 @@ export interface OfflineCredentialLifecyclePort {
     claimId: string;
     credentialVersion: string;
   }): Promise<'marked' | 'stale' | 'inactive'>;
+  /**
+   * Shopify refused this version's unexpired access token (an Admin 401). Marks that access token expired so
+   * the next acquire claims a refresh. Only an active pair of exactly this version whose access token has not
+   * yet expired is marked, so each credential version is forced to refresh at most once.
+   */
+  markAccessRejected(input: {
+    shopId: string;
+    installationGeneration: string;
+    credentialVersion: string;
+  }): Promise<'marked' | 'stale' | 'inactive'>;
 }
 
 export interface OfflineRefreshTransport {
   refresh(input: { shopDomain: string; refreshToken: string }): Promise<ExpiringOfflineTokenPair>;
 }
 
+/** Why a credential became `reauth-required`: a fixed code, never a provider message. */
+export type ReauthTransition = {
+  failure: 'refresh_terminal_invalid_refresh' | 'refresh_terminal_refused' | 'refresh_token_expired';
+  /** Shopify's HTTP status for a refused refresh. */
+  providerStatus?: number;
+};
+
 export type RefreshWorkflowResult =
-  | { kind: 'usable' | 'refreshed'; accessToken: string; accessExpiresAt: Date }
-  | { kind: 'busy' | 'reauth_required' | 'inactive' | 'missing' | 'stale' }
+  | { kind: 'usable' | 'refreshed'; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
+  /** `transition` is present only when this call moved the credential to `reauth-required`. */
+  | { kind: 'reauth_required'; transition?: ReauthTransition }
+  | { kind: 'busy' | 'inactive' | 'missing' | 'stale' }
   | { kind: 'retryable' | 'blocked'; failure: string };
 
 export class InvalidOfflineCredentialError extends Error {
@@ -122,6 +144,21 @@ function refreshFailureKind(error: unknown): string | null {
   return typeof kind === 'string' ? kind : null;
 }
 
+function refreshFailureStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object' || !('status' in error)) return undefined;
+  const status = error.status;
+  return Number.isInteger(status) && (status as number) >= 100 && (status as number) <= 599
+    ? (status as number)
+    : undefined;
+}
+
+/** Shopify refused the refresh token itself, so no retry with it can succeed (#790). */
+function terminalRefreshFailure(failure: string | null): ReauthTransition['failure'] | undefined {
+  if (failure === 'terminal_invalid_refresh') return 'refresh_terminal_invalid_refresh';
+  if (failure === 'terminal_refused') return 'refresh_terminal_refused';
+  return undefined;
+}
+
 export async function refreshExpiringOfflineCredentials(
   credentials: OfflineCredentialLifecyclePort,
   transport: OfflineRefreshTransport,
@@ -146,6 +183,8 @@ export async function refreshExpiringOfflineCredentials(
   }
   const acquired = await credentials.acquire(input);
   if (acquired.kind === 'usable') return acquired;
+  if (acquired.kind === 'reauth_required')
+    return acquired.expired ? { kind: 'reauth_required', transition: { failure: 'refresh_token_expired' } } : acquired;
   if (acquired.kind !== 'claimed') return acquired;
   const claim = {
     shopId: input.shopId,
@@ -159,7 +198,9 @@ export async function refreshExpiringOfflineCredentials(
     acquired.refreshExpiresAt <= now()
   ) {
     const marked = await credentials.markReauthRequired(claim);
-    return marked === 'marked' ? { kind: 'reauth_required' } : { kind: 'stale' };
+    return marked === 'marked'
+      ? { kind: 'reauth_required', transition: { failure: 'refresh_token_expired' } }
+      : { kind: 'stale' };
   }
 
   let pair: ExpiringOfflineTokenPair;
@@ -168,9 +209,16 @@ export async function refreshExpiringOfflineCredentials(
     validateExpiringOfflineTokenPair(pair, now());
   } catch (error) {
     const failure = refreshFailureKind(error);
-    if (failure === 'terminal_invalid_refresh') {
+    const terminal = terminalRefreshFailure(failure);
+    if (terminal) {
       const marked = await credentials.markReauthRequired(claim);
-      return marked === 'marked' ? { kind: 'reauth_required' } : { kind: 'stale' };
+      const providerStatus = refreshFailureStatus(error);
+      return marked === 'marked'
+        ? {
+            kind: 'reauth_required',
+            transition: { failure: terminal, ...(providerStatus === undefined ? {} : { providerStatus }) },
+          }
+        : { kind: 'stale' };
     }
     await credentials.releaseClaim(claim);
     if (failure === 'network_or_timeout' || failure === 'rate_limited' || failure === 'server_failure') {
@@ -184,5 +232,13 @@ export async function refreshExpiringOfflineCredentials(
   }
   const replacement = await credentials.replaceClaim({ ...claim, pair });
   if (replacement !== 'replaced') return { kind: 'stale' };
-  return { kind: 'refreshed', accessToken: pair.accessToken, accessExpiresAt: pair.accessExpiresAt };
+  return {
+    kind: 'refreshed',
+    accessToken: pair.accessToken,
+    accessExpiresAt: pair.accessExpiresAt,
+    // replaceClaim stores the replacement as the claimed version plus one.
+    ...(/^[1-9][0-9]{0,18}$/.test(acquired.credentialVersion)
+      ? { credentialVersion: (BigInt(acquired.credentialVersion) + 1n).toString() }
+      : {}),
+  };
 }

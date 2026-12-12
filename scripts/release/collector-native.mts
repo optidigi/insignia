@@ -185,6 +185,7 @@ async function main() {
         async markReauthRequired(input) {
           return (await database.credentials.markReauthRequired(input)) ? 'marked' : 'stale';
         },
+        markAccessRejected: (input) => database.credentials.markAccessRejected(input),
       },
       refresh: createShopifyOfflineRefreshTransport({
         clientId: profile.app.appClientId,

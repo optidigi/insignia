@@ -140,12 +140,14 @@ async function simulate(options: { reuseLeadMs: number; flows: number; seed: num
       acquire: async () => ({
         kind: 'usable',
         accessToken: 'synthetic-offline-token',
+        credentialVersion: '1',
         accessExpiresAt: new Date(start + 86_400_000),
       }),
       install: async () => 'synthetic-version',
       replaceClaim: async () => 'replaced',
       releaseClaim: async () => true,
       markReauthRequired: async () => true,
+      markAccessRejected: async () => 'stale',
     },
     trustedReleaseRecords: { read: async (target) => readStored(+target.now) },
   });

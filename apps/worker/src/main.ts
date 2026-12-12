@@ -12,7 +12,7 @@ import { loadCredentialKeys, resolveWorkerHealthHost } from './config.js';
 import { createWorkerDatabase } from './database.js';
 import { runLocalDiagnostic } from './diagnostic.js';
 import { createWorkerFailureReporter, withCredentialCause } from './failure-detail.js';
-import { createDurableWorkerHandlers, credentialLifecycle } from './handlers.js';
+import { createDurableWorkerHandlers, credentialLifecycle, credentialReauthReporter } from './handlers.js';
 import { startWorkerProcess } from './process.js';
 import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
 import { createProductionPurchaseAdmission, resolveNativePurchaseQualification } from './purchase-admission.js';
@@ -52,6 +52,7 @@ if (process.argv.includes('--diagnostic')) {
     tenants: core.tenants,
     credentials: credentialLifecycle(core),
     refresh: transport,
+    onReauthRequired: credentialReauthReporter(queue.observability),
   });
   // #466 B. Validated before the worker starts: a bound outside its range is a startup error.
   const publicationAbandonment = createWorkerPublicationAbandonment({

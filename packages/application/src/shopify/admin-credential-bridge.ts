@@ -1,6 +1,8 @@
 import {
   type OfflineCredentialLifecyclePort,
   type OfflineRefreshTransport,
+  type ReauthTransition,
+  type RefreshWorkflowResult,
   refreshExpiringOfflineCredentials,
 } from './offline-credentials.js';
 import type { ProviderTenantScopePort } from './provider-scope.js';
@@ -20,6 +22,20 @@ export type CredentialUnavailableCause =
   | `refresh_${(typeof REFRESH_FAILURES)[number]}`
   | 'refresh_blocked';
 
+/** A credential became `reauth-required`; reported once, by the call that moved it. Never carries a token. */
+export type CredentialReauthEvent = { shopId: string; installationGeneration: string } & ReauthTransition;
+
+/** Outcome of reporting an Admin 401 for an unexpired access token. */
+export type CredentialRejectionOutcome =
+  /** The forced refresh stored a new version; the caller retries on its next normal attempt. */
+  | 'refreshed'
+  | 'reauth_required'
+  /** Nothing was forced: another worker already did for this version, or it is no longer the active one. */
+  | 'unchanged'
+  | 'inactive'
+  /** The forced refresh could not finish now; a later acquire refreshes the (now expired) token. */
+  | 'temporarily_unavailable';
+
 /** Structural credential source for the Shopify Admin read transport, using M3's fenced lifecycle. */
 export function createAdminReadCredentialSource(config: {
   tenants: ProviderTenantScopePort;
@@ -30,6 +46,8 @@ export function createAdminReadCredentialSource(config: {
   minimumRemainingMs?: number;
   /** How long a refresh claim holds; it must outlast the refresh request and storing its result. */
   claimLeaseMs?: number;
+  /** Called once when an acquire or forced refresh moves the credential to `reauth-required`. Never throws. */
+  onReauthRequired?: (event: CredentialReauthEvent) => void;
 }) {
   const claimLeaseMs = config.claimLeaseMs ?? 30_000;
   if (!Number.isSafeInteger(claimLeaseMs) || claimLeaseMs < 30_000 || claimLeaseMs > 300_000)
@@ -38,38 +56,68 @@ export function createAdminReadCredentialSource(config: {
   // The credential store refuses more than 300 s (shop-credentials readUsable/acquire).
   if (!Number.isSafeInteger(minimumRemainingMs) || minimumRemainingMs < 30_000 || minimumRemainingMs > 300_000)
     throw new TypeError('Credential remaining validity is invalid');
+  const refresh = async (input: { shopId: string; installationGeneration: string }) => {
+    const result = await refreshExpiringOfflineCredentials(
+      config.credentials,
+      config.refresh,
+      { ...input, minimumRemainingMs, claimLeaseMs },
+      config.now,
+    );
+    if (result.kind === 'reauth_required' && result.transition)
+      try {
+        config.onReauthRequired?.({ ...input, ...result.transition });
+      } catch {
+        // Reporting cannot change the credential outcome.
+      }
+    return result;
+  };
+  const unavailableCause = (acquired: RefreshWorkflowResult): CredentialUnavailableCause => {
+    const failure = 'failure' in acquired ? acquired.failure : null;
+    return acquired.kind === 'busy' || acquired.kind === 'stale'
+      ? acquired.kind
+      : failure !== null && (REFRESH_FAILURES as readonly string[]).includes(failure)
+        ? (`refresh_${failure}` as CredentialUnavailableCause)
+        : 'refresh_blocked';
+  };
   return {
+    /**
+     * Shopify answered 401 to an Admin request made with this credential version's unexpired access token.
+     * Marks that token stale and refreshes once through the claim machinery; the caller does not retry now
+     * but on its next normal attempt. At most one forced refresh per credential version: a second report
+     * for the same version (a concurrent worker, or a repeat) changes nothing. A terminal refusal of the
+     * refresh moves the credential to `reauth-required`, which the next admin session exchanges again.
+     */
+    async rejected(input: {
+      shopId: string;
+      installationGeneration: string;
+      credentialVersion: string;
+    }): Promise<CredentialRejectionOutcome> {
+      const marked = await config.credentials.markAccessRejected(input);
+      if (marked === 'inactive') return 'inactive';
+      if (marked !== 'marked') return 'unchanged';
+      const result = await refresh({ shopId: input.shopId, installationGeneration: input.installationGeneration });
+      if (result.kind === 'refreshed' || result.kind === 'reauth_required' || result.kind === 'inactive')
+        return result.kind;
+      // `usable` cannot follow a marked token unless another holder refreshed first; either way it is new.
+      if (result.kind === 'usable') return 'refreshed';
+      return 'temporarily_unavailable';
+    },
     async acquire(input: {
       shopId: string;
       installationGeneration: string;
     }): Promise<
-      | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date }
+      | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
       | { kind: 'inactive' | 'missing' | 'reauth_required' }
       | { kind: 'temporarily_unavailable'; cause: CredentialUnavailableCause }
     > {
       const scope = await config.tenants.getActiveProviderScope(input);
       if (!scope || scope.shopId !== input.shopId || scope.installationGeneration !== input.installationGeneration)
         return { kind: 'inactive' };
-      const acquired = await refreshExpiringOfflineCredentials(
-        config.credentials,
-        config.refresh,
-        { ...input, minimumRemainingMs, claimLeaseMs },
-        config.now,
-      );
+      const acquired = await refresh(input);
       if (acquired.kind === 'missing' || acquired.kind === 'inactive' || acquired.kind === 'reauth_required')
         return { kind: acquired.kind };
-      if (acquired.kind !== 'usable' && acquired.kind !== 'refreshed') {
-        const failure = 'failure' in acquired ? acquired.failure : null;
-        return {
-          kind: 'temporarily_unavailable',
-          cause:
-            acquired.kind === 'busy' || acquired.kind === 'stale'
-              ? acquired.kind
-              : failure !== null && (REFRESH_FAILURES as readonly string[]).includes(failure)
-                ? (`refresh_${failure}` as CredentialUnavailableCause)
-                : 'refresh_blocked',
-        };
-      }
+      if (acquired.kind !== 'usable' && acquired.kind !== 'refreshed')
+        return { kind: 'temporarily_unavailable', cause: unavailableCause(acquired) };
       const current = await config.tenants.getActiveProviderScope(input);
       if (
         !current ||
@@ -84,6 +132,7 @@ export function createAdminReadCredentialSource(config: {
         shopDomain: current.shopDomain,
         accessToken: acquired.accessToken,
         accessExpiresAt: acquired.accessExpiresAt,
+        ...(acquired.credentialVersion === undefined ? {} : { credentialVersion: acquired.credentialVersion }),
       };
     },
   };

@@ -412,6 +412,10 @@ export interface DurableCore {
     replaceClaim(input: ClaimIdentity & { pair: ExpiringOfflinePair }): Promise<'replaced' | 'stale' | 'inactive'>;
     releaseClaim(input: ClaimIdentity): Promise<boolean>;
     markReauthRequired(input: ClaimIdentity): Promise<boolean>;
+    /** Expires this version's access token after an Admin 401, at most once per version (#790). */
+    markAccessRejected(
+      input: CredentialIdentity & { credentialVersion: string },
+    ): Promise<'marked' | 'stale' | 'inactive'>;
     metadata(input: CredentialIdentity): Promise<
       | {
           shop_id: string;
