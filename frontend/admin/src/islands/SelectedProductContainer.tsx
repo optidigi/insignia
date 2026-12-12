@@ -140,6 +140,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
       try {
         const fresh = await owned.peek();
         if (
+          !fresh ||
           version !== requestVersion.current ||
           started !== activity.current ||
           owned.isBusy() ||

@@ -863,6 +863,7 @@ for (const outcome of ['ACTIVE', 'FAILED', 'ABANDONED_RESTORED'] as const)
     assert.equal(client.hasPendingPublication(), true, 'the unanswered request keeps its custody');
     published = true;
     const later = await client.peek();
+    assert.ok(later);
     // Another request's outcome for the same draft does not settle this one, even when its
     // published setup has exactly the journaled bytes.
     const other = structuredClone(later);
@@ -1588,5 +1589,119 @@ test('#914: a value the editor sent and the save replaced from the binding still
     await client.load();
     await assert.rejects(client.publish(sentSetup), /Inherited defaults changed/);
     assert.deepEqual(server.sent, ['POST create', 'PUT save']);
+  }
+});
+
+test('a status read that observed the product before its create commits does not close a first publish', async () => {
+  const f = fixture();
+  const server = firstPublish(() => setup);
+  const sent: string[] = [];
+  let denied = 0;
+  let hold = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reading!: Promise<unknown>;
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => key,
+    onDenied: () => {
+      denied++;
+    },
+    request: async (path, init) => {
+      if (path.endsWith('preferences')) return server.request(path, init);
+      sent.push(init ? `${init.method} ${JSON.parse(String(init.body)).action}` : 'GET config');
+      if (init?.method === 'PUT') {
+        // The create has answered: only now does the status read's answer from before it arrive.
+        release();
+        await reading.catch(() => undefined);
+      }
+      const answer = await server.request(path, init);
+      if (hold && !init) {
+        hold = false;
+        await gate;
+      }
+      return answer;
+    },
+  });
+  await client.load();
+  sent.length = 0;
+  hold = true;
+  reading = client.peek();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, ['GET config'], 'the status read is in flight before the publish is confirmed');
+  const view = await client.publish(setup);
+  assert.equal(denied, 0);
+  assert.equal(view.config?.publication.state, 'ACTIVE');
+  assert.deepEqual(sent.slice(1), ['POST create', 'PUT save', 'GET config', 'POST publish', 'GET config']);
+  assert.equal(await reading, null, 'the observation from before the write is discarded');
+  assert.equal(client.hasPending(), false);
+});
+
+test('a status read that a write overtakes during its preferences read sends no config read', async () => {
+  const f = fixture();
+  const server = firstPublish(() => setup);
+  let configReads = 0;
+  let hold = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => key,
+    request: async (path, init) => {
+      if (path.endsWith('preferences') && hold) {
+        hold = false;
+        await gate;
+      }
+      if (path.endsWith('config') && !init) configReads++;
+      return server.request(path, init);
+    },
+  });
+  await client.load();
+  hold = true;
+  const reading = client.peek();
+  await client.publish(setup);
+  const before = configReads;
+  release();
+  assert.equal(await reading, null);
+  assert.equal(configReads, before);
+});
+
+test('a status read sent after the create still closes the editor on another configuration or installation', async () => {
+  for (const changed of [{ configId: 'config-2' }, { installationGeneration: '2' }, null]) {
+    const f = fixture();
+    const server = firstPublish(() => setup);
+    let denied = 0;
+    let observe = false;
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      newKey: () => key,
+      onDenied: () => {
+        denied++;
+      },
+      request: async (path, init) => {
+        if (observe && !init && path.endsWith('config')) {
+          observe = false;
+          const answer = configView();
+          return { ...answer, config: changed && { ...answer.config, ...changed } };
+        }
+        if (init?.method === 'PUT') {
+          // Sent after the create answered, so the created configuration is what it must show.
+          observe = true;
+          await assert.rejects(client.peek(), /Product installation changed/);
+        }
+        return server.request(path, init);
+      },
+    });
+    await client.load();
+    await assert.rejects(client.publish(setup), /no longer available/);
+    assert.equal(denied, 1);
+    assert.deepEqual(server.sent, ['POST create', 'PUT save'], 'the save already sent is not followed by a publish');
   }
 });
