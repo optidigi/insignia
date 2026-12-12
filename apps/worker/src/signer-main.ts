@@ -1,6 +1,7 @@
 import { chmod, lstat, unlink } from 'node:fs/promises';
 import { SIGNER_SOCKET, SIGNER_SOCKET_DIRECTORY, SigningKeyLifecycle } from '@insignia/application';
-import { createSignerKeyStore } from '@insignia/database';
+import { createSignerKeyStore, reportPoolClientErrors } from '@insignia/database';
+import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
 import { Pool } from 'pg';
 import { loadSigningWrapKeys } from './signer/ring.js';
 import { createSignerServer, type SignerAuditEntry } from './signer/server.js';
@@ -18,12 +19,15 @@ async function main() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error('DATABASE_URL is required');
   const ring = loadSigningWrapKeys();
-  const pool = new Pool({
-    connectionString,
-    max: 4,
-    connectionTimeoutMillis: 5000,
-    options: '-c statement_timeout=5000ms -c lock_timeout=3000ms',
-  });
+  const pool = reportPoolClientErrors(
+    new Pool({
+      connectionString,
+      max: 4,
+      connectionTimeoutMillis: 5000,
+      options: '-c statement_timeout=5000ms -c lock_timeout=3000ms',
+    }),
+    databasePoolErrorReporter(createObservability().logger, 'worker-signer'),
+  );
   const signer = createSignerKeyStore(pool);
   const wipe = () => {
     for (const key of Object.values(ring.keys)) key.fill(0);

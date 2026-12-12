@@ -15,9 +15,10 @@ import {
   createDurableCore,
   ManagedInstallationError,
   type ManagedInstallationIdentity,
+  reportPoolClientErrors,
   sha256CanonicalJson,
 } from '@insignia/database';
-import { createObservability } from '@insignia/observability';
+import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
 import {
   canonicalAdminAccessScopes,
   createActiveSubscriptionClient,
@@ -171,7 +172,16 @@ export function createProductionAdminServices(
   // Owner decision 3: on unless explicitly switched off; each step still checks its own record.
   const publishReleaseRefresh = env.INSIGNIA_PUBLICATION_RELEASE_REFRESH !== '0';
   const credentialKeys = offlineBootstrap ? loadCredentialKeys(env) : undefined;
-  const core = createDurableCore(databasePool ?? new Pool({ connectionString: databaseUrl }), { credentialKeys });
+  const authenticationLogger = createObservability().logger;
+  // An injected pool belongs to its caller, which handles its errors.
+  const core = createDurableCore(
+    databasePool ??
+      reportPoolClientErrors(
+        new Pool({ connectionString: databaseUrl }),
+        databasePoolErrorReporter(authenticationLogger, 'web-admin'),
+      ),
+    { credentialKeys },
+  );
   const enrollUninstall = createAutomaticUninstallEnrollment({
     core,
     appOrigin,
@@ -181,7 +191,6 @@ export function createProductionAdminServices(
   const grants = new WeakMap<AdminActor, OnlineStaffGrant>();
   const requestTokens = new WeakMap<AdminActor, string>();
   const merchantTimezones = new WeakMap<AdminActor, string>();
-  const authenticationLogger = createObservability().logger;
   /** A refused publish names its failing preparation step (never a value) in the web log. */
   const preparationStopped = (preparationStage: string) => {
     try {

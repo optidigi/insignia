@@ -1,6 +1,6 @@
 import { createAdminReadCredentialSource } from '@insignia/application';
-import { createDurableCore } from '@insignia/database';
-import { createObservability } from '@insignia/observability';
+import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
+import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
 import {
   createPublicationAdminAdapter,
   createPublicationAdminHttpTransport,
@@ -32,12 +32,17 @@ process.exitCode = await runPublicationHoldCommand(process.argv.slice(2), {
     const clientSecret = required('SHOPIFY_CLIENT_SECRET');
     const appId = required('INSIGNIA_SHOPIFY_APP_ID');
     const keys = loadCredentialKeys(process.env);
-    pool = new Pool({
-      connectionString: required('INSIGNIA_PUBLICATION_HOLD_DATABASE_URL'),
-      max: 2,
-      connectionTimeoutMillis: 5000,
-      options: '-c statement_timeout=15000ms -c lock_timeout=10000ms',
-    });
+    // Structured lines go to stderr so stdout stays the command's own output.
+    const observability = createObservability({ stream: process.stderr });
+    pool = reportPoolClientErrors(
+      new Pool({
+        connectionString: required('INSIGNIA_PUBLICATION_HOLD_DATABASE_URL'),
+        max: 2,
+        connectionTimeoutMillis: 5000,
+        options: '-c statement_timeout=15000ms -c lock_timeout=10000ms',
+      }),
+      databasePoolErrorReporter(observability.logger, 'worker-publication-hold'),
+    );
     // Only the dedicated command identity: a member of the operator role, not a superuser and not
     // a runtime capability (worker, web, signer, queue, artwork).
     const identity = await pool.query<{ operator: boolean; privileged: boolean; runtime: boolean }>(
@@ -52,8 +57,7 @@ process.exitCode = await runPublicationHoldCommand(process.argv.slice(2), {
       throw new Error('The publication hold command must run as its own operator identity');
     core = createDurableCore(pool, { credentialKeys: keys });
     // A credential this command moves to `reauth-required`, or whose refusal the fleet guard holds, gets the same
-    // one structured error line as in the worker (#790), on stderr so stdout stays the command's own output.
-    const observability = createObservability({ stream: process.stderr });
+    // one structured error line as in the worker (#790), on stderr.
     const offline = createAdminReadCredentialSource({
       tenants: core.tenants,
       credentials: credentialLifecycle(core),

@@ -1,5 +1,6 @@
 import { createCustomerArtworkLinks, createCustomerArtworkNotificationDelivery } from '@insignia/application';
-import { createDurableCore } from '@insignia/database';
+import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
+import { databasePoolErrorReporter } from '@insignia/observability';
 import { createCustomerArtworkRecipientReader } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { loadCredentialKeys } from '../../../../worker/src/config.ts';
@@ -77,14 +78,17 @@ export function ensureCustomerArtworkNotificationRuntime(env: NodeJS.ProcessEnv 
       if (profile.mode === 'customer') await qualification();
       const developmentEligible = developmentNoticeEligibility(env);
       core = createDurableCore(
-        new Pool({
-          connectionString: env.DATABASE_URL,
-          max: 2,
-          allowExitOnIdle: true,
-          connectionTimeoutMillis: 5000,
-          query_timeout: 10000,
-          statement_timeout: 10000,
-        }),
+        reportPoolClientErrors(
+          new Pool({
+            connectionString: env.DATABASE_URL,
+            max: 2,
+            allowExitOnIdle: true,
+            connectionTimeoutMillis: 5000,
+            query_timeout: 10000,
+            statement_timeout: 10000,
+          }),
+          databasePoolErrorReporter(webObservability.logger, 'web-notification'),
+        ),
         profile.mode === 'customer' ? { credentialKeys: loadCredentialKeys(env) } : {},
       );
       const owned = core;

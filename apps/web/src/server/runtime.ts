@@ -1,4 +1,5 @@
-import { createDurableCore } from '@insignia/database';
+import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
+import { databasePoolErrorReporter } from '@insignia/observability';
 import { createPgBossRuntime } from '@insignia/worker';
 import { Pool } from 'pg';
 import { webObservability } from './observability.js';
@@ -14,7 +15,12 @@ export async function webRuntime(): Promise<Runtime> {
     runtimePromise = (async () => {
       const connectionString = process.env.DATABASE_URL;
       if (!connectionString) throw new Error('Webhook ingress configuration is incomplete');
-      const core = createDurableCore(new Pool({ connectionString }));
+      const core = createDurableCore(
+        reportPoolClientErrors(
+          new Pool({ connectionString }),
+          databasePoolErrorReporter(webObservability.logger, 'web-runtime'),
+        ),
+      );
       const queue = createPgBossRuntime({
         connectionString,
         observability: webObservability,

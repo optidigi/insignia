@@ -40,6 +40,7 @@ const EVENTS = new Set([
   'request_origin_denied',
   'schema_ledger_drift',
   'schema_ledger_unavailable',
+  'database_pool_client_error',
 ]);
 
 export type RuntimeEvent =
@@ -105,7 +106,11 @@ export type RuntimeEvent =
   /** Warn: the applied `schema_migrations` ledger differs from the migrations bundled in the image. */
   | 'schema_ledger_drift'
   /** Warn: the worker could not read `schema_migrations` (usually a missing grant), so drift is unchecked. */
-  | 'schema_ledger_unavailable';
+  | 'schema_ledger_unavailable'
+  /** Warn: Postgres ended one pooled connection (e.g. 57P01 while it restarts). pg has discarded that client and the
+   * pool opens a new one on the next checkout, so the process keeps running (#920). Names the pool, error class and
+   * code only; never the connection string or message. */
+  | 'database_pool_client_error';
 
 export const PUBLICATION_ABANDONMENT_OUTCOMES = [
   'restored',
@@ -268,6 +273,41 @@ function unexpectedErrorDetails(f: UnexpectedErrorDiagnostic): UnexpectedErrorDi
     errorClass: f.errorClass,
     ...(f.errorCode === undefined ? {} : { errorCode: f.errorCode }),
     ...(f.errorSite === undefined ? {} : { errorSite: f.errorSite }),
+  };
+}
+
+/** Every process-owned `pg` pool, by owner: a lost connection is logged under the pool that held it. */
+export const DATABASE_POOLS = [
+  'worker-core',
+  'worker-artwork',
+  'worker-signer',
+  'worker-publication-hold',
+  'web-runtime',
+  'web-admin',
+  'web-buyer',
+  'web-purchase',
+  'web-notification',
+] as const;
+/** A pooled connection Postgres ended: the pool's name, the error's class and its SQLSTATE or socket code. */
+export type DatabasePoolErrorDiagnostic = Pick<UnexpectedErrorDiagnostic, 'errorClass' | 'errorCode'> & {
+  databasePool: (typeof DATABASE_POOLS)[number];
+};
+
+/** Logs each lost pooled connection as `database_pool_client_error`; see `reportPoolClientErrors`. A failing log line
+ * is swallowed, since it runs inside pg's socket handler, where a throw would end the process. */
+export function databasePoolErrorReporter(
+  logger: Observability['logger'],
+  databasePool: DatabasePoolErrorDiagnostic['databasePool'],
+): (error: unknown) => void {
+  return (error) => {
+    try {
+      const { errorClass, errorCode } = describeUnexpectedError(error);
+      logger.warn('database_pool_client_error', {
+        databasePoolError: { databasePool, errorClass, ...(errorCode === undefined ? {} : { errorCode }) },
+      });
+    } catch {
+      // The lost connection is already discarded; only its log line is missing.
+    }
   };
 }
 
@@ -789,6 +829,8 @@ export interface RuntimeLogDetails {
   adminFailure?: AdminFailureDiagnostic;
   /** system_request_failed only. */
   systemFailure?: SystemFailureDiagnostic;
+  /** database_pool_client_error only. */
+  databasePoolError?: DatabasePoolErrorDiagnostic;
   correlationId?: string;
   inboxId?: string;
   shopId?: string;
@@ -1090,6 +1132,20 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     if (!f || !SYSTEM_FAILURE_ROUTES.includes(f.systemRoute) || !validUnexpectedError(f))
       throw new Error('Invalid system failure diagnostic');
     return { systemRoute: f.systemRoute, ...unexpectedErrorDetails(f) };
+  }
+  if (event === 'database_pool_client_error') {
+    const f = input.databasePoolError;
+    if (
+      !f ||
+      !DATABASE_POOLS.includes(f.databasePool) ||
+      !validUnexpectedError({ errorClass: f.errorClass, errorCode: f.errorCode })
+    )
+      throw new Error('Invalid database pool diagnostic');
+    return {
+      databasePool: f.databasePool,
+      errorClass: f.errorClass,
+      ...(f.errorCode === undefined ? {} : { errorCode: f.errorCode }),
+    };
   }
   if (event === 'request_origin_denied') {
     const d = input.originDenial;
