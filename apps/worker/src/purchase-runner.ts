@@ -3,12 +3,40 @@ import {
   assertPurchaseDiscoveryBudget,
   type DurableCore,
   PURCHASE_RECEIPT_ATTEMPTS,
+  type PurchaseDiscoverySkip,
   webhookIdParsingSupported,
 } from '@insignia/database';
 import type { ShopifyOrderChangesPage, ShopifyOrderChangesTarget } from '@insignia/shopify';
-import { WorkerTargetFailure } from './failure-detail.js';
+import { PurchaseReceiptFailure, WorkerTargetFailure } from './failure-detail.js';
 
 type OrderTarget = { shopId: string; installationGeneration: string; orderId: string };
+
+/**
+ * Order read failures that can recur on every read of the same order version, with the number of
+ * consecutive window attempts (5 minutes apart) after which discovery skips the order:
+ * - an unsupported shape or currency, a list beyond the reader's limits, or an order Shopify no
+ *   longer returns: 3, since a single failure can still come from a broken response;
+ * - a GraphQL error Shopify returns for this order on a 200 response: 12 (about an hour), since it
+ *   is usually a passing Shopify-side failure.
+ * Throttling, HTTP 5xx, credential failures and an order that changed mid-read are transient and
+ * never skip an order.
+ */
+const DISCOVERY_SKIP_AFTER: ReadonlyMap<string, number> = new Map<PurchaseDiscoverySkip['failureKind'], number>([
+  ['invalid_provider_shape', 3],
+  ['incomplete_order', 3],
+  ['order_unavailable', 3],
+  ['provider_order_error', 12],
+]);
+/** Bounds the in-memory attempt counts; losing them (a restart) only delays a skip. */
+const DISCOVERY_SKIP_TRACKED = 1000;
+/** Skipped orders read again per pass. */
+const DISCOVERY_SKIP_RETRIES = 5;
+
+function deterministicOrderRead(error: unknown): PurchaseDiscoverySkip['failureKind'] | undefined {
+  if (!(error instanceof Error) || error.name !== 'ShopifyOrderReadError' || !('kind' in error)) return undefined;
+  const kind = String(error.kind);
+  return DISCOVERY_SKIP_AFTER.has(kind) ? (kind as PurchaseDiscoverySkip['failureKind']) : undefined;
+}
 type Observation = Parameters<PurchasePorts['store']['reconcile']>[0];
 
 /** Only a customized order without complete verified context can reach checkout admission. */
@@ -30,7 +58,10 @@ export function createPurchaseRunner(input: {
   };
   /** `failure` names the installation and keeps the cause, when one installation failed. */
   onError?: (
-    errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE' | 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+    errorClass:
+      | 'PURCHASE_DISCOVERY_UNAVAILABLE'
+      | 'PURCHASE_DISCOVERY_ORDER_SKIPPED'
+      | 'PURCHASE_RECONCILIATION_UNAVAILABLE',
     failure?: WorkerTargetFailure,
   ) => void;
 }) {
@@ -93,7 +124,44 @@ export function createPurchaseRunner(input: {
         failureClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
       });
       const final = hint.attempts >= PURCHASE_RECEIPT_ATTEMPTS;
-      throw new WorkerTargetFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
+      throw new PurchaseReceiptFailure(hint, error, 'PURCHASE_RECONCILIATION_UNAVAILABLE', final);
+    }
+  }
+  /** The current streak of one deterministic read failure kind per shop, generation, order and version. */
+  const unreadable = new Map<string, { kind: PurchaseDiscoverySkip['failureKind']; attempts: number }>();
+  const reconcileDiscovered = (target: OrderTarget) =>
+    reconcile(target, { reconcile: (observation) => input.core.purchases.reconcile(observation) });
+  /**
+   * Reads and reconciles one discovered order. Returns the skip when this order version has now
+   * failed deterministically on enough consecutive attempts that the window should pass it.
+   */
+  async function discoverOrder(
+    target: OrderTarget,
+    updatedAt: string,
+  ): Promise<{ skip: PurchaseDiscoverySkip; error: unknown; key: string } | undefined> {
+    const key = JSON.stringify([target.shopId, target.installationGeneration, target.orderId, updatedAt]);
+    try {
+      await reconcileDiscovered(target);
+      unreadable.delete(key);
+      return undefined;
+    } catch (error) {
+      const failureKind = deterministicOrderRead(error);
+      const streak = unreadable.get(key);
+      // Only consecutive failures of one kind count: each kind has its own threshold, so a change
+      // of kind, like any transient failure, starts the count again.
+      const attempts = streak?.kind === failureKind ? (streak?.attempts ?? 0) + 1 : 1;
+      // Re-inserted below, so eviction drops the least recently failed order first.
+      unreadable.delete(key);
+      if (!failureKind) throw error;
+      if (unreadable.size >= DISCOVERY_SKIP_TRACKED) {
+        const [oldest] = unreadable.keys();
+        if (oldest !== undefined) unreadable.delete(oldest);
+      }
+      // The count is kept until the skip is stored, in case a later order fails the window first.
+      unreadable.set(key, { kind: failureKind, attempts });
+      if (attempts >= (DISCOVERY_SKIP_AFTER.get(failureKind) ?? Number.POSITIVE_INFINITY))
+        return { skip: { orderId: target.orderId, updatedAt, failureKind }, error, key };
+      throw error;
     }
   }
   return {
@@ -117,13 +185,29 @@ export function createPurchaseRunner(input: {
             page.orders.length > 20
           )
             throw new Error('INVALID_DISCOVERY_PAGE');
-          for (const order of page.orders)
-            await reconcile(
-              { ...claim, orderId: order.orderId },
-              { reconcile: (observation) => input.core.purchases.reconcile(observation) },
-            );
-          await input.core.purchases.completePurchaseDiscovery({ ...claim, nextCursor: page.nextCursor });
-          processed += page.orders.length;
+          const skipped: { skip: PurchaseDiscoverySkip; error: unknown; key: string }[] = [];
+          for (const order of page.orders) {
+            const outcome = await discoverOrder({ ...claim, orderId: order.orderId }, order.updatedAt);
+            if (outcome) skipped.push(outcome);
+          }
+          // An order that can never be read must not pin the window, which would hide every later
+          // order of the shop. Each skip is stored with the window's completion as a reviewable
+          // exception, read again later, and reported in the worker's error log.
+          await input.core.purchases.completePurchaseDiscovery({
+            ...claim,
+            nextCursor: page.nextCursor,
+            skipped: skipped.map((x) => x.skip),
+          });
+          processed += page.orders.length - skipped.length;
+          for (const { error, key } of skipped) {
+            unreadable.delete(key);
+            try {
+              input.onError?.(
+                'PURCHASE_DISCOVERY_ORDER_SKIPPED',
+                new WorkerTargetFailure(claim, error, 'Discovery skipped an unreadable order', true),
+              );
+            } catch {}
+          }
         } catch (error) {
           await input.core.purchases.failPurchaseDiscovery(claim);
           try {
@@ -132,6 +216,31 @@ export function createPurchaseRunner(input: {
         }
       }
       return processed;
+    },
+    /**
+     * Reads skipped orders again, at most once an hour each, so an outage or a reader fix resolves
+     * them without an operator. A read that still fails leaves the skip unresolved.
+     */
+    async retryDiscoverySkips(limit = DISCOVERY_SKIP_RETRIES) {
+      if (!input.orders.changes) return 0;
+      const due = await input.core.purchases.claimPurchaseDiscoverySkips(limit);
+      let resolved = 0;
+      for (const skip of due) {
+        try {
+          await reconcileDiscovered(skip);
+          await input.core.purchases.resolvePurchaseDiscoverySkip(skip);
+          resolved++;
+        } catch (error) {
+          // The skip stays unresolved; the log names the shop and the failure kind only.
+          try {
+            input.onError?.(
+              'PURCHASE_DISCOVERY_UNAVAILABLE',
+              new WorkerTargetFailure(skip, error, 'Discovery skip retry failed'),
+            );
+          } catch {}
+        }
+      }
+      return resolved;
     },
     async recover(limit = 20) {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('INVALID_PURCHASE_RECOVERY_LIMIT');

@@ -4,7 +4,7 @@
 
 import type { ExpectedFunctionBuild } from '@insignia/application';
 import type { MethodConfiguration, VersionedMethodConfiguration } from '@insignia/contracts';
-import type { FunctionOwnership } from '@insignia/shopify';
+import type { CatalogProductIdentity, FunctionOwnership } from '@insignia/shopify';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../shared/admin-view.js';
 import type { BillingView } from '../../shared/billing-view.js';
 import type { MerchantMediaService } from './merchant-media.js';
@@ -108,6 +108,9 @@ export interface AdminServices {
   /** One finite-stage timing summary per publish request; never request, actor or merchant data.
    * Must not throw into the response path. */
   recordPublicationTiming?(timing: import('@insignia/observability').PublicationTimingDiagnostic): void;
+  /** One finite-stage timing summary per configuration read, draft save or draft create (#713); never
+   * request, actor or merchant data. Must not throw into the response path. */
+  recordConfigTiming?(timing: import('@insignia/observability').ConfigTimingDiagnostic): void;
   /** Read-only technical observations; presence alone is never activation admission. */
   inspectReadiness?(actor: AdminActor): Promise<{
     version: 'm5-admin-technical-readiness-v1';
@@ -133,6 +136,8 @@ export interface AdminServices {
       input: import('./catalog-query.js').CatalogListInput,
     ): Promise<{ products: CatalogProduct[]; nextCursor: string | null }>;
     get(actor: AdminActor, productId: string): Promise<CatalogProduct | null>;
+    /** One light read of the product's identity and the shop currency, for draft save and create (#713). */
+    identity(actor: AdminActor, productId: string): Promise<CatalogProductIdentity>;
   };
   /** Commands own M2 validation, M3 CAS/idempotency and M4 publication. */
   configs: {
@@ -146,17 +151,38 @@ export interface AdminServices {
       productId: string,
       input: { stage: 'create' | 'save' | 'publish'; operationKey: string; authority: string },
     ): Promise<{ kind: 'resolved'; publicationRecorded?: boolean }>;
-    read(actor: AdminActor, productId: string): Promise<ConfigView>;
-    create(actor: AdminActor, productId: string, idempotencyKey: string, authority?: string): Promise<CommandOutcome>;
+    /** `product` is the route's own catalog read of this product for this request (#713), finished or still
+     * in flight. A missing product rejects with ConfigProductNotFoundError. */
+    read(
+      actor: AdminActor,
+      productId: string,
+      product?: CatalogProduct | Promise<CatalogProduct | null>,
+    ): Promise<ConfigView>;
+    /** `source` is the route's own identity read for this request (#713); the command reads none again. */
+    create(
+      actor: AdminActor,
+      productId: string,
+      idempotencyKey: string,
+      authority?: string,
+      source?: CatalogProductIdentity,
+    ): Promise<CommandOutcome>;
     save(
       actor: AdminActor,
       productId: string,
       input: { configId: string; draftVersion: string; draft: unknown; idempotencyKey: string; authority?: string },
+      source?: CatalogProductIdentity,
     ): Promise<CommandOutcome>;
+    /** `input.product` is the route's own catalog read for this request (#656); publish reads none again. */
     publish(
       actor: AdminActor,
       productId: string,
-      input: { configId: string; draftVersion: string; idempotencyKey: string; authority?: string },
+      input: {
+        configId: string;
+        draftVersion: string;
+        idempotencyKey: string;
+        authority?: string;
+        product?: CatalogProduct;
+      },
     ): Promise<CommandOutcome>;
   };
 }

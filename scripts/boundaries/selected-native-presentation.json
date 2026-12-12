@@ -59,14 +59,14 @@
       "d682178d494013a5e3bb63155e52eace18e3a0228aadb48ded01877d4498c5c3": 1
     },
     "frontend/admin/src/components/AdminActionChip.tsx": {
-      "70afa128112c231cc181e3c1a3b5abd02cf85e9ac571d2ccf77162415073463f": 1,
+      "d6648f050faa0c43c08d04688981e99d9e9a7a7a1f6955c53114a700245f0d46": 1,
       "afc58f0a4d7ff7d4e7817aad5b65f1de356612ed6d38cae09624cc0029102a05": 1,
       "87df9accc2b0da2a477cce2b867835b8dcbc7b198b42717947530420248c009f": 1
     },
     "frontend/admin/src/components/AdminIndexToolbar.tsx": {
       "b46651496ca73ccdaacd23a973c8c6ac99e8dbe832eef5bd37dca0ccaca19b76": 1
     },
-    "frontend/admin/examples/admin/support/method-index.tsx": {
+    "frontend/admin/src/methods/method-index.tsx": {
       "62867589ce3c906bd9f9657e20f893b52c8eea772ffe1b12e31b868bbe54b538": 1,
       "52d4ee9216cae96c656114349e7917f1a8002b5864075dd2b111f4a08ff4a4ef": 1,
       "aa1433f03f5e4d37149b9d297096ba5e172bc7161370b8809b93555be25f4730": 4,
@@ -99,11 +99,11 @@
     "frontend/admin/src/islands/OrdersOverview.tsx": {
       "62867589ce3c906bd9f9657e20f893b52c8eea772ffe1b12e31b868bbe54b538": 2
     },
-    "frontend/admin/examples/admin/support/placement-copy-destinations.tsx": {
+    "frontend/admin/src/placement/placement-copy-destinations.tsx": {
       "8b44fac54a6a8515eab2571a9880dc6ca209112286d5abd7b32076c9150a4502": 1,
       "989c79cecf61a711f0dff1a947caf3cea3e8807bb2771edafe87f9a0cff374f0": 1
     },
-    "frontend/admin/examples/admin/support/placement-setup-copy-review.tsx": {
+    "frontend/admin/src/placement/placement-setup-copy-review.tsx": {
       "7cf356f95023fb0eac1166b4057e34e5dcf0d84fb2d8d1a85a22a7247bb78dba": 1,
       "4ef0eb854880487f7f0a2dd24711999a295aa4535912e3c161afa34cfce00d44": 1,
       "48564fd055d721c93186fa0e167d71c33811a7e6387250afaf38c178466a86f9": 1,
@@ -113,7 +113,7 @@
       "b7f8e829ef3bc31a91e892b6b36d58fd948c23d8762ea235468b2ef4c1be38f7": 1,
       "1be93e4dc9cef9729a28d07dff9ac99b0f20b354a6c45a8557b95bc590203692": 1
     },
-    "frontend/admin/examples/admin/support/placement-setup-copy-dialog.tsx": {
+    "frontend/admin/src/placement/placement-setup-copy-dialog.tsx": {
       "6c316f864cff823df4ea855958fcf322a56804d1de0a698310f72a390e331d89": 1,
       "35e94d11b69cdfdbfef2cdf287900180f5b2e45bfd57e6ea047674fc731a9a62": 1,
       "5242699d49a0a4011e6a45be9fc4f2cd16cab12c06d81136b2b3c801eb7f8d4e": 1,
@@ -126,8 +126,8 @@
     "frontend/admin/src/islands/MerchantBilling.tsx": {
       "a9da1cc5c25c133dd26e0edf4ac111696e9902164fc396e276e77c19a41cf5c9": 1,
       "2ad2452b96a52c7db34b8be3a4c5b2734c1bff513eee4cb8c29a17217253d1ec": 1,
-      "aa1433f03f5e4d37149b9d297096ba5e172bc7161370b8809b93555be25f4730": 4,
-      "a3a9f4b9c61ad9f83b9591e2ad4c6cd643619dc565fc40f106033ee339a9a033": 4,
+      "aa1433f03f5e4d37149b9d297096ba5e172bc7161370b8809b93555be25f4730": 3,
+      "a3a9f4b9c61ad9f83b9591e2ad4c6cd643619dc565fc40f106033ee339a9a033": 3,
       "17fe8278970ffef2de1f5e57a23cb77a0829e995fc85259b7c6c0a1bb3c954d8": 1,
       "87d1e634afc7c36dee747b0c6ddeded5654cbb57092eb198667956e9b63e10cd": 1
     },
@@ -146,7 +146,7 @@
     "frontend/admin/src/components/AdminTruncatedLabel.tsx": {
       "5e6b8586a7e285b964927a917cf7954511f7fdffb31a2aedd595bbf6f73386f1": 1
     },
-    "frontend/admin/examples/admin/support/placement-image-picker.tsx": {
+    "frontend/admin/src/placement/placement-image-picker.tsx": {
       "f98b415e15d8c5dd09d879003d88fc109f281cff5fb217150568eab8267bba0f": 1,
       "30c560711b0a55e76ed792b5b40a96c176c22b7b8679a92edca74ee0a7c671bb": 2,
       "a0789c7d2a95184ec7ade42c51803f0811b9f871dc1ed7184a65472bb0c6d05a": 1,
@@ -159,16 +159,16 @@
       "890595dd79644a05f1b79ced473910adb9f187d61781b64d29b59225cd67eba5": 1,
       "50da359a7b8ff8ede72e15c168f2cb71128cbbe3e84487e89b505f7181737178": 1
     },
-    "frontend/admin/examples/admin/support/placement-method-manager.tsx": {
+    "frontend/admin/src/placement/placement-method-manager.tsx": {
       "6e850693e9a404105e4c2bc564aaf42d0e868dbb43302d5eb790c9fea5b3526e": 1,
       "aac09d3071d9858ff73310f06b0d35cf4084ea387169de95516bbbbe3a29c242": 1
     },
-    "frontend/admin/examples/admin/support/placement-variant-photo-panel.tsx": {
+    "frontend/admin/src/placement/placement-variant-photo-panel.tsx": {
       "22d7a560a1250f10ef3866e3e07313cc990e7f09d28b1f4f6f00b38011a5b934": 1,
       "5ea9f2b0cd9778da0c602d7b5d401a71c6bae839815f554544248b29251a34bb": 1,
       "9478cfd2a3289af84459cf04353caab8f164d166bde64ab9db385c78a7854cc3": 1
     },
-    "frontend/admin/examples/admin/support/placement-workflow-canvas.tsx": {
+    "frontend/admin/src/placement/placement-workflow-canvas.tsx": {
       "a93748fa595047de92751be68f9fa349189cb45a53d0209ed64ba76ce1bd48bb": 1,
       "bcbb8f890c268684dfaf69d3f738b3cacdbd3b911555294ef47bf16dc4645e56": 1,
       "02b422c5f0910ff9a3e0309482176f004bbb34bf863b5e3443ec9ca9b54dc35d": 1,

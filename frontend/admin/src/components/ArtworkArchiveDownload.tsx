@@ -30,12 +30,15 @@ export default function ArtworkArchiveDownload({
   deny,
   triggerSlot,
   compact = false,
+  describedBy,
 }: {
   purchases: PurchaseView[];
   disabled: boolean;
   deny(error: unknown): void;
   triggerSlot?: 'secondary-actions';
   compact?: boolean;
+  /** Id of the element that explains why the trigger is disabled. */
+  describedBy?: string;
 }) {
   const id = useId();
   const modal = useRef<HTMLElementTagNameMap['s-modal']>(null);
@@ -238,6 +241,7 @@ export default function ArtworkArchiveDownload({
           disabled={disabled}
           commandFor={id}
           command="--show"
+          describedBy={describedBy}
         >
           {translateUi('exports:artworkArchiveDownload.downloadArtwork')}
         </AdminActionChip>
@@ -249,6 +253,7 @@ export default function ArtworkArchiveDownload({
           disabled={disabled}
           commandFor={id}
           command="--show"
+          aria-describedby={describedBy}
         >
           {translateUi('exports:artworkArchiveDownload.downloadArtwork')}
         </s-button>

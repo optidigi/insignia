@@ -3,7 +3,12 @@ import type { CredentialUnavailableCause } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import type { Observability } from '@insignia/observability';
 import { createUninstallSubscriptionClient, type UninstallSubscriptionGrant } from '@insignia/shopify';
-import { credentialFailure, WorkerCredentialError, WorkerTargetFailure } from './failure-detail.js';
+import {
+  credentialFailure,
+  reportRejectedCredential,
+  WorkerCredentialError,
+  WorkerTargetFailure,
+} from './failure-detail.js';
 
 type Scope = {
   shopId: string;
@@ -140,10 +145,12 @@ export function createUninstallEnrollmentReconciliation(input: {
       shopId: string;
       installationGeneration: string;
     }): Promise<
-      | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date }
+      | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
       | { kind: 'inactive' | 'missing' | 'reauth_required' }
       | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause }
     >;
+    /** Shopify answered 401 to this version's unexpired access token: force one refresh (#790). */
+    rejected?(input: { shopId: string; installationGeneration: string; credentialVersion: string }): Promise<unknown>;
   };
   enroll: ReturnType<typeof createAutomaticUninstallEnrollment>;
   logger: Pick<Observability['logger'], 'warn'>;
@@ -186,6 +193,8 @@ export function createUninstallEnrollmentReconciliation(input: {
         if (acquired.shopDomain !== scope.shopDomain) throw new WorkerCredentialError('domain_mismatch');
         await input.enroll({ shop: acquired.shopDomain, accessToken: acquired.accessToken }, scope);
       } catch (error) {
+        if (acquired.kind === 'usable')
+          await reportRejectedCredential(input.credentials, scope, acquired.credentialVersion, error);
         throw new WorkerTargetFailure(scope, error);
       }
     },

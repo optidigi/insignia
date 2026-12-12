@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { archiveJobs } from './release-source.mts';
 import { classifyStatusDocs } from './status-docs.mts';
 
 const state = 'docs/delivery/state.md';
@@ -55,19 +56,6 @@ function fixture(run: (fixture: Fixture) => void) {
   }
 }
 
-test('actual current-progress prose edits select the bounded route', () =>
-  fixture(({ cwd, base, update, commit }) => {
-    update(state);
-    assert.deepEqual(classifyStatusDocs({ cwd, base, head: commit() }), {
-      route: 'status-docs',
-      reason: 'CURRENT_DOCS_VALIDATED',
-    });
-  }));
-test('a single status document update can qualify', () =>
-  fixture(({ cwd, base, update, commit }) => {
-    update(state);
-    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'status-docs');
-  }));
 test('executable, workflow, source-tree and evidence-data edits require full checks', () => {
   const mutations: ((fixture: Fixture) => void)[] = [
     ({ put }) => put('scripts/ci/changed.mts', 'export const changed=true;\n'),
@@ -127,29 +115,19 @@ test('missing, invalid, absent and noncommit refs fail closed without using call
     assert.equal(classifyStatusDocs({ cwd, base, head: blob }).route, 'full');
     assert.equal(classifyStatusDocs({ cwd, base, head: base }).route, 'full');
   }));
-test('an absent linked receipt fails validation rather than claiming docs success', () =>
-  fixture(({ cwd, put, base, commit }) => {
-    put(state, readFileSync(join(cwd, state), 'utf8').replace('receipt1.json', 'receipt9.json'));
-    assert.throws(() => classifyStatusDocs({ cwd, base, head: commit() }), /STATUS_LINK_INVALID/);
-  }));
 test('prose about bearer values passes; an Authorization bearer token is refused', () => {
   fixture(({ cwd, put, base, commit }) => {
     put(
       state,
       '# Current progress\n\nRedacted fixtures exclude bearer tokens; a guest capability is a bearer value.\n',
     );
-    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'status-docs');
+    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'docs');
   });
   fixture(({ cwd, put, base, commit }) => {
     put(state, '# Current progress\n\nAuthorization: Bearer SYNTHETICxNOTxAxREALxTOKEN0123\n');
     assert.throws(() => classifyStatusDocs({ cwd, base, head: commit() }), /STATUS_SECRET_REFUSED/);
   });
 });
-test('current documents need no special status-line prefix', () =>
-  fixture(({ cwd, put, base, commit }) => {
-    put(state, '# Current progress\n\nComposition review is in progress.\n');
-    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'status-docs');
-  }));
 test('likely credentials are refused without printing their value', () =>
   fixture(({ cwd, put, base, commit }) => {
     const sentinel = 'shpat_SYNTHETIC_NOT_A_REAL_SECRET';
@@ -157,8 +135,16 @@ test('likely credentials are refused without printing their value', () =>
     assert.throws(
       () => classifyStatusDocs({ cwd, base, head: commit() }),
       (error: unknown) =>
-        error instanceof Error && error.message === 'STATUS_SECRET_REFUSED' && !error.message.includes(sentinel),
+        error instanceof Error &&
+        error.message === `STATUS_SECRET_REFUSED ${JSON.stringify(state)}` &&
+        !error.message.includes(sentinel),
     );
+  }));
+
+test('a Markdown path with a control character takes the full route', () =>
+  fixture(({ put, cwd, base, commit }) => {
+    put('a\n::warning::injected\n.md', 'shpat_SYNTHETIC_NOT_A_REAL_SECRET\n');
+    assert.equal(classifyStatusDocs({ cwd, base, head: commit() }).route, 'full');
   }));
 
 test('the real CLI records explicit docs-only scope without emitting document contents', () =>
@@ -178,10 +164,9 @@ test('the real CLI records explicit docs-only scope without emitting document co
         GITHUB_STEP_SUMMARY: summary,
       },
     });
-    assert.equal(readFileSync(output, 'utf8'), 'route=status-docs\n');
+    assert.equal(readFileSync(output, 'utf8'), 'route=docs\n');
     assert.match(readFileSync(summary, 'utf8'), /suites were \*\*not selected\*\*/);
-    assert.match(readFileSync(summary, 'utf8'), /no new product or native qualification/);
-    assert.equal(stdout.trim(), 'CI route: status-docs (CURRENT_DOCS_VALIDATED)');
+    assert.equal(stdout.trim(), 'CI route: docs (PROSE_ONLY)');
   }));
 
 const classifierStep = (steps: string[]) => steps.find((step) => /id: changes/.test(step)) ?? '';
@@ -234,19 +219,32 @@ function workflowSafety(source: string) {
   assert.match(classifier, /node scripts\/ci\/release-scope\.mts/);
   assert.match(classifier, /CI_BASE_SHA:.*github\.event\.merge_group\.base_sha/);
   assert.match(classifier, /CI_HEAD_SHA:.*github\.event\.merge_group\.head_sha/);
-  for (const step of build.steps.slice(3)) {
+  // Only a full-route push can reuse its merge-group run; every later step follows the final route.
+  const route = build.steps[3] ?? '';
+  assert.match(route, /id: route\n/);
+  assert.doesNotMatch(route, /^ {8}if:/m);
+  assert.match(route, /if \[ "\$GITHUB_EVENT_NAME:\$ROUTE" = push:full \]; then/);
+  assert.match(route, /--reuse --wait \d+\)/);
+  assert.match(build.block, /^ {6}route: \$\{\{ steps\.route\.outputs\.route \}\}$/m);
+  assert.match(build.block, /^ {6}actions: read\b/m);
+  for (const step of build.steps.slice(4)) {
     if (/check:source/.test(step)) {
-      assert.match(step, /^ {8}if: steps\.changes\.outputs\.route == 'docs'$/m);
+      assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'docs'$/m);
       continue;
     }
-    assert.match(step, /^ {8}if: steps\.changes\.outputs\.route == 'full'$/m);
+    // A reused push only keeps the marker naming the run whose archives images.yml publishes.
+    if (/release-source/.test(step)) {
+      assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'reused'$/m);
+      continue;
+    }
+    assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'full'$/m);
   }
   assert.match(build.block, /bash scripts\/ci\/check-workspace\.sh build\n/);
-  for (const name of ['suites', 'database', 'qualification', 'web-backend', 'packages', 'site']) {
+  for (const name of ['suites', 'database', 'qualification', 'web-backend', 'packages', 'web-images', 'site']) {
     const { block } = stepsOf(source, name);
     assert.match(
       block,
-      name === 'packages'
+      ['packages', 'web-images'].includes(name)
         ? /^ {4}needs: build\n(?: {4}#.*\n)* {4}if: needs\.build\.outputs\.route == 'full' && needs\.build\.outputs\.release == 'true'\n/m
         : /^ {4}needs: build\n(?: {4}#.*\n)* {4}if: needs\.build\.outputs\.route == 'full'\n/m,
       name,
@@ -271,14 +269,19 @@ function workflowSafety(source: string) {
   assert.match(packages, /scripts\/operations\/guarded-migration\.mts 1 "\$first" --dry-run \| grep -qx 'ROLLBACK;'/);
   const qualification = stepsOf(source, 'qualification').block;
   assert.match(qualification, /run: corepack pnpm --filter @insignia\/worker test\n/);
-  assert.match(qualification, /corepack pnpm db:migrate\n {10}corepack pnpm db:migrate/);
-  for (const kept of [
-    'scripts/release/collector.test.mts',
-    'scripts/database/owner-settlement.test.mts',
-    'test/webhook-metadata-boundary.test.mts',
-    'apps/web/test/uninstall-authority.test.mts',
-  ])
+  // Migration idempotence is the database job's (check:database migrates twice); runtime jobs migrate once.
+  assert.match(qualification, /run: corepack pnpm db:migrate\n/);
+  assert.equal(
+    JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['check:database'],
+    'corepack pnpm db:migrate && corepack pnpm db:migrate && corepack pnpm test:database',
+  );
+  for (const kept of ['scripts/release/collector.test.mts', 'scripts/database/owner-settlement.test.mts'])
     assert.ok(qualification.includes(kept), kept);
+  // web-backend runs every apps/web non-browser test, including the webhook quarantine and uninstall authority tests.
+  const backend = stepsOf(source, 'web-backend').block;
+  assert.ok(backend.includes("find test -type f -name '*.test.mts' ! -name '*browser*'"));
+  for (const kept of ['webhook-metadata-boundary.test.mts', 'uninstall-authority.test.mts'])
+    assert.ok(existsSync(join(root, 'apps/web/test', kept)), kept);
   // The gate needs every other job, so none can fail or be cancelled unseen.
   const work = jobIds(source).filter((id) => id !== 'ci');
   assert.match(
@@ -293,10 +296,11 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
   workflowSafety(source);
   for (const changed of [
     source.replace('run: corepack pnpm --filter @insignia/worker test', 'run: true'),
-    source.replace('          corepack pnpm db:migrate\n          corepack pnpm db:migrate', '          true'),
+    source.replace('run: corepack pnpm db:migrate\n', 'run: true\n'),
     source.replace('      - run: corepack pnpm check:database\n', ''),
     source.replaceAll("if: needs.build.outputs.route == 'full'", 'if: false'),
-    source.replaceAll("if: steps.changes.outputs.route == 'full'", 'if: false'),
+    source.replaceAll("if: steps.route.outputs.route == 'full'", 'if: false'),
+    source.replace('push:full ]; then', 'push:docs ]; then'),
     source.replace('needs: [build, suites, database, ', 'needs: [build, suites, '),
     source.replace('  merge_group:\n', ''),
     source.replace('    branches: [main]\n', "    branches: [main]\n    paths: ['apps/**']\n"),
@@ -323,33 +327,17 @@ test('every CI PostgreSQL pin names one PG18 tag and digest', () => {
   assert.match([...values][0] ?? '', /^docker\.io\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}$/);
 });
 
-test('the real current state supports prose updates with its actual local links', () =>
-  fixture(({ cwd, put, commit, update }) => {
-    for (const file of [state]) put(file, readFileSync(join(root, file), 'utf8'));
-    for (const file of [state]) {
-      const source = readFileSync(join(cwd, file), 'utf8');
-      for (const match of source.matchAll(/\[[^\]\n]*\]\(([^)\n]+)\)/g)) {
-        const target = match[1]?.split('#')[0];
-        if (!target || /^[a-z]+:/i.test(target)) continue;
-        const path = posix.normalize(posix.join(posix.dirname(file), target));
-        if ([state].includes(path)) continue;
-        if (target.endsWith('/')) put(`${path}/fixture.md`, 'Tracked fixture directory.\n');
-        else put(path, 'Fixture target for actual current document link.\n');
-      }
-    }
-    const base = commit();
-    update(state);
-    assert.deepEqual(classifyStatusDocs({ cwd, base, head: commit() }), {
-      route: 'status-docs',
-      reason: 'CURRENT_DOCS_VALIDATED',
-    });
-  }));
-
 test('CI runs the frontend gate and the browser suites with their pinned tools', () => {
   const workflow = readFileSync(ciPath, 'utf8');
   assert.match(
     workflow,
     /corepack pnpm --filter @insignia\/designer exec playwright install --with-deps "\$\{browsers\[@\]\}"/,
+  );
+  // The empty-apt-source repair (actions/runner-images#15501) must run before Playwright calls apt.
+  assert.ok(
+    workflow.indexOf('sudo bash scripts/ci/repair-apt-sources.sh') > 0 &&
+      workflow.indexOf('sudo bash scripts/ci/repair-apt-sources.sh') <
+        workflow.indexOf('exec playwright install --with-deps'),
   );
   assert.match(workflow, /suite: workspace-ui\n\s+browsers: chromium firefox/);
   assert.match(workflow, /suite: storefront\n\s+shard: 1\/3\n\s+browsers: chromium firefox/);
@@ -390,20 +378,26 @@ test('the ci gate passes only when every job the route selected succeeded and th
   const command = runOf(readFileSync(ciPath, 'utf8'), 'Require every job the route selected');
   const all = (result: string) =>
     Object.fromEntries(
-      ['build', 'suites', 'database', 'qualification', 'web-backend', 'packages', 'site'].map((job) => [
+      ['build', 'suites', 'database', 'qualification', 'web-backend', 'packages', 'web-images', 'site'].map((job) => [
         job,
         { result: job === 'build' ? 'success' : result },
       ]),
     );
   const full = (packages: string, changes: Record<string, string> = {}) => {
-    const needs = { ...all('success'), packages: { result: packages } } as Record<string, { result: string }>;
+    const needs = { ...all('success'), packages: { result: packages }, 'web-images': { result: packages } } as Record<
+      string,
+      { result: string }
+    >;
     for (const [job, result] of Object.entries(changes)) needs[job] = { result };
     return needs;
   };
   for (const [event, route, release, needs, status] of [
     ['pull_request', 'full', 'false', full('skipped'), 0],
-    ['merge_group', 'full', 'false', full('skipped'), 0],
+    ['merge_group', 'full', 'false', full('skipped'), 1],
+    ['merge_group', 'full', 'true', full('success'), 0],
+    ['merge_group', 'full', 'true', full('success', { 'web-images': 'skipped' }), 1],
     ['pull_request', 'full', 'true', full('success'), 0],
+    ['pull_request', 'full', 'true', full('success', { 'web-images': 'failure' }), 1],
     ['push', 'full', 'true', full('success'), 0],
     ['push', 'full', 'false', full('skipped'), 1],
     ['push', 'full', 'true', full('skipped'), 1],
@@ -414,7 +408,14 @@ test('the ci gate passes only when every job the route selected succeeded and th
     ['pull_request', 'full', 'false', full('success'), 1],
     ['pull_request', 'full', 'false', full('skipped', { build: 'failure' }), 1],
     ['pull_request', 'docs', 'false', all('skipped'), 0],
-    ['push', 'status-docs', 'true', all('skipped'), 0],
+    // A push whose merge-group run already qualified and packaged the commit runs only build.
+    ['push', 'reused', 'true', all('skipped'), 0],
+    ['push', 'reused', 'true', { ...all('skipped'), build: { result: 'failure' } }, 1],
+    ['push', 'reused', 'true', { ...all('skipped'), suites: { result: 'success' } }, 1],
+    ['merge_group', 'reused', 'true', all('skipped'), 1],
+    ['pull_request', 'reused', 'false', all('skipped'), 1],
+    ['push', 'docs', 'true', all('skipped'), 0],
+    ['pull_request', 'status-docs', 'false', all('skipped'), 1],
     ['push', 'docs', 'true', { ...all('skipped'), site: { result: 'success' } }, 1],
     ['pull_request', 'docs', 'false', { ...all('skipped'), build: { result: 'failure' } }, 1],
     ['pull_request', '', '', { ...all('skipped'), build: { result: 'failure' } }, 1],
@@ -464,10 +465,12 @@ test('custody follows the CI workflow and the job names it reads', () => {
     images,
     /if: github\.event\.workflow_run\.conclusion == 'success' && github\.event\.workflow_run\.event == 'push'/,
   );
-  for (const job of ['packages', 'site']) {
-    const jobName = stepsOf(workflow, job).block.match(/^ {4}name: (.+)$/m)?.[1];
-    assert.ok(jobName && images.includes(`"${jobName}"`), `images.yml must read the ${job} job name`);
-  }
+  // The archive source is chosen by the shared rule, which names exactly the jobs that keep archives.
+  const jobNames = ['packages', 'web-images', 'site'].map(
+    (job) => stepsOf(workflow, job).block.match(/^ {4}name: (.+)$/m)?.[1],
+  );
+  assert.deepEqual(jobNames, [...archiveJobs]);
+  assert.match(images, /run-id: \$\{\{ steps\.source\.outputs\.run-id \}\}\n/);
 });
 /** The `run: |` script of the named step, as the runner gets it (indentation kept; bash ignores it). */
 function runOf(source: string, step: string) {
@@ -511,7 +514,7 @@ test('custody publishes all six images under sha-<commit>', () => {
   const workflow = readFileSync(join(root, '.github/workflows/images.yml'), 'utf8');
   assert.match(
     workflow,
-    /pattern: '\{m5-web-image,m5-024-worker-image,release-verifier,operations-runtime,artwork-inspector,site-image\}-\$\{\{ github\.event\.workflow_run\.id \}\}-\*'/,
+    /pattern: '\{m5-web-image,m5-024-worker-image,release-verifier,operations-runtime,artwork-inspector,site-image\}-\$\{\{ steps\.source\.outputs\.run-id \}\}-\*'/,
   );
   assert.match(workflow, /app_tags=\("sha-\$SOURCE_SHA" "\$SOURCE_SHA"\)/);
   for (const name of appImages)
@@ -527,11 +530,11 @@ test('custody publishes all six images under sha-<commit>', () => {
     'site-image.tar',
   ])
     assert.ok(push.includes(` ${file}`), `custody must require ${file}`);
-  // A full-route run (packaging or site job succeeded in any attempt) without archives fails.
-  assert.ok(push.includes('actions/runs/$RUN_ID/jobs?filter=all'));
-  assert.ok(push.includes('"Runtime / release packages and images"') && push.includes('"Runtime / site image"'));
-  assert.match(push, /if \[ "\$built" != 0 \]; then\n[^\n]*::error::[^\n]*\n {14}exit 1/);
-  assert.ok(push.indexOf('$built') < push.indexOf('skopeo login'));
+  // Only a docs-route push has no source (release-source.mts refuses everything else); a source run
+  // whose archives cannot be downloaded fails.
+  assert.match(push, /if \[ -z "\$RUN_ID" \]; then\n[^\n]*nothing pushed[^\n]*\n {12}exit 0/);
+  assert.match(push, /-name '\*-image\.tar'[^\n]*\n[^\n]*::error::[^\n]*\n {12}exit 1/);
+  assert.ok(push.indexOf('-z "$RUN_ID"') < push.indexOf('skopeo login'));
 });
 test('the site checksum written by CI verifies where custody downloads it', () => {
   const runtime = readFileSync(ciPath, 'utf8');
@@ -749,5 +752,75 @@ if (( count <= UNKNOWN + STALE )); then printf '{"old":1}'; else printf '{"new":
   } finally {
     rmSync(temp, { recursive: true, force: true });
     rmSync(skopeo.bin, { recursive: true, force: true });
+  }
+});
+
+test('packages.microsoft.com apt sources are disabled, whatever their format, and others are left alone', () => {
+  const apt = mkdtempSync(join(tmpdir(), 'insignia-apt-'));
+  try {
+    const dir = join(apt, 'sources.list.d');
+    mkdirSync(dir);
+    const files = {
+      'microsoft-prod.list':
+        'deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n',
+      'azure-cli.sources': 'Types: deb\nURIs: https://packages.microsoft.com/repos/azure-cli/\nSuites: resolute\n',
+      'ubuntu.sources': 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu\nSuites: resolute\n',
+      'other.list':
+        '# deb https://packages.microsoft.com/repos/edge stable main\ndeb https://example.invalid stable main\n',
+    };
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    const repair = () =>
+      execFileSync('bash', [join(root, 'scripts/ci/repair-apt-sources.sh'), apt], { encoding: 'utf8' });
+
+    const output = repair();
+    for (const name of ['microsoft-prod.list', 'azure-cli.sources'] as const) {
+      assert.ok(output.includes(`::notice::disabled ${join(dir, name)} `), output);
+      assert.throws(() => readFileSync(join(dir, name)), /ENOENT/);
+      assert.equal(readFileSync(join(dir, `${name}.disabled`), 'utf8'), files[name]);
+    }
+    for (const name of ['ubuntu.sources', 'other.list'] as const) {
+      assert.equal(readFileSync(join(dir, name), 'utf8'), files[name]);
+    }
+    // Nothing left to disable: no output, no change.
+    assert.equal(repair(), '');
+  } finally {
+    rmSync(apt, { recursive: true, force: true });
+  }
+});
+
+test('a runner with an empty Ubuntu apt source gets it back, and a configured source is left alone', () => {
+  const apt = mkdtempSync(join(tmpdir(), 'insignia-apt-'));
+  try {
+    const sources = join(apt, 'sources.list.d/ubuntu.sources');
+    const mirrors = join(apt, 'apt-mirrors.txt');
+    const release = join(apt, 'os-release');
+    mkdirSync(dirname(sources));
+    writeFileSync(sources, '');
+    writeFileSync(mirrors, 'http://mirror.example.invalid/ubuntu\tpriority:1\n');
+    writeFileSync(release, 'ID=ubuntu\nVERSION_CODENAME=resolute\n');
+    const repair = () => execFileSync('bash', [join(root, 'scripts/ci/repair-apt-sources.sh'), apt, release]);
+    const source = (uri: string) =>
+      [
+        'Types: deb',
+        `URIs: ${uri}`,
+        'Suites: resolute resolute-updates resolute-backports resolute-security',
+        'Components: main restricted universe multiverse',
+        'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',
+        '',
+      ].join('\n');
+
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), source(`mirror+file:${mirrors}`));
+
+    writeFileSync(sources, 'Types: deb\n');
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), 'Types: deb\n');
+
+    rmSync(sources);
+    rmSync(mirrors);
+    repair();
+    assert.equal(readFileSync(sources, 'utf8'), source('http://archive.ubuntu.com/ubuntu'));
+  } finally {
+    rmSync(apt, { recursive: true, force: true });
   }
 });

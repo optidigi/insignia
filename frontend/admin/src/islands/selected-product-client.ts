@@ -6,11 +6,11 @@ import {
   type SelectedProductSetup,
 } from '@insignia/contracts';
 import { z } from 'zod';
-import { placementDraftEqual } from '../../examples/admin/support/placement-history.mts';
+import { placementDraftEqual } from '../placement/placement-history.mts';
 
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
-import { configRejectionFrom } from '../shared/config-rejection.ts';
+import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
 import {
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
@@ -20,6 +20,40 @@ import {
 // Compare persisted JSON values without depending on database object-key order.
 const sameJson = (first: unknown, second: unknown) =>
   placementDraftEqual(JSON.parse(JSON.stringify(first)), JSON.parse(JSON.stringify(second)));
+const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placementId, sizeId]);
+/**
+ * #914: a save stores each library-bound Method in the server's reconciled form. From the binding, that form adds
+ * the Method's `translations` and `explanation` and each bound cell's price (in `size.prices`) when the editor
+ * left them out, for example on a new setup or a newly added Method. The added fields come from the editor's own
+ * binding, so they change no inherited default. The comparison fills only absent fields, on both sides, from each
+ * side's own binding. A value either side holds is kept, so a value the save changed still counts as a change.
+ * The server's reconciliation normally fills the saved side already, so filling it is a symmetry-keeping no-op.
+ */
+function withBindingFields(setup: SelectedProductSetup): SelectedProductSetup {
+  const filled = structuredClone(setup);
+  for (const [localId, binding] of Object.entries(filled.methodBindings)) {
+    const method = filled.product.methods.find((entry) => entry.id === localId);
+    if (!method) continue;
+    method.explanation ??= binding.explanation.value;
+    method.translations ??= Object.fromEntries(
+      Object.entries(binding.translations).map(([locale, fields]) => [
+        locale,
+        {
+          ...(fields.name ? { name: fields.name.value } : {}),
+          ...(fields.explanation ? { explanation: fields.explanation.value } : {}),
+        },
+      ]),
+    );
+    for (const view of filled.product.views)
+      for (const placement of view.placements)
+        if (placement.methodIds.includes(localId))
+          for (const size of placement.sizes) {
+            const field = binding.prices[cellKey(placement.id, size.id)];
+            if (field && !Object.hasOwn(size.prices, localId)) size.prices[localId] = field.value;
+          }
+  }
+  return filled;
+}
 class SelectedPayloadError extends Error {}
 const maxBodyBytes = 1_048_576;
 function jsonBody(value: unknown) {
@@ -49,7 +83,18 @@ const journalSchema = custodyBase.extend({ setup: SelectedProductSetupSchema, dr
 const markerSchema = custodyBase.extend({ requiresReconciliation: z.literal(true) });
 const custodySchema = z.union([journalSchema, markerSchema]);
 const savedSchema = z.strictObject({ kind: z.literal('saved'), draftVersion: z.string() });
-const createdSchema = z.strictObject({ kind: z.literal('created'), configId: z.string() });
+/** #713: the create answer, asked for with X-Insignia-Create-Result, carries the created draft, its version and installation, so the first save needs no
+ * editor read in between. A replay of a receipt from before this answers with the config id alone. */
+const createdSchema = z.union([
+  z.strictObject({
+    kind: z.literal('created'),
+    configId: z.string(),
+    draftVersion: z.string(),
+    installationGeneration: z.string(),
+    draft: MerchantDraftSchema,
+  }),
+  z.strictObject({ kind: z.literal('created'), configId: z.string() }),
+]);
 const acceptedSchema = z.object({ kind: z.literal('accepted'), state: z.string(), revisionId: z.string().optional() });
 const resendSchema = z.object({
   kind: z.literal('resend'),
@@ -83,6 +128,20 @@ export class SelectedProductPublicationInProgress extends Error {
   }
 }
 
+/** #713: a write the server refused, before any effect of that request, because this session lost edit
+ * permission but can still read. The editor stays open with its draft. `repeated`: this write had already sent
+ * the same idempotency key, so an earlier send may have had an effect. */
+class SelectedProductEditRefused extends Error {
+  readonly repeated: boolean;
+  constructor(repeated: boolean, cause: unknown) {
+    super('Edit permission required', { cause });
+    this.repeated = repeated;
+  }
+}
+const editPermissionRefused = (error: unknown) =>
+  !!error && typeof error === 'object' && 'status' in error && error.status === 403 &&
+  'code' in error && error.code === EDIT_PERMISSION_REQUIRED;
+
 export class SelectedProductPublicationBlocked extends Error {
   readonly view: ConfigView;
   constructor(view: ConfigView) {
@@ -98,6 +157,8 @@ export function createSelectedProductClient(input: {
   now?: () => number;
   newKey?: () => string;
   onDenied?: () => void;
+  /** The edit permission this editor observed changed (a status read, or a write refused for it). */
+  onEditPermission?: (canEdit: boolean) => void;
   wait?: (ms: number) => Promise<void>;
 }) {
   const number = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(input.productId)?.[1];
@@ -109,10 +170,15 @@ export function createSelectedProductClient(input: {
   const now = input.now ?? Date.now;
   const wait = input.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let current: ConfigView | null = null;
-  let scope: { shop: string; authority: string } | null = null;
+  /** The shop and setup authority this editor loaded, and the edit permission last observed with them. */
+  let scope: { shop: string; authority: string; canEdit: boolean } | null = null;
   let busy = false;
   let disposed = false;
   let unverified = false;
+  /** The idempotency keys the running write has sent; null outside a write. */
+  let sentKeys: Set<string> | null = null;
+  /** A configuration this editor created and has not read back yet (#713). */
+  let created: { configId: string; installationGeneration: string } | null = null;
   function assertCurrent() {
     if (disposed) throw new Error('Product context is no longer available');
   }
@@ -131,13 +197,26 @@ export function createSelectedProductClient(input: {
     current = null;
     if (denied) input.onDenied?.();
   }
+  function editPermission(canEdit: boolean) {
+    if (!scope || scope.canEdit === canEdit) return;
+    scope.canEdit = canEdit;
+    input.onEditPermission?.(canEdit);
+  }
   async function request(path: string, init?: RequestInit, resendValidityMs?: number): Promise<unknown> {
     assertCurrent();
+    const idempotencyKey = new Headers(init?.headers).get('Idempotency-Key');
+    const repeated = !!idempotencyKey && !!sentKeys?.has(idempotencyKey);
+    if (idempotencyKey) sentKeys?.add(idempotencyKey);
     try {
       const value = await transport(path, init, resendValidityMs);
       assertCurrent();
       return value;
     } catch (error) {
+      // #713: lost edit permission with read access kept is refused before any effect: keep the editor and its draft.
+      if (!disposed && editPermissionRefused(error)) {
+        editPermission(false);
+        throw new SelectedProductEditRefused(repeated, error);
+      }
       if (error && typeof error === 'object' && 'status' in error && (error.status === 401 || error.status === 403))
         dispose(true);
       throw error;
@@ -195,11 +274,12 @@ export function createSelectedProductClient(input: {
   async function read() {
     const view = AdminConfigViewSchema.parse(await request(endpoint));
     if (view.product.id !== input.productId) throw new Error('Product identity changed');
+    const known = current?.config ?? created;
     if (
-      current?.config &&
+      known &&
       (!view.config ||
-        current.config.configId !== view.config.configId ||
-        current.config.installationGeneration !== view.config.installationGeneration)
+        known.configId !== view.config.configId ||
+        known.installationGeneration !== view.config.installationGeneration)
     ) {
       dispose(true);
       throw new Error('Product installation changed');
@@ -217,11 +297,12 @@ export function createSelectedProductClient(input: {
       dispose(true);
       throw new Error('Selected setup authority changed');
     }
+    editPermission(observed.canEdit === true);
     return observed;
   }
   async function load() {
     const observed = MerchantPreferencesViewSchema.parse(await request('/api/admin/preferences'));
-    scope = { shop: observed.shop, authority: observed.authority };
+    scope = { shop: observed.shop, authority: observed.authority, canEdit: observed.canEdit === true };
     const view = await refresh();
     const intent = pending(); // Scope-mismatched or malformed custody is never discarded.
     if (intent && !('setup' in intent) && observed.canEdit === true) {
@@ -238,25 +319,33 @@ export function createSelectedProductClient(input: {
   async function apply(value: z.infer<typeof journalSchema>) {
     if (!current || !scope) throw new Error('Load product before saving');
     if (value.stage === 'create') {
-      const created = createdSchema.parse(
+      const outcome = createdSchema.parse(
         await request(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Idempotency-Key': `${value.key}:create`,
+            'X-Insignia-Create-Result': 'version',
             'X-Insignia-Setup-Authority': value.authority,
           },
           body: jsonBody({ action: 'create' }),
         }),
       );
-      const view = await refresh();
-      if (view.config?.configId !== created.configId) throw new Error('Created configuration changed');
+      let config: { draftVersion: string; installationGeneration: string; draft: unknown };
+      if ('draftVersion' in outcome) {
+        config = outcome;
+        created = { configId: outcome.configId, installationGeneration: outcome.installationGeneration };
+      } else {
+        const view = await refresh();
+        if (view.config?.configId !== outcome.configId) throw new Error('Created configuration changed');
+        config = view.config;
+      }
       value = {
         ...value,
-        configId: created.configId,
-        draftVersion: view.config.draftVersion,
-        installationGeneration: view.config.installationGeneration,
-        draft: { ...MerchantDraftSchema.parse(view.config.draft), selectedSetup: value.setup },
+        configId: outcome.configId,
+        draftVersion: config.draftVersion,
+        installationGeneration: config.installationGeneration,
+        draft: { ...MerchantDraftSchema.parse(config.draft), selectedSetup: value.setup },
         stage: 'save',
       };
       try {
@@ -268,17 +357,25 @@ export function createSelectedProductClient(input: {
       store(value);
     }
     if (value.stage === 'save') {
-      const saved = savedSchema.parse(
-        await request(endpoint, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': `${value.key}:save`,
-            'X-Insignia-Setup-Authority': value.authority,
-          },
-          body: saveBody(value),
-        }),
-      );
+      let saved: z.infer<typeof savedSchema>;
+      try {
+        saved = savedSchema.parse(
+          await request(endpoint, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': `${value.key}:save`,
+              'X-Insignia-Setup-Authority': value.authority,
+            },
+            body: saveBody(value),
+          }),
+        );
+      } catch (error) {
+        // #713: the create answer replaced the editor read before this first save. When the save fails, read the
+        // created configuration now, so the next write saves it instead of creating it again.
+        if (created && !current?.config && !disposed) await refresh().catch(() => undefined);
+        throw error;
+      }
       if (!value.publish) {
         input.storage.removeItem(key());
         unverified = true;
@@ -301,7 +398,7 @@ export function createSelectedProductClient(input: {
       );
       if (
         !persisted ||
-        !sameJson(persisted.product, value.setup.product) ||
+        !sameJson(withBindingFields(persisted).product, withBindingFields(value.setup).product) ||
         [...usedMethods].some(
           (id) => !sameJson(persisted.methodBindings[id] ?? null, value.setup.methodBindings[id] ?? null),
         )
@@ -427,11 +524,15 @@ export function createSelectedProductClient(input: {
     assertCurrent();
     if (unverified) throw new Error('Reload the unverified saved draft before continuing');
     busy = true;
+    sentKeys = new Set();
     let applying = false;
     let resumed = false; // The write continues an earlier attempt of the same key.
     try {
-      const authority = await verifyAuthority();
-      if (authority.canEdit !== true) throw new Error('Edit permission required');
+      // #713: a write reads no preferences first; that serial read delayed every save. The server checks the
+      // session and edit permission before any effect, and this setup authority (X-Insignia-Setup-Authority) in the
+      // write's transaction. A 401/403 disposes this editor and clears private custody, as the read's did, except a
+      // refusal for edit permission alone (EDIT_PERMISSION_REQUIRED), which keeps the editor and its draft.
+      if (!scope.canEdit) throw new Error('Edit permission required');
       const setup = SelectedProductSetupSchema.parse(setupInput);
       if (setup.product.id !== input.productId) throw new Error('Product identity changed');
       const existing = pending();
@@ -468,6 +569,20 @@ export function createSelectedProductClient(input: {
       applying = true;
       return await apply(value);
     } catch (error) {
+      // Every request of this write before the refused one was answered, and the refused one had no effect: no
+      // outcome is unknown, so nothing needs reconciliation. A key sent before, by this write or an earlier
+      // attempt, may have had an effect, so its custody stays.
+      if (error instanceof SelectedProductEditRefused && !disposed) {
+        // The code proves only missing edit permission, not that this setup authority is still current. Verify once;
+        // a changed authority or a 401/403 disposes this editor, and a failed read (network) keeps it.
+        try {
+          await verifyAuthority();
+        } catch (verifyError) {
+          if (disposed) throw verifyError;
+        }
+      }
+      if (error instanceof SelectedProductEditRefused && !error.repeated && !resumed && !disposed)
+        input.storage.removeItem(key());
       if (
         applying &&
         !disposed &&
@@ -506,6 +621,7 @@ export function createSelectedProductClient(input: {
       throw error;
     } finally {
       busy = false;
+      sentKeys = null;
     }
   }
   return {

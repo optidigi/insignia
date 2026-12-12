@@ -613,6 +613,36 @@ describe('verified purchase reconciliation', () => {
       expect.objectContaining({ exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED', bindings: [] }),
     );
   });
+  it('reports a payment error separately from a prior-installation admission refusal, still without admitting the offer (#818)', async () => {
+    const { order, ports, offer } = fixture();
+    order.installationGeneration = '2';
+    order.country = null;
+    order.marketId = null;
+    order.contextVerified = false;
+    order.checkoutOrigin = {
+      creatorAppId: 'gid://shopify/App/77',
+      sourceName: 'web',
+      checkoutTokenDigest: 'a'.repeat(64),
+    };
+    order.transactions = [{ ...required(order.transactions[0]), occurredAt: null }];
+    offer.installationWindow.deactivatedAt = '2026-10-21T00:00:00.000Z';
+    const checkout = {
+      admit: vi.fn(async () => ({ creatorAppId: 'gid://shopify/App/77', enforcementObservedAt: order.observedAt })),
+    };
+    await reconcilePurchase(
+      { shopId: 'shop', installationGeneration: '2', orderId: order.orderId },
+      { ...ports, checkout },
+    );
+    expect(checkout.admit).not.toHaveBeenCalled();
+    expect(ports.store.reconcile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
+        paymentException: 'PAYMENT_TIME_UNAVAILABLE',
+        bindings: [],
+        firstPaidAt: null,
+      }),
+    );
+  });
   it('does not authorize a new order using an old installation after deactivation', async () => {
     const { order, ports, offer } = fixture();
     order.installationGeneration = '2';
@@ -671,7 +701,8 @@ describe('verified purchase reconciliation', () => {
     await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
     expect(ports.store.reconcile).toHaveBeenCalledWith(
       expect.objectContaining({
-        exception: 'PAYMENT_TIME_UNAVAILABLE',
+        exception: null,
+        paymentException: 'PAYMENT_TIME_UNAVAILABLE',
         firstPaidAt: null,
         bindings: [expect.objectContaining({ quoteId: '11111111-1111-4111-8111-111111111111' })],
       }),

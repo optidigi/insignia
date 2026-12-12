@@ -19,6 +19,7 @@ const EVENTS = new Set([
   'worker_queue_fault_recovered',
   'worker_queue_fault_exit',
   'webhook_enqueued',
+  'webhook_receipt_handed_over',
   'webhook_process_ok',
   'webhook_process_deferred',
   'webhook_process_failed',
@@ -29,10 +30,13 @@ const EVENTS = new Set([
   'queue_job_rejected',
   'queue_job_rejection_cleared',
   'lifecycle_credential_unavailable',
+  'offline_credential_reauth_required',
+  'offline_credential_refresh_refused_fleet',
   'web_listen_failed',
   'publication_abandonment',
   'publication_preparation_stopped',
   'publication_request_timing',
+  'config_request_timing',
   'request_origin_denied',
   'schema_ledger_drift',
   'schema_ledger_unavailable',
@@ -63,6 +67,9 @@ export type RuntimeEvent =
   /** Error: the queue stayed faulted past its recovery window; the worker stops and exits 1 so it is restarted. */
   | 'worker_queue_fault_exit'
   | 'webhook_enqueued'
+  /** Info: a duplicate delivery found the webhook job failed and was acknowledged, because the purchase
+   * recovery pass owns the order receipt (#903, #910). Names the inbox id only. */
+  | 'webhook_receipt_handed_over'
   | 'webhook_process_ok'
   /** Info: the attempt left the delivery for a later attempt (not due, held or unverified); not processed. */
   | 'webhook_process_deferred'
@@ -77,6 +84,12 @@ export type RuntimeEvent =
   | 'queue_job_rejection_cleared'
   /** Warn: an active installation has no usable offline credential; it needs reauthorization, not a retry. */
   | 'lifecycle_credential_unavailable'
+  /** Error: a shop's offline credential just became `reauth-required` (#790); once per transition. Names the
+   * internal shop id, installation generation, failure kind and Shopify's HTTP status code only. */
+  | 'offline_credential_reauth_required'
+  /** Error: the fleet guard held a shop's terminal refresh refusal instead of clearing its credential, because
+   * several shops were refused at once (#790); once per held refresh. Same fields as the reauth event. */
+  | 'offline_credential_refresh_refused_fleet'
   /** Error: the web server could not bind its address; the process exits non-zero. */
   | 'web_listen_failed'
   /** #466 abandoned publication hold: restored/finalized at info; flagged/ambiguous/conflict at warn. */
@@ -85,6 +98,8 @@ export type RuntimeEvent =
   | 'publication_preparation_stopped'
   /** Info: one line per publish request, its total and its finite-stage timing spans. */
   | 'publication_request_timing'
+  /** Info: one line per product configuration read, draft save or draft create, its total and its stage spans. */
+  | 'config_request_timing'
   /** Warn: a write failed the same-origin check (403 Origin denied); names the method, path and Origin host only. */
   | 'request_origin_denied'
   /** Warn: the applied `schema_migrations` ledger differs from the migrations bundled in the image. */
@@ -174,6 +189,7 @@ const ADMIN_PROVIDER_CODES = [
   'ACCESS_DENIED',
   'INTERNAL_SERVER_ERROR',
   'GRAPHQL_ERROR',
+  'HTTP_400',
   'HTTP_401',
   'HTTP_403',
   'HTTP_429',
@@ -279,6 +295,16 @@ function ownCodeSite(frame: string): string | null {
 
 /** Name an unexpected error without its message: constructor name, a short code and the first
  * stack frame in Insignia's own code. Messages may carry shop, customer or provider text. */
+/** The bounded provider code of a Shopify HTTP status; undefined when it is not one. */
+export function httpProviderCode(status: unknown): AdminProviderDiagnosticCode | undefined {
+  if (!Number.isInteger(status) || (status as number) < 100 || (status as number) > 599) return undefined;
+  if (status === 400) return 'HTTP_400';
+  if (status === 401) return 'HTTP_401';
+  if (status === 403) return 'HTTP_403';
+  if (status === 429) return 'HTTP_429';
+  return (status as number) >= 500 ? 'HTTP_5XX' : 'HTTP_OTHER';
+}
+
 /** The provider side of an admin failure: a bounded provider code from the error's own
  * `providerCode` or HTTP `status`, and its fixed `kind` or `stage` identifier. */
 export function describeAdminFailureCause(error: unknown): Pick<AdminFailureDiagnostic, 'providerCode' | 'errorKind'> {
@@ -287,17 +313,7 @@ export function describeAdminFailureCause(error: unknown): Pick<AdminFailureDiag
   const code =
     typeof providerCode === 'string' && (ADMIN_PROVIDER_CODES as readonly string[]).includes(providerCode)
       ? (providerCode as AdminProviderDiagnosticCode)
-      : Number.isInteger(status) && (status as number) >= 100 && (status as number) <= 599
-        ? status === 401
-          ? 'HTTP_401'
-          : status === 403
-            ? 'HTTP_403'
-            : status === 429
-              ? 'HTTP_429'
-              : (status as number) >= 500
-                ? 'HTTP_5XX'
-                : 'HTTP_OTHER'
-        : undefined;
+      : httpProviderCode(status);
   const identifier = [kind, stage].find((value) => typeof value === 'string' && ERROR_KIND.test(value));
   return {
     ...(code ? { providerCode: code } : {}),
@@ -569,6 +585,36 @@ export type PublicationTimingDiagnostic = {
   }[];
 };
 
+/** The steps of a product configuration read (GET), draft save or draft create (#713). */
+export const CONFIG_TIMING_STAGES = [
+  'authentication',
+  'product-read',
+  'shop-currency',
+  'partner-read',
+  'database-read',
+  'transaction',
+] as const;
+export type ConfigTimingStage = (typeof CONFIG_TIMING_STAGES)[number];
+export const CONFIG_TIMING_OPERATIONS = ['read', 'save', 'create'] as const;
+export const CONFIG_TIMING_OUTCOMES = ['success', 'not_found', 'conflict', 'invalid', 'refused', 'failure'] as const;
+/** One summary per configuration request; at most 64 spans. Spans nest and overlap: never sum them.
+ * The correlation id is the request's admin correlation id, shared with its authentication lines. */
+export type ConfigTimingDiagnostic = {
+  correlationId: string;
+  operation: (typeof CONFIG_TIMING_OPERATIONS)[number];
+  outcome: (typeof CONFIG_TIMING_OUTCOMES)[number];
+  totalMs: number;
+  truncated: boolean;
+  spans: {
+    id: number;
+    parentId: number | null;
+    stage: ConfigTimingStage;
+    offsetMs: number;
+    durationMs: number;
+    outcome: 'success' | 'failure' | 'unfinished';
+  }[];
+};
+
 const ARTWORK_OPERATIONS = ['begin', 'complete', 'status'] as const;
 const ARTWORK_STATES = [
   'UPLOADING',
@@ -620,6 +666,7 @@ const RUNTIME_ERROR_CLASSES = [
   'WebhookQueueExhausted',
   'TransientPayloadExpiredUnresolved',
   'PrivacyRetentionBlocked',
+  'PrivacyReceiptUnprocessed',
   'UnknownPayloadRetentionBlocked',
   'UnsupportedPayloadRetentionBlocked',
   'UninstallRecoveryUnresolved',
@@ -627,6 +674,7 @@ const RUNTIME_ERROR_CLASSES = [
   'UNINSTALL_RECOVERY_UNAVAILABLE',
   'PURCHASE_RECOVERY_UNAVAILABLE',
   'PURCHASE_DISCOVERY_UNAVAILABLE',
+  'PURCHASE_DISCOVERY_ORDER_SKIPPED',
   'PURCHASE_RECONCILIATION_UNAVAILABLE',
   'PURCHASE_PAYLOAD_CLEANUP_UNAVAILABLE',
   'ARTWORK_CLEANUP_UNAVAILABLE',
@@ -639,6 +687,7 @@ const RUNTIME_ERROR_CLASSES = [
   'QueueRuntimeError',
   'UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE',
   'CUSTOMER_PRIVACY_CLEANUP_UNAVAILABLE',
+  'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE',
   'SHOP_PRIVACY_FINALIZATION_UNAVAILABLE',
   'SHOP_PRIVACY_DEPENDENCY_PENDING',
   'ShopPrivacyAuthorityRequired',
@@ -669,6 +718,7 @@ export const WORKER_FAILURE_KINDS = [
     'throttled',
     'provider_unavailable',
     'order_unavailable',
+    'provider_order_error',
     'invalid_provider_shape',
     'incomplete_order',
     'order_changed',
@@ -690,10 +740,25 @@ export const WORKER_FAILURE_KINDS = [
     'refresh_unexpected_status',
     'refresh_invalid_request',
     'refresh_blocked',
+    /** Why a credential became `reauth-required` (offline_credential_reauth_required, #790). */
+    'refresh_terminal_invalid_refresh',
+    'refresh_terminal_refused',
+    'refresh_token_expired',
+    /** The fleet guard held a terminal refusal (offline_credential_refresh_refused_fleet, #790). */
+    'refresh_refused_fleet',
   ] as const),
   'uninstall_subscription.unavailable',
   /** A durable purchase command refused the attempt by its fixed code (e.g. a lost claim). */
   ...providerKinds('purchase_state', ['not_found', 'conflict', 'invalid', 'locked', 'expired', 'not_ready'] as const),
+  /** A privacy receipt the recovery pass could not stage, by SQLSTATE class (#863). */
+  ...providerKinds('privacy_recovery', [
+    'lock_unavailable',
+    'canceled',
+    'conflict',
+    'data_invalid',
+    'refused',
+    'unexpected',
+  ] as const),
   /** Not a classified failure; `errorSite` names where it was thrown. */
   'unexpected.error',
 ] as const;
@@ -706,6 +771,8 @@ export interface RuntimeLogDetails {
   artworkTiming?: ArtworkTimingDiagnostic;
   /** publication_request_timing only. */
   publicationTiming?: PublicationTimingDiagnostic;
+  /** config_request_timing only. */
+  configTiming?: ConfigTimingDiagnostic;
   buyerStage?: BuyerFailureDiagnostic['buyerStage'];
   proposalStage?: BuyerFailureDiagnostic['proposalStage'];
   refusalReason?: BuyerFailureDiagnostic['refusalReason'];
@@ -825,6 +892,35 @@ function artworkTimingDetails(t: ArtworkTimingDiagnostic | undefined) {
 }
 
 const timingMs = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 86400000;
+function timingSpans<Stage extends string>(
+  spans: { id: number; parentId: number | null; stage: Stage; offsetMs: number; durationMs: number; outcome: string }[],
+  stages: readonly Stage[],
+) {
+  const ids = new Set<number>();
+  return spans.map((s) => {
+    if (
+      !Number.isInteger(s.id) ||
+      s.id < 1 ||
+      s.id > 64 ||
+      ids.has(s.id) ||
+      (s.parentId !== null && !ids.has(s.parentId)) ||
+      !stages.includes(s.stage) ||
+      !timingMs(s.offsetMs) ||
+      !timingMs(s.durationMs) ||
+      !['success', 'failure', 'unfinished'].includes(s.outcome)
+    )
+      throw new Error('Invalid request timing span');
+    ids.add(s.id);
+    return {
+      id: s.id,
+      parentId: s.parentId,
+      stage: s.stage,
+      offsetMs: s.offsetMs,
+      durationMs: s.durationMs,
+      outcome: s.outcome,
+    };
+  });
+}
 function publicationTimingDetails(t: PublicationTimingDiagnostic | undefined) {
   if (
     !t ||
@@ -838,30 +934,12 @@ function publicationTimingDetails(t: PublicationTimingDiagnostic | undefined) {
     t.spans.length > 64
   )
     throw new Error('Invalid publication timing diagnostic');
-  const ids = new Set<number>();
-  const spans = t.spans.map((s) => {
-    if (
-      !Number.isInteger(s.id) ||
-      s.id < 1 ||
-      s.id > 64 ||
-      ids.has(s.id) ||
-      (s.parentId !== null && !ids.has(s.parentId)) ||
-      !PUBLICATION_TIMING_STAGES.includes(s.stage) ||
-      !timingMs(s.offsetMs) ||
-      !timingMs(s.durationMs) ||
-      !['success', 'failure', 'unfinished'].includes(s.outcome)
-    )
-      throw new Error('Invalid publication timing span');
-    ids.add(s.id);
-    return {
-      id: s.id,
-      parentId: s.parentId,
-      stage: s.stage,
-      offsetMs: s.offsetMs,
-      durationMs: s.durationMs,
-      outcome: s.outcome,
-    };
-  });
+  let spans: ReturnType<typeof timingSpans<PublicationTimingStage>>;
+  try {
+    spans = timingSpans(t.spans, PUBLICATION_TIMING_STAGES);
+  } catch {
+    throw new Error('Invalid publication timing span');
+  }
   return {
     correlationId: t.correlationId,
     outcome: t.outcome,
@@ -871,10 +949,33 @@ function publicationTimingDetails(t: PublicationTimingDiagnostic | undefined) {
     spans,
   };
 }
+function configTimingDetails(t: ConfigTimingDiagnostic | undefined) {
+  if (
+    !t ||
+    typeof t.correlationId !== 'string' ||
+    !UUID.test(t.correlationId) ||
+    !CONFIG_TIMING_OPERATIONS.includes(t.operation) ||
+    !CONFIG_TIMING_OUTCOMES.includes(t.outcome) ||
+    !timingMs(t.totalMs) ||
+    typeof t.truncated !== 'boolean' ||
+    !Array.isArray(t.spans) ||
+    t.spans.length > 64
+  )
+    throw new Error('Invalid config timing diagnostic');
+  return {
+    correlationId: t.correlationId,
+    operation: t.operation,
+    outcome: t.outcome,
+    totalMs: t.totalMs,
+    truncated: t.truncated,
+    spans: timingSpans(t.spans, CONFIG_TIMING_STAGES),
+  };
+}
 
 function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (event === 'artwork_request_timing') return artworkTimingDetails(input.artworkTiming);
   if (event === 'publication_request_timing') return publicationTimingDetails(input.publicationTiming);
+  if (event === 'config_request_timing') return configTimingDetails(input.configTiming);
   if (event === 'buyer_request_timing') {
     const t = input.timing;
     const ms = (v: number) => Number.isInteger(v) && v >= 0 && v <= 86400000;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPlacementMethodManagerState, placementMethodManagerReducer } from '../../examples/admin/support/placement-method-manager-state.mts';
+import { createPlacementMethodManagerState, placementMethodManagerReducer } from '../../src/placement/placement-method-manager-state.mts';
 
 test('explicitly entering the same product price still records override intent for that exact cell', () => {
   const placement = { id: 'chest', name: 'Chest', rect: { centerX: .5, centerY: .5, width: .2, height: .2 }, widthCm: '', heightCm: '', methodIds: ['print'], logoLaterAllowed: false, customPlacementAllowed: false,

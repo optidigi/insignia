@@ -5,22 +5,23 @@ import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import { logoLaterSetting } from '../shared/plan-features.js';
 import { isShopifyBusy } from '../shared/admin-request.ts';
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { configRejectionFrom } from '../shared/config-rejection.ts';
 import { productEditorReturnPath } from '../shared/products-return-path.ts';
 import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
-import Dialog from '../../examples/admin/support/method-dialog.tsx';
-import { currencyPrefix, formatPrice, parsePrice } from '../../examples/admin/support/method-workflow-prices.mts';
-import { parseDecimalNumber } from '../../examples/admin/support/decimal-input.mts';
+import Dialog from '../methods/method-dialog.tsx';
+import { currencyPrefix, formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
+import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import {
   approximatePlacementDimensions,
   calibrationMatchesImage,
   placementCalibrationSchema,
-} from '../../examples/admin/support/placement-calibration.mts';
-import { placementColor } from '../../examples/admin/support/placement-canvas-tools.mts';
-import { type CustomerPreviewFailure } from '../../examples/admin/support/placement-customer-preview.mts';
+} from '../placement/placement-calibration.mts';
+import { placementColor } from '../placement/placement-canvas-tools.mts';
+import { type CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import {
   commitPlacementDraftChange,
   createPlacementHistory,
@@ -29,34 +30,36 @@ import {
   redoPlacementHistory,
   resetPlacementHistory,
   undoPlacementHistory,
-} from '../../examples/admin/support/placement-history.mts';
-import ImagePicker from '../../examples/admin/support/placement-image-picker.tsx';
-import { getProductImageUsage } from '../../examples/admin/support/placement-image-usage.mts';
+} from '../placement/placement-history.mts';
+import ImagePicker from '../placement/placement-image-picker.tsx';
+import { getProductImageUsage } from '../placement/placement-image-usage.mts';
 import { importPlacementMethods } from './selected-method-choices.ts';
-import PlacementMethodManager from '../../examples/admin/support/placement-method-manager.tsx';
+import PlacementMethodManager from '../placement/placement-method-manager.tsx';
 import {
   closedPlacementPhotoPicker,
   confirmPlacementPhotoPicker,
   nextUnassignedPhotoGroup,
   placementPhotoPickerReducer,
-} from '../../examples/admin/support/placement-photo-assignment.mts';
+} from '../placement/placement-photo-assignment.mts';
 
 import {
   type PlacementPublicationIssue,
   type PlacementPublicationReason,
+  type PlacementPublicationState,
+  type PlacementPublishResult,
   placementPublicationIssues,
 } from './selected-product-publication.ts';
-import PlacementSetupCopyDialog from '../../examples/admin/support/placement-setup-copy-dialog.tsx';
+import PlacementSetupCopyDialog from '../placement/placement-setup-copy-dialog.tsx';
 import {
   type PlacementVariantEditorSelection,
   parsePlacementVariantEditorSelection,
   placementVariantEditorSelectionKey,
   resolvePlacementVariantEditorSelection,
   serializePlacementVariantEditorSelection,
-} from '../../examples/admin/support/placement-variant-editor-selection.mts';
+} from '../placement/placement-variant-editor-selection.mts';
 import VariantPhotoPanel, {
   VariantPhotoSelector,
-} from '../../examples/admin/support/placement-variant-photo-panel.tsx';
+} from '../placement/placement-variant-photo-panel.tsx';
 import {
   confirmVariantPhotoAlignment,
   getVariantPhotoGroups,
@@ -65,8 +68,8 @@ import {
   resolveVariantPhotoView,
   setVariantPhotoImage,
   setVariantPhotoPlacementRect,
-} from '../../examples/admin/support/placement-variant-photos.mts';
-import PlacementCanvas, { type CanvasDrawFailure } from '../../examples/admin/support/placement-workflow-canvas.tsx';
+} from '../placement/placement-variant-photos.mts';
+import PlacementCanvas, { type CanvasDrawFailure } from '../placement/placement-workflow-canvas.tsx';
 import {
   addPlacement,
   addViewsFromImages,
@@ -88,26 +91,24 @@ import {
   type PlacementValidationError,
   placementSetupIssue,
   validatePlacementProduct,
-} from '../../examples/admin/support/placement-workflow-model.mts';
+} from '../placement/placement-workflow-model.mts';
 import {
   initialPlacementDialogState,
   initialPlacementWorkspaceState,
   placementDialogReducer,
   placementDialogTargetMatches,
   placementWorkspaceReducer,
-} from '../../examples/admin/support/placement-workflow-state.mts';
+} from '../placement/placement-workflow-state.mts';
 
-import type { PlacementPreviewState } from '../../examples/admin/support/placement-preview-storage.mts';
-import type { PublishPlacementPreviewResult } from '../../examples/admin/support/placement-publication.mts';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
-import type { PlacementSetupCopyPorts } from '../../examples/admin/support/placement-setup-copy-dialog.tsx';
+import type { PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import { minimumRectSize, type EditorProductImage, type EditorMethod, type MethodDraftBinding } from '@insignia/contracts';
 /** Typed decimal text as a number; NaN keeps schema checks failing for text the shared parser rejects. */
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;
 type MethodBindings = Record<string, MethodDraftBinding>;
 type EditorSnapshot = { product: PlacementProduct; bindings: MethodBindings };
 export type ProductPublicationResult =
-  | PublishPlacementPreviewResult
+  | PlacementPublishResult
   | { status: 'pending' }
   | { status: 'retry-required' }
   | { status: 'rejected' }
@@ -120,6 +121,10 @@ export interface ProductEditorAdapter {
   shopifyDraft?: boolean;
   hasPublished?: boolean;
   setupCopyAllowed?: boolean;
+  /** The plan is known and lacks setup copying, so the disabled action names Insignia Pro. */
+  setupCopyUpgrade?: boolean;
+  /** Whether the plan includes orders without artwork; null or omitted while unknown. */
+  logoLaterAllowed?: boolean | null;
   publicationBlocked?: boolean;
   publicationFailed?: boolean;
   /** A publish request ended without an answer and is being followed until it settles. */
@@ -131,7 +136,7 @@ export interface ProductEditorAdapter {
   reviewMethod?(product: PlacementProduct, methodId: string, decision: 'keep' | 'remove'): PlacementProduct;
   publicationIssues?(product: PlacementProduct): PlacementPublicationIssue[];
   saveIssues?(product: PlacementProduct): PlacementPublicationIssue[];
-  publication: PlacementPreviewState | null;
+  publication: PlacementPublicationState | null;
   settled?: PlacementProduct;
   revision(): number;
   pending(): boolean;
@@ -144,7 +149,7 @@ export interface ProductEditorAdapter {
   createMethod(input: { id: string; key: string; name: string }): Promise<EditorMethod>;
   copyPorts: PlacementSetupCopyPorts;
   upload?(image: EditorProductImage): Promise<EditorProductImage>;
-  preview: typeof import('../../examples/admin/support/placement-customer-preview.mts').launchCustomerPreview;
+  preview: typeof import('../placement/placement-customer-preview.mts').launchCustomerPreview;
   methodsApplied?(
     placementId: string,
     change: Pick<EditorPlacement, 'methodIds' | 'sizes'>,
@@ -738,6 +743,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const pointerSort = useRef<PointerSortSession | null>(null);
   const view = product.views.find((item) => item.id === viewId) ?? product.views[0];
   const placement = view?.placements.find((item) => item.id === selectedId);
+  const logoLater = logoLaterSetting(adapter.logoLaterAllowed ?? null, !!placement?.logoLaterAllowed);
+  const planLink = useRef<HTMLElement | null>(null);
+  /** Turning the downgraded setting off disables the focused switch, so focus moves to the plan link. */
+  const focusPlanLink = useRef(false);
+  useEffect(() => {
+    if (!focusPlanLink.current || logoLater !== 'upgrade') return;
+    focusPlanLink.current = false;
+    planLink.current?.focus();
+  });
   const photoGroups = getVariantPhotoGroups(product);
   const photoTargetGroups = photoGroups.filter((group) => variantImageTargets?.includes(group.key));
   const photoTargetVariantCount = photoTargetGroups.reduce((sum, group) => sum + group.variantIds.length, 0);
@@ -2920,8 +2934,17 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               disabled={adapter.setupCopyAllowed === false || !product.views.length || calibrationEditing}
               onClick={openSetupCopy}
             >
-              {translateUi('editor:placementWorkflowPreview.copySetupToProducts')}
+              {translateUi(
+                adapter.setupCopyUpgrade
+                  ? 'editor:placementWorkflowPreview.copySetupToProductsProOnly'
+                  : 'editor:placementWorkflowPreview.copySetupToProducts',
+              )}
             </s-button>
+            {adapter.setupCopyUpgrade && (
+              <s-button href="/admin/settings/billing">
+                {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
+              </s-button>
+            )}
             <s-button
               tone="critical"
               disabled={!dirty || !!adapter.readOnly || writeBusy || adapter.pending()}
@@ -3744,11 +3767,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       {translateUi('editor:placementWorkflowPreview.addYourFirstProductView')}
                     </s-heading>
                     <p class="placement-start-description">
-                      {translateUi(
-                        'editor:placementWorkflowPreview.aViewIsAProductPhotoSuchAsTheFrontOrBackNextMarkWhereCustomersCanAddArtwork',
-                      )}
+                      {translateUi('editor:placementWorkflowPreview.chooseAProductPhotoToGetStarted')}
                     </p>
-                    <s-text color="subdued">{translateUi('editor:placementWorkflowPreview.publishNeedsView')}</s-text>
                     <s-button variant="primary" onClick={() => openViewDialog()}>
                       {translateUi('editor:placementWorkflowPreview.addView')}
                     </s-button>
@@ -4318,10 +4338,33 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   <s-heading>{translateUi('editor:placementWorkflowPreview.customerOptions')}</s-heading>
                   <s-switch
                     label={translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtwork')}
-                    details={translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails')}
+                    details={[
+                      translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails'),
+                      logoLater === 'upgrade' &&
+                        translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnly'),
+                      logoLater === 'turn-off' &&
+                        translateUi('editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnlyOn'),
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                     checked={placement.logoLaterAllowed}
-                    onChange={(event) => patchPlacement({ logoLaterAllowed: event.currentTarget.checked })}
+                    disabled={logoLater === 'upgrade'}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      if (logoLater === 'turn-off' && !checked) focusPlanLink.current = true;
+                      patchPlacement({ logoLaterAllowed: checked });
+                    }}
                   />
+                  {logoLater !== 'available' && (
+                    <s-link
+                      ref={(element) => {
+                        planLink.current = element;
+                      }}
+                      href="/admin/settings/billing"
+                    >
+                      {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
+                    </s-link>
+                  )}
                 </section>
                 <div class="placement-property-section placement-remove-action">
                   <s-button

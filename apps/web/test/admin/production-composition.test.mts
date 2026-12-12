@@ -590,6 +590,9 @@ for (const releaseMode of [
               },
             },
           });
+        // #713: draft save and create read only the product identity and shop currency.
+        if (query.includes('M5001ProductIdentity'))
+          return Response.json({ data: { product: { id: productId }, shop: { currencyCode: 'USD' } } });
         if (query.includes('M5001Product'))
           return Response.json({
             data: {

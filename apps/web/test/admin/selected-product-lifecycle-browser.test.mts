@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MerchantDraftSchema } from '@insignia/contracts';
+import { MerchantDraftSchema, type VersionedMethodConfiguration } from '@insignia/contracts';
 import type { Page } from 'playwright';
+import { reconcileSelectedMethodSetup } from '../../src/server/selected-method-reconciliation.ts';
 import { required } from './support/fixtures.mts';
 import {
   catalog,
@@ -67,6 +68,114 @@ test('a publish paused by changed defaults shows the saved draft without an unsa
   assert.equal(
     f.mutations.some((entry) => entry.method === 'POST'),
     false,
+  );
+  assert.equal(await storedIntent(f.page), null);
+});
+
+/** #914: the save stores each library-bound Method the way the server does, reconciled against `library`. */
+async function reconcileSaves(page: Page, library: VersionedMethodConfiguration[]) {
+  await page.route('**/api/admin/products/111/config', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const body = route.request().postDataJSON();
+    const saved = MerchantDraftSchema.parse(body.draft);
+    let selected = required(saved.selectedSetup);
+    for (const id of new Set(Object.values(selected.methodBindings).map((binding) => binding.catalogMethodId)))
+      selected = reconcileSelectedMethodSetup(
+        selected,
+        id,
+        library.find((entry) => entry.configuration.id === id) ?? null,
+        saved.shopCurrency,
+      );
+    return route.fallback({ postData: JSON.stringify({ ...body, draft: { ...saved, selectedSetup: selected } }) });
+  });
+}
+/** A first setup on a product with no configuration: one view, one placement, the library Method. Not saved. */
+async function buildFirstSetup(page: Page) {
+  await page.locator('[data-outline-add-view]').click();
+  const picker = page.locator('s-modal').filter({ has: page.locator('.placement-image-picker') });
+  const choice = picker.locator('button.placement-image-choice').first();
+  await choice.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const input = document.querySelector('.placement-image-picker button.placement-image-choice');
+    return input instanceof HTMLButtonElement && !input.disabled;
+  });
+  await choice.click();
+  await picker.getByRole('button', { name: 'Add view', exact: true }).click();
+  await picker.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Add placement', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Choose methods', exact: true }).click();
+  const manager = page.locator('s-modal[data-method-dialog]').filter({ has: page.locator('.pm-manager') });
+  await manager.getByRole('checkbox', { name: 'Printing', exact: true }).check();
+  await manager.getByRole('button', { name: 'Done', exact: true }).click();
+  await manager.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Measure image', exact: true }).click();
+  await page.getByText('Enter point coordinates').first().click();
+  for (const [name, value] of [
+    ['measurement-a-x', '10'],
+    ['measurement-a-y', '10'],
+    ['measurement-b-x', '60'],
+    ['measurement-b-y', '10'],
+    ['reference-length', '40'],
+  ])
+    await page
+      .locator(`:is(s-number-field, s-text-field)[name="${name}"]`)
+      .evaluate((field: HTMLInputElement, next) => {
+        field.value = next;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }, value);
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.locator('.placement-measure-controls').waitFor({ state: 'detached' });
+}
+
+test('#914: publishing a new unsaved setup saves and publishes it with one confirm', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { absent: true });
+  await reconcileSaves(f.page, catalog.methods);
+  await f.open();
+  await buildFirstSetup(f.page);
+  assert.equal(f.mutations.length, 0);
+  const modal = await openPublication(f.page);
+  await modal.locator('s-button[slot="primary-action"]').click();
+  await modal.waitFor({ state: 'hidden' });
+  await f.page.waitForFunction(
+    () =>
+      sessionStorage.getItem(
+        'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
+      ) === null,
+  );
+  assert.deepEqual(
+    f.mutations.map((entry) => `${entry.method} ${JSON.parse(entry.body).action}`),
+    ['POST create', 'PUT save', 'POST publish'],
+  );
+  assert.equal(
+    await f.page.getByText('Inherited defaults changed. Review the saved changes before publishing again.').count(),
+    0,
+  );
+  assert.equal(await storedIntent(f.page), null);
+});
+
+test('#914: a first publish whose save applies a changed library price still shows the review notice', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { absent: true });
+  // The library price changed after the editor read it; the save applies the new inherited price.
+  const changed = structuredClone(catalog.methods);
+  const method = required(changed[0]);
+  method.version = '2';
+  method.configuration.amount = '4.00';
+  await reconcileSaves(f.page, changed);
+  await f.open();
+  await buildFirstSetup(f.page);
+  const modal = await openPublication(f.page);
+  await modal.locator('s-button[slot="primary-action"]').click();
+  await f.page
+    .locator('s-banner')
+    .filter({ hasText: 'Inherited defaults changed. Review the saved changes before publishing again.' })
+    .waitFor();
+  assert.deepEqual(
+    f.mutations.map((entry) => `${entry.method} ${JSON.parse(entry.body).action}`),
+    ['POST create', 'PUT save'],
   );
   assert.equal(await storedIntent(f.page), null);
 });
@@ -278,13 +387,100 @@ for (const denied of [401, 403])
     await f.open();
     await editName(f.page, 'Must be cleared after denial');
     revoked = true;
-    await hostSave(f.page);
+    // A status check notices the lost session before any save.
+    await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await f.page.locator('.placement-editor').waitFor({ state: 'detached' });
     assert.ok(checks >= 1);
     assert.equal(f.mutations.length, 0);
     assert.equal(await storedIntent(f.page), null);
     assert.equal(await f.page.getByText('Synthetic selected hoodie', { exact: true }).count(), 0);
   });
+
+for (const denied of [401, 403])
+  test(`#713: a save the server refuses with ${denied} clears private selected state and keeps only the operation identity`, {
+    timeout: 20000,
+  }, async (t) => {
+    const f = await fixture(t);
+    const sent: string[] = [];
+    f.page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path === '/api/admin/preferences' || path === '/api/admin/products/111/config')
+        sent.push(`${request.method()} ${path.endsWith('/config') ? 'config' : 'preferences'}`);
+    });
+    // The server checks edit permission and setup authority on the write itself.
+    await f.page.route('**/api/admin/products/111/config', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      return route.fulfill({ status: denied, json: { error: 'Current authorization required' } });
+    });
+    await f.open();
+    await editName(f.page, 'Must be cleared after denial');
+    await settleFrame(f.page);
+    sent.length = 0;
+    await hostSave(f.page);
+    await f.page.locator('.placement-editor').waitFor({ state: 'detached' });
+    await settleFrame(f.page);
+    assert.equal(sent[0], 'PUT config', 'the save is the first request after the click');
+    assert.equal(sent.includes('GET preferences'), false);
+    const marker = JSON.parse((await storedIntent(f.page))!);
+    assert.equal(marker.requiresReconciliation, true);
+    assert.equal('setup' in marker, false);
+    assert.equal('draft' in marker, false);
+    assert.equal(await f.page.getByText('Must be cleared after denial', { exact: true }).count(), 0);
+    assert.equal(await f.page.getByText('Synthetic selected hoodie', { exact: true }).count(), 0);
+  });
+
+test('#713: a save refused for lost edit permission keeps the editor and its draft, read-only, with no custody', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  // Edit permission was revoked after load; read access remains. The route refuses before any effect.
+  let revoked = false;
+  await f.page.route('**/api/admin/products/111/config', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    revoked = true;
+    return route.fulfill({
+      status: 403,
+      json: { error: 'Edit permission required', code: 'EDIT_PERMISSION_REQUIRED' },
+    });
+  });
+  // The refusal is verified once against the same setup authority, which now reports no edit permission.
+  await f.page.route('**/api/admin/preferences', async (route) =>
+    revoked ? route.fulfill({ json: { ...preferences, canEdit: false } }) : route.fallback(),
+  );
+  await f.open();
+  await editName(f.page, 'Kept after permission loss');
+  await settleFrame(f.page);
+  await acknowledgedSave(f.page);
+  await f.page.getByText(/Your changes could not be confirmed/).waitFor();
+  await settleFrame(f.page);
+  assert.equal(await f.page.locator('.placement-editor').count(), 1, 'the editor is not disposed');
+  assert.equal(
+    await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
+    'Kept after permission loss',
+  );
+  assert.equal(await storedIntent(f.page), null, 'nothing is left to reconcile');
+  assert.equal(await f.page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+  assert.equal(await f.page.locator('.placement-workflow-content[inert]').count(), 1, 'the editor is read-only');
+});
+
+test('#713: a status read that sees edit permission revoked makes the editor read-only and keeps its draft', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  let revoked = false;
+  await f.page.route('**/api/admin/preferences', async (route) => {
+    if (!revoked) return route.fallback();
+    return route.fulfill({ json: { ...preferences, canEdit: false } });
+  });
+  await f.open();
+  await editName(f.page, 'Kept while read-only');
+  assert.equal(await f.page.locator('.placement-workflow-content[inert]').count(), 0);
+  revoked = true;
+  await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await f.page.locator('.placement-workflow-content[inert]').waitFor({ state: 'attached' });
+  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Kept while read-only');
+  assert.equal(f.mutations.length, 0);
+});
 
 for (const state of ['OPERATOR_HOLD', 'RESTORATION_CONFLICT', 'CONFLICT'] as const)
   test(`${state} prevents another selected publication even when stale eligibility is allowed`, {
@@ -648,36 +844,113 @@ for (const readback of ['failed', 'stale'] as const)
     assert.equal(f.mutations.filter((entry) => JSON.parse(entry.body).action === 'publish').length, 0);
   });
 
-test('authorization denial during a pending save fences its late completion from restoring private selected state', {
+/** GET reads of the product configuration or merchant preferences: what a background status check requests. */
+function countStatusReads(page: Page) {
+  let count = 0;
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && (path === '/api/admin/preferences' || path === '/api/admin/products/111/config'))
+      count++;
+  });
+  return () => count;
+}
+
+test('#713: focus during a save starts no status check; a session lost during the save still clears private state', {
   timeout: 20000,
 }, async (t) => {
-  const f = await fixture(t, { holdSave: true });
-  let denied = false;
-  await f.page.route('**/api/admin/products/111/config', (route) =>
-    denied && route.request().method() === 'GET'
-      ? route.fulfill({ status: 403, json: { error: 'Current authorization required' } })
-      : route.fallback(),
-  );
+  const f = await fixture(t);
+  let announce: (() => void) | undefined;
+  let release: (() => void) | undefined;
+  const received = new Promise<void>((resolve) => {
+    announce = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // The session ends while the save is in flight: the save itself is refused.
+  await f.page.route('**/api/admin/products/111/config', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    announce?.();
+    await gate;
+    return route.fulfill({ status: 403, json: { error: 'Current authorization required' } });
+  });
   await f.open();
   await editName(f.page, 'Pending private value');
   await hostSave(f.page);
-  await f.saveReceived;
-  denied = true;
+  await received;
+  const reads = countStatusReads(f.page);
+  // Clicking the Shopify save bar fires focus; so does returning to the tab.
   await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await f.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(reads(), 0, 'no permission check or product read runs alongside the save');
   try {
+    release?.();
     await f.page.locator('.placement-editor').waitFor({ state: 'detached' });
-    const response = f.page.waitForResponse((response) => response.request().method() === 'PUT');
-    f.release();
-    await response;
     await settleFrame(f.page);
     assert.equal(await f.page.locator('.placement-editor').count(), 0);
     assert.equal(await f.page.getByText('Pending private value', { exact: true }).count(), 0);
+    // The refused save had an unknown outcome when the session ended: only its operation identity is kept.
+    const marker = JSON.parse((await storedIntent(f.page))!);
+    assert.equal(marker.requiresReconciliation, true);
+    assert.equal('setup' in marker, false);
+    assert.equal('draft' in marker, false);
+    assert.equal(reads(), 0);
   } finally {
-    f.release();
+    release?.();
   }
 });
 
-test('a status read begun during a save and answered after it is discarded, not reported as a conflict', {
+test('#713: the Shopify save bar focuses the frame before its Save click; that focus reads nothing alongside the save', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  const requests: string[] = [];
+  f.page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/admin/preferences' || path === '/api/admin/products/111/config')
+      requests.push(`${request.method()} ${path.endsWith('/config') ? 'config' : 'preferences'}`);
+  });
+  await f.open();
+  await editName(f.page, 'Saved from the Shopify save bar');
+  await settleFrame(f.page);
+  requests.length = 0;
+  const saved = f.page.waitForResponse((response) => response.request().method() === 'PUT');
+  // The host focuses the app frame, then relays the Save click as a separate message.
+  await f.page.evaluate(async () => {
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    document.querySelector<HTMLButtonElement>('ui-save-bar button[variant="primary"]')?.click();
+  });
+  await saved;
+  await f.page.waitForFunction(
+    () =>
+      !sessionStorage.getItem(
+        'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
+      ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  // Only the save and its readback: the server checks permission and setup authority on the save itself.
+  assert.deepEqual(requests, ['PUT config', 'GET config']);
+  assert.equal(
+    await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
+    'Saved from the Shopify save bar',
+  );
+});
+
+test('#713: a focus with no save after it still checks the product status', { timeout: 20000 }, async (t) => {
+  const f = await fixture(t);
+  await f.open();
+  await settleFrame(f.page);
+  const reads = countStatusReads(f.page);
+  await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await f.page.waitForRequest(
+    (request) => request.method() === 'GET' && request.url().endsWith('/products/111/config'),
+  );
+  assert.equal(reads(), 2, 'the permission check and the product read');
+});
+
+test('a status read begun before a save and answered after it is discarded, not reported as a conflict', {
   timeout: 20000,
 }, async (t) => {
   const f = await fixture(t, { holdSave: true });
@@ -701,13 +974,13 @@ test('a status read begun during a save and answered after it is discarded, not 
   });
   await f.open();
   await editName(f.page, 'Saved while a read was in flight');
-  await hostSave(f.page);
-  await f.saveReceived;
   gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await heldRead;
+  await hostSave(f.page);
+  await f.saveReceived;
   const saved = f.page.waitForResponse((response) => response.request().method() === 'PUT');
   f.release();
   await saved;

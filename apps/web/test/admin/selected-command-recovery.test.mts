@@ -5,8 +5,8 @@ import { CommandDigestConflictError } from '@insignia/application';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
 import { Pool } from 'pg';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
-import { adminActor, required } from './support/fixtures.mts';
+import { SelectedEditPermissionError } from '../../src/server/selected-product.ts';
+import { adminActor, createProductionConfigService, required } from './support/fixtures.mts';
 
 const database = process.env.DATABASE_URL;
 test('authenticated operation reconciliation fences a late create and preserves an already committed exact operation', {
@@ -34,7 +34,7 @@ test('authenticated operation reconciliation fences a late create and preserves 
     const authority = sha256CanonicalJson(
       required(await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' })),
     );
-    const service = createMerchantConfigService({
+    const service = createProductionConfigService({
       core,
       catalog: {
         get: async () => ({ id: productId, title: 'Recovery', status: 'ACTIVE', imageUrl: null, variants: [] }),
@@ -65,13 +65,24 @@ test('authenticated operation reconciliation fences a late create and preserves 
       service.reconcile(actor, productId, { stage: 'save', operationKey: randomUUID(), authority: 'b'.repeat(64) }),
       /authority/,
     );
+    const refusedKey = randomUUID();
     await assert.rejects(
       service.reconcile({ ...actor, canEdit: false }, productId, {
         stage: 'save',
-        operationKey: randomUUID(),
+        operationKey: refusedKey,
         authority,
       }),
-      /permission/,
+      // #713: refused before any effect, as lost edit permission (EDIT_PERMISSION_REQUIRED), not a changed authority.
+      SelectedEditPermissionError,
+    );
+    assert.equal(
+      await core.commands.lookup({
+        shopId,
+        namespace: 'm5-save-draft',
+        key: `${refusedKey}:save`,
+      }),
+      null,
+      'A permission refusal neither fences nor reserves the refused operation key',
     );
   } finally {
     await core.close();
@@ -98,7 +109,7 @@ async function saveRecoveryFixture() {
   });
   let publicationCalls = 0;
   function service(target: typeof core) {
-    return createMerchantConfigService({
+    return createProductionConfigService({
       core: target,
       catalog: {
         get: async () => ({ id: productId, title: 'Recovery race', status: 'ACTIVE', imageUrl: null, variants: [] }),

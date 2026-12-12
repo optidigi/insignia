@@ -1,5 +1,11 @@
-import { type OfflineCredentialLifecyclePort, refreshExpiringOfflineCredentials } from '@insignia/application';
+import {
+  type CredentialReauthEvent,
+  type CredentialRefusalHeldEvent,
+  type OfflineCredentialLifecyclePort,
+  refreshExpiringOfflineCredentials,
+} from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
+import { httpProviderCode, type Observability, type WorkerFailureKind } from '@insignia/observability';
 import type { ShopifyOfflineRefreshTransport } from '@insignia/shopify';
 import type { HeldRowReporter } from './held-rows.js';
 import type { PgBossRuntime, WorkerHandlers } from './runtime.js';
@@ -18,6 +24,45 @@ export function credentialLifecycle(core: DurableCore): OfflineCredentialLifecyc
     async markReauthRequired(input) {
       return (await core.credentials.markReauthRequired(input)) ? 'marked' : 'stale';
     },
+    markRefusedReauthRequired: (input) => core.credentials.markRefusedReauthRequired(input),
+    markAccessRejected: (input) => core.credentials.markAccessRejected(input),
+  };
+}
+
+/**
+ * One error line and one `reauth_required` refresh count each time a shop's offline credential becomes
+ * `reauth-required` (#790): the internal shop id, installation generation, failure kind and Shopify's HTTP
+ * status code only, never a token. The merchant's next admin session exchanges a new credential.
+ */
+export function credentialReauthReporter(observability: Pick<Observability, 'logger' | 'metrics'>) {
+  return (event: CredentialReauthEvent): void => {
+    const providerCode = httpProviderCode(event.providerStatus);
+    observability.logger.error('offline_credential_reauth_required', {
+      shopId: event.shopId,
+      installationGeneration: event.installationGeneration,
+      failureKind: `credential.${event.failure}`,
+      ...(providerCode ? { providerCode } : {}),
+    });
+    observability.metrics.refresh('reauth_required');
+  };
+}
+
+/**
+ * One error line each time the fleet guard holds a shop's terminal refresh refusal (#790): several shops were
+ * refused at once, so the credential is kept and refreshes again later instead of becoming `reauth-required`
+ * (and the next admin session can still exchange it).
+ * The internal shop id, installation generation, failure kind and Shopify's HTTP status code only.
+ */
+export function credentialRefusalHeldReporter(observability: Pick<Observability, 'logger' | 'metrics'>) {
+  return (event: CredentialRefusalHeldEvent): void => {
+    const providerCode = httpProviderCode(event.providerStatus);
+    observability.logger.error('offline_credential_refresh_refused_fleet', {
+      shopId: event.shopId,
+      installationGeneration: event.installationGeneration,
+      failureKind: `credential.${event.failure}`,
+      ...(providerCode ? { providerCode } : {}),
+    });
+    observability.metrics.refresh('transient');
   };
 }
 
@@ -116,6 +161,46 @@ export async function maintainCustomerPrivacy(core: DurableCore, queue: PgBossRu
   const blockedShopErasures = Math.max(status.activeGenerationHoldCount, status.unrecoveredBlockedReceiptCount);
   if (blockedShopErasures) queue.observability.metrics.queue('failure');
   reportHeld(held, queue.observability.logger, 'ShopPrivacyAuthorityRequired', blockedShopErasures);
+}
+
+/** Fixed SQLSTATE classes only; never the message. Lock waits, cancellations, deadlocks and
+ * serialization failures are transient. */
+function privacyRecoveryFailure(error: unknown): { kind: WorkerFailureKind; transient: boolean } {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  if (code === '55P03') return { kind: 'privacy_recovery.lock_unavailable', transient: true };
+  if (code === '57014') return { kind: 'privacy_recovery.canceled', transient: true };
+  if (code === '40P01' || code === '40001') return { kind: 'privacy_recovery.conflict', transient: true };
+  if (typeof code === 'string' && code.startsWith('22'))
+    return { kind: 'privacy_recovery.data_invalid', transient: false };
+  if (code === 'P0001' || (typeof code === 'string' && code.startsWith('23')))
+    return { kind: 'privacy_recovery.refused', transient: false };
+  return { kind: 'privacy_recovery.unexpected', transient: false };
+}
+
+/** #863: a privacy receipt whose queue job is exhausted is re-run here until staged. Each failed
+ * receipt logs its inbox id and SQLSTATE class. Receipts still unprocessed an hour after receipt are
+ * a PrivacyReceiptUnprocessed held-row count while their bytes are retained, before they would
+ * reach PrivacyRetentionBlocked. */
+export async function recoverCustomerPrivacy(
+  core: DurableCore,
+  queue: PgBossRuntime,
+  held?: HeldRowReporter,
+): Promise<{ recovered: number; failed: number; overdue: number }> {
+  const { recovered, failed, overdue, failures } = await core.customerPrivacy.recoverPending(100);
+  const logger = queue.observability.logger;
+  for (const failure of failures) {
+    const { kind, transient } = privacyRecoveryFailure(failure.error);
+    try {
+      logger[transient ? 'warn' : 'error']('queue_job_rejected', {
+        errorClass: 'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE',
+        inboxId: failure.inboxId,
+        failureKind: kind,
+      });
+    } catch {}
+  }
+  if (failed || overdue) queue.observability.metrics.queue('failure');
+  reportHeld(held, logger, 'PrivacyReceiptUnprocessed', overdue);
+  return { recovered, failed, overdue };
 }
 
 /** Independent from unrelated transport expiry failures. */

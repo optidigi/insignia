@@ -1,649 +1,28 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
-import type { ExpectedFunctionBuild, FunctionArtifactIdentity } from '@insignia/application';
-import { SigningKeyLifecycle } from '@insignia/application';
 import { createDurableCore, type DurableCore } from '@insignia/database';
-import { createObservability, type PublicationTimingDiagnostic } from '@insignia/observability';
-import {
-  createShopifyAvailabilityHoldV3Port,
-  PublicationAdminError,
-  resolveRuntimeReleaseProfile,
-} from '@insignia/shopify';
+import { createObservability } from '@insignia/observability';
 import { Pool } from 'pg';
-import { adminAuthorityExpiry } from '../../src/server/admin/auth.ts';
-import type { AdminActor } from '../../src/server/admin/contracts.ts';
-import { handleAdminRequest } from '../../src/server/admin/http.ts';
-import {
-  createPublicationReleaseRefresh,
-  lastingReleaseRecords,
-  PUBLICATION_RELEASE_REFRESH_AFTER_MS,
-  PUBLICATION_RELEASE_REFRESH_INTERVAL_MS,
-  PUBLICATION_STEP_RELEASE_LEAD_MS,
-} from '../../src/server/admin/publication-release.ts';
 import { prepareSigningForPublication } from '../../src/server/admin/publication-signing.ts';
 import {
-  createDemandDrivenReleaseReader,
-  createServerActivationReadiness,
-} from '../../src/server/admin/release-evidence.ts';
-import { RELEASE_REFRESH_LEAD_MS } from '../../src/server/admin/release-verification.ts';
-import { RELEASE_FRESHNESS_MS } from '../../src/server/buyer/release-refresh.ts';
-import {
-  createMerchantConfigService,
   PUBLICATION_REQUEST_DEADLINE_MS,
   PUBLICATION_RESEND_VALIDITY_MS,
   PUBLICATION_STEP_MARGIN_MS,
 } from '../../src/server/merchant-config.ts';
 import { activeSigningKey, automaticSigning, type SigningKeyRow } from './support/automatic-signing.mts';
-import { adminServices } from './support/fixtures.mts';
-import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
-
-type Remote = Parameters<DurableCore['productionPublications']['create']>[0]['remote'];
-
-const database = process.env.DATABASE_URL;
-// Every synthetic provider call waits this long, so the request time reflects its serial provider work.
-const latencyMs = Number(process.env.PUBLICATION_LATENCY_MS ?? 100);
-const delay = () => new Promise((resolve) => setTimeout(resolve, latencyMs));
-// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS.
-const LARGEST_STEP_ROUNDS = 15;
-
-/** Production's measured Admin call latency: a first publication's 69 rounds took ~24 s. */
-const VIRTUAL_CALL_MS = 350;
-/** A trusted release collection (spec: ~4.5–6 s). */
-const COLLECTION_MS = 5_000;
-/** How much earlier than its delay (real ms) the model's refresh timers fire; see releaseModel. */
-const TIMER_EARLY_MS = 2;
-type ReleaseModel = {
-  /** Keep the record fresh in the background while the publish runs (production.ts). */
-  background: boolean;
-  /** Age of the stored record when the publish starts; null when there is none. */
-  recordAgeMs: number | null;
-  /** Collections (1-based, in start order) that stop without a record. */
-  failing?: (collection: number) => boolean;
-};
-
-/**
- * Release verification as production.ts composes it for a publish, on a clock that runs
- * VIRTUAL_CALL_MS / latencyMs faster than real time, so a synthetic provider call takes production
- * time: the real demand-driven reader under the unchanged 30 s freshness, a collector that takes
- * COLLECTION_MS (and, like the collector process, reuses a record fresh for another RELEASE_REFRESH_LEAD_MS), the write
- * gate on the step's own evidence and, when enabled, the publish-scoped background refresh sharing
- * the reader's single-flight map.
- */
-function releaseModel(config: ReleaseModel) {
-  const scale = VIRTUAL_CALL_MS / latencyMs;
-  const origin = performance.now();
-  const base = Date.parse('2026-10-01T12:00:00.000Z');
-  const clock = () => base + (performance.now() - origin) * scale;
-  const iso = (ms: number) => new Date(ms).toISOString();
-  let stored: { recordId: string; observedAt: number } | null =
-    config.recordAgeMs === null ? null : { recordId: randomUUID(), observedAt: clock() - config.recordAgeMs };
-  const evidenceAt = (at: number) =>
-    stored && stored.observedAt <= at && at - stored.observedAt <= RELEASE_FRESHNESS_MS
-      ? ({
-          record: {
-            recordId: stored.recordId,
-            attestation: {
-              observedAt: iso(stored.observedAt),
-              expiresAt: iso(stored.observedAt + RELEASE_FRESHNESS_MS),
-            },
-          },
-        } as never as Awaited<ReturnType<ReturnType<typeof createDemandDrivenReleaseReader>['read']>>)
-      : null;
-  const stats = {
-    /** Collections started by a publication step, which waits for them. */
-    synchronous: 0,
-    /** Collections started by the background refresh. */
-    background: 0,
-    maxConcurrent: 0,
-    /** Virtual time the publish spent in its release checks (critical path). */
-    waitMs: 0,
-    /** Each release check's virtual wait, in order (a request's first check is its preparation). */
-    waits: [] as number[],
-    /** Synchronous collections each release check started, in the same order. */
-    collectedBy: [] as number[],
-    /** Virtual start time of each background collection. */
-    backgroundStarts: [] as number[],
-    checks: 0,
-    /** Writes the release write gate refused because the step's own evidence lapsed mid-step. */
-    refusedWrites: 0,
-    /** Of those, writes refused within PUBLICATION_STEP_RELEASE_LEAD_MS of their step's release check:
-     * the step rule makes this impossible, however slow the runner. */
-    refusedWithinLead: 0,
-  };
-  let running = 0;
-  const collector = (kind: 'synchronous' | 'background') => ({
-    async collect(request: { requestId: string }) {
-      const reusable = evidenceAt(clock() + RELEASE_REFRESH_LEAD_MS);
-      if (reusable)
-        return { requestId: request.requestId, recordId: reusable.record.recordId, state: 'COMPLETE' as const };
-      stats[kind]++;
-      if (kind === 'background') stats.backgroundStarts.push(clock());
-      stats.maxConcurrent = Math.max(stats.maxConcurrent, ++running);
-      const begun = clock();
-      try {
-        await new Promise((resolve) => setTimeout(resolve, COLLECTION_MS / scale));
-      } finally {
-        running--;
-      }
-      if (config.failing?.(stats.synchronous + stats.background))
-        return { requestId: request.requestId, recordId: null, state: 'STOPPED' as const };
-      stored = { recordId: randomUUID(), observedAt: begun + 1_000 };
-      return { requestId: request.requestId, recordId: stored.recordId, state: 'COMPLETE' as const };
-    },
-  });
-  const binding = {
-    shopId: 'synthetic-tenant',
-    installationGeneration: '1',
-    appClientId: 'a'.repeat(32),
-    authorizationGeneration: randomUUID(),
-    authorizationEpoch: 0,
-    externalInstallationId: 'gid://shopify/AppInstallation/1',
-  };
-  const activeVersionRef = resolveRuntimeReleaseProfile().activeVersionRef;
-  const collecting = new Map<string, Promise<string | null>>();
-  const reader = (refreshAhead: boolean) =>
-    createDemandDrivenReleaseReader({
-      // As production.ts: the refresh reads 13 s ahead (asks at 17 s of age); a step reuses only a record that outlasts its writes.
-      records: refreshAhead
-        ? {
-            read: async (request) =>
-              evidenceAt(+request.now + RELEASE_FRESHNESS_MS - PUBLICATION_RELEASE_REFRESH_AFTER_MS),
-          }
-        : lastingReleaseRecords({ read: async (request) => evidenceAt(+request.now) }),
-      binding,
-      collector: collector(refreshAhead ? 'background' : 'synchronous'),
-      isCurrent: async () => {},
-      deadline: () => clock() + 300_000,
-      now: () => new Date(clock()),
-      inFlight: collecting,
-      // As production.ts: a publication step that joined a collection it did not start, which ended
-      // without a record, collects once on its own; the background refresh does not.
-      ...(refreshAhead ? {} : { collectAfterJoinedMiss: true }),
-    });
-  const read = (target: ReturnType<typeof reader>) =>
-    target.read({ scope: binding, expectedActiveAppVersionRef: activeVersionRef, now: new Date(clock()) });
-  const publishing = reader(false);
-  let verified: ReturnType<typeof evidenceAt> = null;
-  let checkedAt = Number.NEGATIVE_INFINITY;
-  const refreshing = reader(true);
-  const refresh = createPublicationReleaseRefresh<AdminActor>({
-    async refresh() {
-      const evidence = await read(refreshing);
-      return evidence ? Date.parse(evidence.record.attestation.observedAt) : null;
-    },
-    async observedAt() {
-      const evidence = evidenceAt(clock());
-      return evidence ? Date.parse(evidence.record.attestation.observedAt) : null;
-    },
-    clock,
-    // Node runs a timer up to ~2 ms before its delay as performance.now() measures it (and 1 ms by
-    // Date.now()); always firing that early keeps the refresh's due-time guard exercised on any runner.
-    setTimer: (run, delayMs) => setTimeout(run, Math.max(0, delayMs / scale - TIMER_EARLY_MS)),
-  });
-  return {
-    stats,
-    clock,
-    /** A publication step's release check, as production.ts `verifyPublicationRelease`. */
-    async verify() {
-      const started = clock();
-      const collected = stats.synchronous;
-      stats.checks++;
-      try {
-        checkedAt = started;
-        verified = await read(publishing);
-        return verified !== null;
-      } finally {
-        stats.waitMs += clock() - started;
-        stats.waits.push(Math.round(clock() - started));
-        // Checks run one at a time, so a synchronous collection belongs to the check in progress.
-        stats.collectedBy.push(stats.synchronous - collected);
-      }
-    },
-    /** The release part of production.ts `publicationAuthorityFresh`, on the step's own evidence. */
-    fresh() {
-      const at = clock();
-      const observed = Date.parse(verified?.record.attestation.observedAt ?? '');
-      const fresh = Number.isFinite(observed) && observed <= at && at - observed <= RELEASE_FRESHNESS_MS;
-      if (!fresh) stats.refusedWrites++;
-      if (!fresh && verified && at - checkedAt <= PUBLICATION_STEP_RELEASE_LEAD_MS) stats.refusedWithinLead++;
-      return fresh;
-    },
-    begin: (actor: AdminActor) => (config.background ? refresh.begin(actor) : () => {}),
-    close: () => refresh.close(),
-  };
-}
-
-/**
- * A first publication (ACTIVE product, so the owned availability hold and restore really
- * dispatch) through the real admin HTTP route, merchant-config loop and PG activation coordinator.
- * Every provider port is a counted double with the same latency, so the provider-call budget is
- * the request's serial wait. `authenticate` answers the current `actor` (one per request session).
- * With `tokens` set it models session tokens instead: a request's bearer names its token's expiry
- * (`Bearer synthetic-identity.<ms>`), an expired one is rejected, and the actor's authority is derived
- * as auth.ts derives it (`legacy`: the rule before the owner decision of 25 Nov 2026, ending with the token).
- */
-type Preparation = (actor: AdminActor) => Promise<{ ready: boolean; reason: string | null; resend?: true }>;
-async function firstPublication(
-  core: DurableCore,
-  options: { preparePublication?: Preparation; release?: ReturnType<typeof releaseModel> } = {},
-) {
-  const release = options.release;
-  const shopId = randomUUID();
-  const configId = randomUUID();
-  const clientId = 'a'.repeat(32);
-  const appId = '99999001';
-  const productId = '42';
-  const providerShop = String(BigInt(`0x${shopId.replaceAll('-', '').slice(0, 15)}`));
-  const now = () => new Date('2026-10-01T12:00:00.000Z');
-  await core.transactions.run(async (tx) => {
-    await core.tenants.createShop(tx, {
-      shopId,
-      shopDomain: `s${shopId.replaceAll('-', '')}.myshopify.com`,
-      shopifyShopId: providerShop,
-    });
-    await core.configs.createConfig(tx, {
-      shopId,
-      configId,
-      externalProductId: productId,
-      draftSchemaVersion: 'm3-config-draft-v1',
-      draftValue: {
-        version: 'm5-merchant-draft-v1',
-        mode: 'required',
-        shopCurrency: 'USD',
-        methods: [{ id: 'print' }],
-        placements: [{ id: 'front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: false }],
-        productionOptions: [],
-        pricingRules: [],
-        geometry: {
-          version: 'm5-geometry-v1',
-          views: [
-            {
-              id: 'front',
-              image: { revisionId: 'product_42', width: 800, height: 900 },
-              variantImages: [],
-              placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
-            },
-          ],
-          steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 80, height: 60 } }],
-        },
-      },
-    });
-  });
-  const scope = await core.tenants.getActiveAuthorizationScope({ shopId, installationGeneration: '1' });
-  assert(scope);
-  const lifecycle = new SigningKeyLifecycle(core.signingKeys, {
-    currentKeyId: 'synthetic-wrap',
-    keys: { 'synthetic-wrap': Buffer.alloc(32, 1) },
-  });
-  await lifecycle.createPending({ scope, keyId: 7, firstDay: 20000, lastDay: 30000, seed: Buffer.alloc(32, 2) });
-  await lifecycle.activate(scope, 7);
-
-  const calls = new Map<string, number>();
-  let tokens: { legacy: boolean; grantExpiresAtMs: number } | null = null;
-  // Shopify refuses every call with a revoked online staff token.
-  let grantRevoked = false;
-  // Runs after each acknowledged provider write, between two persisted publication steps.
-  let afterWrite: ((label: string) => void) | undefined;
-  // Runs as each provider call starts, inside a publication step.
-  let beforeCall: ((label: string) => void) | undefined;
-  // A round is a stretch of time with at least one provider call in flight: calls made
-  // concurrently share a round, so rounds x latency is the request's provider wait.
-  let inFlight = 0;
-  let rounds = 0;
-  const count = async (label: string) => {
-    if (grantRevoked) throw new PublicationAdminError('unauthorized');
-    beforeCall?.(label);
-    calls.set(label, (calls.get(label) ?? 0) + 1);
-    if (inFlight++ === 0) rounds++;
-    try {
-      await delay();
-    } finally {
-      inFlight--;
-    }
-  };
-  const cells = new Map();
-  const keys = {
-    public_config: 'insignia_public_config_v2',
-    registration: 'insignia_registration_v2',
-    policy: 'insignia_policy_v2',
-  };
-  const remote: Remote = {
-    read: async (target) => {
-      await count('metafield read');
-      return cells.get(target.field) ?? null;
-    },
-    set: async (target, beforeSend?: () => boolean) => {
-      // As composed in production.ts: a field write is sent only while the staff session is current.
-      if (!authorityFresh() || beforeSend?.() === false) throw new PublicationAdminError('not_dispatched');
-      await count('metafield write');
-      assert.equal(cells.get(target.field)?.compareDigest ?? null, target.compareDigest);
-      const observed = {
-        ownerId: target.productId ?? target.shopifyShopId,
-        namespace: `app--${appId}`,
-        key: keys[target.field],
-        type: target.field === 'public_config' ? 'json' : 'single_line_text_field',
-        value: target.value,
-        compareDigest: createHash('sha256').update(target.value).digest('hex'),
-      };
-      cells.set(target.field, observed);
-      afterWrite?.('metafield write');
-      return { observed };
-    },
-  };
-  // Four sales channels, as on the development store's published products.
-  const channels = [301, 302, 303, 304];
-  let status = 'ACTIVE';
-  let version = 0;
-  const product = () => ({
-    __typename: 'Product',
-    id: `gid://shopify/Product/${productId}`,
-    status,
-    updatedAt: `2026-10-01T11:00:0${version}.000Z`,
-    publishedAt: null,
-    onlineStoreUrl: null,
-    resourcePublications: {
-      nodes:
-        status === 'ACTIVE'
-          ? channels.map((id) => ({
-              publication: { id: `gid://shopify/Publication/${id}` },
-              isPublished: true,
-              publishDate: '2026-10-01T11:00:00Z',
-            }))
-          : [],
-      pageInfo: { hasNextPage: false, hasPreviousPage: false },
-    },
-  });
-  const availability = createShopifyAvailabilityHoldV3Port({
-    now,
-    beforeWrite: () => authorityFresh(),
-    isCurrent: async (supplied) =>
-      supplied.shopifyShopId === `gid://shopify/Shop/${providerShop}` && supplied.appClientId === clientId,
-    credentials: {
-      acquire: async () => ({
-        kind: 'usable',
-        shopDomain: 'synthetic.myshopify.com',
-        accessToken: 'synthetic-test-only',
-        accessExpiresAt: new Date('2026-10-02T00:00:00Z'),
-      }),
-    },
-    fetchImpl: (url, init) => providerFetch(url, init),
-  });
-  async function providerFetch(_url: unknown, init?: RequestInit): Promise<Response> {
-    {
-      const body = JSON.parse(String(init?.body));
-      if (body.query.startsWith('mutation')) {
-        await count('product status write');
-        status = body.variables.product.status;
-        version++;
-        afterWrite?.('product status write');
-        return Response.json({ data: { productUpdate: { product: product(), userErrors: [] } } });
-      }
-      await count(body.query.includes('publication(id:') ? 'sales channel read' : 'product availability read');
-      return Response.json({
-        data: {
-          shop: { id: `gid://shopify/Shop/${providerShop}` },
-          currentAppInstallation: {
-            app: { apiKey: clientId },
-            accessScopes: [{ handle: 'read_products' }, { handle: 'write_products' }, { handle: 'read_publications' }],
-          },
-          node: product(),
-          ...(body.query.includes('publication(id:')
-            ? {
-                publication: {
-                  __typename: 'Publication',
-                  id: body.variables.publicationId,
-                  autoPublish: true,
-                  supportsFuturePublishing: true,
-                  includedProducts: {
-                    nodes: [{ id: `gid://shopify/Product/${productId}` }],
-                    pageInfo: { hasNextPage: false, hasPreviousPage: false },
-                  },
-                },
-              }
-            : {}),
-        },
-      });
-    }
-  }
-  const object = (kind: 'transform' | 'validation'): FunctionArtifactIdentity => ({
-    functionId: `gid://shopify/ShopifyFunction/${kind === 'transform' ? '1' : '2'}`,
-    handle: `synthetic-${kind}`,
-    apiType: kind === 'transform' ? 'cart_transform' : 'cart_checkout_validation',
-    apiVersion: '2026-07',
-    inputQuerySha256: 'b'.repeat(64),
-    wasmSha256: 'c'.repeat(64),
-  });
-  const artifactScope = { shopId, installationGeneration: '1', appClientId: clientId };
-  const build: ExpectedFunctionBuild = {
-    ...artifactScope,
-    schemaVersion: 1,
-    sourceCommit: 'd'.repeat(40),
-    appVersionRef: 'synthetic-release',
-    devPreviewRef: null,
-    transform: object('transform'),
-    validation: object('validation'),
-  };
-  const strip = ({ wasmSha256: _wasm, ...rest }: FunctionArtifactIdentity) => rest;
-  const readiness = createServerActivationReadiness(
-    {
-      expectedBuild: { read: async () => build },
-      observeFunctions: async () => {
-        await count('function read');
-        return {
-          transform: 'present',
-          validation: 'present',
-          observation: {
-            ...artifactScope,
-            observedAt: now().toISOString(),
-            transform: strip(build.transform),
-            validation: strip(build.validation),
-          },
-        };
-      },
-      currentDay: () => 20727,
-    },
-    {
-      read: async () => ({
-        version: 'm5-trusted-release-v1',
-        recordId: 'synthetic-release-1',
-        activeAppVersionRef: 'synthetic-release',
-        attestation: {
-          ...build,
-          evidenceKind: 'RELEASE_BOUND',
-          observedAt: now().toISOString(),
-          expiresAt: '2026-10-02T00:00:00Z',
-        },
-      }),
-    },
-  );
-  const activation = core.productionActivations.create({
-    appId,
-    appClientId: clientId,
-    remote,
-    availability,
-    readiness,
-    now,
-    maxObservationAgeMs: 1000,
-    beforeWrite: () => authorityFresh(),
-  });
-  // Each publication or activation advance is one step between persisted states (#468 margin).
-  const steps: { kind: string; ms: number; rounds: number }[] = [];
-  const step =
-    <A extends unknown[], R>(kind: string, advance: (...args: A) => Promise<R>) =>
-    async (...args: A): Promise<R> => {
-      const started = performance.now();
-      const before = rounds;
-      try {
-        return await advance(...args);
-      } finally {
-        steps.push({ kind, ms: Math.round(performance.now() - started), rounds: rounds - before });
-      }
-    };
-  // As production.ts: each advance first checks (and if stale collects) its own release record.
-  const releaseChecked =
-    <A extends unknown[], R>(advance: (...args: A) => Promise<R>) =>
-    async (...args: A): Promise<R> => {
-      if (release && !(await release.verify())) throw new Error('Publication verification unavailable');
-      return advance(...args);
-    };
-  const measured = {
-    ...activation,
-    advance: step('activation', releaseChecked(activation.advance)),
-    publications: {
-      ...activation.publications,
-      advance: step('publication', releaseChecked(activation.publications.advance)),
-    },
-  };
-  let actor: AdminActor = {
-    shop: `s${shopId.replaceAll('-', '')}.myshopify.com`,
-    shopId: `gid://shopify/Shop/${providerShop}`,
-    tenantShopId: shopId,
-    installationGeneration: '1',
-    installationId: 'synthetic-install',
-    staffId: 'synthetic-staff',
-    sessionId: 'synthetic-session',
-    expiresAtMs: Date.now() + 60000,
-    canRead: true,
-    canEdit: true,
-  };
-  // The session part of production.ts's publicationAuthorityFresh, checked before every write.
-  const authorityFresh = () => actor.expiresAtMs > Date.now() && (release?.fresh() ?? true);
-  const catalog = {
-    get: async (_actor: unknown, gid: string) => {
-      await count('product read');
-      return gid === `gid://shopify/Product/${productId}`
-        ? { id: gid, title: 'Synthetic admin shirt', status, imageUrl: null, variants: [] }
-        : null;
-    },
-    shopCurrency: async () => {
-      await count('shop currency read');
-      return 'USD';
-    },
-  };
-  let denials = 0;
-  const configs = createMerchantConfigService({
-    core,
-    catalog,
-    eligibility: async () => {
-      await count('subscription read');
-      if (denials > 0) {
-        denials--;
-        return { allowed: false, reason: 'Synthetic subscription lapsed' };
-      }
-      return { allowed: true, reason: null };
-    },
-    publication: () => measured.publications,
-    activation: () => measured,
-    capturePublicationPreviews: (owner, input) => captureSyntheticPublicationPreviews(core, owner, input),
-    ...(options.preparePublication ? { preparePublication: options.preparePublication } : {}),
-    ...(release
-      ? {
-          preparePublication: async () =>
-            (await release.verify())
-              ? { ready: true, reason: null }
-              : { ready: false, reason: 'Publication verification is unavailable. Contact support.' },
-        }
-      : {}),
-  });
-  const timings: PublicationTimingDiagnostic[] = [];
-  const services = adminServices({
-    appOrigin: 'https://synthetic.example',
-    recordPublicationTiming: (timing) => timings.push(timing),
-    authenticate: async (request, options) => {
-      const bearer = /^Bearer synthetic-identity\.([0-9]+)$/.exec(request.headers.get('Authorization') ?? '')?.[1];
-      if (!tokens || bearer === undefined) return actor;
-      const tokenExpiresAtMs = Number(bearer);
-      if (tokenExpiresAtMs <= Date.now()) return null;
-      actor = {
-        ...actor,
-        expiresAtMs: adminAuthorityExpiry(tokenExpiresAtMs, tokens.grantExpiresAtMs, tokens.legacy ? {} : options),
-        sessionTokenExpiresAtMs: tokenExpiresAtMs,
-      };
-      return actor;
-    },
-    catalog,
-    configs: {
-      ...configs,
-      // As production.ts: the background refresh runs while this publish request is in progress.
-      async publish(...args: Parameters<typeof configs.publish>) {
-        const end = release?.begin(args[0]) ?? (() => {});
-        try {
-          return await configs.publish(...args);
-        } finally {
-          end();
-        }
-      },
-    },
-  });
-  const publish = (key: string, authorization = 'Bearer synthetic-identity') =>
-    handleAdminRequest(
-      new Request(`https://synthetic.example/api/admin/products/${productId}/config`, {
-        method: 'POST',
-        headers: {
-          Authorization: authorization,
-          Origin: 'https://synthetic.example',
-          'Content-Type': 'application/json',
-          'Idempotency-Key': key,
-        },
-        body: JSON.stringify({ action: 'publish', configId, draftVersion: '1' }),
-      }),
-      services,
-      { kind: 'config', productId: `gid://shopify/Product/${productId}` },
-    );
-  return {
-    shopId,
-    configId,
-    configs,
-    productGid: `gid://shopify/Product/${productId}`,
-    /** #466 B: the worker pass with a per-row port on this store's synthetic Shopify. */
-    worker: () =>
-      core.publicationAbandonment.create({
-        appClientId: clientId,
-        mode: 'restore',
-        abandonAfterMs: 0,
-        releaseWaitFlagMs: 0,
-        claimStaleMs: 60_000,
-        acquireToken: async () => ({
-          kind: 'usable',
-          shopDomain: 'synthetic.myshopify.com',
-          accessToken: 'synthetic-offline-token',
-          accessExpiresAt: new Date(Date.now() + 3_600_000),
-        }),
-        availability: ({ credentials, isCurrent }) =>
-          createShopifyAvailabilityHoldV3Port({ now, credentials, isCurrent, fetchImpl: providerFetch }),
-      }),
-    calls,
-    rounds: () => rounds,
-    status: () => status,
-    removeRegistration: () => cells.delete('registration'),
-    actor: () => actor,
-    session: (next: Partial<AdminActor>) => {
-      actor = { ...actor, ...next };
-      return actor;
-    },
-    /** Model session tokens (see above); the online staff grant lasts `grantMs` from now (24 h by default). */
-    tokens: (model: { legacy?: boolean; grantMs?: number } = {}) => {
-      tokens = { legacy: model.legacy === true, grantExpiresAtMs: Date.now() + (model.grantMs ?? 86_399_000) };
-    },
-    revokeGrant: () => {
-      grantRevoked = true;
-    },
-    afterWrite: (hook: (label: string) => void) => {
-      afterWrite = hook;
-    },
-    beforeCall: (hook: (label: string) => void) => {
-      beforeCall = hook;
-    },
-    steps,
-    timings,
-    publish,
-    setDenials: (value: number) => {
-      denials = value;
-    },
-  };
-}
+import {
+  database,
+  FIRST_PUBLICATION_ROUNDS,
+  firstPublication,
+  LARGEST_STEP_ROUNDS,
+  latencyMs,
+  PRODUCTION_ROUND_MS,
+  type Preparation,
+  releaseModel,
+  VIRTUAL_CALL_MS,
+  writesSoFar,
+} from './support/publication-latency.mts';
 
 test('first publication stops before the policy write if registration disappears during the held observation', {
   skip: !database,
@@ -665,6 +44,75 @@ test('first publication stops before the policy write if registration disappears
     assert.equal(f.calls.get('metafield write'), 2, 'no policy write after registration evidence disappears');
     assert.equal(response.status, 202);
     assert.equal((await response.json()).state, 'OPERATOR_HOLD');
+    assert.equal(f.status(), 'DRAFT');
+  } finally {
+    await core.close();
+  }
+});
+
+test('#656: a product reactivated right after the acquisition readback the hold check reuses gets no field write', {
+  skip: !database,
+  timeout: 120000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  try {
+    const f = await firstPublication(core);
+    let heldReads = 0;
+    let changedInStep = -1;
+    f.beforeCall((label) => {
+      // The DRAFT write's readback is two product reads; the next one starts the first field
+      // step's own hold check. The merchant reactivates the product in between.
+      if (f.calls.get('product status write') !== 1 || label !== 'product availability read') return;
+      if (++heldReads === 3) {
+        f.setStatus('ACTIVE');
+        changedInStep = f.steps.length;
+      }
+    });
+    const response = await f.publish('m5-656-reactivated-after-acquisition');
+    assert.equal(heldReads >= 3, true);
+    // The acquisition step ended without reading the product after its readback: its hold check reused
+    // that readback. A fresh read there would have been this third read, inside the acquisition step.
+    assert.equal(f.steps[changedInStep - 1]?.kind, 'activation', JSON.stringify(f.steps));
+    assert.equal(f.steps[changedInStep]?.kind, 'publication', JSON.stringify(f.steps));
+    assert.equal(f.calls.get('metafield write') ?? 0, 0, 'no field write without a fresh held observation');
+    assert.equal(response.status, 202);
+    assert.equal((await response.json()).state, 'OPERATOR_HOLD');
+    assert.equal(f.calls.get('product status write'), 1, 'the merchant change is left as it is');
+  } finally {
+    await core.close();
+  }
+});
+
+test('#656: a sales channel removed after the observation the restore reuses is re-held, not published', {
+  skip: !database,
+  timeout: 120000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  try {
+    const f = await firstPublication(core);
+    const labels: string[] = [];
+    let readsBeforeRestore = -1;
+    f.beforeCall((label) => {
+      // Between the restore's reused held observation and its ACTIVE write (the second status write;
+      // a call is counted after this hook).
+      if (label === 'product status write' && f.calls.get('product status write') === 1) {
+        f.unpublish(304);
+        // The product reads right before this write: one held observation (two product reads), as the
+        // restore reuses it. A restore reading again before its write would make it four.
+        let index = labels.length;
+        while (index > 0 && ['product availability read', 'sales channel read'].includes(labels[index - 1] ?? ''))
+          index--;
+        readsBeforeRestore = labels.slice(index).filter((entry) => entry === 'product availability read').length;
+      }
+      labels.push(label);
+    });
+    const response = await f.publish('m5-656-unpublished-before-restore');
+    assert.equal(readsBeforeRestore, 2, JSON.stringify(labels));
+    assert.equal(response.status, 202);
+    // The activated publication's restore is held for the operator (spec §3.1).
+    assert.equal((await response.json()).state, 'RESTORATION_CONFLICT');
+    // DRAFT hold, ACTIVE restore, then the one compensating DRAFT re-hold after the exact readback.
+    assert.equal(f.calls.get('product status write'), 3);
     assert.equal(f.status(), 'DRAFT');
   } finally {
     await core.close();
@@ -744,6 +192,9 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     t.diagnostic(
       `latency ${latencyMs} ms/call: ${elapsed} ms, ${rounds} serial provider rounds, ${total} calls ${JSON.stringify(budget)}`,
     );
+    t.diagnostic(
+      `at production's ~${PRODUCTION_ROUND_MS} ms a round: ${rounds * PRODUCTION_ROUND_MS} ms of provider wait`,
+    );
     // #468: the step margin must cover the largest single step (one publication or activation advance).
     const largest = steps.reduce((max, entry) => (entry.rounds > max.rounds ? entry : max));
     t.diagnostic(`steps ${JSON.stringify(steps.map((entry) => `${entry.kind[0]}${entry.rounds}r/${entry.ms}ms`))}`);
@@ -759,7 +210,16 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     // A held-product observation reads its four sales channels together, and is not repeated
     // between two field writes. Before #436 this publication took 146 rounds.
     // The shop currency and subscription reads before the command are independent: one round.
-    assert.ok(rounds <= 69, `${rounds} rounds ${JSON.stringify(budget)}`);
+    // #656 O1 (69 rounds before): publish reuses the route's product read; the hold check after
+    // acquisition reuses its held readback, and the restore's pre-write check the observation just
+    // before it; an activation decision observes the hold once; independent release, projection,
+    // snapshot and hold reads run together.
+    assert.ok(rounds <= FIRST_PUBLICATION_ROUNDS, `${rounds} rounds ${JSON.stringify(budget)}`);
+    assert.equal(calls.get('product read'), 1, 'publish reuses the route product read');
+    // Eleven availability observations, each bracketing its channel reads with two product reads.
+    // Before O1 there were fourteen: the hold check right after acquisition, the activation's first
+    // hold check and the restore's pre-write read repeated a read with no write since.
+    assert.equal(calls.get('product availability read'), 22, JSON.stringify(budget));
 
     // A denial is never reused: the next request reads the subscription again and proceeds.
     const read = () => calls.get('subscription read') ?? 0;
@@ -800,8 +260,6 @@ async function interruptedPublication(core: DurableCore, key: string) {
   assert.equal(writesSoFar(f), 2, 'it stopped at the step boundary after the write in flight');
   return { ...f, revisionId: body.revisionId as string };
 }
-const writesSoFar = (f: Awaited<ReturnType<typeof firstPublication>>) =>
-  (f.calls.get('product status write') ?? 0) + (f.calls.get('metafield write') ?? 0);
 async function resumesOnce(
   core: DurableCore,
   f: Awaited<ReturnType<typeof firstPublication>>,
@@ -1252,220 +710,3 @@ test('owner decision 25 Nov 2026: with App Bridge tokens, a first publish and a 
 });
 
 /** One publish request with the release model; times are virtual (production call latency). */
-async function measuredPublication(core: DurableCore, config: ReleaseModel) {
-  const release = releaseModel(config);
-  try {
-    const f = await firstPublication(core, { release });
-    const run = async (key: string) => {
-      const started = release.clock();
-      const before = {
-        ...release.stats,
-        waits: [...release.stats.waits],
-        collectedBy: [...release.stats.collectedBy],
-        backgroundStarts: [...release.stats.backgroundStarts],
-      };
-      const rounds = f.rounds();
-      const steps = f.steps.length;
-      const response = await f.publish(key);
-      const body = await response.json();
-      return {
-        status: response.status,
-        state: body.state as string | undefined,
-        kind: body.kind as string,
-        ms: Math.round(release.clock() - started),
-        rounds: f.rounds() - rounds,
-        synchronousCollections: release.stats.synchronous - before.synchronous,
-        backgroundCollections: release.stats.background - before.background,
-        releaseWaitMs: Math.round(release.stats.waitMs - before.waitMs),
-        stepWaitsMs: release.stats.waits.slice(before.waits.length),
-        collectedBy: release.stats.collectedBy.slice(before.collectedBy.length),
-        backgroundStartsMs: release.stats.backgroundStarts
-          .slice(before.backgroundStarts.length)
-          .map((at) => Math.round(at - started)),
-        checks: release.stats.checks - before.checks,
-        refusedWrites: release.stats.refusedWrites - before.refusedWrites,
-        refusedWithinLead: release.stats.refusedWithinLead - before.refusedWithinLead,
-        steps: f.steps.length - steps,
-        timing: f.timings.at(-1),
-      };
-    };
-    const first = await run('d3-first');
-    // Republish: the same merchant publishes again right away (a new request on a fresh record).
-    const again = await run('d3-again');
-    return { first, again, maxConcurrent: release.stats.maxConcurrent };
-  } finally {
-    release.close();
-  }
-}
-
-test('decision 3: a publish keeps its release record fresh in the background instead of collecting on its steps', {
-  skip: !database,
-  timeout: 300000,
-}, async (t) => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    for (const [scenario, recordAgeMs] of [
-      ['cold (no record)', null],
-      ['aging record (20 s old)', 20_000],
-    ] as const) {
-      const [before, after] = [
-        await measuredPublication(core, { background: false, recordAgeMs }),
-        await measuredPublication(core, { background: true, recordAgeMs }),
-      ];
-      for (const [label, result] of [
-        ['before', before],
-        ['after', after],
-      ] as const)
-        for (const [request, value] of [
-          ['first', result.first],
-          ['republish', result.again],
-        ] as const) {
-          const { timing, ...shown } = value;
-          t.diagnostic(`${scenario} ${label} ${request} ${JSON.stringify({ ...shown, outcome: timing?.outcome })}`);
-        }
-      // Today a step collects on the request path: preparation without a record, a later step once it lapses.
-      assert.ok(before.first.synchronousCollections >= 1);
-      for (const value of [after.first, after.again]) {
-        // Most collections run in the background. Under load a step can still reach a lapsed record before the
-        // deferred refresh starts (or within the per-shop 25 s interval) and collect once itself, as today.
-        assert.ok(value.synchronousCollections <= 1, JSON.stringify(value));
-        // Timing spans are still emitted for every request.
-        assert.ok(value.timing && value.timing.spans.length > 0, JSON.stringify(value));
-        // A step reuses a record only while it stays fresh for PUBLICATION_STEP_RELEASE_LEAD_MS, so no
-        // write is refused within that long of its step's release check, however slow the runner.
-        assert.equal(value.refusedWithinLead, 0, JSON.stringify(value));
-        // Not asserted: the outcome. This harness runs its virtual clock 3.5x faster than real time at
-        // the default latency, so on a loaded runner a step's database work can stretch it past the
-        // lead (production's largest step is 4.6 s) and see its write refused (`refusedWrites`), then
-        // either recover on a fresh record (ACTIVE) or fail without effect (503).
-        // Preparation and every advance still check their own record.
-        if (value.state === 'ACTIVE') {
-          assert.equal(value.checks, value.steps + 1);
-          assert.ok(value.timing?.spans.some((span) => span.stage === 'preparation'));
-        }
-      }
-      assert.equal(after.maxConcurrent, 1, 'never more than one collection per shop');
-      // The first publish's collection always runs in the background: at begin without a record, and
-      // just past 22 s of age for the aging one, so before it lapses (a refresh run any earlier would
-      // find nothing to collect yet use up the shop's 25 s interval: the CI flake of 24-25 Nov).
-      assert.ok(after.first.backgroundCollections >= 1, JSON.stringify(after.first));
-      // The refresh moves collection off the request path in aggregate; exact counts depend on runner timing.
-      assert.ok(
-        after.first.synchronousCollections + after.again.synchronousCollections <
-          before.first.synchronousCollections + before.again.synchronousCollections ||
-          after.first.releaseWaitMs + after.again.releaseWaitMs <=
-            before.first.releaseWaitMs + before.again.releaseWaitMs,
-        JSON.stringify({ before, after }, (key, value) => (key === 'timing' ? undefined : value)),
-      );
-    }
-  } finally {
-    await core.close();
-  }
-});
-
-test('decision 3: a background refresh that fails leaves the publish to collect on its step, as today', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    // Steps stop reusing the record 3 s in; the background refresh, started at begin, stops without one.
-    const { first, maxConcurrent } = await measuredPublication(core, {
-      background: true,
-      recordAgeMs: 20_000,
-      failing: (collection) => collection === 1,
-    });
-    assert.equal(maxConcurrent, 1);
-    // The failed refresh started near begin (within 5 s virtual, allowing a loaded runner). Any later
-    // one (the routine refresh of the record a step collected) started no sooner than the 15 s publish
-    // interval after it, on the same virtual clock (less 1 s for the async steps between the refresh's
-    // start and its collector call on a loaded runner).
-    assert.ok((first.backgroundStartsMs[0] ?? Number.POSITIVE_INFINITY) < 5_000, JSON.stringify(first));
-    for (let i = 1; i < first.backgroundStartsMs.length; i++)
-      assert.ok(
-        (first.backgroundStartsMs[i] ?? 0) - (first.backgroundStartsMs[i - 1] ?? 0) >=
-          PUBLICATION_RELEASE_REFRESH_INTERVAL_MS - 1_000,
-        JSON.stringify(first.backgroundStartsMs),
-      );
-    // A step never starts on a record that lapses within the step lead (see the measurement test).
-    assert.equal(first.refusedWithinLead, 0, JSON.stringify(first));
-    if (first.refusedWrites > 0) {
-      // Only a step the loaded runner stretched past the lead (virtual clock 3.5x real time) can see its
-      // write refused; it either recovers on a fresh record and the publish reaches ACTIVE, or it fails
-      // without effect (503).
-      assert.ok((first.status === 202 && first.state === 'ACTIVE') || first.status === 503, JSON.stringify(first));
-      return;
-    }
-    assert.deepEqual([first.status, first.state], [202, 'ACTIVE'], JSON.stringify(first));
-    // Exactly one check collected, once: the first step that found the record within its lead of lapsing.
-    assert.deepEqual(
-      first.collectedBy.filter((count) => count > 0),
-      [1],
-      JSON.stringify(first.collectedBy),
-    );
-  } finally {
-    await core.close();
-  }
-});
-
-test('decision 3: a cold publish whose background collection fails collects once on its own step and reaches ACTIVE', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    // No record: the refresh starts collecting at begin and preparation joins it; it stops without one.
-    const { first, maxConcurrent } = await measuredPublication(core, {
-      background: true,
-      recordAgeMs: null,
-      failing: (collection) => collection === 1,
-    });
-    assert.deepEqual([first.status, first.state], [202, 'ACTIVE'], JSON.stringify(first));
-    // The failed collection started near begin; the routine refresh of the record preparation collected
-    // starts once that record is 17 s old, at least the 15 s interval later, on the same virtual clock.
-    assert.ok(
-      (first.backgroundStartsMs[0] ?? Number.POSITIVE_INFINITY) < 5_000,
-      JSON.stringify(first.backgroundStartsMs),
-    );
-    for (let i = 1; i < first.backgroundStartsMs.length; i++)
-      assert.ok(
-        (first.backgroundStartsMs[i] ?? 0) - (first.backgroundStartsMs[i - 1] ?? 0) >=
-          PUBLICATION_RELEASE_REFRESH_INTERVAL_MS - 1_000,
-        JSON.stringify(first.backgroundStartsMs),
-      );
-    // Preparation collected exactly once, after the collection it joined failed.
-    assert.equal(first.collectedBy[0], 1, JSON.stringify(first.collectedBy));
-    // A later step collects (once) only if a loaded runner delays that routine refresh past the 23 s at
-    // which steps stop reusing the record; preparation's never runs twice.
-    assert.ok(
-      first.collectedBy.slice(1).reduce((sum, count) => sum + count, 0) <= 1,
-      JSON.stringify(first.collectedBy),
-    );
-    assert.equal(maxConcurrent, 1);
-  } finally {
-    await core.close();
-  }
-});
-
-test('decision 3: without any record the publish still fails closed before a provider write', {
-  skip: !database,
-  timeout: 120000,
-}, async () => {
-  const core = createDurableCore(new Pool({ connectionString: database }));
-  try {
-    for (const background of [false, true]) {
-      const release = releaseModel({ background, recordAgeMs: null, failing: () => true });
-      try {
-        const f = await firstPublication(core, { release });
-        const response = await f.publish('d3-unavailable');
-        assert.equal(response.status, 422, await response.clone().text());
-        assert.equal((await response.json()).code, 'PUBLICATION_UNAVAILABLE');
-        assert.equal(writesSoFar(f), 0);
-      } finally {
-        release.close();
-      }
-    }
-  } finally {
-    await core.close();
-  }
-});

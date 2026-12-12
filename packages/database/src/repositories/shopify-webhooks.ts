@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
+import { purchaseReceiptOutlastsQueueJob } from './purchase.js';
 import { createTenantRepository } from './tenant.js';
 
 const WEBHOOK_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -371,7 +372,10 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
         const outcome = await confirm(firstAttempt && state === 'unknown' ? 'unconfirmed' : state);
         if (!['enqueued', 'already_enqueued', 'exhausted', 'missing'].includes(outcome))
           throw new TypeError('Invalid webhook queue acknowledgement');
-        const terminal = outcome === 'exhausted' || outcome === 'missing';
+        // A failed job does not exhaust an order receipt with attempts left: the purchase recovery pass
+        // owns them (#903), so the handoff stays confirmed and the duplicate delivery is acknowledged.
+        const handedOver = outcome === 'exhausted' && (await purchaseReceiptOutlastsQueueJob(tx, id));
+        const terminal = !handedOver && (outcome === 'exhausted' || outcome === 'missing');
         await tx
           .updateTable('shopify_webhook_deliveries')
           .set({
@@ -399,7 +403,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
             .execute();
           return 'expired';
         }
-        return outcome;
+        return handedOver ? 'already_enqueued' : outcome;
       });
     },
     /** Retry only exact associated queue cleanup after durable deadline exclusion. */

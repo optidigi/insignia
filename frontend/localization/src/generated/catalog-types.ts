@@ -76,7 +76,6 @@ export interface AdminMessageTable {
   'admin-shell:shared.actions.action': object;
   'admin-shell:shared.actions.discard': object;
   'admin-shell:shared.actions.reviewPermissions': object;
-  'admin-shell:shared.filters.add': object;
   'admin-shell:shared.filters.defaultLabel': object;
   'admin-shell:shared.filters.withCount': { formattedCount: string };
   'admin-shell:shared.loading.results': object;
@@ -96,7 +95,6 @@ export interface AdminMessageTable {
   'admin-shell:shared.saveBar.save': object;
   'admin-shell:shared.saveBar.saveDraft': object;
   'admin-shell:shared.search.clear': object;
-  'admin-shell:shared.search.searchBy': object;
   'admin-shell:shared.summary.empty': object;
   'admin-shell:shared.summary.view': object;
   'admin-shell:shared.summary.viewAllValues': object;
@@ -800,12 +798,13 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.allowCustomersToMoveArtwork': object;
   'editor:placementWorkflowPreview.allowOrdersWithoutArtwork': object;
   'editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails': object;
+  'editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnly': object;
+  'editor:placementWorkflowPreview.allowOrdersWithoutArtworkProOnlyOn': object;
   'editor:placementWorkflowPreview.allPlacements': object;
   'editor:placementWorkflowPreview.apply': object;
   'editor:placementWorkflowPreview.approximateDimensions': { height: string; width: string };
   'editor:placementWorkflowPreview.areaScale': object;
   'editor:placementWorkflowPreview.artworkArea': object;
-  'editor:placementWorkflowPreview.aViewIsAProductPhotoSuchAsTheFrontOrBackNextMarkWhereCustomersCanAddArtwork': object;
   'editor:placementWorkflowPreview.basedOnYourImageMeasurement': object;
   'editor:placementWorkflowPreview.cancel': object;
   'editor:placementWorkflowPreview.cancelDrawing': object;
@@ -818,6 +817,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.chooseAMethodBeforeOfferingThisPlacement': object;
   'editor:placementWorkflowPreview.chooseAnImageForThisView': object;
   'editor:placementWorkflowPreview.chooseAnImageForThisViewBeforeSettingAMovementArea': object;
+  'editor:placementWorkflowPreview.chooseAProductPhotoToGetStarted': object;
   'editor:placementWorkflowPreview.chooseCustomerOptionsForPlacement': object;
   'editor:placementWorkflowPreview.chooseImage': object;
   'editor:placementWorkflowPreview.chooseImageForCopiedView': object;
@@ -839,6 +839,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.geometryInvalid': object;
   'editor:placementWorkflowPreview.configRejection.installationChanged': object;
   'editor:placementWorkflowPreview.configRejection.leanPricingInvalid': object;
+  'editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired': object;
   'editor:placementWorkflowPreview.configRejection.mediaNotOwned': object;
   'editor:placementWorkflowPreview.configRejection.mediaUrlNotCanonical': object;
   'editor:placementWorkflowPreview.configRejection.methodLinksChanged': object;
@@ -857,6 +858,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.copyPlacement': object;
   'editor:placementWorkflowPreview.copyPlacementToAnotherView': object;
   'editor:placementWorkflowPreview.copySetupToProducts': object;
+  'editor:placementWorkflowPreview.copySetupToProductsProOnly': object;
   'editor:placementWorkflowPreview.copyToAnotherView': object;
   'editor:placementWorkflowPreview.currentSelectionIsHiddenBySearch': object;
   'editor:placementWorkflowPreview.customerMovementDetails': object;
@@ -1043,7 +1045,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publishErrors.storageError': object;
   'editor:placementWorkflowPreview.publishHeadings.finishSetup': object;
   'editor:placementWorkflowPreview.publishHeadings.publishSetup': object;
-  'editor:placementWorkflowPreview.publishNeedsView': object;
   'editor:placementWorkflowPreview.publishPreview': object;
   'editor:placementWorkflowPreview.publishQuestions.publishPreview': object;
   'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview': object;
@@ -1100,6 +1101,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.searchDecorationMethods': object;
   'editor:placementWorkflowPreview.searchMethods': object;
   'editor:placementWorkflowPreview.searchViewsAndPlacements': object;
+  'editor:placementWorkflowPreview.seePlansInBilling': object;
   'editor:placementWorkflowPreview.selectedImage': object;
   'editor:placementWorkflowPreview.selectedItemActions': object;
   'editor:placementWorkflowPreview.selectPlacementToEditDetails': object;
@@ -1147,15 +1149,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.viewsPlacements': object;
   'editor:placementWorkflowPreview.yourChangesSinceTheLastSaveWillBeLost': object;
   'editor:placementWorkflowPreview.yourUnsavedChangesWillBeLost': object;
-  'editor:priceReview.choosePlacement': object;
-  'editor:priceReview.description': object;
-  'editor:priceReview.heading': object;
-  'editor:priceReview.invalidPrice': object;
-  'editor:priceReview.missingPrice': { methodName: string; placementName: string; sizeName: string };
-  'editor:priceReview.noDecoration': object;
-  'editor:priceReview.noPlacements': object;
-  'editor:priceReview.placementDecoration': { placementName: string };
-  'editor:priceReview.totalPerGarment': { amount: string };
   'editor:variantPanel.add': object;
   'editor:variantPanel.addAnotherOption': object;
   'editor:variantPanel.additionalOption': object;
@@ -1801,6 +1794,8 @@ export interface AdminMessageTable {
   'orders:actions.downloadArtwork': object;
   'orders:actions.firstPage': object;
   'orders:actions.productionSheets': object;
+  'orders:actions.productionToolsProOnly': object;
+  'orders:actions.seePlansInBilling': object;
   'orders:actions.selectAllShown': object;
   'orders:actions.selected': { count: number; formattedCount: string };
   'orders:actions.selectedOnPage': { count: number; formattedCount: string };
@@ -2014,9 +2009,13 @@ export interface AdminMessageTable {
   'products:actions.clearSelection': object;
   'products:actions.copySetup': object;
   'products:actions.copySetupAccessible': object;
+  'products:actions.copySetupAccessibleProOnly': object;
+  'products:actions.copySetupProOnly': object;
   'products:actions.downloadSummary': object;
   'products:actions.firstPage': object;
+  'products:actions.keepSearching': object;
   'products:actions.previewCustomization': object;
+  'products:actions.seePlansInBilling': object;
   'products:actions.selectAllShown': object;
   'products:actions.selectionActions': object;
   'products:actions.selectProduct': { productName: string };
@@ -2030,6 +2029,7 @@ export interface AdminMessageTable {
   'products:empty.addInShopify': object;
   'products:empty.changeFilterOrPage': object;
   'products:empty.changeProductSearch': object;
+  'products:empty.laterPagesMayMatch': object;
   'products:empty.noneOnPage': object;
   'products:empty.noProductsFound': object;
   'products:empty.noProductsYet': object;
@@ -2098,9 +2098,7 @@ export interface AdminMessageTable {
   'settings:merchantBilling.accessUntil': { date: string };
   'settings:merchantBilling.activeUntil': { date: string };
   'settings:merchantBilling.afterTrial': object;
-  'settings:merchantBilling.amountDiscount': { amount: string };
   'settings:merchantBilling.aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri': object;
-  'settings:merchantBilling.baseRate': object;
   'settings:merchantBilling.billing': object;
   'settings:merchantBilling.billingManagementIsUnavailableContactSupport': object;
   'settings:merchantBilling.billingStatusUnavailable': object;
@@ -2112,8 +2110,6 @@ export interface AdminMessageTable {
   'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds': object;
   'settings:merchantBilling.currentBillingPeriod': object;
   'settings:merchantBilling.developmentTerms': object;
-  'settings:merchantBilling.discount': object;
-  'settings:merchantBilling.discountEnds': { date: string };
   'settings:merchantBilling.managePlan': object;
   'settings:merchantBilling.needsAttention': object;
   'settings:merchantBilling.newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain': object;
@@ -2121,10 +2117,8 @@ export interface AdminMessageTable {
   'settings:merchantBilling.notVerified': object;
   'settings:merchantBilling.ownerAccess': object;
   'settings:merchantBilling.per30Days': object;
-  'settings:merchantBilling.percentageDiscount': { percentage: string };
   'settings:merchantBilling.perYear': object;
   'settings:merchantBilling.priceUnverified': object;
-  'settings:merchantBilling.remainingCycles': { count: number };
   'settings:merchantBilling.reopenAccess': object;
   'settings:merchantBilling.settings': object;
   'settings:merchantBilling.standardPlanName': object;
@@ -2941,43 +2935,4 @@ export interface CustomerMessageTable {
   'customer:validation.issueCount': { count: number };
   'customer:validation.quantityForSelection': { maxQuantity: number; rowName: string; sizeLabel: string };
   'customer:validation.removeUnavailableSelections': object;
-}
-export interface GuestMessageTable {
-  'common:actions.action': object;
-  'common:actions.cancel': object;
-  'common:actions.close': object;
-  'common:actions.done': object;
-  'common:actions.retry': object;
-  'common:actions.save': object;
-  'common:counts.exactTotal': { formattedCount: string };
-  'common:counts.items': { count: number };
-  'common:resources.remove': { resourceName: string };
-  'common:summary.unavailable': object;
-  'guest-artwork:launcher.configurationUnavailable': object;
-  'guest-artwork:launcher.customize': object;
-  'guest-artwork:launcher.reviewCart': object;
-  'guest-artwork:launcher.unavailable': object;
-  'guest-artwork:upload.accessDenied': object;
-  'guest-artwork:upload.allocating': object;
-  'guest-artwork:upload.downloadFailed': object;
-  'guest-artwork:upload.downloadPrepared': object;
-  'guest-artwork:upload.expired': object;
-  'guest-artwork:upload.failed': object;
-  'guest-artwork:upload.inspectionRejected': object;
-  'guest-artwork:upload.invalidFormat': object;
-  'guest-artwork:upload.previewFailed': object;
-  'guest-artwork:upload.previewHeading': object;
-  'guest-artwork:upload.previewRenewed': object;
-  'guest-artwork:upload.privateArtwork': object;
-  'guest-artwork:upload.processing': object;
-  'guest-artwork:upload.processingTimeout': object;
-  'guest-artwork:upload.requirements': object;
-  'guest-artwork:upload.resumeFailed': object;
-  'guest-artwork:upload.retryPreview': object;
-  'guest-artwork:upload.retryUpload': object;
-  'guest-artwork:upload.tooLarge': object;
-  'guest-artwork:upload.uploadAction': object;
-  'guest-artwork:upload.uploading': object;
-  'guest-artwork:upload.verified': { expiresAt: string };
-  'guest-artwork:upload.verifiedPreview': object;
 }

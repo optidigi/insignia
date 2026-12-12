@@ -27,9 +27,10 @@ test('release-path changes select packaging and images on pull requests', () => 
     assert.equal(touchesReleasePath([file]), false, file);
 });
 
-test('pushes, release branches and unreadable refs always select the release path', () => {
+test('merge groups, pushes, release branches and unreadable refs always select the release path', () => {
   const cwd = tmpdir();
   assert.equal(classifyReleaseScope({ cwd, event: 'push' }).release, true);
+  assert.equal(classifyReleaseScope({ cwd, event: 'merge_group' }).release, true);
   assert.equal(classifyReleaseScope({ cwd, event: 'pull_request', headRef: 'release/2026-12' }).release, true);
   assert.equal(classifyReleaseScope({ cwd, event: 'pull_request', base: 'main', head: 'HEAD' }).release, true);
   const missing = 'a'.repeat(40);
@@ -55,11 +56,9 @@ test('pull requests read the actual commit diff', () => {
     const scope = (head: string) => classifyReleaseScope({ cwd, event: 'pull_request', headRef: 'fix/x', base, head });
     assert.deepEqual(scope(product), { release: false, reason: 'NO_RELEASE_PATH_CHANGE' });
     assert.deepEqual(scope(release), { release: true, reason: 'RELEASE_PATH_CHANGED' });
-    // A merge group is a pull request's merged result: it packages only when a release path changed.
+    // A merge group keeps the archives main publishes, so it packages even without a release-path change.
     const group = (head: string) => classifyReleaseScope({ cwd, event: 'merge_group', base, head });
-    assert.deepEqual(group(product), { release: false, reason: 'NO_RELEASE_PATH_CHANGE' });
-    assert.deepEqual(group(release), { release: true, reason: 'RELEASE_PATH_CHANGED' });
-    assert.equal(classifyReleaseScope({ cwd, event: 'merge_group' }).release, true);
+    assert.deepEqual(group(product), { release: true, reason: 'NOT_PULL_REQUEST' });
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

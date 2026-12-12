@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { AdminServices } from '../../../src/server/admin/contracts.js';
+import { createMerchantConfigService } from '../../../src/server/merchant-config.ts';
 export function required<T>(value: T | null | undefined): T {
   assert.ok(value !== null && value !== undefined, 'Required fixture value missing');
   return value;
@@ -23,14 +24,23 @@ type AdminOverrides = Omit<Partial<AdminServices>, 'catalog' | 'configs' | 'meth
   methods?: Partial<NonNullable<AdminServices['methods']>>;
 };
 export function adminServices(overrides: AdminOverrides = {}): AdminServices {
-  return {
+  const services: AdminServices = {
     appOrigin: 'https://app.example',
     authenticate: unexpected,
     ...overrides,
     methods: overrides.methods
       ? { list: unexpected, create: unexpected, rename: unexpected, delete: unexpected, ...overrides.methods }
       : undefined,
-    catalog: { list: unexpected, get: unexpected, ...overrides.catalog },
+    catalog: {
+      list: unexpected,
+      get: unexpected,
+      // Save and create read the product's identity with the shop currency (#713); by default it follows `get`.
+      identity: async (actor, productId) => {
+        const found = await services.catalog.get(actor, productId);
+        return { product: found ? { id: found.id } : null, shopCurrency: 'USD' };
+      },
+      ...overrides.catalog,
+    },
     configs: {
       read: unexpected,
       create: unexpected,
@@ -39,6 +49,7 @@ export function adminServices(overrides: AdminOverrides = {}): AdminServices {
       ...overrides.configs,
     },
   };
+  return services;
 }
 export function adminActor(
   overrides: Partial<import('../../../src/server/admin/contracts.js').AdminActor> = {},
@@ -133,3 +144,36 @@ export function revisionRecord(
 // Deliberately invalid opaque handle, confined to mocked repositories for service ordering tests.
 // Actual PostgreSQL cases use core.transactions.run; this token must never enter a real adapter.
 export const fixtureTransaction = Object.freeze({}) as import('@insignia/database').DurableTransaction;
+type MerchantConfigInput = Parameters<typeof createMerchantConfigService>[0];
+/** Production always provides `catalog.identity` and `readEligibility`. A fixture that models only a full
+ * product read and one eligibility decision gets both derived from those, so the service runs its
+ * production path: identity is the product read then the currency read, and the split eligibility read
+ * decides with the fixture's `eligibility` when the read asks for it. */
+function productionReads(
+  input: Omit<MerchantConfigInput, 'catalog' | 'readEligibility'> & {
+    catalog: Omit<MerchantConfigInput['catalog'], 'identity'> &
+      Partial<Pick<MerchantConfigInput['catalog'], 'identity'>>;
+    readEligibility?: MerchantConfigInput['readEligibility'];
+  },
+): MerchantConfigInput {
+  const { catalog } = input;
+  return {
+    ...input,
+    catalog: {
+      ...catalog,
+      identity:
+        catalog.identity ??
+        (async (actor, productId) => {
+          const found = await catalog.get(actor, productId);
+          if (!found || found.id !== productId) return { product: null, shopCurrency: '' };
+          return { product: { id: found.id }, shopCurrency: await catalog.shopCurrency(actor) };
+        }),
+    },
+    readEligibility:
+      input.readEligibility ?? (async (actor) => (draft, productId) => input.eligibility(actor, draft, productId)),
+  };
+}
+/** `createMerchantConfigService` for a fixture without `catalog.identity` or `readEligibility`: see `productionReads`. */
+export function createProductionConfigService(input: Parameters<typeof productionReads>[0]) {
+  return createMerchantConfigService(productionReads(input));
+}

@@ -8,6 +8,8 @@ import {
 } from '@insignia/shopify';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { adminRouteOf, requestCorrelationId } from '../../src/server/admin/request-context.ts';
+import { ConfigProductNotFoundError } from '../../src/server/merchant-config.ts';
+import { SelectedEditPermissionError, SelectedSetupAuthorityError } from '../../src/server/selected-product.ts';
 import { adminServices } from './support/fixtures.mts';
 
 const productId = 'gid://shopify/Product/10485042479387';
@@ -37,10 +39,21 @@ function deps(overrides: Parameters<typeof adminServices>[0] = {}) {
           id === productId ? { id, title: 'Synthetic shirt', status: 'ACTIVE', imageUrl: null, variants: [] } : null,
       },
       configs: {
-        read: async () => ({
-          product: { id: productId, title: 'Synthetic shirt', status: 'ACTIVE', imageUrl: null, variants: [] },
-          config: null,
-        }),
+        // Like the service, the view waits for the route's product read (#713) and refuses a missing product.
+        read: async (_actor, id, product) => {
+          const found = await product;
+          if (product && (!found || found.id !== id)) throw new ConfigProductNotFoundError();
+          return {
+            product: found ?? {
+              id: productId,
+              title: 'Synthetic shirt',
+              status: 'ACTIVE',
+              imageUrl: null,
+              variants: [],
+            },
+            config: null,
+          };
+        },
         create: async (actor, id, key) => {
           calls.push(['create', actor.shopId, id, key]);
           return { kind: 'created', configId: 'config-1' };
@@ -179,13 +192,74 @@ test('mutation refuses cross-origin and staff denial before invoking command', a
     { kind: 'config', productId },
   );
   assert.equal(denied.status, 403);
+  // #713: lost edit permission alone is named, so the editor keeps its draft instead of closing.
+  assert.deepEqual(await denied.json(), { error: 'Edit permission required', code: 'EDIT_PERMISSION_REQUIRED' });
   const foreign = await handleAdminRequest(
     request('/api/admin/products/10485042479387/config', 'POST', body, { Origin: 'https://evil.example' }),
     h.services,
     { kind: 'config', productId },
   );
   assert.equal(foreign.status, 403);
+  assert.equal('code' in (await foreign.json()), false);
   assert.deepEqual(h.calls, []);
+});
+
+test('#713: a publish whose fresh session lost edit permission names it, before the command', async () => {
+  let published = 0;
+  const h = deps({
+    authenticate: async (_request, options) => (options?.fresh ? { ...identity, canEdit: false } : identity),
+    configs: {
+      publish: async () => {
+        published++;
+        throw new Error('unreachable');
+      },
+    },
+  });
+  const response = await handleAdminRequest(
+    request('/api/admin/products/10485042479387/config', 'POST', {
+      action: 'publish',
+      configId: 'config-1',
+      draftVersion: '1',
+    }),
+    h.services,
+    { kind: 'config', productId },
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: 'Edit permission required', code: 'EDIT_PERMISSION_REQUIRED' });
+  assert.equal(published, 0);
+});
+
+test('#713: a command refused in its transaction names lost edit permission, not a changed setup authority', async () => {
+  for (const [error, body] of [
+    [
+      new SelectedEditPermissionError('Current edit permission required'),
+      { error: 'Current setup authority required', code: 'EDIT_PERMISSION_REQUIRED' },
+    ],
+    [
+      new SelectedSetupAuthorityError('Selected setup authority changed'),
+      { error: 'Current setup authority required' },
+    ],
+  ] as const) {
+    const h = deps({
+      configs: {
+        save: async () => {
+          throw error;
+        },
+      },
+    });
+    const response = await handleAdminRequest(
+      request('/api/admin/products/10485042479387/config', 'PUT', {
+        action: 'save',
+        configId: 'config-1',
+        draftVersion: '1',
+        draft: { version: 'm5-merchant-draft-v1' },
+      }),
+      h.services,
+      { kind: 'config', productId },
+    );
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), body);
+  }
 });
 
 test('save carries exact product, draft version and idempotency to durable command', async () => {
@@ -262,7 +336,6 @@ test('reading a product the verified shop does not have is a not-found answer, n
   const h = deps({
     recordAdminFailure: (failure) => recorded.push(failure),
     catalog: { list: async () => ({ products: [], nextCursor: null }), get: async () => null },
-    configs: { read: async () => assert.fail('a missing product has no configuration read') },
   });
   const response = await handleAdminRequest(request('/api/admin/products/10485042479387/config'), h.services, {
     kind: 'config',
@@ -619,4 +692,270 @@ test('B4: readiness whose online grant Shopify rejects recovers the read once fo
   assert.equal(response.status, 200);
   assert.equal(reads, 2);
   assert.deepEqual(recoveries, [false, true]);
+});
+
+// #713: draft save and create read the product's identity and the shop currency once, at the route, and hand that
+// read to the command; the editor GET hands its full product read to the view.
+function lightCatalog(product: { id: string } | null, currency = 'EUR') {
+  const reads: string[] = [];
+  return {
+    reads,
+    catalog: {
+      list: async () => ({ products: [], nextCursor: null }),
+      get: async () => {
+        reads.push('get');
+        return assert.fail('save and create make no full product read');
+      },
+      identity: async (_actor: unknown, id: string) => {
+        reads.push(`identity:${id}`);
+        return { product, shopCurrency: currency };
+      },
+    },
+  };
+}
+const saveBody = {
+  action: 'save',
+  configId: 'config-1',
+  draftVersion: '1',
+  draft: { version: 'm5-merchant-draft-v1' },
+};
+
+test('#713: save and create make one light identity read and hand it to the command', async () => {
+  for (const [method, body, kind] of [
+    ['PUT', saveBody, 'save'],
+    ['POST', { action: 'create' }, 'create'],
+  ] as const) {
+    const light = lightCatalog({ id: productId });
+    const sources: unknown[] = [];
+    const h = deps({
+      catalog: light.catalog,
+      configs: {
+        save: async (_actor, _id, _input, source) => {
+          sources.push(source);
+          return { kind: 'saved', draftVersion: '2' };
+        },
+        create: async (_actor, _id, _key, _authority, source) => {
+          sources.push(source);
+          return { kind: 'created', configId: 'config-1' };
+        },
+      },
+    });
+    const response = await handleAdminRequest(
+      request('/api/admin/products/10485042479387/config', method, body),
+      h.services,
+      { kind: 'config', productId },
+    );
+    assert.equal(response.status, kind === 'save' ? 200 : 201, kind);
+    assert.deepEqual(light.reads, [`identity:${productId}`], kind);
+    assert.deepEqual(sources, [{ product: { id: productId }, shopCurrency: 'EUR' }], kind);
+  }
+});
+
+test('#713: create answers with the id alone unless the request opts in to the draft and version', async () => {
+  const full = {
+    kind: 'created' as const,
+    configId: 'config-1',
+    draftVersion: '1',
+    installationGeneration: '1',
+    draft: { version: 'm5-merchant-draft-v1' },
+  };
+  const h = deps({ configs: { create: async () => full } });
+  const send = async (headers: Record<string, string>) => {
+    const response = await handleAdminRequest(
+      request('/api/admin/products/10485042479387/config', 'POST', { action: 'create' }, headers),
+      h.services,
+      { kind: 'config', productId },
+    );
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  // A tab loaded before the opt-in parses the answer strictly: the id-only shape, exactly as before.
+  for (const headers of [{}, { 'X-Insignia-Create-Result': 'other' }] as Record<string, string>[])
+    assert.deepEqual(await send(headers), { kind: 'created', configId: 'config-1' });
+  assert.deepEqual(await send({ 'X-Insignia-Create-Result': 'version' }), full);
+});
+
+test('#713: a missing product, or one Shopify answers for another product, is 404 before any save or create', async () => {
+  for (const answered of [null, { id: 'gid://shopify/Product/999' }])
+    for (const [method, body] of [
+      ['PUT', saveBody],
+      ['POST', { action: 'create' }],
+    ] as const) {
+      const light = lightCatalog(answered);
+      const h = deps({ catalog: light.catalog });
+      const response = await handleAdminRequest(
+        request('/api/admin/products/10485042479387/config', method, body),
+        h.services,
+        { kind: 'config', productId },
+      );
+      assert.equal(response.status, 404);
+      assert.deepEqual(await response.json(), { error: 'Product not found' });
+      assert.deepEqual(light.reads, [`identity:${productId}`]);
+      assert.deepEqual(h.calls, []);
+    }
+});
+
+test("#713: another shop's actor never reaches the identity read or the command", async () => {
+  const light = lightCatalog({ id: productId });
+  const h = deps({ catalog: light.catalog });
+  const response = await handleAdminRequest(
+    request('/api/admin/products/10485042479387/config?shop=beta.myshopify.com', 'PUT', saveBody),
+    h.services,
+    { kind: 'config', productId },
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(light.reads, []);
+  assert.deepEqual(h.calls, []);
+});
+
+test('#713: a revoked grant repeats only the identity read, once, then saves once', async () => {
+  const recoveries: boolean[] = [];
+  let reads = 0;
+  const sources: unknown[] = [];
+  const h = deps({
+    authenticate: async (_request, options) => {
+      recoveries.push(options?.recoverFrom === identity);
+      return identity;
+    },
+    configs: {
+      save: async (_actor, _id, _input, source) => {
+        sources.push(source);
+        return { kind: 'saved', draftVersion: '2' };
+      },
+    },
+  });
+  h.services.catalog.identity = async (_actor, id) => {
+    if (++reads === 1) throw new CatalogReadError('http_error', 'Catalog read failed', 401);
+    return { product: { id }, shopCurrency: 'USD' };
+  };
+  const response = await handleAdminRequest(
+    request('/api/admin/products/10485042479387/config', 'PUT', saveBody),
+    h.services,
+    { kind: 'config', productId },
+  );
+  assert.equal(response.status, 200);
+  assert.equal(reads, 2);
+  assert.deepEqual(recoveries, [false, true]);
+  assert.deepEqual(sources, [{ product: { id: productId }, shopCurrency: 'USD' }]);
+});
+
+test('#713: publish keeps the full product read at the route', async () => {
+  const reads: string[] = [];
+  const h = deps();
+  const get = h.services.catalog.get;
+  h.services.catalog.get = async (actor, id) => {
+    reads.push('get');
+    return get(actor, id);
+  };
+  h.services.catalog.identity = async () => assert.fail('publish makes no light identity read');
+  const response = await handleAdminRequest(
+    request('/api/admin/products/10485042479387/config', 'POST', {
+      action: 'publish',
+      configId: 'config-1',
+      draftVersion: '2',
+    }),
+    h.services,
+    { kind: 'config', productId },
+  );
+  assert.equal(response.status, 202);
+  assert.deepEqual(reads, ['get']);
+});
+
+test('#713: the editor GET hands its one product read, still in flight, to the view', { timeout: 5000 }, async () => {
+  let gets = 0;
+  const handed: unknown[] = [];
+  let answer: (() => void) | undefined;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const product = { id: productId, title: 'Synthetic shirt', status: 'ACTIVE' as const, imageUrl: null, variants: [] };
+  const h = deps({
+    catalog: {
+      list: async () => ({ products: [], nextCursor: null }),
+      get: async () => {
+        gets++;
+        await answered;
+        return product;
+      },
+    },
+    configs: {
+      read: async (_actor, _id, read) => {
+        // The view's own reads start before the product read answers.
+        assert.ok(read instanceof Promise);
+        answer?.();
+        handed.push(await read);
+        return { product, config: null };
+      },
+    },
+  });
+  const response = await handleAdminRequest(request('/api/admin/products/10485042479387/config'), h.services, {
+    kind: 'config',
+    productId,
+  });
+  assert.equal(response.status, 200);
+  assert.equal(gets, 1);
+  assert.deepEqual(handed, [product]);
+});
+
+test('#713: a product another shop answers for is 404 from the in-flight read too', async () => {
+  const h = deps({
+    catalog: {
+      list: async () => ({ products: [], nextCursor: null }),
+      get: async () => ({
+        id: 'gid://shopify/Product/999',
+        title: 'Other',
+        status: 'ACTIVE',
+        imageUrl: null,
+        variants: [],
+      }),
+    },
+  });
+  const response = await handleAdminRequest(request('/api/admin/products/10485042479387/config'), h.services, {
+    kind: 'config',
+    productId,
+  });
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { error: 'Product not found' });
+});
+
+test('#713: one timing line per save, create and read, by stage and outcome only; other commands log none', async () => {
+  const lines: import('@insignia/observability').ConfigTimingDiagnostic[] = [];
+  const h = deps({ recordConfigTiming: (line) => lines.push(line) });
+  const correlated: string[] = [];
+  for (const [method, body, status] of [
+    ['PUT', saveBody, 200],
+    ['POST', { action: 'create' }, 201],
+    ['GET', undefined, 200],
+    ['POST', { action: 'publish', configId: 'config-1', draftVersion: '2' }, 202],
+  ] as const) {
+    const sent = request('/api/admin/products/10485042479387/config', method, body);
+    correlated.push(requestCorrelationId(sent));
+    const response = await handleAdminRequest(sent, h.services, { kind: 'config', productId });
+    assert.equal(response.status, status);
+  }
+  assert.deepEqual(
+    lines.map((line) => [line.operation, line.outcome, line.correlationId, line.spans.map((span) => span.stage)]),
+    [
+      ['save', 'success', correlated[0], ['authentication', 'product-read']],
+      ['create', 'success', correlated[1], ['authentication', 'product-read']],
+      ['read', 'success', correlated[2], ['authentication', 'product-read']],
+    ],
+  );
+  for (const line of lines) {
+    assert.ok(Number.isInteger(line.totalMs));
+    assert.doesNotMatch(JSON.stringify(line), /alpha|Synthetic|config-1|command-123|Product\/|staff/);
+  }
+  const missing = deps({
+    recordConfigTiming: (line) => lines.push(line),
+    catalog: { list: async () => ({ products: [], nextCursor: null }), get: async () => null },
+  });
+  lines.length = 0;
+  await handleAdminRequest(request('/api/admin/products/10485042479387/config', 'PUT', saveBody), missing.services, {
+    kind: 'config',
+    productId,
+  });
+  assert.deepEqual(
+    lines.map((line) => [line.operation, line.outcome]),
+    [['save', 'not_found']],
+  );
 });

@@ -11,7 +11,7 @@ import { createCatalogDemo } from './support/catalog-demo.mts';
 import { jsonRecord } from './support/fixtures.mts';
 import { loadLegacyDemoCatalog } from './support/legacy-demo-catalog.mts';
 import { createMethodCatalogDemo, methodCatalogDemoCollections } from './support/method-catalog-demo.mts';
-import { methodPreviewSchema } from './support/method-configuration.mts';
+import { methodPreviewSchema } from '../../src/methods/method-configuration.mts';
 import { methodDetailSkeletonMarkup, methodIndexSkeletonMarkup } from './support/method-skeletons.mts';
 import {
   cellKey,
@@ -373,7 +373,7 @@ const server = createServer(async (request, reply) => {
             'placement-image-picker.css',
             'placement-setup-copy-dialog.css',
             'placement-setup-copy-review.css',
-          ].map((name) => readFile(new URL(`./support/${name}`, import.meta.url), 'utf8')),
+          ].map((name) => readFile(new URL(`../../src/placement/${name}`, import.meta.url), 'utf8')),
         );
         reply.end(sheets.join('\n'));
       } else {
@@ -391,7 +391,7 @@ const server = createServer(async (request, reply) => {
         reply.end(methodBundle?.outputFiles?.[0]?.text);
       } else if (url.pathname.endsWith('/style.css')) {
         reply.setHeader('content-type', 'text/css');
-        reply.end(await readFile(new URL('./support/method-workflow-preview.css', import.meta.url), 'utf8'));
+        reply.end(await readFile(new URL('../../src/methods/method-workflow-preview.css', import.meta.url), 'utf8'));
       } else {
         reply.statusCode = 404;
         reply.end('Preview resource unavailable');

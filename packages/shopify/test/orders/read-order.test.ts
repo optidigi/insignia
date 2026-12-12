@@ -601,6 +601,10 @@ describe('independent Shopify order reconciliation', () => {
       await expect(readShopifyOrder(target, d)).rejects.toThrow(
         status === 429 ? 'throttled' : status === 500 ? 'provider_unavailable' : 'access_denied',
       );
+      // Only a 401 says Shopify refused the token itself (#790): the worker then forces one refresh.
+      await expect(readShopifyOrder(target, d)).rejects.toMatchObject({
+        status: status === 401 ? 401 : undefined,
+      });
     }
     d.fetchImpl.mockImplementation(async () => new Response(JSON.stringify({ data: { order: null } })));
     await expect(readShopifyOrder(target, d)).rejects.toThrow('order_unavailable');
@@ -614,6 +618,19 @@ describe('independent Shopify order reconciliation', () => {
         ),
     );
     await expect(readShopifyOrder(target, d)).rejects.toThrow('access_denied');
+  });
+  it('reports a Shopify-side or unrecognised GraphQL error on a 200 response as its own kind, not as an unsupported order shape', async () => {
+    // Discovery skips an unsupported shape after a few attempts; a provider error on an order only after a long streak.
+    const d = fixture();
+    for (const errors of [
+      [{ message: 'Internal error', extensions: { code: 'INTERNAL_SERVER_ERROR' } }],
+      [{ message: 'Something new', extensions: { code: 'SOMETHING_NEW' } }],
+      [{ message: 'No code' }],
+      'not a list',
+    ]) {
+      d.fetchImpl.mockImplementation(async () => new Response(JSON.stringify({ data: { order: order() }, errors })));
+      await expect(readShopifyOrder(target, d)).rejects.toThrow('provider_order_error');
+    }
   });
   it('preserves unavailable pending transaction timing without substituting creation or observation time', async () => {
     const d = fixture();

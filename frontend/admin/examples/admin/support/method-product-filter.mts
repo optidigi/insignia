@@ -1,4 +1,4 @@
-import type { MethodProduct } from './method-configuration.mts';
+import type { MethodProduct } from '../../../src/methods/method-configuration.mts';
 
 export type MethodProductSearchBy = 'title' | 'id' | 'all';
 

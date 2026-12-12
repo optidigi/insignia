@@ -53,7 +53,6 @@
     "per30Days": "per 30 dagen",
     "perYear": "per jaar",
     "standardPlanPrice": "Standaardprijs van abonnement",
-    "discount": "Korting",
     "trialEnds": "Proefperiode eindigt",
     "currentBillingPeriod": "Huidige factureringsperiode",
     "cancellationScheduled": "Annulering ingepland",
@@ -77,7 +76,6 @@
     "reopenAccess": "Open Insignia opnieuw via Shopify-beheercentrum om je toegang te controleren.",
     "verificationFailed": "De factureringsstatus kon niet worden gecontroleerd.",
     "developmentTerms": "Testvoorwaarden voor ontwikkeling",
-    "baseRate": "Basistarief vóór korting",
     "afterTrial": "Prijs na de proefperiode",
     "subscriptionRate": "Abonnementstarief",
     "chooseSubscription": "Kies een abonnement in Shopify om producten te publiceren en nieuwe personalisaties te accepteren.",
@@ -86,11 +84,6 @@
     "needsAttention": "Abonnement vereist aandacht",
     "standardRate_one": "{{amount}} per {{count}} dag",
     "standardRate_other": "{{amount}} per {{count}} dagen",
-    "percentageDiscount": "{{percentage}} korting op het basistarief",
-    "amountDiscount": "{{amount}} korting op het basistarief",
-    "remainingCycles_one": "Nog {{count}} factureringsperiode",
-    "remainingCycles_other": "Nog {{count}} factureringsperioden",
-    "discountEnds": "Eindigt op {{date}}",
     "standardPlanName": "Insignia Standard"
   },
   "merchantPermissions": {

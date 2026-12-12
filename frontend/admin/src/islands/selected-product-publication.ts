@@ -1,10 +1,10 @@
-import { variantPhotoCoverageIssues } from '../../examples/admin/support/placement-variant-photos.mts';
+import { variantPhotoCoverageIssues } from '../placement/placement-variant-photos.mts';
 import {
   type PlacementProduct,
   type PlacementValidationError,
   placementSetupIssue,
   validatePlacementProduct,
-} from '../../examples/admin/support/placement-workflow-model.mts';
+} from '../placement/placement-workflow-model.mts';
 
 export type PlacementPublicationIssue = {
   key: string;
@@ -13,6 +13,24 @@ export type PlacementPublicationIssue = {
   placementId?: string;
   groupKey?: string;
 };
+
+/**
+ * The draft, published setup and revision the product editor shows. The production
+ * container builds it from the merchant draft; the local preview reads it from tab storage.
+ */
+export type PlacementPublicationState = {
+  version: 1;
+  draft: PlacementProduct;
+  published: PlacementProduct | null;
+  revision: number;
+};
+
+/** What a publication port reports back to the product editor after one publish attempt. */
+export type PlacementPublishResult =
+  | { status: 'published'; state: PlacementPublicationState }
+  | { status: 'invalid'; issues: PlacementPublicationIssue[] }
+  | { status: 'conflict'; currentRevision: number }
+  | { status: 'storage-error'; reason: 'unavailable' | 'malformed-state' | 'write-failed' };
 
 export type PlacementPublicationReason =
   | PlacementValidationError

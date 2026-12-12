@@ -317,16 +317,6 @@ export function customerTranslationsCurrentOverlay(state: CustomerTranslationsSt
   return state.draftByLocale[state.selectedLocale] ?? emptyOverlay('en');
 }
 
-export function customerTranslationsFieldIssues(
-  state: CustomerTranslationsState,
-  key: string,
-  form: CustomerWordingForm,
-): CustomerTranslationsIssue[] {
-  return state.validationIssues.filter(
-    (issue) => issue.locale === state.selectedLocale && issue.key === key && issue.form === form,
-  );
-}
-
 export function isCustomerTranslationsSaving(state: CustomerTranslationsState): boolean {
   return state.saveSnapshot !== null;
 }

@@ -407,7 +407,11 @@ export function createPublicationActivation(input: {
     writeAuthorized();
     return decisionAt;
   }
-  async function held(session: ActivationSession): Promise<ProductAvailabilitySnapshot | null> {
+  /** `reuse`: the port's own read of the hold earlier in this step, with no write since (#656). */
+  async function held(
+    session: ActivationSession,
+    reuse?: ProductAvailabilitySnapshot,
+  ): Promise<ProductAvailabilitySnapshot | null> {
     const c = session.candidate;
     const hold = c.state.hold;
     if (!hold) return null;
@@ -425,7 +429,7 @@ export function createPublicationActivation(input: {
       await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
       return null;
     }
-    const observed = await input.availability.observe(c.availabilityScope, hold);
+    const observed = await input.availability.observe(c.availabilityScope, hold, reuse);
     if (
       observed.kind !== 'HELD' ||
       !observed.hold.held ||
@@ -447,12 +451,18 @@ export function createPublicationActivation(input: {
     await session.save({ ...c.state, kind: 'HELD', hold: { ...hold, held: hold.held ?? observed.hold.held } });
     return observed.current;
   }
+  /** #656: the Function release check and the projection read are independent, so they run together.
+   * Callers act on a release failure first, as when release was read before the projection. */
+  const releaseAndProjection = (c: ActivationCandidate) =>
+    Promise.allSettled([release(c), input.readiness.observeProjection(c)] as const);
   const coordinator = {
     async advance(identity: ActivationIdentity): Promise<ActivationResult> {
       try {
         // A fresh token exists only for this invocation, after durable acquisition intent commits.
         let dispatchAcquisition = false;
         let dispatchRestoration = false;
+        // #656: a restore's release and projection, read once before its claim commits in this advance.
+        let restorationReads: Awaited<ReturnType<typeof releaseAndProjection>> | null = null;
         let resumeAfterConcurrentActivation = false;
         const prepared = await input.store.locked(identity, async (session): Promise<ActivationResult | null> => {
           const c = session.candidate;
@@ -496,11 +506,9 @@ export function createPublicationActivation(input: {
             ) {
               const digest = activationDigest(receipt);
               if (claim.settledNoDispatchReceiptDigest !== digest) {
-                try {
-                  await release(c);
-                } catch {
-                  return result('ACTIVATED_RESTORATION_PENDING', c);
-                }
+                const reads = await releaseAndProjection(c);
+                if (reads[0].status === 'rejected') return result('ACTIVATED_RESTORATION_PENDING', c);
+                restorationReads = reads;
                 writeAuthorized();
                 await session.save({
                   ...c.state,
@@ -510,11 +518,9 @@ export function createPublicationActivation(input: {
               }
             }
             if (c.state.kind === 'RESTORATION_PENDING') {
-              try {
-                await release(c);
-              } catch {
-                return result('ACTIVATED_RESTORATION_PENDING', c);
-              }
+              const reads = await releaseAndProjection(c);
+              if (reads[0].status === 'rejected') return result('ACTIVATED_RESTORATION_PENDING', c);
+              restorationReads = reads;
               writeAuthorized();
               // Commit a one-use claim before any restore can be dispatched.
               // No later invocation can reconstruct this local capability from
@@ -552,13 +558,18 @@ export function createPublicationActivation(input: {
             return null;
           }
           if (c.state.hold) return null;
-          try {
-            await release(c);
-          } catch {
+          // #656: the release check and the pre-hold snapshot are independent reads, so they run
+          // together. A release failure still waits without a hold intent.
+          const [released, snapshot] = await Promise.allSettled([
+            release(c),
+            input.availability.snapshot(c.availabilityScope, c.productId),
+          ]);
+          if (released.status === 'rejected') {
             await session.save({ ...c.state, kind: 'WAITING_RELEASE' });
             return result('WAITING_RELEASE', c);
           }
-          const before = structuredClone(await input.availability.snapshot(c.availabilityScope, c.productId));
+          if (snapshot.status === 'rejected') throw snapshot.reason;
+          const before = structuredClone(snapshot.value);
           if (!snapshotShape(before) || !isAvailabilityV3(before) || !availabilityV3Qualified(before))
             throw new Error('Hold snapshot malformed or future intent unqualified');
           if (
@@ -599,15 +610,14 @@ export function createPublicationActivation(input: {
               await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
               return result('OPERATOR_HOLD', c);
             }
-            let restorationArtifact: Awaited<ReturnType<typeof release>>;
-            try {
-              restorationArtifact = await release(c);
-            } catch {
-              return result('ACTIVATED_RESTORATION_PENDING', c);
-            }
+            // Read together in this advance, just before the claim committed (#656).
+            if (restorationReads?.[0].status !== 'fulfilled') throw new Error('Missing restoration readiness');
+            const restorationArtifact = restorationReads[0].value;
+            const projected = restorationReads[1];
             let restorationProjection: { projection: unknown; observedAt: string };
             try {
-              const remote = await input.readiness.observeProjection(c);
+              if (projected.status === 'rejected') throw projected.reason;
+              const remote = projected.value;
               restorationProjection = remote;
               fresh(remote.observedAt, now(), input.maxObservationAgeMs);
               if (activationDigest(remote.projection) !== c.desiredProjectionDigest)
@@ -653,11 +663,13 @@ export function createPublicationActivation(input: {
                 return false;
               }
             };
+            // The restore's exact-held pre-write check reuses this observation: nothing wrote since (#656).
             const response = await input.availability.restore(
               c.availabilityScope,
               c.state.hold,
               observation.current,
               beforeSend,
+              observation.current,
             );
             const acknowledgementQualified = restorationAcknowledgementQualified(
               c.state.hold as AvailabilityHoldV3,
@@ -710,9 +722,10 @@ export function createPublicationActivation(input: {
             phase: c.phase,
           });
           let holdObservation: ProductAvailabilitySnapshot | null = null;
+          const deciding = c.phase === 'activation-pending' && c.status === 'observed';
           if (admission !== 'SAME_MODE') {
             if (!c.state.hold) return result('WAITING_HOLD', c);
-            let acquired = false;
+            let acquired: ProductAvailabilitySnapshot | undefined;
             if (dispatchAcquisition && c.state.kind === 'ACQUISITION_PENDING') {
               writeAuthorized();
               const observed = await input.availability.acquire(c.availabilityScope, c.state.hold);
@@ -723,7 +736,7 @@ export function createPublicationActivation(input: {
                 activationDigest(observed.hold.before) === activationDigest(c.state.hold.before)
               ) {
                 await session.save({ ...c.state, kind: 'HELD', hold: observed.hold });
-                acquired = true;
+                acquired = observed.current;
               } else {
                 const acknowledgement = observed.kind === 'CONFLICT' ? observed.acknowledgement : undefined;
                 await session.save({
@@ -738,25 +751,36 @@ export function createPublicationActivation(input: {
                 return result('OPERATOR_HOLD', c);
               }
             }
-            try {
-              holdObservation = await held(session);
-            } catch (error) {
-              // The owned acquisition receipt is evidence on its own. A follow-up read that
-              // observed nothing (e.g. Shopify throttling) must not roll it back; commit HELD
-              // and let the next invocation observe again.
-              if (acquired && error instanceof AvailabilityProviderUnavailableError)
-                return result('HELD', session.candidate);
-              throw error;
+            // An activation decision observes the hold once, after its projection read (below); every
+            // other step observes it here (#656). After an acquisition in this step, that observation
+            // reuses the acquisition's own held readback: nothing wrote since.
+            if (acquired || !deciding) {
+              try {
+                holdObservation = await held(session, acquired);
+              } catch (error) {
+                // The owned acquisition receipt is evidence on its own. A follow-up read that
+                // observed nothing (e.g. Shopify throttling) must not roll it back; commit HELD
+                // and let the next invocation observe again.
+                if (acquired && error instanceof AvailabilityProviderUnavailableError)
+                  return result('HELD', session.candidate);
+                throw error;
+              }
+              if (!holdObservation) return result('OPERATOR_HOLD', c);
+              c = session.candidate;
             }
-            if (!holdObservation) return result('OPERATOR_HOLD', c);
-            c = session.candidate;
           }
-          if (c.phase !== 'activation-pending' || c.status !== 'observed')
-            return result(admission === 'SAME_MODE' ? 'PUBLICATION_PENDING' : 'HELD', c);
-          let artifact: Awaited<ReturnType<typeof release>>;
-          try {
-            artifact = await release(c);
-          } catch {
+          if (!deciding) return result(admission === 'SAME_MODE' ? 'PUBLICATION_PENDING' : 'HELD', c);
+          const [released, projected] = await releaseAndProjection(c);
+          if (released.status === 'rejected') {
+            // A decision that has not observed its hold in this step still checks it before waiting for a
+            // release, so a hold broken outside Insignia becomes OPERATOR_HOLD during a Function-release
+            // outage (#656 review). Only this failure path adds the read; a successful decision observes
+            // the hold once, after its projection read.
+            if (admission !== 'SAME_MODE' && !holdObservation) {
+              holdObservation = await held(session);
+              if (!holdObservation) return result('OPERATOR_HOLD', c);
+              c = session.candidate;
+            }
             await session.save({ ...c.state, kind: 'WAITING_RELEASE' });
             return result('WAITING_RELEASE', c);
           }
@@ -766,13 +790,11 @@ export function createPublicationActivation(input: {
             keyId: c.selectedKeyId,
             acceptedDay: input.readiness.currentDay(c, at),
           });
-          let remote: { projection: unknown; observedAt: string };
-          try {
-            remote = await input.readiness.observeProjection(c);
-          } catch {
+          if (projected.status === 'rejected') {
             await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
             return result('OPERATOR_HOLD', c);
           }
+          const remote = projected.value;
           fresh(remote.observedAt, now(), input.maxObservationAgeMs);
           const digest = activationDigest(remote.projection);
           if (
@@ -783,20 +805,25 @@ export function createPublicationActivation(input: {
             await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
             return result('OPERATOR_HOLD', c);
           }
-          // Hold and Functions are reobserved after the potentially slow projection read, immediately before commit.
+          // Hold and Functions are reobserved after the potentially slow projection read, immediately
+          // before commit. The two reads are independent, so they run together (#656).
+          const [observedHold, rereleased] = await Promise.allSettled([
+            admission === 'SAME_MODE' ? null : held(session),
+            release(c),
+          ]);
+          if (observedHold.status === 'rejected') throw observedHold.reason;
           if (admission !== 'SAME_MODE') {
-            holdObservation = await held(session);
+            holdObservation = observedHold.value;
             if (!holdObservation) return result('OPERATOR_HOLD', c);
           }
-          try {
-            artifact = await release(c);
-          } catch {
+          if (rereleased.status === 'rejected') {
             await session.save({
               ...session.candidate.state,
               kind: 'WAITING_RELEASE',
             });
             return result('WAITING_RELEASE', session.candidate);
           }
+          const artifact = rereleased.value;
           fresh(remote.observedAt, now(), input.maxObservationAgeMs);
           if (holdObservation) fresh(holdObservation.observedAt, now(), input.maxObservationAgeMs);
           requireIssuanceReady({

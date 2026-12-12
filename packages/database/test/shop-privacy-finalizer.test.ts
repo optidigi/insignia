@@ -10,7 +10,7 @@ import { createPurchaseRepository } from '../src/repositories/purchase.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { openTestDatabase } from './support/postgres.js';
-import { purchaseFixture } from './support/purchase-fixture.js';
+import { purchaseFixture, unverifiedCustomizedLine } from './support/purchase-fixture.js';
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () => {
   let db: Awaited<ReturnType<typeof openTestDatabase>>;
@@ -513,7 +513,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
           complete: true,
           financialStatus: 'PAID',
           cancelledAt: null,
-          lines: [],
+          lines: [unverifiedCustomizedLine()],
           transactions: [],
           refunds: [],
         },

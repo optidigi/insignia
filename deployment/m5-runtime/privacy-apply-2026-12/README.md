@@ -3,7 +3,7 @@
 This runbook applies migrations 77–79 to the production database before shop `9931aca5` reaches its erasure deadline (19 December 2026, 02:12Z). The owner chose this path (P2) on 8 December 2026. The apply must finish by **17 December 2026, 12:00Z**. The [current state](../../../docs/delivery/state.md#active-assignment) owns the schedule and the gates.
 
 - **Scope:** database only. The production images stay on `7dc2d982`. Its worker already calls every function these migrations replace, with unchanged signatures.
-- **Writes:** this is a production database write. Production is [frozen](../../../docs/delivery/operating-model.md#effective-resource-scope); run it only after the owner's go for this window.
+- **Writes:** this is a production database write. It needs the owner's explicit go under the [operating model](../../../docs/delivery/operating-model.md#effective-resource-scope); run it only after that go for this window.
 - **Not included:** migration 80 (`20261208000300`, [#814](https://github.com/Optidigi/insignia/pull/814)) and the alert change in [#815](https://github.com/Optidigi/insignia/pull/815). They ship with the next full production release. The alert expectations below are for the `7dc2d982` worker.
 - **Evidence:** rehearsed twice on an isolated restore of a production checkpoint on 8 December 2026 (76 → 78, then 76 → 79). Staging has run schema 79 since 12:14:45Z on 8 December and schema 80 since 12:35:49Z. The rehearsal records stay with the operator, outside the repository.
 

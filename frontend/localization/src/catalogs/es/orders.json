@@ -9,6 +9,8 @@
     "selectionActions": "Acciones para los pedidos seleccionados",
     "productionSheets": "Hojas de producción",
     "downloadArtwork": "Descargar diseños",
+    "productionToolsProOnly": "Las hojas de producción y la descarga de diseños forman parte de Insignia Pro.",
+    "seePlansInBilling": "Ver planes en Facturación",
     "clearSelection": "Borrar selección",
     "clearFilters": "Borrar filtros",
     "viewProducts": "Ver productos",

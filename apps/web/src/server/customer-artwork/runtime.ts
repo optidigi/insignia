@@ -8,10 +8,6 @@ import { createCustomerArtworkRuntimeView } from './view.ts';
 
 let configured: CustomerArtworkHttpServices | undefined;
 let pending: Promise<CustomerArtworkHttpServices | undefined> | undefined;
-export function configureCustomerArtworkServices(services: CustomerArtworkHttpServices) {
-  if (configured) throw new Error('Customer artwork services already configured');
-  configured = services;
-}
 export async function customerArtworkServices(): Promise<CustomerArtworkHttpServices | undefined> {
   if (configured) return configured;
   if (!pending)

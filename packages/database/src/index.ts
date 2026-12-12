@@ -19,6 +19,8 @@ export {
 } from './repositories/publication-hold-operator.js';
 export {
   PURCHASE_RECEIPT_ATTEMPTS,
+  PURCHASE_RECEIPT_RETRY_BASE_SECONDS,
+  PURCHASE_RECEIPT_RETRY_CAP_SECONDS,
   type PurchaseDesignPayload,
   type PurchaseRecord,
   type PurchaseRepository,
@@ -26,7 +28,12 @@ export {
   PurchaseStateError,
   webhookIdParsingSupported,
 } from './repositories/purchase.js';
-export { assertPurchaseDiscoveryBudget, type PurchaseDiscoveryClaim } from './repositories/purchase-cursors.js';
+export {
+  assertPurchaseDiscoveryBudget,
+  type PurchaseDiscoveryClaim,
+  type PurchaseDiscoverySkip,
+  type PurchaseDiscoverySkipRetry,
+} from './repositories/purchase-cursors.js';
 export type {
   AcquisitionAttempt,
   AcquisitionIdentity,

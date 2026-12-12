@@ -35,9 +35,12 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 | `admin/src` | Merchant UI components, pages, browser workflows, reducers and styles |
 | `admin/examples/admin` | Optional local demo host, example orders/catalogs, fake responses and browser storage |
 | `admin/src/islands/SelectedProductEditor.tsx`, `SelectedProductContainer.tsx` | Selected product presentation and authenticated backend composition |
-| `admin/examples/admin/support/placement-*` | Shared selected presentation/reducers and explicit isolated example adapters |
+| `admin/src/placement` | Selected placement model, editor/dialog reducers, history, calibration, canvas helpers, variant photos, photo assignment, image usage, customer preview, setup copy and Method-manager state, plus the placement UI components and CSS (canvas, image picker, Method manager, variant photo panel, setup-copy dialog/review/destinations), used by production and the examples |
+| `admin/examples/admin/support/placement-*` | Local preview storage/publication adapters, setup-copy demo ports and entry, Method library, demo scenarios and the standalone placement preview |
 | `admin/src/islands/SelectedMethods.tsx`, `MethodsContainer.tsx` | Selected Methods presentation and authenticated catalogue composition |
-| `admin/examples/admin/support/method-*` | Shared selected Method helpers and explicit isolated example adapters |
+| `admin/src/methods` | Selected Method configuration, prices, index, summary, dialog and editor state used by production and the examples |
+| `admin/src/shared/decimal-input.mts` | Decimal parsing/formatting shared by price fields, Methods and the placement editor |
+| `admin/examples/admin/support/method-*` | Method demo catalog, fixtures, product setups and isolated example adapters |
 | `designer/src` | Selected light/dark customer configurator and its reducer/runtime |
 | `designer/src/demo`, preview shell and scenario files | Optional sample data, local upload/cart results and Shopify host stand-in |
 | `localization` | Shared English, Dutch, German, French, Spanish and Italian UI text and locale state |

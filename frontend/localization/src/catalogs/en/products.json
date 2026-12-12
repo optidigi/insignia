@@ -13,13 +13,17 @@
     "selectProduct": "Select {{productName}}",
     "copySetupAccessible": "Copy setup from another product",
     "copySetup": "Copy setup from…",
+    "copySetupProOnly": "Copy setup from… (Insignia Pro)",
+    "copySetupAccessibleProOnly": "Copy setup from another product (Insignia Pro)",
+    "seePlansInBilling": "See plans in Billing",
     "downloadSummary": "Download summary",
     "previewCustomization": "Preview customization",
     "selectionActions": "Actions for selected products",
     "clearSelection": "Clear selection",
     "firstPage": "First page",
     "showAll": "Show all products",
-    "clearFilter": "Clear configuration filter"
+    "clearFilter": "Clear configuration filter",
+    "keepSearching": "Keep searching"
   },
   "selection": {
     "selected_one": "{{formattedCount}} selected",
@@ -80,6 +84,7 @@
     "changeProductSearch": "Try another product name or clear your search.",
     "noProductsFound": "No products found",
     "noProductsYet": "No products yet",
-    "addInShopify": "Add a product in Shopify, then return here to set up customization."
+    "addInShopify": "Add a product in Shopify, then return here to set up customization.",
+    "laterPagesMayMatch": "Matching products may be on later pages. Keep searching to check the rest of your catalog."
   }
 }

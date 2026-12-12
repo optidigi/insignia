@@ -5,6 +5,7 @@ import { createWorkerFailureReporter } from './failure-detail.js';
 import {
   maintainCustomerPrivacy,
   maintainWebhookRetention,
+  recoverCustomerPrivacy,
   recoverPendingUninstalls,
   recoverUninstallPrivacy,
 } from './handlers.js';
@@ -16,8 +17,11 @@ export function createWorkerReconciliation(input: {
   core: DurableCore;
   queue: PgBossRuntime;
   artwork?: Pick<ReturnType<typeof createArtworkService>, 'cleanup'>;
-  usage?: { runOnce(): Promise<{ failed: number }>; stop(): Promise<void> };
-  purchases?: { recover(): Promise<unknown>; discoverChanges(): Promise<unknown> };
+  purchases?: {
+    recover(): Promise<unknown>;
+    discoverChanges(): Promise<unknown>;
+    retryDiscoverySkips?(): Promise<unknown>;
+  };
   lifecycle?: { runOnce(): Promise<void> };
   signingKeys?: { destroyExpired?(maximumRows?: number): Promise<number> };
   /** #466 B, absent when INSIGNIA_PUBLICATION_ABANDONMENT=off. */
@@ -63,11 +67,6 @@ export function createWorkerReconciliation(input: {
           try {
             await operation.run();
           } catch (error) {
-            // Reporting failures cannot become another cross-operation barrier.
-            try {
-              if (operation.errorClass === 'USAGE_QUALIFICATION_UNAVAILABLE')
-                input.queue.observability.metrics.usageQualification('failure');
-            } catch {}
             await reportFailure(operation.errorClass, error);
           }
         }
@@ -80,6 +79,10 @@ export function createWorkerReconciliation(input: {
   const maintenance = pass([
     { errorClass: 'UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE', run: () => recoverUninstallPrivacy(input.core) },
     {
+      errorClass: 'CUSTOMER_PRIVACY_RECOVERY_UNAVAILABLE',
+      run: () => recoverCustomerPrivacy(input.core, input.queue, held),
+    },
+    {
       errorClass: 'CUSTOMER_PRIVACY_CLEANUP_UNAVAILABLE',
       run: () => maintainCustomerPrivacy(input.core, input.queue, held),
     },
@@ -90,14 +93,6 @@ export function createWorkerReconciliation(input: {
     {
       errorClass: 'UNINSTALL_RECOVERY_UNAVAILABLE',
       run: () => recoverPendingUninstalls(input.core, input.queue, held),
-    },
-    {
-      errorClass: 'USAGE_QUALIFICATION_UNAVAILABLE',
-      run: async () => {
-        const summary = await input.usage?.runOnce();
-        if (summary && summary.failed > 0) throw new Error('USAGE_QUALIFICATION_UNAVAILABLE');
-        if (summary) input.queue.observability.metrics.usageQualification('success');
-      },
     },
     { errorClass: 'PURCHASE_PAYLOAD_CLEANUP_UNAVAILABLE', run: () => input.core.purchases?.cleanupDue(100) },
     { errorClass: 'ARTWORK_CLEANUP_UNAVAILABLE', run: () => input.artwork?.cleanup(20) },
@@ -129,6 +124,7 @@ export function createWorkerReconciliation(input: {
   const purchases = pass([
     { errorClass: 'PURCHASE_RECOVERY_UNAVAILABLE', run: () => input.purchases?.recover() },
     { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.discoverChanges() },
+    { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.retryDiscoverySkips?.() },
   ]);
   const runOnce = () => {
     if (stopped) return Promise.resolve();
@@ -140,11 +136,7 @@ export function createWorkerReconciliation(input: {
     runOnce,
     async stop() {
       stopped = true;
-      try {
-        await input.usage?.stop();
-      } finally {
-        await Promise.all([maintenance(), purchases()]);
-      }
+      await Promise.all([maintenance(), purchases()]);
     },
   };
 }

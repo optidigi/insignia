@@ -4,6 +4,8 @@ import {
   type ConfigRejectionCode,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
 
+export { EDIT_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
+
 type Translate = AdminLocaleSnapshot['t'];
 
 /**
@@ -89,6 +91,8 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate): s
       return t('editor:placementWorkflowPreview.configRejection.publicationIncomplete', { reason: rejection.reason });
     case 'PLAN_FEATURE_REQUIRED':
       return t('editor:placementWorkflowPreview.configRejection.planFeatureRequired');
+    case 'LOGO_LATER_PLAN_REQUIRED':
+      return t('editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired');
     case 'PUBLICATION_UNAVAILABLE':
       return t('editor:placementWorkflowPreview.configRejection.publicationUnavailable');
     case 'PUBLICATION_ANCHOR_CONFLICT':

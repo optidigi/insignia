@@ -1030,3 +1030,563 @@ test('an accepted publish still in progress after the overall bound keeps custod
   );
   assert.equal(f.sent.length, 61);
 });
+
+/** #713: a product without a configuration; `create` answers with the given shape. */
+function firstSave(created: 'versioned' | 'legacy', saves: ('reject' | 'ok')[] = ['ok']) {
+  const sent: string[] = [];
+  const bodies: Record<string, unknown>[] = [];
+  const createHeaders: (string | null)[] = [];
+  let exists = false;
+  let version = '1';
+  const createdDraft = { ...draft, geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', variantImages: [], placements: [] }], steps: [] } };
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) {
+      sent.push('GET preferences');
+      return preferences;
+    }
+    if (!init) {
+      sent.push('GET config');
+      if (!exists) return { product, config: null };
+      const view = configView(version);
+      return { ...view, config: { ...view.config, draft: version === '1' ? createdDraft : view.config.draft } };
+    }
+    const body = JSON.parse(String(init.body));
+    bodies.push(body);
+    sent.push(`${init.method} ${body.action}`);
+    if (body.action === 'create') {
+      createHeaders.push(new Headers(init.headers).get('X-Insignia-Create-Result'));
+      exists = true;
+      return created === 'versioned'
+        ? { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft: createdDraft }
+        : { kind: 'created', configId: 'config-1' };
+    }
+    if (body.action === 'reconcile') return { kind: 'resolved' };
+    if (saves.shift() === 'reject')
+      throw Object.assign(new Error('Review the configuration validation errors before saving or publishing.'), {
+        status: 422,
+        code: 'SETUP_SIZE_INVALID',
+        noEffect: true,
+      });
+    version = '2';
+    return { kind: 'saved', draftVersion: '2' };
+  };
+  return { request, sent, bodies, createHeaders };
+}
+
+test('#713: a first save sends its create answer straight to the save, with no editor read in between', async () => {
+  const f = fixture();
+  const server = firstSave('versioned');
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  server.sent.length = 0;
+  const view = await client.save(setup);
+  assert.deepEqual(server.sent, ['POST create', 'PUT save', 'GET config']);
+  const save = server.bodies.find((body) => body.action === 'save');
+  assert.equal(save?.configId, 'config-1');
+  assert.equal(save?.draftVersion, '1');
+  assert.deepEqual(MerchantDraftSchema.parse(save?.draft).selectedSetup, setup);
+  assert.equal(MerchantDraftSchema.parse(save?.draft).shopCurrency, 'USD');
+  assert.equal(view.config?.draftVersion, '2');
+  assert.equal(client.hasPending(), false);
+  assert.deepEqual(server.createHeaders, ['version']);
+});
+
+test('#713: a readback that shows another configuration or installation than create returned disposes the editor', async () => {
+  for (const changed of [{ configId: 'config-2' }, { installationGeneration: '2' }]) {
+    const f = fixture();
+    const server = firstSave('versioned');
+    let created = false;
+    const request = async (path: string, init?: RequestInit) => {
+      const answer = await server.request(path, init);
+      if (init && JSON.parse(String(init.body)).action === 'create') created = true;
+      if (created && !init && !path.endsWith('preferences'))
+        return { ...answer, config: { ...(answer as { config: object }).config, ...changed } };
+      return answer;
+    };
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
+    await client.load();
+    await assert.rejects(client.save(setup), /Product installation changed/);
+    await assert.rejects(client.load(), /no longer available/);
+  }
+});
+
+test('#713: a create answer from an older receipt still reads the created configuration before saving', async () => {
+  const f = fixture();
+  const server = firstSave('legacy');
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  server.sent.length = 0;
+  await client.save(setup);
+  assert.deepEqual(server.sent, ['POST create', 'GET config', 'PUT save', 'GET config']);
+  assert.equal(server.bodies.find((body) => body.action === 'save')?.draftVersion, '1');
+});
+
+test('#713: when the first save after a create is rejected, the next save saves the created configuration', async () => {
+  const f = fixture();
+  const server = firstSave('versioned', ['reject', 'ok']);
+  const keys = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => keys.shift()! });
+  await client.load();
+  await assert.rejects(client.save(setup), { status: 422 });
+  server.sent.length = 0;
+  await client.save({ ...setup, product: { ...setup.product, title: 'Corrected' } });
+  assert.deepEqual(server.sent, ['PUT save', 'GET config']);
+  assert.equal(server.bodies.filter((body) => body.action === 'create').length, 1);
+});
+
+/** #713: a product with a configuration; records each request and can answer writes with a denial. */
+function repeatSave(input: { canEdit?: boolean; denySave?: 401 | 403 } = {}) {
+  const sent: string[] = [];
+  const authorities: (string | null)[] = [];
+  let canEdit = input.canEdit ?? true;
+  let version = '1';
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) {
+      sent.push('GET preferences');
+      return { ...preferences, canEdit };
+    }
+    if (!init) {
+      sent.push('GET config');
+      return configView(version);
+    }
+    const body = JSON.parse(String(init.body));
+    sent.push(`${init.method} ${body.action}`);
+    authorities.push(new Headers(init.headers).get('X-Insignia-Setup-Authority'));
+    if (input.denySave) throw Object.assign(new Error('Edit permission required'), { status: input.denySave });
+    version = String(Number(version) + 1);
+    return { kind: 'saved', draftVersion: version };
+  };
+  return {
+    request,
+    sent,
+    authorities,
+    revoke: () => {
+      canEdit = false;
+    },
+  };
+}
+
+test('#713: a repeat save sends the save first, with no preferences read before it', async () => {
+  const f = fixture();
+  const server = repeatSave();
+  const keys = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => keys.shift()! });
+  await client.load();
+  assert.deepEqual(server.sent, ['GET preferences', 'GET config']);
+  server.sent.length = 0;
+  await client.save(setup);
+  await client.save({ ...setup, product: { ...setup.product, title: 'Second' } });
+  assert.deepEqual(server.sent, ['PUT save', 'GET config', 'PUT save', 'GET config']);
+  // The server checks the authority the editor loaded, on every write.
+  assert.deepEqual(server.authorities, [preferences.authority, preferences.authority]);
+});
+
+test('#713: without edit permission at load, or as a later status read observed, a save sends nothing', async () => {
+  const f = fixture();
+  const readOnly = repeatSave({ canEdit: false });
+  const blocked = createSelectedProductClient({ productId: product.id, storage: f.storage, request: readOnly.request, newKey: () => key });
+  await blocked.load();
+  readOnly.sent.length = 0;
+  await assert.rejects(blocked.save(setup), /Edit permission required/);
+  assert.deepEqual(readOnly.sent, []);
+  assert.equal(blocked.hasPending(), false);
+
+  const server = repeatSave();
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  server.revoke();
+  await client.peek();
+  server.sent.length = 0;
+  await assert.rejects(client.save(setup), /Edit permission required/);
+  assert.deepEqual(server.sent, []);
+  assert.equal(client.hasPending(), false);
+});
+
+for (const status of [401, 403] as const)
+  test(`#713: a save the server refuses with ${status} disposes the editor and keeps no private draft`, async () => {
+    const f = fixture();
+    const server = repeatSave({ denySave: status });
+    let cleared = 0;
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      request: server.request,
+      newKey: () => key,
+      onDenied: () => {
+        cleared++;
+      },
+    });
+    await client.load();
+    server.sent.length = 0;
+    await assert.rejects(client.save(setup), { status });
+    assert.deepEqual(server.sent, ['PUT save']);
+    assert.equal(cleared, 1);
+    const marker = JSON.parse(f.storage.getItem(`insignia:selected-product-write:v1:${preferences.shop}:${product.id}`)!);
+    assert.equal(marker.requiresReconciliation, true);
+    assert.equal(marker.key, key);
+    assert.equal('setup' in marker, false);
+    assert.equal('draft' in marker, false);
+    server.sent.length = 0;
+    await assert.rejects(client.save(setup), /Load product before saving/);
+    await assert.rejects(client.load(), /no longer available/);
+    assert.deepEqual(server.sent, []);
+  });
+
+type Answer = 'ok' | 'permission' | 'network' | 'resend' | 403;
+/** #713: a session whose writes answer from a script, per action; an unscripted write succeeds. */
+function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?: Answer[] }, configured = true) {
+  const sent: string[] = [];
+  let canEdit = true;
+  let exists = configured;
+  let version = '1';
+  let lost = false;
+  let authority = preferences.authority;
+  let preferencesFailure: 'network' | null = null;
+  const request = async (path: string, init?: RequestInit) => {
+    if (lost) throw Object.assign(new Error('Authentication required'), { status: 401 });
+    if (path.endsWith('preferences')) {
+      sent.push('GET preferences');
+      if (preferencesFailure) throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
+      return { ...preferences, authority, canEdit };
+    }
+    if (!init) {
+      sent.push('GET config');
+      return exists ? configView(version) : { product, config: null };
+    }
+    const body = JSON.parse(String(init.body));
+    sent.push(`${init.method} ${body.action}`);
+    const answer = (script[body.action as 'create' | 'save' | 'publish'] ?? []).shift() ?? 'ok';
+    if (answer === 'permission') {
+      canEdit = false; // The session now lacks edit permission, as the route's refusal says.
+      // The route's refusal before any effect, for a session that can still read (apps/web admin http.ts).
+      throw Object.assign(new Error('Edit permission required'), { status: 403, code: 'EDIT_PERMISSION_REQUIRED' });
+    }
+    if (answer === 403) throw Object.assign(new Error('Current setup authority required'), { status: 403 });
+    if (answer === 'network') throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
+    if (body.action === 'create') {
+      exists = true;
+      return { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft };
+    }
+    if (body.action === 'save') {
+      version = String(Number(version) + 1);
+      return { kind: 'saved', draftVersion: version };
+    }
+    if (answer === 'resend') return { kind: 'resend', minimumValidityMs: 60_000 };
+    return { kind: 'accepted', state: 'PENDING' };
+  };
+  return {
+    request,
+    sent,
+    setCanEdit: (value: boolean) => {
+      canEdit = value;
+    },
+    loseSession: () => {
+      lost = true;
+    },
+    changeAuthority: () => {
+      authority = 'b'.repeat(64);
+    },
+    failPreferences: () => {
+      preferencesFailure = 'network';
+    },
+  };
+}
+const custodyKey = `insignia:selected-product-write:v1:${preferences.shop}:${product.id}`;
+function session(server: ReturnType<typeof scriptedSession>, storage = fixture().storage) {
+  const events = { denied: 0, permission: [] as boolean[] };
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage,
+    request: server.request,
+    newKey: () => key,
+    wait: async () => undefined,
+    onDenied: () => {
+      events.denied++;
+    },
+    onEditPermission: (value) => {
+      events.permission.push(value);
+    },
+  });
+  return { client, events, storage };
+}
+
+const permissionCases: [string, Parameters<typeof scriptedSession>[0], boolean, string[], string[]][] = [
+  ['a save', { save: ['permission'] }, true, ['PUT save', 'GET preferences'], ['PUT save', 'GET config']],
+  ['a first save (create)', { create: ['permission'] }, false, ['POST create', 'GET preferences'], ['POST create', 'PUT save', 'GET config']],
+  ['the save after a create', { save: ['permission'] }, false, ['POST create', 'PUT save', 'GET config', 'GET preferences'], ['PUT save', 'GET config']],
+];
+for (const [label, script, configured, sent, resent] of permissionCases)
+  test(`#713: ${label} refused for lost edit permission keeps the editor and its draft, with no custody`, async () => {
+    const server = scriptedSession(script, configured);
+    const { client, events, storage } = session(server);
+    await client.load();
+    server.sent.length = 0;
+    await assert.rejects(client.save(setup), /^Error: Edit permission required$/);
+    assert.deepEqual(server.sent, sent);
+    // Not disposed: no denial, nothing stored to reconcile, and the editor can still read.
+    assert.equal(events.denied, 0);
+    assert.deepEqual(events.permission, [false]);
+    assert.equal(storage.getItem(custodyKey), null);
+    assert.equal(client.hasPending(), false);
+    server.sent.length = 0;
+    // The recorded permission now refuses a save before any request.
+    await assert.rejects(client.save(setup), /Edit permission required/);
+    assert.deepEqual(server.sent, []);
+    // Permission returns: a status read restores it, and the same draft saves (the created configuration, once).
+    server.setCanEdit(true);
+    await client.peek();
+    assert.deepEqual(events.permission, [false, true]);
+    server.sent.length = 0;
+    await client.save(setup);
+    assert.deepEqual(server.sent, resent);
+    assert.equal(client.hasPending(), false);
+  });
+
+test('#713: a publish refused for lost edit permission after its save keeps the editor, with no custody', async () => {
+  const server = scriptedSession({ publish: ['permission'] });
+  const { client, events, storage } = session(server);
+  await client.load();
+  server.sent.length = 0;
+  await assert.rejects(client.publish(setup), /Edit permission required/);
+  assert.deepEqual(server.sent, ['PUT save', 'GET config', 'POST publish', 'GET preferences']);
+  assert.equal(events.denied, 0);
+  assert.equal(storage.getItem(custodyKey), null);
+});
+
+test('#713: a permission refusal for a key already sent keeps its custody, for Retry once permission returns', async () => {
+  // The resent publish: its first send was answered, so the publication may already be under way.
+  const resent = scriptedSession({ publish: ['resend', 'permission'] });
+  const first = session(resent);
+  await first.client.load();
+  await assert.rejects(first.client.publish(setup), /Edit permission required/);
+  assert.equal(first.events.denied, 0);
+  assert.equal(JSON.parse(first.storage.getItem(custodyKey)!).stage, 'publish');
+  assert.equal(first.client.hasPending(), true);
+
+  // A Retry of a save whose reply was lost: the original may have committed.
+  const lost = scriptedSession({ save: ['network', 'permission'] });
+  const second = session(lost);
+  await second.client.load();
+  await assert.rejects(second.client.save(setup), /Failed to fetch/);
+  await assert.rejects(second.client.retry(), /Edit permission required/);
+  assert.equal(second.events.denied, 0);
+  const journal = JSON.parse(second.storage.getItem(custodyKey)!);
+  assert.equal(journal.key, key);
+  assert.equal('setup' in journal, true);
+});
+
+test('#713: a save with no answer keeps its custody, and a later session loss reduces it to a marker', async () => {
+  const server = scriptedSession({ save: ['network'] });
+  const { client, events, storage } = session(server);
+  await client.load();
+  await assert.rejects(client.save(setup), /Failed to fetch/);
+  assert.equal(client.hasPending(), true);
+  assert.equal(JSON.parse(storage.getItem(custodyKey)!).key, key);
+  // Authority lost (not edit permission alone): the status read disposes and keeps the operation identity only.
+  server.loseSession();
+  await assert.rejects(client.peek());
+  assert.equal(events.denied, 1);
+  const marker = JSON.parse(storage.getItem(custodyKey)!);
+  assert.equal(marker.requiresReconciliation, true);
+  assert.equal(marker.key, key);
+  assert.equal('setup' in marker, false);
+});
+
+test('#713: an authority 403 on a save still disposes the editor and keeps only a marker', async () => {
+  const server = scriptedSession({ save: [403] });
+  const { client, events, storage } = session(server);
+  await client.load();
+  await assert.rejects(client.save(setup), { status: 403 });
+  assert.equal(events.denied, 1);
+  assert.deepEqual(events.permission, []);
+  assert.equal(JSON.parse(storage.getItem(custodyKey)!).requiresReconciliation, true);
+});
+
+test('#713: a permission refusal re-verifies authority once, and a changed authority disposes the editor', async () => {
+  const server = scriptedSession({ save: ['permission'] });
+  const { client, events, storage } = session(server);
+  await client.load();
+  server.changeAuthority();
+  server.sent.length = 0;
+  await assert.rejects(client.save(setup), /Selected setup authority changed/);
+  assert.deepEqual(server.sent, ['PUT save', 'GET preferences']);
+  assert.equal(events.denied, 1);
+  await assert.rejects(client.save(setup), /Load product before saving/);
+});
+
+test('#713: a permission refusal with the same authority keeps the draft, and an unreadable verify keeps the editor', async () => {
+  const same = scriptedSession({ save: ['permission'] });
+  const first = session(same);
+  await first.client.load();
+  await assert.rejects(first.client.save(setup), /^Error: Edit permission required$/);
+  assert.equal(first.events.denied, 0);
+  assert.deepEqual(first.events.permission, [false]);
+  assert.equal(first.storage.getItem(custodyKey), null);
+
+  const offline = scriptedSession({ save: ['permission'] });
+  const second = session(offline);
+  await second.client.load();
+  offline.failPreferences();
+  await assert.rejects(second.client.save(setup), /^Error: Edit permission required$/);
+  assert.equal(second.events.denied, 0);
+  assert.deepEqual(second.events.permission, [false]);
+
+  const lost = scriptedSession({ save: ['permission'] });
+  const third = session(lost);
+  await third.client.load();
+  lost.loseSession();
+  await assert.rejects(third.client.save(setup), { status: 401 });
+  assert.equal(third.events.denied, 1);
+});
+
+/** #914: a new setup with one library Method, as the editor sends it before any save. */
+const libraryMethodId = '22222222-2222-4222-8222-222222222222';
+const newLibrarySetup = SelectedProductSetupSchema.parse({
+  ...setup,
+  product: {
+    ...setup.product,
+    methods: [{ id: libraryMethodId, name: 'Print', pricing: 'fixed', amount: '3.50' }],
+    views: [
+      {
+        id: 'front',
+        name: 'Front',
+        imageUrl: '',
+        imageWidth: 100,
+        imageHeight: 100,
+        placements: [
+          {
+            id: 'chest',
+            name: 'Chest',
+            rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 },
+            widthCm: '1',
+            heightCm: '1',
+            methodIds: [libraryMethodId],
+            sizes: [{ id: 'small', name: 'Small', widthPercent: '50', prices: {} }],
+            logoLaterAllowed: true,
+          },
+        ],
+      },
+    ],
+  },
+  methodBindings: {
+    [libraryMethodId]: {
+      catalogMethodId: libraryMethodId,
+      observedVersion: '1',
+      name: { source: 'catalog', value: 'Print' },
+      explanation: { source: 'catalog', value: 'Full colour' },
+      translations: { nl: { name: { source: 'catalog', value: 'Druk' } } },
+      prices: {
+        default: { source: 'catalog', value: '3.50' },
+        '["chest","small"]': { source: 'catalog', value: '3.50' },
+      },
+      review: null,
+    },
+  },
+});
+/** The form the server's save stores for `newLibrarySetup` when the library still matches the editor's view: it adds
+ * the Method's explanation and translations and the bound cell price from the binding. */
+function reconciledLibrarySetup() {
+  const stored = structuredClone(newLibrarySetup);
+  stored.product.methods[0] = {
+    ...stored.product.methods[0]!,
+    explanation: 'Full colour',
+    translations: { nl: { name: 'Druk' } },
+  };
+  stored.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '3.50';
+  return stored;
+}
+/** A product with no configuration: the first publish creates, saves and then publishes. `stored` is what the save
+ * persists for the draft it receives. */
+function firstPublish(stored: (sent: ReturnType<typeof SelectedProductSetupSchema.parse>) => unknown) {
+  const sent: string[] = [];
+  let exists = false;
+  let version = '1';
+  let selectedSetup: unknown;
+  let published = false;
+  const createdDraft = {
+    ...draft,
+    geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', variantImages: [], placements: [] }], steps: [] },
+  };
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) return preferences;
+    if (!init) {
+      if (!exists) return { product, config: null };
+      const view = configView(version, published ? 'ACTIVE' : 'DRAFT');
+      const value = {
+        ...view,
+        config: { ...view.config, draft: selectedSetup ? { ...draft, selectedSetup } : createdDraft },
+      };
+      if (published) {
+        value.config.publishedSetup = selectedSetup as typeof setup;
+        value.config.publication.revisionId = 'new-revision';
+        value.config.publication.activeRevisionId = 'new-revision';
+        value.config.publication.sourceDraftVersion = '2';
+      }
+      return value;
+    }
+    const body = JSON.parse(String(init.body));
+    sent.push(`${init.method} ${body.action}`);
+    if (body.action === 'create') {
+      exists = true;
+      return { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft: createdDraft };
+    }
+    if (body.action === 'save') {
+      selectedSetup = stored(SelectedProductSetupSchema.parse(MerchantDraftSchema.parse(body.draft).selectedSetup));
+      version = '2';
+      return { kind: 'saved', draftVersion: '2' };
+    }
+    published = true;
+    return { kind: 'accepted', state: 'ACTIVE', revisionId: 'new-revision' };
+  };
+  return { request, sent };
+}
+
+test('#914: publishing a new unsaved setup saves and publishes it in one request, though the save fills the Method from its binding', async () => {
+  const f = fixture();
+  const server = firstPublish(() => reconciledLibrarySetup());
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  const view = await client.publish(newLibrarySetup);
+  assert.deepEqual(server.sent, ['POST create', 'PUT save', 'POST publish']);
+  assert.equal(view.config?.publication.state, 'ACTIVE');
+  assert.equal(client.hasPending(), false);
+});
+
+test('#914: a first publish whose save changed an inherited default still stops for review, with no publish request', async () => {
+  for (const change of ['binding', 'product'] as const) {
+    const f = fixture();
+    const server = firstPublish(() => {
+      const stored = reconciledLibrarySetup();
+      if (change === 'binding') {
+        // The library price changed after the editor loaded it: the save applies the new inherited price.
+        stored.methodBindings[libraryMethodId]!.observedVersion = '2';
+        stored.methodBindings[libraryMethodId]!.prices.default = { source: 'catalog', value: '4.00' };
+        stored.methodBindings[libraryMethodId]!.prices['["chest","small"]'] = { source: 'catalog', value: '4.00' };
+      }
+      stored.product.methods[0]!.amount = '4.00';
+      stored.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '4.00';
+      return stored;
+    });
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    await client.load();
+    await assert.rejects(client.publish(newLibrarySetup), /Inherited defaults changed/);
+    assert.deepEqual(server.sent, ['POST create', 'PUT save']);
+    assert.equal(client.hasPending(), false);
+  }
+});
+
+test('#914: a value the editor sent and the save replaced from the binding still stops for review', async () => {
+  for (const sent of ['cell price', 'translations', 'explanation'] as const) {
+    const f = fixture();
+    // The editor shows its own value, but the binding the save applies holds another.
+    const sentSetup = structuredClone(newLibrarySetup);
+    if (sent === 'cell price') sentSetup.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '5.00';
+    else if (sent === 'translations') sentSetup.product.methods[0]!.translations = { nl: { name: 'Bedrukking' } };
+    else sentSetup.product.methods[0]!.explanation = 'Mine';
+    const server = firstPublish(() => reconciledLibrarySetup());
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    await client.load();
+    await assert.rejects(client.publish(sentSetup), /Inherited defaults changed/);
+    assert.deepEqual(server.sent, ['POST create', 'PUT save']);
+  }
+});

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { guardedMigrationSql, readMigrations } from './guarded-migration.mts';
+import { guardedMigrationSql, marksManualApply, readMigrations } from './guarded-migration.mts';
 
 const migrationsDir = fileURLToPath(new URL('../../packages/database/migrations/', import.meta.url));
 const migrations = readMigrations(migrationsDir);
@@ -72,6 +72,99 @@ test('a migration that opts out of transactions, or lacks its up block, is refus
     assert.ok(variant.includes('SELECT 1;') && !variant.includes('DROP TABLE'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a migration marked for manual apply is refused unless the operator allows it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'insignia-guarded-manual-'));
+  try {
+    writeFileSync(join(dir, '20260101000000_a.sql'), '-- migrate:up\nSELECT 1;\n-- migrate:down\n');
+    writeFileSync(
+      join(dir, '20260101000100_b.sql'),
+      '-- insignia:manual-apply needs a role from private custody\n-- migrate:up\nSELECT 2;\n-- migrate:down\n',
+    );
+    writeFileSync(join(dir, '20260101000200_c.sql'), '-- migrate:up\nSELECT 3;\n-- migrate:down\n');
+    const local = readMigrations(dir);
+    assert.throws(
+      () => guardedMigrationSql(local, { rows: '1', last: '20260101000000' }),
+      /20260101000100_b\.sql is marked insignia:manual-apply/,
+    );
+    const manual = guardedMigrationSql(local, { rows: '1', last: '20260101000000', allowManual: true });
+    assert.equal(manual.version, '20260101000100');
+    assert.ok(manual.sql.includes('SELECT 2;'));
+    // A file without the marker gives the same SQL either way.
+    assert.equal(
+      guardedMigrationSql(local, { rows: '2', last: '20260101000100' }).sql,
+      guardedMigrationSql(local, { rows: '2', last: '20260101000100', allowManual: true }).sql,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('no shipped migration carries the manual-apply marker, so staging applies them all automatically', () => {
+  assert.deepEqual(
+    migrations.filter(({ source }) => marksManualApply(source)).map(({ file }) => file),
+    [],
+  );
+});
+
+test('the manual-apply marker fails closed: any spelling anywhere in the file is refused', () => {
+  const first = { version: '20260101000000', file: '20260101000000_a.sql', source: '-- migrate:up\nSELECT 1;\n' };
+  for (const source of [
+    '-- migrate:up\n-- unlike -- insignia:manual-apply, this runs automatically\nSELECT 2;\n',
+    '-- insignia:manual-apply: needs psql variables\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual-apply.\n-- migrate:up\nSELECT 2;\n',
+    '-- INSIGNIA:MANUAL-APPLY\n-- migrate:up\nSELECT 2;\n',
+    '-- migrate:up\n    -- insignia:manual-apply\nSELECT 2;\n',
+    '﻿-- insignia:manual-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia: manual-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual_apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia : manual apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manualapply\n-- migrate:up\nSELECT 2;\n',
+    '/* insignia:manual-apply */\n-- migrate:up\nSELECT 2;\n',
+    '-- migrate:up\nSELECT 2; /* Insignia:Manual-Apply */\n',
+    '-- insignia manual-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia::manual-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual - apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual\u2013apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual\u00adapply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual\u200bapply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual\u200b-apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:manual-\n-- apply\n-- migrate:up\nSELECT 2;\n',
+    '-- insignia:\uff4d\uff41\uff4e\uff55\uff41\uff4c-apply\n-- migrate:up\nSELECT 2;\n',
+  ]) {
+    assert.ok(marksManualApply(source), JSON.stringify(source));
+    const next = { version: '20260101000100', file: '20260101000100_b.sql', source };
+    assert.throws(
+      () => guardedMigrationSql([first, next], { rows: '1', last: '20260101000000' }),
+      /is marked insignia:manual-apply/,
+      JSON.stringify(source),
+    );
+    assert.ok(guardedMigrationSql([first, next], { rows: '1', last: '20260101000000', allowManual: true }).sql);
+  }
+});
+
+test('--allow-manual is passed through by the command, and anything but the two options is refused', () => {
+  const script = fileURLToPath(new URL('./guarded-migration.mts', import.meta.url));
+  const both = spawnSync(process.execPath, [script, '2', second, '--allow-manual', '--dry-run'], { encoding: 'utf8' });
+  assert.equal(both.status, 0, both.stderr);
+  assert.equal(both.stdout, guardedMigrationSql(migrations, { rows: '2', last: second, dryRun: true }).sql);
+  for (const args of [
+    ['2', second, '--force'],
+    ['2', second, '--allow-manual=1'],
+    ['2', second, '-n'],
+    ['2', second, ''],
+    ['--dry-run', '2', second],
+    ['--allow-manual', '2', second],
+    ['-n', '2', second],
+    ['', '2', second],
+    ['2', '-n', second],
+  ]) {
+    const refused = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+    assert.equal(refused.status, 2, JSON.stringify(args));
+    assert.equal(refused.stdout, '');
+    assert.match(refused.stderr, /Usage: /);
   }
 });
 
@@ -142,8 +235,11 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
     assert.match(wrong.stderr, /ledger guard/);
     run(viaGuard, guardedMigrationSql(migrations, { rows: '1', last: first, dryRun: true }).sql);
     assert.match(ledger(viaGuard), new RegExp(`^\\s*${first}\\s*$`, 'm'));
-    for (let index = 1; index < migrations.length; index += 1)
-      run(viaGuard, guardedMigrationSql(migrations, { rows: String(index), last: versions[index - 1] ?? '' }).sql);
+    // A migration marked for manual apply is applied by hand with --allow-manual; the schema must still match.
+    for (let index = 1; index < migrations.length; index += 1) {
+      const expected = { rows: String(index), last: versions[index - 1] ?? '', allowManual: true };
+      run(viaGuard, guardedMigrationSql(migrations, expected).sql);
+    }
     assert.equal(ledger(viaGuard), ledger(viaDbmate));
     // Same tables, columns, constraints, indexes, functions, roles' grants and policies.
     const catalog = `SELECT md5(string_agg(item, E'\\n' ORDER BY item)) FROM (

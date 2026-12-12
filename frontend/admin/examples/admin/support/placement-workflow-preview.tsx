@@ -2,10 +2,10 @@
 import { render } from 'preact';
 import { useAdminLocale, AdminLocaleProvider, getAdminLocaleController } from '../../../src/shared/admin-i18n.js';
 import { PlacementEditor } from '../../../src/islands/SelectedProductEditor.tsx';
-import { placementProductSchema } from './placement-workflow-model.mts';
+import { placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 import { readPlacementPreviewProduct, readPlacementPreviewState, readPlacementSetupExample, writePlacementPreviewProduct } from './placement-preview-storage.mts';
 import { publishPlacementPreviewProduct } from './placement-publication.mts';
-import { launchCustomerPreview } from './placement-customer-preview.mts';
+import { launchCustomerPreview } from '../../../src/placement/placement-customer-preview.mts';
 import { createPlacementPreviewMethod, loadPlacementMethodCatalog } from './placement-method-library.mts';
 import { createDemoPlacementSetupCopyPorts } from './placement-setup-copy-demo.mts';
 import { applyPlacementSetupExample } from './placement-workflow-examples.mts';

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   initialPlacementWorkspaceState,
   placementWorkspaceReducer,
-} from '../../examples/admin/support/placement-workflow-state.mts';
+} from '../../src/placement/placement-workflow-state.mts';
 
 const oldImage = 'https://cdn.example/front.jpg?v=1';
 const newImage = 'https://cdn.example/front.jpg?v=2';

@@ -89,6 +89,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       readDataRequest: unexpected,
       exportOrder: unexpected,
       processInbox: unexpected,
+      recoverPending: unexpected,
       ...overrides.customerPrivacy,
     },
     usageLedger: {
@@ -124,6 +125,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       claimPurchaseDiscovery: unexpected,
       completePurchaseDiscovery: unexpected,
       failPurchaseDiscovery: unexpected,
+      claimPurchaseDiscoverySkips: unexpected,
+      resolvePurchaseDiscoverySkip: unexpected,
       ...overrides.purchases,
     },
     buyers: {
@@ -313,6 +316,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       replaceClaim: unexpected,
       releaseClaim: unexpected,
       markReauthRequired: unexpected,
+      markRefusedReauthRequired: unexpected,
+      markAccessRejected: unexpected,
       metadata: unexpected,
       ...overrides.credentials,
     },

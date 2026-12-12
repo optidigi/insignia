@@ -17,7 +17,10 @@ function v3Snapshot(value: AnyProductAvailabilitySnapshot): ProductAvailabilityS
 
 import type { AvailabilityScope } from '@insignia/application';
 import { expect, test, vi } from 'vitest';
-import { createShopifyAvailabilityHoldV3Port } from '../src/availability-hold-v3.js';
+import {
+  AVAILABILITY_READ_REUSE_MAX_AGE_MS,
+  createShopifyAvailabilityHoldV3Port,
+} from '../src/availability-hold-v3.js';
 
 const scope: AvailabilityScope = {
   shopId: 'synthetic-shop',
@@ -457,6 +460,15 @@ function lifecycle(options: Scenario = {}) {
       id: r.variables.publicationId,
       autoPublish: !capabilityDrift,
       supportsFuturePublishing: options.futureCapable ?? false,
+      // The anchor read answers for the product it asks about, so another product can be read too.
+      ...(typeof r.variables.productQuery === 'string'
+        ? {
+            includedProducts: {
+              nodes: [{ id: `gid://shopify/Product/${r.variables.productQuery.slice('id:'.length)}` }],
+              pageInfo: complete,
+            },
+          }
+        : {}),
       ...(options.removedAfterAcquire && writes.length ? { includedProducts: { nodes: [], pageInfo: complete } } : {}),
     };
     const projected = product(state);
@@ -487,6 +499,7 @@ function lifecycle(options: Scenario = {}) {
         ? { publishedAt: '2026-10-07T11:30:00Z', onlineStoreUrl: 'https://synthetic.example/products/fixture' }
         : {}),
       updatedAt: '2026-10-07T11:00:02Z',
+      ...(typeof r.variables.productId === 'string' ? { id: r.variables.productId } : {}),
     };
     return new Response(
       JSON.stringify({
@@ -515,6 +528,9 @@ function lifecycle(options: Scenario = {}) {
     writes,
     requests,
     fresh: () => createShopifyAvailabilityHoldV3Port(config),
+    advanceClock: (ms: number) => {
+      clock = new Date(clock.getTime() + ms);
+    },
     driftCapabilities: () => {
       capabilityDrift = true;
     },
@@ -1138,4 +1154,118 @@ test('expired request authority denies acquisition at the actual provider dispat
   allowed = false;
   await expect(f.port.acquire(scope, hold)).rejects.toMatchObject({ kind: 'not_dispatched' });
   expect(f.writes).toEqual([]);
+});
+
+// #656: a caller may hand back the port's own read in place of an identical one, within one step.
+const productReads = (requests: { query: string }[]) =>
+  requests.filter((r) => !r.query.startsWith('mutation') && !r.query.includes('publication(id:')).length;
+test('#656: the hold check after acquisition reuses its held readback; without it, it reads again', async () => {
+  const f = await acquiredFixture();
+  const reads = productReads(f.requests);
+  const reused = await f.port.observe(scope, f.hold, f.current);
+  expect(reused).toMatchObject({ kind: 'HELD', current: f.current });
+  expect(productReads(f.requests)).toBe(reads);
+  expect((await f.port.observe(scope, f.hold)).kind).toBe('HELD');
+  expect(productReads(f.requests)).toBe(reads + 2);
+});
+test('#656: any status write since the read ends its reuse, even one refused before dispatch', async () => {
+  const refused = await acquiredFixture();
+  const notSent = await refused.port.restore(scope, refused.hold, refused.current, () => false, refused.current);
+  expect(notSent.kind).toBe('NOT_DISPATCHED');
+  expect(refused.writes).toEqual(['DRAFT']);
+  const reads = productReads(refused.requests);
+  expect((await refused.port.observe(scope, refused.hold, refused.current)).kind).toBe('HELD');
+  expect(productReads(refused.requests)).toBe(reads + 2);
+
+  // After the restore's ACTIVE write the earlier held read is stale: observe reads the product again.
+  const f = await acquiredFixture();
+  const restored = await f.port.restore(scope, f.hold, f.current, () => true, f.current);
+  expect(restored.kind).toBe('RESTORED');
+  expect(f.writes).toEqual(['DRAFT', 'ACTIVE']);
+  const after = productReads(f.requests);
+  const observed = await f.port.observe(scope, f.hold, f.current);
+  expect(observed.kind).toBe('CONFLICT');
+  expect(observed.current?.state).toBe('available');
+  expect(productReads(f.requests)).toBe(after + 2);
+});
+test('#656: a copy, a changed snapshot, a read of other anchors or another port read is read again', async () => {
+  const f = await acquiredFixture();
+  const unanchored = v3Snapshot(await f.port.snapshot(scope, productId));
+  const supplied: [string, ProductAvailabilitySnapshotV3, ReturnType<typeof f.fresh>][] = [
+    ['copy', structuredClone(f.current), f.port],
+    ['other anchors', unanchored, f.port],
+    ['another port', f.current, f.fresh()],
+  ];
+  for (const [label, reuse, port] of supplied) {
+    const reads = productReads(f.requests);
+    expect((await port.observe(scope, f.hold, reuse)).kind, label).toBe('HELD');
+    expect(productReads(f.requests), label).toBe(reads + 2);
+  }
+  // The port's own read, edited after it was returned, no longer matches what was read.
+  const own = v3Snapshot(await f.port.snapshot(scope, productId, 'v3', [publicationId]));
+  Object.assign(own, { observedAt: '2026-10-07T11:59:59.000Z' });
+  const reads = productReads(f.requests);
+  expect((await f.port.observe(scope, f.hold, own)).kind).toBe('HELD');
+  expect(productReads(f.requests)).toBe(reads + 2);
+});
+test('#656: a read of another product, store scope or installation is read again', async () => {
+  const f = await acquiredFixture();
+  const anchors = [publicationId];
+  const otherProduct = 'gid://shopify/Product/909';
+  const supplied: [string, AvailabilityScope, string][] = [
+    ['other product', scope, otherProduct],
+    ['other shop', { ...scope, shopId: 'synthetic-other-shop' }, productId],
+    ['other installation', { ...scope, installationGeneration: '8' }, productId],
+  ];
+  for (const [label, readScope, readProduct] of supplied) {
+    const reuse = v3Snapshot(await f.port.snapshot(readScope, readProduct, 'v3', anchors));
+    expect(reuse.productId, label).toBe(readProduct);
+    const reads = productReads(f.requests);
+    const observed = await f.port.observe(scope, f.hold, reuse);
+    expect(observed.kind, label).toBe('HELD');
+    expect(observed.current, label).not.toBe(reuse);
+    expect(productReads(f.requests), label).toBe(reads + 2);
+  }
+});
+test('#656: the restore reuses the observation just before it; a product change after it still fails closed', async () => {
+  // A sales channel is removed after the observation the restore reuses, before its ACTIVE write
+  // lands: the exact original readback after the write catches it and the product is re-held.
+  const f = await acquiredFixture({ missingAfterRestore: true });
+  const observed = await f.port.observe(scope, f.hold);
+  if (observed.kind !== 'HELD') throw new Error('not held');
+  const reads = productReads(f.requests);
+  const result = await f.port.restore(scope, f.hold, observed.current, () => true, observed.current);
+  expect(result.kind).toBe('REHELD_CONFLICT');
+  expect(compensation(result)?.mismatch).toContain('effective_publication_ids');
+  expect(result.current?.state).toBe('unavailable');
+  expect(f.writes).toEqual(['DRAFT', 'ACTIVE', 'DRAFT']);
+  // No pre-write read: the readback after the restore and after the re-hold, two product reads each.
+  expect(productReads(f.requests)).toBe(reads + 4);
+});
+test('#656: a read older than the reuse bound on the port clock is read again', async () => {
+  expect(AVAILABILITY_READ_REUSE_MAX_AGE_MS).toBeLessThanOrEqual(5000);
+  const f = await acquiredFixture();
+  // At the bound the read still stands in.
+  f.advanceClock(AVAILABILITY_READ_REUSE_MAX_AGE_MS);
+  let reads = productReads(f.requests);
+  expect(await f.port.observe(scope, f.hold, f.current)).toMatchObject({ kind: 'HELD', current: f.current });
+  expect(productReads(f.requests)).toBe(reads);
+  // One millisecond past it, the port reads the product again.
+  f.advanceClock(1);
+  reads = productReads(f.requests);
+  const observed = await f.port.observe(scope, f.hold, f.current);
+  expect(observed.kind).toBe('HELD');
+  expect(observed.current).not.toBe(f.current);
+  expect(productReads(f.requests)).toBe(reads + 2);
+});
+test('#656: a historical-version status write also ends every earlier read reuse', async () => {
+  const f = await acquiredFixture();
+  const historical = { ...f.hold, version: 'm5-availability-hold-v2' } as unknown as Parameters<
+    typeof f.port.restore
+  >[1];
+  // Refused or not, a historical restore counts as a started status write.
+  await f.port.restore(scope, historical, f.current).catch(() => undefined);
+  const reads = productReads(f.requests);
+  expect((await f.port.observe(scope, f.hold, f.current)).kind).toBe('HELD');
+  expect(productReads(f.requests)).toBe(reads + 2);
 });

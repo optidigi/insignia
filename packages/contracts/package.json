@@ -11,13 +11,11 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
-    "typecheck:test": "tsc -p tsconfig.test.json"
+    "test": "vitest run"
   },
   "dependencies": {
     "zod": "4.6.7",
-    "@noble/hashes": "2.4.0"
+    "@noble/hashes": "2.5.0"
   },
   "devDependencies": {
     "typescript": "7.0.2",

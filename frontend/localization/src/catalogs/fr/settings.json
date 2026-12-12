@@ -53,7 +53,6 @@
     "per30Days": "tous les 30 jours",
     "perYear": "par an",
     "standardPlanPrice": "Tarif du forfait Standard",
-    "discount": "Réduction",
     "trialEnds": "Fin de l’essai",
     "currentBillingPeriod": "Période de facturation actuelle",
     "cancellationScheduled": "Résiliation programmée",
@@ -77,7 +76,6 @@
     "reopenAccess": "Rouvrez Insignia depuis l’interface administrateur Shopify pour vérifier votre accès.",
     "verificationFailed": "Impossible de vérifier l’état de facturation.",
     "developmentTerms": "Conditions de test du forfait de développement",
-    "baseRate": "Tarif de base avant réduction",
     "afterTrial": "Tarif après l’essai",
     "subscriptionRate": "Tarif de l’abonnement",
     "chooseSubscription": "Choisissez un abonnement dans Shopify pour publier des produits et accepter de nouvelles personnalisations.",
@@ -86,14 +84,8 @@
     "needsAttention": "L’abonnement nécessite votre attention",
     "standardRate_one": "{{amount}} pour {{count}} jour",
     "standardRate_other": "{{amount}} pour {{count}} jours",
-    "percentageDiscount": "Réduction de {{percentage}} sur le tarif de base",
-    "amountDiscount": "Réduction de {{amount}} sur le tarif de base",
-    "remainingCycles_one": "{{count}} cycle de facturation restant",
-    "remainingCycles_other": "{{count}} cycles de facturation restants",
-    "discountEnds": "Prend fin le {{date}}",
     "standardPlanName": "Insignia Standard",
-    "standardRate_many": "{{amount}} pour {{count}} jours",
-    "remainingCycles_many": "{{count}} cycles de facturation restants"
+    "standardRate_many": "{{amount}} pour {{count}} jours"
   },
   "merchantPermissions": {
     "appPermissions": "Autorisations de l’application",

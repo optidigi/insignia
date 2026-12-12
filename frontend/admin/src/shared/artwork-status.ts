@@ -2,11 +2,6 @@ import type { PurchaseView } from '@insignia/contracts';
 
 export type ArtworkStatus = 'needed' | 'complete' | 'unavailable';
 export type ArtworkFilter = ArtworkStatus | 'all';
-export const artworkStatusLabels = {
-  needed: 'Artwork needed',
-  complete: 'Artwork complete',
-  unavailable: 'Artwork unavailable',
-} as const;
 
 /** Accept older list links while keeping current navigation on the visible states. */
 export function parseArtworkFilter(value: string | null): ArtworkFilter {

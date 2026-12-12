@@ -4,7 +4,7 @@ import {
   closedPlacementPhotoPicker,
   confirmPlacementPhotoPicker,
   placementPhotoPickerReducer,
-} from '../../examples/admin/support/placement-photo-assignment.mts';
+} from '../../src/placement/placement-photo-assignment.mts';
 
 const opened = placementPhotoPickerReducer(closedPlacementPhotoPicker, {
   type: 'opened',

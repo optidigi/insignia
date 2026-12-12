@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { newMethod } from '../../examples/admin/support/method-configuration.mts';
+import { newMethod } from '../../src/methods/method-configuration.mts';
 import {
   createMethodWorkflowState,
   methodWorkflowDirty,
   methodWorkflowReducer,
   requestMethodNavigation,
-} from '../../examples/admin/support/method-workflow-state.mts';
+} from '../../src/methods/method-workflow-state.mts';
 
 test('currency-only review uses the same leave confirmation as value edits without changing clean demo navigation', () => {
   const method = { ...newMethod(), id: 'method', name: 'Print', amount: '3.50' };

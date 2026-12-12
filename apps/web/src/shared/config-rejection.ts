@@ -34,8 +34,19 @@ export const CONFIG_REJECTION_CODES = [
   'METHOD_REVIEW_REQUIRED',
   // Publication refused for the store as a whole; nothing was published. A 403 means only lost access.
   'PLAN_FEATURE_REQUIRED',
+  // The only feature missing is collecting artwork after checkout; turning it off also allows publishing.
+  'LOGO_LATER_PLAN_REQUIRED',
   'PUBLICATION_UNAVAILABLE',
   'PUBLICATION_ANCHOR_CONFLICT',
   'INSTALLATION_CHANGED',
 ] as const;
 export type ConfigRejectionCode = (typeof CONFIG_REJECTION_CODES)[number];
+
+/**
+ * The `code` of a 403 from the product configuration route when the session can still read but lacks edit
+ * permission. The route answers it before any effect of that request, so the request may be retried once permission
+ * returns. It means only that edit permission is missing; it does not prove the setup authority is still current,
+ * which is why the client re-verifies authority after it. Every other 403 or 401 there means the session,
+ * installation or setup authority is gone.
+ */
+export const EDIT_PERMISSION_REQUIRED = 'EDIT_PERMISSION_REQUIRED';

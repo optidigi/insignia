@@ -6,7 +6,7 @@ import type {
   VersionedMethodConfiguration,
 } from '@insignia/contracts';
 import { reconcileMethodBinding } from '@insignia/domain';
-import { canonicalPriceText } from '../../examples/admin/support/method-workflow-prices.mts';
+import { canonicalPriceText } from '../methods/method-workflow-prices.mts';
 
 export type ProductMethodBindings = Record<string, MethodDraftBinding>;
 const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placementId, sizeId]);

@@ -13,13 +13,17 @@
     "selectProduct": "{{productName}} selecteren",
     "copySetupAccessible": "Configuratie van een ander product kopiëren",
     "copySetup": "Configuratie kopiëren van…",
+    "copySetupProOnly": "Configuratie kopiëren van… (Insignia Pro)",
+    "copySetupAccessibleProOnly": "Configuratie van een ander product kopiëren (Insignia Pro)",
+    "seePlansInBilling": "Abonnementen bekijken bij Facturering",
     "downloadSummary": "Overzicht downloaden",
     "previewCustomization": "Voorbeeld van personalisatie bekijken",
     "selectionActions": "Acties voor geselecteerde producten",
     "clearSelection": "Selectie wissen",
     "firstPage": "Eerste pagina",
     "showAll": "Alle producten weergeven",
-    "clearFilter": "Configuratiefilter wissen"
+    "clearFilter": "Configuratiefilter wissen",
+    "keepSearching": "Verder zoeken"
   },
   "selection": {
     "selected_one": "{{formattedCount}} geselecteerd",
@@ -80,6 +84,7 @@
     "changeProductSearch": "Probeer een andere productnaam of wis je zoekopdracht.",
     "noProductsFound": "Geen producten gevonden",
     "noProductsYet": "Nog geen producten",
-    "addInShopify": "Voeg een product toe in Shopify en kom daarna terug om de personalisatie in te stellen."
+    "addInShopify": "Voeg een product toe in Shopify en kom daarna terug om de personalisatie in te stellen.",
+    "laterPagesMayMatch": "Er kunnen overeenkomende producten op volgende pagina's staan. Zoek verder om de rest van je catalogus te bekijken."
   }
 }

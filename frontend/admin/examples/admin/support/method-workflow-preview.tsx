@@ -2,11 +2,11 @@
 import { render } from 'preact';
 import SelectedMethods from '../../../src/islands/SelectedMethods.tsx';
 import { AdminLocaleProvider, getAdminLocaleController, useAdminLocale } from '../../../src/shared/admin-i18n.js';
-import { methodPreviewSchema } from './method-configuration.mts';
+import { methodPreviewSchema } from '../../../src/methods/method-configuration.mts';
 import { methodCatalogStorageKey } from './placement-method-library.mts';
 import { projectMethodProducts } from './method-product-setups.mts';
 import { readPlacementSetupExample, resolvePlacementPreviewStorage } from './placement-preview-storage.mts';
-import { placementProductSchema } from './placement-workflow-model.mts';
+import { placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 function largeCatalog() { try { return sessionStorage.getItem('insignia-method-catalog') === 'large'; } catch { return false; } }
 const storageKey = methodCatalogStorageKey(largeCatalog());
 async function start() {

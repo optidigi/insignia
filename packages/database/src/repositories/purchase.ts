@@ -32,8 +32,14 @@ export type PurchaseReconciliationHint = {
  * first failure and doubling to a 15-minute cap. Then the receipt stays failed; recurring discovery
  * reconciles the order independently and the retention alert (#488) covers it after payload erasure.
  * No jitter: the 30-second recovery pass processes due receipts serially and quantizes short delays.
+ * The receipt's `next_attempt_at` decides when an attempt may run. The webhook queue job's retry delay
+ * is the same base (#794), so a queue retry is not due before the receipt is.
  */
 export const PURCHASE_RECEIPT_ATTEMPTS = 12;
+/** Seconds a receipt waits after its first failed attempt; each later failure doubles it. */
+export const PURCHASE_RECEIPT_RETRY_BASE_SECONDS = 5;
+/** The longest wait between two attempts, in seconds. */
+export const PURCHASE_RECEIPT_RETRY_CAP_SECONDS = 900;
 const due = sql`(m.next_attempt_at IS NULL OR m.next_attempt_at<=clock_timestamp())`;
 const ORDER_TOPICS = sql`d.api_version='2026-07' AND d.topic IN ('orders/create','orders/paid','orders/updated','refunds/create')`;
 /** Receipts a reconciliation hint may come from: retained order receipts of an active, current installation. */
@@ -41,6 +47,20 @@ const RECOVERY_PAGES = 5;
 const hintable = sql`inbox_messages m JOIN shopify_webhook_deliveries d ON d.inbox_id=m.id JOIN shops s ON s.shop_id=m.shop_id AND s.current_generation=m.installation_generation JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE m.source='shopify' AND m.retention_class='shopify-webhook' AND m.erasure_state='retained' AND m.purge_after>clock_timestamp() AND isfinite(m.purge_after) AND i.deactivated_at IS NULL AND m.state<>'processed' AND d.queue_handoff_state<>'exhausted' AND m.last_error_class IS DISTINCT FROM 'RECEIPT_BODY_UNUSABLE' AND ${ORDER_TOPICS}`;
 /** Not processed under a live lease, budget left, due, and its queue handoff confirmed. */
 const recoverable = sql`(m.state IN ('pending','failed') OR (m.state='leased' AND m.lease_until<=clock_timestamp())) AND m.attempts<${PURCHASE_RECEIPT_ATTEMPTS} AND ${due} AND d.queue_handoff_state='confirmed'`;
+/**
+ * Whether a failed queue job leaves this receipt to the recovery pass (#903): a receipt the pass may take
+ * hints from (`hintable`) with attempts left, or one whose last attempt runs under a live lease (#910). A
+ * duplicate delivery's queue handoff then stays confirmed instead of exhausting the receipt, whatever
+ * failed the job (a read or claim error, an expired attempt); the attempt in flight ends the receipt itself.
+ * The caller holds the inbox row lock.
+ */
+export async function purchaseReceiptOutlastsQueueJob(executor: Kysely<Database>, inboxId: string): Promise<boolean> {
+  const { rows } =
+    await sql`SELECT 1 FROM ${hintable} AND m.id=${inboxId}::uuid AND (m.attempts<${PURCHASE_RECEIPT_ATTEMPTS} OR (m.state='leased' AND m.lease_until>clock_timestamp()))`.execute(
+      executor,
+    );
+  return rows.length === 1;
+}
 export type PurchaseScope = { shopId: string; installationGeneration: string; kind: 'merchant' };
 export class PurchaseStateError extends Error {
   constructor(public readonly code: 'NOT_FOUND' | 'CONFLICT' | 'INVALID' | 'LOCKED' | 'EXPIRED' | 'NOT_READY') {
@@ -594,17 +614,22 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         const hasMarkers = order.lines.some((line) =>
           line.attributes.some((attribute) => attribute.key.startsWith('_insignia_')),
         );
-        if (!previous && input.bindings.length === 0 && input.exception === null && !hasMarkers) {
+        // An order without Insignia markers is ordinary commerce: verification exceptions about it
+        // (an edit, an unusual payment time) are not customization facts and must not create a record.
+        // A known purchase keeps reconciling, so it can still record lost markers or edits.
+        if (!previous && input.bindings.length === 0 && !hasMarkers) {
           await completeDelivery();
           return null;
         }
-        const origin = (
+        const { origin, preInstall } = (
           await sql<{
-            generation: string;
-          }>`SELECT generation::text FROM installation_generations WHERE shop_id=${order.shopId} AND activated_at<=${new Date(order.createdAt)} AND (deactivated_at IS NULL OR deactivated_at>${new Date(order.createdAt)}) ORDER BY generation DESC LIMIT 1`.execute(
+            origin: string | null;
+            preInstall: boolean;
+          }>`SELECT (SELECT generation::text FROM installation_generations WHERE shop_id=${order.shopId} AND activated_at<=${new Date(order.createdAt)} AND (deactivated_at IS NULL OR deactivated_at>${new Date(order.createdAt)}) ORDER BY generation DESC LIMIT 1) AS origin,
+            ${new Date(order.createdAt)}<(SELECT min(activated_at) FROM installation_generations WHERE shop_id=${order.shopId}) AS "preInstall"`.execute(
             tx,
           )
-        ).rows[0]?.generation;
+        ).rows[0]!;
         const purchaseGeneration =
           previous?.installation_generation ??
           input.bindings[0]?.quote.installationGeneration ??
@@ -613,6 +638,13 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         // Falling back to the active installation would reimport pre-install or
         // between-install orders after their former shop data was erased.
         const originUnverified = !previous && input.bindings.length === 0 && !origin;
+        // An order created before the shop's first installation was never this app's to verify: its markers
+        // name quotes another environment issued, so first discovery's look-back must not record it (§6.5).
+        // Orders between two installations are not covered by this rule and still record unbound.
+        if (originUnverified && preInstall) {
+          await completeDelivery();
+          return null;
+        }
         const erasedGeneration = await sql`SELECT 1 FROM public.shop_privacy_fences
           WHERE shop_id=${order.shopId} AND
             (${originUnverified} OR installation_generation IN (${purchaseGeneration}::bigint,${origin ?? null}::bigint))
@@ -632,12 +664,19 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             tx,
           );
         const originalGeneration = purchaseGeneration;
-        let exception = changedOrder ? 'UNSUPPORTED_ORDER_EDIT' : input.exception;
         const existing = (
           await sql<{
             set_id: string;
           }>`SELECT set_id::text FROM purchase_bindings WHERE purchase_id=${purchaseId}::uuid`.execute(tx)
         ).rows;
+        // An earlier installation already bound this order. A later installation's admission never vouches
+        // for that earlier checkout (§5.5), so its refusal adds nothing: the stored binding is kept, and
+        // edits, markers and payment are still checked below.
+        const keptBinding =
+          existing.length > 0 &&
+          originalGeneration !== order.installationGeneration &&
+          input.exception === 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
+        let exception = changedOrder ? 'UNSUPPORTED_ORDER_EDIT' : keptBinding ? null : input.exception;
         if (existing.length) {
           if (!hasMarkers) exception = 'CUSTOMIZATION_MARKERS_MISSING';
           const expected = await sql<{
@@ -743,6 +782,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             );
           }
         }
+        exception ??= input.paymentException ?? null;
         const { observedAt: _observedAt, ...source } = order;
         const digest = sha256CanonicalJson({
           ...source,
@@ -752,7 +792,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception}) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
           tx,
         );
-        if (input.firstPaidAt && !exception && input.bindings.length)
+        // A paid fact records only Shopify's payment; a kept binding is as verified as a new one.
+        if (input.firstPaidAt && !exception && (input.bindings.length || keptBinding))
           await sql`INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES(${purchaseId}::uuid,${order.shopId},${originalGeneration}::bigint,${new Date(input.firstPaidAt)}) ON CONFLICT DO NOTHING`.execute(
             tx,
           );
@@ -845,7 +886,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       if (!/^[A-Z_]{1,64}$/.test(input.failureClass)) fail('INVALID');
       // `attempts` already counts this attempt (reserved at claim): wait 5 s * 2^(attempts-1), at most
       // 15 minutes; the last attempt leaves no next one.
-      await sql`UPDATE inbox_messages SET state='failed',last_error_class=${input.failureClass},lease_owner=NULL,lease_until=NULL,next_attempt_at=CASE WHEN attempts<${PURCHASE_RECEIPT_ATTEMPTS} THEN clock_timestamp()+make_interval(secs=>LEAST(900,5*power(2,attempts-1))) END WHERE id=${input.inboxId}::uuid AND lease_owner=${input.claimToken} AND state='leased'`.execute(
+      await sql`UPDATE inbox_messages SET state='failed',last_error_class=${input.failureClass},lease_owner=NULL,lease_until=NULL,next_attempt_at=CASE WHEN attempts<${PURCHASE_RECEIPT_ATTEMPTS} THEN clock_timestamp()+make_interval(secs=>LEAST(${PURCHASE_RECEIPT_RETRY_CAP_SECONDS}::int,${PURCHASE_RECEIPT_RETRY_BASE_SECONDS}::int*power(2,attempts-1))) END WHERE id=${input.inboxId}::uuid AND lease_owner=${input.claimToken} AND state='leased'`.execute(
         db,
       );
     },

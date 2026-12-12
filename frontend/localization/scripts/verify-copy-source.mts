@@ -50,7 +50,7 @@ const visibleAttributes = new Set([
 ]);
 
 const excludedMarkupTags = new Set(['code', 'pre', 'script', 'style']);
-const translationCalls = new Set(['adminMessage', 'customerMessage', 'guestMessage', 't']);
+const translationCalls = new Set(['adminMessage', 'customerMessage', 't']);
 const technicalSchemaDefaults = new Set(['proxy_prefix']);
 const fixedBranding = new Set(['Insignia']);
 
@@ -617,18 +617,8 @@ async function filesUnder(directory: string, extension: string): Promise<string[
 }
 
 const selectedSupportComponents = [
-  'method-dialog.tsx',
-  'method-index.tsx',
-  'method-summary.tsx',
   'method-workflow-preview.tsx',
-  'placement-copy-destinations.tsx',
-  'placement-image-picker.tsx',
-  'placement-method-manager.tsx',
-  'placement-setup-copy-dialog.tsx',
   'placement-setup-copy-entry.tsx',
-  'placement-setup-copy-review.tsx',
-  'placement-variant-photo-panel.tsx',
-  'placement-workflow-canvas.tsx',
   'placement-workflow-preview.tsx',
 ] as const;
 

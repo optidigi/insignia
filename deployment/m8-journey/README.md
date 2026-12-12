@@ -1,6 +1,6 @@
 # Release profiles and database grants
 
-This directory supplies the immutable module baselines and release bindings consumed by `scripts/release/profiles.mts` and `scripts/release/launch.mts`. Historical profiles remain necessary to identify and reject drift in recorded releases; their presence authorizes no release or mutation. `standard-entitlement-policy-candidate.json` is consumed by the entitlement contract tests and remains separate from financial authority.
+This directory supplies the immutable module baselines and release bindings consumed by `scripts/release/profiles.mts` and `scripts/release/launch.mts`. Historical profiles remain necessary to identify and reject drift in recorded releases; their presence authorizes no release or mutation. `standard-entitlement-policy-candidate.json` is consumed by the entitlement contract tests and remains separate from financial authority. `standard-entitlement-policy-candidate.json` is a historical single-plan policy (Standard only, before the three monthly plans). The current handle-to-feature mapping is [monthly-plan-entitlement-policy-candidate.json](monthly-plan-entitlement-policy-candidate.json).
 
 `web-runtime-grants.sql` and `merchant-preview-runtime-grants.sql` supply restricted database-role responsibilities, exercised by the actual PostgreSQL role tests. Preserve those permissions and applied-schema identities.
 

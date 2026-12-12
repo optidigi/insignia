@@ -1,5 +1,5 @@
 /** Provider decimals remain exact; language only changes their presentation. */
-function decimal(amount: string, locale: string, options: Intl.NumberFormatOptions, minimumDigits = 0): string {
+function decimal(amount: string, locale: string, options: Intl.NumberFormatOptions, minimumDigits: number): string {
   const match = /^(\d+)(?:\.(\d{1,20}))?$/.exec(amount);
   if (!match?.[1]) throw new RangeError('Invalid billing decimal');
   const whole = BigInt(match[1]);
@@ -27,8 +27,4 @@ export function billingMoney(amount: string, currency: string, locale: string): 
   const options: Intl.NumberFormatOptions = { style: 'currency', currency, currencyDisplay: 'code' };
   const minorDigits = new Intl.NumberFormat(locale, options).resolvedOptions().minimumFractionDigits ?? 0;
   return decimal(amount, locale, options, minorDigits);
-}
-export function billingPercentage(amount: string, locale: string): string {
-  // Provider percentage is already on a 0–100 scale, unlike Intl's percent style.
-  return decimal(amount, locale, { style: 'unit', unit: 'percent', unitDisplay: 'short' });
 }

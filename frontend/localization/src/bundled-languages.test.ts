@@ -4,8 +4,6 @@ import { SUPPORTED_LANGUAGES } from './core.js';
 import { createCustomerLocaleController, createCustomerTranslator } from './customer.js';
 import { adminParameterContracts } from './generated/admin-parameters.js';
 import { customerParameterContracts } from './generated/customer-parameters.js';
-import { guestParameterContracts } from './generated/guest-parameters.js';
-import { createGuestTranslator } from './guest.js';
 
 const saveLabels = { en: 'Save', nl: 'Opslaan', de: 'Speichern', fr: 'Enregistrer', es: 'Guardar', it: 'Salva' };
 
@@ -14,10 +12,8 @@ describe('complete bundled languages', () => {
     for (const language of SUPPORTED_LANGUAGES) {
       const admin = createAdminTranslator(language);
       const customer = createCustomerTranslator(language);
-      const guest = createGuestTranslator(language);
       expect(admin.t('common:actions.save')).toBe(saveLabels[language]);
       expect(customer.t('common:actions.save')).toBe(saveLabels[language]);
-      expect(guest.t('common:actions.save')).toBe(saveLabels[language]);
       expect(customer.lang).toBe(language);
       expect(createAdminTranslator('en').t('common:actions.save')).toBe('Save');
     }
@@ -27,7 +23,6 @@ describe('complete bundled languages', () => {
     const audiences = [
       [createAdminTranslator, adminParameterContracts],
       [createCustomerTranslator, customerParameterContracts],
-      [createGuestTranslator, guestParameterContracts],
     ] as const;
     for (const language of SUPPORTED_LANGUAGES) {
       const number = new Intl.NumberFormat(language);

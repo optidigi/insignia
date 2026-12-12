@@ -26,7 +26,6 @@ const audiences: Readonly<Record<string, readonly string[]>> = {
     'admin-preview',
   ],
   Customer: ['common', 'customer'],
-  Guest: ['common', 'guest-artwork'],
 };
 const allowedNamespaces = new Set(Object.values(audiences).flat());
 const placeholderPattern = /\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g;

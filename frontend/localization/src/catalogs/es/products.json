@@ -13,13 +13,17 @@
     "selectProduct": "Seleccionar {{productName}}",
     "copySetupAccessible": "Copiar la configuración de otro producto",
     "copySetup": "Copiar configuración de…",
+    "copySetupProOnly": "Copiar configuración de… (Insignia Pro)",
+    "copySetupAccessibleProOnly": "Copiar la configuración de otro producto (Insignia Pro)",
+    "seePlansInBilling": "Ver planes en Facturación",
     "downloadSummary": "Descargar resumen",
     "previewCustomization": "Vista previa de la personalización",
     "selectionActions": "Acciones para los productos seleccionados",
     "clearSelection": "Borrar selección",
     "firstPage": "Primera página",
     "showAll": "Mostrar todos los productos",
-    "clearFilter": "Borrar filtro de configuración"
+    "clearFilter": "Borrar filtro de configuración",
+    "keepSearching": "Seguir buscando"
   },
   "selection": {
     "selected_one": "{{formattedCount}} seleccionado",
@@ -82,6 +86,7 @@
     "changeProductSearch": "Prueba con otro nombre de producto o borra la búsqueda.",
     "noProductsFound": "No se encontraron productos",
     "noProductsYet": "Todavía no hay productos",
-    "addInShopify": "Añade un producto en Shopify y vuelve aquí para configurar su personalización."
+    "addInShopify": "Añade un producto en Shopify y vuelve aquí para configurar su personalización.",
+    "laterPagesMayMatch": "Puede haber productos coincidentes en páginas posteriores. Sigue buscando para revisar el resto de tu catálogo."
   }
 }

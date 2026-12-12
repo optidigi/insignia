@@ -27,8 +27,12 @@ export class CatalogReadError extends Error {
 }
 /** Bounded, read-only Admin catalog projection. The caller supplies a verified online grant. */
 export interface CatalogTransport {
-  read<T>(operation: 'list' | 'detail' | 'currency' | 'availability', variables: Record<string, unknown>): Promise<T>;
+  read<T>(operation: CatalogOperation, variables: Record<string, unknown>): Promise<T>;
 }
+export type CatalogOperation = 'list' | 'detail' | 'currency' | 'availability' | 'identity';
+/** A product's identity and the shop's current currency, read together (#713). `product` is null when
+ * this shop has no such product. */
+export type CatalogProductIdentity = { product: { id: string } | null; shopCurrency: string };
 
 export type CatalogImage = { url: string; alt: string | null; id?: string; width?: number; height?: number };
 export type CatalogProduct = {
@@ -104,6 +108,8 @@ const detailQuery = `query M5001Product($id: ID!, $after: String) { product(id: 
   variants(first: 100, after: $after) { nodes { id title selectedOptions { name value optionValue { swatch { color } } } image { id url altText width height } } pageInfo { hasNextPage endCursor } }
 } }`;
 const currencyQuery = 'query M5001ShopCurrency { shop { currencyCode } }';
+// Draft save and create need only the product's identity and the shop currency: one call, no variant pages (#713).
+const identityQuery = 'query M5001ProductIdentity($id: ID!) { product(id: $id) { id } shop { currencyCode } }';
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
 const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]*$/;
 
@@ -313,6 +319,19 @@ export function createCatalogReader(transport: CatalogTransport) {
         variantIds: product.variants.nodes.map((variant) => variant.id),
       };
     },
+    async productIdentity(productId: string): Promise<CatalogProductIdentity> {
+      if (!productGid.test(productId)) throw new Error('Invalid product ID');
+      const response = await transport.read<{ product: { id: string } | null; shop: { currencyCode: string } }>(
+        'identity',
+        { id: productId },
+      );
+      if (!response || !Object.hasOwn(response, 'product')) throw new Error('Invalid catalog response');
+      if (!/^[A-Z]{3}$/.test(response.shop?.currencyCode ?? '')) throw new Error('Invalid shop currency');
+      const product = response.product;
+      if (product !== null && (!product || typeof product.id !== 'string' || !productGid.test(product.id)))
+        throw new Error('Invalid catalog product');
+      return { product: product === null ? null : { id: product.id }, shopCurrency: response.shop.currencyCode };
+    },
     async shopCurrency(): Promise<string> {
       const response = await transport.read<{ shop: { currencyCode: string } }>('currency', {});
       if (!/^[A-Z]{3}$/.test(response?.shop?.currencyCode ?? '')) throw new Error('Invalid shop currency');
@@ -400,10 +419,7 @@ export function createCatalogTransport(input: {
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(input.shop) || !input.accessToken)
     throw new Error('Invalid catalog transport scope');
   return {
-    async read<T>(
-      operation: 'list' | 'detail' | 'currency' | 'availability',
-      variables: Record<string, unknown>,
-    ): Promise<T> {
+    async read<T>(operation: CatalogOperation, variables: Record<string, unknown>): Promise<T> {
       const query =
         operation === 'availability'
           ? availabilityQuery
@@ -411,7 +427,9 @@ export function createCatalogTransport(input: {
             ? listQuery
             : operation === 'detail'
               ? detailQuery
-              : currencyQuery;
+              : operation === 'identity'
+                ? identityQuery
+                : currencyQuery;
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       return withAdminDeadline(
         async (signal) => {

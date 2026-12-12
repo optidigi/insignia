@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "packageManager": "pnpm@12.27.0",
+  "packageManager": "pnpm@12.28.0",
   "engines": {
     "node": "26.15.0"
   },
@@ -19,7 +19,7 @@
     "test:runtime": "node --test scripts/runtime/availability-replay.test.mts scripts/runtime/app-entry.test.mts",
     "test:publication-stress": "INSIGNIA_PUBLICATION_STRESS_ITERATIONS=25 corepack pnpm --filter @insignia/web exec node --test test/admin/selected-publication-stress-browser.test.mts",
     "test:browser": "bash scripts/ci/check-workspace.sh browser",
-    "check:style": "biome check .dependency-cruiser.mts apps/storefront/src apps/storefront/test apps/storefront/scripts apps/storefront/vite.config.ts apps/web/src/islands apps/web/src/pages/live.ts apps/web/src/pages/api apps/web/src/server apps/web/src/shared apps/web/test apps/web/astro.config.ts apps/worker/src apps/worker/test packages/storage/src packages/storage/test packages/contracts/src packages/domain/src packages/cart-authorization/src packages/cart-authorization/test packages/cart-authorization/fixtures/*.mts packages/application/src packages/database/src packages/database/test packages/shopify/src packages/shopify/test packages/visualizer/src packages/observability/src packages/observability/test scripts/boundaries scripts/functions scripts/worker scripts/release scripts/ci apps/web/src/components/AdminSkeleton.tsx apps/web/src/components/AdminPageSkeleton.tsx scripts/operations deployment/alerts/*.mts scripts/runtime scripts/database",
+    "check:style": "biome check .dependency-cruiser.mts apps/storefront/src apps/storefront/test apps/storefront/scripts apps/storefront/vite.config.ts apps/web/src/islands apps/web/src/pages/live.ts apps/web/src/pages/api apps/web/src/server apps/web/src/shared apps/web/test apps/web/astro.config.ts apps/worker/src apps/worker/test packages/storage/src packages/storage/test packages/contracts/src packages/domain/src packages/cart-authorization/src packages/cart-authorization/test packages/cart-authorization/fixtures/*.mts packages/application/src packages/database/src packages/database/test packages/shopify/src packages/shopify/test packages/visualizer/src packages/observability/src packages/observability/test scripts/boundaries scripts/functions scripts/worker scripts/release scripts/ci apps/web/src/components/AdminSkeleton.tsx scripts/operations deployment/alerts/*.mts deployment/artwork-inspector deployment/release-verifier scripts/runtime scripts/database",
     "check:boundaries": "node scripts/boundaries/check.mts && node scripts/boundaries/check-database-api.mts && node scripts/boundaries/check-domain-effects.mts && node --test scripts/boundaries/domain-effects.test.mts && node --test scripts/boundaries/source-contract.test.mts scripts/boundaries/polaris.test.mts && corepack pnpm check:source",
     "check:secrets": "node --test scripts/boundaries/check-secrets.test.mts && node scripts/boundaries/check-secrets.mts",
     "check:rust": "node scripts/functions/check.mts",
@@ -37,14 +37,14 @@
     "check:ui": "corepack pnpm -r --filter './frontend/**' test"
   },
   "devDependencies": {
-    "@astrojs/compiler-rs": "0.5.3",
+    "@astrojs/compiler-rs": "0.6.0",
     "@biomejs/biome": "2.6.10",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
     "@types/tar-stream": "3.1.5",
     "aws4fetch": "1.0.20",
     "dbmate": "2.38.2",
-    "dependency-cruiser": "18.9.0",
+    "dependency-cruiser": "18.9.1",
     "esbuild": "0.28.2",
     "graphql": "17.1.0",
     "pg": "8.23.1",

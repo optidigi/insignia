@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID, sign } from 'node:crypto';
-import type { PurchaseObservation } from '@insignia/application';
+import { type PurchaseObservation, type PurchasePorts, reconcilePurchase } from '@insignia/application';
 import { decodeEnvelope, decodeMember, encodeHeader, wholeQuoteSignBytes } from '@insignia/cart-authorization';
 import { canonicalDesignIdentity } from '@insignia/domain';
 import { sql } from 'kysely';
@@ -11,10 +11,14 @@ import { sha256CanonicalJson } from '../src/hash/canonical.js';
 import { createDurableCore } from '../src/index.js';
 import { PgAcceptedQuoteRepository } from '../src/repositories/accepted-quote.js';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
-import { createPurchaseRepository, webhookIdParsingSupported } from '../src/repositories/purchase.js';
+import {
+  createPurchaseRepository,
+  PURCHASE_RECEIPT_ATTEMPTS,
+  webhookIdParsingSupported,
+} from '../src/repositories/purchase.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
-import { purchaseFixture } from './support/purchase-fixture.js';
+import { purchaseFixture, unverifiedCustomizedLine } from './support/purchase-fixture.js';
 
 function requirePurchase(value: Awaited<ReturnType<ReturnType<typeof createPurchaseRepository>['reconcile']>>) {
   assert('purchaseId' in value, 'Expected materialized purchase');
@@ -44,8 +48,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     );
     return input;
   }
+  async function installedSince(shopId: string, activatedAt: string, generation = '1') {
+    await sql`UPDATE installation_generations SET activated_at=${activatedAt}::timestamptz WHERE shop_id=${shopId} AND generation=${generation}::bigint`.execute(
+      db,
+    );
+  }
   async function observation(): Promise<PurchaseObservation> {
     const { shopId, generation } = await createTestShop(db);
+    // The installation was active when the order was created; an order from before it is never recorded.
+    await installedSince(shopId, '2026-09-01T00:00:00Z');
     return {
       order: {
         shopId,
@@ -65,7 +76,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         complete: true,
         financialStatus: 'PAID',
         cancelledAt: null,
-        lines: [],
+        lines: [unverifiedCustomizedLine()],
         transactions: [],
         refunds: [],
       },
@@ -533,6 +544,174 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       await core.close();
     }
   });
+  const handoffState = async (inboxId: string) =>
+    (
+      await sql<{
+        queue_handoff_state: string;
+      }>`SELECT queue_handoff_state FROM shopify_webhook_deliveries WHERE inbox_id=${inboxId}::uuid`.execute(db)
+    ).rows[0]?.queue_handoff_state;
+  it('a failed queue job leaves an order receipt with attempts left to the recovery pass (#903)', async () => {
+    const input = await observation(),
+      repo = createPurchaseRepository(db),
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      const id = await orderReceipt(core, input);
+      // A duplicate delivery finds the job failed: before any attempt, and with one attempt left.
+      for (const row of [
+        { state: 'pending', attempts: 0, last_error_class: null },
+        { state: 'failed', attempts: 11, last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE' },
+      ]) {
+        while ((await receiptRow(id))!.attempts < row.attempts) {
+          await failAttempt(repo, id);
+          await retryDue(id);
+        }
+        expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('already_enqueued');
+        expect(await handoffState(id)).toBe('confirmed');
+        expect(await receiptRow(id)).toEqual(row);
+        expect(await selected(repo, id)).toBe(true);
+      }
+      // The receipt's last attempt: now the failed job exhausts it, as before.
+      expect(await failAttempt(repo, id)).toBe(12);
+      expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('exhausted');
+      expect(await handoffState(id)).toBe('exhausted');
+      expect(await receiptRow(id)).toEqual({
+        state: 'failed',
+        attempts: 12,
+        last_error_class: 'webhook_queue_exhausted',
+      });
+      let calls = 0;
+      expect(
+        await core.webhooks.withQueueHandoff(id, async () => {
+          calls++;
+          return 'enqueued';
+        }),
+      ).toBe('exhausted');
+      expect(calls).toBe(0);
+    } finally {
+      await core.close();
+    }
+  });
+  it('a failed queue job still exhausts a processed receipt, and a missing job any receipt (#903)', async () => {
+    const input = await observation(),
+      repo = createPurchaseRepository(db),
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      const processed = await orderReceipt(core, input);
+      const claim = await repo.claimPurchaseReconciliationHint(processed);
+      requirePurchase(await repo.reconcile({ ...input, inboxId: processed, claimToken: claim!.claimToken }));
+      expect(await core.webhooks.withQueueHandoff(processed, async () => 'exhausted')).toBe('exhausted');
+      expect(await handoffState(processed)).toBe('exhausted');
+      expect(await receiptRow(processed)).toEqual({ state: 'processed', attempts: 1, last_error_class: null });
+
+      const missing = await orderReceipt(core, await observation());
+      expect(await core.webhooks.withQueueHandoff(missing, async () => 'missing')).toBe('missing');
+      expect(await handoffState(missing)).toBe('exhausted');
+      expect(await receiptRow(missing)).toEqual({
+        state: 'failed',
+        attempts: 0,
+        last_error_class: 'webhook_queue_missing',
+      });
+      expect(await selected(repo, missing)).toBe(false);
+    } finally {
+      await core.close();
+    }
+  });
+  it('a failed queue job leaves a receipt whose last attempt holds a live lease to that attempt (#910)', async () => {
+    const repo = createPurchaseRepository(db),
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      /** A receipt with its 12th and last attempt claimed and in flight. */
+      const lastAttempt = async (input: PurchaseObservation) => {
+        const id = await orderReceipt(core, input);
+        while ((await receiptRow(id))!.attempts < PURCHASE_RECEIPT_ATTEMPTS - 1) {
+          await failAttempt(repo, id);
+          await retryDue(id);
+        }
+        const claim = await repo.claimPurchaseReconciliationHint(id);
+        expect(claim?.attempts).toBe(PURCHASE_RECEIPT_ATTEMPTS);
+        // A duplicate delivery finds the job failed: the attempt in flight keeps the receipt.
+        expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('already_enqueued');
+        expect(await handoffState(id)).toBe('confirmed');
+        expect(await receiptRow(id)).toEqual({
+          state: 'leased',
+          attempts: PURCHASE_RECEIPT_ATTEMPTS,
+          last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+        });
+        return { id, claimToken: claim!.claimToken };
+      };
+      // The attempt then fails for the last time, as it would have without the duplicate delivery.
+      const failing = await lastAttempt(await observation());
+      await repo.failPurchaseReconciliation({
+        inboxId: failing.id,
+        claimToken: failing.claimToken,
+        failureClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      });
+      expect(await receiptRow(failing.id)).toEqual({
+        state: 'failed',
+        attempts: PURCHASE_RECEIPT_ATTEMPTS,
+        last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      });
+      // Nothing retries it now, so the next duplicate delivery exhausts it.
+      expect(await core.webhooks.withQueueHandoff(failing.id, async () => 'exhausted')).toBe('exhausted');
+      expect(await receiptRow(failing.id)).toEqual({
+        state: 'failed',
+        attempts: PURCHASE_RECEIPT_ATTEMPTS,
+        last_error_class: 'webhook_queue_exhausted',
+      });
+      // Or the attempt succeeds.
+      const input = await observation();
+      const succeeding = await lastAttempt(input);
+      requirePurchase(await repo.reconcile({ ...input, inboxId: succeeding.id, claimToken: succeeding.claimToken }));
+      expect(await receiptRow(succeeding.id)).toEqual({
+        state: 'processed',
+        attempts: PURCHASE_RECEIPT_ATTEMPTS,
+        last_error_class: null,
+      });
+      // A last attempt whose lease expired is not in flight: the failed job exhausts the receipt.
+      const expired = await lastAttempt(await observation());
+      await sql`UPDATE inbox_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE id=${expired.id}::uuid`.execute(
+        db,
+      );
+      expect(await core.webhooks.withQueueHandoff(expired.id, async () => 'exhausted')).toBe('exhausted');
+      expect(await handoffState(expired.id)).toBe('exhausted');
+      expect(await receiptRow(expired.id)).toEqual({
+        state: 'failed',
+        attempts: PURCHASE_RECEIPT_ATTEMPTS,
+        last_error_class: 'webhook_queue_exhausted',
+      });
+    } finally {
+      await core.close();
+    }
+  });
+  it('a failed queue job exhausts a receipt the recovery pass never claims, with attempts left (#910)', async () => {
+    const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      const exhausted = async (id: string, before: { state: string; attempts: number }) => {
+        expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('exhausted');
+        expect(await handoffState(id)).toBe('exhausted');
+        expect(await receiptRow(id)).toEqual({
+          ...before,
+          state: 'failed',
+          last_error_class: 'webhook_queue_exhausted',
+        });
+      };
+      // Its installation was deactivated.
+      const uninstalled = await observation();
+      const inactive = await orderReceipt(core, uninstalled);
+      await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${uninstalled.order.shopId}`.execute(
+        db,
+      );
+      await exhausted(inactive, { state: 'pending', attempts: 0 });
+      // The recovery pass found its body unusable and closed it (as #495 leaves it).
+      const unusable = await orderReceipt(core, await observation());
+      await sql`UPDATE inbox_messages SET state='failed',last_error_class='RECEIPT_BODY_UNUSABLE' WHERE id=${unusable}::uuid`.execute(
+        db,
+      );
+      await exhausted(unusable, { state: 'failed', attempts: 0 });
+    } finally {
+      await core.close();
+    }
+  });
   it('a success between failures ends the receipt retries (#491)', async () => {
     const input = await observation(),
       repo = createPurchaseRepository(db),
@@ -941,6 +1120,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       repo = createPurchaseRepository(db);
     ordinary.exception = null;
     ordinary.firstPaidAt = '2026-10-13T10:00:00.000Z';
+    ordinary.order.lines = [];
     expect(await repo.reconcile(ordinary)).toEqual({ kind: 'not_customized' });
     expect(await repo.list({ shopId: ordinary.order.shopId, installationGeneration: '1', kind: 'merchant' })).toEqual(
       [],
@@ -975,6 +1155,276 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(result.observations[0]?.exception).toBe('CUSTOMIZATION_MARKERS_MISSING');
     expect(result.refunds[0]?.amountMinor).toBe('200');
   });
+  it('never stores an ordinary order, whatever order-level or payment exception verification raised', async () => {
+    const repo = createPurchaseRepository(db);
+    const marker = [{ key: '_insignia_line_v3', value: 'unverifiable-carrier' }];
+    async function ordinaryOrder(
+      change: (order: PurchaseObservation['order']) => void = () => undefined,
+      attributes = [{ key: 'gift_note', value: 'ordinary line property' }],
+    ) {
+      const { order } = await observation();
+      order.lines = [
+        {
+          lineId: 'gid://shopify/LineItem/1',
+          productId: 'gid://shopify/Product/1',
+          variantId: 'gid://shopify/ProductVariant/1',
+          quantity: 1,
+          currentQuantity: 1,
+          originalUnitPriceMinor: '9100',
+          sellingPlanId: null,
+          attributes,
+        },
+      ];
+      order.transactions = [
+        {
+          transactionId: 'gid://shopify/OrderTransaction/1',
+          kind: 'SALE',
+          status: 'SUCCESS',
+          occurredAt: order.createdAt,
+          currency: 'EUR',
+          amountMinor: '9100',
+        },
+      ];
+      change(order);
+      return order;
+    }
+    async function reconcileThroughApplication(order: PurchaseObservation['order']) {
+      const ports: PurchasePorts = {
+        orders: { read: async () => order },
+        offers: {
+          get: async () => {
+            throw new Error('an ordinary order must not look up an offer');
+          },
+        },
+        store: { reconcile: (input) => repo.reconcile(input) },
+      };
+      return {
+        result: await reconcilePurchase(
+          { shopId: order.shopId, installationGeneration: order.installationGeneration, orderId: order.orderId },
+          ports,
+        ),
+        listed: await repo.list({ ...order, kind: 'merchant' }),
+      };
+    }
+    const cases: [string, (order: PurchaseObservation['order']) => void][] = [
+      ['unedited', () => undefined],
+      [
+        'merchant-edited',
+        (order) => {
+          order.edited = true;
+          order.updatedAt = '2026-10-13T10:00:30.000Z';
+        },
+      ],
+      [
+        'paid two hours before creation',
+        (order) => {
+          order.transactions = order.transactions.map((payment) => ({
+            ...payment,
+            occurredAt: '2026-10-13T08:00:00.000Z',
+          }));
+        },
+      ],
+      ['updated before creation', (order) => (order.updatedAt = '2026-10-13T09:00:00.000Z')],
+    ];
+    for (const [label, change] of cases)
+      expect(await reconcileThroughApplication(await ordinaryOrder(change)), label).toEqual({
+        result: { kind: 'not_customized' },
+        listed: [],
+      });
+
+    // The same exceptions on an order that carries Insignia markers are recorded for review.
+    for (const exception of ['UNSUPPORTED_ORDER_EDIT', 'INVALID_PAYMENT_TIME']) {
+      const order = await ordinaryOrder(undefined, marker);
+      const recorded = requirePurchase(await repo.reconcile({ order, bindings: [], exception, firstPaidAt: null }));
+      expect(recorded.observations[0]?.exception, exception).toBe(exception);
+      expect((await repo.list({ ...order, kind: 'merchant' })).map((row) => row?.purchaseId)).toEqual([
+        recorded.purchaseId,
+      ]);
+    }
+    const edited = await reconcileThroughApplication(
+      await ordinaryOrder((value) => {
+        value.edited = true;
+        value.updatedAt = '2026-10-13T10:00:30.000Z';
+      }, marker),
+    );
+    const purchase = requirePurchase(edited.result as Parameters<typeof requirePurchase>[0]);
+    expect(purchase.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(edited.listed.map((row) => row?.purchaseId)).toEqual([purchase.purchaseId]);
+
+    // A marker on a line the merchant removed by an edit still makes the order customized.
+    const removedMarked = await reconcileThroughApplication(
+      await ordinaryOrder((value) => {
+        value.edited = true;
+        value.updatedAt = '2026-10-13T10:00:30.000Z';
+        value.lines = [
+          ...value.lines,
+          {
+            lineId: 'gid://shopify/LineItem/2',
+            productId: 'gid://shopify/Product/2',
+            variantId: 'gid://shopify/ProductVariant/2',
+            quantity: 1,
+            currentQuantity: 0,
+            originalUnitPriceMinor: '0',
+            sellingPlanId: null,
+            attributes: marker,
+          },
+        ];
+      }),
+    );
+    const removed = requirePurchase(removedMarked.result as Parameters<typeof requirePurchase>[0]);
+    expect(removed.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+    expect(removedMarked.listed.map((row) => row?.purchaseId)).toEqual([removed.purchaseId]);
+
+    // An existing unbound purchase re-read without markers is kept: marker presence is not stored,
+    // so a known row cannot be told apart from a customized order whose markers were edited away.
+    const unboundOrder = await ordinaryOrder(undefined, marker);
+    const unbound = requirePurchase(
+      await repo.reconcile({
+        order: unboundOrder,
+        bindings: [],
+        exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE',
+        firstPaidAt: null,
+      }),
+    );
+    const reread = requirePurchase(
+      await repo.reconcile({
+        order: {
+          ...unboundOrder,
+          updatedAt: '2026-10-13T10:00:30.000Z',
+          lines: unboundOrder.lines.map((line) => ({ ...line, attributes: [] })),
+        },
+        bindings: [],
+        exception: null,
+        firstPaidAt: '2026-10-13T10:00:00.000Z',
+      }),
+    );
+    expect(reread.purchaseId).toBe(unbound.purchaseId);
+    expect((await repo.list({ ...unboundOrder, kind: 'merchant' })).map((row) => row?.purchaseId)).toEqual([
+      unbound.purchaseId,
+    ]);
+
+    // A known purchase that later loses its markers still records the new exception.
+    const { input } = await bound();
+    const original = requirePurchase(await repo.reconcile(input));
+    const unmarked = requirePurchase(
+      await repo.reconcile({
+        ...input,
+        bindings: [],
+        exception: 'UNSUPPORTED_ORDER_EDIT',
+        order: {
+          ...input.order,
+          edited: true,
+          updatedAt: '2026-10-13T10:05:00.000Z',
+          lines: input.order.lines.map((line) => ({ ...line, attributes: [] })),
+        },
+      }),
+    );
+    expect(unmarked.purchaseId).toBe(original.purchaseId);
+    expect(unmarked.bindings).toEqual(original.bindings);
+    expect(unmarked.observations[0]?.exception).toBe('CUSTOMIZATION_MARKERS_MISSING');
+  });
+  it('never records an unbound order created before the shop’s first installation, but still records earlier-generation, between-installation and later orders', async () => {
+    const repo = createPurchaseRepository(db),
+      input = await observation(),
+      { shopId } = input.order,
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    const order = (id: string, createdAt: string, generation = input.order.installationGeneration) => ({
+      ...input,
+      exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE',
+      order: {
+        ...input.order,
+        installationGeneration: generation,
+        orderId: `gid://shopify/Order/${id}`,
+        createdAt,
+        updatedAt: createdAt,
+        observedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    const stored = async () =>
+      (
+        await sql<{
+          order_id: string;
+          installation_generation: string;
+        }>`SELECT order_id,installation_generation::text FROM purchase_orders WHERE shop_id=${shopId} ORDER BY order_id`.execute(
+          db,
+        )
+      ).rows;
+    try {
+      await installedSince(shopId, '2026-11-23T18:06:06Z');
+      // First discovery looks back 60 days and reads a test order an earlier environment's quote marked.
+      const preInstall = order('101', '2026-10-14T09:00:00.000Z');
+      expect(await repo.reconcile(preInstall)).toEqual({ kind: 'not_customized' });
+      // A receipt for such an order completes without a record.
+      const receipt = await orderReceipt(core, preInstall);
+      const claim = await repo.claimPurchaseReconciliationHint(receipt);
+      expect(await repo.reconcile({ ...preInstall, inboxId: receipt, claimToken: claim!.claimToken })).toEqual({
+        kind: 'not_customized',
+      });
+      expect((await receiptRow(receipt))?.state).toBe('processed');
+      // An unknown quote on an order the installation saw created is still flagged.
+      const later = requirePurchase(await repo.reconcile(order('102', '2026-11-24T09:00:00.000Z')));
+      expect(later.observations[0]?.exception).toBe('AUTHORIZATION_HISTORY_UNAVAILABLE');
+      // A pre-install order this database already recorded keeps reconciling (#818 rows stay reviewable).
+      await installedSince(shopId, '2026-09-01T00:00:00Z');
+      const known = requirePurchase(await repo.reconcile(order('103', '2026-10-15T09:00:00.000Z')));
+      await installedSince(shopId, '2026-11-23T18:06:06Z');
+      const reread = requirePurchase(
+        await repo.reconcile({
+          ...order('103', '2026-10-15T09:00:00.000Z'),
+          order: { ...order('103', '2026-10-15T09:00:00.000Z').order, updatedAt: '2026-11-30T09:00:00.000Z' },
+        }),
+      );
+      expect(reread.purchaseId).toBe(known.purchaseId);
+      expect(reread.observations).toHaveLength(2);
+      expect(await stored()).toEqual([
+        { order_id: 'gid://shopify/Order/102', installation_generation: '1' },
+        { order_id: 'gid://shopify/Order/103', installation_generation: '1' },
+      ]);
+
+      // Reinstall: generation 1 ran 1 September to 1 October, generation 2 from 1 November.
+      const generation = await db
+        .transaction()
+        .execute((tx) => createTenantRepository(tx).startInstallation(tx, shopId));
+      await sql`UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z',deactivated_at='2026-10-01T00:00:00Z' WHERE shop_id=${shopId} AND generation=1`.execute(
+        db,
+      );
+      await installedSince(shopId, '2026-11-01T00:00:00Z', generation);
+      // An order generation 1 saw created still records under generation 1.
+      requirePurchase(await repo.reconcile(order('104', '2026-09-15T09:00:00.000Z', generation)));
+      // An order between the installations is not pre-install and still records unbound for review.
+      const between = requirePurchase(await repo.reconcile(order('105', '2026-10-15T09:00:00.000Z', generation)));
+      expect(between.observations[0]?.exception).toBe('AUTHORIZATION_HISTORY_UNAVAILABLE');
+      // Before generation 1 is still before the shop's first installation.
+      expect(await repo.reconcile(order('106', '2026-08-15T09:00:00.000Z', generation))).toEqual({
+        kind: 'not_customized',
+      });
+      expect(await stored()).toEqual([
+        { order_id: 'gid://shopify/Order/102', installation_generation: '1' },
+        { order_id: 'gid://shopify/Order/103', installation_generation: '1' },
+        { order_id: 'gid://shopify/Order/104', installation_generation: '1' },
+        { order_id: 'gid://shopify/Order/105', installation_generation: generation },
+      ]);
+    } finally {
+      await core.close();
+    }
+  });
+  it('still binds an order whose quote this database holds, whatever its creation time', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db);
+    // The fixture's installation is activated after the order's creation time.
+    expect(new Date(input.order.createdAt) < (await activatedAt(fixture.shopId))).toBe(true);
+    const purchase = requirePurchase(await createPurchaseRepository(db).reconcile(input));
+    expect(purchase.bindings).toHaveLength(1);
+    expect((await repo.list({ ...input.order, kind: 'merchant' })).map((row) => row?.purchaseId)).toEqual([
+      purchase.purchaseId,
+    ]);
+  });
+  const activatedAt = async (shopId: string) =>
+    (
+      await sql<{
+        at: Date;
+      }>`SELECT min(activated_at) AS at FROM installation_generations WHERE shop_id=${shopId}`.execute(db)
+    ).rows[0]!.at;
   it('reads numeric Order and Refund identities losslessly and denies ambiguous or out-of-u64 ID literals', async () => {
     const { shopId } = await createTestShop(db),
       pool = new Pool({ connectionString: process.env.DATABASE_URL }),
@@ -1326,6 +1776,170 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       (await repo.list({ ...scope, installationGeneration: generation }, { artwork })).map((p) => p?.purchaseId);
     expect(await reinstalled('unavailable')).toEqual(expect.arrayContaining([pending.purchaseId, erased.purchaseId]));
     expect(await reinstalled('needed')).toEqual([]);
+  });
+  it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers, payment errors and unbound orders (#818)', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db);
+    // Generation 1 was active when these orders were created and bound them.
+    await sql`UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=${fixture.shopId}`.execute(
+      db,
+    );
+    const number = input.order.orderId.split('/').at(-1);
+    const orders = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((prefix) => ({
+      ...input,
+      order: { ...input.order, orderId: `gid://shopify/Order/${prefix}${number}` },
+    }));
+    const [clean, payment, edited, stripped, refunded, erased, unbound, sameGeneration, otherCode] = orders as [
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+      PurchaseObservation,
+    ];
+    const original = new Map<string, Awaited<ReturnType<typeof requirePurchase>>>();
+    for (const observation of [clean, payment, edited, stripped, refunded, erased, sameGeneration, otherCode])
+      original.set(observation.order.orderId, requirePurchase(await repo.reconcile(observation)));
+    for (const purchase of original.values()) {
+      expect(purchase.bindings).toHaveLength(1);
+      expect(purchase.observations[0]?.exception).toBeNull();
+      expect(purchase.firstPaidAt).toBeNull();
+    }
+    // The installation that bound an order still flags its own admission refusal on a re-read.
+    const refused = requirePurchase(
+      await repo.reconcile({
+        ...sameGeneration,
+        bindings: [],
+        exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
+        paymentException: null,
+        firstPaidAt: '2026-10-13T10:00:00.000Z',
+        order: {
+          ...sameGeneration.order,
+          updatedAt: '2026-10-14T10:00:00.000Z',
+          observedAt: '2026-10-14T10:01:00.000Z',
+        },
+      }),
+    );
+    expect(refused.bindings).toHaveLength(1);
+    expect(refused.observations[0]?.exception).toBe('CHECKOUT_ENFORCEMENT_UNVERIFIED');
+    expect(refused.firstPaidAt).toBeNull();
+    const generation = await db
+      .transaction()
+      .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));
+    // Generation 2 re-reads each order after Shopify updated it. It never admits generation 1's offer.
+    type Change = Partial<Omit<PurchaseObservation, 'order'>> & { order?: Partial<PurchaseObservation['order']> };
+    const reread = (observation: PurchaseObservation, { order, ...change }: Change = {}) =>
+      repo.reconcile({
+        ...observation,
+        bindings: [],
+        exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
+        paymentException: null,
+        firstPaidAt: null,
+        ...change,
+        order: {
+          ...observation.order,
+          installationGeneration: generation,
+          updatedAt: '2026-10-14T10:00:00.000Z',
+          observedAt: '2026-10-14T10:01:00.000Z',
+          ...order,
+        },
+      });
+    const kept = async (observation: PurchaseObservation, change: Change = {}) => {
+      const result = requirePurchase(await reread(observation, change));
+      const before = original.get(observation.order.orderId);
+      expect(result.purchaseId).toBe(before?.purchaseId);
+      expect(result.installationGeneration).toBe('1');
+      expect(result.bindings.map(({ economics }) => economics)).toEqual(before?.bindings.map((b) => b.economics));
+      expect(result.observations).toHaveLength(2);
+      return result;
+    };
+
+    const verified = await kept(clean, { firstPaidAt: '2026-10-13T10:00:00.000Z' });
+    expect(verified.observations[0]?.exception).toBeNull();
+    // The paid fact records Shopify's payment only: no customer notice or usage for an earlier installation.
+    expect(verified.firstPaidAt).toBe('2026-10-13T10:00:00.000Z');
+    for (const table of ['customer_artwork_notifications', 'm9_order_usage'])
+      expect(
+        (await sql`SELECT 1 FROM ${sql.table(table)} WHERE purchase_id=${verified.purchaseId}::uuid`.execute(db)).rows,
+      ).toEqual([]);
+
+    // Only an admission refusal is kept: any other verification failure on the re-read stays flagged.
+    const origin = await kept(otherCode, {
+      exception: 'CHECKOUT_ORIGIN_UNVERIFIED',
+      firstPaidAt: '2026-10-13T10:00:00.000Z',
+    });
+    expect(origin.observations[0]?.exception).toBe('CHECKOUT_ORIGIN_UNVERIFIED');
+    expect(origin.firstPaidAt).toBeNull();
+
+    const unpaid = await kept(payment, { paymentException: 'PAYMENT_TIME_UNAVAILABLE' });
+    expect(unpaid.observations[0]?.exception).toBe('PAYMENT_TIME_UNAVAILABLE');
+    expect(unpaid.firstPaidAt).toBeNull();
+
+    const changed = await kept(edited, {
+      order: {
+        lines: edited.order.lines.map((line, index) => (index ? line : { ...line, quantity: 2, currentQuantity: 2 })),
+      },
+    });
+    expect(changed.observations[0]?.exception).toBe('UNSUPPORTED_ORDER_EDIT');
+
+    // Without markers verification finds nothing to bind and raises no exception of its own.
+    const unmarked = await kept(stripped, {
+      exception: null,
+      order: {
+        lines: stripped.order.lines.map((line) => ({ ...line, attributes: [] })),
+      },
+    });
+    expect(unmarked.observations[0]?.exception).toBe('CUSTOMIZATION_MARKERS_MISSING');
+
+    const refund = {
+      refundId: `gid://shopify/Refund/${number}`,
+      occurredAt: '2026-10-14T09:00:00.000Z',
+      currency: 'EUR',
+      amountMinor: '9100',
+      lines: [],
+    };
+    const cancelled = await kept(refunded, {
+      order: {
+        cancelledAt: '2026-10-14T09:00:00.000Z',
+        financialStatus: 'REFUNDED',
+        refunds: [refund],
+      },
+    });
+    expect(cancelled.observations[0]).toMatchObject({
+      exception: null,
+      cancelledAt: '2026-10-14T09:00:00.000Z',
+      financialStatus: 'REFUNDED',
+    });
+    expect(cancelled.refunds).toEqual([refund]);
+
+    await sql`UPDATE purchase_design_payloads SET payload=NULL,erased_at=clock_timestamp() WHERE purchase_id=${original.get(erased.order.orderId)?.purchaseId}::uuid`.execute(
+      db,
+    );
+    expect((await kept(erased)).observations[0]?.exception).toBeNull();
+
+    // An order generation 1 never bound stays unverified: generation 2 cannot vouch for its checkout.
+    const never = requirePurchase(await reread(unbound));
+    expect(never.installationGeneration).toBe('1');
+    expect(never.bindings).toEqual([]);
+    expect(never.observations[0]?.exception).toBe('CHECKOUT_ENFORCEMENT_UNVERIFIED');
+
+    // After a shop erasure of generation 1, its orders are not stored again.
+    const inbox = randomUUID();
+    await sql`INSERT INTO inbox_messages(id,source,payload,payload_sha256,received_at,collected_at,retention_class,purge_after) VALUES(${inbox}::uuid,'synthetic','synthetic'::bytea,encode(sha256('synthetic'::bytea),'hex'),clock_timestamp(),clock_timestamp(),'synthetic',clock_timestamp()+interval '1 day')`.execute(
+      db,
+    );
+    await sql`INSERT INTO customer_privacy_receipts(inbox_id,shop_id,raw_body_sha256,operation,requested_order_count,matched_purchase_count) VALUES(${inbox}::uuid,${fixture.shopId},${'c'.repeat(64)},'SHOP_ERASURE_STAGED',0,0)`.execute(
+      db,
+    );
+    await sql`INSERT INTO shop_privacy_fences(shop_id,installation_generation,source_inbox_id) VALUES(${fixture.shopId},1,${inbox}::uuid)`.execute(
+      db,
+    );
+    expect(
+      await reread(clean, { order: { updatedAt: '2026-10-15T10:00:00.000Z', observedAt: '2026-10-15T10:01:00.000Z' } }),
+    ).toEqual({ kind: 'not_customized' });
   });
   it('a subset order needs artwork only for ordered designs and keeps signed design indices', async () => {
     const { input, fixture, now } = await bound(),

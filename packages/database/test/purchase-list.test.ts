@@ -1,10 +1,11 @@
 import type { PurchaseObservation } from '@insignia/application';
-import { Kysely, PostgresDialect } from 'kysely';
+import { Kysely, PostgresDialect, sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../src/client/database.js';
 import { createPurchaseRepository } from '../src/repositories/purchase.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
+import { unverifiedCustomizedLine } from './support/purchase-fixture.js';
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list queries', () => {
   let db: Awaited<ReturnType<typeof openTestDatabase>>;
@@ -17,6 +18,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
   it('searches all retained labels, applies date sorting/cursors before pagination, and keeps tenants separate', async () => {
     const tenant = await createTestShop(db),
       other = await createTestShop(db);
+    // Both installations were active when their orders were created; earlier orders are never recorded.
+    await sql`UPDATE installation_generations SET activated_at='2026-10-01T00:00:00Z' WHERE shop_id IN (${tenant.shopId},${other.shopId})`.execute(
+      db,
+    );
     const repo = createPurchaseRepository(db);
     const scope = { shopId: tenant.shopId, installationGeneration: tenant.generation, kind: 'merchant' as const };
     const created: string[] = [];
@@ -49,7 +54,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
           complete: true,
           financialStatus: 'PENDING',
           cancelledAt: null,
-          lines: [],
+          lines: [unverifiedCustomizedLine()],
           transactions: [],
           refunds: [],
         },

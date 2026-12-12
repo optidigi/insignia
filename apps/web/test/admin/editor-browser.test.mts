@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { required } from './support/fixtures.mts';
 import {
   browserFixture,
+  draft,
+  fixture,
   polarisUrl,
   preferences,
   routePolaris,
@@ -584,6 +586,49 @@ test('a product filter with no match offers to clear it instead of claiming the 
   assert.equal(await page.getByRole('searchbox', { name: 'Search products', exact: true }).inputValue(), '');
 });
 
+test('a filtered page cut short by the scan budget shows its matches and keeps searching later pages', {
+  timeout: 20000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-picker-token' };
+  });
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) =>
+    route.fulfill({ body: '', contentType: 'text/javascript' }),
+  );
+  const published = (number: number, title: string) => ({
+    id: `gid://shopify/Product/${number}`,
+    title,
+    imageUrl: null,
+    variants: [],
+    variantsTruncated: false,
+    configurationSummary: { state: 'published', methods: [], locations: [] },
+  });
+  const cursors: (string | null)[] = [];
+  await page.route('**/api/admin/products?*', (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    cursors.push(cursor);
+    const pages: Record<string, { products: unknown[]; nextCursor: string | null }> = {
+      first: { products: [published(1, 'Early shirt')], nextCursor: 'scan-2' },
+      'scan-2': { products: [], nextCursor: 'scan-3' },
+      'scan-3': { products: [published(3, 'Late shirt')], nextCursor: null },
+    };
+    return route.fulfill({ json: pages[cursor ?? 'first'] });
+  });
+  await page.goto(`${server.base}/admin/products?configuration=published`);
+  await page.getByRole('link', { name: 'Early shirt', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Go to next page', exact: true }).click();
+  await page.getByText('Matching products may be on later pages.', { exact: false }).waitFor();
+  assert.equal(await page.getByText('No products yet', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'Keep searching', exact: true }).click();
+  await page.getByRole('link', { name: 'Late shirt', exact: true }).waitFor();
+  assert.deepEqual(cursors, [null, 'scan-2', 'scan-3']);
+});
+
 test('settings owns billing and privacy and storefront guidance opens exact unsaved Shopify theme links', {
   timeout: 15000,
 }, async (t) => {
@@ -966,4 +1011,94 @@ test('Settings exposes the standard Privacy row only after an authenticated priv
   } finally {
     release?.();
   }
+});
+
+test('orders without artwork follow the plan: unavailable on Free or Standard, still turnable off after a downgrade', {
+  timeout: 60000,
+}, async (t) => {
+  const withoutArtwork = structuredClone(draft);
+  for (const placement of withoutArtwork.placements) placement.logoLaterAllowed = false;
+  for (const placement of withoutArtwork.selectedSetup?.product.views[0]?.placements ?? [])
+    placement.logoLaterAllowed = false;
+  const notPro = { productionTools: false, logoLater: false };
+  const note = 'Orders without artwork are part of Insignia Pro.';
+  const warning =
+    'Orders without artwork are part of Insignia Pro. Turn this off, or upgrade, to publish this product.';
+  async function open(scenario: Parameters<typeof fixture>[1]) {
+    const editor = await fixture(t, scenario);
+    await editor.open();
+    const control = editor.page.getByRole('checkbox', { name: 'Allow orders without artwork', exact: true });
+    const link = editor.page.locator('s-link[href="/admin/settings/billing"]');
+    /** What a screen reader announces with the switch. */
+    const description = () =>
+      control.evaluate((input) => {
+        const root = input.getRootNode() as Document | ShadowRoot;
+        return (input.getAttribute('aria-describedby') ?? '')
+          .split(/\s+/)
+          .map((id) => root.getElementById(id)?.textContent ?? '')
+          .join(' ');
+      });
+    return { page: editor.page, control, link, description };
+  }
+
+  // Pro: an ordinary switch with no plan note.
+  const pro = await open({ initialDraft: withoutArtwork, billing: { productionTools: true, logoLater: true } });
+  assert.equal(await pro.control.isEnabled(), true);
+  assert.equal((await pro.description()).includes('Insignia Pro'), false);
+  assert.equal(await pro.link.count(), 0);
+
+  // Free or Standard with the setting off: it can't be turned on, and the switch itself says why.
+  const upgrade = await open({ initialDraft: withoutArtwork, billing: notPro });
+  assert.equal(await upgrade.control.isDisabled(), true);
+  assert.equal(await upgrade.control.isChecked(), false);
+  assert.ok((await upgrade.description()).endsWith(note), await upgrade.description());
+  assert.equal(await upgrade.link.innerText(), 'See plans in Billing');
+
+  // Downgraded with the setting on: still shown, warned, and turning it off moves focus to the plan link.
+  const downgraded = await open({ billing: notPro });
+  assert.equal(await downgraded.control.isEnabled(), true);
+  assert.equal(await downgraded.control.isChecked(), true);
+  assert.ok((await downgraded.description()).endsWith(warning), await downgraded.description());
+  await downgraded.control.focus();
+  await downgraded.page.keyboard.press('Space');
+  await downgraded.page.waitForFunction(() =>
+    document.activeElement?.matches('s-link[href="/admin/settings/billing"]'),
+  );
+  assert.equal(await downgraded.control.isChecked(), false);
+  assert.equal(await downgraded.control.isDisabled(), true);
+  assert.ok((await downgraded.description()).endsWith(note));
+});
+
+test('copying setups names Insignia Pro only when the known plan lacks it', { timeout: 60000 }, async (t) => {
+  async function open(billing: { productionTools: boolean; logoLater?: boolean }, label: string, disabled: boolean) {
+    const editor = await fixture(t, { billing });
+    const billed = editor.page.waitForResponse((response) => response.url().endsWith('/api/admin/billing'));
+    await editor.open();
+    await billed;
+    const menu = editor.page.locator('s-menu#placement-page-actions');
+    const copy = menu.locator('s-button').filter({ hasText: 'Copy setup to products' });
+    // The menu follows the plan once billing has answered.
+    await editor.page.waitForFunction(
+      ([text, off]) =>
+        [
+          ...document.querySelectorAll<HTMLElementTagNameMap['s-button']>('s-menu#placement-page-actions s-button'),
+        ].some((button) => button.textContent?.trim() === text && button.disabled === off),
+      [label, disabled] as const,
+    );
+    return { copy, link: menu.locator('s-button[href="/admin/settings/billing"]') };
+  }
+
+  const pro = await open({ productionTools: true, logoLater: true }, 'Copy setup to products', false);
+  assert.equal(await pro.link.count(), 0);
+
+  const upgrade = await open(
+    { productionTools: false, logoLater: false },
+    'Copy setup to products (Insignia Pro)',
+    true,
+  );
+  assert.equal(await upgrade.link.evaluate((button) => button.textContent?.trim()), 'See plans in Billing');
+
+  // A stale or unrecognized plan leaves `logoLater` out: still disabled as before, never called a Pro feature.
+  const unknown = await open({ productionTools: false }, 'Copy setup to products', true);
+  assert.equal(await unknown.link.count(), 0);
 });

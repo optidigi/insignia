@@ -17,7 +17,7 @@ import {
   configRejectionText,
   type ConfigRejection,
 } from '../shared/config-rejection';
-import { launchCustomerPreview } from '../../examples/admin/support/placement-customer-preview.mts';
+import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
 import type { PlacementPublicationIssue } from './selected-product-publication';
 import { PlacementEditor, type ProductEditorAdapter, type ProductPublicationResult } from './SelectedProductEditor';
 import {
@@ -63,6 +63,10 @@ const PUBLICATION_POLL_MS = 5_000;
 /** Nothing is pending, but another session can still save, publish or change the product, shop or permissions; a
  * slow read notices that (and a lost session) without hammering the API. */
 const IDLE_POLL_MS = 30_000;
+/** #713: the Shopify save bar focuses the app frame and then relays its Save click as a separate event, so a
+ * status check started at once on `focus` raced the save it preceded. The check waits this long and is
+ * skipped when a write (or reload) began meanwhile: that write reads the product back itself. */
+const FOCUS_CHECK_DELAY_MS = 500;
 function SelectedProductContainer({ productId, monthlyBilling = false }: { productId: string; monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);
   const { t } = useAdminLocale();
@@ -124,17 +128,18 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   useEffect(() => {
     async function inspect() {
       const owned = client.current;
-      if (!owned || inspecting.current) return;
+      // #713: no status read starts while a write (a save, or a publish and its save) is in flight. Its observation
+      // could predate the write's own result, so it was never adopted, and it competed with the write for the
+      // network; the Shopify save bar fires `focus` just before its Save click (FOCUS_CHECK_DELAY_MS). A session
+      // lost meanwhile is still noticed: the write's own 401/403 disposes the client, which clears private state
+      // (`onDenied`).
+      if (!owned || inspecting.current || owned.isBusy()) return;
       inspecting.current = true;
       const version = requestVersion.current,
         started = activity.current;
-      // A read begun during a write still runs, so a lost session is noticed and private state cleared (the request
-      // boundary does that on 401/403). Its observation may predate the write's own result, so it is never adopted.
-      const duringWrite = owned.isBusy();
       try {
         const fresh = await owned.peek();
         if (
-          duringWrite ||
           version !== requestVersion.current ||
           started !== activity.current ||
           owned.isBusy() ||
@@ -192,11 +197,20 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     const visible = () => {
       if (document.visibilityState === 'visible') void inspect();
     };
-    window.addEventListener('focus', inspect);
+    let focusCheck: ReturnType<typeof setTimeout> | undefined;
+    const focused = () => {
+      const started = activity.current;
+      clearTimeout(focusCheck);
+      focusCheck = setTimeout(() => {
+        if (started === activity.current) void inspect();
+      }, FOCUS_CHECK_DELAY_MS);
+    };
+    window.addEventListener('focus', focused);
     document.addEventListener('visibilitychange', visible);
     return () => {
       clearInterval(timer);
-      window.removeEventListener('focus', inspect);
+      clearTimeout(focusCheck);
+      window.removeEventListener('focus', focused);
       document.removeEventListener('visibilitychange', visible);
     };
   }, [productId, following]);
@@ -275,6 +289,12 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
         storage: sessionStore(),
         onDenied: () => {
           if (version === requestVersion.current) denied();
+        },
+        // A status read or a refused write can observe edit permission change; the editor follows it.
+        onEditPermission: (value) => {
+          if (version !== requestVersion.current) return;
+          canEdit.current = value;
+          renderMetadata((count) => count + 1);
         },
         request: async (path, init, resendValidityMs) => {
           const value = await authenticatedJson<unknown>(path, init, false, resendValidityMs);
@@ -411,6 +431,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           copyPorts,
           readOnly: !canEdit.current || currencyReview,
           setupCopyAllowed: billing.productionTools,
+          setupCopyUpgrade: billing.productionToolsUpgrade,
+          logoLaterAllowed: billing.logoLater,
           shopifyDraft: view.product.status === 'DRAFT',
           hasPublished: !!view.config?.publication.activeRevisionId,
           publicationFailed:

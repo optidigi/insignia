@@ -17,11 +17,48 @@ type CredentialSource = {
   acquire(
     scope: Target,
   ): Promise<
-    | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date }
+    | { kind: 'usable'; shopDomain: string; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
     | { kind: 'inactive' | 'missing' | 'reauth_required' }
     | { kind: 'temporarily_unavailable'; cause?: CredentialUnavailableCause }
   >;
+  /** Shopify answered 401 to this version's unexpired access token: force one refresh (#790). */
+  rejected?(input: Target & { credentialVersion: string }): Promise<unknown>;
 };
+
+/**
+ * Shopify refused the access token itself (HTTP 401 from the Admin API), not a permission: an order read's
+ * `access_denied` with status 401, or an uninstall-subscription request's `HTTP_401`.
+ */
+export function adminTokenRejected(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'ShopifyOrderReadError') return (error as { status?: unknown }).status === 401;
+  if (error.name === 'UninstallSubscriptionError')
+    return (error as { providerCode?: unknown }).providerCode === 'HTTP_401';
+  return false;
+}
+
+/**
+ * After an Admin 401 on an unexpired token, asks the source for its one forced refresh of that credential
+ * version. The failed job is not retried now: the next normal attempt uses whatever the refresh stored.
+ * Never throws, so the job keeps its own failure.
+ */
+export async function reportRejectedCredential(
+  source: Pick<CredentialSource, 'rejected'>,
+  scope: Target,
+  credentialVersion: string | undefined,
+  error: unknown,
+): Promise<void> {
+  if (credentialVersion === undefined || !source.rejected || !adminTokenRejected(error)) return;
+  try {
+    await source.rejected({
+      shopId: scope.shopId,
+      installationGeneration: scope.installationGeneration,
+      credentialVersion,
+    });
+  } catch {
+    // The forced refresh is best effort; the next acquire still refreshes a stale token.
+  }
+}
 type CredentialFailure =
   Extract<WorkerFailureKind, `credential.${string}`> extends `credential.${infer Kind}` ? Kind : never;
 
@@ -48,6 +85,13 @@ export class WorkerTargetFailure extends Error {
   }
 }
 
+/**
+ * A purchase receipt's failed attempt (#794). Unless `final`, the receipt has attempts left and the
+ * purchase recovery pass makes them, so the last queue attempt hands the receipt over instead of failing
+ * its job. A job that fails for another reason does not exhaust the receipt either (#903).
+ */
+export class PurchaseReceiptFailure extends WorkerTargetFailure {}
+
 export function credentialFailure(
   acquired: Exclude<Awaited<ReturnType<CredentialSource['acquire']>>, { kind: 'usable' }>,
 ): WorkerCredentialError {
@@ -65,16 +109,19 @@ export async function withCredentialCause<T>(
   run: (credentials: CredentialSource) => Promise<T>,
 ): Promise<T> {
   let refused: WorkerCredentialError | undefined;
+  let used: { scope: Target; credentialVersion: string | undefined } | undefined;
   try {
     return await run({
       async acquire(scope) {
         const acquired = await source.acquire(scope);
         refused = acquired.kind === 'usable' ? undefined : credentialFailure(acquired);
+        used = acquired.kind === 'usable' ? { scope, credentialVersion: acquired.credentialVersion } : undefined;
         return acquired;
       },
     });
   } catch (error) {
     if (refused) throw new WorkerCredentialError(refused.kind, { cause: error });
+    if (used) await reportRejectedCredential(source, used.scope, used.credentialVersion, error);
     throw error;
   }
 }
@@ -108,9 +155,10 @@ export function describeWorkerFailure(
 /**
  * One `queue_job_rejected` line per failed job. A failure for one installation names the internal
  * shop id (never its domain), the failure's fixed codes and the stored credential's version and state.
- * The line is an error, except a warning while a retry is expected to resolve it: the job met another
- * holder of the shop's credential refresh (`busy`, `stale`), it will run again, and the installation's
- * contention has not persisted. Reporting never throws.
+ * The line is an error, except a warning while a later attempt is expected to resolve it: a purchase
+ * receipt has attempts left (#903; its last attempt is an error), or the job met another holder of the
+ * shop's credential refresh (`busy`, `stale`), it will run again, and the installation's contention has
+ * not persisted. Reporting never throws.
  */
 export function createWorkerFailureReporter(input: {
   core: { credentials: Pick<DurableCore['credentials'], 'metadata'> };
@@ -147,7 +195,9 @@ export function createWorkerFailureReporter(input: {
       }
     } catch {}
     try {
-      input.logger[retryExpected(failure) ? 'warn' : 'error']('queue_job_rejected', details);
+      const contended = retryExpected(failure);
+      const receiptRetries = failure instanceof PurchaseReceiptFailure && !failure.final;
+      input.logger[contended || receiptRetries ? 'warn' : 'error']('queue_job_rejected', details);
     } catch {}
   };
 }

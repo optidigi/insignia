@@ -1,12 +1,12 @@
 /** Read product-owned saved snapshots for Methods. Eligibility does not establish usage or readiness. */
-import type { MethodProduct } from './method-configuration.mts';
+import type { MethodProduct } from '../../../src/methods/method-configuration.mts';
 import {
   inspectPlacementPreviewState,
   type PlacementPreviewStorage,
   type PlacementSetupExample,
 } from './placement-preview-storage.mts';
 import { applyPlacementSetupExample } from './placement-workflow-examples.mts';
-import { type PlacementProduct, placementSetupIssue } from './placement-workflow-model.mts';
+import { type PlacementProduct, placementSetupIssue } from '../../../src/placement/placement-workflow-model.mts';
 
 export function projectMethodProducts(
   products: readonly MethodProduct[],

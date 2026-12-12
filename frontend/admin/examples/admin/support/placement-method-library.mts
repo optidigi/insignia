@@ -1,6 +1,6 @@
 /** Explicit catalog-to-product snapshots for the loopback preview only. */
-import { methodErrors, methodPreviewSchema, newMethod } from './method-configuration.mts';
-import type { EditorMethod } from './placement-workflow-model.mts';
+import { methodErrors, methodPreviewSchema, newMethod } from '../../../src/methods/method-configuration.mts';
+import type { EditorMethod } from '../../../src/placement/placement-workflow-model.mts';
 
 type MethodCatalog = ReturnType<typeof methodPreviewSchema.parse>;
 

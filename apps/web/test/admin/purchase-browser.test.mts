@@ -78,7 +78,8 @@ function view(state: PurchaseView['artworkState'] = 'PENDING_ARTWORK'): Purchase
     artworkEvents: [],
   };
 }
-async function fixture(t: TestContext) {
+/** `env` adds server settings, such as a monthly billing policy. */
+async function fixture(t: TestContext, env: Record<string, string> = {}) {
   const child = spawn(
     process.execPath,
     [process.env.PURCHASE_BROWSER_ENTRY ?? new URL('../../dist/server/entry.mjs', import.meta.url).pathname],
@@ -89,6 +90,7 @@ async function fixture(t: TestContext) {
         PORT: '0',
         SHOPIFY_CLIENT_ID: '11111111111111111111111111111111',
         ARTWORK_R2_ENDPOINT: 'https://private.example',
+        ...env,
       },
     },
   );
@@ -1256,6 +1258,43 @@ test('a shop without customized orders keeps the first-run empty state', { timeo
   assert.equal(await page.getByText('No orders found', { exact: true }).count(), 0);
 });
 
+test('order detail titles the page with the order name under an Orders breadcrumb, never Orders / Orders', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const named = view();
+  named.orderName = '#1003';
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/purchases/v1/${id}`, async (r) => {
+    await gate;
+    return r.fulfill({ json: named });
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  const shellPage = page.locator('s-page');
+  const breadcrumb = page.locator('s-page > s-link[slot="breadcrumb-actions"]');
+  await shellPage.waitFor({ state: 'attached' });
+  // Before the order loads there is no order name yet: a plain Orders title, and no breadcrumb repeating it.
+  assert.equal(await shellPage.getAttribute('heading'), 'Orders');
+  assert.equal(await breadcrumb.count(), 0, 'a loading order page never reads "Orders / Orders"');
+  release();
+  await page.getByText('Payment information', { exact: true }).waitFor();
+  assert.equal(await shellPage.getAttribute('heading'), '#1003');
+  assert.equal((await breadcrumb.innerText()).trim(), 'Orders');
+  assert.equal(await breadcrumb.getAttribute('href'), '/admin/orders');
+});
+
+test('order detail without a Shopify order name falls back to the order reference as its title', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: view() }));
+  await page.goto(`${base}/admin/orders/${id}`);
+  await page.getByText('Payment information', { exact: true }).waitFor();
+  assert.equal(await page.locator('s-page').getAttribute('heading'), 'Order 1');
+  assert.equal((await page.locator('s-page > s-link[slot="breadcrumb-actions"]').innerText()).trim(), 'Orders');
+});
+
 test('Download ZIP closes the artwork dialog and confirms the download; a failure keeps it open', {
   timeout: 20000,
 }, async (t) => {
@@ -1326,4 +1365,141 @@ test('Download ZIP closes the artwork dialog and confirms the download; a failur
   await zip.click();
   await dialog.getByRole('button', { name: 'Try again', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => (window as unknown as { toasts: string[] }).toasts.length), 1);
+});
+
+test('the orders list names Insignia Pro for disabled exports only when the known plan lacks them', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t, {
+    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
+  });
+  let billing: { productionTools: boolean; logoLater?: boolean } = { productionTools: false, logoLater: false };
+  await page.route(`${base}/api/admin/billing`, (route) => route.fulfill({ json: billing }));
+  await page.route(`${base}/api/purchases/v1?**`, (route) =>
+    route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [view('READY')], nextCursor: null } }),
+  );
+  const note = 'Production sheets and artwork downloads are part of Insignia Pro.';
+  const hint = page.locator('s-paragraph').filter({ hasText: note });
+  const link = page.locator('s-link[href="/admin/settings/billing"]');
+  const noteId = 'orders-production-tools-note';
+  const billed = () => page.waitForResponse((response) => response.url().endsWith('/api/admin/billing'));
+  const exports = page.locator('.orders-export-action button.admin-action-chip');
+
+  // Free or Standard: the exports stay disabled and the page says why.
+  await page.goto(`${base}/admin/orders`);
+  await hint.waitFor();
+  assert.equal(await hint.getAttribute('id'), noteId);
+  assert.equal(await link.innerText(), 'See plans in Billing');
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await exports.first().waitFor();
+  for (const button of await exports.all()) {
+    assert.equal(await button.isDisabled(), true);
+    assert.equal(await button.getAttribute('aria-describedby'), noteId);
+  }
+
+  // A stale or unrecognized plan leaves `logoLater` out: exports still disabled, but no Pro note.
+  billing = { productionTools: false };
+  let response = billed();
+  await page.reload();
+  await response;
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await hint.count(), 0);
+  assert.equal(await link.count(), 0);
+
+  // Pro: no note.
+  billing = { productionTools: true, logoLater: true };
+  response = billed();
+  await page.reload();
+  await response;
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await hint.count(), 0);
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await exports.first().waitFor();
+  assert.equal(await exports.count(), 2);
+  for (const button of await exports.all()) {
+    assert.equal(await button.isEnabled(), true);
+    assert.equal(await button.getAttribute('aria-describedby'), null);
+  }
+});
+
+test('the products list disables Copy setup with an Insignia Pro hint only when the known plan lacks it', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t, {
+    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
+  });
+  // The setup-copy actions are installed by the embedded host; the preview flag stands in for them.
+  await page.addInitScript(() => {
+    new MutationObserver((_records, observer) => {
+      if (!document.documentElement) return;
+      document.documentElement.dataset.previewSetupCopy = 'true';
+      observer.disconnect();
+    }).observe(document, { childList: true });
+  });
+  let billing: { productionTools: boolean; logoLater?: boolean } = { productionTools: false, logoLater: false };
+  await page.route(`${base}/api/admin/billing`, (route) => route.fulfill({ json: billing }));
+  await page.route(`${base}/api/admin/products?**`, (route) =>
+    route.fulfill({
+      json: {
+        products: [
+          {
+            id: 'gid://shopify/Product/111',
+            title: 'Tee',
+            status: 'ACTIVE',
+            imageUrl: null,
+            variants: [],
+            variantsTruncated: false,
+            configurationSummary: { state: 'not_configured' },
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  );
+  const copy = page.locator('.resource-selection-desktop button.admin-action-chip', { hasText: 'Copy setup from…' });
+  const mobile = page.locator('#products-mobile-selection-actions s-button');
+  const link = page.locator('.resource-selection-desktop s-button[href="/admin/settings/billing"]');
+  const open = async () => {
+    const billed = page.waitForResponse((response) => response.url().endsWith('/api/admin/billing'));
+    await page.goto(`${base}/admin/products`);
+    await billed;
+    await page.getByRole('checkbox', { name: 'Select all shown products on this page' }).first().check();
+    await page.locator('.resource-selection-desktop').waitFor();
+    await page.waitForLoadState('networkidle');
+  };
+
+  // Free or Standard: disabled, names Insignia Pro, links to Billing; the mobile menu says the same.
+  await open();
+  assert.equal(await copy.isDisabled(), true);
+  assert.equal(await copy.getAttribute('aria-label'), 'Copy setup from another product (Insignia Pro)');
+  assert.equal(await copy.innerText(), 'Copy setup from… (Insignia Pro)');
+  assert.equal(await link.innerText(), 'See plans in Billing');
+  const items = await mobile.evaluateAll((buttons) =>
+    buttons.map((button) => ({
+      text: button.textContent?.trim(),
+      disabled: (button as HTMLElementTagNameMap['s-button']).disabled,
+      href: button.getAttribute('href'),
+    })),
+  );
+  assert.deepEqual(items.slice(0, 2), [
+    { text: 'Copy setup from another product (Insignia Pro)', disabled: true, href: null },
+    { text: 'See plans in Billing', disabled: false, href: '/admin/settings/billing' },
+  ]);
+
+  // A stale or unrecognized plan leaves `logoLater` out: the action stays hidden, with no Pro hint.
+  billing = { productionTools: false };
+  await open();
+  assert.equal(await copy.count(), 0);
+  assert.equal(await link.count(), 0);
+  assert.equal(await mobile.filter({ hasText: 'Copy setup' }).count(), 0);
+
+  // Pro: the action is enabled and there is no hint.
+  billing = { productionTools: true, logoLater: true };
+  await open();
+  assert.equal(await copy.isEnabled(), true);
+  assert.equal(await copy.getAttribute('aria-label'), 'Copy setup from another product');
+  assert.equal(await link.count(), 0);
+  assert.equal(await mobile.filter({ hasText: '(Insignia Pro)' }).count(), 0);
 });

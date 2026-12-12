@@ -1,9 +1,4 @@
 export type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
-export function exactPurchaseMoney(minor: string, exponent: number, currency: string): string {
-  const digits = minor.padStart(exponent + 1, '0');
-  return `${currency} ${exponent ? `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}` : digits}`;
-}
-
 export function orderCalendarDay(instant: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA-u-ca-iso8601-nu-latn', {
     timeZone,

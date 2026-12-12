@@ -15,6 +15,7 @@ import {
   WorkerTargetFailure,
   withCredentialCause,
 } from '../dist/failure-detail.js';
+import { credentialReauthReporter, credentialRefusalHeldReporter } from '../dist/handlers.js';
 import { createPurchaseRunner } from '../dist/purchase-runner.js';
 import { createUninstallEnrollmentReconciliation } from '../dist/uninstall-enrollment.js';
 import { durableCoreFixture } from './support/durable-core-fixture.mts';
@@ -277,4 +278,229 @@ test('a receipt recovery that is busy warns while attempts remain and errors on 
   }
   await Promise.all(reported);
   assert.deepEqual(levels, [WARN, ERROR]);
+});
+
+/** #790: a source that hands out version 4 and records each forced-refresh request. */
+function rejectingSource(rejectedImpl: () => Promise<unknown> = async () => 'refreshed') {
+  const rejected: { shopId: string; installationGeneration: string; credentialVersion: string }[] = [];
+  return {
+    rejected,
+    source: {
+      acquire: async () => ({
+        kind: 'usable' as const,
+        shopDomain: 'review.myshopify.com',
+        accessToken: 'synthetic-offline-only-token',
+        accessExpiresAt: new Date(now + 3_600_000),
+        credentialVersion: '4',
+      }),
+      rejected: async (input: { shopId: string; installationGeneration: string; credentialVersion: string }) => {
+        rejected.push(input);
+        return rejectedImpl();
+      },
+    },
+  };
+}
+
+test('#790: only an Admin 401 on the handed-out token asks for a forced refresh of that version', async () => {
+  for (const [error, forced] of [
+    [new ShopifyOrderReadError('access_denied', 401), true],
+    [new ShopifyOrderReadError('access_denied'), false],
+    [new ShopifyOrderReadError('throttled'), false],
+    [new Error('anything else'), false],
+  ] as const) {
+    const { rejected, source } = rejectingSource();
+    const failure = await withCredentialCause(source, async (credentials) => {
+      await credentials.acquire({ shopId, installationGeneration: '2' });
+      throw error;
+    }).catch((caught: unknown) => caught);
+    // The job keeps its own failure; it is retried on the next normal attempt, not now.
+    assert.equal(failure, error);
+    assert.deepEqual(rejected, forced ? [{ shopId, installationGeneration: '2', credentialVersion: '4' }] : []);
+  }
+  // A failing forced refresh never replaces the job's failure.
+  const { source } = rejectingSource(async () => {
+    throw new Error('database unavailable');
+  });
+  const error = new ShopifyOrderReadError('access_denied', 401);
+  const failure = await withCredentialCause(source, async (credentials) => {
+    await credentials.acquire({ shopId, installationGeneration: '2' });
+    throw error;
+  }).catch((caught: unknown) => caught);
+  assert.equal(failure, error);
+});
+
+test('#790: a real discovery read that Shopify answers with 401 forces one refresh', async () => {
+  const { rejected, source } = rejectingSource();
+  await assert.rejects(
+    withCredentialCause(source, (credentials) =>
+      readShopifyOrderChanges(claim, {
+        credentials,
+        clock: () => new Date(now),
+        fetchImpl: async () => new Response('{}', { status: 401 }),
+      }),
+    ),
+    { name: 'ShopifyOrderReadError', kind: 'access_denied', status: 401 },
+  );
+  assert.deepEqual(rejected, [{ shopId, installationGeneration: '2', credentialVersion: '4' }]);
+});
+
+test('#790: an uninstall enrollment 401 forces one refresh; a 403 does not', async () => {
+  for (const [providerCode, forced] of [
+    ['HTTP_401', true],
+    ['HTTP_403', false],
+  ] as const) {
+    const { rejected, source } = rejectingSource();
+    const reconciliation = createUninstallEnrollmentReconciliation({
+      core: {
+        uninstallLifecycle: {
+          listActive: async () => [
+            {
+              shopId,
+              installationGeneration: '2',
+              externalInstallationId: 'gid://shopify/AppInstallation/1',
+              providerShopId: 'gid://shopify/Shop/1',
+              shopDomain: 'review.myshopify.com',
+            },
+          ],
+        },
+      },
+      credentials: source,
+      enroll: async () => {
+        throw new UninstallSubscriptionError(providerCode);
+      },
+      logger: { warn: () => assert.fail('a usable credential is not a credential warning') },
+      now: () => now,
+    });
+    const failure = await reconciliation.runOnce().catch((error: unknown) => error);
+    assert.ok(failure instanceof WorkerTargetFailure);
+    assert.ok(failure.cause instanceof UninstallSubscriptionError);
+    assert.deepEqual(rejected, forced ? [{ shopId, installationGeneration: '2', credentialVersion: '4' }] : []);
+  }
+});
+
+test('#790: a credential that becomes reauth-required logs one error line with fixed codes and counts it', async () => {
+  const lines: Record<string, unknown>[] = [];
+  const levels: number[] = [];
+  const observability = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, done) {
+        const { level, time: _time, ...line } = JSON.parse(String(chunk));
+        levels.push(level);
+        lines.push(line);
+        done();
+      },
+    }),
+  });
+  const report = credentialReauthReporter(observability);
+  report({ shopId, installationGeneration: '2', failure: 'refresh_terminal_refused', providerStatus: 400 });
+  report({ shopId, installationGeneration: '3', failure: 'refresh_token_expired' });
+  assert.deepEqual(lines, [
+    {
+      event: 'offline_credential_reauth_required',
+      shopId,
+      installationGeneration: '2',
+      failureKind: 'credential.refresh_terminal_refused',
+      providerCode: 'HTTP_400',
+    },
+    {
+      event: 'offline_credential_reauth_required',
+      shopId,
+      installationGeneration: '3',
+      failureKind: 'credential.refresh_token_expired',
+    },
+  ]);
+  assert.deepEqual(levels, [ERROR, ERROR]);
+  assert.match(
+    await observability.registry.metrics(),
+    /insignia_credential_refresh_total\{outcome="reauth_required"\} 2/,
+  );
+});
+
+test('#790: a refusal the fleet guard holds logs one error line with fixed codes, never a reauth', async () => {
+  const lines: Record<string, unknown>[] = [];
+  const levels: number[] = [];
+  const observability = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, done) {
+        const { level, time: _time, ...line } = JSON.parse(String(chunk));
+        levels.push(level);
+        lines.push(line);
+        done();
+      },
+    }),
+  });
+  const report = credentialRefusalHeldReporter(observability);
+  report({ shopId, installationGeneration: '2', failure: 'refresh_refused_fleet', providerStatus: 401 });
+  report({ shopId, installationGeneration: '3', failure: 'refresh_refused_fleet' });
+  assert.deepEqual(lines, [
+    {
+      event: 'offline_credential_refresh_refused_fleet',
+      shopId,
+      installationGeneration: '2',
+      failureKind: 'credential.refresh_refused_fleet',
+      providerCode: 'HTTP_401',
+    },
+    {
+      event: 'offline_credential_refresh_refused_fleet',
+      shopId,
+      installationGeneration: '3',
+      failureKind: 'credential.refresh_refused_fleet',
+    },
+  ]);
+  assert.deepEqual(levels, [ERROR, ERROR]);
+  const metrics = await observability.registry.metrics();
+  assert.match(metrics, /insignia_credential_refresh_total\{outcome="transient"\} 2/);
+  assert.doesNotMatch(metrics, /outcome="reauth_required"\} [1-9]/);
+});
+
+test('a receipt recovery that fails warns while attempts remain and errors on its last one (#903)', async () => {
+  const { lines, levels, report } = reporter(null);
+  let attempts = 0;
+  const reported: Promise<void>[] = [];
+  const hint = () => ({
+    inboxId: '5fec2a39-0000-4000-8000-000000000003',
+    shopId,
+    installationGeneration: '2',
+    orderId: 'gid://shopify/Order/1',
+    apiVersion: '2026-07',
+    topic: 'orders/paid',
+    status: 'leased',
+    attempts,
+    nextAttemptAt: null,
+  });
+  const runner = createPurchaseRunner({
+    core: durableCoreFixture({
+      purchases: {
+        selectPurchaseRecoveryHints: async () => [hint()],
+        claimPurchaseReconciliationHint: async () => ({
+          ...hint(),
+          claimToken: '5fec2a39-0000-4000-8000-000000000004',
+        }),
+        failPurchaseReconciliation: async () => {},
+      },
+    }),
+    orders: {
+      read: async () => {
+        throw new ShopifyOrderReadError('order_changed');
+      },
+    },
+    onError: (errorClass, failure) => {
+      reported.push(report(errorClass, failure));
+    },
+  });
+  // The claim counts the attempt it reserves: the receipt's last attempt is PURCHASE_RECEIPT_ATTEMPTS.
+  for (const attempt of [1, PURCHASE_RECEIPT_ATTEMPTS - 1, PURCHASE_RECEIPT_ATTEMPTS]) {
+    attempts = attempt;
+    await runner.recover();
+  }
+  await Promise.all(reported);
+  assert.deepEqual(levels, [WARN, WARN, ERROR]);
+  assert.deepEqual(lines[2], {
+    event: 'queue_job_rejected',
+    errorClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+    shopId,
+    installationGeneration: '2',
+    failureKind: 'order_read.order_changed',
+    credentialState: 'absent',
+  });
 });

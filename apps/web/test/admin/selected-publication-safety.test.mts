@@ -9,10 +9,16 @@ import {
 } from '@insignia/contracts';
 import { type DurableCore, sha256CanonicalJson } from '@insignia/database';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { selectedProductDraft } from '../../src/server/selected-product.ts';
 import { fixtureCore } from './support/durable-core.mts';
-import { adminActor, configRecord, fixtureTransaction, required, revisionRecord } from './support/fixtures.mts';
+import {
+  adminActor,
+  configRecord,
+  createProductionConfigService,
+  fixtureTransaction,
+  required,
+  revisionRecord,
+} from './support/fixtures.mts';
 
 const actor = adminActor({
   tenantShopId: 'shop-1',
@@ -202,7 +208,7 @@ function fixture(
     },
     outbox: { add: async () => 'outbox' },
   });
-  const service = createMerchantConfigService({
+  const service = createProductionConfigService({
     core,
     catalog: {
       get: async () => ({

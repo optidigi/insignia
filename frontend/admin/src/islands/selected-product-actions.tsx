@@ -3,12 +3,12 @@ import { MerchantDraftSchema } from '@insignia/contracts';
 import { AdminLocaleProvider, getAdminLocaleController } from '../shared/admin-i18n.js';
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
-import PlacementSetupCopyDialog from '../../examples/admin/support/placement-setup-copy-dialog.tsx';
-import { launchCustomerPreview } from '../../examples/admin/support/placement-customer-preview.mts';
+import PlacementSetupCopyDialog from '../placement/placement-setup-copy-dialog.tsx';
+import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
 import { createSelectedProductCopyPorts } from './selected-product-copy.ts';
 import { selectedProductFromConfig } from './selected-product-view.ts';
-import '../../examples/admin/support/placement-setup-copy-dialog.css';
-import '../../examples/admin/support/placement-setup-copy-review.css';
+import '../placement/placement-setup-copy-dialog.css';
+import '../placement/placement-setup-copy-review.css';
 import { sessionStore } from '../shared/browser-storage';
 
 const productId = (value: unknown): value is string => typeof value === 'string' && /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/.test(value);
