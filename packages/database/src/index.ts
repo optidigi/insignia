@@ -1,5 +1,6 @@
 /** The package root exposes scoped durable operations, never Kysely executors. */
 
+export { reportPoolClientErrors } from './client/pool-errors.js';
 export {
   CredentialAuthenticationError,
   type CredentialKeyRing,

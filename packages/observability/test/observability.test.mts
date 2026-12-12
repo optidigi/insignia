@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
-import { createObservability, describeAdminFailureCause, describeUnexpectedError } from '../dist/index.js';
+import {
+  createObservability,
+  DATABASE_POOLS,
+  databasePoolErrorReporter,
+  describeAdminFailureCause,
+  describeUnexpectedError,
+} from '../dist/index.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -1216,5 +1222,54 @@ test('schema ledger drift logs only bounded migration versions at warn', () => {
     }),
   );
   assert.throws(() => logger.warn('schema_ledger_drift', {}));
+  assert.doesNotMatch(output, /SECRET/);
+});
+
+test('a lost pooled connection logs only its pool, error class and code, and never throws', () => {
+  let output = '';
+  const { logger } = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk;
+        callback();
+      },
+    }),
+  });
+  const lost = Object.assign(new (class DatabaseError extends Error {})('terminating connection for SECRET host'), {
+    code: '57P01',
+    client: { connectionParameters: { host: '/tmp/SECRET', password: 'SECRET' } },
+  });
+  databasePoolErrorReporter(logger, 'worker-core')(lost);
+  const entry = parseRecord(lastLine(output));
+  assert.deepEqual(entry, {
+    level: 40,
+    time: entry.time,
+    event: 'database_pool_client_error',
+    databasePool: 'worker-core',
+    errorClass: 'DatabaseError',
+    errorCode: '57P01',
+  });
+  databasePoolErrorReporter(logger, 'web-buyer')(new Error('Connection terminated unexpectedly'));
+  assert.deepEqual(Object.keys(parseRecord(lastLine(output))).sort(), [
+    'databasePool',
+    'errorClass',
+    'event',
+    'level',
+    'time',
+  ]);
+  for (const databasePool of DATABASE_POOLS)
+    logger.warn('database_pool_client_error', { databasePoolError: { databasePool, errorClass: 'Error' } });
+  for (const invalid of [
+    undefined,
+    { databasePool: 'postgresql://user:SECRET@db/insignia', errorClass: 'Error' },
+    { databasePool: 'worker-core', errorClass: 'connection to SECRET failed' },
+    { databasePool: 'worker-core', errorClass: 'Error', errorCode: 'secret text' },
+  ])
+    assert.throws(
+      () => logger.warn('database_pool_client_error', { databasePoolError: invalid as never }),
+      /Invalid database pool diagnostic/,
+    );
+  // It runs inside pg's socket handler: an unlisted pool name drops the line instead of throwing.
+  assert.doesNotThrow(() => databasePoolErrorReporter(logger, 'unlisted' as never)(new Error('x')));
   assert.doesNotMatch(output, /SECRET/);
 });

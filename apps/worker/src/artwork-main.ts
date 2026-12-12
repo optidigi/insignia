@@ -1,6 +1,6 @@
 import { createArtworkService, createMerchantPreviewCapture } from '@insignia/application';
-import { createDurableCore } from '@insignia/database';
-import { createObservability } from '@insignia/observability';
+import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
+import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
 import { loadArtworkStorageProfile } from '@insignia/storage';
 import { Pool } from 'pg';
 import { inspectArtwork } from './artwork/inspection.js';
@@ -17,17 +17,20 @@ function required(name: string): string {
 }
 if (process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1')
   throw new Error('Inspection and purchase processes must be separate');
-const pool = new Pool({
-  connectionString: required('DATABASE_URL'),
-  connectionTimeoutMillis: 5000,
-  query_timeout: 10000,
-  statement_timeout: 10000,
-});
+const observability = createObservability();
+const pool = reportPoolClientErrors(
+  new Pool({
+    connectionString: required('DATABASE_URL'),
+    connectionTimeoutMillis: 5000,
+    query_timeout: 10000,
+    statement_timeout: 10000,
+  }),
+  databasePoolErrorReporter(observability.logger, 'worker-artwork'),
+);
 try {
   const merchantPreviewsEnabled = process.env.INSIGNIA_M8_MERCHANT_PREVIEW_CLEANUP_ENABLED === '1';
   await qualifyArtworkRuntimeRole(pool, { merchantPreviews: merchantPreviewsEnabled });
   const core = createDurableCore(pool);
-  const observability = createObservability();
   const storage = await loadArtworkStorageProfile(required('ARTWORK_STORAGE_PROFILE'), {
     endpoint: required('ARTWORK_R2_ENDPOINT'),
     bucket: required('ARTWORK_R2_BUCKET'),

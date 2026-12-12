@@ -1,8 +1,10 @@
-import { createDurableCore } from '@insignia/database';
+import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
+import { databasePoolErrorReporter } from '@insignia/observability';
 import { loadArtworkStorageProfile } from '@insignia/storage';
 import { Pool } from 'pg';
 import { adminServices } from '../admin/runtime.ts';
 import { createFrozenPreviewReader } from '../merchant-preview/read.ts';
+import { webObservability } from '../observability.ts';
 import type { PurchaseHttpServices } from './http.ts';
 import { createPurchaseServices } from './service.ts';
 /** An integrated source is not an activation grant. Missing native context remains an explicit binding exception. */
@@ -21,13 +23,16 @@ export async function createProductionPurchaseServices(
     throw new Error('Purchase origin unavailable');
   const connectionString = required('DATABASE_URL');
   const core = createDurableCore(
-    new Pool({
-      connectionString,
-      max: 4,
-      connectionTimeoutMillis: 5000,
-      query_timeout: 10000,
-      statement_timeout: 10000,
-    }),
+    reportPoolClientErrors(
+      new Pool({
+        connectionString,
+        max: 4,
+        connectionTimeoutMillis: 5000,
+        query_timeout: 10000,
+        statement_timeout: 10000,
+      }),
+      databasePoolErrorReporter(webObservability.logger, 'web-purchase'),
+    ),
   );
   try {
     const storage = env.ARTWORK_STORAGE_PROFILE

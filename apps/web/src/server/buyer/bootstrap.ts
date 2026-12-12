@@ -1,5 +1,11 @@
 import { createAdminReadCredentialSource, type EntitlementPolicyConfig } from '@insignia/application';
-import { type CredentialKeyRing, createDurableCore, type DurableCore } from '@insignia/database';
+import {
+  type CredentialKeyRing,
+  createDurableCore,
+  type DurableCore,
+  reportPoolClientErrors,
+} from '@insignia/database';
+import { databasePoolErrorReporter } from '@insignia/observability';
 import {
   createActiveSubscriptionClient,
   createPartnerGraphqlTransport,
@@ -192,7 +198,10 @@ export async function createBuyerBootstrap(
     };
     if (seam.createCore) core = seam.createCore(poolOptions, { credentialKeys });
     else {
-      pool = new Pool(poolOptions);
+      pool = reportPoolClientErrors(
+        new Pool(poolOptions),
+        databasePoolErrorReporter(webObservability.logger, 'web-buyer'),
+      );
       core = createDurableCore(pool, { credentialKeys });
     }
     const ownedCore = core;
