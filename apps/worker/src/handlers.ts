@@ -1,6 +1,11 @@
-import { type OfflineCredentialLifecyclePort, refreshExpiringOfflineCredentials } from '@insignia/application';
+import {
+  type CredentialReauthEvent,
+  type CredentialRefusalHeldEvent,
+  type OfflineCredentialLifecyclePort,
+  refreshExpiringOfflineCredentials,
+} from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
-import type { WorkerFailureKind } from '@insignia/observability';
+import { httpProviderCode, type Observability, type WorkerFailureKind } from '@insignia/observability';
 import type { ShopifyOfflineRefreshTransport } from '@insignia/shopify';
 import type { HeldRowReporter } from './held-rows.js';
 import type { PgBossRuntime, WorkerHandlers } from './runtime.js';
@@ -19,6 +24,45 @@ export function credentialLifecycle(core: DurableCore): OfflineCredentialLifecyc
     async markReauthRequired(input) {
       return (await core.credentials.markReauthRequired(input)) ? 'marked' : 'stale';
     },
+    markRefusedReauthRequired: (input) => core.credentials.markRefusedReauthRequired(input),
+    markAccessRejected: (input) => core.credentials.markAccessRejected(input),
+  };
+}
+
+/**
+ * One error line and one `reauth_required` refresh count each time a shop's offline credential becomes
+ * `reauth-required` (#790): the internal shop id, installation generation, failure kind and Shopify's HTTP
+ * status code only, never a token. The merchant's next admin session exchanges a new credential.
+ */
+export function credentialReauthReporter(observability: Pick<Observability, 'logger' | 'metrics'>) {
+  return (event: CredentialReauthEvent): void => {
+    const providerCode = httpProviderCode(event.providerStatus);
+    observability.logger.error('offline_credential_reauth_required', {
+      shopId: event.shopId,
+      installationGeneration: event.installationGeneration,
+      failureKind: `credential.${event.failure}`,
+      ...(providerCode ? { providerCode } : {}),
+    });
+    observability.metrics.refresh('reauth_required');
+  };
+}
+
+/**
+ * One error line each time the fleet guard holds a shop's terminal refresh refusal (#790): several shops were
+ * refused at once, so the credential is kept and refreshes again later instead of becoming `reauth-required`
+ * (and the next admin session can still exchange it).
+ * The internal shop id, installation generation, failure kind and Shopify's HTTP status code only.
+ */
+export function credentialRefusalHeldReporter(observability: Pick<Observability, 'logger' | 'metrics'>) {
+  return (event: CredentialRefusalHeldEvent): void => {
+    const providerCode = httpProviderCode(event.providerStatus);
+    observability.logger.error('offline_credential_refresh_refused_fleet', {
+      shopId: event.shopId,
+      installationGeneration: event.installationGeneration,
+      failureKind: `credential.${event.failure}`,
+      ...(providerCode ? { providerCode } : {}),
+    });
+    observability.metrics.refresh('transient');
   };
 }
 

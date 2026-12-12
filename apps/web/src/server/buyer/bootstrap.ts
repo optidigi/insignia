@@ -8,9 +8,14 @@ import {
 } from '@insignia/shopify';
 import { Pool, type PoolConfig } from 'pg';
 import { loadCredentialKeys } from '../../../../worker/src/config.ts';
-import { credentialLifecycle } from '../../../../worker/src/handlers.ts';
+import {
+  credentialLifecycle,
+  credentialReauthReporter,
+  credentialRefusalHeldReporter,
+} from '../../../../worker/src/handlers.ts';
 import { createDemandDrivenReleaseReader, type ReleaseVerificationCollector } from '../admin/release-evidence.ts';
 import { createReleaseVerificationClient } from '../admin/release-verification.ts';
+import { webObservability } from '../observability.ts';
 import { createSignerClient, type SignerClient } from '../signer-client.ts';
 import { proposalStage } from './diagnostics.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from './production.ts';
@@ -196,6 +201,8 @@ export async function createBuyerBootstrap(
       credentials: credentialLifecycle(core),
       refresh,
       now: clock,
+      onReauthRequired: credentialReauthReporter(webObservability),
+      onRefusalHeld: credentialRefusalHeldReporter(webObservability),
     });
     const collector =
       seam.releaseCollector ?? createReleaseVerificationClient(undefined, releaseProfile.activeVersionRef);

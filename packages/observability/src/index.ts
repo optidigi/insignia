@@ -27,6 +27,8 @@ const EVENTS = new Set([
   'queue_job_rejected',
   'queue_job_rejection_cleared',
   'lifecycle_credential_unavailable',
+  'offline_credential_reauth_required',
+  'offline_credential_refresh_refused_fleet',
   'web_listen_failed',
   'publication_abandonment',
   'publication_preparation_stopped',
@@ -73,6 +75,12 @@ export type RuntimeEvent =
   | 'queue_job_rejection_cleared'
   /** Warn: an active installation has no usable offline credential; it needs reauthorization, not a retry. */
   | 'lifecycle_credential_unavailable'
+  /** Error: a shop's offline credential just became `reauth-required` (#790); once per transition. Names the
+   * internal shop id, installation generation, failure kind and Shopify's HTTP status code only. */
+  | 'offline_credential_reauth_required'
+  /** Error: the fleet guard held a shop's terminal refresh refusal instead of clearing its credential, because
+   * several shops were refused at once (#790); once per held refresh. Same fields as the reauth event. */
+  | 'offline_credential_refresh_refused_fleet'
   /** Error: the web server could not bind its address; the process exits non-zero. */
   | 'web_listen_failed'
   /** #466 abandoned publication hold: restored/finalized at info; flagged/ambiguous/conflict at warn. */
@@ -172,6 +180,7 @@ const ADMIN_PROVIDER_CODES = [
   'ACCESS_DENIED',
   'INTERNAL_SERVER_ERROR',
   'GRAPHQL_ERROR',
+  'HTTP_400',
   'HTTP_401',
   'HTTP_403',
   'HTTP_429',
@@ -277,6 +286,16 @@ function ownCodeSite(frame: string): string | null {
 
 /** Name an unexpected error without its message: constructor name, a short code and the first
  * stack frame in Insignia's own code. Messages may carry shop, customer or provider text. */
+/** The bounded provider code of a Shopify HTTP status; undefined when it is not one. */
+export function httpProviderCode(status: unknown): AdminProviderDiagnosticCode | undefined {
+  if (!Number.isInteger(status) || (status as number) < 100 || (status as number) > 599) return undefined;
+  if (status === 400) return 'HTTP_400';
+  if (status === 401) return 'HTTP_401';
+  if (status === 403) return 'HTTP_403';
+  if (status === 429) return 'HTTP_429';
+  return (status as number) >= 500 ? 'HTTP_5XX' : 'HTTP_OTHER';
+}
+
 /** The provider side of an admin failure: a bounded provider code from the error's own
  * `providerCode` or HTTP `status`, and its fixed `kind` or `stage` identifier. */
 export function describeAdminFailureCause(error: unknown): Pick<AdminFailureDiagnostic, 'providerCode' | 'errorKind'> {
@@ -285,17 +304,7 @@ export function describeAdminFailureCause(error: unknown): Pick<AdminFailureDiag
   const code =
     typeof providerCode === 'string' && (ADMIN_PROVIDER_CODES as readonly string[]).includes(providerCode)
       ? (providerCode as AdminProviderDiagnosticCode)
-      : Number.isInteger(status) && (status as number) >= 100 && (status as number) <= 599
-        ? status === 401
-          ? 'HTTP_401'
-          : status === 403
-            ? 'HTTP_403'
-            : status === 429
-              ? 'HTTP_429'
-              : (status as number) >= 500
-                ? 'HTTP_5XX'
-                : 'HTTP_OTHER'
-        : undefined;
+      : httpProviderCode(status);
   const identifier = [kind, stage].find((value) => typeof value === 'string' && ERROR_KIND.test(value));
   return {
     ...(code ? { providerCode: code } : {}),
@@ -722,6 +731,12 @@ export const WORKER_FAILURE_KINDS = [
     'refresh_unexpected_status',
     'refresh_invalid_request',
     'refresh_blocked',
+    /** Why a credential became `reauth-required` (offline_credential_reauth_required, #790). */
+    'refresh_terminal_invalid_refresh',
+    'refresh_terminal_refused',
+    'refresh_token_expired',
+    /** The fleet guard held a terminal refusal (offline_credential_refresh_refused_fleet, #790). */
+    'refresh_refused_fleet',
   ] as const),
   'uninstall_subscription.unavailable',
   /** A durable purchase command refused the attempt by its fixed code (e.g. a lost claim). */
