@@ -5,7 +5,7 @@ import type { DurableCore, WebhookQueueHandoffOutcome, WebhookQueueHandoffState 
 import { createObservability, type Observability } from '@insignia/observability';
 import { type JobWithMetadata, PgBoss } from 'pg-boss';
 
-import { describeWorkerFailure } from './failure-detail.js';
+import { describeWorkerFailure, PurchaseReceiptFailure } from './failure-detail.js';
 import {
   assertQueueContract,
   QUEUE_SCHEMA_VERSION,
@@ -286,11 +286,25 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
             });
         } catch (error) {
           const final = job.retryCount >= job.retryLimit;
+          if (final && error instanceof PurchaseReceiptFailure && !error.final) {
+            // #794: the failure is recorded on the receipt, which still has attempts left. The purchase
+            // recovery pass makes them, so the job completes, as a deferred attempt does: a failed job
+            // would turn the next duplicate delivery's handoff into `exhausted` and drop the receipt.
+            observability.metrics.inbox('deferred');
+            observability.logger.warn('webhook_process_failed', {
+              inboxId: job.id,
+              attempt: job.retryCount,
+              errorClass: 'ProcessingError',
+              ...describeWorkerFailure(error),
+            });
+            return;
+          }
           observability.metrics.inbox('failure');
           observability.metrics.queue(final ? 'failure' : 'retry');
           // An attempt with retries left is expected to fail now and then: e.g. Shopify changes an order
           // while it is read (`order_read.order_changed`, #794), and a later attempt (a queue retry or the
-          // purchase recovery pass) reads it afresh. Only the last queue attempt logs an error.
+          // purchase recovery pass) reads it afresh. Only the last queue attempt logs an error, and not when it
+          // hands an order receipt with attempts left to the recovery pass (above).
           observability.logger[final ? 'error' : 'warn']('webhook_process_failed', {
             inboxId: job.id,
             attempt: job.retryCount,

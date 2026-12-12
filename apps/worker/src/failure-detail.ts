@@ -48,6 +48,13 @@ export class WorkerTargetFailure extends Error {
   }
 }
 
+/**
+ * A purchase receipt's failed attempt (#794). Unless `final`, the receipt has attempts left and the
+ * purchase recovery pass makes them, so the last queue attempt hands the receipt over instead of failing
+ * its job: a failed job would mark the receipt's handoff exhausted on the next duplicate delivery.
+ */
+export class PurchaseReceiptFailure extends WorkerTargetFailure {}
+
 export function credentialFailure(
   acquired: Exclude<Awaited<ReturnType<CredentialSource['acquire']>>, { kind: 'usable' }>,
 ): WorkerCredentialError {
