@@ -225,3 +225,53 @@ test('a pg-boss error from dropped connections faults the queue until its probe 
     await admin.end();
   }
 });
+
+test('a pg-boss error raised while a probe runs keeps the queue faulted', {
+  skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
+  timeout: 30_000,
+}, async () => {
+  const connectionString = process.env.DATABASE_URL;
+  assert.ok(connectionString);
+  await installQueue(connectionString, schema);
+  const original = PgBoss.prototype.schemaVersion;
+  let boss: PgBoss | undefined;
+  let errorMidProbe = false;
+  // The probe's first query; a fault pg-boss reports while it runs (a dropped LISTEN connection) is newer than it.
+  PgBoss.prototype.schemaVersion = function (this: PgBoss) {
+    boss = this;
+    const version = original.call(this);
+    if (errorMidProbe) this.emit('error', new Error('synthetic fault during probe'));
+    return version;
+  };
+  const queue = createPgBossRuntime({
+    connectionString,
+    schema,
+    webhookHandoff: queueBoundaryHandoff,
+    credentialKeysReady: true,
+  });
+  try {
+    await queue.start();
+    await queue.work({
+      async processInbox() {
+        throw new Error('unexpected webhook job');
+      },
+      async refreshCredential() {
+        throw new Error('unexpected refresh job');
+      },
+    });
+    assert.equal(queue.durableReady, true);
+    assert.ok(boss);
+    boss.emit('error', new Error('synthetic fault'));
+    assert.equal(queue.durableReady, false);
+    errorMidProbe = true;
+    // The probe's own queries pass, but the newer fault was not probed: it must stand.
+    assert.equal(await queue.recoverFromFault(), false);
+    assert.equal(queue.durableReady, false);
+    errorMidProbe = false;
+    assert.equal(await queue.recoverFromFault(), true);
+    assert.equal(queue.durableReady, true);
+  } finally {
+    PgBoss.prototype.schemaVersion = original;
+    await queue.stop();
+  }
+});

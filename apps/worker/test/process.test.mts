@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createObservability } from '@insignia/observability';
-import { type QueueFaultExit, startWorkerProcess } from '../dist/process.js';
+import { createWorkerResources, type QueueFaultExit, startWorkerProcess } from '../dist/process.js';
 import type { PgBossRuntime } from '../dist/runtime.js';
 import { queueFixture } from './support/queue-fixture.mts';
 
@@ -190,7 +190,12 @@ const idleHandlers = {
 };
 
 /** A started queue whose pg-boss `error` the test raises; `recoverFromFault` answers with the next probe result. */
-function faultingQueue(input: { probes: boolean[]; events: string[]; url: () => string }) {
+function faultingQueue(input: {
+  probes: boolean[];
+  events: string[];
+  url: () => string;
+  overrides?: Partial<PgBossRuntime>;
+}) {
   let ready = false;
   let raise = () => {};
   const queue = queueFixture({
@@ -220,6 +225,7 @@ function faultingQueue(input: { probes: boolean[]; events: string[]; url: () => 
       if (healthy) ready = true;
       return healthy;
     },
+    ...input.overrides,
   });
   // The fixture spread copies values; readiness must track the queue.
   Object.defineProperty(queue, 'durableReady', { get: () => ready });
@@ -324,4 +330,322 @@ test('a queue fault after start that persists exits the process with code 1 with
     ['started', 'queue.stop', 'pool.close'],
   );
   assert.match(output, /"event":"worker_queue_fault_exit"/);
+});
+
+/** An injected exit: `code` resolves with the first exit code, or 'still running' after `withinMs`. */
+function exitSeam(withinMs = 3_000) {
+  const codes: number[] = [];
+  let exited!: (code: number) => void;
+  const exit = new Promise<number>((resolve) => {
+    exited = resolve;
+  });
+  return {
+    codes,
+    exit(code: number) {
+      codes.push(code);
+      exited(code);
+    },
+    code: () => Promise.race([exit, delay(withinMs).then(() => 'still running' as const)]),
+  };
+}
+
+const never = () => new Promise<never>(() => {});
+
+test('a probe that never settles still ends in exit 1 within the window', async () => {
+  const events: string[] = [];
+  let url = '';
+  const { queue, fault } = faultingQueue({
+    probes: [],
+    events,
+    url: () => url,
+    // An unreachable host: the probe's query never returns.
+    overrides: { recoverFromFault: never },
+  });
+  const seam = exitSeam();
+  const running = await startWorkerProcess({
+    queue,
+    handlers: idleHandlers,
+    port: 0,
+    queueFault: { probeIntervalMs: 50, windowMs: 200, cleanup: async () => {}, exit: seam.exit },
+  });
+  url = running.url;
+  const started = Date.now();
+  fault();
+  assert.equal(await seam.code(), 1);
+  assert.ok(Date.now() - started < 1_500);
+});
+
+test('a fault exit whose queue stop never settles still exits 1 within its bound', async () => {
+  const events: string[] = [];
+  let url = '';
+  const { queue, fault } = faultingQueue({
+    probes: [],
+    events,
+    url: () => url,
+    overrides: { stop: never },
+  });
+  const seam = exitSeam();
+  let cleaned = false;
+  const running = await startWorkerProcess({
+    queue,
+    handlers: idleHandlers,
+    port: 0,
+    stopTimeoutMs: 200,
+    queueFault: {
+      probeIntervalMs: 50,
+      windowMs: 200,
+      cleanup: async () => {
+        cleaned = true;
+      },
+      exit: seam.exit,
+    },
+  });
+  url = running.url;
+  const started = Date.now();
+  fault();
+  assert.equal(await seam.code(), 1);
+  assert.ok(Date.now() - started < 1_500);
+  // Past the hung stop, the pool is still closed.
+  assert.equal(cleaned, true);
+});
+
+test('each fault episode gets its own full window', async () => {
+  const events: string[] = [];
+  let url = '';
+  const { queue, fault } = faultingQueue({ probes: [false, true, false, true], events, url: () => url });
+  const seam = exitSeam();
+  const running = await startWorkerProcess({
+    queue,
+    handlers: idleHandlers,
+    port: 0,
+    queueFault: { probeIntervalMs: 50, windowMs: 300, cleanup: async () => {}, exit: seam.exit },
+  });
+  url = running.url;
+  try {
+    fault();
+    await delay(250);
+    assert.deepEqual(events, ['probe.failed', 'probe.ok']);
+    // Well past the first episode's window: a second fault is probed afresh, not taken as lasting.
+    await delay(400);
+    fault();
+    await delay(250);
+    assert.deepEqual(events, ['probe.failed', 'probe.ok', 'probe.failed', 'probe.ok']);
+    assert.deepEqual(seam.codes, []);
+    assert.equal(running.durableReady, true);
+  } finally {
+    await running.stop();
+  }
+});
+
+test('a fault raised before the listener is attached is still supervised', async () => {
+  const events: string[] = [];
+  let url = '';
+  const { queue } = faultingQueue({ probes: [], events, url: () => url });
+  // pg-boss raises its error after the start check passed but before startWorkerProcess subscribes: the start check
+  // reads ready, every later read sees the fault, and no listener is ever called.
+  let reads = 0;
+  Object.defineProperty(queue, 'durableReady', { get: () => reads++ === 0 });
+  const seam = exitSeam();
+  const running = await startWorkerProcess({
+    queue,
+    handlers: idleHandlers,
+    port: 0,
+    queueFault: { probeIntervalMs: 50, windowMs: 200, cleanup: async () => {}, exit: seam.exit },
+  });
+  url = running.url;
+  assert.equal(await seam.code(), 1);
+  assert.ok(events.includes('probe.failed'), events.join());
+});
+
+test('repeated faults run one supervisor: probes never overlap and the process exits once', async () => {
+  const events: string[] = [];
+  let url = '';
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const { queue, fault } = faultingQueue({
+    probes: [],
+    events,
+    url: () => url,
+    overrides: {
+      async recoverFromFault() {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await delay(30);
+        inFlight--;
+        events.push('probe.failed');
+        return false;
+      },
+    },
+  });
+  const seam = exitSeam();
+  const running = await startWorkerProcess({
+    queue,
+    handlers: idleHandlers,
+    port: 0,
+    queueFault: { probeIntervalMs: 50, windowMs: 300, cleanup: async () => {}, exit: seam.exit },
+  });
+  url = running.url;
+  fault();
+  fault();
+  await delay(20);
+  fault();
+  assert.equal(await seam.code(), 1);
+  await delay(400);
+  assert.equal(maxInFlight, 1);
+  assert.deepEqual(seam.codes, [1]);
+});
+
+test('no probe runs once a stop has begun', async () => {
+  const events: string[] = [];
+  let url = '';
+  const { queue, fault } = faultingQueue({ probes: [], events, url: () => url });
+  const seam = exitSeam();
+  const running = await startWorkerProcess({
+    queue,
+    handlers: idleHandlers,
+    port: 0,
+    queueFault: { probeIntervalMs: 50, windowMs: 200, cleanup: async () => {}, exit: seam.exit },
+  });
+  url = running.url;
+  fault();
+  // The supervisor is waiting for its first probe when SIGTERM stops the worker.
+  await running.stop();
+  await delay(400);
+  assert.deepEqual(
+    events.filter((event) => event.startsWith('probe.')),
+    [],
+  );
+  assert.deepEqual(seam.codes, []);
+});
+
+test('a fault raised as a probe passes starts a new episode instead of being missed', async () => {
+  const events: string[] = [];
+  let url = '';
+  let raiseAgain = true;
+  const harness = faultingQueue({
+    probes: [],
+    events,
+    url: () => url,
+    overrides: {
+      async recoverFromFault() {
+        if (raiseAgain) {
+          // The probe passes, then pg-boss reports a new fault before the supervisor has finished.
+          raiseAgain = false;
+          events.push('probe.ok');
+          harness.fault();
+          return true;
+        }
+        events.push('probe.failed');
+        return false;
+      },
+    },
+  });
+  const seam = exitSeam();
+  const running = await startWorkerProcess({
+    queue: harness.queue,
+    handlers: idleHandlers,
+    port: 0,
+    queueFault: { probeIntervalMs: 50, windowMs: 200, cleanup: async () => {}, exit: seam.exit },
+  });
+  url = running.url;
+  harness.fault();
+  assert.equal(await seam.code(), 1);
+  const probes = events.filter((event) => event.startsWith('probe.'));
+  assert.equal(probes[0], 'probe.ok');
+  assert.ok(probes.length >= 2 && probes.slice(1).every((event) => event === 'probe.failed'), events.join());
+});
+
+test('a stop during a fault exit waits for it, and the pool closes once after the passes stop', async () => {
+  const events: string[] = [];
+  let url = '';
+  let finishStop!: () => void;
+  const { queue, fault } = faultingQueue({
+    probes: [],
+    events,
+    url: () => url,
+    overrides: {
+      // In-flight jobs are still finishing.
+      stop: () =>
+        new Promise<void>((resolve) => {
+          events.push('queue.stop');
+          finishStop = resolve;
+        }),
+    },
+  });
+  const resources = createWorkerResources({
+    async closePool() {
+      events.push('pool.close');
+    },
+  });
+  resources.attachPasses(async () => {
+    events.push('passes.stop');
+  });
+  const seam = exitSeam();
+  const running = await startWorkerProcess({
+    queue,
+    handlers: idleHandlers,
+    port: 0,
+    queueFault: { probeIntervalMs: 50, windowMs: 150, cleanup: resources.release, exit: seam.exit },
+  });
+  url = running.url;
+  fault();
+  while (!events.includes('queue.stop')) await delay(10);
+  // SIGTERM arrives mid fault exit, as main.ts handles it.
+  let signalled = false;
+  const signal = (async () => {
+    await resources.stopPasses();
+    await running.stop();
+    await resources.release();
+  })().then(() => {
+    signalled = true;
+  });
+  await delay(100);
+  assert.equal(signalled, false, 'the signal path went on while jobs were still finishing');
+  assert.deepEqual(
+    events.filter((event) => !event.startsWith('probe.')),
+    ['queue.stop', 'passes.stop'],
+  );
+  finishStop();
+  assert.equal(await seam.code(), 1);
+  await signal;
+  assert.deepEqual(
+    events.filter((event) => !event.startsWith('probe.')),
+    ['queue.stop', 'passes.stop', 'pool.close'],
+  );
+});
+
+test('worker resources stop the passes before the pool, each once, and stop passes attached after release', async () => {
+  const events: string[] = [];
+  const resources = createWorkerResources({
+    async closePool() {
+      events.push('pool.close');
+    },
+  });
+  resources.attachPasses(async () => {
+    await delay(20);
+    events.push('passes.stop');
+  });
+  await Promise.all([resources.release(), resources.release(), resources.stopPasses()]);
+  assert.deepEqual(events, ['passes.stop', 'pool.close']);
+  const late = createWorkerResources({ closePool: async () => {} });
+  await late.release();
+  let lateStopped = false;
+  late.attachPasses(async () => {
+    lateStopped = true;
+  });
+  assert.equal(lateStopped, true);
+});
+
+test('the pool still closes when stopping the passes fails', async () => {
+  let closed = false;
+  const resources = createWorkerResources({
+    async closePool() {
+      closed = true;
+    },
+  });
+  resources.attachPasses(async () => {
+    throw new Error('synthetic pass stop failure');
+  });
+  await assert.rejects(resources.release(), /synthetic pass stop failure/);
+  assert.equal(closed, true);
 });

@@ -128,7 +128,10 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     nativeBoss.on('error', () => {
       faulted = true;
       faultGeneration++;
-      observability.logger.error('worker_start_failed', { errorClass: 'QueueRuntimeError' });
+      // A fault while starting fails the start; one after it is supervised (see startWorkerProcess).
+      observability.logger.error(workersStarted ? 'worker_queue_fault' : 'worker_start_failed', {
+        errorClass: 'QueueRuntimeError',
+      });
       for (const listener of faultListeners) listener();
     });
   const workerIds: { name: string; id: string }[] = [];
