@@ -147,6 +147,7 @@ async function simulate(options: { reuseLeadMs: number; flows: number; seed: num
       replaceClaim: async () => 'replaced',
       releaseClaim: async () => true,
       markReauthRequired: async () => true,
+      markRefusedReauthRequired: async () => 'marked',
       markAccessRejected: async () => 'stale',
     },
     trustedReleaseRecords: { read: async (target) => readStored(+target.now) },

@@ -15,7 +15,7 @@ import {
   WorkerTargetFailure,
   withCredentialCause,
 } from '../dist/failure-detail.js';
-import { credentialReauthReporter } from '../dist/handlers.js';
+import { credentialReauthReporter, credentialRefusalHeldReporter } from '../dist/handlers.js';
 import { createPurchaseRunner } from '../dist/purchase-runner.js';
 import { createUninstallEnrollmentReconciliation } from '../dist/uninstall-enrollment.js';
 import { durableCoreFixture } from './support/durable-core-fixture.mts';
@@ -414,4 +414,41 @@ test('#790: a credential that becomes reauth-required logs one error line with f
     await observability.registry.metrics(),
     /insignia_credential_refresh_total\{outcome="reauth_required"\} 2/,
   );
+});
+
+test('#790: a refusal the fleet guard holds logs one error line with fixed codes, never a reauth', async () => {
+  const lines: Record<string, unknown>[] = [];
+  const levels: number[] = [];
+  const observability = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, done) {
+        const { level, time: _time, ...line } = JSON.parse(String(chunk));
+        levels.push(level);
+        lines.push(line);
+        done();
+      },
+    }),
+  });
+  const report = credentialRefusalHeldReporter(observability);
+  report({ shopId, installationGeneration: '2', failure: 'refresh_refused_fleet', providerStatus: 401 });
+  report({ shopId, installationGeneration: '3', failure: 'refresh_refused_fleet' });
+  assert.deepEqual(lines, [
+    {
+      event: 'offline_credential_refresh_refused_fleet',
+      shopId,
+      installationGeneration: '2',
+      failureKind: 'credential.refresh_refused_fleet',
+      providerCode: 'HTTP_401',
+    },
+    {
+      event: 'offline_credential_refresh_refused_fleet',
+      shopId,
+      installationGeneration: '3',
+      failureKind: 'credential.refresh_refused_fleet',
+    },
+  ]);
+  assert.deepEqual(levels, [ERROR, ERROR]);
+  const metrics = await observability.registry.metrics();
+  assert.match(metrics, /insignia_credential_refresh_total\{outcome="transient"\} 2/);
+  assert.doesNotMatch(metrics, /outcome="reauth_required"\} [1-9]/);
 });

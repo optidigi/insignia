@@ -18,6 +18,7 @@ const credentials = (acquire: OfflineCredentialLifecyclePort['acquire']): Offlin
   replaceClaim: unexpected,
   releaseClaim: unexpected,
   markReauthRequired: unexpected,
+  markRefusedReauthRequired: unexpected,
   markAccessRejected: unexpected,
 });
 
@@ -141,11 +142,18 @@ describe('M3 Admin credential bridge', () => {
       refreshExpiresAt: new Date('2027-01-01T00:00:00Z'),
     };
     const rejectedVersion = { ...input, credentialVersion: '3' };
-    const fixture = (refreshResult: () => Promise<unknown>, marked: 'marked' | 'stale' | 'inactive' = 'marked') => {
+    const fixture = (
+      refreshResult: () => Promise<unknown>,
+      marked: 'marked' | 'stale' | 'inactive' = 'marked',
+      refused: 'marked' | 'held' = 'marked',
+    ) => {
       const port = {
         ...credentials(vi.fn(async () => claimed)),
         markAccessRejected: vi.fn<OfflineCredentialLifecyclePort['markAccessRejected']>(async () => marked),
         markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'marked'),
+        markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
+          async () => refused,
+        ),
         releaseClaim: vi.fn(async () => {}),
         replaceClaim: vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => 'replaced'),
       };
@@ -153,14 +161,16 @@ describe('M3 Admin credential bridge', () => {
         refresh: ReturnType<typeof vi.fn>;
       };
       const events: unknown[] = [];
+      const held: unknown[] = [];
       const source = createAdminReadCredentialSource({
         tenants: { getActiveProviderScope: async () => scope },
         credentials: port,
         refresh: transport,
         now: () => new Date('2026-12-01T20:30:00Z'),
         onReauthRequired: (event) => events.push(event),
+        onRefusalHeld: (event) => held.push(event),
       });
-      return { port, transport, events, source };
+      return { port, transport, events, held, source };
     };
     const pair = async () => ({
       schemaVersion: 'm3-offline-credential-v1' as const,
@@ -195,11 +205,34 @@ describe('M3 Admin credential bridge', () => {
         throw Object.assign(new Error('refused'), { kind: 'terminal_refused', status: 400 });
       });
       await expect(source.rejected(rejectedVersion)).resolves.toBe('reauth_required');
-      expect(port.markReauthRequired).toHaveBeenCalledTimes(1);
+      expect(port.markRefusedReauthRequired).toHaveBeenCalledTimes(1);
       expect(port.releaseClaim).not.toHaveBeenCalled();
       expect(events).toEqual([{ ...input, failure: 'refresh_terminal_refused', providerStatus: 400 }]);
       // The report never carries a token.
       expect(JSON.stringify(events)).not.toContain('synthetic');
+    });
+
+    test('an undocumented refusal the fleet guard holds is reported once as held, not as reauth', async () => {
+      const { port, events, held, source } = fixture(
+        async () => {
+          throw Object.assign(new Error('refused'), { kind: 'terminal_refused', status: 401 });
+        },
+        'marked',
+        'held',
+      );
+      await expect(source.rejected(rejectedVersion)).resolves.toBe('temporarily_unavailable');
+      await expect(source.acquire(input)).resolves.toEqual({
+        kind: 'temporarily_unavailable',
+        cause: 'refresh_refused_fleet',
+      });
+      expect(port.markReauthRequired).not.toHaveBeenCalled();
+      expect(port.releaseClaim).not.toHaveBeenCalled();
+      expect(events).toEqual([]);
+      expect(held).toEqual([
+        { ...input, failure: 'refresh_refused_fleet', providerStatus: 401 },
+        { ...input, failure: 'refresh_refused_fleet', providerStatus: 401 },
+      ]);
+      expect(JSON.stringify(held)).not.toContain('synthetic');
     });
 
     test('a transient failure of the forced refresh releases the claim and keeps the credential', async () => {

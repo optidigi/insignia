@@ -56,6 +56,18 @@ export interface OfflineCredentialLifecyclePort {
     credentialVersion: string;
   }): Promise<'marked' | 'stale' | 'inactive'>;
   /**
+   * Shopify refused this claim's refresh token with an undocumented terminal answer (#790). Like
+   * `markReauthRequired`, unless several shops reached such a refusal within a short window: then the refusal
+   * is app-wide, not this credential's, and the claim is `held` (kept, refreshing again later) instead.
+   * Concurrent refusals must not each count zero others.
+   */
+  markRefusedReauthRequired(input: {
+    shopId: string;
+    installationGeneration: string;
+    claimId: string;
+    credentialVersion: string;
+  }): Promise<'marked' | 'held' | 'stale' | 'inactive'>;
+  /**
    * Shopify refused this version's unexpired access token (an Admin 401). Marks that access token expired so
    * the next acquire claims a refresh. Only an active pair of exactly this version whose access token has not
    * yet expired is marked, so each credential version is forced to refresh at most once.
@@ -83,7 +95,12 @@ export type RefreshWorkflowResult =
   /** `transition` is present only when this call moved the credential to `reauth-required`. */
   | { kind: 'reauth_required'; transition?: ReauthTransition }
   | { kind: 'busy' | 'inactive' | 'missing' | 'stale' }
-  | { kind: 'retryable' | 'blocked'; failure: string };
+  | { kind: 'retryable' | 'blocked'; failure: string }
+  /**
+   * The fleet guard held an undocumented terminal refusal instead of clearing the credential (#790): several
+   * shops were refused at once, so the cause is app-wide. The credential refreshes again after the hold.
+   */
+  | { kind: 'blocked'; failure: 'refused_fleet'; providerStatus?: number };
 
 export class InvalidOfflineCredentialError extends Error {
   constructor() {
@@ -211,8 +228,18 @@ export async function refreshExpiringOfflineCredentials(
     const failure = refreshFailureKind(error);
     const terminal = terminalRefreshFailure(failure);
     if (terminal) {
-      const marked = await credentials.markReauthRequired(claim);
       const providerStatus = refreshFailureStatus(error);
+      // Only the documented refusal clears the credential unconditionally; an undocumented one is fleet-guarded.
+      const marked =
+        terminal === 'refresh_terminal_invalid_refresh'
+          ? await credentials.markReauthRequired(claim)
+          : await credentials.markRefusedReauthRequired(claim);
+      if (marked === 'held')
+        return {
+          kind: 'blocked',
+          failure: 'refused_fleet',
+          ...(providerStatus === undefined ? {} : { providerStatus }),
+        };
       return marked === 'marked'
         ? {
             kind: 'reauth_required',

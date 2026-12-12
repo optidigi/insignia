@@ -65,7 +65,8 @@ async function unresolved(credentials: OfflineAcquisitionPort, attempt: Attempt)
   try {
     await credentials.settleUnresolved(attempt);
   } catch {
-    /* The lease then lapses by itself; either way no second issuance is reserved. */
+    /* The lease then lapses by itself. Either way the attempt stays unresolved: no other issuance is reserved
+       until ACQUISITION_UNRESOLVED_GRACE_MS after its lease (database shop-credentials), when it is closed. */
   }
   return 'unresolved';
 }

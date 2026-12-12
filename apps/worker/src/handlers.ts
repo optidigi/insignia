@@ -1,5 +1,6 @@
 import {
   type CredentialReauthEvent,
+  type CredentialRefusalHeldEvent,
   type OfflineCredentialLifecyclePort,
   refreshExpiringOfflineCredentials,
 } from '@insignia/application';
@@ -23,6 +24,7 @@ export function credentialLifecycle(core: DurableCore): OfflineCredentialLifecyc
     async markReauthRequired(input) {
       return (await core.credentials.markReauthRequired(input)) ? 'marked' : 'stale';
     },
+    markRefusedReauthRequired: (input) => core.credentials.markRefusedReauthRequired(input),
     markAccessRejected: (input) => core.credentials.markAccessRejected(input),
   };
 }
@@ -42,6 +44,24 @@ export function credentialReauthReporter(observability: Pick<Observability, 'log
       ...(providerCode ? { providerCode } : {}),
     });
     observability.metrics.refresh('reauth_required');
+  };
+}
+
+/**
+ * One error line each time the fleet guard holds a shop's undocumented refresh refusal (#790): several shops were
+ * refused at once, so the credential is kept and refreshes again later instead of becoming `reauth-required`.
+ * The internal shop id, installation generation, failure kind and Shopify's HTTP status code only.
+ */
+export function credentialRefusalHeldReporter(observability: Pick<Observability, 'logger' | 'metrics'>) {
+  return (event: CredentialRefusalHeldEvent): void => {
+    const providerCode = httpProviderCode(event.providerStatus);
+    observability.logger.error('offline_credential_refresh_refused_fleet', {
+      shopId: event.shopId,
+      installationGeneration: event.installationGeneration,
+      failureKind: `credential.${event.failure}`,
+      ...(providerCode ? { providerCode } : {}),
+    });
+    observability.metrics.refresh('transient');
   };
 }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import {
   bootstrapExpiringOfflineCredentials,
@@ -8,10 +9,11 @@ import {
   type ExpiringOfflineTokenPair,
 } from '@insignia/application';
 import { createDurableCore, type DurableCore } from '@insignia/database';
+import { createObservability } from '@insignia/observability';
 import { createShopifyOfflineRefreshTransport, readShopifyOrderChanges } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { withCredentialCause } from '../dist/failure-detail.js';
-import { credentialLifecycle } from '../dist/handlers.js';
+import { credentialLifecycle, credentialReauthReporter, credentialRefusalHeldReporter } from '../dist/handlers.js';
 
 /**
  * #790: on review stores Shopify refused an unexpired offline access token (Admin 401) and then its refresh
@@ -48,6 +50,24 @@ async function installedShop(core: DurableCore) {
   return { shopId, shopDomain, externalInstallationId, installationGeneration: '1' };
 }
 
+/**
+ * The fleet guard counts every shop's recent refusals; age the ones other tests left in its window (and this
+ * test's own, afterwards) so each case decides from its own shops only.
+ */
+async function quietFleet(shopIds?: string[]) {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    await pool.query(
+      `UPDATE shop_credentials SET updated_at=updated_at-interval '30 minutes'
+       WHERE updated_at>clock_timestamp()-interval '30 minutes' AND state IN ('reauth-required','refresh-in-progress')
+         AND ($1::text[] IS NULL OR shop_id=ANY($1::text[]))`,
+      [shopIds ?? null],
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
 /** Shopify's refresh endpoint: counts requests and answers with `answer`. Never echoes the request. */
 function refreshEndpoint(answer: (call: number) => Response | Promise<Response>) {
   const state = { calls: 0 };
@@ -66,7 +86,7 @@ function refreshEndpoint(answer: (call: number) => Response | Promise<Response>)
 function discover(
   source: Parameters<typeof withCredentialCause>[0],
   shop: { shopId: string; installationGeneration: string },
-  admin: { calls: number },
+  admin: { calls: number; arrived?: Promise<unknown> },
 ) {
   const until = new Date(Date.now() - 1000).toISOString().replace(/\.\d{3}Z$/, '.000Z');
   return withCredentialCause(source, (credentials) =>
@@ -76,6 +96,8 @@ function discover(
         credentials,
         fetchImpl: (async () => {
           admin.calls++;
+          // Optionally answer only once every concurrent reader holds its token.
+          await admin.arrived;
           return new Response('{"errors":"[API] Invalid API key or access token"}', { status: 401 });
         }) as typeof fetch,
       },
@@ -90,6 +112,7 @@ test('#790: an Admin 401 and a refused refresh end in reauth-required; the next 
   assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
   const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
   try {
+    await quietFleet();
     const shop = await installedShop(core);
     const identity = { shopId: shop.shopId, installationGeneration: '1' };
     // Shopify refuses the refresh token with a 401 that is not the documented invalid_request body.
@@ -173,7 +196,22 @@ test('#790: concurrent 401s force one refresh per credential version, through th
         refresh: refresh.transport,
       }),
     );
-    const admin = { calls: 0 };
+    // Both workers hold version 1 before either hears the 401, as when their reads overlap; otherwise the
+    // second could acquire only after the first expired the token and claim the refresh itself.
+    let arrive = () => {};
+    const both = new Promise<void>((resolve) => {
+      let count = 0;
+      arrive = () => {
+        if (++count === 2) resolve();
+      };
+    });
+    const admin = {
+      calls: 0,
+      get arrived() {
+        arrive();
+        return both;
+      },
+    };
     const results = await Promise.allSettled(sources.map((source) => discover(source, shop, admin)));
     assert.deepEqual(
       results.map((result) => result.status),
@@ -239,6 +277,65 @@ test('#790: a transient refresh failure after a 401 keeps the credential and ret
     assert.equal(refresh.state.calls, 2);
     assert.equal((await core.credentials.metadata(identity))?.credential_version, '2');
   } finally {
+    await core.close();
+  }
+});
+
+test('#790: an app-wide refresh refusal marks two shops, then holds the rest with one error line each', {
+  skip,
+  timeout: 30_000,
+}, async () => {
+  assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
+  const shops: string[] = [];
+  try {
+    await quietFleet();
+    // Every shop's refresh is refused the same way at once, e.g. a rotated client secret Shopify reports
+    // with an undocumented OAuth code.
+    const refresh = refreshEndpoint(() => Response.json({ error: 'invalid_grant' }, { status: 400 }));
+    const lines: Record<string, unknown>[] = [];
+    const observability = createObservability({
+      stream: new Writable({
+        write(chunk, _encoding, done) {
+          lines.push(JSON.parse(String(chunk)) as Record<string, unknown>);
+          done();
+        },
+      }),
+    });
+    const source = createAdminReadCredentialSource({
+      tenants: core.tenants,
+      credentials: credentialLifecycle(core),
+      refresh: refresh.transport,
+      onReauthRequired: credentialReauthReporter(observability),
+      onRefusalHeld: credentialRefusalHeldReporter(observability),
+    });
+    const installed = [];
+    for (let index = 0; index < 4; index++) {
+      const shop = await installedShop(core);
+      shops.push(shop.shopId);
+      installed.push(shop);
+      await assert.rejects(discover(source, shop, { calls: 0 }), { kind: 'access_denied' });
+    }
+    assert.equal(refresh.state.calls, 4);
+    const states = await Promise.all(installed.map(async (shop) => (await core.credentials.metadata(shop))?.state));
+    assert.deepEqual(states, ['reauth-required', 'reauth-required', 'refresh-in-progress', 'refresh-in-progress']);
+    assert.deepEqual(
+      lines.map((line) => [line.event, line.level, line.shopId, line.failureKind, line.providerCode]),
+      [
+        ['offline_credential_reauth_required', 50, shops[0], 'credential.refresh_terminal_refused', 'HTTP_400'],
+        ['offline_credential_reauth_required', 50, shops[1], 'credential.refresh_terminal_refused', 'HTTP_400'],
+        ['offline_credential_refresh_refused_fleet', 50, shops[2], 'credential.refresh_refused_fleet', 'HTTP_400'],
+        ['offline_credential_refresh_refused_fleet', 50, shops[3], 'credential.refresh_refused_fleet', 'HTTP_400'],
+      ],
+    );
+    assert.ok(!JSON.stringify(lines).includes('synthetic'), 'the log carries no token or secret');
+    // A held shop keeps its credential: the next pass waits out the hold instead of refreshing again.
+    const [, , held] = installed;
+    assert.ok(held);
+    await assert.rejects(discover(source, held, { calls: 0 }), { name: 'WorkerCredentialError', kind: 'busy' });
+    assert.equal(refresh.state.calls, 4);
+  } finally {
+    await quietFleet(shops).catch(() => {});
     await core.close();
   }
 });

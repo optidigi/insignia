@@ -78,6 +78,7 @@ function seam() {
       replaceClaim: async () => 'replaced',
       releaseClaim: async () => true,
       markReauthRequired: async () => true,
+      markRefusedReauthRequired: async () => 'marked',
       markAccessRejected: async () => 'stale',
     },
     trustedReleaseRecords: {

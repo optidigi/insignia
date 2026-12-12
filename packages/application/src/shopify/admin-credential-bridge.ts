@@ -14,6 +14,7 @@ const REFRESH_FAILURES = [
   'malformed_response',
   'unexpected_status',
   'invalid_request',
+  'refused_fleet',
 ] as const;
 /** Why a credential is temporarily unusable: a bounded code, never a provider message. */
 export type CredentialUnavailableCause =
@@ -24,6 +25,17 @@ export type CredentialUnavailableCause =
 
 /** A credential became `reauth-required`; reported once, by the call that moved it. Never carries a token. */
 export type CredentialReauthEvent = { shopId: string; installationGeneration: string } & ReauthTransition;
+
+/**
+ * The fleet guard held an undocumented refresh refusal instead of clearing the credential (#790): several shops
+ * were refused at once. Reported by each call that held. Never carries a token or Shopify's body.
+ */
+export type CredentialRefusalHeldEvent = {
+  shopId: string;
+  installationGeneration: string;
+  failure: 'refresh_refused_fleet';
+  providerStatus?: number;
+};
 
 /** Outcome of reporting an Admin 401 for an unexpired access token. */
 export type CredentialRejectionOutcome =
@@ -48,6 +60,8 @@ export function createAdminReadCredentialSource(config: {
   claimLeaseMs?: number;
   /** Called once when an acquire or forced refresh moves the credential to `reauth-required`. Never throws. */
   onReauthRequired?: (event: CredentialReauthEvent) => void;
+  /** Called once by each refresh the fleet guard held. Never throws. */
+  onRefusalHeld?: (event: CredentialRefusalHeldEvent) => void;
 }) {
   const claimLeaseMs = config.claimLeaseMs ?? 30_000;
   if (!Number.isSafeInteger(claimLeaseMs) || claimLeaseMs < 30_000 || claimLeaseMs > 300_000)
@@ -63,12 +77,20 @@ export function createAdminReadCredentialSource(config: {
       { ...input, minimumRemainingMs, claimLeaseMs },
       config.now,
     );
-    if (result.kind === 'reauth_required' && result.transition)
-      try {
+    try {
+      if (result.kind === 'reauth_required' && result.transition)
         config.onReauthRequired?.({ ...input, ...result.transition });
-      } catch {
-        // Reporting cannot change the credential outcome.
-      }
+      if (result.kind === 'blocked' && result.failure === 'refused_fleet')
+        config.onRefusalHeld?.({
+          ...input,
+          failure: 'refresh_refused_fleet',
+          ...('providerStatus' in result && result.providerStatus !== undefined
+            ? { providerStatus: result.providerStatus }
+            : {}),
+        });
+    } catch {
+      // Reporting cannot change the credential outcome.
+    }
     return result;
   };
   const unavailableCause = (acquired: RefreshWorkflowResult): CredentialUnavailableCause => {

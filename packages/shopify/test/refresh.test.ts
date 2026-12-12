@@ -59,18 +59,24 @@ describe('Shopify expiring offline refresh transport', () => {
     [401, { error: 'invalid_request' }, 'terminal_invalid_refresh'],
     [200, { ...valid, refresh_token: undefined }, 'malformed_response'],
     [200, { ...valid, expires_in: 0 }, 'malformed_response'],
-    // #790: Shopify refusing the refresh token itself with another 400/401/403 answer is terminal too.
+    // #790: an undocumented 400/401/403 refusal is terminal only when it names an OAuth error code.
     [400, { error: 'invalid_request' }, 'terminal_refused'],
     [400, { error: 'invalid_grant' }, 'terminal_refused'],
-    [400, {}, 'terminal_refused'],
     [401, { error: 'invalid_grant' }, 'terminal_refused'],
-    [401, {}, 'terminal_refused'],
     [403, { error: 'invalid_grant' }, 'terminal_refused'],
-    // Not about this credential: the app's own client credentials, or a 403 without an OAuth error.
+    // No parsed OAuth error code: an edge, proxy or allowlist answer says nothing about this credential.
+    [400, {}, 'unexpected_status'],
+    [401, {}, 'unexpected_status'],
+    [403, {}, 'unexpected_status'],
+    [401, { error: '' }, 'unexpected_status'],
+    [401, { error: 42 }, 'unexpected_status'],
+    [401, { error: 'Invalid API key or access token' }, 'unexpected_status'],
+    [400, [], 'unexpected_status'],
+    [401, null, 'unexpected_status'],
+    // Not about this credential: the app's own client credentials.
     [401, { error: 'invalid_client' }, 'unexpected_status'],
     [400, { error: 'unauthorized_client' }, 'unexpected_status'],
     [403, { error: 'invalid_client' }, 'unexpected_status'],
-    [403, {}, 'unexpected_status'],
     [404, { error: 'invalid_request' }, 'unexpected_status'],
     [302, {}, 'unexpected_status'],
   ] as const)('classifies HTTP %i response %# as %s', async (status, data, kind) => {
@@ -84,8 +90,8 @@ describe('Shopify expiring offline refresh transport', () => {
   });
 
   test.each([
-    [400, 'terminal_refused'],
-    [401, 'terminal_refused'],
+    [400, 'unexpected_status'],
+    [401, 'unexpected_status'],
     [403, 'unexpected_status'],
   ] as const)('classifies a non-JSON HTTP %i refusal as %s', async (status, kind) => {
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response('<html>Bad request</html>', { status }));
@@ -93,6 +99,33 @@ describe('Shopify expiring offline refresh transport', () => {
     const error = await transport.refresh(request).catch((failure: unknown) => failure);
     expect(error).toMatchObject({ kind, status });
     expect(String(error)).not.toContain('Bad request');
+  });
+
+  test.each([400, 401, 403])('classifies an empty HTTP %i refusal as non-terminal', async (status) => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status }));
+    const transport = createShopifyOfflineRefreshTransport({ ...configuration, fetchImpl });
+    await expect(transport.refresh(request)).rejects.toMatchObject({ kind: 'unexpected_status', status });
+  });
+
+  test('classifies an oversize OAuth refusal body as non-terminal without reading past the bound', async () => {
+    const body = JSON.stringify({ error: 'invalid_grant', padding: 'x'.repeat(17 * 1024) });
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(body, { status: 401 }));
+    const transport = createShopifyOfflineRefreshTransport({ ...configuration, fetchImpl });
+    await expect(transport.refresh(request)).rejects.toMatchObject({ kind: 'unexpected_status', status: 401 });
+  });
+
+  test('classifies a refusal whose body never finishes before the deadline as non-terminal', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"error":"invalid_'));
+          init?.signal?.addEventListener('abort', () => controller.error(new DOMException('aborted', 'AbortError')));
+        },
+      });
+      return new Response(stream, { status: 400 });
+    });
+    const transport = createShopifyOfflineRefreshTransport({ ...configuration, fetchImpl, timeoutMs: 100 });
+    await expect(transport.refresh(request)).rejects.toMatchObject({ kind: 'unexpected_status', status: 400 });
   });
 
   test('network loss remains retryable and exceptions do not include token material', async () => {

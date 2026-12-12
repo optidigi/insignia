@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { createDurableCore, MissingCredentialKeyError } from '../src/index.js';
-import { ACQUISITION_UNRESOLVED_GRACE_MS } from '../src/repositories/shop-credentials.js';
+import {
+  ACQUISITION_UNRESOLVED_GRACE_MS,
+  REFUSAL_FLEET_THRESHOLD,
+  REFUSAL_FLEET_WINDOW_MS,
+  REFUSAL_HOLD_MS,
+} from '../src/repositories/shop-credentials.js';
 import { openTestDatabase } from './support/postgres.js';
 
 const keys = { currentKeyId: 'acquisition-test', keys: { 'acquisition-test': Buffer.alloc(32, 51) } };
@@ -527,10 +533,207 @@ describe('durable offline credential acquisition', () => {
       expect(await peer.credentials.acquire({ ...input, ...lease })).toMatchObject({ kind: 'busy' });
       // A version mid-refresh cannot be marked either.
       expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '1' })).toBe('stale');
+      // Nor one whose access token is still unexpired while its refresh runs: only `active` is ever forced.
+      const early = await fixture(c);
+      await c.credentials.install({
+        ...early,
+        pair: { ...pair, accessExpiresAt: new Date(Date.now() + 120_000) },
+      });
+      const running = await c.credentials.acquire({ ...early, minimumRemainingMs: 300_000, claimLeaseMs: 10_000 });
+      expect(running).toMatchObject({ kind: 'claimed', credentialVersion: '1' });
+      const before = await c.credentials.metadata(early);
+      expect(before?.state).toBe('refresh-in-progress');
+      expect(before && before.access_expires_at.getTime()).toBeGreaterThan(Date.now());
+      expect(await c.credentials.markAccessRejected({ ...early, credentialVersion: '1' })).toBe('stale');
+      expect((await c.credentials.metadata(early))?.access_expires_at).toEqual(before?.access_expires_at);
       await c.transactions.run((tx) => c.tenants.deactivateCurrent(tx, input.shopId, '1'));
       expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '1' })).toBe('inactive');
     } finally {
       await Promise.all([c.close(), peer.close(), db.destroy()]);
+    }
+  });
+});
+
+/** Ages every row the fleet guard would count out of its window, so each case starts from zero others. */
+async function quietFleet(db: Awaited<ReturnType<typeof openTestDatabase>>, shopIds?: string[]) {
+  await sql`
+    UPDATE shop_credentials SET updated_at=updated_at-${2 * REFUSAL_FLEET_WINDOW_MS}*interval '1 millisecond'
+    WHERE updated_at>clock_timestamp()-${2 * REFUSAL_FLEET_WINDOW_MS}*interval '1 millisecond'
+      AND state IN ('reauth-required','refresh-in-progress')
+      AND (${shopIds ?? null}::text[] IS NULL OR shop_id=ANY(${shopIds ?? null}::text[]))`.execute(db);
+}
+
+describe('#790 fleet guard for undocumented refresh refusals', () => {
+  const pair = (label: string) => ({
+    accessToken: `synthetic-access-${label}`,
+    refreshToken: `synthetic-refresh-${label}`,
+    accessExpiresAt: new Date(Date.now() + 60_000),
+    refreshExpiresAt: new Date(Date.now() + 86_400_000),
+    scopes: null,
+  });
+  /** A shop whose credential is claimed for refresh, as the workflow holds it when Shopify refuses. */
+  async function claimedShop(c: ReturnType<typeof core>) {
+    const input = await fixture(c);
+    await c.credentials.install({ ...input, pair: pair(input.shopId) });
+    const claim = await c.credentials.acquire({ ...input, minimumRemainingMs: 300_000, claimLeaseMs: 10_000 });
+    if (claim.kind !== 'claimed') throw new Error(`Expected a claim, got ${claim.kind}`);
+    return { ...input, claimId: claim.claimId, credentialVersion: claim.credentialVersion };
+  }
+
+  it('marks the first shops, then holds the third and later ones within the window', async () => {
+    expect(REFUSAL_FLEET_THRESHOLD).toBe(3);
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      const outcomes: string[] = [];
+      for (let index = 0; index < 4; index++) {
+        const claim = await claimedShop(c);
+        shops.push(claim.shopId);
+        outcomes.push(await c.credentials.markRefusedReauthRequired(claim));
+      }
+      expect(outcomes).toEqual(['marked', 'marked', 'held', 'held']);
+      const rows = await db
+        .selectFrom('shop_credentials')
+        .select(['shop_id', 'state', 'access_envelope', 'refresh_envelope', 'refresh_claim_until', 'updated_at'])
+        .where('shop_id', 'in', shops)
+        .execute();
+      const byShop = (shopId: string | undefined) => rows.find((row) => row.shop_id === shopId);
+      for (const shopId of shops.slice(0, 2)) {
+        expect(byShop(shopId)).toMatchObject({
+          state: 'reauth-required',
+          access_envelope: null,
+          refresh_envelope: null,
+        });
+      }
+      for (const shopId of shops.slice(2)) {
+        const held = byShop(shopId);
+        // Held: still claimed, both envelopes kept, the claim lasting the hold rather than an ordinary lease.
+        expect(held).toMatchObject({ state: 'refresh-in-progress' });
+        expect(held?.access_envelope).not.toBeNull();
+        expect(held?.refresh_envelope).not.toBeNull();
+        expect((held?.refresh_claim_until?.getTime() ?? 0) - (held?.updated_at.getTime() ?? 0)).toBe(REFUSAL_HOLD_MS);
+      }
+      // A held credential is busy until the hold ends, then refreshes again with its kept refresh token.
+      const heldShop = { shopId: shops[3] ?? '', installationGeneration: '1' };
+      expect(await c.credentials.acquire({ ...heldShop, minimumRemainingMs: 0, claimLeaseMs: 10_000 })).toMatchObject({
+        kind: 'busy',
+      });
+      await db
+        .updateTable('shop_credentials')
+        .set({ refresh_claim_until: new Date(Date.now() - 1000) })
+        .where('shop_id', '=', heldShop.shopId)
+        .execute();
+      expect(await c.credentials.acquire({ ...heldShop, minimumRemainingMs: 0, claimLeaseMs: 10_000 })).toMatchObject({
+        kind: 'claimed',
+        credentialVersion: '1',
+        refreshToken: `synthetic-refresh-${heldShop.shopId}`,
+      });
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('still marks a single shop, and stops counting refusals once they leave the window', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      const first = await claimedShop(c);
+      shops.push(first.shopId);
+      expect(await c.credentials.markRefusedReauthRequired(first)).toBe('marked');
+      const second = await claimedShop(c);
+      shops.push(second.shopId);
+      expect(await c.credentials.markRefusedReauthRequired(second)).toBe('marked');
+      // Both earlier refusals are older than the window: a third shop is one shop again.
+      await quietFleet(db, shops);
+      const third = await claimedShop(c);
+      shops.push(third.shopId);
+      expect(await c.credentials.markRefusedReauthRequired(third)).toBe('marked');
+      // A lost claim changes nothing.
+      const fourth = await claimedShop(c);
+      shops.push(fourth.shopId);
+      expect(await c.credentials.markRefusedReauthRequired({ ...fourth, claimId: randomUUID() })).toBe('stale');
+      expect((await c.credentials.metadata(fourth))?.state).toBe('refresh-in-progress');
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('counts held claims, but neither expired refresh tokens nor ordinary claims', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    const claimed = async () => {
+      const claim = await claimedShop(c);
+      shops.push(claim.shopId);
+      return claim;
+    };
+    try {
+      await quietFleet(db);
+      // Two held shops (marked ones aged out of the window) keep the fleet count up by themselves.
+      const first = [];
+      for (let index = 0; index < 4; index++)
+        first.push(await c.credentials.markRefusedReauthRequired(await claimed()));
+      expect(first).toEqual(['marked', 'marked', 'held', 'held']);
+      await quietFleet(
+        db,
+        await db
+          .selectFrom('shop_credentials')
+          .select('shop_id')
+          .where('shop_id', 'in', shops)
+          .where('state', '=', 'reauth-required')
+          .execute()
+          .then((rows) => rows.map((row) => row.shop_id)),
+      );
+      expect(await c.credentials.markRefusedReauthRequired(await claimed())).toBe('held');
+      // Without them, ordinary in-flight claims and refresh tokens found expired are not refusals.
+      await quietFleet(db, shops);
+      for (let index = 0; index < 3; index++) await claimed();
+      for (let index = 0; index < 2; index++) {
+        const expired = await fixture(c);
+        shops.push(expired.shopId);
+        await c.credentials.install({ ...expired, pair: pair('expired') });
+        await db
+          .updateTable('shop_credentials')
+          .set({ refresh_expires_at: new Date(Date.now() - 1000) })
+          .where('shop_id', '=', expired.shopId)
+          .execute();
+        expect(await c.credentials.acquire({ ...expired, minimumRemainingMs: 0, claimLeaseMs: 10_000 })).toEqual({
+          kind: 'reauth_required',
+          expired: true,
+        });
+      }
+      expect(await c.credentials.markRefusedReauthRequired(await claimed())).toBe('marked');
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('never lets concurrent refusals on separate workers all count zero others', async () => {
+    const workers = Array.from({ length: 5 }, () => core()),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      const claims = [];
+      for (const worker of workers) {
+        const claim = await claimedShop(worker);
+        shops.push(claim.shopId);
+        claims.push({ worker, claim });
+      }
+      const outcomes = await Promise.all(
+        claims.map(({ worker, claim }) => worker.credentials.markRefusedReauthRequired(claim)),
+      );
+      expect(outcomes.sort()).toEqual(['held', 'held', 'held', 'marked', 'marked']);
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([...workers.map((worker) => worker.close()), db.destroy()]);
     }
   });
 });

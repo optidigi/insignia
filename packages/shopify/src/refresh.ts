@@ -17,7 +17,11 @@ export type ShopifyRefreshFailureKind =
   | 'rate_limited'
   | 'server_failure'
   | 'terminal_invalid_refresh'
-  /** Shopify refused this refresh token with another 400/401/403 answer (#790); terminal like the documented one. */
+  /**
+   * Shopify refused this refresh token with an undocumented 400/401/403 that still names an OAuth `error` code
+   * (#790). Terminal for one shop, but the refresh workflow holds it instead when several shops reach it at
+   * once (a fleet-wide cause, not one credential's fault).
+   */
   | 'terminal_refused'
   | 'malformed_response'
   | 'unexpected_status';
@@ -38,22 +42,31 @@ export class ShopifyRefreshError extends Error {
 /** OAuth errors about the app's own client credentials: the same for every shop, so never one credential's fault. */
 const CLIENT_ERRORS = new Set(['invalid_client', 'unauthorized_client']);
 
+/** An OAuth `error` code (RFC 6749 §5.2): a short lowercase token. Anything else is not Shopify's OAuth answer. */
+const OAUTH_ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+
 /**
  * Classifies a refused refresh (400, 401 or 403). Shopify documents only `401 {"error":"invalid_request"}` as
  * final ("stop retrying" and exchange again when the merchant next opens the app); 429, 5xx and network
  * failures are retryable. Review stores also refused live refresh tokens with other 4xx answers (#790), which
- * no retry recovers, so those are terminal too. Two answers stay non-terminal because they say nothing about
- * this credential: a client-credential error (a wrong or rotated app secret would otherwise end every shop's
- * credential at once) and a 403 without an OAuth error body (an edge or network block, not Shopify's OAuth).
+ * no retry recovers, so those are terminal too, but only when the body parses as an OAuth error with an
+ * `error` code. Everything else stays non-terminal because it says nothing about this credential: an empty,
+ * non-JSON, unreadable or oversize body (an edge, proxy or IP-allowlist answer), and a client-credential
+ * error (a wrong or rotated app secret would otherwise end every shop's credential at once).
  */
 async function refusal(response: Response): Promise<ShopifyRefreshError> {
   const body = await readJson(response).catch(() => null);
   const code =
-    body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : null;
+    body &&
+    typeof body === 'object' &&
+    'error' in body &&
+    typeof body.error === 'string' &&
+    OAUTH_ERROR_CODE.test(body.error)
+      ? body.error
+      : null;
   if (response.status === 401 && code === 'invalid_request')
     return new ShopifyRefreshError('terminal_invalid_refresh', response.status);
-  if ((code !== null && CLIENT_ERRORS.has(code)) || (response.status === 403 && code === null))
-    return new ShopifyRefreshError('unexpected_status', response.status);
+  if (code === null || CLIENT_ERRORS.has(code)) return new ShopifyRefreshError('unexpected_status', response.status);
   return new ShopifyRefreshError('terminal_refused', response.status);
 }
 

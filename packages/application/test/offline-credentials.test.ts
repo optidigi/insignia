@@ -32,6 +32,9 @@ function credentials(overrides: Partial<OfflineCredentialLifecyclePort> = {}): O
     replaceClaim: vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => 'replaced'),
     releaseClaim: vi.fn(async () => {}),
     markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'marked'),
+    markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
+      async () => 'marked',
+    ),
     markAccessRejected: vi.fn<OfflineCredentialLifecyclePort['markAccessRejected']>(async () => 'marked'),
     ...overrides,
   };
@@ -118,12 +121,14 @@ describe('expiring offline credential lifecycle', () => {
         kind: 'reauth_required',
         transition: { failure: 'refresh_terminal_refused', providerStatus: status },
       });
-      expect(port.markReauthRequired).toHaveBeenCalledWith({
+      // An undocumented refusal goes through the fleet guard, never the unconditional mark.
+      expect(port.markRefusedReauthRequired).toHaveBeenCalledWith({
         shopId: target.shopId,
         installationGeneration: '2',
         claimId: 'claim-1',
         credentialVersion: '4',
       });
+      expect(port.markReauthRequired).not.toHaveBeenCalled();
       expect(port.releaseClaim).not.toHaveBeenCalled();
     }
     // A refusal that is not about this credential (e.g. the app's own client credentials) keeps it.
@@ -141,14 +146,64 @@ describe('expiring offline credential lifecycle', () => {
       );
       expect(result.kind).not.toBe('reauth_required');
       expect(port.markReauthRequired).not.toHaveBeenCalled();
+      expect(port.markRefusedReauthRequired).not.toHaveBeenCalled();
       expect(port.releaseClaim).toHaveBeenCalledTimes(1);
     }
+  });
+
+  test('#790: the documented refusal is never fleet-guarded', async () => {
+    const port = credentials({
+      markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
+        async () => 'held',
+      ),
+    });
+    const result = await refreshExpiringOfflineCredentials(
+      port,
+      {
+        refresh: async () => {
+          throw { kind: 'terminal_invalid_refresh', status: 401 };
+        },
+      },
+      target,
+      () => now,
+    );
+    expect(result).toEqual({
+      kind: 'reauth_required',
+      transition: { failure: 'refresh_terminal_invalid_refresh', providerStatus: 401 },
+    });
+    expect(port.markReauthRequired).toHaveBeenCalledTimes(1);
+    expect(port.markRefusedReauthRequired).not.toHaveBeenCalled();
+  });
+
+  test('#790: an undocumented refusal the fleet guard holds is blocked, not reauth-required', async () => {
+    const port = credentials({
+      markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
+        async () => 'held',
+      ),
+    });
+    const result = await refreshExpiringOfflineCredentials(
+      port,
+      {
+        refresh: async () => {
+          throw { kind: 'terminal_refused', status: 400 };
+        },
+      },
+      target,
+      () => now,
+    );
+    expect(result).toEqual({ kind: 'blocked', failure: 'refused_fleet', providerStatus: 400 });
+    expect(port.markReauthRequired).not.toHaveBeenCalled();
+    // The held claim is kept (it lapses after the hold); releasing it would refresh again at once.
+    expect(port.releaseClaim).not.toHaveBeenCalled();
+    expect(port.replaceClaim).not.toHaveBeenCalled();
   });
 
   test('a transition is reported only by the call that made it', async () => {
     // Another holder already marked the claim: no transition to report.
     const lost = credentials({
-      markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'stale'),
+      markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
+        async () => 'stale',
+      ),
     });
     const refused = {
       refresh: async () => {

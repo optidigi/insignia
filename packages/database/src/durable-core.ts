@@ -412,6 +412,8 @@ export interface DurableCore {
     replaceClaim(input: ClaimIdentity & { pair: ExpiringOfflinePair }): Promise<'replaced' | 'stale' | 'inactive'>;
     releaseClaim(input: ClaimIdentity): Promise<boolean>;
     markReauthRequired(input: ClaimIdentity): Promise<boolean>;
+    /** An undocumented terminal refresh refusal: clears the credential unless the fleet guard holds it (#790). */
+    markRefusedReauthRequired(input: ClaimIdentity): Promise<'marked' | 'held' | 'stale' | 'inactive'>;
     /** Expires this version's access token after an Admin 401, at most once per version (#790). */
     markAccessRejected(
       input: CredentialIdentity & { credentialVersion: string },
