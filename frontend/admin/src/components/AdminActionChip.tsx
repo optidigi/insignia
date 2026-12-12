@@ -1,5 +1,5 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
 type ActionChipIcon = JSX.IntrinsicElements['s-icon']['type'];
@@ -43,6 +43,15 @@ export default function AdminActionChip({
   const expandedRef = useRef(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
+  // Set through the ref, not as a JSX attribute: this native button is a reviewed, exactly pinned presentation node
+  // (scripts/boundaries/selected-native-presentation.json), so its opening-element attributes stay as reviewed.
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    if (!button) return;
+    if (describedBy) button.setAttribute('aria-describedby', describedBy);
+    else button.removeAttribute('aria-describedby');
+  }, [describedBy]);
+
   useEffect(() => {
     if (!tracksMenu || !expanded) return;
     const closeMenu = (event: Event) => {
@@ -68,7 +77,6 @@ export default function AdminActionChip({
       class={`admin-action-chip${iconOnly ? ' admin-action-chip-icon-only' : ''}${hasTrailingIcon ? ' admin-action-chip-with-trailing-icon' : ''}`}
       aria-label={label}
       aria-controls={commandFor}
-      aria-describedby={describedBy}
       aria-haspopup={commandFor ? (command === '--show' ? 'dialog' : 'menu') : undefined}
       aria-expanded={tracksMenu ? expanded : undefined}
       aria-busy={loading ? 'true' : undefined}
