@@ -1423,3 +1423,83 @@ test('the orders list names Insignia Pro for disabled exports only when the know
     assert.equal(await button.getAttribute('aria-describedby'), null);
   }
 });
+
+test('the products list disables Copy setup with an Insignia Pro hint only when the known plan lacks it', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t, {
+    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
+  });
+  // The setup-copy actions are installed by the embedded host; the preview flag stands in for them.
+  await page.addInitScript(() => {
+    new MutationObserver((_records, observer) => {
+      if (!document.documentElement) return;
+      document.documentElement.dataset.previewSetupCopy = 'true';
+      observer.disconnect();
+    }).observe(document, { childList: true });
+  });
+  let billing: { productionTools: boolean; logoLater?: boolean } = { productionTools: false, logoLater: false };
+  await page.route(`${base}/api/admin/billing`, (route) => route.fulfill({ json: billing }));
+  await page.route(`${base}/api/admin/products?**`, (route) =>
+    route.fulfill({
+      json: {
+        products: [
+          {
+            id: 'gid://shopify/Product/111',
+            title: 'Tee',
+            status: 'ACTIVE',
+            imageUrl: null,
+            variants: [],
+            variantsTruncated: false,
+            configurationSummary: { state: 'not_configured' },
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  );
+  const copy = page.locator('.resource-selection-desktop button.admin-action-chip', { hasText: 'Copy setup from…' });
+  const mobile = page.locator('#products-mobile-selection-actions s-button');
+  const link = page.locator('.resource-selection-desktop s-button[href="/admin/settings/billing"]');
+  const open = async () => {
+    const billed = page.waitForResponse((response) => response.url().endsWith('/api/admin/billing'));
+    await page.goto(`${base}/admin/products`);
+    await billed;
+    await page.getByRole('checkbox', { name: 'Select all shown products on this page' }).first().check();
+    await page.locator('.resource-selection-desktop').waitFor();
+    await page.waitForLoadState('networkidle');
+  };
+
+  // Free or Standard: disabled, names Insignia Pro, links to Billing; the mobile menu says the same.
+  await open();
+  assert.equal(await copy.isDisabled(), true);
+  assert.equal(await copy.getAttribute('aria-label'), 'Copy setup from another product (Insignia Pro)');
+  assert.equal(await copy.innerText(), 'Copy setup from… (Insignia Pro)');
+  assert.equal(await link.innerText(), 'See plans in Billing');
+  const items = await mobile.evaluateAll((buttons) =>
+    buttons.map((button) => ({
+      text: button.textContent?.trim(),
+      disabled: (button as HTMLElementTagNameMap['s-button']).disabled,
+      href: button.getAttribute('href'),
+    })),
+  );
+  assert.deepEqual(items.slice(0, 2), [
+    { text: 'Copy setup from another product (Insignia Pro)', disabled: true, href: null },
+    { text: 'See plans in Billing', disabled: false, href: '/admin/settings/billing' },
+  ]);
+
+  // A stale or unrecognized plan leaves `logoLater` out: the action stays hidden, with no Pro hint.
+  billing = { productionTools: false };
+  await open();
+  assert.equal(await copy.count(), 0);
+  assert.equal(await link.count(), 0);
+  assert.equal(await mobile.filter({ hasText: 'Copy setup' }).count(), 0);
+
+  // Pro: the action is enabled and there is no hint.
+  billing = { productionTools: true, logoLater: true };
+  await open();
+  assert.equal(await copy.isEnabled(), true);
+  assert.equal(await copy.getAttribute('aria-label'), 'Copy setup from another product');
+  assert.equal(await link.count(), 0);
+  assert.equal(await mobile.filter({ hasText: '(Insignia Pro)' }).count(), 0);
+});
