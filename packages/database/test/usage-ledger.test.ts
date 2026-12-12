@@ -92,6 +92,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable first-paid usage qual
       exception: options.bound === false ? 'AUTHORIZATION_INCOMPLETE' : null,
       firstPaidAt: options.paid === false ? null : occurredAt,
     };
+    // An unbound order is recorded only when the installation was active at its creation.
+    if (options.bound === false)
+      await sql`UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=${f.shopId}`.execute(
+        db,
+      );
     const result = await createPurchaseRepository(db).reconcile(input);
     if (!('purchaseId' in result)) throw new Error('expected customized purchase');
     const scope = { shopId: f.shopId, installationGeneration: f.generation };

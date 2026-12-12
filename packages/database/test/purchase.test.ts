@@ -44,8 +44,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     );
     return input;
   }
+  async function installedSince(shopId: string, activatedAt: string, generation = '1') {
+    await sql`UPDATE installation_generations SET activated_at=${activatedAt}::timestamptz WHERE shop_id=${shopId} AND generation=${generation}::bigint`.execute(
+      db,
+    );
+  }
   async function observation(): Promise<PurchaseObservation> {
     const { shopId, generation } = await createTestShop(db);
+    // The installation was active when the order was created; an order from before it is never recorded.
+    await installedSince(shopId, '2026-09-01T00:00:00Z');
     return {
       order: {
         shopId,
@@ -1144,6 +1151,108 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(unmarked.bindings).toEqual(original.bindings);
     expect(unmarked.observations[0]?.exception).toBe('CUSTOMIZATION_MARKERS_MISSING');
   });
+  it('never records an unbound order created before the shop’s first installation, but still records earlier-generation, between-installation and later orders', async () => {
+    const repo = createPurchaseRepository(db),
+      input = await observation(),
+      { shopId } = input.order,
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    const order = (id: string, createdAt: string, generation = input.order.installationGeneration) => ({
+      ...input,
+      exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE',
+      order: {
+        ...input.order,
+        installationGeneration: generation,
+        orderId: `gid://shopify/Order/${id}`,
+        createdAt,
+        updatedAt: createdAt,
+        observedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    const stored = async () =>
+      (
+        await sql<{
+          order_id: string;
+          installation_generation: string;
+        }>`SELECT order_id,installation_generation::text FROM purchase_orders WHERE shop_id=${shopId} ORDER BY order_id`.execute(
+          db,
+        )
+      ).rows;
+    try {
+      await installedSince(shopId, '2026-11-23T18:06:06Z');
+      // First discovery looks back 60 days and reads a test order an earlier environment's quote marked.
+      const preInstall = order('101', '2026-10-14T09:00:00.000Z');
+      expect(await repo.reconcile(preInstall)).toEqual({ kind: 'not_customized' });
+      // A receipt for such an order completes without a record.
+      const receipt = await orderReceipt(core, preInstall);
+      const claim = await repo.claimPurchaseReconciliationHint(receipt);
+      expect(await repo.reconcile({ ...preInstall, inboxId: receipt, claimToken: claim!.claimToken })).toEqual({
+        kind: 'not_customized',
+      });
+      expect((await receiptRow(receipt))?.state).toBe('processed');
+      // An unknown quote on an order the installation saw created is still flagged.
+      const later = requirePurchase(await repo.reconcile(order('102', '2026-11-24T09:00:00.000Z')));
+      expect(later.observations[0]?.exception).toBe('AUTHORIZATION_HISTORY_UNAVAILABLE');
+      // A pre-install order this database already recorded keeps reconciling (#818 rows stay reviewable).
+      await installedSince(shopId, '2026-09-01T00:00:00Z');
+      const known = requirePurchase(await repo.reconcile(order('103', '2026-10-15T09:00:00.000Z')));
+      await installedSince(shopId, '2026-11-23T18:06:06Z');
+      const reread = requirePurchase(
+        await repo.reconcile({
+          ...order('103', '2026-10-15T09:00:00.000Z'),
+          order: { ...order('103', '2026-10-15T09:00:00.000Z').order, updatedAt: '2026-11-30T09:00:00.000Z' },
+        }),
+      );
+      expect(reread.purchaseId).toBe(known.purchaseId);
+      expect(reread.observations).toHaveLength(2);
+      expect(await stored()).toEqual([
+        { order_id: 'gid://shopify/Order/102', installation_generation: '1' },
+        { order_id: 'gid://shopify/Order/103', installation_generation: '1' },
+      ]);
+
+      // Reinstall: generation 1 ran 1 September to 1 October, generation 2 from 1 November.
+      const generation = await db
+        .transaction()
+        .execute((tx) => createTenantRepository(tx).startInstallation(tx, shopId));
+      await sql`UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z',deactivated_at='2026-10-01T00:00:00Z' WHERE shop_id=${shopId} AND generation=1`.execute(
+        db,
+      );
+      await installedSince(shopId, '2026-11-01T00:00:00Z', generation);
+      // An order generation 1 saw created still records under generation 1.
+      requirePurchase(await repo.reconcile(order('104', '2026-09-15T09:00:00.000Z', generation)));
+      // An order between the installations is not pre-install and still records unbound for review.
+      const between = requirePurchase(await repo.reconcile(order('105', '2026-10-15T09:00:00.000Z', generation)));
+      expect(between.observations[0]?.exception).toBe('AUTHORIZATION_HISTORY_UNAVAILABLE');
+      // Before generation 1 is still before the shop's first installation.
+      expect(await repo.reconcile(order('106', '2026-08-15T09:00:00.000Z', generation))).toEqual({
+        kind: 'not_customized',
+      });
+      expect(await stored()).toEqual([
+        { order_id: 'gid://shopify/Order/102', installation_generation: '1' },
+        { order_id: 'gid://shopify/Order/103', installation_generation: '1' },
+        { order_id: 'gid://shopify/Order/104', installation_generation: '1' },
+        { order_id: 'gid://shopify/Order/105', installation_generation: generation },
+      ]);
+    } finally {
+      await core.close();
+    }
+  });
+  it('still binds an order whose quote this database holds, whatever its creation time', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db);
+    // The fixture's installation is activated after the order's creation time.
+    expect(new Date(input.order.createdAt) < (await activatedAt(fixture.shopId))).toBe(true);
+    const purchase = requirePurchase(await createPurchaseRepository(db).reconcile(input));
+    expect(purchase.bindings).toHaveLength(1);
+    expect((await repo.list({ ...input.order, kind: 'merchant' })).map((row) => row?.purchaseId)).toEqual([
+      purchase.purchaseId,
+    ]);
+  });
+  const activatedAt = async (shopId: string) =>
+    (
+      await sql<{
+        at: Date;
+      }>`SELECT min(activated_at) AS at FROM installation_generations WHERE shop_id=${shopId}`.execute(db)
+    ).rows[0]!.at;
   it('reads numeric Order and Refund identities losslessly and denies ambiguous or out-of-u64 ID literals', async () => {
     const { shopId } = await createTestShop(db),
       pool = new Pool({ connectionString: process.env.DATABASE_URL }),

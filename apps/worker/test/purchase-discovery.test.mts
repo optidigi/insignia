@@ -696,3 +696,111 @@ test("a reinstalled generation records an earlier generation's customized order 
     await core.close();
   }
 });
+
+test("first discovery does not record a customized order created before the shop's first installation", {
+  skip: !process.env.DATABASE_URL,
+}, async () => {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const db = createDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const core = createDurableCore(pool);
+  const shopId = randomUUID();
+  try {
+    // Another environment's quote marked the development store's test orders; this database never held it.
+    const elsewhere = await purchaseFixture(db);
+    await core.transactions.run((tx) =>
+      core.tenants.createShop(tx, { shopId, shopDomain: `${shopId}.myshopify.com`, shopifyShopId: '9182736452' }),
+    );
+    await pool.query(
+      `INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
+       VALUES($1,1,'active',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day','read_orders','synthetic','{}','{}')`,
+      [shopId],
+    );
+    const [{ activated }] = (
+      await pool.query<{ activated: Date }>(
+        'SELECT activated_at AS activated FROM installation_generations WHERE shop_id=$1 AND generation=1',
+        [shopId],
+      )
+    ).rows as [{ activated: Date }];
+    const preInstall = 'gid://shopify/Order/740001';
+    const afterInstall = 'gid://shopify/Order/740002';
+    const recorded: { orderId: string; exception: string | null }[] = [];
+    const purchases = Object.assign(Object.create(core.purchases), {
+      async reconcile(observation: Parameters<typeof core.purchases.reconcile>[0]) {
+        recorded.push({ orderId: observation.order.orderId, exception: observation.exception });
+        return core.purchases.reconcile(observation);
+      },
+    });
+    const runner = createPurchaseRunner({
+      core: Object.assign(Object.create(core), { purchases }),
+      checkout: { admit: async () => null },
+      prepareRelease: async () => {
+        throw new Error('PURCHASE_RELEASE_UNAVAILABLE');
+      },
+      orders: {
+        async changes(target) {
+          return {
+            ...target,
+            orders:
+              target.shopId === shopId
+                ? [preInstall, afterInstall].map((orderId) => ({ orderId, updatedAt: target.since }))
+                : [],
+            observedAt: target.until,
+            nextCursor: null,
+          };
+        },
+        async read(target) {
+          const createdAt =
+            target.orderId === preInstall
+              ? new Date(+activated - 40 * 86400000).toISOString()
+              : new Date(+activated + 1000).toISOString();
+          return orderFixture({
+            ...target,
+            createdAt,
+            updatedAt: createdAt,
+            observedAt: new Date(Math.max(Date.now(), +activated + 2000)).toISOString(),
+            currency: 'USD',
+            totalPriceMinor: '2001',
+            test: true,
+            lines: elsewhere.quote.economics.lines.map((line) => ({
+              lineId: `gid://shopify/LineItem/${target.orderId.slice(-6)}${line.lineIndex}`,
+              productId: '101',
+              variantId: line.variantId,
+              quantity: 1,
+              currentQuantity: 1,
+              originalUnitPriceMinor: line.unitPriceMinor,
+              sellingPlanId: null,
+              attributes: [
+                { key: '_insignia_quote_v2', value: elsewhere.authorization.envelopeCarrier },
+                { key: '_insignia_member_v2', value: elsewhere.authorization.members[line.lineIndex]?.carrier ?? '' },
+              ],
+            })),
+          });
+        },
+      },
+    });
+    const cursor = async () =>
+      (
+        await pool.query<{ window_until: Date | null; last_error_class: string | null; completed: boolean }>(
+          `SELECT window_until, last_error_class, watermark > clock_timestamp() - interval '1 minute' AS completed
+           FROM purchase_reconciliation_cursors WHERE shop_id=$1 AND installation_generation=1`,
+          [shopId],
+        )
+      ).rows[0];
+    for (let attempt = 0; attempt < 20 && !(await cursor())?.completed; attempt++) await runner.discoverChanges(20);
+    assert.deepEqual(await cursor(), { window_until: null, last_error_class: null, completed: true });
+    // Both orders reach the store with the unknown-quote exception; only the later one is recorded.
+    assert.deepEqual(recorded, [
+      { orderId: preInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' },
+      { orderId: afterInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' },
+    ]);
+    const stored = await pool.query<{ order_id: string; exception: string | null }>(
+      `SELECT o.order_id, b.exception FROM purchase_orders o JOIN purchase_observations b USING(purchase_id)
+       WHERE o.shop_id=$1 ORDER BY o.order_id`,
+      [shopId],
+    );
+    assert.deepEqual(stored.rows, [{ order_id: afterInstall, exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE' }]);
+  } finally {
+    await db.destroy();
+    await core.close();
+  }
+});
