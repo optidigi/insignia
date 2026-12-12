@@ -460,6 +460,15 @@ function lifecycle(options: Scenario = {}) {
       id: r.variables.publicationId,
       autoPublish: !capabilityDrift,
       supportsFuturePublishing: options.futureCapable ?? false,
+      // The anchor read answers for the product it asks about, so another product can be read too.
+      ...(typeof r.variables.productQuery === 'string'
+        ? {
+            includedProducts: {
+              nodes: [{ id: `gid://shopify/Product/${r.variables.productQuery.slice('id:'.length)}` }],
+              pageInfo: complete,
+            },
+          }
+        : {}),
       ...(options.removedAfterAcquire && writes.length ? { includedProducts: { nodes: [], pageInfo: complete } } : {}),
     };
     const projected = product(state);
@@ -490,6 +499,7 @@ function lifecycle(options: Scenario = {}) {
         ? { publishedAt: '2026-10-07T11:30:00Z', onlineStoreUrl: 'https://synthetic.example/products/fixture' }
         : {}),
       updatedAt: '2026-10-07T11:00:02Z',
+      ...(typeof r.variables.productId === 'string' ? { id: r.variables.productId } : {}),
     };
     return new Response(
       JSON.stringify({
@@ -1197,6 +1207,25 @@ test('#656: a copy, a changed snapshot, a read of other anchors or another port 
   const reads = productReads(f.requests);
   expect((await f.port.observe(scope, f.hold, own)).kind).toBe('HELD');
   expect(productReads(f.requests)).toBe(reads + 2);
+});
+test('#656: a read of another product, store scope or installation is read again', async () => {
+  const f = await acquiredFixture();
+  const anchors = [publicationId];
+  const otherProduct = 'gid://shopify/Product/909';
+  const supplied: [string, AvailabilityScope, string][] = [
+    ['other product', scope, otherProduct],
+    ['other shop', { ...scope, shopId: 'synthetic-other-shop' }, productId],
+    ['other installation', { ...scope, installationGeneration: '8' }, productId],
+  ];
+  for (const [label, readScope, readProduct] of supplied) {
+    const reuse = v3Snapshot(await f.port.snapshot(readScope, readProduct, 'v3', anchors));
+    expect(reuse.productId, label).toBe(readProduct);
+    const reads = productReads(f.requests);
+    const observed = await f.port.observe(scope, f.hold, reuse);
+    expect(observed.kind, label).toBe('HELD');
+    expect(observed.current, label).not.toBe(reuse);
+    expect(productReads(f.requests), label).toBe(reads + 2);
+  }
 });
 test('#656: the restore reuses the observation just before it; a product change after it still fails closed', async () => {
   // A sales channel is removed after the observation the restore reuses, before its ACTIVE write

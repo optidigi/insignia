@@ -302,6 +302,7 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
   let functionReads = 0;
   let missingDeployment = false;
   let driftOnFinal = false;
+  let failReleaseReadAt: number | null = null;
   let rollsDay = false;
   let dayReads = 0;
   const store = {
@@ -380,6 +381,7 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
         trustedEvidence: { read: async () => attestation },
         observeFunctions: async () => {
           functionReads++;
+          if (functionReads === failReleaseReadAt) throw new Error('synthetic Function read failure');
           return {
             transform: 'present',
             validation: missingDeployment ? 'missing' : 'present',
@@ -633,6 +635,10 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
     },
     set driftOnFinal(value: boolean) {
       driftOnFinal = value;
+    },
+    /** Fails only the Function read this many reads from now (1 = the next one). */
+    failReleaseRead: (after: number) => {
+      failReleaseReadAt = functionReads + after;
     },
     set crashBeforeAcquire(value: boolean) {
       crashBeforeAcquire = value;
@@ -991,6 +997,26 @@ describe('#656 review: overlapped activation reads keep the hold and release ord
       expect(f.current.state).toBe('available');
       expect(f.evidence).toBeNull();
       expect(f.acquisitions).toBe(1);
+      expect(f.restores).toBe(0);
+    },
+  );
+  it.each(['with its acquisition', 'on an earlier hold'] as const)(
+    'a broken hold wins over a failed final release check for a decision %s',
+    async (when) => {
+      const f = fixture();
+      if (when === 'on an earlier hold') {
+        f.phase = 'prepared';
+        expect((await f.advance()).kind).toBe('WAITING_HOLD');
+        expect((await f.advance()).kind).toBe('HELD');
+        f.phase = 'activation-pending';
+      } else expect((await f.advance()).kind).toBe('WAITING_HOLD');
+      f.reactivateDuringProjection = true;
+      // The first release check passes; only the final one, read together with the hold, fails.
+      f.failReleaseRead(2);
+      expect((await f.advance()).kind).toBe('OPERATOR_HOLD');
+      expect(f.candidate.state.kind).toBe('OPERATOR_HOLD');
+      expect(f.current.state).toBe('available');
+      expect(f.evidence).toBeNull();
       expect(f.restores).toBe(0);
     },
   );
