@@ -13,7 +13,7 @@ import { createWorkerDatabase } from './database.js';
 import { runLocalDiagnostic } from './diagnostic.js';
 import { createWorkerFailureReporter, withCredentialCause } from './failure-detail.js';
 import { createDurableWorkerHandlers, credentialLifecycle } from './handlers.js';
-import { startWorkerProcess } from './process.js';
+import { exitAfterFailedStart, startWorkerProcess } from './process.js';
 import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
 import { createProductionPurchaseAdmission, resolveNativePurchaseQualification } from './purchase-admission.js';
 import { createPurchaseReleasePreparation } from './purchase-release.js';
@@ -119,7 +119,7 @@ if (process.argv.includes('--diagnostic')) {
     handlers: createDurableWorkerHandlers(core, transport, purchaseRunner),
     port,
     host: healthHost,
-  });
+  }).catch((error: unknown) => exitAfterFailedStart(error, { cleanup: () => core.close() }));
   console.log(JSON.stringify({ url: running.url, durableReady: running.durableReady }));
   const lifecycle = createUninstallEnrollmentReconciliation({
     core,
