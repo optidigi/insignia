@@ -17,7 +17,10 @@ function v3Snapshot(value: AnyProductAvailabilitySnapshot): ProductAvailabilityS
 
 import type { AvailabilityScope } from '@insignia/application';
 import { expect, test, vi } from 'vitest';
-import { createShopifyAvailabilityHoldV3Port } from '../src/availability-hold-v3.js';
+import {
+  AVAILABILITY_READ_REUSE_MAX_AGE_MS,
+  createShopifyAvailabilityHoldV3Port,
+} from '../src/availability-hold-v3.js';
 
 const scope: AvailabilityScope = {
   shopId: 'synthetic-shop',
@@ -515,6 +518,9 @@ function lifecycle(options: Scenario = {}) {
     writes,
     requests,
     fresh: () => createShopifyAvailabilityHoldV3Port(config),
+    advanceClock: (ms: number) => {
+      clock = new Date(clock.getTime() + ms);
+    },
     driftCapabilities: () => {
       capabilityDrift = true;
     },
@@ -1206,4 +1212,31 @@ test('#656: the restore reuses the observation just before it; a product change 
   expect(f.writes).toEqual(['DRAFT', 'ACTIVE', 'DRAFT']);
   // No pre-write read: the readback after the restore and after the re-hold, two product reads each.
   expect(productReads(f.requests)).toBe(reads + 4);
+});
+test('#656: a read older than the reuse bound on the port clock is read again', async () => {
+  expect(AVAILABILITY_READ_REUSE_MAX_AGE_MS).toBeLessThanOrEqual(5000);
+  const f = await acquiredFixture();
+  // At the bound the read still stands in.
+  f.advanceClock(AVAILABILITY_READ_REUSE_MAX_AGE_MS);
+  let reads = productReads(f.requests);
+  expect(await f.port.observe(scope, f.hold, f.current)).toMatchObject({ kind: 'HELD', current: f.current });
+  expect(productReads(f.requests)).toBe(reads);
+  // One millisecond past it, the port reads the product again.
+  f.advanceClock(1);
+  reads = productReads(f.requests);
+  const observed = await f.port.observe(scope, f.hold, f.current);
+  expect(observed.kind).toBe('HELD');
+  expect(observed.current).not.toBe(f.current);
+  expect(productReads(f.requests)).toBe(reads + 2);
+});
+test('#656: a historical-version status write also ends every earlier read reuse', async () => {
+  const f = await acquiredFixture();
+  const historical = { ...f.hold, version: 'm5-availability-hold-v2' } as unknown as Parameters<
+    typeof f.port.restore
+  >[1];
+  // Refused or not, a historical restore counts as a started status write.
+  await f.port.restore(scope, historical, f.current).catch(() => undefined);
+  const reads = productReads(f.requests);
+  expect((await f.port.observe(scope, f.hold, f.current)).kind).toBe('HELD');
+  expect(productReads(f.requests)).toBe(reads + 2);
 });

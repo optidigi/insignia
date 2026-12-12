@@ -40,6 +40,10 @@ const THROTTLE_RETRY_RESERVE_MS = 3000;
 // Direct sales-channel reads in flight at once within one availability observation (#436).
 // Each read also takes admin database connections (pool max 10), so keep the fan-out small.
 const ANCHOR_READ_CONCURRENCY = 4;
+/** #656 read reuse: the oldest snapshot, by its `receivedAt` on the port's clock, that may stand in for
+ * a new read. Reuse spans no Shopify call, so a few milliseconds is typical; this bound is far under the
+ * 30-second freshness rule and keeps a long-lived port from handing back an old read. */
+export const AVAILABILITY_READ_REUSE_MAX_AGE_MS = 5000;
 const fail = (kind: ConstructorParameters<typeof ShopifyAvailabilityHoldError>[0]): never => {
   throw new ShopifyAvailabilityHoldError(kind);
 };
@@ -196,11 +200,13 @@ export function createShopifyAvailabilityHoldV3Port(
   const attemptKey = (scope: AvailabilityScope, hold: AvailabilityHoldV3) =>
     activationDigest({ scope, operationId: hold.operationId, productId: hold.before.productId });
   // #656: each snapshot this port read, with what it read (scope, product, anchors), how many status
-  // writes the port had started by then, and its digest. Operations never overlap (`busy`), so no
-  // write runs during a read. A caller's `reuse` stands in for an identical read only while all three
-  // still match; any status write, even one refused before dispatch, ends every earlier read's reuse.
+  // writes the port had started by then, its digest and when it was received. Operations never overlap
+  // (`busy`), so no write runs during a read. A caller's `reuse` stands in for an identical read only
+  // while the first three still match and it is at most AVAILABILITY_READ_REUSE_MAX_AGE_MS old; any
+  // status write, even one refused before dispatch or a historical-version write, ends every earlier
+  // read's reuse.
   let statusWrites = 0;
-  const reads = new WeakMap<object, { request: string; writes: number; digest: string }>();
+  const reads = new WeakMap<object, { request: string; writes: number; digest: string; receivedAt: number }>();
   const readRequest = (scope: AvailabilityScope, productId: string, required: readonly string[]) =>
     activationDigest({
       shopId: scope.shopId,
@@ -219,6 +225,8 @@ export function createShopifyAvailabilityHoldV3Port(
     const entry = reuse !== null && typeof reuse === 'object' ? reads.get(reuse) : undefined;
     if (!entry || entry.writes !== statusWrites || entry.request !== readRequest(scope, productId, required))
       return null;
+    const age = Date.parse(time()) - entry.receivedAt;
+    if (!(age >= 0 && age <= AVAILABILITY_READ_REUSE_MAX_AGE_MS)) return null;
     try {
       return activationDigest(reuse) === entry.digest ? (reuse as ProductAvailabilitySnapshotV3) : null;
     } catch {
@@ -522,6 +530,7 @@ export function createShopifyAvailabilityHoldV3Port(
       request: readRequest(scope, productId, required),
       writes: statusWrites,
       digest: activationDigest(snapshot),
+      receivedAt: Date.parse(receivedAt),
     });
     return snapshot;
   }
@@ -795,7 +804,10 @@ export function createShopifyAvailabilityHoldV3Port(
     acquire: (scope, hold) =>
       hold.version === 'm5-availability-hold-v3'
         ? operation((b) => acquire(scope, hold, b))
-        : historical(() => legacy.acquire(scope, hold)),
+        : historical(() => {
+            statusWrites++;
+            return legacy.acquire(scope, hold);
+          }),
     observe: (scope, hold, reuse) =>
       hold.version === 'm5-availability-hold-v3'
         ? operation((b) => observe(scope, hold, b, reuse))
@@ -803,6 +815,9 @@ export function createShopifyAvailabilityHoldV3Port(
     restore: (scope, hold, expected, beforeSend, reuse) =>
       hold.version === 'm5-availability-hold-v3'
         ? operation((b) => restore(scope, hold, expected, beforeSend, b, reuse))
-        : historical(() => legacy.restore(scope, hold, expected as Parameters<typeof legacy.restore>[2], beforeSend)),
+        : historical(() => {
+            statusWrites++;
+            return legacy.restore(scope, hold, expected as Parameters<typeof legacy.restore>[2], beforeSend);
+          }),
   };
 }

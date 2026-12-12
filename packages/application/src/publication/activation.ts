@@ -772,6 +772,15 @@ export function createPublicationActivation(input: {
           if (!deciding) return result(admission === 'SAME_MODE' ? 'PUBLICATION_PENDING' : 'HELD', c);
           const [released, projected] = await releaseAndProjection(c);
           if (released.status === 'rejected') {
+            // A decision that has not observed its hold in this step still checks it before waiting for a
+            // release, so a hold broken outside Insignia becomes OPERATOR_HOLD during a Function-release
+            // outage (#656 review). Only this failure path adds the read; a successful decision observes
+            // the hold once, after its projection read.
+            if (admission !== 'SAME_MODE' && !holdObservation) {
+              holdObservation = await held(session);
+              if (!holdObservation) return result('OPERATOR_HOLD', c);
+              c = session.candidate;
+            }
             await session.save({ ...c.state, kind: 'WAITING_RELEASE' });
             return result('WAITING_RELEASE', c);
           }

@@ -36,13 +36,16 @@ export const database = process.env.DATABASE_URL;
 // Every synthetic provider call waits this long, so the request time reflects its serial provider work.
 export const latencyMs = Number(process.env.PUBLICATION_LATENCY_MS ?? 100);
 export const delay = () => new Promise((resolve) => setTimeout(resolve, latencyMs));
-// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS.
-export const LARGEST_STEP_ROUNDS = 15;
+// #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS. It was 13 before
+// #656 slice O1 (bounded at 15 then) and is 8 since.
+export const LARGEST_STEP_ROUNDS = 8;
 
-/** Production's measured Admin call latency: a first publication's 69 rounds took ~24 s. */
+/** #468: production's Admin call latency as measured in November 2026, 350 ms a call. The timing tests
+ * run at it as the conservative figure; at this rate 69 serial rounds are ~24 s of provider wait. */
 export const VIRTUAL_CALL_MS = 350;
-/** #656: production's later measurement of one serial Shopify round. A first publication took about
- * 14.8 s server-side, 69 rounds at about 155 ms each. The round count is what the latency test bounds. */
+/** #656: production's later, lower measurement. A first publication of 69 rounds took about 14.8 s
+ * server-side, about 155 ms a serial round. Used only for the diagnostic estimate; the timing tests keep
+ * VIRTUAL_CALL_MS, and the round count is what the latency test bounds. */
 export const PRODUCTION_ROUND_MS = 155;
 /** #656: the first publication's serial provider rounds. 69 before slice O1 dropped or overlapped
  * redundant reads; every hold-safety read before a write is kept. */

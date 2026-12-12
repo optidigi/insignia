@@ -58,14 +58,22 @@ test('#656: a product reactivated right after the acquisition readback the hold 
   try {
     const f = await firstPublication(core);
     let heldReads = 0;
+    let changedInStep = -1;
     f.beforeCall((label) => {
       // The DRAFT write's readback is two product reads; the next one starts the first field
       // step's own hold check. The merchant reactivates the product in between.
       if (f.calls.get('product status write') !== 1 || label !== 'product availability read') return;
-      if (++heldReads === 3) f.setStatus('ACTIVE');
+      if (++heldReads === 3) {
+        f.setStatus('ACTIVE');
+        changedInStep = f.steps.length;
+      }
     });
     const response = await f.publish('m5-656-reactivated-after-acquisition');
     assert.equal(heldReads >= 3, true);
+    // The acquisition step ended without reading the product after its readback: its hold check reused
+    // that readback. A fresh read there would have been this third read, inside the acquisition step.
+    assert.equal(f.steps[changedInStep - 1]?.kind, 'activation', JSON.stringify(f.steps));
+    assert.equal(f.steps[changedInStep]?.kind, 'publication', JSON.stringify(f.steps));
     assert.equal(f.calls.get('metafield write') ?? 0, 0, 'no field write without a fresh held observation');
     assert.equal(response.status, 202);
     assert.equal((await response.json()).state, 'OPERATOR_HOLD');
@@ -82,12 +90,24 @@ test('#656: a sales channel removed after the observation the restore reuses is 
   const core = createDurableCore(new Pool({ connectionString: database }));
   try {
     const f = await firstPublication(core);
+    const labels: string[] = [];
+    let readsBeforeRestore = -1;
     f.beforeCall((label) => {
       // Between the restore's reused held observation and its ACTIVE write (the second status write;
       // a call is counted after this hook).
-      if (label === 'product status write' && f.calls.get('product status write') === 1) f.unpublish(304);
+      if (label === 'product status write' && f.calls.get('product status write') === 1) {
+        f.unpublish(304);
+        // The product reads right before this write: one held observation (two product reads), as the
+        // restore reuses it. A restore reading again before its write would make it four.
+        let index = labels.length;
+        while (index > 0 && ['product availability read', 'sales channel read'].includes(labels[index - 1] ?? ''))
+          index--;
+        readsBeforeRestore = labels.slice(index).filter((entry) => entry === 'product availability read').length;
+      }
+      labels.push(label);
     });
     const response = await f.publish('m5-656-unpublished-before-restore');
+    assert.equal(readsBeforeRestore, 2, JSON.stringify(labels));
     assert.equal(response.status, 202);
     // The activated publication's restore is held for the operator (spec §3.1).
     assert.equal((await response.json()).state, 'RESTORATION_CONFLICT');

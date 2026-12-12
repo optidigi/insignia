@@ -701,7 +701,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       freshProviderRestart: () =>
         core.productionActivations.create({ ...options, availability: makeAvailability(), recoveryAuthority }),
       /** #656: a fresh port that rereads the product before a restore's write, as it does whenever it
-       * refuses the caller's observation (a status write since, or another port's read). */
+       * refuses the caller's observation (a status write since, another port's read, or a read past the
+       * reuse age bound). In production the coordinator's restore reuses the observation made just before
+       * it, so the coordinator no longer reaches a failed pre-write read. Tests using this pin the rearm
+       * rule that still applies to the worker's abandonment restore (which passes no observation) and to
+       * post-activation no-dispatch receipts stored before #656 slice O1 (spec §6.2). */
       rereadingProviderRestart: () => {
         const port = makeAvailability();
         return core.productionActivations.create({
@@ -1184,6 +1188,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
   });
 
   it('#466 N2: a failed pre-write read after activation stores NOT_DISPATCHED and the claim rearms once', async () => {
+    // Production path (#656): the coordinator's restore reuses its observation, so it no longer
+    // produces this receipt; rereadingProviderRestart forces the pre-write read to pin the rearm rule
+    // that still serves abandonment restores and receipts stored before slice O1 (spec §6.2).
     const f = await fixture('required', 'ACTIVE');
     await f.prepareHold();
     await f.publish();
@@ -1210,6 +1217,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
   });
 
   it('#466 N2: a second no-current NOT_DISPATCHED cannot rearm the same claim again', async () => {
+    // As above: rereadingProviderRestart forces the pre-write read the coordinator now skips (#656).
     const f = await fixture('required', 'ACTIVE');
     await f.prepareHold();
     await f.publish();
@@ -1899,6 +1907,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
   });
 
   it('#466 B: a stale activated RESTORATION_CLAIMED with a consumed no-current receipt goes to the operator', async () => {
+    // The consumed no-current receipt is made with rereadingProviderRestart, as the coordinator no longer
+    // makes one itself (#656); it stands for a receipt stored before slice O1 (spec §6.2).
     const f = await fixture('required', 'ACTIVE');
     await f.prepareHold();
     await f.publish();
