@@ -478,7 +478,7 @@ export class InsigniaBuyer extends HTMLElement {
     } catch (error) {
       if (opening.signal.aborted || generation !== this.generation) return;
       const unsupported = (error as { code?: unknown } | null)?.code === 'UNSUPPORTED_MARKET';
-      if (unsupported) {
+      if (unsupported && !this.hasAttribute('repair')) {
         pending.failed('unsupported-market');
         // Keep ownership with the element until the shopper closes the message.
         this.liveFrame = { open: pending.show, destroy: pending.destroy };
