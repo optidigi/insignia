@@ -410,9 +410,10 @@ export interface DurableCore {
       input: CredentialIdentity & { minimumRemainingMs: number; claimLeaseMs: number },
     ): Promise<CredentialAcquire>;
     replaceClaim(input: ClaimIdentity & { pair: ExpiringOfflinePair }): Promise<'replaced' | 'stale' | 'inactive'>;
-    releaseClaim(input: ClaimIdentity): Promise<boolean>;
+    /** With `retryAfterMs`, keeps the claim that long as backoff instead of releasing it (#790). */
+    releaseClaim(input: ClaimIdentity & { retryAfterMs?: number }): Promise<boolean>;
     markReauthRequired(input: ClaimIdentity): Promise<boolean>;
-    /** An undocumented terminal refresh refusal: clears the credential unless the fleet guard holds it (#790). */
+    /** A terminal refresh refusal: clears the credential unless the fleet guard holds it (#790). */
     markRefusedReauthRequired(input: ClaimIdentity): Promise<'marked' | 'held' | 'stale' | 'inactive'>;
     /** Expires this version's access token after an Admin 401, at most once per version (#790). */
     markAccessRejected(

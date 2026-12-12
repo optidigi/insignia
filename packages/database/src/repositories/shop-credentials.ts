@@ -32,21 +32,45 @@ export type ClaimIdentity = CredentialIdentity & { claimId: string; credentialVe
 export const ACQUISITION_UNRESOLVED_GRACE_MS = 300_000;
 
 /**
- * Fleet guard for undocumented refresh refusals (#790). When this many distinct shops (this one included)
- * reached an undocumented terminal refusal within the window, the cause is app-wide (a wrong client secret, an
+ * Fleet guard for terminal refresh refusals (#790), documented or not. When this many refusals of distinct shops
+ * (this one included) fall within the window, the cause is app-wide (a wrong client secret, an
  * egress IP outside the Admin API allowlist, an edge answer), so the credential is held instead of cleared.
  */
 export const REFUSAL_FLEET_THRESHOLD = 3;
 export const REFUSAL_FLEET_WINDOW_MS = 15 * 60_000;
 /**
  * A held credential keeps its refresh claim this long, so it is `busy` and refreshes again after. It must exceed
- * the longest ordinary claim lease (300 s, `acquire`): a claim lease longer than that marks a held row, which
- * the guard counts without any other durable record.
+ * the longest ordinary claim lease: a claim lease longer than that marks a held row (see `isHeld`), which the
+ * guard counts and an admin session exchanges without any other durable record.
  */
 export const REFUSAL_HOLD_MS = 15 * 60_000;
-const MAXIMUM_CLAIM_LEASE_MS = 300_000;
+/** The longest ordinary refresh claim (`acquire`, `releaseClaim` backoff). A longer claim marks a held row. */
+export const MAXIMUM_CLAIM_LEASE_MS = 300_000;
 /** Serializes fleet-guard decisions across workers, so concurrent refusals never all count zero others. */
 const REFUSAL_FLEET_LOCK = 790_000_790;
+
+/**
+ * A held credential (#790): the fleet guard kept a refused claim instead of clearing it. Its marker is a claim
+ * lease longer than any ordinary one, measured from the row's last state change, whether or not the hold has
+ * lapsed: `acquire` keeps `updated_at` when it claims a lapsed hold, so the marker survives that refresh too.
+ * A held credential is exchangeable exactly like a `reauth-required` one (`reserveAcquisition`), and the
+ * guard counts it. `HELD_SQL` is the same predicate over the `shop_credentials` columns.
+ */
+type ClaimMarker = { state: string; refresh_claim_until: Date | null; updated_at: Date };
+export function isHeld(row: ClaimMarker): boolean {
+  return (
+    row.state === 'refresh-in-progress' &&
+    row.refresh_claim_until !== null &&
+    row.refresh_claim_until.getTime() > row.updated_at.getTime() + MAXIMUM_CLAIM_LEASE_MS
+  );
+}
+const HELD_SQL = sql<boolean>`(state='refresh-in-progress'
+  AND refresh_claim_until>updated_at+${MAXIMUM_CLAIM_LEASE_MS}*interval '1 millisecond')`;
+
+/** No live credential: an admin session may exchange (and install) a new one. */
+function exchangeable(row: ClaimMarker | undefined): boolean {
+  return !row || row.state === 'reauth-required' || isHeld(row);
+}
 
 export type CredentialAcquire =
   | { kind: 'usable'; accessToken: string; accessExpiresAt: Date; credentialVersion: string }
@@ -155,7 +179,7 @@ async function writePair(
     .where('installation_generation', '=', input.installationGeneration)
     .forUpdate()
     .executeTakeFirst();
-  if (existing && existing.state !== 'reauth-required') throw new Error('Credential already active or refreshing');
+  if (!exchangeable(existing)) throw new Error('Credential already active or refreshing');
   const version = existing ? (BigInt(existing.credential_version) + 1n).toString() : '1';
   const access = sealCredential(
     keys,
@@ -307,9 +331,19 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           .where('installation_generation', '=', input.installationGeneration)
           .forUpdate()
           .executeTakeFirst();
-        if (credential && credential.state !== 'reauth-required') return { kind: 'existing' };
+        if (!exchangeable(credential)) return { kind: 'existing' };
         // Fail before dispatch if the actual current wrapping key is absent or invalid.
         sealCredential(keys, input.shopId, input.installationGeneration, '1', 'access', 'key-check');
+        // A held credential may still have a refresh in flight (`acquire` claimed its lapsed hold). Re-key its
+        // claim so that refresh can no longer store, release or mark anything: the exchange decides. The claim
+        // lease and `updated_at` stay, so the row is still held (and `acquire` busy) until the exchange ends.
+        if (credential?.state === 'refresh-in-progress')
+          await tx
+            .updateTable('shop_credentials')
+            .set({ refresh_claim_id: randomUUID() })
+            .where('shop_id', '=', input.shopId)
+            .where('installation_generation', '=', input.installationGeneration)
+            .executeTakeFirstOrThrow();
         const attemptId = randomUUID();
         await tx
           .insertInto('shop_credential_acquisitions')
@@ -350,11 +384,11 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           return false;
         const credential = await tx
           .selectFrom('shop_credentials')
-          .select('state')
+          .select(['state', 'refresh_claim_until', 'updated_at'])
           .where('shop_id', '=', input.shopId)
           .where('installation_generation', '=', input.installationGeneration)
           .executeTakeFirst();
-        if (credential && credential.state !== 'reauth-required') return false;
+        if (!exchangeable(credential)) return false;
         sealCredential(keys, input.shopId, input.installationGeneration, '1', 'access', 'key-check');
         await tx
           .updateTable('shop_credential_acquisitions')
@@ -385,11 +419,11 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           return 'stale';
         const credential = await tx
           .selectFrom('shop_credentials')
-          .select('state')
+          .select(['state', 'refresh_claim_until', 'updated_at'])
           .where('shop_id', '=', input.shopId)
           .where('installation_generation', '=', input.installationGeneration)
           .executeTakeFirst();
-        if (credential && credential.state !== 'reauth-required') return 'stale';
+        if (!exchangeable(credential)) return 'stale';
         const now = await databaseNow(tx);
         await writePair(tx, keys, input, now);
         await tx
@@ -499,6 +533,9 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         }
         const claimId = randomUUID();
         const claimUntil = new Date(now.getTime() + input.claimLeaseMs);
+        // Claiming a lapsed hold keeps its `updated_at`, so the row stays held while this refresh runs: an admin
+        // session can still exchange it, and the guard counts this shop's own earlier hold if Shopify refuses
+        // again (a hold outlasts any ordinary lease, so the lapsed hold's `updated_at` keeps the marker true).
         const refreshToken = openCredential(
           keys,
           input.shopId,
@@ -513,7 +550,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
             state: 'refresh-in-progress',
             refresh_claim_id: claimId,
             refresh_claim_until: claimUntil,
-            updated_at: now,
+            updated_at: isHeld(row) ? row.updated_at : now,
           })
           .where('shop_id', '=', input.shopId)
           .where('installation_generation', '=', input.installationGeneration)
@@ -590,22 +627,45 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
       });
     },
 
-    async releaseClaim(input: ClaimIdentity): Promise<boolean> {
+    /**
+     * Ends this claim's refresh without a new pair. With `retryAfterMs` (at most MAXIMUM_CLAIM_LEASE_MS) the claim
+     * is kept as an ordinary lease that long instead, as backoff: every acquire, buyer requests included, is
+     * `busy` meanwhile rather than calling Shopify again. A held row keeps its marker (`updated_at`) through it.
+     */
+    async releaseClaim(input: ClaimIdentity & { retryAfterMs?: number }): Promise<boolean> {
+      if (
+        input.retryAfterMs !== undefined &&
+        (!Number.isInteger(input.retryAfterMs) ||
+          input.retryAfterMs < 1000 ||
+          input.retryAfterMs > MAXIMUM_CLAIM_LEASE_MS)
+      )
+        throw new TypeError('Invalid refresh backoff');
       return database.transaction().execute(async (tx) => {
         if (!(await activeInstallation(tx, input))) return false;
-        const result = await tx
+        const claimed = tx
           .updateTable('shop_credentials')
+          .where('shop_id', '=', input.shopId)
+          .where('installation_generation', '=', input.installationGeneration)
+          .where('credential_version', '=', input.credentialVersion)
+          .where('refresh_claim_id', '=', input.claimId)
+          .where('state', '=', 'refresh-in-progress');
+        if (input.retryAfterMs !== undefined) {
+          const now = await databaseNow(tx);
+          const backoff = await claimed
+            .set({
+              refresh_claim_until: new Date(now.getTime() + input.retryAfterMs),
+              updated_at: sql<Date>`CASE WHEN ${HELD_SQL} THEN updated_at ELSE ${now}::timestamptz END`,
+            })
+            .executeTakeFirst();
+          return backoff.numUpdatedRows === 1n;
+        }
+        const result = await claimed
           .set({
             state: 'active',
             refresh_claim_id: null,
             refresh_claim_until: null,
             updated_at: sql<Date>`clock_timestamp()`,
           })
-          .where('shop_id', '=', input.shopId)
-          .where('installation_generation', '=', input.installationGeneration)
-          .where('credential_version', '=', input.credentialVersion)
-          .where('refresh_claim_id', '=', input.claimId)
-          .where('state', '=', 'refresh-in-progress')
           .executeTakeFirst();
         return result.numUpdatedRows === 1n;
       });
@@ -635,42 +695,55 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
     },
 
     /**
-     * Shopify refused this claim's refresh token with an undocumented terminal answer (#790). Clears the
-     * credential like `markReauthRequired`, unless the fleet guard finds the refusal app-wide: then the claim is
-     * held for REFUSAL_HOLD_MS instead (`held`), keeping both envelopes, and refreshes again after.
+     * Shopify refused this claim's refresh token (#790), with the documented `401 invalid_request` or an
+     * undocumented OAuth error. Clears the credential like `markReauthRequired`, unless the fleet guard finds the
+     * refusal app-wide: then the claim is held for REFUSAL_HOLD_MS instead (`held`), keeping both envelopes,
+     * and refreshes again after. A held credential is exchangeable, so the merchant's next admin session
+     * recovers it either way.
      *
-     * The guard counts distinct other shops whose credential changed state within REFUSAL_FLEET_WINDOW_MS to
-     * either `reauth-required` with an unexpired refresh token (a refusal, documented or not; never an expiry)
-     * or a held claim (a claim lease longer than any ordinary one). It may over-count a documented refusal,
-     * which only holds more. A transaction-scoped advisory lock serializes the decision with its own write, so
-     * concurrent refusals see each other's outcome.
+     * The guard holds when at least REFUSAL_FLEET_THRESHOLD refusals of distinct shops count within
+     * REFUSAL_FLEET_WINDOW_MS. It counts this refusal, this shop's own earlier hold when this claim refreshes a
+     * lapsed one, and each other shop whose credential either moved to `reauth-required` within the window with
+     * an unexpired refresh token (a refusal; never an expiry) or is held with its hold live within the window.
+     * So a shop re-refused after its own hold stays held while at least one other shop is still held or newly
+     * refused. A transaction-scoped advisory lock serializes the decision with its own write, so concurrent
+     * refusals see each other's outcome.
      */
     async markRefusedReauthRequired(input: ClaimIdentity): Promise<'marked' | 'held' | 'stale' | 'inactive'> {
       return database.transaction().execute(async (tx): Promise<'marked' | 'held' | 'stale' | 'inactive'> => {
         if (!(await activeInstallation(tx, input))) return 'inactive';
         await sql`SELECT pg_advisory_xact_lock(${REFUSAL_FLEET_LOCK}::bigint)`.execute(tx);
         const now = await databaseNow(tx);
-        const claimed = tx
-          .updateTable('shop_credentials')
+        const row = await tx
+          .selectFrom('shop_credentials')
+          .select(['state', 'refresh_claim_until', 'updated_at'])
           .where('shop_id', '=', input.shopId)
           .where('installation_generation', '=', input.installationGeneration)
           .where('credential_version', '=', input.credentialVersion)
           .where('refresh_claim_id', '=', input.claimId)
-          .where('state', '=', 'refresh-in-progress');
+          .where('state', '=', 'refresh-in-progress')
+          .forUpdate()
+          .executeTakeFirst();
+        if (!row) return 'stale';
+        const since = sql`${now}::timestamptz-${REFUSAL_FLEET_WINDOW_MS}*interval '1 millisecond'`;
         const others = await sql<{ shops: string }>`
           SELECT count(DISTINCT shop_id)::text AS shops FROM shop_credentials
           WHERE shop_id<>${input.shopId}
-            AND updated_at>${now}::timestamptz-${REFUSAL_FLEET_WINDOW_MS}*interval '1 millisecond'
-            AND ((state='reauth-required' AND refresh_expires_at>updated_at)
-              OR (state='refresh-in-progress'
-                AND refresh_claim_until>updated_at+${MAXIMUM_CLAIM_LEASE_MS}*interval '1 millisecond'))`.execute(tx);
-        if (Number(others.rows[0]?.shops ?? 0) + 1 >= REFUSAL_FLEET_THRESHOLD) {
-          const held = await claimed
+            AND ((state='reauth-required' AND refresh_expires_at>updated_at AND updated_at>${since})
+              OR (${HELD_SQL} AND refresh_claim_until>${since}))`.execute(tx);
+        const refusals = Number(others.rows[0]?.shops ?? 0) + 1 + (isHeld(row) ? 1 : 0);
+        const claimed = tx
+          .updateTable('shop_credentials')
+          .where('shop_id', '=', input.shopId)
+          .where('installation_generation', '=', input.installationGeneration)
+          .where('refresh_claim_id', '=', input.claimId);
+        if (refusals >= REFUSAL_FLEET_THRESHOLD) {
+          await claimed
             .set({ refresh_claim_until: new Date(now.getTime() + REFUSAL_HOLD_MS), updated_at: now })
-            .executeTakeFirst();
-          return held.numUpdatedRows === 1n ? 'held' : 'stale';
+            .executeTakeFirstOrThrow();
+          return 'held';
         }
-        const marked = await claimed
+        await claimed
           .set({
             state: 'reauth-required',
             access_envelope: null,
@@ -679,8 +752,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
             refresh_claim_until: null,
             updated_at: now,
           })
-          .executeTakeFirst();
-        return marked.numUpdatedRows === 1n ? 'marked' : 'stale';
+          .executeTakeFirstOrThrow();
+        return 'marked';
       });
     },
 

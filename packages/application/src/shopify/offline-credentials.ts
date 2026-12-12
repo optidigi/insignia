@@ -43,11 +43,16 @@ export interface OfflineCredentialLifecyclePort {
     credentialVersion: string;
     pair: ExpiringOfflineTokenPair;
   }): Promise<'replaced' | 'stale' | 'inactive'>;
+  /**
+   * Ends the claim without a new pair. With `retryAfterMs` the claim is kept that long instead, as backoff, so
+   * acquires are `busy` meanwhile and nothing calls Shopify again before it ends.
+   */
   releaseClaim(input: {
     shopId: string;
     installationGeneration: string;
     claimId: string;
     credentialVersion: string;
+    retryAfterMs?: number;
   }): Promise<void>;
   markReauthRequired(input: {
     shopId: string;
@@ -56,10 +61,10 @@ export interface OfflineCredentialLifecyclePort {
     credentialVersion: string;
   }): Promise<'marked' | 'stale' | 'inactive'>;
   /**
-   * Shopify refused this claim's refresh token with an undocumented terminal answer (#790). Like
+   * Shopify refused this claim's refresh token with a terminal answer, documented or not (#790). Like
    * `markReauthRequired`, unless several shops reached such a refusal within a short window: then the refusal
-   * is app-wide, not this credential's, and the claim is `held` (kept, refreshing again later) instead.
-   * Concurrent refusals must not each count zero others.
+   * is app-wide, not this credential's, and the claim is `held` (kept, refreshing again later, and exchangeable
+   * by the next admin session) instead. Concurrent refusals must not each count zero others.
    */
   markRefusedReauthRequired(input: {
     shopId: string;
@@ -97,8 +102,9 @@ export type RefreshWorkflowResult =
   | { kind: 'busy' | 'inactive' | 'missing' | 'stale' }
   | { kind: 'retryable' | 'blocked'; failure: string }
   /**
-   * The fleet guard held an undocumented terminal refusal instead of clearing the credential (#790): several
-   * shops were refused at once, so the cause is app-wide. The credential refreshes again after the hold.
+   * The fleet guard held a terminal refusal instead of clearing the credential (#790): several shops were
+   * refused at once, so the cause is app-wide. The credential refreshes again after the hold, and the next
+   * admin session exchanges it as if it were `reauth-required`.
    */
   | { kind: 'blocked'; failure: 'refused_fleet'; providerStatus?: number };
 
@@ -169,6 +175,13 @@ function refreshFailureStatus(error: unknown): number | undefined {
     : undefined;
 }
 
+/**
+ * After an answer that names no cause in this credential (`unexpected_status`, `malformed_response`), the claim
+ * is kept this long rather than released, so an app-wide fault does not send every acquire, buyer requests
+ * included, back to Shopify's token endpoint. An ordinary lease (at most 300 s), never a hold.
+ */
+export const REFRESH_BLOCKED_BACKOFF_MS = 60_000;
+
 /** Shopify refused the refresh token itself, so no retry with it can succeed (#790). */
 function terminalRefreshFailure(failure: string | null): ReauthTransition['failure'] | undefined {
   if (failure === 'terminal_invalid_refresh') return 'refresh_terminal_invalid_refresh';
@@ -229,11 +242,9 @@ export async function refreshExpiringOfflineCredentials(
     const terminal = terminalRefreshFailure(failure);
     if (terminal) {
       const providerStatus = refreshFailureStatus(error);
-      // Only the documented refusal clears the credential unconditionally; an undocumented one is fleet-guarded.
-      const marked =
-        terminal === 'refresh_terminal_invalid_refresh'
-          ? await credentials.markReauthRequired(claim)
-          : await credentials.markRefusedReauthRequired(claim);
+      // Every refusal is fleet-guarded, the documented one too: Shopify answers `401 invalid_request` for an
+      // unknown token as well, so a deploy with the wrong app credentials would get it for every shop.
+      const marked = await credentials.markRefusedReauthRequired(claim);
       if (marked === 'held')
         return {
           kind: 'blocked',
@@ -247,15 +258,22 @@ export async function refreshExpiringOfflineCredentials(
           }
         : { kind: 'stale' };
     }
-    await credentials.releaseClaim(claim);
     if (failure === 'network_or_timeout' || failure === 'rate_limited' || failure === 'server_failure') {
+      await credentials.releaseClaim(claim);
       return { kind: 'retryable', failure };
     }
-    if (error instanceof InvalidOfflineCredentialError) return { kind: 'blocked', failure: 'malformed_response' };
-    if (failure === 'malformed_response' || failure === 'unexpected_status' || failure === 'invalid_request') {
-      return { kind: 'blocked', failure };
+    const blocked =
+      error instanceof InvalidOfflineCredentialError
+        ? 'malformed_response'
+        : failure === 'malformed_response' || failure === 'unexpected_status' || failure === 'invalid_request'
+          ? failure
+          : null;
+    if (blocked === null) {
+      await credentials.releaseClaim(claim);
+      throw error;
     }
-    throw error;
+    await credentials.releaseClaim({ ...claim, retryAfterMs: REFRESH_BLOCKED_BACKOFF_MS });
+    return { kind: 'blocked', failure: blocked };
   }
   const replacement = await credentials.replaceClaim({ ...claim, pair });
   if (replacement !== 'replaced') return { kind: 'stale' };

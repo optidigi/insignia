@@ -27,7 +27,7 @@ export type CredentialUnavailableCause =
 export type CredentialReauthEvent = { shopId: string; installationGeneration: string } & ReauthTransition;
 
 /**
- * The fleet guard held an undocumented refresh refusal instead of clearing the credential (#790): several shops
+ * The fleet guard held a terminal refresh refusal instead of clearing the credential (#790): several shops
  * were refused at once. Reported by each call that held. Never carries a token or Shopify's body.
  */
 export type CredentialRefusalHeldEvent = {

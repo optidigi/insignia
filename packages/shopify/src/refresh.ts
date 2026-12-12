@@ -19,8 +19,8 @@ export type ShopifyRefreshFailureKind =
   | 'terminal_invalid_refresh'
   /**
    * Shopify refused this refresh token with an undocumented 400/401/403 that still names an OAuth `error` code
-   * (#790). Terminal for one shop, but the refresh workflow holds it instead when several shops reach it at
-   * once (a fleet-wide cause, not one credential's fault).
+   * (#790). Terminal for one shop, but the refresh workflow holds it instead when several shops reach a terminal
+   * refusal at once (a fleet-wide cause, not one credential's fault); so it does for `terminal_invalid_refresh`.
    */
   | 'terminal_refused'
   | 'malformed_response'

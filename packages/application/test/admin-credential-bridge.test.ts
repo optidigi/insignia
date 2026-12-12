@@ -248,7 +248,9 @@ describe('M3 Admin credential bridge', () => {
     test('a throwing reporter cannot change the outcome', async () => {
       const port = {
         ...credentials(vi.fn(async () => claimed)),
-        markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'marked'),
+        markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
+          async () => 'marked',
+        ),
       };
       const source = createAdminReadCredentialSource({
         tenants: { getActiveProviderScope: async () => scope },

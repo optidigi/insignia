@@ -51,15 +51,18 @@ async function installedShop(core: DurableCore) {
 }
 
 /**
- * The fleet guard counts every shop's recent refusals; age the ones other tests left in its window (and this
- * test's own, afterwards) so each case decides from its own shops only.
+ * The fleet guard counts every shop's recent refusals and live holds; age the ones other tests left in its window
+ * (and this test's own, afterwards) so each case decides from its own shops only. A held row's claim moves with
+ * it, so it stays held but its hold leaves the window.
  */
 async function quietFleet(shopIds?: string[]) {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   try {
     await pool.query(
-      `UPDATE shop_credentials SET updated_at=updated_at-interval '30 minutes'
-       WHERE updated_at>clock_timestamp()-interval '30 minutes' AND state IN ('reauth-required','refresh-in-progress')
+      `UPDATE shop_credentials SET updated_at=updated_at-interval '1 hour',
+         refresh_claim_until=refresh_claim_until-interval '1 hour'
+       WHERE (updated_at>clock_timestamp()-interval '1 hour' OR refresh_claim_until>clock_timestamp()-interval '1 hour')
+         AND state IN ('reauth-required','refresh-in-progress')
          AND ($1::text[] IS NULL OR shop_id=ANY($1::text[]))`,
       [shopIds ?? null],
     );
@@ -281,61 +284,99 @@ test('#790: a transient refresh failure after a 401 keeps the credential and ret
   }
 });
 
-test('#790: an app-wide refresh refusal marks two shops, then holds the rest with one error line each', {
-  skip,
-  timeout: 30_000,
-}, async () => {
-  assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
-  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
-  const shops: string[] = [];
-  try {
-    await quietFleet();
-    // Every shop's refresh is refused the same way at once, e.g. a rotated client secret Shopify reports
-    // with an undocumented OAuth code.
-    const refresh = refreshEndpoint(() => Response.json({ error: 'invalid_grant' }, { status: 400 }));
-    const lines: Record<string, unknown>[] = [];
-    const observability = createObservability({
-      stream: new Writable({
-        write(chunk, _encoding, done) {
-          lines.push(JSON.parse(String(chunk)) as Record<string, unknown>);
-          done();
+for (const refusal of [
+  // An undocumented OAuth code, e.g. a rotated client secret reported that way.
+  { status: 400, error: 'invalid_grant', failureKind: 'credential.refresh_terminal_refused' },
+  // The documented refusal, which Shopify also answers for an unknown token: a deploy with the wrong app
+  // credentials gets it for every shop.
+  { status: 401, error: 'invalid_request', failureKind: 'credential.refresh_terminal_invalid_refresh' },
+])
+  test(`#790: an app-wide ${refusal.status} ${refusal.error} marks two shops, holds the rest, and the merchant recovers a held one`, {
+    skip,
+    timeout: 30_000,
+  }, async () => {
+    assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
+    const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
+    const shops: string[] = [];
+    try {
+      await quietFleet();
+      // Every shop's refresh is refused the same way at once.
+      const refresh = refreshEndpoint(() => Response.json({ error: refusal.error }, { status: refusal.status }));
+      const lines: Record<string, unknown>[] = [];
+      const observability = createObservability({
+        stream: new Writable({
+          write(chunk, _encoding, done) {
+            lines.push(JSON.parse(String(chunk)) as Record<string, unknown>);
+            done();
+          },
+        }),
+      });
+      const source = createAdminReadCredentialSource({
+        tenants: core.tenants,
+        credentials: credentialLifecycle(core),
+        refresh: refresh.transport,
+        onReauthRequired: credentialReauthReporter(observability),
+        onRefusalHeld: credentialRefusalHeldReporter(observability),
+      });
+      const installed = [];
+      for (let index = 0; index < 4; index++) {
+        const shop = await installedShop(core);
+        shops.push(shop.shopId);
+        installed.push(shop);
+        await assert.rejects(discover(source, shop, { calls: 0 }), { kind: 'access_denied' });
+      }
+      assert.equal(refresh.state.calls, 4);
+      const states = await Promise.all(installed.map(async (shop) => (await core.credentials.metadata(shop))?.state));
+      assert.deepEqual(states, ['reauth-required', 'reauth-required', 'refresh-in-progress', 'refresh-in-progress']);
+      assert.deepEqual(
+        lines.map((line) => [line.event, line.level, line.shopId, line.failureKind, line.providerCode]),
+        [
+          ['offline_credential_reauth_required', 50, shops[0], refusal.failureKind, `HTTP_${refusal.status}`],
+          ['offline_credential_reauth_required', 50, shops[1], refusal.failureKind, `HTTP_${refusal.status}`],
+          [
+            'offline_credential_refresh_refused_fleet',
+            50,
+            shops[2],
+            'credential.refresh_refused_fleet',
+            `HTTP_${refusal.status}`,
+          ],
+          [
+            'offline_credential_refresh_refused_fleet',
+            50,
+            shops[3],
+            'credential.refresh_refused_fleet',
+            `HTTP_${refusal.status}`,
+          ],
+        ],
+      );
+      assert.ok(!JSON.stringify(lines).includes('synthetic'), 'the log carries no token or secret');
+      // A held shop keeps its credential: the next pass waits out the hold instead of refreshing again.
+      const [, , held] = installed;
+      assert.ok(held);
+      await assert.rejects(discover(source, held, { calls: 0 }), { name: 'WorkerCredentialError', kind: 'busy' });
+      assert.equal(refresh.state.calls, 4);
+      // The merchant opening the app during the hold exchanges a new offline token, as for reauth-required.
+      const identity = { shopId: held.shopId, installationGeneration: '1' };
+      const scope = await core.tenants.getActiveAuthorizationScope(identity);
+      assert.ok(scope);
+      const exchanged = await bootstrapExpiringOfflineCredentials({
+        credentials: core.credentials,
+        identity: {
+          ...identity,
+          authorizationGeneration: scope.authorizationGeneration,
+          authorizationEpoch: scope.authorizationEpoch,
+          externalInstallationId: held.externalInstallationId,
         },
-      }),
-    });
-    const source = createAdminReadCredentialSource({
-      tenants: core.tenants,
-      credentials: credentialLifecycle(core),
-      refresh: refresh.transport,
-      onReauthRequired: credentialReauthReporter(observability),
-      onRefusalHeld: credentialRefusalHeldReporter(observability),
-    });
-    const installed = [];
-    for (let index = 0; index < 4; index++) {
-      const shop = await installedShop(core);
-      shops.push(shop.shopId);
-      installed.push(shop);
-      await assert.rejects(discover(source, shop, { calls: 0 }), { kind: 'access_denied' });
+        exchange: async () => pair('held-v2'),
+      });
+      assert.equal(exchanged, 'installed');
+      const usable = await source.acquire(identity);
+      if (usable.kind !== 'usable') throw new Error(`Expected a usable credential, got ${usable.kind}`);
+      assert.equal(usable.accessToken, 'synthetic-access-held-v2');
+      assert.equal(usable.credentialVersion, '2');
+      assert.equal(refresh.state.calls, 4);
+    } finally {
+      await quietFleet(shops).catch(() => {});
+      await core.close();
     }
-    assert.equal(refresh.state.calls, 4);
-    const states = await Promise.all(installed.map(async (shop) => (await core.credentials.metadata(shop))?.state));
-    assert.deepEqual(states, ['reauth-required', 'reauth-required', 'refresh-in-progress', 'refresh-in-progress']);
-    assert.deepEqual(
-      lines.map((line) => [line.event, line.level, line.shopId, line.failureKind, line.providerCode]),
-      [
-        ['offline_credential_reauth_required', 50, shops[0], 'credential.refresh_terminal_refused', 'HTTP_400'],
-        ['offline_credential_reauth_required', 50, shops[1], 'credential.refresh_terminal_refused', 'HTTP_400'],
-        ['offline_credential_refresh_refused_fleet', 50, shops[2], 'credential.refresh_refused_fleet', 'HTTP_400'],
-        ['offline_credential_refresh_refused_fleet', 50, shops[3], 'credential.refresh_refused_fleet', 'HTTP_400'],
-      ],
-    );
-    assert.ok(!JSON.stringify(lines).includes('synthetic'), 'the log carries no token or secret');
-    // A held shop keeps its credential: the next pass waits out the hold instead of refreshing again.
-    const [, , held] = installed;
-    assert.ok(held);
-    await assert.rejects(discover(source, held, { calls: 0 }), { name: 'WorkerCredentialError', kind: 'busy' });
-    assert.equal(refresh.state.calls, 4);
-  } finally {
-    await quietFleet(shops).catch(() => {});
-    await core.close();
-  }
-});
+  });

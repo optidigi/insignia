@@ -74,7 +74,7 @@ export type RuntimeEvent =
   /** Error: a shop's offline credential just became `reauth-required` (#790); once per transition. Names the
    * internal shop id, installation generation, failure kind and Shopify's HTTP status code only. */
   | 'offline_credential_reauth_required'
-  /** Error: the fleet guard held a shop's undocumented refresh refusal instead of clearing its credential, because
+  /** Error: the fleet guard held a shop's terminal refresh refusal instead of clearing its credential, because
    * several shops were refused at once (#790); once per held refresh. Same fields as the reauth event. */
   | 'offline_credential_refresh_refused_fleet'
   /** Error: the web server could not bind its address; the process exits non-zero. */
@@ -731,7 +731,7 @@ export const WORKER_FAILURE_KINDS = [
     'refresh_terminal_invalid_refresh',
     'refresh_terminal_refused',
     'refresh_token_expired',
-    /** The fleet guard held an undocumented refusal (offline_credential_refresh_refused_fleet, #790). */
+    /** The fleet guard held a terminal refusal (offline_credential_refresh_refused_fleet, #790). */
     'refresh_refused_fleet',
   ] as const),
   'uninstall_subscription.unavailable',

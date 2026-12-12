@@ -4,6 +4,7 @@ import {
   InvalidOfflineCredentialError,
   installExpiringOfflineCredentials,
   type OfflineCredentialLifecyclePort,
+  REFRESH_BLOCKED_BACKOFF_MS,
   refreshExpiringOfflineCredentials,
 } from '../src/shopify/offline-credentials.js';
 
@@ -32,9 +33,7 @@ function credentials(overrides: Partial<OfflineCredentialLifecyclePort> = {}): O
     replaceClaim: vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => 'replaced'),
     releaseClaim: vi.fn(async () => {}),
     markReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markReauthRequired']>(async () => 'marked'),
-    markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
-      async () => 'marked',
-    ),
+    markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(async () => 'marked'),
     markAccessRejected: vi.fn<OfflineCredentialLifecyclePort['markAccessRejected']>(async () => 'marked'),
     ...overrides,
   };
@@ -100,7 +99,8 @@ describe('expiring offline credential lifecycle', () => {
         () => now,
       ),
     ).toEqual({ kind: 'reauth_required', transition: { failure: 'refresh_terminal_invalid_refresh' } });
-    expect(port.markReauthRequired).toHaveBeenCalledTimes(1);
+    expect(port.markRefusedReauthRequired).toHaveBeenCalledTimes(1);
+    expect(port.markReauthRequired).not.toHaveBeenCalled();
     expect(port.replaceClaim).not.toHaveBeenCalled();
   });
 
@@ -151,35 +151,92 @@ describe('expiring offline credential lifecycle', () => {
     }
   });
 
-  test('#790: the documented refusal is never fleet-guarded', async () => {
-    const port = credentials({
-      markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
-        async () => 'held',
-      ),
-    });
-    const result = await refreshExpiringOfflineCredentials(
-      port,
-      {
-        refresh: async () => {
-          throw { kind: 'terminal_invalid_refresh', status: 401 };
+  test('#790: an answer naming no cause keeps the claim as a short backoff; a transient one releases it', async () => {
+    for (const error of [{ kind: 'unexpected_status', status: 403 }, { kind: 'malformed_response' }]) {
+      const port = credentials();
+      const result = await refreshExpiringOfflineCredentials(
+        port,
+        {
+          refresh: async () => {
+            throw error;
+          },
         },
+        target,
+        () => now,
+      );
+      expect(result).toEqual({ kind: 'blocked', failure: error.kind });
+      expect(REFRESH_BLOCKED_BACKOFF_MS).toBe(60_000);
+      expect(port.releaseClaim).toHaveBeenCalledExactlyOnceWith({
+        shopId: target.shopId,
+        installationGeneration: '2',
+        claimId: 'claim-1',
+        credentialVersion: '4',
+        retryAfterMs: REFRESH_BLOCKED_BACKOFF_MS,
+      });
+    }
+    // A pair Shopify returned but that fails validation is malformed too.
+    const invalid = credentials();
+    expect(
+      await refreshExpiringOfflineCredentials(
+        invalid,
+        { refresh: async () => ({ ...pair(), refreshToken: '' }) },
+        target,
+        () => now,
+      ),
+    ).toEqual({ kind: 'blocked', failure: 'malformed_response' });
+    expect(invalid.releaseClaim).toHaveBeenCalledWith(expect.objectContaining({ retryAfterMs: 60_000 }));
+    for (const kind of ['rate_limited', 'server_failure', 'network_or_timeout']) {
+      const port = credentials();
+      await refreshExpiringOfflineCredentials(
+        port,
+        {
+          refresh: async () => {
+            throw { kind };
+          },
+        },
+        target,
+        () => now,
+      );
+      expect(port.releaseClaim).toHaveBeenCalledExactlyOnceWith({
+        shopId: target.shopId,
+        installationGeneration: '2',
+        claimId: 'claim-1',
+        credentialVersion: '4',
+      });
+    }
+  });
+
+  test('#790: the documented refusal goes through the fleet guard too', async () => {
+    const refused = {
+      refresh: async () => {
+        throw { kind: 'terminal_invalid_refresh', status: 401 };
       },
-      target,
-      () => now,
-    );
-    expect(result).toEqual({
+    };
+    // Alone, it still marks the credential reauth-required.
+    const alone = credentials();
+    expect(await refreshExpiringOfflineCredentials(alone, refused, target, () => now)).toEqual({
       kind: 'reauth_required',
       transition: { failure: 'refresh_terminal_invalid_refresh', providerStatus: 401 },
     });
-    expect(port.markReauthRequired).toHaveBeenCalledTimes(1);
-    expect(port.markRefusedReauthRequired).not.toHaveBeenCalled();
+    expect(alone.markRefusedReauthRequired).toHaveBeenCalledTimes(1);
+    expect(alone.markReauthRequired).not.toHaveBeenCalled();
+    // Clustered (e.g. a deploy with the wrong app credentials: Shopify answers the same for an unknown token),
+    // the guard holds it.
+    const clustered = credentials({
+      markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(async () => 'held'),
+    });
+    expect(await refreshExpiringOfflineCredentials(clustered, refused, target, () => now)).toEqual({
+      kind: 'blocked',
+      failure: 'refused_fleet',
+      providerStatus: 401,
+    });
+    expect(clustered.markReauthRequired).not.toHaveBeenCalled();
+    expect(clustered.releaseClaim).not.toHaveBeenCalled();
   });
 
   test('#790: an undocumented refusal the fleet guard holds is blocked, not reauth-required', async () => {
     const port = credentials({
-      markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(
-        async () => 'held',
-      ),
+      markRefusedReauthRequired: vi.fn<OfflineCredentialLifecyclePort['markRefusedReauthRequired']>(async () => 'held'),
     });
     const result = await refreshExpiringOfflineCredentials(
       port,

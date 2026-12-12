@@ -71,6 +71,9 @@ describe('Shopify expiring offline refresh transport', () => {
     [401, { error: '' }, 'unexpected_status'],
     [401, { error: 42 }, 'unexpected_status'],
     [401, { error: 'Invalid API key or access token' }, 'unexpected_status'],
+    // Lowercase but with spaces: a message, not an OAuth code.
+    [400, { error: 'invalid grant' }, 'unexpected_status'],
+    [401, { error: 'invalid api key or access token' }, 'unexpected_status'],
     [400, [], 'unexpected_status'],
     [401, null, 'unexpected_status'],
     // Not about this credential: the app's own client credentials.

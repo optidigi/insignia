@@ -48,8 +48,9 @@ export function credentialReauthReporter(observability: Pick<Observability, 'log
 }
 
 /**
- * One error line each time the fleet guard holds a shop's undocumented refresh refusal (#790): several shops were
- * refused at once, so the credential is kept and refreshes again later instead of becoming `reauth-required`.
+ * One error line each time the fleet guard holds a shop's terminal refresh refusal (#790): several shops were
+ * refused at once, so the credential is kept and refreshes again later instead of becoming `reauth-required`
+ * (and the next admin session can still exchange it).
  * The internal shop id, installation generation, failure kind and Shopify's HTTP status code only.
  */
 export function credentialRefusalHeldReporter(observability: Pick<Observability, 'logger' | 'metrics'>) {
