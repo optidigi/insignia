@@ -15,9 +15,18 @@ Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public Engli
 
 **Open production privacy hold.** Review shop `7aa5d5f5` is separate from the six shops erased on 10 December ([P2 runbook](../../deployment/m5-runtime/privacy-apply-2026-12/README.md)). Shopify's generation 2 uninstall proof arrived 61.321 ms after the privacy request, so that request has no successor authority for shop-wide erasure. Generation 2 is inactive and generation 1 has a qualifying fence. Next: after the normal grace interval, inspect read-only for a genuine newer request. If none arrives, track the uninstall-based policy deadline and prepare the documented operator-authorized path for the owner. Manual erasure, overrides, backdating, callback synthesis and receipt rewrites have no approval. The readback is in private operator custody.
 
-**Open issues.** #790 (observe the next fresh review-store install), #794 (queue and inbox backoff alignment) and #728 (Renovate Dependency Dashboard). The open `after-review` issues are #656, #711, #712, #713, #716, #717, #718, #719 and #793 (Customise on a sold-out variant). The [operating model](operating-model.md#engineering-ownership) says when they are worked on; see the [post-review backlog](../backlog/README.md#after-shopify-app-store-review). Also open: the dbmate glibc licence notice. #637 is closed: the native availability hint shipped on 26 November, but the full Market-aware stock check was not built. Keep the EUR/two-Market fixture `insignia-hardening-eu-1125`. New bugs from testing follow the [workflow](operating-model.md#work-in-verifiable-increments).
+**Open issues.** #790 (observe the next fresh review-store install), #794 (queue and inbox backoff alignment) and #728 (Renovate Dependency Dashboard). The open `after-review` issues are #656, #713 (draft-save latency, second pass), #793 (Customise on a sold-out variant) and #896 (products-list Pro hint). #711 and #712 were closed by [#895](https://github.com/Optidigi/insignia/pull/895). #716, #717, #718 and #719 are closed. The [operating model](operating-model.md#engineering-ownership) says when they are worked on; see the [post-review backlog](../backlog/README.md#after-shopify-app-store-review). Also open: the dbmate glibc licence notice. #637 is closed: the native availability hint shipped on 26 November, but the full Market-aware stock check was not built. Keep the EUR/two-Market fixture `insignia-hardening-eu-1125`. New bugs from testing follow the [workflow](operating-model.md#work-in-verifiable-increments).
 
 **After App Store approval.** Listing visibility, the Dutch listing, the unused billing event and the old review fixtures are tracked in the [submission record](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records).
+
+**Owner decisions, 12 December 2026.**
+- The App Store resubmission is approved, but it is the last step, done when the app is in its best state.
+- The pre-install orders get both the fix and a production cleanup. Done: [#898](https://github.com/Optidigi/insignia/pull/898) and the removal under [Deployed identities](#deployed-identities).
+- The parked `UNSUPPORTED_ORDER_EDIT` row is cleaned up. Done, as part of the same removal.
+- #790: fresh installs, creating and allocating development stores, and complete testing are allowed.
+- #656 (faster first publish) may be done before App Store approval, as a separate last phase with its own research, implementation, review and testing.
+- "Pro" hints on disabled production-tools actions: approved. Done in [#895](https://github.com/Optidigi/insignia/pull/895).
+- The infra CI runner work is owned by another agent. Don't touch it.
 
 ### Picking this up
 
@@ -36,19 +45,19 @@ Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public Engli
 
 `Optidigi/infra` (`apps/insignia/`) owns the live Compose file, image pins and environment for both environments. A manual production change records its identities here.
 
-**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Read back 11 December 2026. The app follows `:stable`, which is main `b736070` (released 22:40Z, read back 22:47Z). Data is on the encrypted volume at `/srv/data/insignia/prod`.
+**Production**, host alias `prod`, Compose project `insignia-prod`, `app.insigniacustomizer.com`. Read back 12 December 2026. The app follows `:stable`, which is main `a23230e6` (released 02:59Z, read back 03:03Z). Data is on the encrypted volume at `/srv/data/insignia/prod`.
 
 | Component | Identity | Source |
 | --- | --- | --- |
 | Shopify Active version | `1291182505985`, profile `prod-staging5-33e9328b-20261211`. All 62 version IDs were observed. The active 15-module digest is `e954d2b49be1…`. Version `1248762724353` must never be released. | [Production release binding](../../deployment/m5-runtime/prod-staging5-33e9328b-20261211-release-binding.json), [#853](https://github.com/Optidigi/insignia/pull/853) |
 | Functions | Cart transform WASM `1a37de24…`, module `197e3925…`, query `02ab5bce…`. Cart validation WASM `43d207cc…`, module `3474848a…`, query `5867e61f…`. Both use the existing production registrations and API version 2026-07. | `47527bab` |
-| Web | `ghcr.io/optidigi/insignia-web@sha256:66151b7d…`. EUR v2 binds `1291182505985` and Function source `47527bab`. | `b736070` |
-| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:18a2394b…` for both services. Automatic shop erasure is enabled. The signer mounts the wrapping key from `files/signing-wrap-keys.json` under the secrets directory. | `b736070` |
-| Verifier | `ghcr.io/optidigi/insignia-verifier@sha256:e426b552…`, code manifest `017855d1…`, production profile `prod-staging5-33e9328b-20261211`. | `b736070` |
-| Monitor | Services `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:137368b4…`. State is in `/srv/data/insignia/prod/monitor`. | `b736070` |
-| Host inspector | `insignia-prod-inspector.service` from private `ghcr.io/optidigi/insignia-inspector-host@sha256:b2151bf8…`. Startup file is `/srv/secrets/insignia/prod/files/inspection.env`. | `b736070` |
-| Database | PostgreSQL 18.6, database and owner `insignia`, container `insignia-prod-db-1`. The private aliases include `database` and `insignia-rewrite-m5-019-database`. Production has the reviewed 13-column renewal grant. | Application schema 82 through `20261211000100` (migration 82, `purchase_discovery_skips` (#865) and its grant delta, applied 11 December 2026 at 19:00:58Z by owner decision; relation ACL digest `d61a2aca…`), queue schema 48 (pg-boss 12.40.0) |
-| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker ([Optidigi/infra#57](https://github.com/Optidigi/infra/pull/57)). It runs `ghcr.io/optidigi/insignia-site@sha256:16b3dbcb…` from main `b736070`. | `b736070` |
+| Web | `ghcr.io/optidigi/insignia-web@sha256:0ccc723d…`. EUR v2 binds `1291182505985` and Function source `47527bab`. | `a23230e6` |
+| Worker and signer | `ghcr.io/optidigi/insignia-worker@sha256:12e747a0…` for both services. Automatic shop erasure is enabled. The signer mounts the wrapping key from `files/signing-wrap-keys.json` under the secrets directory. | `a23230e6` |
+| Verifier | `ghcr.io/optidigi/insignia-verifier@sha256:96165a59…`, code manifest `03edfbc6…`, production profile `prod-staging5-33e9328b-20261211`. | `a23230e6` |
+| Monitor | Services `heartbeat` and `snapshot` use `ghcr.io/optidigi/insignia-heartbeat@sha256:eb3ca913…`. State is in `/srv/data/insignia/prod/monitor`. | `a23230e6` |
+| Host inspector | `insignia-prod-inspector.service` from private `ghcr.io/optidigi/insignia-inspector-host@sha256:4da02fc0…`. Startup file is `/srv/secrets/insignia/prod/files/inspection.env`. | `a23230e6` |
+| Database | PostgreSQL 18.6, database and owner `insignia`, container `insignia-prod-db-1`. The private aliases include `database` and `insignia-rewrite-m5-019-database`. Production has the reviewed 13-column renewal grant. On 12 December 2026 at 03:04:44Z, by owner decision, the reviewed one-time operation `scripts/operations/pre-install-purchase-removal.mts` ([#898](https://github.com/Optidigi/insignia/pull/898)) removed 10 purchase rows that first discovery had stored for pre-install test orders on the owner's development store (9 `AUTHORIZATION_HISTORY_UNAVAILABLE`, 1 `UNSUPPORTED_ORDER_EDIT`), after a checkpoint was kept on the host; the immutability triggers were verified enabled afterwards. | Application schema 82 through `20261211000100` (migration 82, `purchase_discovery_skips` (#865) and its grant delta, applied 11 December 2026 at 19:00:58Z by owner decision; relation ACL digest `d61a2aca…`), queue schema 48 (pg-boss 12.40.0) |
+| Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker ([Optidigi/infra#57](https://github.com/Optidigi/infra/pull/57)). It runs `ghcr.io/optidigi/insignia-site@sha256:425c77b1…` from main `a23230e6`. | `a23230e6` |
 
 Only the owner's development and review stores are installed in production.
 
