@@ -5,6 +5,8 @@ export interface PlanFeatures {
   productionTools: boolean;
   /** Collecting artwork after checkout; null until the plan is known. */
   logoLater: boolean | null;
+  /** The plan is known and lacks production tools, so their disabled actions can say Insignia Pro has them. */
+  productionToolsUpgrade: boolean;
 }
 
 /** The plan features the admin can offer. Without monthly billing nothing is plan-limited. */
@@ -12,8 +14,14 @@ export function planFeatures(
   monthlyBilling: boolean,
   view: Pick<BillingView, 'productionTools' | 'logoLater'> | null,
 ): PlanFeatures {
-  if (!monthlyBilling) return { productionTools: true, logoLater: true };
-  return { productionTools: view?.productionTools === true, logoLater: view?.logoLater ?? null };
+  if (!monthlyBilling) return { productionTools: true, logoLater: true, productionToolsUpgrade: false };
+  // Billing sends `logoLater` only for a recognized plan, so its presence is what makes the plan known.
+  const known = typeof view?.logoLater === 'boolean';
+  return {
+    productionTools: view?.productionTools === true,
+    logoLater: view?.logoLater ?? null,
+    productionToolsUpgrade: known && view?.productionTools === false,
+  };
 }
 
 /**

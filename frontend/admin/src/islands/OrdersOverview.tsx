@@ -144,7 +144,7 @@ function OrdersOverview({
   supportsServerQueries = true,
   monthlyBilling = false,
 }: { supportsServerQueries?: boolean; monthlyBilling?: boolean }) {
-  const { productionTools } = useMonthlyBilling(monthlyBilling);
+  const { productionTools, productionToolsUpgrade } = useMonthlyBilling(monthlyBilling);
   // Production queries cover the whole retained matching dataset; local examples remain isolated.
   const serverQueries =
     supportsServerQueries ||
@@ -442,6 +442,12 @@ function OrdersOverview({
         </s-banner>
       )}
       {!hasLoaded && busy && <OrdersTableSkeleton />}
+      {productionToolsUpgrade && hasLoaded && !firstRun && status !== 'denied' && (
+        <s-paragraph color="subdued">
+          {t('orders:actions.productionToolsProOnly')}{' '}
+          <s-link href="/admin/settings/billing">{t('orders:actions.seePlansInBilling')}</s-link>
+        </s-paragraph>
+      )}
       {firstRun && (
         <s-section accessibilityLabel={t('orders:pageTitle')}>
           <s-empty-state heading={t('orders:empty.noCustomizedOrders')}>

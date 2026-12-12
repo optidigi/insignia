@@ -46,7 +46,7 @@ test('#442 item 2: "Draft saved" goes to the Shopify toast, which stays long eno
   const [message, options] = await f.page.evaluate(
     () => (window as unknown as { toasts: [string, { duration?: number }][] }).toasts[0]!,
   );
-  assert.equal(message, 'Draft saved. Publish separately to update the storefront.');
+  assert.equal(message, 'Draft saved.');
   assert.ok((options?.duration ?? 0) >= 8000, 'long enough to read');
   assert.equal(await f.page.locator('.placement-notice.is-feedback').count(), 0, 'no in-page banner over the fields');
   assert.equal(
@@ -92,14 +92,20 @@ test('#442 item 5: a new size starts smaller than the existing sizes and is not 
   );
 });
 
-test('#442 item 7: Publish is disabled while the editor has no views', { timeout: 20000 }, async (t) => {
+test('#442 item 7 and #711: with no views, Publish is disabled and the empty state only asks for a photo', {
+  timeout: 20000,
+}, async (t) => {
   const f = await fixture(t, { absent: true });
   await f.open();
-  await f.page.getByText('Add your first product view').waitFor();
+  const start = f.page.locator('.placement-start-copy');
+  await start.getByText('Add your first product view').waitFor();
   assert.equal(await publishButton(f).evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
-  await f.page
-    .getByText('Before publishing, add a view and a placement, set a decoration price, and calibrate the image.')
-    .waitFor();
+  assert.equal(
+    (await start.innerText()).replace(/\s+/g, ' ').trim(),
+    'Add your first product view Choose a product photo to get started. Add view',
+  );
+  await start.getByRole('button', { name: 'Add view', exact: true }).click();
+  await f.page.locator('s-modal .placement-image-picker').waitFor({ state: 'visible' });
   assert.equal(f.mutations.length, 0);
 });
 

@@ -78,7 +78,8 @@ function view(state: PurchaseView['artworkState'] = 'PENDING_ARTWORK'): Purchase
     artworkEvents: [],
   };
 }
-async function fixture(t: TestContext) {
+/** `env` adds server settings, such as a monthly billing policy. */
+async function fixture(t: TestContext, env: Record<string, string> = {}) {
   const child = spawn(
     process.execPath,
     [process.env.PURCHASE_BROWSER_ENTRY ?? new URL('../../dist/server/entry.mjs', import.meta.url).pathname],
@@ -89,6 +90,7 @@ async function fixture(t: TestContext) {
         PORT: '0',
         SHOPIFY_CLIENT_ID: '11111111111111111111111111111111',
         ARTWORK_R2_ENDPOINT: 'https://private.example',
+        ...env,
       },
     },
   );
@@ -1363,4 +1365,44 @@ test('Download ZIP closes the artwork dialog and confirms the download; a failur
   await zip.click();
   await dialog.getByRole('button', { name: 'Try again', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => (window as unknown as { toasts: string[] }).toasts.length), 1);
+});
+
+test('the orders list names Insignia Pro for disabled exports only when the known plan lacks them', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t, {
+    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({ plans: [{ planHandle: 'insignia-pro' }] }),
+  });
+  let billing: { productionTools: boolean; logoLater?: boolean } = { productionTools: false, logoLater: false };
+  await page.route(`${base}/api/admin/billing`, (route) => route.fulfill({ json: billing }));
+  await page.route(`${base}/api/purchases/v1?**`, (route) =>
+    route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [view('READY')], nextCursor: null } }),
+  );
+  const note = 'Production sheets and artwork downloads are part of Insignia Pro.';
+  const hint = page.locator('s-paragraph').filter({ hasText: note });
+  const link = page.locator('s-link[href="/admin/settings/billing"]');
+  const exports = page.locator('.orders-export-action button.admin-action-chip');
+
+  // Free or Standard: the exports stay disabled and the page says why.
+  await page.goto(`${base}/admin/orders`);
+  await hint.waitFor();
+  assert.equal(await link.innerText(), 'See plans in Billing');
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().check();
+  await exports.first().waitFor();
+  for (const button of await exports.all()) assert.equal(await button.isDisabled(), true);
+
+  // A stale or unrecognized plan leaves `logoLater` out: exports still disabled, but no Pro note.
+  billing = { productionTools: false };
+  await page.reload();
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await hint.count(), 0);
+  assert.equal(await link.count(), 0);
+
+  // Pro: no note.
+  billing = { productionTools: true, logoLater: true };
+  await page.reload();
+  await page.getByRole('checkbox', { name: 'Select all shown orders' }).first().waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await hint.count(), 0);
 });

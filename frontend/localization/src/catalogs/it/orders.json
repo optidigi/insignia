@@ -11,6 +11,8 @@
     "selectionActions": "Azioni per gli ordini selezionati",
     "productionSheets": "Schede di produzione",
     "downloadArtwork": "Scarica la grafica",
+    "productionToolsProOnly": "Le schede di produzione e il download della grafica fanno parte di Insignia Pro.",
+    "seePlansInBilling": "Vedi i piani in Fatturazione",
     "clearSelection": "Cancella la selezione",
     "clearFilters": "Cancella i filtri",
     "viewProducts": "Visualizza i prodotti",

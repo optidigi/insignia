@@ -1068,3 +1068,37 @@ test('orders without artwork follow the plan: unavailable on Free or Standard, s
   assert.equal(await downgraded.control.isDisabled(), true);
   assert.ok((await downgraded.description()).endsWith(note));
 });
+
+test('copying setups names Insignia Pro only when the known plan lacks it', { timeout: 60000 }, async (t) => {
+  async function open(billing: { productionTools: boolean; logoLater?: boolean }, label: string, disabled: boolean) {
+    const editor = await fixture(t, { billing });
+    const billed = editor.page.waitForResponse((response) => response.url().endsWith('/api/admin/billing'));
+    await editor.open();
+    await billed;
+    const menu = editor.page.locator('s-menu#placement-page-actions');
+    const copy = menu.locator('s-button').filter({ hasText: 'Copy setup to products' });
+    // The menu follows the plan once billing has answered.
+    await editor.page.waitForFunction(
+      ([text, off]) =>
+        [
+          ...document.querySelectorAll<HTMLElementTagNameMap['s-button']>('s-menu#placement-page-actions s-button'),
+        ].some((button) => button.textContent?.trim() === text && button.disabled === off),
+      [label, disabled] as const,
+    );
+    return { copy, link: menu.locator('s-button[href="/admin/settings/billing"]') };
+  }
+
+  const pro = await open({ productionTools: true, logoLater: true }, 'Copy setup to products', false);
+  assert.equal(await pro.link.count(), 0);
+
+  const upgrade = await open(
+    { productionTools: false, logoLater: false },
+    'Copy setup to products (Insignia Pro)',
+    true,
+  );
+  assert.equal(await upgrade.link.evaluate((button) => button.textContent?.trim()), 'See plans in Billing');
+
+  // A stale or unrecognized plan leaves `logoLater` out: still disabled as before, never called a Pro feature.
+  const unknown = await open({ productionTools: false }, 'Copy setup to products', true);
+  assert.equal(await unknown.link.count(), 0);
+});

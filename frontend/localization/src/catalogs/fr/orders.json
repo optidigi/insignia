@@ -11,6 +11,8 @@
     "selectionActions": "Actions sur les commandes sélectionnées",
     "productionSheets": "Fiches de production",
     "downloadArtwork": "Télécharger les visuels",
+    "productionToolsProOnly": "Les fiches de production et le téléchargement des visuels font partie d’Insignia Pro.",
+    "seePlansInBilling": "Voir les forfaits dans Facturation",
     "clearSelection": "Effacer la sélection",
     "clearFilters": "Effacer les filtres",
     "viewProducts": "Afficher les produits",
