@@ -708,7 +708,7 @@ test('#713: create answers with the id alone unless the request opts in to the d
     return response.json();
   };
   // A tab loaded before the opt-in parses the answer strictly: the id-only shape, exactly as before.
-  for (const headers of [{}, { 'X-Insignia-Create-Result': 'other' }])
+  for (const headers of [{}, { 'X-Insignia-Create-Result': 'other' }] as Record<string, string>[])
     assert.deepEqual(await send(headers), { kind: 'created', configId: 'config-1' });
   assert.deepEqual(await send({ 'X-Insignia-Create-Result': 'version' }), full);
 });
