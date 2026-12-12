@@ -325,8 +325,12 @@ test('a first selected view creates its configuration then saves one exact autho
   const saveAcknowledged = f.page.waitForResponse(
     (response) => response.request().method() === 'PUT' && response.url().endsWith('/api/admin/products/111/config'),
   );
+  const refreshed = f.page.waitForResponse(
+    (response) => response.request().method() === 'GET' && response.url().endsWith('/api/admin/products/111/config'),
+  );
   await hostSave(f.page);
   await saveAcknowledged;
+  await refreshed;
   await f.page.waitForFunction(
     () =>
       !sessionStorage.getItem(

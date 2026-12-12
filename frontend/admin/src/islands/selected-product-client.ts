@@ -538,6 +538,15 @@ export function createSelectedProductClient(input: {
       // Every request of this write before the refused one was answered, and the refused one had no effect: no
       // outcome is unknown, so nothing needs reconciliation. A key sent before, by this write or an earlier
       // attempt, may have had an effect, so its custody stays.
+      if (error instanceof SelectedProductEditRefused && !disposed) {
+        // The code proves only missing edit permission, not that this setup authority is still current. Verify once;
+        // a changed authority or a 401/403 disposes this editor, and a failed read (network) keeps it.
+        try {
+          await verifyAuthority();
+        } catch (verifyError) {
+          if (disposed) throw verifyError;
+        }
+      }
       if (error instanceof SelectedProductEditRefused && !error.repeated && !resumed && !disposed)
         input.storage.removeItem(key());
       if (

@@ -1240,11 +1240,14 @@ function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?:
   let exists = configured;
   let version = '1';
   let lost = false;
+  let authority = preferences.authority;
+  let preferencesFailure: 'network' | null = null;
   const request = async (path: string, init?: RequestInit) => {
     if (lost) throw Object.assign(new Error('Authentication required'), { status: 401 });
     if (path.endsWith('preferences')) {
       sent.push('GET preferences');
-      return { ...preferences, canEdit };
+      if (preferencesFailure) throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
+      return { ...preferences, authority, canEdit };
     }
     if (!init) {
       sent.push('GET config');
@@ -1253,9 +1256,11 @@ function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?:
     const body = JSON.parse(String(init.body));
     sent.push(`${init.method} ${body.action}`);
     const answer = (script[body.action as 'create' | 'save' | 'publish'] ?? []).shift() ?? 'ok';
-    if (answer === 'permission')
+    if (answer === 'permission') {
+      canEdit = false; // The session now lacks edit permission, as the route's refusal says.
       // The route's refusal before any effect, for a session that can still read (apps/web admin http.ts).
       throw Object.assign(new Error('Edit permission required'), { status: 403, code: 'EDIT_PERMISSION_REQUIRED' });
+    }
     if (answer === 403) throw Object.assign(new Error('Current setup authority required'), { status: 403 });
     if (answer === 'network') throw Object.assign(new TypeError('Failed to fetch'), { dispatched: true });
     if (body.action === 'create') {
@@ -1277,6 +1282,12 @@ function scriptedSession(script: { create?: Answer[]; save?: Answer[]; publish?:
     },
     loseSession: () => {
       lost = true;
+    },
+    changeAuthority: () => {
+      authority = 'b'.repeat(64);
+    },
+    failPreferences: () => {
+      preferencesFailure = 'network';
     },
   };
 }
@@ -1300,9 +1311,9 @@ function session(server: ReturnType<typeof scriptedSession>, storage = fixture()
 }
 
 const permissionCases: [string, Parameters<typeof scriptedSession>[0], boolean, string[], string[]][] = [
-  ['a save', { save: ['permission'] }, true, ['PUT save'], ['PUT save', 'GET config']],
-  ['a first save (create)', { create: ['permission'] }, false, ['POST create'], ['POST create', 'PUT save', 'GET config']],
-  ['the save after a create', { save: ['permission'] }, false, ['POST create', 'PUT save', 'GET config'], ['PUT save', 'GET config']],
+  ['a save', { save: ['permission'] }, true, ['PUT save', 'GET preferences'], ['PUT save', 'GET config']],
+  ['a first save (create)', { create: ['permission'] }, false, ['POST create', 'GET preferences'], ['POST create', 'PUT save', 'GET config']],
+  ['the save after a create', { save: ['permission'] }, false, ['POST create', 'PUT save', 'GET config', 'GET preferences'], ['PUT save', 'GET config']],
 ];
 for (const [label, script, configured, sent, resent] of permissionCases)
   test(`#713: ${label} refused for lost edit permission keeps the editor and its draft, with no custody`, async () => {
@@ -1337,7 +1348,7 @@ test('#713: a publish refused for lost edit permission after its save keeps the 
   await client.load();
   server.sent.length = 0;
   await assert.rejects(client.publish(setup), /Edit permission required/);
-  assert.deepEqual(server.sent, ['PUT save', 'GET config', 'POST publish']);
+  assert.deepEqual(server.sent, ['PUT save', 'GET config', 'POST publish', 'GET preferences']);
   assert.equal(events.denied, 0);
   assert.equal(storage.getItem(custodyKey), null);
 });
@@ -1389,4 +1400,41 @@ test('#713: an authority 403 on a save still disposes the editor and keeps only 
   assert.equal(events.denied, 1);
   assert.deepEqual(events.permission, []);
   assert.equal(JSON.parse(storage.getItem(custodyKey)!).requiresReconciliation, true);
+});
+
+test('#713: a permission refusal re-verifies authority once, and a changed authority disposes the editor', async () => {
+  const server = scriptedSession({ save: ['permission'] });
+  const { client, events, storage } = session(server);
+  await client.load();
+  server.changeAuthority();
+  server.sent.length = 0;
+  await assert.rejects(client.save(setup), /Selected setup authority changed/);
+  assert.deepEqual(server.sent, ['PUT save', 'GET preferences']);
+  assert.equal(events.denied, 1);
+  await assert.rejects(client.save(setup), /Load product before saving/);
+});
+
+test('#713: a permission refusal with the same authority keeps the draft, and an unreadable verify keeps the editor', async () => {
+  const same = scriptedSession({ save: ['permission'] });
+  const first = session(same);
+  await first.client.load();
+  await assert.rejects(first.client.save(setup), /^Error: Edit permission required$/);
+  assert.equal(first.events.denied, 0);
+  assert.deepEqual(first.events.permission, [false]);
+  assert.equal(first.storage.getItem(custodyKey), null);
+
+  const offline = scriptedSession({ save: ['permission'] });
+  const second = session(offline);
+  await second.client.load();
+  offline.failPreferences();
+  await assert.rejects(second.client.save(setup), /^Error: Edit permission required$/);
+  assert.equal(second.events.denied, 0);
+  assert.deepEqual(second.events.permission, [false]);
+
+  const lost = scriptedSession({ save: ['permission'] });
+  const third = session(lost);
+  await third.client.load();
+  lost.loseSession();
+  await assert.rejects(third.client.save(setup), { status: 401 });
+  assert.equal(third.events.denied, 1);
 });

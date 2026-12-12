@@ -65,14 +65,24 @@ test('authenticated operation reconciliation fences a late create and preserves 
       service.reconcile(actor, productId, { stage: 'save', operationKey: randomUUID(), authority: 'b'.repeat(64) }),
       /authority/,
     );
+    const refusedKey = randomUUID();
     await assert.rejects(
       service.reconcile({ ...actor, canEdit: false }, productId, {
         stage: 'save',
-        operationKey: randomUUID(),
+        operationKey: refusedKey,
         authority,
       }),
       // #713: refused before any effect, as lost edit permission (EDIT_PERMISSION_REQUIRED), not a changed authority.
       SelectedEditPermissionError,
+    );
+    assert.equal(
+      await core.commands.lookup({
+        shopId,
+        namespace: 'm5-save-draft',
+        key: `${refusedKey}:save`,
+      }),
+      null,
+      'A permission refusal neither fences nor reserves the refused operation key',
     );
   } finally {
     await core.close();

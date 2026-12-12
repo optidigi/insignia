@@ -325,13 +325,19 @@ test('#713: a save refused for lost edit permission keeps the editor and its dra
 }, async (t) => {
   const f = await fixture(t);
   // Edit permission was revoked after load; read access remains. The route refuses before any effect.
+  let revoked = false;
   await f.page.route('**/api/admin/products/111/config', async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
+    revoked = true;
     return route.fulfill({
       status: 403,
       json: { error: 'Edit permission required', code: 'EDIT_PERMISSION_REQUIRED' },
     });
   });
+  // The refusal is verified once against the same setup authority, which now reports no edit permission.
+  await f.page.route('**/api/admin/preferences', async (route) =>
+    revoked ? route.fulfill({ json: { ...preferences, canEdit: false } }) : route.fallback(),
+  );
   await f.open();
   await editName(f.page, 'Kept after permission loss');
   await settleFrame(f.page);
