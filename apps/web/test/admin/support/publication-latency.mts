@@ -15,6 +15,8 @@ import {
 import { adminAuthorityExpiry } from '../../../src/server/admin/auth.ts';
 import type { AdminActor } from '../../../src/server/admin/contracts.ts';
 import { handleAdminRequest } from '../../../src/server/admin/http.ts';
+import { createInspectionGate } from '../../../src/server/admin/inspection-gate.ts';
+import { createMerchantPublicationPreviews } from '../../../src/server/admin/merchant-previews.ts';
 import {
   createPublicationReleaseRefresh,
   lastingReleaseRecords,
@@ -225,10 +227,41 @@ export function releaseModel(config: ReleaseModel) {
  * as auth.ts derives it (`legacy`: the rule before the owner decision of 25 Nov 2026, ending with the token).
  */
 export type Preparation = (actor: AdminActor) => Promise<{ ready: boolean; reason: string | null; resend?: true }>;
+/**
+ * #656 O3: the work before the durable publish command, shaped as production composes it, in serial
+ * provider rounds of `latencyMs`. Staging's medians (10 runs, before O1) at ~155 ms a round: the fresh staff
+ * exchange 777 ms (5 rounds), the Partner subscription read 664 ms (4), preview capture 1122 ms: the product
+ * read, the image read, the private inspection (3) and two stored objects. Capture is the production
+ * composition (`createMerchantPublicationPreviews`) on the real preview store; only its ports are doubles.
+ */
+export type PreCommandModel = {
+  authenticationRounds: number;
+  subscriptionRounds: number;
+  inspectionRounds: number;
+  /** The fresh staff exchange's answer; the route's own (cached) authentication always succeeds. */
+  fresh?: () => 'accept' | 'refuse' | 'no-edit' | 'unavailable';
+  /** The Partner subscription read fails. */
+  subscriptionFails?: () => boolean;
+  /** The image's inspected width; the draft says 800. */
+  inspectedWidth?: () => number;
+  /** The product image read's rounds (1 by default); an aborted read stops at the next round. */
+  imageReadRounds?: number;
+};
+export const STAGING_PRE_COMMAND: PreCommandModel = {
+  authenticationRounds: 5,
+  subscriptionRounds: 4,
+  inspectionRounds: 3,
+};
 export async function firstPublication(
   core: DurableCore,
-  options: { preparePublication?: Preparation; release?: ReturnType<typeof releaseModel> } = {},
+  options: {
+    preparePublication?: Preparation;
+    release?: ReturnType<typeof releaseModel>;
+    preCommand?: PreCommandModel;
+  } = {},
 ) {
+  const preCommand = options.preCommand;
+  const imageBytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
   const release = options.release;
   const shopId = randomUUID();
   const configId = randomUUID();
@@ -294,11 +327,14 @@ export async function firstPublication(
   // latency is the request's provider wait.
   let rounds = 0;
   let roundStartedAt = Number.NEGATIVE_INFINITY;
+  /** Each call's label and start time, and each fresh exchange's end ('fresh authenticated'). */
+  const events: { label: string; at: number }[] = [];
   const count = async (label: string) => {
     if (grantRevoked) throw new PublicationAdminError('unauthorized');
     beforeCall?.(label);
     calls.set(label, (calls.get(label) ?? 0) + 1);
     const startedAt = performance.now();
+    events.push({ label, at: startedAt });
     if (startedAt - roundStartedAt >= latencyMs / 2) {
       rounds++;
       roundStartedAt = startedAt;
@@ -525,20 +561,133 @@ export async function firstPublication(
     },
   };
   let denials = 0;
+  const decision = () => {
+    if (denials > 0) {
+      denials--;
+      return { allowed: false, reason: 'Synthetic subscription lapsed' };
+    }
+    return { allowed: true, reason: null };
+  };
+  // Effects the gates must precede: preview rows, claims and stored objects, and preparation.
+  const effects: { label: string; at: number }[] = [];
+  const effect = (label: string) => effects.push({ label, at: performance.now() });
+  let previewRowReads = 0;
+  // As production.ts: one private decoder per web instance, which the read-ahead uses only while it is free.
+  const inspection = createInspectionGate(async (bytes) => {
+    for (let round = 0; round < (preCommand?.inspectionRounds ?? 0); round++) await count('inspection');
+    return {
+      version: 'm6-inspection-v1',
+      mimeType: 'image/png',
+      width: preCommand?.inspectedWidth?.() ?? 800,
+      height: 900,
+      originalSha256: createHash('sha256').update(bytes).digest('hex'),
+      preview: Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      previewMimeType: 'image/png',
+    };
+  });
+  const previews = preCommand
+    ? createMerchantPublicationPreviews({
+        store: {
+          ...core.merchantPreviews,
+          get: (...args) => {
+            previewRowReads++;
+            return core.merchantPreviews.get(...args);
+          },
+          prepare: (...args) => {
+            effect('preview row');
+            return core.merchantPreviews.prepare(...args);
+          },
+          beginCapture: (...args) => {
+            effect('preview claim');
+            return core.merchantPreviews.beginCapture(...args);
+          },
+          finishCapture: (...args) => {
+            effect('preview finish');
+            return core.merchantPreviews.finishCapture(...args);
+          },
+        },
+        storage: async () => {
+          const objects = new Map<string, Uint8Array>();
+          return {
+            presignUpload: async () => {
+              throw new Error('not used');
+            },
+            presignRead: async () => {
+              throw new Error('not used');
+            },
+            putImmutable: async ({ key, bytes }) => {
+              effect('preview object');
+              await count('preview object write');
+              objects.set(key, Uint8Array.from(bytes));
+            },
+            read: async ({ key }) => objects.get(key) ?? null,
+            remove: async ({ key }) => {
+              objects.delete(key);
+            },
+          } as Awaited<ReturnType<Parameters<typeof createMerchantPublicationPreviews>[0]['storage']>>;
+        },
+        current: async () => {},
+        readProduct: async (_owner, gid) => {
+          await count('preview product read');
+          return {
+            id: gid,
+            title: 'Synthetic admin shirt',
+            status: 'ACTIVE',
+            image: { url: 'https://cdn.shopify.com/synthetic.png', alt: null, width: 800, height: 900 },
+            variants: [],
+            variantsTruncated: false,
+          };
+        },
+        readImage: async (_product, _id, signal) => {
+          for (let round = 0; round < (preCommand.imageReadRounds ?? 1); round++) {
+            if (signal?.aborted) {
+              events.push({ label: 'product image read aborted', at: performance.now() });
+              throw new Error('Synthetic image read aborted');
+            }
+            await count('product image read');
+          }
+          return imageBytes;
+        },
+        inspect: inspection.inspect,
+        inspectAhead: inspection.inspectAhead,
+      })
+    : undefined;
+  let preparations = 0;
   const configs = createProductionConfigService({
     core,
     catalog,
+    // With `preCommand`, as production.ts: the whole Partner read, then the decision.
     eligibility: async () => {
-      await count('subscription read');
-      if (denials > 0) {
-        denials--;
-        return { allowed: false, reason: 'Synthetic subscription lapsed' };
-      }
-      return { allowed: true, reason: null };
+      for (let round = 0; round < (preCommand?.subscriptionRounds ?? 1); round++) await count('subscription read');
+      if (preCommand?.subscriptionFails?.()) throw new Error('Synthetic Partner read failed');
+      return decision();
     },
+    // As production.ts: the actor-only Partner read, then a decision per draft.
+    ...(preCommand
+      ? {
+          readEligibility: async () => {
+            for (let round = 0; round < preCommand.subscriptionRounds; round++) await count('subscription read');
+            if (preCommand.subscriptionFails?.()) throw new Error('Synthetic Partner read failed');
+            const decided = decision();
+            return async () => decided;
+          },
+        }
+      : {}),
     publication: () => measured.publications,
     activation: () => measured,
-    capturePublicationPreviews: (owner, input) => captureSyntheticPublicationPreviews(core, owner, input),
+    capturePublicationPreviews: previews
+      ? previews.capture
+      : (owner, input) => captureSyntheticPublicationPreviews(core, owner, input),
+    ...(previews ? { prefetchPublicationPreviews: previews.prefetch } : {}),
+    ...(preCommand && !options.preparePublication && !release
+      ? {
+          preparePublication: async () => {
+            effect('preparation');
+            preparations++;
+            return { ready: true, reason: null };
+          },
+        }
+      : {}),
     ...(options.preparePublication ? { preparePublication: options.preparePublication } : {}),
     ...(release
       ? {
@@ -554,6 +703,14 @@ export async function firstPublication(
     appOrigin: 'https://synthetic.example',
     recordPublicationTiming: (timing) => timings.push(timing),
     authenticate: async (request, options) => {
+      if (preCommand && options?.fresh) {
+        for (let round = 0; round < preCommand.authenticationRounds; round++) await count('fresh exchange');
+        events.push({ label: 'fresh authenticated', at: performance.now() });
+        const answer = preCommand.fresh?.() ?? 'accept';
+        if (answer === 'refuse') return null;
+        if (answer === 'unavailable') throw new Error('Synthetic exchange failed');
+        if (answer === 'no-edit') return { ...actor, canEdit: false };
+      }
       const bearer = /^Bearer synthetic-identity\.([0-9]+)$/.exec(request.headers.get('Authorization') ?? '')?.[1];
       if (!tokens || bearer === undefined) return actor;
       const tokenExpiresAtMs = Number(bearer);
@@ -617,6 +774,11 @@ export async function firstPublication(
           createShopifyAvailabilityHoldV3Port({ now, credentials, isCurrent, fetchImpl: providerFetch }),
       }),
     calls,
+    events,
+    effects,
+    preparations: () => preparations,
+    /** Preview row lookups (capture's, and the read-ahead's). */
+    previewRowReads: () => previewRowReads,
     rounds: () => rounds,
     status: () => status,
     /** A merchant change in Shopify: the product's status, or its removal from one sales channel. */

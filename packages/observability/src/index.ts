@@ -549,6 +549,9 @@ export type BuyerTimingDiagnostic = {
 /** The steps of one publish request (`POST .../config` action publish), in rough order. */
 export const PUBLICATION_TIMING_STAGES = [
   'authentication',
+  // #656 O3: the Partner subscription read, run alongside the fresh staff exchange; `eligibility` is the
+  // decision that waits for it (or reads again).
+  'partner-read',
   'product-read',
   'shop-currency',
   'eligibility',

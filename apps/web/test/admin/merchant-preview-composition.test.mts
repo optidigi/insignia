@@ -6,7 +6,11 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import type { MerchantPreviewRecord } from '@insignia/application';
 import { createCatalogImageReader } from '@insignia/shopify';
-import { createMerchantPublicationCapture } from '../../src/server/admin/merchant-previews.ts';
+import { createInspectionGate } from '../../src/server/admin/inspection-gate.ts';
+import {
+  createMerchantPublicationCapture,
+  createMerchantPublicationPreviews,
+} from '../../src/server/admin/merchant-previews.ts';
 import { adminActor, required, unexpected } from './support/fixtures.mts';
 
 const actor = adminActor({
@@ -109,6 +113,8 @@ function fixture() {
         previewMimeType: 'image/png',
       };
     },
+    // #656 O3: the decoder is free in these tests, unless a test says otherwise.
+    inspectAhead: (bytes) => input.inspect(bytes),
   };
   return {
     input,
@@ -342,4 +348,253 @@ test('a failed photo group drains started captures and never starts the next gro
   assert.equal(reads, 3);
   assert.equal(f.rows.size, 2);
   assert.ok([...f.rows.values()].every((row) => row.state === 'USABLE'));
+});
+
+const rich = (count: number) => ({
+  ...request,
+  draft: {
+    ...request.draft,
+    geometry: {
+      views: Array.from({ length: count }, (_, i) => ({
+        image: { ...image, revisionId: `image_${i + 1}` },
+        variantImages: [],
+      })),
+    },
+  },
+});
+
+test('#656 O3: previews read ahead are only read: no row, claim or object, and capture reads none again', async () => {
+  const f = fixture();
+  let writes = 0;
+  const store = f.input.store;
+  f.input.store = {
+    ...store,
+    prepare: async (...args) => {
+      writes++;
+      return store.prepare(...args);
+    },
+    beginCapture: async (...args) => {
+      writes++;
+      return store.beginCapture(...args);
+    },
+  };
+  const previews = createMerchantPublicationPreviews(f.input);
+  const sources = previews.prefetch(actor, request);
+  await sources.settled;
+  assert.equal(sources.held(), 2);
+  assert.equal(writes, 0);
+  assert.equal(f.rows.size, 0);
+  assert.equal(f.objects.size, 0);
+  assert.equal(f.reads, 2);
+  assert.equal(f.inspections, 2);
+  const captured = await previews.capture(actor, { ...request, sources });
+  assert.equal(captured.length, 2);
+  assert.equal(f.objects.size, 4);
+  assert.equal(f.reads, 2, 'capture used the bytes read ahead');
+  assert.equal(f.inspections, 2, 'and their inspections');
+  assert.equal(sources.held(), 0, 'and holds none of them afterwards');
+  // The same captured assets as a capture that read everything itself.
+  const plain = fixture();
+  assert.deepEqual(await createMerchantPublicationCapture(plain.input)(actor, request), captured);
+});
+
+test("#656 O3: the read-ahead holds at most capture's first group, each source until capture takes it", async () => {
+  const f = fixture();
+  const previews = createMerchantPublicationPreviews(f.input);
+  const seven = rich(7);
+  const sources = previews.prefetch(actor, seven);
+  await sources.settled;
+  assert.equal(f.reads, 3, 'only the first group is read');
+  assert.equal(f.inspections, 3);
+  assert.equal(sources.held(), 3);
+  assert.ok(await sources.take('image_1'));
+  assert.equal(sources.held(), 2, 'a source taken is forgotten');
+  assert.equal(await sources.take('image_1'), null);
+  assert.equal(await sources.take('image_4'), null, 'nothing past the first group');
+  sources.discard();
+  assert.equal(sources.held(), 0);
+  assert.equal(await sources.take('image_2'), null);
+
+  // Capture takes the first group and reads the rest itself; afterwards nothing is held.
+  const again = fixture();
+  const ahead = createMerchantPublicationPreviews(again.input);
+  const read = ahead.prefetch(actor, seven);
+  const bindings = await ahead.capture(actor, { ...seven, sources: read });
+  assert.equal(bindings.length, 7);
+  assert.equal(again.reads, 7);
+  assert.equal(again.inspections, 7);
+  assert.equal(read.held(), 0);
+
+  // A capture that fails drops what it did not take.
+  const failing = fixture();
+  const failingPreviews = createMerchantPublicationPreviews(failing.input);
+  const partial = failingPreviews.prefetch(actor, seven);
+  await partial.settled;
+  assert.equal(partial.held(), 3);
+  failing.input.storage = async () => {
+    throw Error('storage unavailable');
+  };
+  await assert.rejects(failingPreviews.capture(actor, { ...seven, sources: partial }), /storage unavailable/);
+  assert.equal(partial.held(), 0);
+});
+
+test('#656 O3: an aborted read-ahead stops its image reads, inspects nothing and holds nothing', async () => {
+  const f = fixture();
+  const started = Promise.withResolvers<void>();
+  const signals: AbortSignal[] = [];
+  f.input.readImage = async (_product, _id, signal) => {
+    assert.ok(signal);
+    signals.push(signal);
+    started.resolve();
+    await new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(Error('aborted'))));
+    return source;
+  };
+  const controller = new AbortController();
+  const sources = createMerchantPublicationPreviews(f.input).prefetch(actor, { ...request, signal: controller.signal });
+  await started.promise;
+  controller.abort();
+  await sources.settled;
+  assert.ok(signals.length > 0 && signals.every((signal) => signal.aborted));
+  assert.equal(f.inspections, 0);
+  assert.equal(sources.held(), 0);
+  // Already aborted: nothing starts.
+  const none = fixture();
+  const aborted = createMerchantPublicationPreviews(none.input).prefetch(actor, {
+    ...request,
+    signal: AbortSignal.abort(),
+  });
+  await aborted.settled;
+  assert.equal(none.reads, 0);
+  assert.equal(aborted.held(), 0);
+});
+
+test('#656 O3: a resend whose preview rows are stored reads nothing ahead', async () => {
+  const f = fixture();
+  const previews = createMerchantPublicationPreviews(f.input);
+  await previews.capture(actor, request);
+  assert.equal(f.reads, 2);
+  const sources = previews.prefetch(actor, request);
+  await sources.settled;
+  assert.equal(f.reads, 2, 'the stored rows need no source');
+  assert.equal(f.inspections, 2);
+  assert.equal(sources.held(), 0);
+  // Another command's rows are its own: its previews are read ahead.
+  const other = previews.prefetch(actor, { ...request, idempotencyKey: 'publish-two' });
+  await other.settled;
+  assert.equal(f.reads, 4);
+});
+
+test('#656 O3: capture ignores sources for another command or installation, and reads a failed one itself', async () => {
+  for (const other of [
+    { draftVersion: '3' },
+    { installationGeneration: '2' },
+    { configId: 'other' },
+    { productId: 'gid://shopify/Product/43' },
+    { idempotencyKey: 'publish-two' },
+  ]) {
+    const f = fixture();
+    const previews = createMerchantPublicationPreviews(f.input);
+    const read = previews.prefetch(actor, request);
+    const sources = { ...read, ...other };
+    await sources.settled;
+    await previews.capture(actor, { ...request, sources });
+    assert.equal(f.reads, 4, JSON.stringify(other));
+    assert.equal(f.inspections, 4, JSON.stringify(other));
+    assert.equal(read.held(), 0, `dropped: ${JSON.stringify(other)}`);
+  }
+  // A read ahead whose inspection disagrees with the draft is left out; capture reports it itself, as before.
+  const changed = fixture();
+  const inspect = changed.input.inspect;
+  changed.input.inspect = async (bytes) => ({ ...(await inspect(bytes)), width: 11 });
+  const previews = createMerchantPublicationPreviews(changed.input);
+  const sources = previews.prefetch(actor, request);
+  await sources.settled;
+  assert.equal(sources.held(), 0);
+  assert.equal(await sources.take('product_42'), null);
+  await assert.rejects(previews.capture(actor, { ...request, sources }), /dimensions changed/);
+  assert.equal(changed.rows.size, 0);
+  assert.equal(changed.objects.size, 0);
+});
+
+test('#656 O3: a read-ahead inspection stands only for the bytes it inspected', async () => {
+  const f = fixture();
+  // This inspector reports the digest of whatever it is given, so the capture's own digest check passes for
+  // any bytes that were really inspected.
+  const inspected: string[] = [];
+  f.input.inspect = async (bytes) => {
+    inspected.push(digest(bytes));
+    return {
+      version: 'm6-inspection-v1',
+      mimeType: 'image/svg+xml',
+      width: 10,
+      height: 20,
+      originalSha256: digest(bytes),
+      preview,
+      previewMimeType: 'image/png',
+    };
+  };
+  const previews = createMerchantPublicationPreviews(f.input);
+  const read = previews.prefetch(actor, request);
+  await read.settled;
+  assert.equal(inspected.length, 2);
+  // The sources hand over other bytes than the ones their inspection was made for.
+  const swapped = Buffer.from('<svg width="10" height="20" />');
+  const sources = {
+    ...read,
+    take: async (id: string) => {
+      const value = await read.take(id);
+      return value && { ...value, bytes: Uint8Array.from(swapped) };
+    },
+  };
+  const captured = await previews.capture(actor, { ...request, sources });
+  assert.equal(captured.length, 2);
+  // Capture inspected the bytes it stores, instead of using an inspection of others.
+  assert.deepEqual(inspected.slice(2), [digest(swapped), digest(swapped)]);
+  assert.ok([...f.rows.values()].every((row) => row.manifest?.sha256 === digest(swapped)));
+});
+
+test('#656 O3: a read-ahead inspection never takes the decoder from another inspection', async () => {
+  // The private host: one decoder, 503 (here: a throw) to a second caller.
+  let active = 0;
+  let busy = 0;
+  const releases: (() => void)[] = [];
+  const host = async (bytes: Uint8Array) => {
+    if (active) {
+      busy++;
+      throw Error('Private inspection unavailable');
+    }
+    active++;
+    await new Promise<void>((resolve) => releases.push(resolve));
+    active--;
+    return {
+      version: 'm6-inspection-v1' as const,
+      mimeType: 'image/svg+xml' as const,
+      width: 10,
+      height: 20,
+      originalSha256: digest(bytes),
+      preview,
+      previewMimeType: 'image/png' as const,
+    };
+  };
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const gate = createInspectionGate(host);
+  // Busy: a read-ahead inspection is a miss, never queued.
+  const needed = gate.inspect(source);
+  await tick();
+  assert.equal(gate.inspectAhead(source), null);
+  releases.shift()?.();
+  await needed;
+  // Free: it runs, and an inspection a request needs waits for it instead of finding the decoder busy.
+  const ahead = gate.inspectAhead(source);
+  assert.ok(ahead);
+  await tick();
+  const waiting = gate.inspect(source);
+  await tick();
+  assert.equal(gate.inspectAhead(source), null, 'a waiting inspection goes first');
+  releases.shift()?.();
+  await ahead;
+  await tick();
+  releases.shift()?.();
+  await waiting;
+  assert.equal(busy, 0);
 });

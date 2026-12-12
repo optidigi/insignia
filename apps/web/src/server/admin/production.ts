@@ -61,8 +61,9 @@ import { createMerchantBillingReader } from './billing.js';
 import { type CatalogListInput, filteredCatalogPage } from './catalog-query.js';
 import type { AdminActor, AdminServices, CatalogProduct } from './contracts.js';
 import { ensureStoreFunctions } from './function-automatic.js';
+import { createInspectionGate } from './inspection-gate.js';
 import { createMerchantMediaService, MerchantMediaError } from './merchant-media.js';
-import { createMerchantPublicationCapture } from './merchant-previews.js';
+import { createMerchantPublicationPreviews } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
 import { createMerchantPreferences } from './preferences.js';
 import { productSummary } from './product-summary.js';
@@ -530,6 +531,11 @@ export function createProductionAdminServices(
       return currency;
     },
   };
+  // #656 O3: this web instance's one private decoder, shared by media uploads, preview capture and the
+  // publish read-ahead, which inspects only while it is free.
+  const inspection = createInspectionGate((bytes) =>
+    inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
+  );
   const media =
     env.INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED === '1'
       ? createMerchantMediaService({
@@ -541,7 +547,7 @@ export function createProductionAdminServices(
               bucket: required(env, 'ARTWORK_R2_BUCKET'),
               prefix: required(env, 'ARTWORK_R2_PREFIX'),
             }),
-          inspect: (bytes) => inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
+          inspect: inspection.inspect,
           current: async (actor, expectedAuthority) => {
             await active(actor);
             grant(actor);
@@ -723,40 +729,43 @@ export function createProductionAdminServices(
       });
     };
   }
+  // Enable only after native schema, scoped role, inspector and cleanup composition qualify.
+  const publicationPreviews =
+    env.INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED === '1'
+      ? createMerchantPublicationPreviews({
+          store: core.merchantPreviews,
+          storage: () =>
+            loadArtworkStorageProfile(required(env, 'ARTWORK_STORAGE_PROFILE'), {
+              endpoint: required(env, 'ARTWORK_R2_ENDPOINT'),
+              bucket: required(env, 'ARTWORK_R2_BUCKET'),
+              prefix: required(env, 'ARTWORK_R2_PREFIX'),
+            }),
+          current: async (actor) => {
+            await active(actor);
+            grant(actor);
+          },
+          readProduct: async (actor, productId) => {
+            await active(actor);
+            const result = await createCatalogReader(
+              createCatalogTransport({ shop: actor.shop, accessToken: grant(actor).accessToken }),
+            ).get(productId);
+            await active(actor);
+            return result;
+          },
+          readUploadedImage: media
+            ? (actor, productId, imageRevisionId) => media.readOriginal(actor, productId, imageRevisionId)
+            : undefined,
+          readImage: async (product, imageRevisionId, signal) =>
+            (await createCatalogImageReader().read(product, imageRevisionId, signal))?.bytes ?? null,
+          inspect: inspection.inspect,
+          inspectAhead: inspection.inspectAhead,
+        })
+      : undefined;
   const service = createMerchantConfigService({
     core,
     catalog,
-    // Enable only after native schema, scoped role, inspector and cleanup composition qualify.
-    capturePublicationPreviews:
-      env.INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED === '1'
-        ? createMerchantPublicationCapture({
-            store: core.merchantPreviews,
-            storage: () =>
-              loadArtworkStorageProfile(required(env, 'ARTWORK_STORAGE_PROFILE'), {
-                endpoint: required(env, 'ARTWORK_R2_ENDPOINT'),
-                bucket: required(env, 'ARTWORK_R2_BUCKET'),
-                prefix: required(env, 'ARTWORK_R2_PREFIX'),
-              }),
-            current: async (actor) => {
-              await active(actor);
-              grant(actor);
-            },
-            readProduct: async (actor, productId) => {
-              await active(actor);
-              const result = await createCatalogReader(
-                createCatalogTransport({ shop: actor.shop, accessToken: grant(actor).accessToken }),
-              ).get(productId);
-              await active(actor);
-              return result;
-            },
-            readUploadedImage: media
-              ? (actor, productId, imageRevisionId) => media.readOriginal(actor, productId, imageRevisionId)
-              : undefined,
-            readImage: async (product, imageRevisionId) =>
-              (await createCatalogImageReader().read(product, imageRevisionId))?.bytes ?? null,
-            inspect: (bytes) => inspectArtworkPrivately(required(env, 'ARTWORK_WORKER_READY_SOCKET'), bytes),
-          })
-        : undefined,
+    capturePublicationPreviews: publicationPreviews?.capture,
+    prefetchPublicationPreviews: publicationPreviews?.prefetch,
     eligibility: async (actor, draft: MerchantDraft, productId) => (await readEligibility(actor))(draft, productId),
     readEligibility,
     publication: (actor) => activation(actor).publications,

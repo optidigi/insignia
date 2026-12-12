@@ -172,6 +172,13 @@ export interface AdminServices {
       input: { configId: string; draftVersion: string; draft: unknown; idempotencyKey: string; authority?: string },
       source?: CatalogProductIdentity,
     ): Promise<CommandOutcome>;
+    /** #656 O3: the publish reads with no effect, started alongside the request's fresh staff exchange and
+     * handed to `publish` as `input.readAhead`. */
+    readAhead?(
+      actor: AdminActor,
+      productId: string,
+      input: { configId: string; draftVersion: string; idempotencyKey: string },
+    ): import('../merchant-config.js').PublishReadAhead;
     /** `input.product` is the route's own catalog read for this request (#656); publish reads none again. */
     publish(
       actor: AdminActor,
@@ -182,6 +189,7 @@ export interface AdminServices {
         idempotencyKey: string;
         authority?: string;
         product?: CatalogProduct;
+        readAhead?: import('../merchant-config.js').PublishReadAhead;
       },
     ): Promise<CommandOutcome>;
   };
