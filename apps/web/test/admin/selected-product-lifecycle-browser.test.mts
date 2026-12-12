@@ -700,6 +700,55 @@ test('#713: focus during a save starts no status check; a session lost during th
   }
 });
 
+test('#713: the Shopify save bar focuses the frame before its Save click; that focus reads nothing alongside the save', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  const requests: string[] = [];
+  f.page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/admin/preferences' || path === '/api/admin/products/111/config')
+      requests.push(`${request.method()} ${path.endsWith('/config') ? 'config' : 'preferences'}`);
+  });
+  await f.open();
+  await editName(f.page, 'Saved from the Shopify save bar');
+  await settleFrame(f.page);
+  requests.length = 0;
+  const saved = f.page.waitForResponse((response) => response.request().method() === 'PUT');
+  // The host focuses the app frame, then relays the Save click as a separate message.
+  await f.page.evaluate(async () => {
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    document.querySelector<HTMLButtonElement>('ui-save-bar button[variant="primary"]')?.click();
+  });
+  await saved;
+  await f.page.waitForFunction(
+    () =>
+      !sessionStorage.getItem(
+        'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
+      ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  // Only the save's own permission check, the save and its readback.
+  assert.deepEqual(requests, ['GET preferences', 'PUT config', 'GET config']);
+  assert.equal(
+    await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
+    'Saved from the Shopify save bar',
+  );
+});
+
+test('#713: a focus with no save after it still checks the product status', { timeout: 20000 }, async (t) => {
+  const f = await fixture(t);
+  await f.open();
+  await settleFrame(f.page);
+  const reads = countStatusReads(f.page);
+  await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await f.page.waitForRequest(
+    (request) => request.method() === 'GET' && request.url().endsWith('/products/111/config'),
+  );
+  assert.equal(reads(), 2, 'the permission check and the product read');
+});
+
 test('a status read begun before a save and answered after it is discarded, not reported as a conflict', {
   timeout: 20000,
 }, async (t) => {

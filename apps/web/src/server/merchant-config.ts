@@ -30,7 +30,14 @@ import {
 } from './selected-product.ts';
 
 type Outcome =
-  | { kind: 'created'; configId: string }
+  | {
+      kind: 'created';
+      configId: string;
+      /** #713: the created draft, its version and installation; absent on a replay of an older receipt. */
+      draftVersion?: string;
+      installationGeneration?: string;
+      draft?: MerchantDraft;
+    }
   | { kind: 'saved'; draftVersion: string }
   | { kind: 'accepted'; state: ReturnType<typeof projectActivationPublicationState>; revisionId: string }
   | { kind: 'resend'; revisionId?: string; minimumValidityMs: number; message: string }
@@ -122,6 +129,53 @@ function publicationSettled(progress: CurrentPublication) {
   );
 }
 
+/** The draft a new configuration starts with. */
+function initialDraft(shopCurrency: string): MerchantDraft {
+  return {
+    version: 'm5-merchant-draft-v1',
+    mode: 'required',
+    shopCurrency,
+    methods: [],
+    placements: [],
+    productionOptions: [],
+    pricingRules: [],
+    geometry: {
+      version: GEOMETRY_VERSION,
+      views: [{ id: 'front', variantImages: [], placements: [] }],
+      steps: [],
+    },
+  };
+}
+/** #713: a create receipt records the version and currency its own transaction created, so the outcome, and
+ * every replay of it, carries the draft to save next without an editor read. Receipts from before this keep
+ * the bare config id and answer with the id alone. */
+const CREATED_RECEIPT = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):([0-9]+):([A-Z]{3})$/;
+function createdReceipt(configId: string, draftVersion: string, shopCurrency: string): string {
+  const receipt = `${configId}:${draftVersion}:${shopCurrency}`;
+  return CREATED_RECEIPT.test(receipt) ? receipt : configId;
+}
+function createdOutcome(resultRef: string, actor: Actor): Extract<Outcome, { kind: 'created' }> {
+  const match = CREATED_RECEIPT.exec(resultRef);
+  if (!match) return { kind: 'created', configId: resultRef };
+  const [, configId = '', draftVersion = '', shopCurrency = ''] = match;
+  return {
+    kind: 'created',
+    configId,
+    draftVersion,
+    installationGeneration: actor.installationGeneration,
+    draft: initialDraft(shopCurrency),
+  };
+}
+/** The product is missing from the current shop (the route answers 404). */
+export class ConfigProductNotFoundError extends Error {
+  constructor() {
+    super('Product does not belong to current shop');
+  }
+}
+function ownProduct(found: CatalogProduct | null, gid: string): CatalogProduct {
+  if (!found || found.id !== gid) throw new ConfigProductNotFoundError();
+  return found;
+}
 function productNumber(gid: string): string {
   const match = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(gid);
   if (!match?.[1]) throw new Error('Invalid Shopify product ID');
@@ -399,9 +453,7 @@ export function createMerchantConfigService(input: {
   /** `read` is the route's own catalog read of this product for this request (#713). */
   async function product(actor: Actor, gid: string, read?: CatalogProduct): Promise<CatalogProduct> {
     await configStage('database-read', () => current(actor));
-    const found = read ?? (await configStage('product-read', () => input.catalog.get(actor, gid)));
-    if (!found || found.id !== gid) throw new Error('Product does not belong to current shop');
-    return found;
+    return ownProduct(read ?? (await configStage('product-read', () => input.catalog.get(actor, gid))), gid);
   }
   /** Save and create need the product's identity and the current shop currency only: one light read,
    * or the route's own read for this request (#713). Returns the shop currency. */
@@ -429,6 +481,147 @@ export function createMerchantConfigService(input: {
         operationStatus: abandoned.status,
         abandonedLatest: abandoned.kind === 'ABANDON_RESTORED',
       }),
+    };
+  }
+  /** The editor read (#713). `found` settles the product read, started before this call; it throws for a
+   * missing product. The config lookup and every read after it overlap that product read. */
+  async function readConfig(actor: Actor, productId: string, found: () => Promise<CatalogProduct>) {
+    let config: Awaited<ReturnType<DurableCore['configs']['getByProduct']>>;
+    try {
+      await configStage('database-read', () => current(actor));
+      config = await configStage('database-read', () =>
+        core.configs.getByProduct(actor.tenantShopId, productNumber(productId)),
+      );
+    } catch (error) {
+      // A failed or missing product answers first, as when the product was read before these reads.
+      await found();
+      throw error;
+    }
+    if (!config) return { product: await found(), config: null };
+    // The draft checks are synchronous; their outcome is applied below, after the currency read, as before.
+    const checked = ((): { draft: MerchantDraft } | { error: unknown } => {
+      try {
+        const draft = validatedDraft(config.draftValue, actor, productId, false);
+        validateLeanConfig(PublishedConfigSchema.parse(draftPublished(draft, actor, productId, 'draft')));
+        return { draft };
+      } catch (error) {
+        return { error };
+      }
+    })();
+    // #713: every read below depends only on the actor and this config, so all start together, while the
+    // product read is still in flight; the decisions after them keep their order, so a failed read the
+    // decision never reaches changes nothing, and a missing product discards them all.
+    const shopCurrency = settle(configStage('shop-currency', () => input.catalog.shopCurrency(actor)));
+    // The Partner read (one app-wide token and rate limit) starts exactly when the draft is valid and
+    // required. Only a changed shop currency, unknown until the currency read it overlaps, can still
+    // leave it unused; every other draft never reads the subscription, as before #713.
+    const decideEligibility =
+      'draft' in checked && checked.draft.mode === 'required'
+        ? settle(configStage('partner-read', () => input.readEligibility(actor)))
+        : null;
+    const selectedRead = MerchantDraftSchema.safeParse(config.draftValue);
+    const databaseReads = settle(
+      configStage('database-read', () =>
+        Promise.all([
+          core.configs.getCurrentPublication(actor.tenantShopId, config.configId),
+          core.configs.getAvailabilityRecovery(actor.tenantShopId, config.configId),
+          core.configs.getPublicationAbandonment(actor.tenantShopId, config.configId),
+          (async (): Promise<MerchantDraft['selectedSetup'] | null> => {
+            if (!config.effectiveRevisionId || !selectedRead.success || !selectedRead.data.selectedSetup) return null;
+            const source = await core.configs.getRevisionSourceScope(actor.tenantShopId, config.effectiveRevisionId);
+            if (source?.installationGeneration !== actor.installationGeneration) return null;
+            return (
+              (await core.configs.getRevisionPresentation(actor.tenantShopId, config.effectiveRevisionId))
+                ?.selectedSetup ?? null
+            );
+          })(),
+        ]),
+      ),
+    );
+    // The decision and view are about this product: a missing product answers before any of them.
+    const item = await found();
+    const [progress, recovery, abandonment, publishedSetup] = await databaseReads();
+    const otherRecovery =
+      recovery !== null &&
+      (recovery.operationId !== progress?.operationId ||
+        recovery.installationGeneration !== actor.installationGeneration);
+    let eligibility: { allowed: boolean; reason: string | null };
+    let currentShopCurrency: string | null = null;
+    try {
+      currentShopCurrency = await shopCurrency();
+      if ('error' in checked) throw checked.error;
+      const { draft } = checked;
+      eligibility =
+        draft.mode !== 'required' || !decideEligibility
+          ? {
+              allowed: false,
+              reason: 'Configured products require customization. Review and save the required policy.',
+            }
+          : draft.shopCurrency !== currentShopCurrency
+            ? { allowed: false, reason: 'Shop currency changed. Review amounts and adopt the current shop currency.' }
+            : await (await decideEligibility())(draft, productId);
+    } catch (error) {
+      eligibility = {
+        allowed: false,
+        reason:
+          error instanceof Error && error.message.startsWith('Lean')
+            ? 'This historical configuration needs a new Lean price proposal before publication.'
+            : 'Draft or entitlement unavailable',
+      };
+    }
+    const publicationState = projectActivationPublicationState({
+      phase: progress?.phase ?? null,
+      effectiveOperationId: config.effectiveOperationId,
+      operationId: progress?.operationId ?? null,
+      activationKind: progress?.activationKind ?? null,
+      reconciliationKind: progress?.reconciliationKind,
+      operationStatus: progress?.status,
+      recoveryFromAnotherOperation: otherRecovery,
+      abandonedLatest: abandonment?.kind === 'ABANDON_RESTORED' || unpreparedAbandoned(progress),
+      holdPresent: progress?.holdPresent,
+    });
+    // #466: after finalize the abandoned request leaves every current read; the view still names it,
+    // so a journaled request for it settles as a terminal failure does.
+    const abandonedView = publicationState === 'ABANDONED_RESTORED' ? abandonment : null;
+    return {
+      product: item,
+      config: {
+        configId: config.configId,
+        installationGeneration: actor.installationGeneration,
+        draftVersion: config.draftVersion,
+        draft: config.draftValue,
+        ...(publishedSetup ? { publishedSetup } : {}),
+        currentShopCurrency,
+        publication: {
+          state: publicationState,
+          revisionId: abandonedView?.revisionId ?? progress?.revisionId ?? config.effectiveRevisionId,
+          sourceDraftVersion: abandonedView ? abandonedView.sourceDraftVersion : (progress?.sourceDraftVersion ?? null),
+          requestKey: abandonedView ? abandonedView.requestKey : (progress?.requestKey ?? null),
+          activeRevisionId: config.effectiveRevisionId,
+          reason: otherRecovery
+            ? 'A prior installation or publication retains an availability hold. Operator recovery is required.'
+            : publicationState === 'FAILED'
+              ? 'This request is terminal. The prior effective revision remains unchanged.'
+              : publicationState === 'REMOTE_READY_ACTIVATION_PENDING'
+                ? 'Remote fields read back. Function identity and activation admission remain pending.'
+                : publicationState === 'CONFLICT' ||
+                    publicationState === 'OPERATOR_HOLD' ||
+                    publicationState === 'RESTORATION_CONFLICT'
+                  ? 'Publication requires operator review.'
+                  : null,
+          requiresAllChannelHold: progress ? progress.priorMode === null || progress.priorMode !== progress.mode : null,
+          functionReadiness: progress
+            ? config.effectiveOperationId === progress.operationId
+              ? 'RELEASE_BOUND'
+              : progress.activationKind === 'WAITING_RELEASE'
+                ? 'RELEASE_BOUND_REQUIRED'
+                : 'ACTIVATION_PENDING'
+            : null,
+        },
+        publishEligibility: otherRecovery
+          ? { allowed: false, reason: 'Availability recovery is required before another publication.' }
+          : eligibility,
+      },
     };
   }
   const service = {
@@ -464,135 +657,17 @@ export function createMerchantConfigService(input: {
       }
       return { kind: 'resolved', ...(data.stage === 'publish' ? { publicationRecorded } : {}) };
     },
-    async read(actor: Actor, productId: string, read?: CatalogProduct) {
-      const item = await product(actor, productId, read);
-      const config = await configStage('database-read', () =>
-        core.configs.getByProduct(actor.tenantShopId, productNumber(productId)),
+    /** `read` is the route's own catalog read of this product for this request (#713): a finished read, or
+     * one still in flight, which the reads below overlap. A missing product throws ConfigProductNotFoundError
+     * once that read settles, and every read started meanwhile is discarded. */
+    async read(actor: Actor, productId: string, read?: CatalogProduct | Promise<CatalogProduct | null>) {
+      // Observed now, so a failure is never unhandled when this read stops first.
+      const found = settle(
+        read === undefined
+          ? configStage('product-read', () => input.catalog.get(actor, productId))
+          : Promise.resolve(read),
       );
-      if (!config) return { product: item, config: null };
-      // The draft checks are synchronous; their outcome is applied below, after the currency read, as before.
-      const checked = ((): { draft: MerchantDraft } | { error: unknown } => {
-        try {
-          const draft = validatedDraft(config.draftValue, actor, productId, false);
-          validateLeanConfig(PublishedConfigSchema.parse(draftPublished(draft, actor, productId, 'draft')));
-          return { draft };
-        } catch (error) {
-          return { error };
-        }
-      })();
-      // #713: every read below depends only on the actor and this config, so all start together; the
-      // decisions after them keep their order, so a failed read the decision never reaches changes nothing.
-      const shopCurrency = settle(configStage('shop-currency', () => input.catalog.shopCurrency(actor)));
-      // The Partner read (one app-wide token and rate limit) starts exactly when the draft is valid and
-      // required. Only a changed shop currency, unknown until the currency read it overlaps, can still
-      // leave it unused; every other draft never reads the subscription, as before #713.
-      const decideEligibility =
-        'draft' in checked && checked.draft.mode === 'required'
-          ? settle(configStage('partner-read', () => input.readEligibility(actor)))
-          : null;
-      const selectedRead = MerchantDraftSchema.safeParse(config.draftValue);
-      const [progress, recovery, abandonment, publishedSetup] = await configStage('database-read', () =>
-        Promise.all([
-          core.configs.getCurrentPublication(actor.tenantShopId, config.configId),
-          core.configs.getAvailabilityRecovery(actor.tenantShopId, config.configId),
-          core.configs.getPublicationAbandonment(actor.tenantShopId, config.configId),
-          (async (): Promise<MerchantDraft['selectedSetup'] | null> => {
-            if (!config.effectiveRevisionId || !selectedRead.success || !selectedRead.data.selectedSetup) return null;
-            const source = await core.configs.getRevisionSourceScope(actor.tenantShopId, config.effectiveRevisionId);
-            if (source?.installationGeneration !== actor.installationGeneration) return null;
-            return (
-              (await core.configs.getRevisionPresentation(actor.tenantShopId, config.effectiveRevisionId))
-                ?.selectedSetup ?? null
-            );
-          })(),
-        ]),
-      );
-      const otherRecovery =
-        recovery !== null &&
-        (recovery.operationId !== progress?.operationId ||
-          recovery.installationGeneration !== actor.installationGeneration);
-      let eligibility: { allowed: boolean; reason: string | null };
-      let currentShopCurrency: string | null = null;
-      try {
-        currentShopCurrency = await shopCurrency();
-        if ('error' in checked) throw checked.error;
-        const { draft } = checked;
-        eligibility =
-          draft.mode !== 'required' || !decideEligibility
-            ? {
-                allowed: false,
-                reason: 'Configured products require customization. Review and save the required policy.',
-              }
-            : draft.shopCurrency !== currentShopCurrency
-              ? { allowed: false, reason: 'Shop currency changed. Review amounts and adopt the current shop currency.' }
-              : await (await decideEligibility())(draft, productId);
-      } catch (error) {
-        eligibility = {
-          allowed: false,
-          reason:
-            error instanceof Error && error.message.startsWith('Lean')
-              ? 'This historical configuration needs a new Lean price proposal before publication.'
-              : 'Draft or entitlement unavailable',
-        };
-      }
-      const publicationState = projectActivationPublicationState({
-        phase: progress?.phase ?? null,
-        effectiveOperationId: config.effectiveOperationId,
-        operationId: progress?.operationId ?? null,
-        activationKind: progress?.activationKind ?? null,
-        reconciliationKind: progress?.reconciliationKind,
-        operationStatus: progress?.status,
-        recoveryFromAnotherOperation: otherRecovery,
-        abandonedLatest: abandonment?.kind === 'ABANDON_RESTORED' || unpreparedAbandoned(progress),
-        holdPresent: progress?.holdPresent,
-      });
-      // #466: after finalize the abandoned request leaves every current read; the view still names it,
-      // so a journaled request for it settles as a terminal failure does.
-      const abandonedView = publicationState === 'ABANDONED_RESTORED' ? abandonment : null;
-      return {
-        product: item,
-        config: {
-          configId: config.configId,
-          installationGeneration: actor.installationGeneration,
-          draftVersion: config.draftVersion,
-          draft: config.draftValue,
-          ...(publishedSetup ? { publishedSetup } : {}),
-          currentShopCurrency,
-          publication: {
-            state: publicationState,
-            revisionId: abandonedView?.revisionId ?? progress?.revisionId ?? config.effectiveRevisionId,
-            sourceDraftVersion: abandonedView
-              ? abandonedView.sourceDraftVersion
-              : (progress?.sourceDraftVersion ?? null),
-            requestKey: abandonedView ? abandonedView.requestKey : (progress?.requestKey ?? null),
-            activeRevisionId: config.effectiveRevisionId,
-            reason: otherRecovery
-              ? 'A prior installation or publication retains an availability hold. Operator recovery is required.'
-              : publicationState === 'FAILED'
-                ? 'This request is terminal. The prior effective revision remains unchanged.'
-                : publicationState === 'REMOTE_READY_ACTIVATION_PENDING'
-                  ? 'Remote fields read back. Function identity and activation admission remain pending.'
-                  : publicationState === 'CONFLICT' ||
-                      publicationState === 'OPERATOR_HOLD' ||
-                      publicationState === 'RESTORATION_CONFLICT'
-                    ? 'Publication requires operator review.'
-                    : null,
-            requiresAllChannelHold: progress
-              ? progress.priorMode === null || progress.priorMode !== progress.mode
-              : null,
-            functionReadiness: progress
-              ? config.effectiveOperationId === progress.operationId
-                ? 'RELEASE_BOUND'
-                : progress.activationKind === 'WAITING_RELEASE'
-                  ? 'RELEASE_BOUND_REQUIRED'
-                  : 'ACTIVATION_PENDING'
-              : null,
-          },
-          publishEligibility: otherRecovery
-            ? { allowed: false, reason: 'Availability recovery is required before another publication.' }
-            : eligibility,
-        },
-      };
+      return readConfig(actor, productId, async () => ownProduct(await found(), productId));
     },
     async create(
       actor: Actor,
@@ -612,29 +687,14 @@ export function createMerchantConfigService(input: {
             async (tx) => {
               if (await core.configs.getByProductForUpdate(tx, actor.tenantShopId, productNumber(productId)))
                 return 'occupied';
-              const id = randomUUID();
-              const draft: MerchantDraft = {
-                version: 'm5-merchant-draft-v1',
-                mode: 'required',
-                shopCurrency: currency,
-                methods: [],
-                placements: [],
-                productionOptions: [],
-                pricingRules: [],
-                geometry: {
-                  version: GEOMETRY_VERSION,
-                  views: [{ id: 'front', variantImages: [], placements: [] }],
-                  steps: [],
-                },
-              };
-              await core.configs.createConfig(tx, {
+              const created = await core.configs.createConfig(tx, {
                 shopId: actor.tenantShopId,
-                configId: id,
+                configId: randomUUID(),
                 externalProductId: productNumber(productId),
                 draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
-                draftValue: draft,
+                draftValue: initialDraft(currency),
               });
-              return id;
+              return createdReceipt(created.configId, created.draftVersion, currency);
             },
           ),
         );
@@ -643,7 +703,7 @@ export function createMerchantConfigService(input: {
         throw error;
       }
       if (result.resultRef === 'occupied') return { kind: 'conflict', message: 'Product already has a configuration' };
-      return { kind: 'created', configId: result.resultRef };
+      return createdOutcome(result.resultRef, actor);
     },
     async save(
       actor: Actor,

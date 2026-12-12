@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MerchantDraft } from '@insignia/contracts';
-import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
+import { ConfigProductNotFoundError, createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { fixtureCore } from './support/durable-core.mts';
 import { adminActor, configRecord, unexpected } from './support/fixtures.mts';
 
@@ -82,9 +82,10 @@ function service(reads: Reads = {}) {
     }),
   };
 }
+/** Reads the editor view as the route does: its product read is still in flight (#713). */
 async function eligibility(reads: Reads) {
   const f = service(reads);
-  const view = await f.configs.read(actor, productId, product);
+  const view = await f.configs.read(actor, productId, Promise.resolve(product));
   return { view, eligibility: view.config?.publishEligibility, calls: f.calls };
 }
 const providerDown = async (): Promise<never> => {
@@ -155,7 +156,7 @@ test('#713: a valid required draft makes one Partner read, also when the shop cu
   }
 });
 
-test('#713: the currency, Partner and database reads all start before any of them finishes', async () => {
+test('#713: the product, currency, Partner and database reads all start before any of them finishes', async () => {
   const started: string[] = [];
   let openedBy: 'all-started' | 'timeout' | null = null;
   let release: () => void = () => {};
@@ -164,7 +165,7 @@ test('#713: the currency, Partner and database reads all start before any of the
   });
   const waitFor = async <T,>(name: string, value: T) => {
     started.push(name);
-    if (started.length === 5) {
+    if (started.length === 6) {
       openedBy ??= 'all-started';
       release();
     }
@@ -201,11 +202,13 @@ test('#713: the currency, Partner and database reads all start before any of the
     openedBy ??= 'timeout';
     release();
   }, 1_000);
-  const view = await configs.read(actor, productId, product);
+  // The route's product read, started before the view's reads and answered only once they have all started.
+  const view = await configs.read(actor, productId, waitFor('product', product));
   clearTimeout(timeout);
   // A sequential read would wait at its first read until the timeout; here every read had started first.
   assert.equal(openedBy, 'all-started');
-  assert.deepEqual([...started].sort(), ['abandonment', 'currency', 'partner', 'publication', 'recovery']);
+  assert.deepEqual([...started].sort(), ['abandonment', 'currency', 'partner', 'product', 'publication', 'recovery']);
+  assert.equal(view.product, product);
   assert.deepEqual(view.config?.publishEligibility, { allowed: true, reason: null });
 });
 
@@ -233,4 +236,166 @@ test('#713: a product without a configuration makes no currency or Partner read'
   });
   assert.deepEqual(await configs.read(actor, productId, product), { product, config: null });
   assert.deepEqual(calls, []);
+});
+
+/** A route-style product read answered on demand, with the service's other reads recorded as they start. */
+function deferredProduct() {
+  let answer: (value: typeof product | null | Error) => void = () => {};
+  const read = new Promise<typeof product | null>((resolve, reject) => {
+    answer = (value) => (value instanceof Error ? reject(value) : resolve(value));
+  });
+  return { read, answer };
+}
+async function settledTurns() {
+  for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test('#713: a missing product is not found, and the currency and Partner reads it overlapped are discarded', async (t) => {
+  const unhandled: unknown[] = [];
+  const record = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', record);
+  t.after(() => process.off('unhandledRejection', record));
+  for (const [name, answered] of [
+    ['missing', null],
+    ['another product', { ...product, id: 'gid://shopify/Product/999' }],
+  ] as const)
+    for (const failing of [false, true]) {
+      const f = service({
+        currency: failing ? providerDown : undefined,
+        partner: failing ? providerDown : undefined,
+      });
+      const deferred = deferredProduct();
+      const view = f.configs.read(actor, productId, deferred.read);
+      await settledTurns();
+      // The currency and Partner reads started while the product read was in flight.
+      assert.deepEqual(
+        f.calls.filter((call) => call === 'currency' || call === 'partner'),
+        ['currency', 'partner'],
+        name,
+      );
+      deferred.answer(answered);
+      await assert.rejects(view, ConfigProductNotFoundError, name);
+    }
+  await settledTurns();
+  assert.deepEqual(unhandled, []);
+});
+
+test('#713: a failed database read it overlapped is discarded for a missing product, and answers for a present one', async (t) => {
+  const unhandled: unknown[] = [];
+  const record = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', record);
+  t.after(() => process.off('unhandledRejection', record));
+  const failing = () => {
+    const core = fixtureCore({
+      tenants: {
+        getActiveAuthorizationScope: async () => ({
+          shopId: actor.tenantShopId,
+          shopDomain: actor.shop,
+          shopifyShopId: '1',
+          installationGeneration: '1',
+          authorizationGeneration: '11111111-1111-4111-8111-111111111111',
+          authorizationEpoch: 0,
+        }),
+      },
+      configs: {
+        getByProduct: async () =>
+          configRecord({ shopId: actor.tenantShopId, externalProductId: '111', draftValue: draft() }),
+        getCurrentPublication: async () => {
+          throw new Error('publication read unavailable');
+        },
+        getAvailabilityRecovery: async () => null,
+        getPublicationAbandonment: async () => null,
+      },
+    });
+    return createMerchantConfigService({
+      core,
+      catalog: { get: unexpected, shopCurrency: async () => 'USD', identity: unexpected },
+      eligibility: unexpected,
+      readEligibility: async () => async () => ({ allowed: true, reason: null }),
+      publication: unexpected,
+    });
+  };
+  const deferred = deferredProduct();
+  const missing = failing().read(actor, productId, deferred.read);
+  await settledTurns();
+  deferred.answer(null);
+  await assert.rejects(missing, ConfigProductNotFoundError);
+  await assert.rejects(failing().read(actor, productId, Promise.resolve(product)), /publication read unavailable/);
+  await settledTurns();
+  assert.deepEqual(unhandled, []);
+});
+
+test('#713: a failed product read is the answer, even when the reads it overlapped also fail', async (t) => {
+  const unhandled: unknown[] = [];
+  const record = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', record);
+  t.after(() => process.off('unhandledRejection', record));
+  const f = service({ currency: providerDown, partner: providerDown });
+  const deferred = deferredProduct();
+  const view = f.configs.read(actor, productId, deferred.read);
+  await settledTurns();
+  const failure = new Error('catalog unavailable');
+  deferred.answer(failure);
+  await assert.rejects(view, (error) => error === failure);
+  await settledTurns();
+  assert.deepEqual(unhandled, []);
+});
+
+test('#713: a missing product answers before a failed tenant or configuration read', async () => {
+  for (const failing of ['tenant', 'config'] as const) {
+    const core = fixtureCore({
+      tenants: {
+        getActiveAuthorizationScope: async () => {
+          if (failing === 'tenant') throw new Error('database unavailable');
+          return {
+            shopId: actor.tenantShopId,
+            shopDomain: actor.shop,
+            shopifyShopId: '1',
+            installationGeneration: '1',
+            authorizationGeneration: '11111111-1111-4111-8111-111111111111',
+            authorizationEpoch: 0,
+          };
+        },
+      },
+      configs: {
+        getByProduct: async () => {
+          throw new Error('database unavailable');
+        },
+      },
+    });
+    const configs = createMerchantConfigService({
+      core,
+      catalog: { get: unexpected, shopCurrency: unexpected, identity: unexpected },
+      eligibility: unexpected,
+      readEligibility: unexpected,
+      publication: unexpected,
+    });
+    await assert.rejects(configs.read(actor, productId, Promise.resolve(null)), ConfigProductNotFoundError, failing);
+    await assert.rejects(configs.read(actor, productId, Promise.resolve(product)), /database unavailable/, failing);
+  }
+});
+
+test('#713: a product without a configuration waits for its product read, and a missing one is not found', async () => {
+  const core = fixtureCore({
+    tenants: {
+      getActiveAuthorizationScope: async () => ({
+        shopId: actor.tenantShopId,
+        shopDomain: actor.shop,
+        shopifyShopId: '1',
+        installationGeneration: '1',
+        authorizationGeneration: '11111111-1111-4111-8111-111111111111',
+        authorizationEpoch: 0,
+      }),
+    },
+    configs: { getByProduct: async () => null },
+  });
+  const configs = createMerchantConfigService({
+    core,
+    catalog: { get: unexpected, shopCurrency: unexpected, identity: unexpected },
+    eligibility: unexpected,
+    readEligibility: unexpected,
+    publication: unexpected,
+  });
+  assert.deepEqual(await configs.read(actor, productId, Promise.resolve(product)), { product, config: null });
+  await assert.rejects(configs.read(actor, productId, Promise.resolve(null)), ConfigProductNotFoundError);
 });

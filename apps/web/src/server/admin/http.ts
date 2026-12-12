@@ -17,7 +17,7 @@ import {
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
 import type { ConfigRejectionCode } from '../../shared/config-rejection.ts';
-import { PUBLICATION_REQUEST_DEADLINE_MS } from '../merchant-config.ts';
+import { ConfigProductNotFoundError, PUBLICATION_REQUEST_DEADLINE_MS } from '../merchant-config.ts';
 import { logOriginDenial } from '../observability.ts';
 import { SelectedSetupAuthorityError } from '../selected-product.ts';
 import { selectedMediaUrlsValid } from '../selected-product-media-urls.ts';
@@ -288,10 +288,19 @@ export async function readWithCurrentGrant<T>(
 }
 
 async function readProductConfig(services: AdminServices, actor: AdminActor, productId: string): Promise<Response> {
-  const product = await configStage('product-read', () => services.catalog.get(actor, productId));
-  if (!product || product.id !== productId) return adminJson(404, { error: 'Product not found' });
-  // #713: the view is built from this request's product read; the service reads the product no second time.
-  const view = await services.configs.read(actor, productId, product);
+  // #713: the view is built from this request's product read, which the service overlaps with its own reads
+  // and reads no second time. A missing product still answers 404, and the service discards those reads.
+  let view: Awaited<ReturnType<AdminServices['configs']['read']>>;
+  try {
+    view = await services.configs.read(
+      actor,
+      productId,
+      configStage('product-read', () => services.catalog.get(actor, productId)),
+    );
+  } catch (error) {
+    if (error instanceof ConfigProductNotFoundError) return adminJson(404, { error: 'Product not found' });
+    throw error;
+  }
   if (view.product.id !== productId) return adminJson(503, { error: 'Product identity mismatch' });
   return adminJson(200, view);
 }

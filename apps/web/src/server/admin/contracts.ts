@@ -151,8 +151,13 @@ export interface AdminServices {
       productId: string,
       input: { stage: 'create' | 'save' | 'publish'; operationKey: string; authority: string },
     ): Promise<{ kind: 'resolved'; publicationRecorded?: boolean }>;
-    /** `product` is the route's own catalog read of this product for this request (#713). */
-    read(actor: AdminActor, productId: string, product?: CatalogProduct): Promise<ConfigView>;
+    /** `product` is the route's own catalog read of this product for this request (#713), finished or still
+     * in flight. A missing product rejects with ConfigProductNotFoundError. */
+    read(
+      actor: AdminActor,
+      productId: string,
+      product?: CatalogProduct | Promise<CatalogProduct | null>,
+    ): Promise<ConfigView>;
     /** `source` is the route's own identity read for this request (#713); the command reads none again. */
     create(
       actor: AdminActor,
