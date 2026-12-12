@@ -1438,3 +1438,154 @@ test('#713: a permission refusal with the same authority keeps the draft, and an
   await assert.rejects(third.client.save(setup), { status: 401 });
   assert.equal(third.events.denied, 1);
 });
+
+/** #914: a new setup with one library Method, as the editor sends it before any save. */
+const libraryMethodId = '22222222-2222-4222-8222-222222222222';
+const newLibrarySetup = SelectedProductSetupSchema.parse({
+  ...setup,
+  product: {
+    ...setup.product,
+    methods: [{ id: libraryMethodId, name: 'Print', pricing: 'fixed', amount: '3.50' }],
+    views: [
+      {
+        id: 'front',
+        name: 'Front',
+        imageUrl: '',
+        imageWidth: 100,
+        imageHeight: 100,
+        placements: [
+          {
+            id: 'chest',
+            name: 'Chest',
+            rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 },
+            widthCm: '1',
+            heightCm: '1',
+            methodIds: [libraryMethodId],
+            sizes: [{ id: 'small', name: 'Small', widthPercent: '50', prices: {} }],
+            logoLaterAllowed: true,
+          },
+        ],
+      },
+    ],
+  },
+  methodBindings: {
+    [libraryMethodId]: {
+      catalogMethodId: libraryMethodId,
+      observedVersion: '1',
+      name: { source: 'catalog', value: 'Print' },
+      explanation: { source: 'catalog', value: 'Full colour' },
+      translations: { nl: { name: { source: 'catalog', value: 'Druk' } } },
+      prices: {
+        default: { source: 'catalog', value: '3.50' },
+        '["chest","small"]': { source: 'catalog', value: '3.50' },
+      },
+      review: null,
+    },
+  },
+});
+/** The form the server's save stores for `newLibrarySetup` when the library still matches the editor's view: it adds
+ * the Method's explanation and translations and the bound cell price from the binding. */
+function reconciledLibrarySetup() {
+  const stored = structuredClone(newLibrarySetup);
+  stored.product.methods[0] = {
+    ...stored.product.methods[0]!,
+    explanation: 'Full colour',
+    translations: { nl: { name: 'Druk' } },
+  };
+  stored.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '3.50';
+  return stored;
+}
+/** A product with no configuration: the first publish creates, saves and then publishes. `stored` is what the save
+ * persists for the draft it receives. */
+function firstPublish(stored: (sent: ReturnType<typeof SelectedProductSetupSchema.parse>) => unknown) {
+  const sent: string[] = [];
+  let exists = false;
+  let version = '1';
+  let selectedSetup: unknown;
+  let published = false;
+  const createdDraft = {
+    ...draft,
+    geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', variantImages: [], placements: [] }], steps: [] },
+  };
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) return preferences;
+    if (!init) {
+      if (!exists) return { product, config: null };
+      const view = configView(version, published ? 'ACTIVE' : 'DRAFT');
+      const value = {
+        ...view,
+        config: { ...view.config, draft: selectedSetup ? { ...draft, selectedSetup } : createdDraft },
+      };
+      if (published) {
+        value.config.publishedSetup = selectedSetup as typeof setup;
+        value.config.publication.revisionId = 'new-revision';
+        value.config.publication.activeRevisionId = 'new-revision';
+        value.config.publication.sourceDraftVersion = '2';
+      }
+      return value;
+    }
+    const body = JSON.parse(String(init.body));
+    sent.push(`${init.method} ${body.action}`);
+    if (body.action === 'create') {
+      exists = true;
+      return { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft: createdDraft };
+    }
+    if (body.action === 'save') {
+      selectedSetup = stored(SelectedProductSetupSchema.parse(MerchantDraftSchema.parse(body.draft).selectedSetup));
+      version = '2';
+      return { kind: 'saved', draftVersion: '2' };
+    }
+    published = true;
+    return { kind: 'accepted', state: 'ACTIVE', revisionId: 'new-revision' };
+  };
+  return { request, sent };
+}
+
+test('#914: publishing a new unsaved setup saves and publishes it in one request, though the save fills the Method from its binding', async () => {
+  const f = fixture();
+  const server = firstPublish(() => reconciledLibrarySetup());
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  const view = await client.publish(newLibrarySetup);
+  assert.deepEqual(server.sent, ['POST create', 'PUT save', 'POST publish']);
+  assert.equal(view.config?.publication.state, 'ACTIVE');
+  assert.equal(client.hasPending(), false);
+});
+
+test('#914: a first publish whose save changed an inherited default still stops for review, with no publish request', async () => {
+  for (const change of ['binding', 'product'] as const) {
+    const f = fixture();
+    const server = firstPublish(() => {
+      const stored = reconciledLibrarySetup();
+      if (change === 'binding') {
+        // The library price changed after the editor loaded it: the save applies the new inherited price.
+        stored.methodBindings[libraryMethodId]!.observedVersion = '2';
+        stored.methodBindings[libraryMethodId]!.prices.default = { source: 'catalog', value: '4.00' };
+        stored.methodBindings[libraryMethodId]!.prices['["chest","small"]'] = { source: 'catalog', value: '4.00' };
+      }
+      stored.product.methods[0]!.amount = '4.00';
+      stored.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '4.00';
+      return stored;
+    });
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    await client.load();
+    await assert.rejects(client.publish(newLibrarySetup), /Inherited defaults changed/);
+    assert.deepEqual(server.sent, ['POST create', 'PUT save']);
+    assert.equal(client.hasPending(), false);
+  }
+});
+
+test('#914: a value the editor sent and the save replaced from the binding still stops for review', async () => {
+  for (const sent of ['cell price', 'translations'] as const) {
+    const f = fixture();
+    // The editor shows its own value, but the binding the save applies holds another.
+    const sentSetup = structuredClone(newLibrarySetup);
+    if (sent === 'cell price') sentSetup.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '5.00';
+    else sentSetup.product.methods[0]!.translations = { nl: { name: 'Bedrukking' } };
+    const server = firstPublish(() => reconciledLibrarySetup());
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    await client.load();
+    await assert.rejects(client.publish(sentSetup), /Inherited defaults changed/);
+    assert.deepEqual(server.sent, ['POST create', 'PUT save']);
+  }
+});

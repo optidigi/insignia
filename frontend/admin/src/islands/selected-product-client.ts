@@ -20,6 +20,39 @@ import {
 // Compare persisted JSON values without depending on database object-key order.
 const sameJson = (first: unknown, second: unknown) =>
   placementDraftEqual(JSON.parse(JSON.stringify(first)), JSON.parse(JSON.stringify(second)));
+const cellKey = (placementId: string, sizeId: string) => JSON.stringify([placementId, sizeId]);
+/**
+ * #914: a save stores each library-bound Method in the server's reconciled form. From the binding, that form adds
+ * the Method's `translations` and `explanation` and each bound cell's price (in `size.prices`) when the editor
+ * left them out, for example on a new setup or a newly added Method. The added fields come from the editor's own
+ * binding, so they change no inherited default. The comparison fills only absent fields, on both sides, from each
+ * side's own binding. A value either side holds is kept, so a value the save changed still counts as a change.
+ */
+function withBindingFields(setup: SelectedProductSetup): SelectedProductSetup {
+  const filled = structuredClone(setup);
+  for (const [localId, binding] of Object.entries(filled.methodBindings)) {
+    const method = filled.product.methods.find((entry) => entry.id === localId);
+    if (!method) continue;
+    method.explanation ??= binding.explanation.value;
+    method.translations ??= Object.fromEntries(
+      Object.entries(binding.translations).map(([locale, fields]) => [
+        locale,
+        {
+          ...(fields.name ? { name: fields.name.value } : {}),
+          ...(fields.explanation ? { explanation: fields.explanation.value } : {}),
+        },
+      ]),
+    );
+    for (const view of filled.product.views)
+      for (const placement of view.placements)
+        if (placement.methodIds.includes(localId))
+          for (const size of placement.sizes) {
+            const field = binding.prices[cellKey(placement.id, size.id)];
+            if (field && !Object.hasOwn(size.prices, localId)) size.prices[localId] = field.value;
+          }
+  }
+  return filled;
+}
 class SelectedPayloadError extends Error {}
 const maxBodyBytes = 1_048_576;
 function jsonBody(value: unknown) {
@@ -364,7 +397,7 @@ export function createSelectedProductClient(input: {
       );
       if (
         !persisted ||
-        !sameJson(persisted.product, value.setup.product) ||
+        !sameJson(withBindingFields(persisted).product, withBindingFields(value.setup).product) ||
         [...usedMethods].some(
           (id) => !sameJson(persisted.methodBindings[id] ?? null, value.setup.methodBindings[id] ?? null),
         )
