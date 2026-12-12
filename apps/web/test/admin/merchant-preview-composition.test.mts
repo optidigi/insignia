@@ -6,7 +6,10 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import type { MerchantPreviewRecord } from '@insignia/application';
 import { createCatalogImageReader } from '@insignia/shopify';
-import { createMerchantPublicationCapture } from '../../src/server/admin/merchant-previews.ts';
+import {
+  createMerchantPublicationCapture,
+  createMerchantPublicationPreviews,
+} from '../../src/server/admin/merchant-previews.ts';
 import { adminActor, required, unexpected } from './support/fixtures.mts';
 
 const actor = adminActor({
@@ -342,4 +345,81 @@ test('a failed photo group drains started captures and never starts the next gro
   assert.equal(reads, 3);
   assert.equal(f.rows.size, 2);
   assert.ok([...f.rows.values()].every((row) => row.state === 'USABLE'));
+});
+
+test('#656 O3: previews read ahead are only read: no row, claim or object, and capture reads none again', async () => {
+  const f = fixture();
+  let writes = 0;
+  const store = f.input.store;
+  f.input.store = {
+    ...store,
+    prepare: async (...args) => {
+      writes++;
+      return store.prepare(...args);
+    },
+    beginCapture: async (...args) => {
+      writes++;
+      return store.beginCapture(...args);
+    },
+  };
+  const previews = createMerchantPublicationPreviews(f.input);
+  const sources = previews.prefetch(actor, request);
+  const settled = await Promise.all(sources.images.values());
+  assert.equal(settled.length, 2);
+  assert.ok(settled.every((value) => value !== null));
+  assert.equal(writes, 0);
+  assert.equal(f.rows.size, 0);
+  assert.equal(f.objects.size, 0);
+  assert.equal(f.reads, 2);
+  assert.equal(f.inspections, 2);
+  const captured = await previews.capture(actor, { ...request, sources });
+  assert.equal(captured.length, 2);
+  assert.equal(f.objects.size, 4);
+  assert.equal(f.reads, 2, 'capture used the bytes read ahead');
+  assert.equal(f.inspections, 2, 'and their inspections');
+  // The same captured assets as a capture that read everything itself.
+  const plain = fixture();
+  assert.deepEqual(await createMerchantPublicationCapture(plain.input)(actor, request), captured);
+});
+
+test('#656 O3: capture ignores sources for another draft or installation, and reads a failed one itself', async () => {
+  for (const other of [
+    { draftVersion: '3' },
+    { installationGeneration: '2' },
+    { configId: 'other' },
+    { productId: 'gid://shopify/Product/43' },
+  ]) {
+    const f = fixture();
+    const previews = createMerchantPublicationPreviews(f.input);
+    const sources = { ...previews.prefetch(actor, request), ...other };
+    await Promise.all(sources.images.values());
+    await previews.capture(actor, { ...request, sources });
+    assert.equal(f.reads, 4, JSON.stringify(other));
+    assert.equal(f.inspections, 4, JSON.stringify(other));
+  }
+  // A read ahead whose inspection disagrees with the draft is left out; capture reports it itself, as before.
+  const changed = fixture();
+  const inspect = changed.input.inspect;
+  changed.input.inspect = async (bytes) => ({ ...(await inspect(bytes)), width: 11 });
+  const previews = createMerchantPublicationPreviews(changed.input);
+  const sources = previews.prefetch(actor, request);
+  assert.deepEqual(await Promise.all(sources.images.values()), [null, null]);
+  await assert.rejects(previews.capture(actor, { ...request, sources }), /dimensions changed/);
+  assert.equal(changed.rows.size, 0);
+  assert.equal(changed.objects.size, 0);
+  // An inspection stands only for the bytes it inspected: the capture binds it to their digest.
+  const swapped = fixture();
+  const swappedPreviews = createMerchantPublicationPreviews(swapped.input);
+  const ahead = swappedPreviews.prefetch(actor, request);
+  const images = new Map(
+    [...ahead.images].map(([id, read]) => [
+      id,
+      read.then((value) => value && { ...value, bytes: Uint8Array.from([...value.bytes, 0]) }),
+    ]),
+  );
+  await assert.rejects(swappedPreviews.capture(actor, { ...request, sources: { ...ahead, images } }), {
+    code: 'UNAVAILABLE',
+  });
+  assert.equal(swapped.rows.size, 0);
+  assert.equal(swapped.objects.size, 0);
 });

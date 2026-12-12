@@ -671,23 +671,43 @@ async function handleAuthenticatedAdminRequest(
         // Publishing is staff-sensitive: confirm the same staff with a fresh online exchange. A request
         // that starts with a valid session token may then finish its steps on that online grant after
         // the token expires, until PUBLICATION_REQUEST_DEADLINE_MS after it was accepted (owner, 25 Nov 2026).
-        const fresh = await publicationStage('authentication', () =>
+        const authenticating = publicationStage('authentication', () =>
           authenticateAdmin(request, services, failureRoute, {
             fresh: true,
             authorityUntilMs: acceptedAtMs + PUBLICATION_REQUEST_DEADLINE_MS,
           }),
         );
-        if (fresh instanceof Response) return fresh;
+        // #656 O3: the publish reads that have no effect run alongside that exchange instead of after it. Publish
+        // decides with them only once the exchange has confirmed the staff member, and a refused request
+        // answers only after they settle, so none outlives it.
+        const readAhead = services.configs.readAhead?.(actor, route.productId, {
+          configId,
+          draftVersion,
+          idempotencyKey: key,
+        });
+        const refused = async (response: Response) => {
+          await readAhead?.settled;
+          return response;
+        };
+        let fresh: Awaited<typeof authenticating>;
+        try {
+          fresh = await authenticating;
+        } catch (error) {
+          await readAhead?.settled;
+          throw error;
+        }
+        if (fresh instanceof Response) return refused(fresh);
         if (fresh.shop !== actor.shop || fresh.staffId !== actor.staffId || fresh.tenantShopId !== actor.tenantShopId)
-          return adminJson(401, { error: 'Authentication required' });
+          return refused(adminJson(401, { error: 'Authentication required' }));
         if (!fresh.canEdit)
-          return adminJson(403, { error: 'Edit permission required', code: EDIT_PERMISSION_REQUIRED });
+          return refused(adminJson(403, { error: 'Edit permission required', code: EDIT_PERMISSION_REQUIRED }));
         return services.configs.publish(fresh, route.productId, {
           configId,
           draftVersion,
           idempotencyKey: key,
           // Publish reuses the route's own product read instead of reading it again (#656).
           ...(source ? { product: source } : {}),
+          ...(readAhead ? { readAhead } : {}),
           ...(request.headers.has('X-Insignia-Setup-Authority')
             ? { authority: request.headers.get('X-Insignia-Setup-Authority')! }
             : {}),

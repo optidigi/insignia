@@ -171,8 +171,9 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
       [...byStage.keys()],
       [
         'authentication',
-        'product-read',
+        // #656 O3: the subscription read starts alongside the fresh staff exchange.
         'eligibility',
+        'product-read',
         'shop-currency',
         'preview-capture',
         'preview-verify',

@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { type ActivationIdentity, type ActivationResult, executeCommand, newOutboxEvent } from '@insignia/application';
+import {
+  type ActivationIdentity,
+  type ActivationResult,
+  type ArtworkInspection,
+  executeCommand,
+  newOutboxEvent,
+} from '@insignia/application';
 import { currencyExponent } from '@insignia/cart-authorization';
 import { type MerchantDraft, MerchantDraftSchema, PublishedConfigSchema } from '@insignia/contracts';
 import type { DurableTransaction } from '@insignia/database';
@@ -60,6 +66,32 @@ export type Eligibility = {
   singleProduct?: boolean;
   /** The refusal's code; omitted means the generic plan refusal. */
   code?: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED';
+};
+/** #656 O3: the preview sources of one exact draft (each image's bytes and inspection), read with no effect
+ * while the publish's gates are still being checked. An image left out is read by capture itself. */
+export type PublicationPreviewSources = {
+  shopId: string;
+  installationGeneration: string;
+  productId: string;
+  configId: string;
+  draftVersion: string;
+  /** Each settles, never rejects; null when its read ahead failed or found nothing. */
+  images: ReadonlyMap<string, Promise<{ bytes: Uint8Array; inspection: ArtworkInspection } | null>>;
+};
+/** #656 O3: a publish request's reads that have no effect, started alongside its fresh staff exchange
+ * (`readAhead`). `publish` uses them only for the same shop, installation, product, config and draft version,
+ * after that exchange has confirmed the staff member, and only once the gates they feed have passed. */
+export type PublishReadAhead = {
+  actor: Pick<Actor, 'shopId' | 'tenantShopId' | 'installationGeneration'>;
+  productId: string;
+  configId: string;
+  draftVersion: string;
+  /** The Partner subscription read (`readEligibility`); null when it failed, and publish reads again. */
+  eligibility: Promise<((draft: MerchantDraft, productId: string) => Promise<Eligibility>) | null>;
+  /** Null when nothing was read ahead. */
+  previews: Promise<PublicationPreviewSources | null>;
+  /** Settles once every read above has: nothing it started is still running. */
+  settled: Promise<void>;
 };
 /** A started read whose failure is observed only when, and if, the caller decides it needs the value. */
 function settle<T>(read: Promise<T>): () => Promise<T> {
@@ -354,7 +386,8 @@ export function createMerchantConfigService(input: {
    * is too short for it; nothing was dispatched, and the request is resent with a new token. */
   preparePublication?(actor: Actor): Promise<{ ready: boolean; reason: string | null; resend?: true }>;
   /** Capture outside command/tenant locks, then bind only to this exact draft.
-   * Completed durable intents bypass capture, including provider recovery. */
+   * Completed durable intents bypass capture, including provider recovery. `sources` are this draft's images
+   * read ahead (#656 O3); capture uses them only for the same tenant, installation and draft. */
   capturePublicationPreviews?(
     actor: Actor,
     request: {
@@ -363,8 +396,14 @@ export function createMerchantConfigService(input: {
       draftVersion: string;
       idempotencyKey: string;
       draft: MerchantDraft;
+      sources?: PublicationPreviewSources;
     },
   ): Promise<{ imageRevisionId: string; assetId: string }[]>;
+  /** #656 O3: reads and inspects the images capture would, with no effect (no row, claim or stored object). */
+  prefetchPublicationPreviews?(
+    actor: Actor,
+    request: { productId: string; configId: string; draftVersion: string; draft: MerchantDraft },
+  ): PublicationPreviewSources;
   publication(actor: Actor): Publication;
   activation?(actor: Actor): { advance(identity: ActivationIdentity): Promise<ActivationResult> };
 }) {
@@ -817,6 +856,63 @@ export function createMerchantConfigService(input: {
               }
             : { kind: 'saved', draftVersion: result.resultRef.slice('saved:'.length) };
     },
+    /** #656 O3: starts the publish reads that have no effect, for the route to run alongside the request's
+     * fresh staff exchange: the Partner subscription read (the app's credential, not the staff grant that
+     * exchange replaces) and, for a new command on a current required draft, the draft's preview sources.
+     * Nothing here writes, claims or dispatches; `publish` decides with them only after the exchange. */
+    readAhead(
+      actor: Actor,
+      productId: string,
+      data: { configId: string; draftVersion: string; idempotencyKey: string },
+    ): PublishReadAhead {
+      const eligibility = publicationStage('eligibility', () => input.readEligibility(actor)).catch(() => null);
+      const prefetch = input.prefetchPublicationPreviews;
+      const previews = (async (): Promise<PublicationPreviewSources | null> => {
+        if (!prefetch) return null;
+        const [prior, config] = await Promise.all([
+          core.commands.lookup(
+            command(actor, 'm5-publish-config', data.idempotencyKey, {
+              productId,
+              configId: data.configId,
+              draftVersion: data.draftVersion,
+            }),
+          ),
+          core.configs.getConfig(actor.tenantShopId, data.configId),
+        ]);
+        // A known command key captures nothing new; publish refuses another draft before capture.
+        if (
+          prior ||
+          !config ||
+          config.externalProductId !== productNumber(productId) ||
+          config.draftVersion !== data.draftVersion
+        )
+          return null;
+        const draft = validatedDraft(config.draftValue, actor, productId);
+        if (draft.mode !== 'required') return null;
+        return prefetch(actor, {
+          productId,
+          configId: data.configId,
+          draftVersion: data.draftVersion,
+          draft: structuredClone(draft),
+        });
+      })().catch(() => null);
+      return {
+        actor: {
+          shopId: actor.shopId,
+          tenantShopId: actor.tenantShopId,
+          installationGeneration: actor.installationGeneration,
+        },
+        productId,
+        configId: data.configId,
+        draftVersion: data.draftVersion,
+        eligibility,
+        previews,
+        settled: Promise.all([
+          eligibility,
+          previews.then((sources) => sources && Promise.all(sources.images.values())),
+        ]).then(() => undefined),
+      };
+    },
     async publish(
       actor: Actor,
       productId: string,
@@ -827,6 +923,8 @@ export function createMerchantConfigService(input: {
         authority?: string;
         /** The route's own catalog read of this product for this request, read again when absent (#713, #656). */
         product?: CatalogProduct;
+        /** This request's reads started alongside its fresh staff exchange (#656 O3). */
+        readAhead?: PublishReadAhead;
       },
     ): Promise<Outcome> {
       // #468: the publish runs under this request's staff session. It starts the next step only
@@ -834,6 +932,18 @@ export function createMerchantConfigService(input: {
       // client re-sends the same idempotent request with a new session token and the work resumes
       // from the persisted command, previews, release evidence and publication state.
       const continuing = (revisionId?: string) => resendWhenSessionEnds(actor, revisionId);
+      // #656 O3: reads started before this request's staff exchange stand only for the same installation and draft.
+      const ahead =
+        data.readAhead &&
+        data.readAhead.actor.shopId === actor.shopId &&
+        data.readAhead.actor.tenantShopId === actor.tenantShopId &&
+        data.readAhead.actor.installationGeneration === actor.installationGeneration &&
+        data.readAhead.productId === productId &&
+        data.readAhead.configId === data.configId &&
+        data.readAhead.draftVersion === data.draftVersion
+          ? data.readAhead
+          : undefined;
+      let aheadEligibility = ahead?.eligibility;
       // #466: an abandoned request is answered before any resend, and never resent or resumed.
       const abandoned = await abandonedOutcome(actor, data.configId, data.idempotencyKey);
       if (abandoned) return abandoned;
@@ -848,7 +958,14 @@ export function createMerchantConfigService(input: {
         const reused = allowed.get(key);
         if (reused !== undefined && checkedAt - reused < PUBLICATION_ELIGIBILITY_REUSE_MS)
           return { allowed: true, reason: null };
-        const result = await publicationStage('eligibility', () => input.eligibility(actor, draft, productId)).catch(
+        // #656 O3: the request's first decision uses the subscription read started with its staff exchange;
+        // if that read failed, it reads again. Every later decision reads again, as before.
+        const early = aheadEligibility;
+        aheadEligibility = undefined;
+        const result = await publicationStage('eligibility', async () => {
+          const decide = early ? await early : null;
+          return decide ? decide(draft, productId) : input.eligibility(actor, draft, productId);
+        }).catch(
           (): Awaited<ReturnType<typeof input.eligibility>> => ({ allowed: false, reason: 'Entitlement unavailable' }),
         );
         // Free also depends on the merchant's current local product choice.
@@ -985,15 +1102,18 @@ export function createMerchantConfigService(input: {
         if (beforeCapture) return beforeCapture;
         const capture = input.capturePublicationPreviews;
         const previewAssets = capture
-          ? await publicationStage('preview-capture', () =>
-              capture(actor, {
+          ? await publicationStage('preview-capture', async () => {
+              // #656 O3: started before the gates, but only read; capture's writes start here, after them.
+              const sources = ahead ? await ahead.previews : null;
+              return capture(actor, {
                 productId,
                 configId: data.configId,
                 draftVersion: data.draftVersion,
                 idempotencyKey: data.idempotencyKey,
                 draft: structuredClone(snapshot),
-              }),
-            )
+                ...(sources ? { sources } : {}),
+              });
+            })
           : undefined;
         {
           const verified = await publicationStage('preview-verify', async () => {
@@ -1369,6 +1489,9 @@ export function createMerchantConfigService(input: {
             ? /^([a-f0-9-]{36}):(?:required|optional)$/.exec(receipt.resultRef ?? '')
             : null;
         return committed?.[1] ? { ...resend, revisionId: committed[1] } : resend;
+      } finally {
+        // #656 O3: nothing the request read ahead outlives it, whatever its outcome.
+        await data.readAhead?.settled;
       }
     },
   };
