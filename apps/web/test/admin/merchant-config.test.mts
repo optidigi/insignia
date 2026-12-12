@@ -1366,6 +1366,7 @@ test('#713: through the route, a save, a create and an editor read each make one
       catalog: { list: unexpected, get: catalog.get, identity: catalog.identity },
       configs: { read: configs.read, create: configs.create, save: configs.save },
     });
+    let optIn = false;
     const send = (method: string, key: string, body?: unknown) =>
       handleAdminRequest(
         new Request(`${origin}/api/admin/products/111/config`, {
@@ -1373,12 +1374,23 @@ test('#713: through the route, a save, a create and an editor read each make one
           headers: {
             Authorization: 'Bearer synthetic',
             ...(body ? { Origin: origin, 'Content-Type': 'application/json', 'Idempotency-Key': key } : {}),
+            ...(optIn && (body as { action?: string } | undefined)?.action === 'create'
+              ? { 'X-Insignia-Create-Result': 'version' }
+              : {}),
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
         }),
         services,
         { kind: 'config', productId: productA },
       );
+    // Without the opt-in header the same create answers with the id alone, as an older editor expects.
+    const plain = await send('POST', 'route-create-713', { action: 'create' });
+    assert.equal(plain.status, 201);
+    assert.deepEqual(calls.splice(0), ['identity']);
+    const plainBody = record(await plain.json());
+    assert.deepEqual(Object.keys(plainBody).sort(), ['configId', 'kind']);
+    // The same key replays the same receipt, now in the opted-in shape.
+    optIn = true;
     const created = await send('POST', 'route-create-713', { action: 'create' });
     assert.equal(created.status, 201);
     assert.deepEqual(calls.splice(0), ['identity']);

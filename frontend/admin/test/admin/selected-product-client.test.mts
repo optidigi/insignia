@@ -1035,6 +1035,7 @@ test('an accepted publish still in progress after the overall bound keeps custod
 function firstSave(created: 'versioned' | 'legacy', saves: ('reject' | 'ok')[] = ['ok']) {
   const sent: string[] = [];
   const bodies: Record<string, unknown>[] = [];
+  const createHeaders: (string | null)[] = [];
   let exists = false;
   let version = '1';
   const createdDraft = { ...draft, geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', variantImages: [], placements: [] }], steps: [] } };
@@ -1053,6 +1054,7 @@ function firstSave(created: 'versioned' | 'legacy', saves: ('reject' | 'ok')[] =
     bodies.push(body);
     sent.push(`${init.method} ${body.action}`);
     if (body.action === 'create') {
+      createHeaders.push(new Headers(init.headers).get('X-Insignia-Create-Result'));
       exists = true;
       return created === 'versioned'
         ? { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft: createdDraft }
@@ -1068,7 +1070,7 @@ function firstSave(created: 'versioned' | 'legacy', saves: ('reject' | 'ok')[] =
     version = '2';
     return { kind: 'saved', draftVersion: '2' };
   };
-  return { request, sent, bodies };
+  return { request, sent, bodies, createHeaders };
 }
 
 test('#713: a first save sends its create answer straight to the save, with no editor read in between', async () => {
@@ -1086,6 +1088,26 @@ test('#713: a first save sends its create answer straight to the save, with no e
   assert.equal(MerchantDraftSchema.parse(save?.draft).shopCurrency, 'USD');
   assert.equal(view.config?.draftVersion, '2');
   assert.equal(client.hasPending(), false);
+  assert.deepEqual(server.createHeaders, ['version']);
+});
+
+test('#713: a readback that shows another configuration or installation than create returned disposes the editor', async () => {
+  for (const changed of [{ configId: 'config-2' }, { installationGeneration: '2' }]) {
+    const f = fixture();
+    const server = firstSave('versioned');
+    let created = false;
+    const request = async (path: string, init?: RequestInit) => {
+      const answer = await server.request(path, init);
+      if (init && JSON.parse(String(init.body)).action === 'create') created = true;
+      if (created && !init && !path.endsWith('preferences'))
+        return { ...answer, config: { ...(answer as { config: object }).config, ...changed } };
+      return answer;
+    };
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
+    await client.load();
+    await assert.rejects(client.save(setup), /Product installation changed/);
+    await assert.rejects(client.load(), /no longer available/);
+  }
 });
 
 test('#713: a create answer from an older receipt still reads the created configuration before saving', async () => {

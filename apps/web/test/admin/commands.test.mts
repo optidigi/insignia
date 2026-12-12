@@ -689,6 +689,30 @@ test('#713: save and create make one light identity read and hand it to the comm
   }
 });
 
+test('#713: create answers with the id alone unless the request opts in to the draft and version', async () => {
+  const full = {
+    kind: 'created' as const,
+    configId: 'config-1',
+    draftVersion: '1',
+    installationGeneration: '1',
+    draft: { version: 'm5-merchant-draft-v1' },
+  };
+  const h = deps({ configs: { create: async () => full } });
+  const send = async (headers: Record<string, string>) => {
+    const response = await handleAdminRequest(
+      request('/api/admin/products/10485042479387/config', 'POST', { action: 'create' }, headers),
+      h.services,
+      { kind: 'config', productId },
+    );
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  // A tab loaded before the opt-in parses the answer strictly: the id-only shape, exactly as before.
+  for (const headers of [{}, { 'X-Insignia-Create-Result': 'other' }])
+    assert.deepEqual(await send(headers), { kind: 'created', configId: 'config-1' });
+  assert.deepEqual(await send({ 'X-Insignia-Create-Result': 'version' }), full);
+});
+
 test('#713: a missing product, or one Shopify answers for another product, is 404 before any save or create', async () => {
   for (const answered of [null, { id: 'gid://shopify/Product/999' }])
     for (const [method, body] of [

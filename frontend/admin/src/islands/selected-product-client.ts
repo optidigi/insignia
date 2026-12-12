@@ -49,7 +49,7 @@ const journalSchema = custodyBase.extend({ setup: SelectedProductSetupSchema, dr
 const markerSchema = custodyBase.extend({ requiresReconciliation: z.literal(true) });
 const custodySchema = z.union([journalSchema, markerSchema]);
 const savedSchema = z.strictObject({ kind: z.literal('saved'), draftVersion: z.string() });
-/** #713: the create answer carries the created draft, its version and installation, so the first save needs no
+/** #713: the create answer, asked for with X-Insignia-Create-Result, carries the created draft, its version and installation, so the first save needs no
  * editor read in between. A replay of a receipt from before this answers with the config id alone. */
 const createdSchema = z.union([
   z.strictObject({
@@ -258,6 +258,7 @@ export function createSelectedProductClient(input: {
           headers: {
             'Content-Type': 'application/json',
             'Idempotency-Key': `${value.key}:create`,
+            'X-Insignia-Create-Result': 'version',
             'X-Insignia-Setup-Authority': value.authority,
           },
           body: jsonBody({ action: 'create' }),

@@ -194,10 +194,21 @@ async function bodyObject(request: Request): Promise<Record<string, unknown> | n
   }
 }
 
-function outcome(services: AdminServices, action: ConfigRejectionAction, result: CommandOutcome): Response {
+/** #713: an editor opts in to the create answer's draft, version and installation with this header. An editor
+ * loaded before it parses the id-only answer strictly, so without the header create and its replays answer as
+ * they always did. */
+const CREATE_RESULT_HEADER = 'X-Insignia-Create-Result';
+const CREATE_RESULT_VERSION = 'version';
+
+function outcome(
+  services: AdminServices,
+  action: ConfigRejectionAction,
+  result: CommandOutcome,
+  createResult = false,
+): Response {
   switch (result.kind) {
     case 'created':
-      return adminJson(201, result);
+      return adminJson(201, createResult ? result : { kind: result.kind, configId: result.configId });
     case 'saved':
       return adminJson(200, result);
     case 'accepted':
@@ -291,12 +302,12 @@ async function readProductConfig(services: AdminServices, actor: AdminActor, pro
   // #713: the view is built from this request's product read, which the service overlaps with its own reads
   // and reads no second time. A missing product still answers 404, and the service discards those reads.
   let view: Awaited<ReturnType<AdminServices['configs']['read']>>;
+  const product = configStage('product-read', () => services.catalog.get(actor, productId));
+  // The service awaits this promise itself; observing it here keeps a wrapper that drops it from leaving an
+  // unhandled rejection. The promise handed on still rejects normally.
+  product.catch(() => undefined);
   try {
-    view = await services.configs.read(
-      actor,
-      productId,
-      configStage('product-read', () => services.catalog.get(actor, productId)),
-    );
+    view = await services.configs.read(actor, productId, product);
   } catch (error) {
     if (error instanceof ConfigProductNotFoundError) return adminJson(404, { error: 'Product not found' });
     throw error;
@@ -641,6 +652,7 @@ async function handleAuthenticatedAdminRequest(
           request.headers.get('X-Insignia-Setup-Authority') ?? undefined,
           identity,
         ),
+        request.headers.get(CREATE_RESULT_HEADER) === CREATE_RESULT_VERSION,
       );
     if (
       request.method === 'POST' &&
