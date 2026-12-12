@@ -49,10 +49,22 @@ function receiptValue(value: unknown) {
     readiness: string(row.readiness),
   };
 }
-const aggregateSql = `WITH clock AS (SELECT statement_timestamp() AS at),
+/**
+ * Outbox event types that a dispatcher claims, so an old pending, failed or expired-lease row is stalled work.
+ * Empty: no outbox dispatcher exists. `publication.requested` and `m5.publication.intent` are durable intent
+ * records of a publication that completes in the request; nothing claims them and backup-expiry erases their
+ * payload at purge_after. Counting them would grow the stalled count by two per publish.
+ * Adding a type here requires granting `event_type` on outbox_events in monitor-grants.sql.
+ */
+export const DISPATCHED_OUTBOX_EVENT_TYPES: readonly string[] = [];
+const outboxStalled = (dispatched: boolean) =>
+  dispatched
+    ? `event_type=ANY($2::text[]) AND (state='failed' OR (state='leased' AND lease_until<at) OR (state='pending' AND available_at<at-$1*interval '1 second'))`
+    : 'false';
+const aggregateSql = (dispatched: boolean) => `WITH clock AS (SELECT statement_timestamp() AS at),
 stalled AS (
  SELECT count(state) AS n FROM public.outbox_events,clock
- WHERE state='failed' OR (state='leased' AND lease_until<at) OR (state='pending' AND available_at<at-$1*interval '1 second')
+ WHERE ${outboxStalled(dispatched)}
  UNION ALL SELECT count(state) FROM public.inbox_messages,clock
  WHERE state='failed' OR (state='leased' AND lease_until<at) OR (state='pending' AND received_at<at-$1*interval '1 second')
  UNION ALL SELECT count(state) FROM public.artwork_assets,clock
@@ -102,13 +114,24 @@ const boundedCount = (value: unknown) => {
   if (!/^\d{1,10}$/.test(String(value)) || Number(value) > 1_000_000_000) throw new Error('Invalid aggregate result');
   return Number(value);
 };
-export async function collectDatabaseSnapshot(client: AggregateDatabase, now = Date.now(), stalledAfterSeconds = 900) {
+export async function collectDatabaseSnapshot(
+  client: AggregateDatabase,
+  now = Date.now(),
+  stalledAfterSeconds = 900,
+  dispatchedOutboxEventTypes: readonly string[] = DISPATCHED_OUTBOX_EVENT_TYPES,
+) {
   if (!Number.isSafeInteger(stalledAfterSeconds) || stalledAfterSeconds < 60 || stalledAfterSeconds > 86400)
     throw new Error('Stalled processing policy required');
+  if (dispatchedOutboxEventTypes.some((type) => typeof type !== 'string' || !type))
+    throw new Error('Invalid dispatched outbox event type');
+  const dispatched = dispatchedOutboxEventTypes.length > 0;
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   try {
     await client.query("SET LOCAL statement_timeout='5s'");
-    const { rows } = await client.query(aggregateSql, [stalledAfterSeconds]);
+    const { rows } = await client.query(
+      aggregateSql(dispatched),
+      dispatched ? [stalledAfterSeconds, [...dispatchedOutboxEventTypes]] : [stalledAfterSeconds],
+    );
     const row = rows[0];
     const observedAt = date(row?.observed_at);
     if (!Number.isSafeInteger(observedAt) || observedAt > now + 5000 || now - observedAt > 120_000)

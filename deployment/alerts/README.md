@@ -157,7 +157,8 @@ authorized provisioning, not an applied migration. No payload columns are grante
 The exporter queries actual application tables in one repeatable-read read-only
 transaction, with a5-second statement timeout. `stalledAfterSeconds` is explicit
 (default/example900 seconds, configurable60–86400); it counts failed inbox/outbox,
-expired queue leases, dispatchable pending work beyond that age, overdue artwork
+expired queue leases, dispatchable pending work beyond that age (outbox rows only for
+the event types in `DISPATCHED_OUTBOX_EVENT_TYPES`, empty while no dispatcher exists), overdue artwork
 inspection work and stale preview WRITING claims. The age is an operator alert
 threshold and does not change retry/lease/deletion contracts. It counts actual
 privacy/retention deadlines in inbox/outbox, retained webhook obligation facts,
