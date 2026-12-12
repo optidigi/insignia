@@ -120,7 +120,8 @@ export function createSelectedProductClient(input: {
   const now = input.now ?? Date.now;
   const wait = input.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let current: ConfigView | null = null;
-  let scope: { shop: string; authority: string } | null = null;
+  /** The shop and setup authority this editor loaded, and the edit permission last observed with them. */
+  let scope: { shop: string; authority: string; canEdit: boolean } | null = null;
   let busy = false;
   let disposed = false;
   let unverified = false;
@@ -231,11 +232,12 @@ export function createSelectedProductClient(input: {
       dispose(true);
       throw new Error('Selected setup authority changed');
     }
+    if (scope) scope.canEdit = observed.canEdit === true;
     return observed;
   }
   async function load() {
     const observed = MerchantPreferencesViewSchema.parse(await request('/api/admin/preferences'));
-    scope = { shop: observed.shop, authority: observed.authority };
+    scope = { shop: observed.shop, authority: observed.authority, canEdit: observed.canEdit === true };
     const view = await refresh();
     const intent = pending(); // Scope-mismatched or malformed custody is never discarded.
     if (intent && !('setup' in intent) && observed.canEdit === true) {
@@ -460,8 +462,10 @@ export function createSelectedProductClient(input: {
     let applying = false;
     let resumed = false; // The write continues an earlier attempt of the same key.
     try {
-      const authority = await verifyAuthority();
-      if (authority.canEdit !== true) throw new Error('Edit permission required');
+      // #713: a write reads no preferences first; that serial read delayed every save. The server checks the
+      // session and edit permission before any effect, and this setup authority (X-Insignia-Setup-Authority) in the
+      // write's transaction; its 401/403 disposes this editor and clears private custody, as the read's did.
+      if (!scope.canEdit) throw new Error('Edit permission required');
       const setup = SelectedProductSetupSchema.parse(setupInput);
       if (setup.product.id !== input.productId) throw new Error('Product identity changed');
       const existing = pending();

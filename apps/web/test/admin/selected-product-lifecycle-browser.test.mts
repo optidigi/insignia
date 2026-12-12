@@ -278,11 +278,45 @@ for (const denied of [401, 403])
     await f.open();
     await editName(f.page, 'Must be cleared after denial');
     revoked = true;
-    await hostSave(f.page);
+    // A status check notices the lost session before any save.
+    await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await f.page.locator('.placement-editor').waitFor({ state: 'detached' });
     assert.ok(checks >= 1);
     assert.equal(f.mutations.length, 0);
     assert.equal(await storedIntent(f.page), null);
+    assert.equal(await f.page.getByText('Synthetic selected hoodie', { exact: true }).count(), 0);
+  });
+
+for (const denied of [401, 403])
+  test(`#713: a save the server refuses with ${denied} clears private selected state and keeps only the operation identity`, {
+    timeout: 20000,
+  }, async (t) => {
+    const f = await fixture(t);
+    const sent: string[] = [];
+    f.page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path === '/api/admin/preferences' || path === '/api/admin/products/111/config')
+        sent.push(`${request.method()} ${path.endsWith('/config') ? 'config' : 'preferences'}`);
+    });
+    // The server checks edit permission and setup authority on the write itself.
+    await f.page.route('**/api/admin/products/111/config', async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      return route.fulfill({ status: denied, json: { error: 'Current authorization required' } });
+    });
+    await f.open();
+    await editName(f.page, 'Must be cleared after denial');
+    await settleFrame(f.page);
+    sent.length = 0;
+    await hostSave(f.page);
+    await f.page.locator('.placement-editor').waitFor({ state: 'detached' });
+    await settleFrame(f.page);
+    assert.equal(sent[0], 'PUT config', 'the save is the first request after the click');
+    assert.equal(sent.includes('GET preferences'), false);
+    const marker = JSON.parse((await storedIntent(f.page))!);
+    assert.equal(marker.requiresReconciliation, true);
+    assert.equal('setup' in marker, false);
+    assert.equal('draft' in marker, false);
+    assert.equal(await f.page.getByText('Must be cleared after denial', { exact: true }).count(), 0);
     assert.equal(await f.page.getByText('Synthetic selected hoodie', { exact: true }).count(), 0);
   });
 
@@ -729,8 +763,8 @@ test('#713: the Shopify save bar focuses the frame before its Save click; that f
       ),
   );
   await new Promise((resolve) => setTimeout(resolve, 900));
-  // Only the save's own permission check, the save and its readback.
-  assert.deepEqual(requests, ['GET preferences', 'PUT config', 'GET config']);
+  // Only the save and its readback: the server checks permission and setup authority on the save itself.
+  assert.deepEqual(requests, ['PUT config', 'GET config']);
   assert.equal(
     await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
     'Saved from the Shopify save bar',

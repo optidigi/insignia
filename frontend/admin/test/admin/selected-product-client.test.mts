@@ -1080,7 +1080,7 @@ test('#713: a first save sends its create answer straight to the save, with no e
   await client.load();
   server.sent.length = 0;
   const view = await client.save(setup);
-  assert.deepEqual(server.sent, ['GET preferences', 'POST create', 'PUT save', 'GET config']);
+  assert.deepEqual(server.sent, ['POST create', 'PUT save', 'GET config']);
   const save = server.bodies.find((body) => body.action === 'save');
   assert.equal(save?.configId, 'config-1');
   assert.equal(save?.draftVersion, '1');
@@ -1117,7 +1117,7 @@ test('#713: a create answer from an older receipt still reads the created config
   await client.load();
   server.sent.length = 0;
   await client.save(setup);
-  assert.deepEqual(server.sent, ['GET preferences', 'POST create', 'GET config', 'PUT save', 'GET config']);
+  assert.deepEqual(server.sent, ['POST create', 'GET config', 'PUT save', 'GET config']);
   assert.equal(server.bodies.find((body) => body.action === 'save')?.draftVersion, '1');
 });
 
@@ -1130,6 +1130,104 @@ test('#713: when the first save after a create is rejected, the next save saves 
   await assert.rejects(client.save(setup), { status: 422 });
   server.sent.length = 0;
   await client.save({ ...setup, product: { ...setup.product, title: 'Corrected' } });
-  assert.deepEqual(server.sent, ['GET preferences', 'PUT save', 'GET config']);
+  assert.deepEqual(server.sent, ['PUT save', 'GET config']);
   assert.equal(server.bodies.filter((body) => body.action === 'create').length, 1);
 });
+
+/** #713: a product with a configuration; records each request and can answer writes with a denial. */
+function repeatSave(input: { canEdit?: boolean; denySave?: 401 | 403 } = {}) {
+  const sent: string[] = [];
+  const authorities: (string | null)[] = [];
+  let canEdit = input.canEdit ?? true;
+  let version = '1';
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) {
+      sent.push('GET preferences');
+      return { ...preferences, canEdit };
+    }
+    if (!init) {
+      sent.push('GET config');
+      return configView(version);
+    }
+    const body = JSON.parse(String(init.body));
+    sent.push(`${init.method} ${body.action}`);
+    authorities.push(new Headers(init.headers).get('X-Insignia-Setup-Authority'));
+    if (input.denySave) throw Object.assign(new Error('Edit permission required'), { status: input.denySave });
+    version = String(Number(version) + 1);
+    return { kind: 'saved', draftVersion: version };
+  };
+  return {
+    request,
+    sent,
+    authorities,
+    revoke: () => {
+      canEdit = false;
+    },
+  };
+}
+
+test('#713: a repeat save sends the save first, with no preferences read before it', async () => {
+  const f = fixture();
+  const server = repeatSave();
+  const keys = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => keys.shift()! });
+  await client.load();
+  assert.deepEqual(server.sent, ['GET preferences', 'GET config']);
+  server.sent.length = 0;
+  await client.save(setup);
+  await client.save({ ...setup, product: { ...setup.product, title: 'Second' } });
+  assert.deepEqual(server.sent, ['PUT save', 'GET config', 'PUT save', 'GET config']);
+  // The server checks the authority the editor loaded, on every write.
+  assert.deepEqual(server.authorities, [preferences.authority, preferences.authority]);
+});
+
+test('#713: without edit permission at load, or as a later status read observed, a save sends nothing', async () => {
+  const f = fixture();
+  const readOnly = repeatSave({ canEdit: false });
+  const blocked = createSelectedProductClient({ productId: product.id, storage: f.storage, request: readOnly.request, newKey: () => key });
+  await blocked.load();
+  readOnly.sent.length = 0;
+  await assert.rejects(blocked.save(setup), /Edit permission required/);
+  assert.deepEqual(readOnly.sent, []);
+  assert.equal(blocked.hasPending(), false);
+
+  const server = repeatSave();
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  server.revoke();
+  await client.peek();
+  server.sent.length = 0;
+  await assert.rejects(client.save(setup), /Edit permission required/);
+  assert.deepEqual(server.sent, []);
+  assert.equal(client.hasPending(), false);
+});
+
+for (const status of [401, 403] as const)
+  test(`#713: a save the server refuses with ${status} disposes the editor and keeps no private draft`, async () => {
+    const f = fixture();
+    const server = repeatSave({ denySave: status });
+    let cleared = 0;
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      request: server.request,
+      newKey: () => key,
+      onDenied: () => {
+        cleared++;
+      },
+    });
+    await client.load();
+    server.sent.length = 0;
+    await assert.rejects(client.save(setup), { status });
+    assert.deepEqual(server.sent, ['PUT save']);
+    assert.equal(cleared, 1);
+    const marker = JSON.parse(f.storage.getItem(`insignia:selected-product-write:v1:${preferences.shop}:${product.id}`)!);
+    assert.equal(marker.requiresReconciliation, true);
+    assert.equal(marker.key, key);
+    assert.equal('setup' in marker, false);
+    assert.equal('draft' in marker, false);
+    server.sent.length = 0;
+    await assert.rejects(client.save(setup), /Load product before saving/);
+    await assert.rejects(client.load(), /no longer available/);
+    assert.deepEqual(server.sent, []);
+  });
