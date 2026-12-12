@@ -195,6 +195,36 @@ export function createShopifyAvailabilityHoldV3Port(
     compensationAttempts = new Set<string>();
   const attemptKey = (scope: AvailabilityScope, hold: AvailabilityHoldV3) =>
     activationDigest({ scope, operationId: hold.operationId, productId: hold.before.productId });
+  // #656: each snapshot this port read, with what it read (scope, product, anchors), how many status
+  // writes the port had started by then, and its digest. Operations never overlap (`busy`), so no
+  // write runs during a read. A caller's `reuse` stands in for an identical read only while all three
+  // still match; any status write, even one refused before dispatch, ends every earlier read's reuse.
+  let statusWrites = 0;
+  const reads = new WeakMap<object, { request: string; writes: number; digest: string }>();
+  const readRequest = (scope: AvailabilityScope, productId: string, required: readonly string[]) =>
+    activationDigest({
+      shopId: scope.shopId,
+      installationGeneration: scope.installationGeneration,
+      shopifyShopId: scope.shopifyShopId,
+      appClientId: scope.appClientId,
+      productId,
+      required: [...required],
+    });
+  function reusable(
+    reuse: unknown,
+    scope: AvailabilityScope,
+    productId: string,
+    required: readonly string[],
+  ): ProductAvailabilitySnapshotV3 | null {
+    const entry = reuse !== null && typeof reuse === 'object' ? reads.get(reuse) : undefined;
+    if (!entry || entry.writes !== statusWrites || entry.request !== readRequest(scope, productId, required))
+      return null;
+    try {
+      return activationDigest(reuse) === entry.digest ? (reuse as ProductAvailabilitySnapshotV3) : null;
+    } catch {
+      return null;
+    }
+  }
   type Budget = { expires: number; clockExpires: number; expired: boolean };
   const check = (budget: Budget) => {
     if (budget.expired || performance.now() >= budget.expires || Date.parse(time()) >= budget.clockExpires) {
@@ -488,6 +518,11 @@ export function createShopifyAvailabilityHoldV3Port(
       receivedAt,
     };
     if (!validAvailabilityV3(snapshot)) return fail('provider_shape');
+    reads.set(snapshot, {
+      request: readRequest(scope, productId, required),
+      writes: statusWrites,
+      digest: activationDigest(snapshot),
+    });
     return snapshot;
   }
   function validate(scope: AvailabilityScope, hold: AvailabilityHoldV3) {
@@ -523,13 +558,16 @@ export function createShopifyAvailabilityHoldV3Port(
     scope: AvailabilityScope,
     hold: AvailabilityHoldV3,
     budget: Budget,
+    reuse?: unknown,
   ): Promise<AvailabilityObservationV3> {
     validate(scope, hold);
     if (!hold.held && hold.acquisitionAcknowledgement)
       return { kind: 'CONFLICT', current: null, acknowledgement: hold.acquisitionAcknowledgement };
     let current: ProductAvailabilitySnapshotV3;
     try {
-      current = await read(scope, hold.before.productId, budget, originalAnchors(hold));
+      current =
+        reusable(reuse, scope, hold.before.productId, originalAnchors(hold)) ??
+        (await read(scope, hold.before.productId, budget, originalAnchors(hold)));
     } catch (error) {
       // Throttling or an outage observed nothing: it is retryable, not evidence of a conflict.
       if (error instanceof ShopifyAvailabilityHoldError && TRANSIENT_READ_FAILURES.has(error.kind))
@@ -550,6 +588,7 @@ export function createShopifyAvailabilityHoldV3Port(
     beforeSend?: () => boolean,
   ): Promise<AvailabilityMutationAcknowledgementV3> {
     const status = { available: 'ACTIVE', unavailable: 'DRAFT', archived: 'ARCHIVED', unlisted: 'UNLISTED' }[state];
+    statusWrites++;
     const observedAt = time();
     const data = await execute(scope, budget, UPDATE, { product: { id: hold.before.productId, status } }, beforeSend);
     const reply = record(data.productUpdate);
@@ -623,6 +662,7 @@ export function createShopifyAvailabilityHoldV3Port(
     expected: unknown,
     beforeSend: (() => boolean) | undefined,
     budget: Budget,
+    reuse?: unknown,
   ): Promise<AvailabilityRestoreResultV3> {
     validate(scope, hold);
     if (!hold.held && hold.acquisitionAcknowledgement)
@@ -633,7 +673,11 @@ export function createShopifyAvailabilityHoldV3Port(
     const owned = hold.held ?? (hold.before.state === 'unavailable' ? hold.before : null);
     let current: ProductAvailabilitySnapshotV3;
     try {
-      current = await read(scope, hold.before.productId, budget, originalAnchors(hold));
+      // The exact-held check below runs on this pre-write read, or on the caller's own observation of
+      // this step when nothing has written since (#656).
+      current =
+        reusable(reuse, scope, hold.before.productId, originalAnchors(hold)) ??
+        (await read(scope, hold.before.productId, budget, originalAnchors(hold)));
     } catch (error) {
       // No status mutation was started: a failed pre-write read proves nothing was dispatched.
       // It observed nothing, so the receipt carries no current snapshot (#466).
@@ -752,13 +796,13 @@ export function createShopifyAvailabilityHoldV3Port(
       hold.version === 'm5-availability-hold-v3'
         ? operation((b) => acquire(scope, hold, b))
         : historical(() => legacy.acquire(scope, hold)),
-    observe: (scope, hold) =>
+    observe: (scope, hold, reuse) =>
       hold.version === 'm5-availability-hold-v3'
-        ? operation((b) => observe(scope, hold, b))
+        ? operation((b) => observe(scope, hold, b, reuse))
         : historical(() => legacy.observe(scope, hold)),
-    restore: (scope, hold, expected, beforeSend) =>
+    restore: (scope, hold, expected, beforeSend, reuse) =>
       hold.version === 'm5-availability-hold-v3'
-        ? operation((b) => restore(scope, hold, expected, beforeSend, b))
+        ? operation((b) => restore(scope, hold, expected, beforeSend, b, reuse))
         : historical(() => legacy.restore(scope, hold, expected as Parameters<typeof legacy.restore>[2], beforeSend)),
   };
 }

@@ -825,6 +825,8 @@ export function createMerchantConfigService(input: {
         draftVersion: string;
         idempotencyKey: string;
         authority?: string;
+        /** The route's own catalog read of this product for this request, read again when absent (#713, #656). */
+        product?: CatalogProduct;
       },
     ): Promise<Outcome> {
       // #468: the publish runs under this request's staff session. It starts the next step only
@@ -837,7 +839,7 @@ export function createMerchantConfigService(input: {
       if (abandoned) return abandoned;
       const stop = continuing();
       if (stop) return stop;
-      const catalogProduct = await publicationStage('product-read', () => product(actor, productId));
+      const catalogProduct = await publicationStage('product-read', () => product(actor, productId, data.product));
       if (data.authority) await core.transactions.run((tx) => currentLocked(actor, tx, data.authority));
       const allowed = new Map<string, number>();
       async function eligible(draft: MerchantDraft): ReturnType<typeof input.eligibility> {

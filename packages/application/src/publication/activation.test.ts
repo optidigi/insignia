@@ -377,7 +377,11 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
           };
         },
         observeProjection: async () => {
-          if (delayRestorationProjection && candidate.status === 'activated') clock = new Date(now.getTime() + 2000);
+          // A slow read finishes 2 s later, after the release reads started with it (#656) are checked.
+          if (delayRestorationProjection && candidate.status === 'activated') {
+            await new Promise((resolve) => setImmediate(resolve));
+            clock = new Date(now.getTime() + 2000);
+          }
           return { projection, observedAt: clock.toISOString() };
         },
         currentDay: (_candidate, at) => {

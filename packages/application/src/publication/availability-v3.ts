@@ -109,7 +109,12 @@ export type AvailabilityObservationV3 =
     }>;
 export type AnyAvailabilityObservation = VersionedAvailabilityObservation | AvailabilityObservationV3;
 export type AnyAvailabilityRestoreResult = VersionedAvailabilityRestoreResult | AvailabilityRestoreResultV3;
-/** Historical versions remain explicit. New operations default to v3. Mutations require caller-owned durable one-use claims. */
+/** Historical versions remain explicit. New operations default to v3. Mutations require caller-owned durable one-use claims.
+ *
+ * `reuse` (#656): a v3 snapshot this same port returned within the caller's current step. The port
+ * uses it in place of the identical product read that `observe` or the restore's pre-write check
+ * would make, only while it read that snapshot for the same scope, product and anchors, has started
+ * no status write since, and the snapshot is unchanged. Otherwise it reads again. */
 export interface ProductAvailabilityHoldV3Port {
   snapshot(
     scope: AvailabilityScope,
@@ -118,12 +123,17 @@ export interface ProductAvailabilityHoldV3Port {
     anchorIds?: readonly string[],
   ): Promise<AnyProductAvailabilitySnapshot>;
   acquire(scope: AvailabilityScope, hold: AnyAvailabilityHold): Promise<AnyAvailabilityObservation>;
-  observe(scope: AvailabilityScope, hold: AnyAvailabilityHold): Promise<AnyAvailabilityObservation>;
+  observe(
+    scope: AvailabilityScope,
+    hold: AnyAvailabilityHold,
+    reuse?: AnyProductAvailabilitySnapshot,
+  ): Promise<AnyAvailabilityObservation>;
   restore(
     scope: AvailabilityScope,
     hold: AnyAvailabilityHold,
     expected: AnyProductAvailabilitySnapshot,
     beforeSend?: () => boolean,
+    reuse?: AnyProductAvailabilitySnapshot,
   ): Promise<AnyAvailabilityRestoreResult>;
 }
 export const isAvailabilityV3 = (value: unknown): value is ProductAvailabilitySnapshotV3 =>

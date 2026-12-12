@@ -172,10 +172,17 @@ export interface AdminServices {
       input: { configId: string; draftVersion: string; draft: unknown; idempotencyKey: string; authority?: string },
       source?: CatalogProductIdentity,
     ): Promise<CommandOutcome>;
+    /** `input.product` is the route's own catalog read for this request (#656); publish reads none again. */
     publish(
       actor: AdminActor,
       productId: string,
-      input: { configId: string; draftVersion: string; idempotencyKey: string; authority?: string },
+      input: {
+        configId: string;
+        draftVersion: string;
+        idempotencyKey: string;
+        authority?: string;
+        product?: CatalogProduct;
+      },
     ): Promise<CommandOutcome>;
   };
 }

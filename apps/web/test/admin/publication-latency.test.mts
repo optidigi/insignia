@@ -13,9 +13,11 @@ import {
 import { activeSigningKey, automaticSigning, type SigningKeyRow } from './support/automatic-signing.mts';
 import {
   database,
+  FIRST_PUBLICATION_ROUNDS,
   firstPublication,
   LARGEST_STEP_ROUNDS,
   latencyMs,
+  PRODUCTION_ROUND_MS,
   type Preparation,
   releaseModel,
   VIRTUAL_CALL_MS,
@@ -42,6 +44,55 @@ test('first publication stops before the policy write if registration disappears
     assert.equal(f.calls.get('metafield write'), 2, 'no policy write after registration evidence disappears');
     assert.equal(response.status, 202);
     assert.equal((await response.json()).state, 'OPERATOR_HOLD');
+    assert.equal(f.status(), 'DRAFT');
+  } finally {
+    await core.close();
+  }
+});
+
+test('#656: a product reactivated right after the acquisition readback the hold check reuses gets no field write', {
+  skip: !database,
+  timeout: 120000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  try {
+    const f = await firstPublication(core);
+    let heldReads = 0;
+    f.beforeCall((label) => {
+      // The DRAFT write's readback is two product reads; the next one starts the first field
+      // step's own hold check. The merchant reactivates the product in between.
+      if (f.calls.get('product status write') !== 1 || label !== 'product availability read') return;
+      if (++heldReads === 3) f.setStatus('ACTIVE');
+    });
+    const response = await f.publish('m5-656-reactivated-after-acquisition');
+    assert.equal(heldReads >= 3, true);
+    assert.equal(f.calls.get('metafield write') ?? 0, 0, 'no field write without a fresh held observation');
+    assert.equal(response.status, 202);
+    assert.equal((await response.json()).state, 'OPERATOR_HOLD');
+    assert.equal(f.calls.get('product status write'), 1, 'the merchant change is left as it is');
+  } finally {
+    await core.close();
+  }
+});
+
+test('#656: a sales channel removed after the observation the restore reuses is re-held, not published', {
+  skip: !database,
+  timeout: 120000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  try {
+    const f = await firstPublication(core);
+    f.beforeCall((label) => {
+      // Between the restore's reused held observation and its ACTIVE write (the second status write;
+      // a call is counted after this hook).
+      if (label === 'product status write' && f.calls.get('product status write') === 1) f.unpublish(304);
+    });
+    const response = await f.publish('m5-656-unpublished-before-restore');
+    assert.equal(response.status, 202);
+    // The activated publication's restore is held for the operator (spec §3.1).
+    assert.equal((await response.json()).state, 'RESTORATION_CONFLICT');
+    // DRAFT hold, ACTIVE restore, then the one compensating DRAFT re-hold after the exact readback.
+    assert.equal(f.calls.get('product status write'), 3);
     assert.equal(f.status(), 'DRAFT');
   } finally {
     await core.close();
@@ -121,6 +172,9 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     t.diagnostic(
       `latency ${latencyMs} ms/call: ${elapsed} ms, ${rounds} serial provider rounds, ${total} calls ${JSON.stringify(budget)}`,
     );
+    t.diagnostic(
+      `at production's ~${PRODUCTION_ROUND_MS} ms a round: ${rounds * PRODUCTION_ROUND_MS} ms of provider wait`,
+    );
     // #468: the step margin must cover the largest single step (one publication or activation advance).
     const largest = steps.reduce((max, entry) => (entry.rounds > max.rounds ? entry : max));
     t.diagnostic(`steps ${JSON.stringify(steps.map((entry) => `${entry.kind[0]}${entry.rounds}r/${entry.ms}ms`))}`);
@@ -136,7 +190,16 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     // A held-product observation reads its four sales channels together, and is not repeated
     // between two field writes. Before #436 this publication took 146 rounds.
     // The shop currency and subscription reads before the command are independent: one round.
-    assert.ok(rounds <= 69, `${rounds} rounds ${JSON.stringify(budget)}`);
+    // #656 O1 (69 rounds before): publish reuses the route's product read; the hold check after
+    // acquisition reuses its held readback, and the restore's pre-write check the observation just
+    // before it; an activation decision observes the hold once; independent release, projection,
+    // snapshot and hold reads run together.
+    assert.ok(rounds <= FIRST_PUBLICATION_ROUNDS, `${rounds} rounds ${JSON.stringify(budget)}`);
+    assert.equal(calls.get('product read'), 1, 'publish reuses the route product read');
+    // Eleven availability observations, each bracketing its channel reads with two product reads.
+    // Before O1 there were fourteen: the hold check right after acquisition, the activation's first
+    // hold check and the restore's pre-write read repeated a read with no write since.
+    assert.equal(calls.get('product availability read'), 22, JSON.stringify(budget));
 
     // A denial is never reused: the next request reads the subscription again and proceeds.
     const read = () => calls.get('subscription read') ?? 0;
