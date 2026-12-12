@@ -105,10 +105,7 @@ for (const [code, rest, text] of actionable)
     const acknowledged = f.page.waitForResponse((entry) => entry.request().method() === 'PUT');
     await hostSave(f.page);
     assert.equal((await acknowledged).status(), 200);
-    await f.page
-      .getByText('Draft saved.', { exact: true })
-      .first()
-      .waitFor();
+    await f.page.getByText('Draft saved.', { exact: true }).first().waitFor();
     assert.equal(await f.page.getByText(text, { exact: true }).count(), 0, 'A successful save clears the rejection');
     assert.equal(f.read().selectedSetup?.product.views[0]?.placements[0]?.name, 'Corrected edit');
     assert.equal(rejecting.keys.length, 2);
