@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MerchantDraftSchema } from '@insignia/contracts';
+import { MerchantDraftSchema, type VersionedMethodConfiguration } from '@insignia/contracts';
 import type { Page } from 'playwright';
+import { reconcileSelectedMethodSetup } from '../../src/server/selected-method-reconciliation.ts';
 import { required } from './support/fixtures.mts';
 import {
   catalog,
@@ -67,6 +68,114 @@ test('a publish paused by changed defaults shows the saved draft without an unsa
   assert.equal(
     f.mutations.some((entry) => entry.method === 'POST'),
     false,
+  );
+  assert.equal(await storedIntent(f.page), null);
+});
+
+/** #914: the save stores each library-bound Method the way the server does, reconciled against `library`. */
+async function reconcileSaves(page: Page, library: VersionedMethodConfiguration[]) {
+  await page.route('**/api/admin/products/111/config', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const body = route.request().postDataJSON();
+    const saved = MerchantDraftSchema.parse(body.draft);
+    let selected = required(saved.selectedSetup);
+    for (const id of new Set(Object.values(selected.methodBindings).map((binding) => binding.catalogMethodId)))
+      selected = reconcileSelectedMethodSetup(
+        selected,
+        id,
+        library.find((entry) => entry.configuration.id === id) ?? null,
+        saved.shopCurrency,
+      );
+    return route.fallback({ postData: JSON.stringify({ ...body, draft: { ...saved, selectedSetup: selected } }) });
+  });
+}
+/** A first setup on a product with no configuration: one view, one placement, the library Method. Not saved. */
+async function buildFirstSetup(page: Page) {
+  await page.locator('[data-outline-add-view]').click();
+  const picker = page.locator('s-modal').filter({ has: page.locator('.placement-image-picker') });
+  const choice = picker.locator('button.placement-image-choice').first();
+  await choice.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const input = document.querySelector('.placement-image-picker button.placement-image-choice');
+    return input instanceof HTMLButtonElement && !input.disabled;
+  });
+  await choice.click();
+  await picker.getByRole('button', { name: 'Add view', exact: true }).click();
+  await picker.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Add placement', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Choose methods', exact: true }).click();
+  const manager = page.locator('s-modal[data-method-dialog]').filter({ has: page.locator('.pm-manager') });
+  await manager.getByRole('checkbox', { name: 'Printing', exact: true }).check();
+  await manager.getByRole('button', { name: 'Done', exact: true }).click();
+  await manager.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Measure image', exact: true }).click();
+  await page.getByText('Enter point coordinates').first().click();
+  for (const [name, value] of [
+    ['measurement-a-x', '10'],
+    ['measurement-a-y', '10'],
+    ['measurement-b-x', '60'],
+    ['measurement-b-y', '10'],
+    ['reference-length', '40'],
+  ])
+    await page
+      .locator(`:is(s-number-field, s-text-field)[name="${name}"]`)
+      .evaluate((field: HTMLInputElement, next) => {
+        field.value = next;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }, value);
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.locator('.placement-measure-controls').waitFor({ state: 'detached' });
+}
+
+test('#914: publishing a new unsaved setup saves and publishes it with one confirm', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { absent: true });
+  await reconcileSaves(f.page, catalog.methods);
+  await f.open();
+  await buildFirstSetup(f.page);
+  assert.equal(f.mutations.length, 0);
+  const modal = await openPublication(f.page);
+  await modal.locator('s-button[slot="primary-action"]').click();
+  await modal.waitFor({ state: 'hidden' });
+  await f.page.waitForFunction(
+    () =>
+      sessionStorage.getItem(
+        'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
+      ) === null,
+  );
+  assert.deepEqual(
+    f.mutations.map((entry) => `${entry.method} ${JSON.parse(entry.body).action}`),
+    ['POST create', 'PUT save', 'POST publish'],
+  );
+  assert.equal(
+    await f.page.getByText('Inherited defaults changed. Review the saved changes before publishing again.').count(),
+    0,
+  );
+  assert.equal(await storedIntent(f.page), null);
+});
+
+test('#914: a first publish whose save applies a changed library price still shows the review notice', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { absent: true });
+  // The library price changed after the editor read it; the save applies the new inherited price.
+  const changed = structuredClone(catalog.methods);
+  const method = required(changed[0]);
+  method.version = '2';
+  method.configuration.amount = '4.00';
+  await reconcileSaves(f.page, changed);
+  await f.open();
+  await buildFirstSetup(f.page);
+  const modal = await openPublication(f.page);
+  await modal.locator('s-button[slot="primary-action"]').click();
+  await f.page
+    .locator('s-banner')
+    .filter({ hasText: 'Inherited defaults changed. Review the saved changes before publishing again.' })
+    .waitFor();
+  assert.deepEqual(
+    f.mutations.map((entry) => `${entry.method} ${JSON.parse(entry.body).action}`),
+    ['POST create', 'PUT save'],
   );
   assert.equal(await storedIntent(f.page), null);
 });
