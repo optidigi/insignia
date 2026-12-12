@@ -121,6 +121,8 @@ export interface ProductEditorAdapter {
   shopifyDraft?: boolean;
   hasPublished?: boolean;
   setupCopyAllowed?: boolean;
+  /** The plan is known and lacks setup copying, so the disabled action names Insignia Pro. */
+  setupCopyUpgrade?: boolean;
   /** Whether the plan includes orders without artwork; null or omitted while unknown. */
   logoLaterAllowed?: boolean | null;
   publicationBlocked?: boolean;
@@ -2932,8 +2934,17 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               disabled={adapter.setupCopyAllowed === false || !product.views.length || calibrationEditing}
               onClick={openSetupCopy}
             >
-              {translateUi('editor:placementWorkflowPreview.copySetupToProducts')}
+              {translateUi(
+                adapter.setupCopyUpgrade
+                  ? 'editor:placementWorkflowPreview.copySetupToProductsProOnly'
+                  : 'editor:placementWorkflowPreview.copySetupToProducts',
+              )}
             </s-button>
+            {adapter.setupCopyUpgrade && (
+              <s-button href="/admin/settings/billing">
+                {translateUi('editor:placementWorkflowPreview.seePlansInBilling')}
+              </s-button>
+            )}
             <s-button
               tone="critical"
               disabled={!dirty || !!adapter.readOnly || writeBusy || adapter.pending()}
@@ -3756,11 +3767,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       {translateUi('editor:placementWorkflowPreview.addYourFirstProductView')}
                     </s-heading>
                     <p class="placement-start-description">
-                      {translateUi(
-                        'editor:placementWorkflowPreview.aViewIsAProductPhotoSuchAsTheFrontOrBackNextMarkWhereCustomersCanAddArtwork',
-                      )}
+                      {translateUi('editor:placementWorkflowPreview.chooseAProductPhotoToGetStarted')}
                     </p>
-                    <s-text color="subdued">{translateUi('editor:placementWorkflowPreview.publishNeedsView')}</s-text>
                     <s-button variant="primary" onClick={() => openViewDialog()}>
                       {translateUi('editor:placementWorkflowPreview.addView')}
                     </s-button>

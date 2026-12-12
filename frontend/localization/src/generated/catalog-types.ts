@@ -805,7 +805,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.approximateDimensions': { height: string; width: string };
   'editor:placementWorkflowPreview.areaScale': object;
   'editor:placementWorkflowPreview.artworkArea': object;
-  'editor:placementWorkflowPreview.aViewIsAProductPhotoSuchAsTheFrontOrBackNextMarkWhereCustomersCanAddArtwork': object;
   'editor:placementWorkflowPreview.basedOnYourImageMeasurement': object;
   'editor:placementWorkflowPreview.cancel': object;
   'editor:placementWorkflowPreview.cancelDrawing': object;
@@ -818,6 +817,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.chooseAMethodBeforeOfferingThisPlacement': object;
   'editor:placementWorkflowPreview.chooseAnImageForThisView': object;
   'editor:placementWorkflowPreview.chooseAnImageForThisViewBeforeSettingAMovementArea': object;
+  'editor:placementWorkflowPreview.chooseAProductPhotoToGetStarted': object;
   'editor:placementWorkflowPreview.chooseCustomerOptionsForPlacement': object;
   'editor:placementWorkflowPreview.chooseImage': object;
   'editor:placementWorkflowPreview.chooseImageForCopiedView': object;
@@ -858,6 +858,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.copyPlacement': object;
   'editor:placementWorkflowPreview.copyPlacementToAnotherView': object;
   'editor:placementWorkflowPreview.copySetupToProducts': object;
+  'editor:placementWorkflowPreview.copySetupToProductsProOnly': object;
   'editor:placementWorkflowPreview.copyToAnotherView': object;
   'editor:placementWorkflowPreview.currentSelectionIsHiddenBySearch': object;
   'editor:placementWorkflowPreview.customerMovementDetails': object;
@@ -1044,7 +1045,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publishErrors.storageError': object;
   'editor:placementWorkflowPreview.publishHeadings.finishSetup': object;
   'editor:placementWorkflowPreview.publishHeadings.publishSetup': object;
-  'editor:placementWorkflowPreview.publishNeedsView': object;
   'editor:placementWorkflowPreview.publishPreview': object;
   'editor:placementWorkflowPreview.publishQuestions.publishPreview': object;
   'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview': object;
@@ -1794,6 +1794,8 @@ export interface AdminMessageTable {
   'orders:actions.downloadArtwork': object;
   'orders:actions.firstPage': object;
   'orders:actions.productionSheets': object;
+  'orders:actions.productionToolsProOnly': object;
+  'orders:actions.seePlansInBilling': object;
   'orders:actions.selectAllShown': object;
   'orders:actions.selected': { count: number; formattedCount: string };
   'orders:actions.selectedOnPage': { count: number; formattedCount: string };
