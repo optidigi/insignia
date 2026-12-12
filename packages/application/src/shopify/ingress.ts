@@ -25,7 +25,8 @@ export interface ShopifyWebhookIngressPort {
 }
 
 export interface ShopifyWebhookQueuePort {
-  /** Resolve only after enqueue or matching existing job ID/data is confirmed durably. */
+  /** Resolve only after enqueue or matching existing job ID/data is confirmed durably. A failed job also
+   * resolves `already_enqueued` when the purchase recovery pass owns its order receipt's remaining attempts. */
   ensureEnqueued(input: {
     inboxId: string;
     shopDomain: string;
