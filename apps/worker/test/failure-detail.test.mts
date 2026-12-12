@@ -278,3 +278,55 @@ test('a receipt recovery that is busy warns while attempts remain and errors on 
   await Promise.all(reported);
   assert.deepEqual(levels, [WARN, ERROR]);
 });
+
+test('a receipt recovery that fails warns while attempts remain and errors on its last one (#903)', async () => {
+  const { lines, levels, report } = reporter(null);
+  let attempts = 0;
+  const reported: Promise<void>[] = [];
+  const hint = () => ({
+    inboxId: '5fec2a39-0000-4000-8000-000000000003',
+    shopId,
+    installationGeneration: '2',
+    orderId: 'gid://shopify/Order/1',
+    apiVersion: '2026-07',
+    topic: 'orders/paid',
+    status: 'leased',
+    attempts,
+    nextAttemptAt: null,
+  });
+  const runner = createPurchaseRunner({
+    core: durableCoreFixture({
+      purchases: {
+        selectPurchaseRecoveryHints: async () => [hint()],
+        claimPurchaseReconciliationHint: async () => ({
+          ...hint(),
+          claimToken: '5fec2a39-0000-4000-8000-000000000004',
+        }),
+        failPurchaseReconciliation: async () => {},
+      },
+    }),
+    orders: {
+      read: async () => {
+        throw new ShopifyOrderReadError('order_changed');
+      },
+    },
+    onError: (errorClass, failure) => {
+      reported.push(report(errorClass, failure));
+    },
+  });
+  // The claim counts the attempt it reserves: the receipt's last attempt is PURCHASE_RECEIPT_ATTEMPTS.
+  for (const attempt of [1, PURCHASE_RECEIPT_ATTEMPTS - 1, PURCHASE_RECEIPT_ATTEMPTS]) {
+    attempts = attempt;
+    await runner.recover();
+  }
+  await Promise.all(reported);
+  assert.deepEqual(levels, [WARN, WARN, ERROR]);
+  assert.deepEqual(lines[2], {
+    event: 'queue_job_rejected',
+    errorClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+    shopId,
+    installationGeneration: '2',
+    failureKind: 'order_read.order_changed',
+    credentialState: 'absent',
+  });
+});

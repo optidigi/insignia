@@ -283,7 +283,8 @@ async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
   await queue.work({ processInbox: process, refreshCredential: async () => undefined });
   const handler = required(boss.workers.get(WEBHOOK_QUEUE));
   const inboxId = randomUUID();
-  const attempt = (retryCount: number) =>
+  // `retryLimit` is the job's own, stored when it was sent; it may differ from the current QUEUE_POLICY.
+  const attempt = (retryCount: number, retryLimit: number = QUEUE_POLICY.retryLimit) =>
     handler([
       {
         id: inboxId,
@@ -291,7 +292,7 @@ async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
         state: 'active',
         data: { inboxId },
         retryCount,
-        retryLimit: QUEUE_POLICY.retryLimit,
+        retryLimit,
         signal: new AbortController().signal,
       },
     ]);
@@ -400,6 +401,80 @@ test('the last queue attempt of an exhausted receipt keeps the final failure: th
   const counted = await metrics();
   assert.match(counted, /insignia_inbox_processing_total\{outcome="failure"\} 1/);
   assert.match(counted, /insignia_queue_attempt_total\{outcome="failure"\} 1/);
+  await stop();
+});
+
+test("only the job's own last attempt hands a receipt over, whatever its stored retry limit (#903)", async () => {
+  const shopId = randomUUID();
+  const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
+  const { lines, attempt, metrics, stop } = await webhookWorker(async () => {
+    throw new PurchaseReceiptFailure(
+      target,
+      new ShopifyOrderReadError('order_changed'),
+      'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      false,
+    );
+  });
+  // One attempt before the last: the job fails, so pg-boss retries it.
+  await assert.rejects(attempt(QUEUE_POLICY.retryLimit - 1), /Webhook processing failed/);
+  // The last attempt hands the receipt over: the job completes.
+  await attempt(QUEUE_POLICY.retryLimit);
+  // A job sent under another policy keeps its own limit: neither QUEUE_POLICY's last attempt nor its own
+  // second to last is its last, and only its own last hands the receipt over.
+  const stored = QUEUE_POLICY.retryLimit + 2;
+  await assert.rejects(attempt(QUEUE_POLICY.retryLimit, stored), /Webhook processing failed/);
+  await assert.rejects(attempt(stored - 1, stored), /Webhook processing failed/);
+  await attempt(stored, stored);
+  const shorter = QUEUE_POLICY.retryLimit - 1;
+  await attempt(shorter, shorter);
+  assert.deepEqual(
+    lines.map((line) => [line.level, line.attempt]),
+    [
+      [40, QUEUE_POLICY.retryLimit - 1],
+      [40, QUEUE_POLICY.retryLimit],
+      [40, QUEUE_POLICY.retryLimit],
+      [40, stored - 1],
+      [40, stored],
+      [40, shorter],
+    ],
+  );
+  const counted = await metrics();
+  assert.match(counted, /insignia_inbox_processing_total\{outcome="failure"\} 3/);
+  assert.match(counted, /insignia_inbox_processing_total\{outcome="deferred"\} 3/);
+  assert.match(counted, /insignia_queue_attempt_total\{outcome="retry"\} 3/);
+  assert.doesNotMatch(counted, /insignia_queue_attempt_total\{outcome="failure"\}/);
+  await stop();
+});
+
+test("a receipt's own last attempt logs an error on any queue attempt; the job still retries (#903)", async () => {
+  const shopId = randomUUID();
+  const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
+  let final = true;
+  const { lines, inboxId, attempt, metrics, stop } = await webhookWorker(async () => {
+    throw new PurchaseReceiptFailure(
+      target,
+      new ShopifyOrderReadError('order_changed'),
+      'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      final,
+    );
+  });
+  await assert.rejects(attempt(0), /Webhook processing failed/);
+  final = false;
+  await assert.rejects(attempt(0), /Webhook processing failed/);
+  const failure = {
+    event: 'webhook_process_failed',
+    inboxId,
+    shopId,
+    installationGeneration: '3',
+    errorClass: 'ProcessingError',
+    failureKind: 'order_read.order_changed',
+    attempt: 0,
+  };
+  assert.deepEqual(lines, [
+    { level: 50, ...failure },
+    { level: 40, ...failure },
+  ]);
+  assert.match(await metrics(), /insignia_queue_attempt_total\{outcome="retry"\} 2/);
   await stop();
 });
 
