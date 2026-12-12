@@ -290,6 +290,12 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
         onDenied: () => {
           if (version === requestVersion.current) denied();
         },
+        // A status read or a refused write can observe edit permission change; the editor follows it.
+        onEditPermission: (value) => {
+          if (version !== requestVersion.current) return;
+          canEdit.current = value;
+          renderMetadata((count) => count + 1);
+        },
         request: async (path, init, resendValidityMs) => {
           const value = await authenticatedJson<unknown>(path, init, false, resendValidityMs);
           if (path === '/api/admin/preferences') observed.current = MerchantPreferencesViewSchema.parse(value);

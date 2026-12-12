@@ -16,6 +16,7 @@ const EVENTS = new Set([
   'worker_stopped',
   'worker_start_failed',
   'webhook_enqueued',
+  'webhook_receipt_handed_over',
   'webhook_process_ok',
   'webhook_process_deferred',
   'webhook_process_failed',
@@ -57,6 +58,9 @@ export type RuntimeEvent =
   | 'worker_stopped'
   | 'worker_start_failed'
   | 'webhook_enqueued'
+  /** Info: a duplicate delivery found the webhook job failed and was acknowledged, because the purchase
+   * recovery pass owns the order receipt (#903, #910). Names the inbox id only. */
+  | 'webhook_receipt_handed_over'
   | 'webhook_process_ok'
   /** Info: the attempt left the delivery for a later attempt (not due, held or unverified); not processed. */
   | 'webhook_process_deferred'

@@ -11,7 +11,11 @@ import { sha256CanonicalJson } from '../src/hash/canonical.js';
 import { createDurableCore } from '../src/index.js';
 import { PgAcceptedQuoteRepository } from '../src/repositories/accepted-quote.js';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
-import { createPurchaseRepository, webhookIdParsingSupported } from '../src/repositories/purchase.js';
+import {
+  createPurchaseRepository,
+  PURCHASE_RECEIPT_ATTEMPTS,
+  webhookIdParsingSupported,
+} from '../src/repositories/purchase.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 import { purchaseFixture, unverifiedCustomizedLine } from './support/purchase-fixture.js';
@@ -536,6 +540,174 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         attempts: 12,
         last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
       });
+    } finally {
+      await core.close();
+    }
+  });
+  const handoffState = async (inboxId: string) =>
+    (
+      await sql<{
+        queue_handoff_state: string;
+      }>`SELECT queue_handoff_state FROM shopify_webhook_deliveries WHERE inbox_id=${inboxId}::uuid`.execute(db)
+    ).rows[0]?.queue_handoff_state;
+  it('a failed queue job leaves an order receipt with attempts left to the recovery pass (#903)', async () => {
+    const input = await observation(),
+      repo = createPurchaseRepository(db),
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      const id = await orderReceipt(core, input);
+      // A duplicate delivery finds the job failed: before any attempt, and with one attempt left.
+      for (const row of [
+        { state: 'pending', attempts: 0, last_error_class: null },
+        { state: 'failed', attempts: 11, last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE' },
+      ]) {
+        while ((await receiptRow(id))!.attempts < row.attempts) {
+          await failAttempt(repo, id);
+          await retryDue(id);
+        }
+        expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('already_enqueued');
+        expect(await handoffState(id)).toBe('confirmed');
+        expect(await receiptRow(id)).toEqual(row);
+        expect(await selected(repo, id)).toBe(true);
+      }
+      // The receipt's last attempt: now the failed job exhausts it, as before.
+      expect(await failAttempt(repo, id)).toBe(12);
+      expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('exhausted');
+      expect(await handoffState(id)).toBe('exhausted');
+      expect(await receiptRow(id)).toEqual({
+        state: 'failed',
+        attempts: 12,
+        last_error_class: 'webhook_queue_exhausted',
+      });
+      let calls = 0;
+      expect(
+        await core.webhooks.withQueueHandoff(id, async () => {
+          calls++;
+          return 'enqueued';
+        }),
+      ).toBe('exhausted');
+      expect(calls).toBe(0);
+    } finally {
+      await core.close();
+    }
+  });
+  it('a failed queue job still exhausts a processed receipt, and a missing job any receipt (#903)', async () => {
+    const input = await observation(),
+      repo = createPurchaseRepository(db),
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      const processed = await orderReceipt(core, input);
+      const claim = await repo.claimPurchaseReconciliationHint(processed);
+      requirePurchase(await repo.reconcile({ ...input, inboxId: processed, claimToken: claim!.claimToken }));
+      expect(await core.webhooks.withQueueHandoff(processed, async () => 'exhausted')).toBe('exhausted');
+      expect(await handoffState(processed)).toBe('exhausted');
+      expect(await receiptRow(processed)).toEqual({ state: 'processed', attempts: 1, last_error_class: null });
+
+      const missing = await orderReceipt(core, await observation());
+      expect(await core.webhooks.withQueueHandoff(missing, async () => 'missing')).toBe('missing');
+      expect(await handoffState(missing)).toBe('exhausted');
+      expect(await receiptRow(missing)).toEqual({
+        state: 'failed',
+        attempts: 0,
+        last_error_class: 'webhook_queue_missing',
+      });
+      expect(await selected(repo, missing)).toBe(false);
+    } finally {
+      await core.close();
+    }
+  });
+  it('a failed queue job leaves a receipt whose last attempt holds a live lease to that attempt (#910)', async () => {
+    const repo = createPurchaseRepository(db),
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      /** A receipt with its 12th and last attempt claimed and in flight. */
+      const lastAttempt = async (input: PurchaseObservation) => {
+        const id = await orderReceipt(core, input);
+        while ((await receiptRow(id))!.attempts < PURCHASE_RECEIPT_ATTEMPTS - 1) {
+          await failAttempt(repo, id);
+          await retryDue(id);
+        }
+        const claim = await repo.claimPurchaseReconciliationHint(id);
+        expect(claim?.attempts).toBe(PURCHASE_RECEIPT_ATTEMPTS);
+        // A duplicate delivery finds the job failed: the attempt in flight keeps the receipt.
+        expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('already_enqueued');
+        expect(await handoffState(id)).toBe('confirmed');
+        expect(await receiptRow(id)).toEqual({
+          state: 'leased',
+          attempts: PURCHASE_RECEIPT_ATTEMPTS,
+          last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+        });
+        return { id, claimToken: claim!.claimToken };
+      };
+      // The attempt then fails for the last time, as it would have without the duplicate delivery.
+      const failing = await lastAttempt(await observation());
+      await repo.failPurchaseReconciliation({
+        inboxId: failing.id,
+        claimToken: failing.claimToken,
+        failureClass: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      });
+      expect(await receiptRow(failing.id)).toEqual({
+        state: 'failed',
+        attempts: PURCHASE_RECEIPT_ATTEMPTS,
+        last_error_class: 'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      });
+      // Nothing retries it now, so the next duplicate delivery exhausts it.
+      expect(await core.webhooks.withQueueHandoff(failing.id, async () => 'exhausted')).toBe('exhausted');
+      expect(await receiptRow(failing.id)).toEqual({
+        state: 'failed',
+        attempts: PURCHASE_RECEIPT_ATTEMPTS,
+        last_error_class: 'webhook_queue_exhausted',
+      });
+      // Or the attempt succeeds.
+      const input = await observation();
+      const succeeding = await lastAttempt(input);
+      requirePurchase(await repo.reconcile({ ...input, inboxId: succeeding.id, claimToken: succeeding.claimToken }));
+      expect(await receiptRow(succeeding.id)).toEqual({
+        state: 'processed',
+        attempts: PURCHASE_RECEIPT_ATTEMPTS,
+        last_error_class: null,
+      });
+      // A last attempt whose lease expired is not in flight: the failed job exhausts the receipt.
+      const expired = await lastAttempt(await observation());
+      await sql`UPDATE inbox_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE id=${expired.id}::uuid`.execute(
+        db,
+      );
+      expect(await core.webhooks.withQueueHandoff(expired.id, async () => 'exhausted')).toBe('exhausted');
+      expect(await handoffState(expired.id)).toBe('exhausted');
+      expect(await receiptRow(expired.id)).toEqual({
+        state: 'failed',
+        attempts: PURCHASE_RECEIPT_ATTEMPTS,
+        last_error_class: 'webhook_queue_exhausted',
+      });
+    } finally {
+      await core.close();
+    }
+  });
+  it('a failed queue job exhausts a receipt the recovery pass never claims, with attempts left (#910)', async () => {
+    const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      const exhausted = async (id: string, before: { state: string; attempts: number }) => {
+        expect(await core.webhooks.withQueueHandoff(id, async () => 'exhausted')).toBe('exhausted');
+        expect(await handoffState(id)).toBe('exhausted');
+        expect(await receiptRow(id)).toEqual({
+          ...before,
+          state: 'failed',
+          last_error_class: 'webhook_queue_exhausted',
+        });
+      };
+      // Its installation was deactivated.
+      const uninstalled = await observation();
+      const inactive = await orderReceipt(core, uninstalled);
+      await sql`UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=${uninstalled.order.shopId}`.execute(
+        db,
+      );
+      await exhausted(inactive, { state: 'pending', attempts: 0 });
+      // The recovery pass found its body unusable and closed it (as #495 leaves it).
+      const unusable = await orderReceipt(core, await observation());
+      await sql`UPDATE inbox_messages SET state='failed',last_error_class='RECEIPT_BODY_UNUSABLE' WHERE id=${unusable}::uuid`.execute(
+        db,
+      );
+      await exhausted(unusable, { state: 'failed', attempts: 0 });
     } finally {
       await core.close();
     }

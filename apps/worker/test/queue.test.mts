@@ -2,12 +2,17 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
-import { PurchaseStateError } from '@insignia/database';
+import {
+  PURCHASE_RECEIPT_ATTEMPTS,
+  PURCHASE_RECEIPT_RETRY_BASE_SECONDS,
+  PURCHASE_RECEIPT_RETRY_CAP_SECONDS,
+  PurchaseStateError,
+} from '@insignia/database';
 import { createObservability } from '@insignia/observability';
 import { ShopifyOrderReadError } from '@insignia/shopify';
 import type { Request as BossRequest, SendOptions } from 'pg-boss';
-import { WorkerTargetFailure } from '../dist/failure-detail.js';
-import { QUEUE_POLICY } from '../dist/queue-contract.js';
+import { PurchaseReceiptFailure, WorkerTargetFailure } from '../dist/failure-detail.js';
+import { QUEUE_POLICY, WEBHOOK_JOB_RETRY_DELAY_SECONDS } from '../dist/queue-contract.js';
 import {
   createPgBossRuntime,
   type QueueAdapter,
@@ -124,6 +129,39 @@ test('enqueue confirms exact inbox identity, including completed job replay', as
   assert.deepEqual(required(boss.jobs.get(inboxId)).data, { inboxId });
   assert.equal(await queue.schemaVersion(), 48);
   await queue.stop();
+});
+
+test('a webhook job carries the order receipt backoff base as its retry delay (#794)', async () => {
+  const boss = fakeBoss();
+  const queue = createPgBossRuntime({ webhookHandoff: queueBoundaryHandoff, boss });
+  const inboxId = randomUUID();
+  await queue.start();
+  await queue.ensureWebhookEnqueued(inboxId);
+  assert.deepEqual(
+    boss.calls.filter((call) => Array.isArray(call) && call[0] === 'send'),
+    [['send', WEBHOOK_QUEUE, { inboxId }, { id: inboxId, retryDelay: PURCHASE_RECEIPT_RETRY_BASE_SECONDS }]],
+  );
+  await queue.stop();
+});
+
+test('no queue retry of an order receipt is due before the receipt (#794)', () => {
+  assert.equal(WEBHOOK_JOB_RETRY_DELAY_SECONDS, PURCHASE_RECEIPT_RETRY_BASE_SECONDS);
+  // pg-boss 12 (plans.js, failJobs): with backoff the next start is
+  // LEAST(retry_delay_max, retry_delay * (2^LEAST(16, retry_count + 1) / 2 * (1 + random()))); the queue
+  // sets no maximum. Its earliest value is the random() = 0 case.
+  const earliestQueueRetry = (retryDelay: number, retryCount: number) =>
+    retryDelay * (2 ** Math.min(16, retryCount + 1) / 2);
+  // failPurchaseReconciliation: after attempt n the receipt waits LEAST(cap, base * 2^(n - 1)).
+  const receiptWait = (attempts: number) =>
+    Math.min(PURCHASE_RECEIPT_RETRY_CAP_SECONDS, PURCHASE_RECEIPT_RETRY_BASE_SECONDS * 2 ** (attempts - 1));
+  // Queue attempt k (retryCount k) is receipt attempt k + 1 when only the queue has attempted it; a
+  // recovery-pass attempt in between only moves the receipt later, and that retry then defers.
+  for (let retryCount = 0; retryCount < QUEUE_POLICY.retryLimit; retryCount++) {
+    assert.ok(retryCount + 1 < PURCHASE_RECEIPT_ATTEMPTS);
+    assert.ok(earliestQueueRetry(WEBHOOK_JOB_RETRY_DELAY_SECONDS, retryCount) >= receiptWait(retryCount + 1));
+    // The queue's own 2 s delay was always early: this is the mismatch #794 removes.
+    assert.ok(2 * (2 ** Math.min(16, retryCount + 1) / 2) * 2 < receiptWait(retryCount + 1));
+  }
 });
 
 test('omitted durable handoff port fails closed before any job inspection or send', async () => {
@@ -245,7 +283,8 @@ async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
   await queue.work({ processInbox: process, refreshCredential: async () => undefined });
   const handler = required(boss.workers.get(WEBHOOK_QUEUE));
   const inboxId = randomUUID();
-  const attempt = (retryCount: number) =>
+  // `retryLimit` is the job's own, stored when it was sent; it may differ from the current QUEUE_POLICY.
+  const attempt = (retryCount: number, retryLimit: number = QUEUE_POLICY.retryLimit) =>
     handler([
       {
         id: inboxId,
@@ -253,11 +292,17 @@ async function webhookWorker(process: () => Promise<'deferred' | undefined>) {
         state: 'active',
         data: { inboxId },
         retryCount,
-        retryLimit: QUEUE_POLICY.retryLimit,
+        retryLimit,
         signal: new AbortController().signal,
       },
     ]);
-  return { lines, inboxId, attempt, stop: () => queue.stop() };
+  return {
+    lines,
+    inboxId,
+    attempt,
+    metrics: () => queue.observability.registry.metrics(),
+    stop: () => queue.stop(),
+  };
 }
 
 test('a webhook failure logs its fixed kind at warn while retries remain and at error on the last attempt (#794)', async () => {
@@ -291,6 +336,145 @@ test('a webhook failure logs its fixed kind at warn while retries remain and at 
     { level: 40, ...failure, attempt: 0 },
     { level: 50, ...failure, attempt: QUEUE_POLICY.retryLimit },
   ]);
+  await stop();
+});
+
+test('the last queue attempt hands a receipt with attempts left to the recovery pass: the job completes and logs a warning (#794)', async () => {
+  const shopId = randomUUID();
+  const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
+  const { lines, inboxId, attempt, metrics, stop } = await webhookWorker(async () => {
+    // The runner has recorded the failure on the receipt, which still has attempts left.
+    throw new PurchaseReceiptFailure(
+      target,
+      new ShopifyOrderReadError('order_changed'),
+      'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      false,
+    );
+  });
+  // Queue retries remain: the job fails, so pg-boss retries it.
+  await assert.rejects(attempt(0), /Webhook processing failed/);
+  // The last queue attempt: the job completes, so no later duplicate delivery finds it failed.
+  await attempt(QUEUE_POLICY.retryLimit);
+  const failure = {
+    event: 'webhook_process_failed',
+    inboxId,
+    shopId,
+    installationGeneration: '3',
+    errorClass: 'ProcessingError',
+    failureKind: 'order_read.order_changed',
+  };
+  assert.deepEqual(lines, [
+    { level: 40, ...failure, attempt: 0 },
+    { level: 40, ...failure, attempt: QUEUE_POLICY.retryLimit },
+  ]);
+  const counted = await metrics();
+  assert.match(counted, /insignia_inbox_processing_total\{outcome="failure"\} 1/);
+  assert.match(counted, /insignia_inbox_processing_total\{outcome="deferred"\} 1/);
+  assert.doesNotMatch(counted, /insignia_queue_attempt_total\{outcome="failure"\}/);
+  await stop();
+});
+
+test('the last queue attempt of an exhausted receipt keeps the final failure: the job fails and logs an error (#794)', async () => {
+  const shopId = randomUUID();
+  const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
+  const { lines, inboxId, attempt, metrics, stop } = await webhookWorker(async () => {
+    throw new PurchaseReceiptFailure(
+      target,
+      new ShopifyOrderReadError('order_changed'),
+      'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      true,
+    );
+  });
+  await assert.rejects(attempt(QUEUE_POLICY.retryLimit), /Webhook processing failed/);
+  assert.deepEqual(lines, [
+    {
+      level: 50,
+      event: 'webhook_process_failed',
+      inboxId,
+      shopId,
+      installationGeneration: '3',
+      errorClass: 'ProcessingError',
+      failureKind: 'order_read.order_changed',
+      attempt: QUEUE_POLICY.retryLimit,
+    },
+  ]);
+  const counted = await metrics();
+  assert.match(counted, /insignia_inbox_processing_total\{outcome="failure"\} 1/);
+  assert.match(counted, /insignia_queue_attempt_total\{outcome="failure"\} 1/);
+  await stop();
+});
+
+test("only the job's own last attempt hands a receipt over, whatever its stored retry limit (#903)", async () => {
+  const shopId = randomUUID();
+  const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
+  const { lines, attempt, metrics, stop } = await webhookWorker(async () => {
+    throw new PurchaseReceiptFailure(
+      target,
+      new ShopifyOrderReadError('order_changed'),
+      'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      false,
+    );
+  });
+  // One attempt before the last: the job fails, so pg-boss retries it.
+  await assert.rejects(attempt(QUEUE_POLICY.retryLimit - 1), /Webhook processing failed/);
+  // The last attempt hands the receipt over: the job completes.
+  await attempt(QUEUE_POLICY.retryLimit);
+  // A job sent under another policy keeps its own limit: neither QUEUE_POLICY's last attempt nor its own
+  // second to last is its last, and only its own last hands the receipt over.
+  const stored = QUEUE_POLICY.retryLimit + 2;
+  await assert.rejects(attempt(QUEUE_POLICY.retryLimit, stored), /Webhook processing failed/);
+  await assert.rejects(attempt(stored - 1, stored), /Webhook processing failed/);
+  await attempt(stored, stored);
+  const shorter = QUEUE_POLICY.retryLimit - 1;
+  await attempt(shorter, shorter);
+  assert.deepEqual(
+    lines.map((line) => [line.level, line.attempt]),
+    [
+      [40, QUEUE_POLICY.retryLimit - 1],
+      [40, QUEUE_POLICY.retryLimit],
+      [40, QUEUE_POLICY.retryLimit],
+      [40, stored - 1],
+      [40, stored],
+      [40, shorter],
+    ],
+  );
+  const counted = await metrics();
+  assert.match(counted, /insignia_inbox_processing_total\{outcome="failure"\} 3/);
+  assert.match(counted, /insignia_inbox_processing_total\{outcome="deferred"\} 3/);
+  assert.match(counted, /insignia_queue_attempt_total\{outcome="retry"\} 3/);
+  assert.doesNotMatch(counted, /insignia_queue_attempt_total\{outcome="failure"\}/);
+  await stop();
+});
+
+test("a receipt's own last attempt logs an error on any queue attempt; the job still retries (#903)", async () => {
+  const shopId = randomUUID();
+  const target = { shopId, installationGeneration: '3', orderId: 'gid://shopify/Order/1002' };
+  let final = true;
+  const { lines, inboxId, attempt, metrics, stop } = await webhookWorker(async () => {
+    throw new PurchaseReceiptFailure(
+      target,
+      new ShopifyOrderReadError('order_changed'),
+      'PURCHASE_RECONCILIATION_UNAVAILABLE',
+      final,
+    );
+  });
+  await assert.rejects(attempt(0), /Webhook processing failed/);
+  final = false;
+  await assert.rejects(attempt(0), /Webhook processing failed/);
+  const failure = {
+    event: 'webhook_process_failed',
+    inboxId,
+    shopId,
+    installationGeneration: '3',
+    errorClass: 'ProcessingError',
+    failureKind: 'order_read.order_changed',
+    attempt: 0,
+  };
+  assert.deepEqual(lines, [
+    { level: 50, ...failure },
+    { level: 40, ...failure },
+  ]);
+  assert.match(await metrics(), /insignia_queue_attempt_total\{outcome="retry"\} 2/);
   await stop();
 });
 

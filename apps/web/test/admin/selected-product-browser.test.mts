@@ -316,11 +316,21 @@ test('a first selected view creates its configuration then saves one exact autho
   await choice.click();
   await picker.getByRole('button', { name: 'Add view', exact: true }).click();
   await f.page.getByRole('textbox', { name: /^View name/ }).fill('First authored view');
+  const sent: string[] = [];
+  f.page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/admin/preferences' || path === '/api/admin/products/111/config')
+      sent.push(`${request.method()} ${path.endsWith('/config') ? 'config' : 'preferences'}`);
+  });
   const saveAcknowledged = f.page.waitForResponse(
     (response) => response.request().method() === 'PUT' && response.url().endsWith('/api/admin/products/111/config'),
   );
+  const refreshed = f.page.waitForResponse(
+    (response) => response.request().method() === 'GET' && response.url().endsWith('/api/admin/products/111/config'),
+  );
   await hostSave(f.page);
   await saveAcknowledged;
+  await refreshed;
   await f.page.waitForFunction(
     () =>
       !sessionStorage.getItem(
@@ -332,6 +342,9 @@ test('a first selected view creates its configuration then saves one exact autho
   assert.equal(created.length, 1);
   assert.equal(saved.length, 1);
   assert.equal(created[0]?.key?.replace(/:create$/, ''), saved[0]?.key?.replace(/:save$/, ''));
+  // #713: create is the first request after the click; no preferences read precedes the write.
+  assert.deepEqual(sent.slice(0, 3), ['POST config', 'PUT config', 'GET config']);
+  assert.equal(sent.includes('GET preferences'), false);
   assert.equal(f.read().selectedSetup?.product.views[0]?.name, 'First authored view');
   assert.equal(f.read().selectedSetup?.product.views[0]?.imageUrl, imageUrl);
 });

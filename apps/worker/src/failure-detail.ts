@@ -85,6 +85,13 @@ export class WorkerTargetFailure extends Error {
   }
 }
 
+/**
+ * A purchase receipt's failed attempt (#794). Unless `final`, the receipt has attempts left and the
+ * purchase recovery pass makes them, so the last queue attempt hands the receipt over instead of failing
+ * its job. A job that fails for another reason does not exhaust the receipt either (#903).
+ */
+export class PurchaseReceiptFailure extends WorkerTargetFailure {}
+
 export function credentialFailure(
   acquired: Exclude<Awaited<ReturnType<CredentialSource['acquire']>>, { kind: 'usable' }>,
 ): WorkerCredentialError {
@@ -148,9 +155,10 @@ export function describeWorkerFailure(
 /**
  * One `queue_job_rejected` line per failed job. A failure for one installation names the internal
  * shop id (never its domain), the failure's fixed codes and the stored credential's version and state.
- * The line is an error, except a warning while a retry is expected to resolve it: the job met another
- * holder of the shop's credential refresh (`busy`, `stale`), it will run again, and the installation's
- * contention has not persisted. Reporting never throws.
+ * The line is an error, except a warning while a later attempt is expected to resolve it: a purchase
+ * receipt has attempts left (#903; its last attempt is an error), or the job met another holder of the
+ * shop's credential refresh (`busy`, `stale`), it will run again, and the installation's contention has
+ * not persisted. Reporting never throws.
  */
 export function createWorkerFailureReporter(input: {
   core: { credentials: Pick<DurableCore['credentials'], 'metadata'> };
@@ -187,7 +195,9 @@ export function createWorkerFailureReporter(input: {
       }
     } catch {}
     try {
-      input.logger[retryExpected(failure) ? 'warn' : 'error']('queue_job_rejected', details);
+      const contended = retryExpected(failure);
+      const receiptRetries = failure instanceof PurchaseReceiptFailure && !failure.final;
+      input.logger[contended || receiptRetries ? 'warn' : 'error']('queue_job_rejected', details);
     } catch {}
   };
 }

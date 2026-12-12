@@ -21,6 +21,8 @@ import type { CatalogProduct } from '../shared/admin-view.js';
 import type { ConfigRejectionCode } from '../shared/config-rejection.ts';
 
 export class SelectedSetupAuthorityError extends Error {}
+/** The session can still read but can no longer edit; thrown before any effect of the command. */
+export class SelectedEditPermissionError extends SelectedSetupAuthorityError {}
 /** A selected setup that breaks one identifiable authoring rule; the message carries no merchant content. */
 export class SelectedSetupValidationError extends Error {
   readonly code: ConfigRejectionCode;

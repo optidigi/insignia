@@ -2009,10 +2009,13 @@ export interface AdminMessageTable {
   'products:actions.clearSelection': object;
   'products:actions.copySetup': object;
   'products:actions.copySetupAccessible': object;
+  'products:actions.copySetupAccessibleProOnly': object;
+  'products:actions.copySetupProOnly': object;
   'products:actions.downloadSummary': object;
   'products:actions.firstPage': object;
   'products:actions.keepSearching': object;
   'products:actions.previewCustomization': object;
+  'products:actions.seePlansInBilling': object;
   'products:actions.selectAllShown': object;
   'products:actions.selectionActions': object;
   'products:actions.selectProduct': { productName: string };

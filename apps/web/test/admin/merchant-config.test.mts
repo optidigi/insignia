@@ -13,6 +13,7 @@ import type { CatalogProductIdentity } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
+import { SelectedEditPermissionError, SelectedSetupAuthorityError } from '../../src/server/selected-product.ts';
 import { fixtureCore } from './support/durable-core.mts';
 import {
   adminServices,
@@ -1412,6 +1413,60 @@ test('#713: through the route, a save, a create and an editor read each make one
     assert.equal(read.status, 200);
     // The product once; the currency and the Partner subscription run alongside the database reads.
     assert.deepEqual(calls.splice(0).sort(), ['currency', 'get', 'partner']);
+  } finally {
+    await core.close();
+  }
+});
+
+test('#713: an actor that cannot read or has expired is refused as a setup authority error before edit permission is considered', {
+  skip: !database,
+  timeout: 30000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  const shopId = randomUUID();
+  const shop = `m${randomUUID().replaceAll('-', '')}.myshopify.com`;
+  const shopifyShopId = String(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`) + 1n);
+  const staff = actor(shopId, shop, shopifyShopId);
+  try {
+    await core.transactions.run((tx) =>
+      core.tenants.createShop(tx, {
+        shopId,
+        shopDomain: shop,
+        shopifyShopId,
+        externalInstallationId: staff.installationId,
+      }),
+    );
+    const service = createProductionConfigService({
+      core,
+      catalog: {
+        get: async () => assert.fail('a refused command reads no product'),
+        shopCurrency: async () => assert.fail('a refused command reads no currency'),
+        identity: async (_actor, id) => ({ product: { id }, shopCurrency: 'USD' }),
+      },
+      eligibility: async () => ({ allowed: false, reason: 'Synthetic' }),
+      publication: () => assert.fail('a refused command never publishes'),
+    });
+    const refusedAs = (error: unknown) => {
+      assert.ok(error instanceof SelectedSetupAuthorityError);
+      assert.equal(error instanceof SelectedEditPermissionError, false, 'authority is judged before edit permission');
+      return true;
+    };
+    await assert.rejects(
+      service.create({ ...staff, canRead: false, canEdit: false }, productA, 'refuse-no-read'),
+      refusedAs,
+    );
+    await assert.rejects(
+      service.create({ ...staff, expiresAtMs: Date.now() - 1, canEdit: false }, productA, 'refuse-expired'),
+      refusedAs,
+    );
+    // The same session that can read and only lacks edit permission is the permission refusal.
+    await assert.rejects(
+      service.create({ ...staff, canEdit: false }, productA, 'refuse-no-edit'),
+      SelectedEditPermissionError,
+    );
+    for (const key of ['refuse-no-read', 'refuse-expired', 'refuse-no-edit'])
+      assert.equal(await core.commands.lookup({ shopId, namespace: 'm5-create-config', key }), null);
+    assert.equal(await core.configs.getByProduct(shopId, '111'), null);
   } finally {
     await core.close();
   }

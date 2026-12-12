@@ -5,8 +5,14 @@ import type { DurableCore, WebhookQueueHandoffOutcome, WebhookQueueHandoffState 
 import { createObservability, type Observability } from '@insignia/observability';
 import { type JobWithMetadata, PgBoss } from 'pg-boss';
 
-import { describeWorkerFailure } from './failure-detail.js';
-import { assertQueueContract, QUEUE_SCHEMA_VERSION, REFRESH_QUEUE, WEBHOOK_QUEUE } from './queue-contract.js';
+import { describeWorkerFailure, PurchaseReceiptFailure } from './failure-detail.js';
+import {
+  assertQueueContract,
+  QUEUE_SCHEMA_VERSION,
+  REFRESH_QUEUE,
+  WEBHOOK_JOB_RETRY_DELAY_SECONDS,
+  WEBHOOK_QUEUE,
+} from './queue-contract.js';
 
 export { REFRESH_QUEUE, WEBHOOK_QUEUE } from './queue-contract.js';
 
@@ -180,10 +186,16 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
   }> {
     requireStarted();
     assertUuid(inboxId, 'inbox ID');
+    let jobFailed = false;
     async function confirm(state: WebhookQueueHandoffState): Promise<WebhookQueueHandoffOutcome> {
+      jobFailed = false;
       let existing = await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId });
       if (existing.length === 0 && state === 'unconfirmed') {
-        const sent = await boss.send(WEBHOOK_QUEUE, { inboxId }, { id: inboxId });
+        const sent = await boss.send(
+          WEBHOOK_QUEUE,
+          { inboxId },
+          { id: inboxId, retryDelay: WEBHOOK_JOB_RETRY_DELAY_SECONDS },
+        );
         if (sent === inboxId) return 'enqueued';
         if (sent !== null) throw new Error('Queue returned mismatched inbox job ID');
         // A null ACK is not absence: resolve the pinned exact singleton.
@@ -194,7 +206,10 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       const job = existing[0];
       assertJobPayload(job.data, ['inboxId']);
       if (job.name !== WEBHOOK_QUEUE || job.data.inboxId !== inboxId) throw new Error('Queue job identity mismatch');
-      if (job.state === 'failed' || job.state === 'cancelled') return 'exhausted';
+      if (job.state === 'failed' || job.state === 'cancelled') {
+        jobFailed = true;
+        return 'exhausted';
+      }
       if (!['created', 'retry', 'active', 'completed'].includes(job.state))
         throw new Error('Queue job is not eligible for acknowledged handoff');
       // pg-boss owns automatic retryCount/retryLimit. Never reset failed jobs.
@@ -207,6 +222,9 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
       throw new Error(`Webhook queue handoff ${status}; work remains unresolved`);
     }
     if (status === 'enqueued') observability.logger.info('webhook_enqueued', { inboxId });
+    // The job failed, but its order receipt outlasts it: the purchase recovery pass makes the remaining
+    // attempts, or the attempt in flight ends the receipt (#903, #910).
+    else if (jobFailed) observability.logger.info('webhook_receipt_handed_over', { inboxId });
     return { inboxId, status };
   }
 
@@ -276,12 +294,28 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
             });
         } catch (error) {
           const final = job.retryCount >= job.retryLimit;
+          if (final && error instanceof PurchaseReceiptFailure && !error.final) {
+            // #794: the failure is recorded on the receipt, which still has attempts left. The purchase
+            // recovery pass makes them, so the job completes, as a deferred attempt does. (A failed job would
+            // not drop the receipt either: a duplicate delivery's handoff leaves it to the recovery pass, #903.)
+            observability.metrics.inbox('deferred');
+            observability.logger.warn('webhook_process_failed', {
+              inboxId: job.id,
+              attempt: job.retryCount,
+              errorClass: 'ProcessingError',
+              ...describeWorkerFailure(error),
+            });
+            return;
+          }
           observability.metrics.inbox('failure');
           observability.metrics.queue(final ? 'failure' : 'retry');
           // An attempt with retries left is expected to fail now and then: e.g. Shopify changes an order
           // while it is read (`order_read.order_changed`, #794), and a later attempt (a queue retry or the
-          // purchase recovery pass) reads it afresh. Only the last queue attempt logs an error.
-          observability.logger[final ? 'error' : 'warn']('webhook_process_failed', {
+          // purchase recovery pass) reads it afresh. Only the last queue attempt logs an error, and not when it
+          // hands an order receipt with attempts left to the recovery pass (above). A receipt's own last
+          // attempt is an error on any queue attempt: nothing retries the receipt after it (#903).
+          const exhausted = error instanceof PurchaseReceiptFailure && error.final;
+          observability.logger[final || exhausted ? 'error' : 'warn']('webhook_process_failed', {
             inboxId: job.id,
             attempt: job.retryCount,
             errorClass: 'ProcessingError',
