@@ -910,24 +910,34 @@ export function createMerchantConfigService(input: {
           settled: Promise.resolve(),
         };
       const controller = new AbortController();
-      const startedAt = Date.now();
-      const eligibility = publicationStage('partner-read', () => input.readEligibility(actor)).then(
-        (decide) => ({ decide, startedAt }),
-        () => null,
-      );
+      // The command and the config, read first (milliseconds): a recorded command needs neither read below.
+      const recorded = Promise.all([
+        core.commands.lookup(
+          command(actor, 'm5-publish-config', data.idempotencyKey, {
+            productId,
+            configId: data.configId,
+            draftVersion: data.draftVersion,
+          }),
+        ),
+        core.configs.getConfig(actor.tenantShopId, data.configId),
+      ]);
+      // A replay or resend decides after its command, with its own Partner read: reading here too would
+      // spend a second read of the app's Partner quota.
+      const eligibility = recorded
+        .then(
+          async ([prior]) => {
+            if (prior || controller.signal.aborted) return null;
+            const startedAt = Date.now();
+            const decide = await publicationStage('partner-read', () => input.readEligibility(actor));
+            return { decide, startedAt };
+          },
+          () => null,
+        )
+        .catch(() => null);
       const prefetch = input.prefetchPublicationPreviews;
       const previews = (async (): Promise<PublicationPreviewSources | null> => {
         if (!prefetch) return null;
-        const [prior, config] = await Promise.all([
-          core.commands.lookup(
-            command(actor, 'm5-publish-config', data.idempotencyKey, {
-              productId,
-              configId: data.configId,
-              draftVersion: data.draftVersion,
-            }),
-          ),
-          core.configs.getConfig(actor.tenantShopId, data.configId),
-        ]);
+        const [prior, config] = await recorded;
         // A known command key captures nothing new; publish refuses another draft before capture.
         if (
           controller.signal.aborted ||

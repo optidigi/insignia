@@ -334,6 +334,25 @@ test(
     }),
 );
 
+test(
+  '#656 O3: a replay makes exactly one Partner read: the read-ahead reads none for a recorded command',
+  options,
+  async () =>
+    withCore(async (core) => {
+      const f = await fixture(core);
+      const key = 'm5-656-o3-replay-partner';
+      const first = await f.publish(key);
+      assert.equal(first.status, 202, await first.clone().text());
+      const reads = f.calls.get('subscription read') ?? 0;
+      const replay = await f.publish(key);
+      assert.equal(replay.status, 202, await replay.clone().text());
+      assert.equal((await replay.json()).state, 'ACTIVE');
+      await assertSettled(f);
+      // One Partner read is `subscriptionRounds` rounds: the post-command decision's own.
+      assert.equal((f.calls.get('subscription read') ?? 0) - reads, STAGING_PRE_COMMAND.subscriptionRounds);
+    }),
+);
+
 test('#656 O3: a resend whose previews were stored before the command reads none of them ahead', options, async () =>
   withCore(async (core) => {
     let resend = true;

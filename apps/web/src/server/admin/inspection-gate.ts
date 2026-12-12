@@ -7,6 +7,8 @@ import type { ArtworkInspection } from '@insignia/application';
  * - `inspectAhead` starts only while no other inspection of this instance runs or waits, and answers null
  *   (a miss, never queued) otherwise;
  * - every other inspection (`inspect`) first waits for a read-ahead inspection already running.
+ * So, within this web instance, a read-ahead never makes the host refuse another inspection with 503, unless
+ * the host is still decoding after the client's 13 s deadline: the gate is then free while the host is busy.
  * A read-ahead inspection, once sent, is never cut short: the host keeps its decoder until the decoder
  * settles, so a cancelled request would leave the host busy after this gate had let the next one through.
  */
