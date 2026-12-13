@@ -1433,3 +1433,81 @@ describe('#656 O4: an advance that commits the hold intent can go on to acquire 
     expect(f.acquisitions).toBe(0);
   });
 });
+
+describe('#656 S2: the pre-hold snapshot read ahead by the publish request', () => {
+  const through = { acquireAfterHoldIntent: true } as const;
+  // Marked so the test can tell the read-ahead snapshot from the advance's own read.
+  const ahead = (f: ReturnType<typeof fixture>, change: Record<string, unknown> = {}) =>
+    ({ ...structuredClone(f.current), providerUpdatedAt: '2026-10-01T10:59:00.000Z', ...change }) as never;
+  it('stands in for the snapshot read when it is this product and scope, within the freshness bound', async () => {
+    const f = fixture();
+    f.phase = 'prepared';
+    const snapshot = ahead(f, { observedAt: new Date(now.getTime() - 1000).toISOString() });
+    expect((await f.advance({ ...through, snapshotAhead: Promise.resolve(snapshot) })).kind).toBe('HELD');
+    expect(f.providerCalls).toEqual(['acquire']);
+    expect(f.commits).toEqual(['HOLD_INTENT', 'ACQUISITION_PENDING', 'HELD']);
+    const hold = f.candidate.state.hold;
+    expect(hold?.version === 'm5-availability-hold-v3' && hold.before).toEqual(snapshot);
+  });
+  const other = (f: ReturnType<typeof fixture>) => f.current.scope;
+  const unusable: [string, (f: ReturnType<typeof fixture>) => Promise<unknown>][] = [
+    [
+      'older than the freshness bound',
+      async (f) => ahead(f, { observedAt: new Date(now.getTime() - 1001).toISOString() }),
+    ],
+    ['observed in the future', async (f) => ahead(f, { observedAt: new Date(now.getTime() + 1).toISOString() })],
+    ['of another product', async (f) => ahead(f, { productId: 'gid://shopify/Product/43' })],
+    [
+      'of another installation generation',
+      async (f) => ahead(f, { scope: { ...other(f), installationGeneration: '2' } }),
+    ],
+    ['of another shop', async (f) => ahead(f, { scope: { ...other(f), shopId: 'synthetic-other-shop' } })],
+    [
+      'of another Shopify shop',
+      async (f) => ahead(f, { scope: { ...other(f), shopifyShopId: 'gid://shopify/Shop/2' } }),
+    ],
+    ['of another app', async (f) => ahead(f, { scope: { ...other(f), appClientId: 'b'.repeat(32) } })],
+    ['not a v3 snapshot', async (f) => ahead(f, { version: undefined })],
+    [
+      'with a visible scheduled publication',
+      async (f) =>
+        ahead(f, {
+          visibleScheduledOrStaged: [
+            {
+              publicationId: 'gid://shopify/Publication/9',
+              isPublished: false,
+              publishDate: '2099-01-01T00:00:00.000Z',
+            },
+          ],
+        }),
+    ],
+    ['absent (the read failed or was skipped)', async () => null],
+    [
+      'a failed read',
+      async () => {
+        throw new Error('synthetic read-ahead failure');
+      },
+    ],
+  ];
+  for (const [name, read] of unusable)
+    it(`is not used, and the advance reads the snapshot itself, when it is ${name}`, async () => {
+      const f = fixture();
+      f.phase = 'prepared';
+      const snapshotAhead = read(f) as Promise<never>;
+      snapshotAhead.catch(() => {});
+      expect((await f.advance({ ...through, snapshotAhead })).kind).toBe('HELD');
+      expect(f.providerCalls).toEqual(['snapshot', 'acquire']);
+      const hold = f.candidate.state.hold;
+      expect(hold?.version === 'm5-availability-hold-v3' && hold.before.providerUpdatedAt).toBe(
+        '2026-10-01T11:00:00.000Z',
+      );
+    });
+  it('is not used once the hold intent is committed: a later advance acquires on the persisted before', async () => {
+    const f = fixture();
+    f.phase = 'prepared';
+    expect((await f.advance()).kind).toBe('WAITING_HOLD');
+    const snapshotAhead = Promise.resolve(ahead(f));
+    expect((await f.advance({ ...through, snapshotAhead })).kind).toBe('HELD');
+    expect(f.providerCalls).toEqual(['snapshot', 'acquire']);
+  });
+});

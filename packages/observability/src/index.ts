@@ -592,6 +592,8 @@ export const PUBLICATION_TIMING_STAGES = [
   // #656 O3: the Partner subscription read, run alongside the fresh staff exchange; `eligibility` is the
   // decision that waits for it (or reads again).
   'partner-read',
+  // #656 S2: a first publication's pre-hold availability snapshot, read alongside the fresh staff exchange.
+  'availability-read-ahead',
   'product-read',
   'shop-currency',
   'eligibility',
@@ -611,7 +613,8 @@ export const PUBLICATION_TIMING_STAGES = [
   'status-write',
 ] as const;
 export type PublicationTimingStage = (typeof PUBLICATION_TIMING_STAGES)[number];
-/** #656 O4: the Shopify calls of a publish request's publication and activation advances, by kind. A
+/** #656 O4: the Shopify calls of a publish request's publication and activation advances (and, since S2, of its
+ * availability read ahead), by kind. A
  * readback is an availability read after a status write in the same hold operation. */
 export const PUBLICATION_CALL_KINDS = [
   'availability-read',

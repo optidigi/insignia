@@ -196,7 +196,16 @@ export type ActivationResult = Readonly<{
 /** #656 O4: `acquireAfterHoldIntent` lets an advance that commits the hold intent go on to the acquisition,
  * which it otherwise leaves to the next advance. The acquisition still commits ACQUISITION_PENDING in its own
  * transaction after the intent, and still reads the product before its write. */
-export type ActivationAdvanceOptions = Readonly<{ acquireAfterHoldIntent?: boolean }>;
+export type ActivationAdvanceOptions = Readonly<{
+  acquireAfterHoldIntent?: boolean;
+  /** #656 S2: this publish request's own read of the pre-hold snapshot, started before its command. An advance
+   * that would read the snapshot for a hold intent uses it as `before` instead, only if it is a qualified V3
+   * snapshot of this candidate's exact product and availability scope (shop, installation generation, Shopify
+   * shop, app) and observed within `maxObservationAgeMs`; otherwise (absent, failed, other, stale) it reads the
+   * snapshot itself as before. The acquisition still reads the product and requires it unchanged before its
+   * write. Never pass a snapshot read by another request. */
+  snapshotAhead?: Promise<ProductAvailabilitySnapshot | null>;
+}>;
 export class ActivationFenceError extends Error {}
 /** #466: thrown by the store before any fence or provider IO when the activation is ABANDON_* or
  * the phase is `abandoned`. The coordinator returns ABANDONED and never rewrites the state. */
@@ -459,6 +468,29 @@ export function createPublicationActivation(input: {
    * Callers act on a release failure first, as when release was read before the projection. */
   const releaseAndProjection = (c: ActivationCandidate) =>
     Promise.allSettled([release(c), input.readiness.observeProjection(c)] as const);
+  /** #656 S2: the request's snapshot read ahead, if it may stand in for a pre-hold snapshot read of `c` now. The
+   * hold intent then runs the same checks on it as on its own read. Settles, never rejects. */
+  async function usableAhead(
+    ahead: ActivationAdvanceOptions['snapshotAhead'],
+    c: ActivationCandidate,
+  ): Promise<ProductAvailabilitySnapshot | null> {
+    const snapshot = ahead ? await ahead.catch(() => null) : null;
+    try {
+      if (
+        !snapshot ||
+        !snapshotShape(snapshot) ||
+        !isAvailabilityV3(snapshot) ||
+        !availabilityV3Qualified(snapshot) ||
+        snapshot.productId !== c.productId ||
+        activationDigest(snapshot.scope) !== activationDigest(c.availabilityScope)
+      )
+        return null;
+      fresh(snapshot.observedAt, now(), input.maxObservationAgeMs);
+      return snapshot;
+    } catch {
+      return null;
+    }
+  }
   const coordinator = {
     async advance(identity: ActivationIdentity, options: ActivationAdvanceOptions = {}): Promise<ActivationResult> {
       try {
@@ -564,10 +596,13 @@ export function createPublicationActivation(input: {
           }
           if (c.state.hold) return null;
           // #656: the release check and the pre-hold snapshot are independent reads, so they run
-          // together. A release failure still waits without a hold intent.
+          // together. A release failure still waits without a hold intent. #656 S2: the request's snapshot read
+          // ahead stands in for the read only if it passes the checks below; otherwise it is read here.
           const [released, snapshot] = await Promise.allSettled([
             release(c),
-            input.availability.snapshot(c.availabilityScope, c.productId),
+            usableAhead(options.snapshotAhead, c).then(
+              (ahead) => ahead ?? input.availability.snapshot(c.availabilityScope, c.productId),
+            ),
           ]);
           if (released.status === 'rejected') {
             await session.save({ ...c.state, kind: 'WAITING_RELEASE' });

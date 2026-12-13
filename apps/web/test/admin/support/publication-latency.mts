@@ -254,6 +254,8 @@ export type PreCommandModel = {
   inspectedWidth?: () => number;
   /** The product image read's rounds (1 by default); an aborted read stops at the next round. */
   imageReadRounds?: number;
+  /** #656 S2: rounds of the first availability document read ahead (1 by default); aborted, it stops at the next. */
+  availabilityAheadRounds?: number;
 };
 export const STAGING_PRE_COMMAND: PreCommandModel = {
   authenticationRounds: 5,
@@ -429,9 +431,18 @@ export async function firstPublication(
     fetchImpl: (url, init) => providerFetch(url, init),
     timeCall: publicationCall,
   });
-  async function providerFetch(_url: unknown, init?: RequestInit): Promise<Response> {
+  async function providerFetch(_url: unknown, init?: RequestInit, aheadRounds = 1): Promise<Response> {
     {
       const body = JSON.parse(String(init?.body));
+      // #656 S2: a read ahead that is aborted stops at its next round, as a fetch does on its signal.
+      for (let round = 1; round < aheadRounds; round++) {
+        if (init?.signal?.aborted) break;
+        await count('availability read ahead wait');
+      }
+      if (init?.signal?.aborted) {
+        events.push({ label: 'availability read ahead aborted', at: performance.now() });
+        throw new DOMException('Synthetic availability read aborted', 'AbortError');
+      }
       if (body.query.startsWith('mutation')) {
         await count('product status write');
         status = body.variables.product.status;
@@ -695,6 +706,44 @@ export async function firstPublication(
     },
     publication: () => measured.publications,
     activation: () => measured,
+    // #656 S2, as production.ts: the pre-hold snapshot read ahead on its own port, on the actor's own scope.
+    ...(preCommand
+      ? {
+          readAvailabilityAhead: (owner: AdminActor, gid: string, signal: AbortSignal) => {
+            let first = true;
+            return createShopifyAvailabilityHoldV3Port({
+              now,
+              beforeWrite: () => false,
+              isCurrent: async (supplied) =>
+                !signal.aborted &&
+                supplied.shopifyShopId === `gid://shopify/Shop/${providerShop}` &&
+                supplied.appClientId === clientId,
+              credentials: {
+                acquire: async () => ({
+                  kind: 'usable',
+                  shopDomain: 'synthetic.myshopify.com',
+                  accessToken: 'synthetic-test-only',
+                  accessExpiresAt: new Date('2026-10-02T00:00:00Z'),
+                }),
+              },
+              fetchImpl: (url, init) => {
+                const rounds = first ? (preCommand.availabilityAheadRounds ?? 1) : 1;
+                first = false;
+                return providerFetch(url, { ...init, signal }, rounds);
+              },
+              timeCall: publicationCall,
+            }).snapshot(
+              {
+                shopId: owner.tenantShopId,
+                installationGeneration: owner.installationGeneration,
+                shopifyShopId: owner.shopId,
+                appClientId: clientId,
+              },
+              gid,
+            );
+          },
+        }
+      : {}),
     capturePublicationPreviews: previews
       ? previews.capture
       : (owner, input) => captureSyntheticPublicationPreviews(core, owner, input),

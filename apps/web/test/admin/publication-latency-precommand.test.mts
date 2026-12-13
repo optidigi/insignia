@@ -527,3 +527,141 @@ test('#656 O3: publish drops a read-ahead for another installation at once', opt
     assert.equal(heldAtPreparation, 0, 'and dropped before capture, not when the request ended');
   }),
 );
+
+// #656 S2: a first publication's pre-hold availability snapshot is read alongside the fresh staff exchange too. The
+// hold intent uses it only if it is fresh and of the same product and scope; the acquisition still reads the product
+// and requires it unchanged before its DRAFT write.
+const AVAILABILITY = 'product availability read';
+const availabilityReads = (f: Fixture) => f.events.filter((event) => event.label === AVAILABILITY);
+const activationSteps = (f: Fixture) => f.steps.filter((entry) => entry.kind === 'activation');
+
+test(
+  '#656 S2: the pre-hold snapshot is read alongside the fresh exchange; the hold intent does not read it again',
+  options,
+  async (t) =>
+    withCore(async (core) => {
+      const f = await fixture(core);
+      const response = await f.publish('m5-656-s2-snapshot-ahead');
+      assert.equal(response.status, 202, await response.clone().text());
+      assert.equal((await response.json()).state, 'ACTIVE');
+      // The snapshot's two documents (the second reads the sales channels the first found) ran before the exchange
+      // ended; nothing else read availability before it.
+      const confirmed = freshAt(f);
+      const reads = availabilityReads(f);
+      assert.equal(reads.filter((event) => event.at < confirmed).length, 2, JSON.stringify(reads));
+      // No extra Shopify read: the same twelve availability documents as a publication without the read-ahead
+      // (publication-latency.test.mts), two of them moved before the command.
+      assert.equal(reads.length, 12);
+      // The step that commits the hold intent waits only for its release check (one round, which the snapshot's two
+      // documents outlasted), then acquires: the pre-write read, the DRAFT write and the readback. 4 serial rounds,
+      // was 5 (LARGEST_STEP_ROUNDS).
+      const [intentStep] = activationSteps(f);
+      t.diagnostic(`activation steps ${JSON.stringify(activationSteps(f))}`);
+      assert.equal(intentStep?.rounds, 4, JSON.stringify(f.steps));
+      assert.equal(f.calls.get('product status write'), 2);
+      const [timing] = f.timings;
+      const ahead = timing?.spans.find((span) => span.stage === 'availability-read-ahead');
+      assert.ok(ahead, JSON.stringify(timing?.spans.map((span) => span.stage)));
+      assert.equal(ahead.outcome, 'success');
+    }),
+);
+
+test(
+  '#656 S2: a product changed after its snapshot was read ahead is not held: the acquisition finds it changed',
+  options,
+  async () =>
+    withCore(async (core) => {
+      const f = await fixture(core);
+      // After the exchange, before the command: the merchant removes the product from one sales channel.
+      f.beforeCall((label) => {
+        if (label === 'shop currency read') f.unpublish(304);
+      });
+      const response = await f.publish('m5-656-s2-changed-after-read-ahead');
+      assert.equal(response.status, 202);
+      assert.equal((await response.json()).state, 'OPERATOR_HOLD');
+      // The hold intent kept the snapshot read ahead (four channels); the acquisition's own read found three and
+      // wrote nothing. An intent that read again would have held and published the changed product.
+      assert.equal(f.calls.get('product status write') ?? 0, 0, 'no DRAFT write over the changed product');
+      assert.equal(f.calls.get('metafield write') ?? 0, 0);
+      assert.equal(availabilityReads(f).length, 3, 'the two documents read ahead, then the acquisition read');
+      assert.equal(f.status(), 'ACTIVE', 'the merchant change is left as it is');
+      assert.equal(
+        (await core.configs.getCurrentPublication(f.shopId, f.configId))?.activationKind,
+        'OPERATOR_HOLD',
+        'the conflict is held for the operator',
+      );
+    }),
+);
+
+test(
+  '#656 S2: a snapshot read ahead for another command, installation, product, config or draft is not used',
+  options,
+  async () =>
+    withCore(async (core) => {
+      for (const other of ['command', 'installation', 'product', 'config', 'draft'] as const) {
+        const f = await fixture(core);
+        const actor = f.actor();
+        const key = `m5-656-s2-other-${other}`;
+        const ahead = f.configs.readAhead(
+          { ...actor, installationGeneration: other === 'installation' ? '2' : actor.installationGeneration },
+          other === 'product' ? 'gid://shopify/Product/43' : f.productGid,
+          {
+            configId: other === 'config' ? randomUUID() : f.configId,
+            draftVersion: other === 'draft' ? '2' : '1',
+            idempotencyKey: other === 'command' ? `${key}-earlier` : key,
+          },
+        );
+        await ahead.settled;
+        // The merchant changes the product after that read: a publish that used it would find the product changed.
+        f.unpublish(304);
+        const outcome = await f.configs.publish(actor, f.productGid, {
+          configId: f.configId,
+          draftVersion: '1',
+          idempotencyKey: key,
+          readAhead: ahead,
+        });
+        assert.deepEqual(
+          outcome.kind === 'accepted' ? outcome.state : outcome,
+          'ACTIVE',
+          `${other}: the hold read its own snapshot`,
+        );
+      }
+    }),
+);
+
+test(
+  '#656 S2: no snapshot is read ahead for a replay, or for a config that already has an effective publication',
+  options,
+  async () =>
+    withCore(async (core) => {
+      const f = await fixture(core);
+      const first = await f.publish('m5-656-s2-first');
+      assert.equal((await first.json()).state, 'ACTIVE');
+      for (const key of ['m5-656-s2-first', 'm5-656-s2-later']) {
+        const ahead = f.configs.readAhead(f.actor(), f.productGid, {
+          configId: f.configId,
+          draftVersion: '1',
+          idempotencyKey: key,
+        });
+        await ahead.settled;
+        assert.equal(await ahead.availability, null, key);
+      }
+    }),
+);
+
+test('#656 S2: a refused exchange aborts the availability read ahead, and answers once it settles', options, async () =>
+  withCore(async (core) => {
+    const f = await fixture(core, { authenticationRounds: 1, fresh: () => 'refuse', availabilityAheadRounds: 6 });
+    const response = await f.publish('m5-656-s2-refused-abort');
+    assert.equal(response.status, 401);
+    assert.ok(
+      f.events.some((event) => event.label === 'availability read ahead aborted'),
+      JSON.stringify(f.events),
+    );
+    // Cut short in its first document: the readback of the sales channels never started.
+    assert.equal(availabilityReads(f).length, 0, JSON.stringify(f.events));
+    assert.ok((f.calls.get('availability read ahead wait') ?? 0) < 5);
+    await assertNoEffect(core, f);
+    await assertSettled(f);
+  }),
+);

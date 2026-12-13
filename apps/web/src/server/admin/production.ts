@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as signingApplication from '@insignia/application';
 import {
   type ActivationReadinessPort,
+  type AvailabilityScope,
   bindProviderSubscription,
   bootstrapExpiringOfflineCredentials,
   type EntitlementPolicyConfig,
@@ -579,12 +580,9 @@ export function createProductionAdminServices(
           },
         })
       : undefined;
-  function activation(actor: AdminActor) {
-    const cached = activations.get(actor);
-    if (cached) return cached;
-    if (!appId || !/^[1-9][0-9]*$/.test(appId) || !actor.canEdit)
-      throw new Error('Publication configuration unavailable');
-    const credentials = {
+  /** The online grant of this actor, for its own shop and installation only. */
+  function actorCredentials(actor: AdminActor) {
+    return {
       async acquire(input: { shopId: string; installationGeneration: string }) {
         if (input.shopId !== actor.tenantShopId || input.installationGeneration !== actor.installationGeneration)
           return { kind: 'inactive' as const };
@@ -602,6 +600,58 @@ export function createProductionAdminServices(
         };
       },
     };
+  }
+  /** An availability scope is current only for this actor's shop, installation and app, while it is active. */
+  const availabilityCurrent = (actor: AdminActor) => async (scope: AvailabilityScope) => {
+    if (
+      scope.shopId !== actor.tenantShopId ||
+      scope.installationGeneration !== actor.installationGeneration ||
+      scope.appClientId !== apiKey ||
+      scope.shopifyShopId !== actor.shopId
+    )
+      return false;
+    try {
+      await active(actor);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /** #656 S2: a first publication's pre-hold availability snapshot, read ahead for one publish request. Its own
+   * port (no state shared with the activation's), on the request's grant, for this actor's own scope; it reads
+   * only and can never write. `signal` aborts the read and any credential check still to come. */
+  async function readAvailabilityAhead(actor: AdminActor, productId: string, signal: AbortSignal) {
+    if (!appId || !/^[1-9][0-9]*$/.test(appId) || !actor.canEdit)
+      throw new Error('Publication configuration unavailable');
+    const credentials = actorCredentials(actor);
+    const current = availabilityCurrent(actor);
+    const fetchImpl = globalThis.fetch.bind(globalThis);
+    const port = createShopifyAvailabilityHoldV3Port({
+      credentials: {
+        acquire: async (input) => (signal.aborted ? { kind: 'inactive' as const } : credentials.acquire(input)),
+      },
+      beforeWrite: () => false,
+      isCurrent: async (scope) => !signal.aborted && (await current(scope)),
+      fetchImpl: (url, init) =>
+        fetchImpl(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal }),
+      timeCall: publicationCall,
+    });
+    return port.snapshot(
+      {
+        shopId: actor.tenantShopId,
+        installationGeneration: actor.installationGeneration,
+        shopifyShopId: actor.shopId,
+        appClientId: apiKey,
+      },
+      productId,
+    );
+  }
+  function activation(actor: AdminActor) {
+    const cached = activations.get(actor);
+    if (cached) return cached;
+    if (!appId || !/^[1-9][0-9]*$/.test(appId) || !actor.canEdit)
+      throw new Error('Publication configuration unavailable');
+    const credentials = actorCredentials(actor);
     const transport = createPublicationAdminHttpTransport({ credentials });
     // #656 O4: each Shopify request of the field reads and writes is counted in the publish request's call
     // summary; a write's own readback inside `set` is a field read.
@@ -628,21 +678,7 @@ export function createProductionAdminServices(
       availability: createShopifyAvailabilityHoldV3Port({
         credentials,
         beforeWrite: () => publicationAuthorityFresh(actor),
-        isCurrent: async (scope) => {
-          if (
-            scope.shopId !== actor.tenantShopId ||
-            scope.installationGeneration !== actor.installationGeneration ||
-            scope.appClientId !== apiKey ||
-            scope.shopifyShopId !== actor.shopId
-          )
-            return false;
-          try {
-            await active(actor);
-            return true;
-          } catch {
-            return false;
-          }
-        },
+        isCurrent: availabilityCurrent(actor),
         fetchImpl: globalThis.fetch.bind(globalThis),
         timeCall: publicationCall,
       }),
@@ -788,6 +824,7 @@ export function createProductionAdminServices(
     prefetchPublicationPreviews: publicationPreviews?.prefetch,
     eligibility: async (actor, draft: MerchantDraft, productId) => (await readEligibility(actor))(draft, productId),
     readEligibility,
+    readAvailabilityAhead,
     publication: (actor) => activation(actor).publications,
     activation,
     async preparePublication(actor) {

@@ -96,6 +96,8 @@ export type PublishReadAhead = {
   productId: string;
   configId: string;
   draftVersion: string;
+  /** The command it was read for: `availability` stands only for this key. */
+  idempotencyKey: string;
   /** The Partner subscription read (`readEligibility`) and when it started; null when it failed, and publish
    * reads again. The request's pre-command decision uses it, then (#656 O4) the post-command decisions of the
    * command that decision admitted, within PUBLICATION_ELIGIBILITY_REUSE_MS of its start. */
@@ -105,8 +107,16 @@ export type PublishReadAhead = {
   } | null>;
   /** Null when nothing was read ahead. */
   previews: Promise<PublicationPreviewSources | null>;
-  /** Stops the preview reads and forgets their sources: the request will not capture them. */
+  /** #656 S2: the product's pre-hold availability snapshot (`readAvailabilityAhead`), read only for a first
+   * publication's new command; null when it was not read or failed. Publish hands it, once, to the activation
+   * advance that commits the hold intent, which uses it only if it is still fresh and of the same product and
+   * availability scope, and otherwise reads again. Settles, never rejects. */
+  availability: Promise<AvailabilitySnapshot | null>;
+  /** Stops every read above (the preview reads and the availability read) and forgets the preview sources. */
   abort(): void;
+  /** Stops the preview reads and forgets their sources (the request will not capture them); the availability
+   * read goes on for the hold. */
+  stopPreviews(): void;
   /** Settles once every read above has: nothing it started is still running. Holds no bytes. */
   settled: Promise<void>;
 };
@@ -123,6 +133,7 @@ function settle<T>(read: Promise<T>): () => Promise<T> {
   };
 }
 type Publication = Pick<ReturnType<DurableCore['productionPublications']['create']>, 'prepare' | 'advance'>;
+type AvailabilitySnapshot = NonNullable<Awaited<ActivationAdvanceOptions['snapshotAhead']>>;
 /** Within one publish request, an allowed subscription check for the same draft is reused for this
  * long instead of being read again before every publication step (#436). */
 export const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
@@ -429,6 +440,9 @@ export function createMerchantConfigService(input: {
       signal?: AbortSignal;
     },
   ): PublicationPreviewSources;
+  /** #656 S2: reads the product's pre-hold availability snapshot with no effect (no write, claim or dispatch), as
+   * the activation's hold intent would read it, for the publish read-ahead. `signal` aborts the read. */
+  readAvailabilityAhead?(actor: Actor, productId: string, signal: AbortSignal): Promise<AvailabilitySnapshot>;
   publication(actor: Actor): Publication;
   activation?(actor: Actor): {
     advance(identity: ActivationIdentity, options?: ActivationAdvanceOptions): Promise<ActivationResult>;
@@ -903,6 +917,7 @@ export function createMerchantConfigService(input: {
         productId,
         configId: data.configId,
         draftVersion: data.draftVersion,
+        idempotencyKey: data.idempotencyKey,
       };
       // A staff member who may not edit starts no read: the exchange refuses the publish.
       if (!actor.canEdit)
@@ -910,10 +925,14 @@ export function createMerchantConfigService(input: {
           ...identity,
           eligibility: Promise.resolve(null),
           previews: Promise.resolve(null),
+          availability: Promise.resolve(null),
           abort: () => {},
+          stopPreviews: () => {},
           settled: Promise.resolve(),
         };
       const controller = new AbortController();
+      // #656 S2: the availability read outlives capture (the hold intent uses it), so it stops on its own signal.
+      const availabilityController = new AbortController();
       // The command and the config, read first (milliseconds): a recorded command needs neither read below.
       const recorded = Promise.all([
         core.commands.lookup(
@@ -962,12 +981,37 @@ export function createMerchantConfigService(input: {
           signal: controller.signal,
         });
       })().catch(() => null);
+      // #656 S2: a first publication's hold reads the product's availability first; read it here instead. Only for
+      // a new command on the current draft of a config with no effective publication: a replay or resend, or a
+      // config already published (no hold for the same mode), would spend the Shopify read for nothing.
+      const readAvailability = input.readAvailabilityAhead;
+      const availability = (async (): Promise<AvailabilitySnapshot | null> => {
+        if (!readAvailability) return null;
+        const [prior, config] = await recorded;
+        if (
+          availabilityController.signal.aborted ||
+          prior ||
+          !config ||
+          config.externalProductId !== productNumber(productId) ||
+          config.draftVersion !== data.draftVersion ||
+          config.effectiveRevisionId !== null
+        )
+          return null;
+        return publicationStage('availability-read-ahead', () =>
+          readAvailability(actor, productId, availabilityController.signal),
+        );
+      })().catch(() => null);
       return {
         ...identity,
         eligibility,
         previews,
-        abort: () => controller.abort(),
-        settled: Promise.all([eligibility, previews.then((sources) => sources?.settled)]).then(() => {}),
+        availability,
+        abort: () => {
+          controller.abort();
+          availabilityController.abort();
+        },
+        stopPreviews: () => controller.abort(),
+        settled: Promise.all([eligibility, previews.then((sources) => sources?.settled), availability]).then(() => {}),
       };
     },
     async publish(
@@ -1337,8 +1381,8 @@ export function createMerchantConfigService(input: {
         resultRef = result.resultRef;
         requestShopCurrency = shopCurrency;
       }
-      // #656 O3: past capture, or never capturing (a recorded command), nothing read ahead is used again.
-      data.readAhead?.abort();
+      // #656 O3: past capture, or never capturing (a recorded command), no preview read ahead is used again.
+      data.readAhead?.stopPreviews();
       if (resultRef === 'conflict') return { kind: 'conflict', message: 'Draft changed. Reload before publication.' };
       if (resultRef === 'open') return { kind: 'conflict', message: 'A publication request is already in progress' };
       if (resultRef === 'free-product')
@@ -1481,6 +1525,8 @@ export function createMerchantConfigService(input: {
       // check of the three fields: the restore reads and exactly checks the same fields itself, later, before its
       // claim can lead to a write (spec §6.2: every check at dispatch). Later steps run that check as before.
       let restoreNext = false;
+      // #656 S2: this request's own availability read ahead, for this exact command only; handed to one advance.
+      let snapshotAhead = ahead && ahead.idempotencyKey === data.idempotencyKey ? ahead.availability : undefined;
       for (let attempt = 0; attempt < 16; attempt++) {
         if (activation) {
           await current(actor);
@@ -1522,13 +1568,19 @@ export function createMerchantConfigService(input: {
         const activated: Pick<ActivationResult, 'kind'> | null = activation
           ? activationWaiting
             ? { kind: activationKind! }
-            : await publicationStage('activation-advance', () =>
-                activation.advance(
-                  { shopId: actor.tenantShopId, configId: data.configId, operationId: prepared.operationId },
+            : await publicationStage('activation-advance', () => {
+                const options: ActivationAdvanceOptions = {
                   // #656 O4: a step that commits the hold intent goes on to acquire the hold.
-                  { acquireAfterHoldIntent: true },
-                ),
-              )
+                  acquireAfterHoldIntent: true,
+                  // #656 S2: the first activation advance is the one that reads the pre-hold snapshot.
+                  ...(snapshotAhead ? { snapshotAhead } : {}),
+                };
+                snapshotAhead = undefined;
+                return activation.advance(
+                  { shopId: actor.tenantShopId, configId: data.configId, operationId: prepared.operationId },
+                  options,
+                );
+              })
           : null;
         activationKind = activated?.kind ?? null;
         if (activated?.kind === 'ABANDONED') break;
