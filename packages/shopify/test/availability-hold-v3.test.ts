@@ -20,6 +20,7 @@ import type { AvailabilityScope } from '@insignia/application';
 import { expect, test, vi } from 'vitest';
 import {
   AVAILABILITY_READ_REUSE_MAX_AGE_MS,
+  type AvailabilityCallKind,
   createShopifyAvailabilityHoldV3Port,
 } from '../src/availability-hold-v3.js';
 
@@ -391,6 +392,7 @@ type Scenario = {
   ambiguous?: 'acquire' | 'restore' | 'compensate';
   removedAfterAcquire?: boolean;
   futureCapable?: boolean;
+  timeCall?: <T>(kind: AvailabilityCallKind, run: () => Promise<T>) => Promise<T>;
 };
 function lifecycle(options: Scenario = {}) {
   let clock = options.ackTiming ? new Date('2026-10-07T12:09:54.968Z') : now();
@@ -523,6 +525,7 @@ function lifecycle(options: Scenario = {}) {
     now: () => clock,
     timeoutMs: 10000,
     beforeWrite: options.beforeWrite,
+    timeCall: options.timeCall,
   };
   const port = createShopifyAvailabilityHoldV3Port(config);
   return {
@@ -1320,4 +1323,69 @@ test('#656: a historical-version status write also ends every earlier read reuse
   const reads = productReads(f.requests);
   expect((await f.port.observe(scope, f.hold, f.current)).kind).toBe('HELD');
   expect(productReads(f.requests)).toBe(reads + 1);
+});
+
+test('#656 O4: each Shopify request is timed once by kind; reads after a status write are readbacks', async () => {
+  const calls: string[] = [];
+  const f = await acquiredFixture({
+    missingAfterRestore: true,
+    timeCall: async (kind, run) => {
+      calls.push(`start ${kind}`);
+      try {
+        return await run();
+      } finally {
+        calls.push(`end ${kind}`);
+      }
+    },
+  });
+  // The snapshot (product and anchor documents), then acquire: its pre-write read, the DRAFT write, its readback.
+  const reads = (n: number) =>
+    Array.from({ length: n }, () => ['start availability-read', 'end availability-read']).flat();
+  const acquisition = calls.splice(0);
+  expect(acquisition.slice(-6)).toEqual([
+    'start availability-read',
+    'end availability-read',
+    'start status-write',
+    'end status-write',
+    'start availability-readback',
+    'end availability-readback',
+  ]);
+  expect(acquisition.slice(0, -6)).toEqual(reads(acquisition.slice(0, -6).length / 2));
+  expect(acquisition.length).toBeGreaterThan(6);
+  // A later operation starts with reads again; the restore's re-hold readbacks follow its writes.
+  const observed = await f.port.observe(scope, f.hold);
+  if (observed.kind !== 'HELD') throw new Error('not held');
+  expect(calls.splice(0)).toEqual(reads(1));
+  expect((await f.port.restore(scope, f.hold, observed.current, () => true, observed.current)).kind).toBe(
+    'REHELD_CONFLICT',
+  );
+  expect(calls).toEqual([
+    'start status-write',
+    'end status-write',
+    'start availability-readback',
+    'end availability-readback',
+    'start status-write',
+    'end status-write',
+    'start availability-readback',
+    'end availability-readback',
+  ]);
+});
+test('#656 O4: a timed status write refused before dispatch still reports its own failure', async () => {
+  const kinds: [string, string][] = [];
+  const f = await acquiredFixture({
+    timeCall: async (kind, run) => {
+      try {
+        const value = await run();
+        kinds.push([kind, 'ok']);
+        return value;
+      } catch (error) {
+        kinds.push([kind, 'failed']);
+        throw error;
+      }
+    },
+  });
+  kinds.length = 0;
+  expect((await f.port.restore(scope, f.hold, f.current, () => false, f.current)).kind).toBe('NOT_DISPATCHED');
+  expect(kinds).toEqual([['status-write', 'failed']]);
+  expect(f.writes).toEqual(['DRAFT']);
 });

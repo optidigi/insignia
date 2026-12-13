@@ -24,6 +24,7 @@ describe('publication admission', () => {
 import { publicKeyFromSeed } from '../keys/crypto.js';
 import { buildPublicConfig } from '../keys/public-config.js';
 import {
+  type ActivationAdvanceOptions,
   type ActivationCandidate,
   type ActivationEvidence,
   ActivationFenceError,
@@ -124,6 +125,9 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
   let observationFailure: 'transient' | 'deterministic' = 'transient';
   let acquisitions = 0;
   let restores = 0;
+  const commits: string[] = [];
+  // The product reads each acquisition made before its status write, in order with its writes (#656 O4).
+  const providerCalls: string[] = [];
   let current: ProductAvailabilitySnapshot = {
     scope: availabilityScope,
     productId: candidate.productId,
@@ -149,6 +153,7 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
   };
   const availability: ProductAvailabilityHoldPort = {
     snapshot: async () => {
+      providerCalls.push('snapshot');
       if (failSnapshot) throw new AvailabilityProviderUnavailableError('provider_unavailable');
       return current;
     },
@@ -159,6 +164,7 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
         throw new Error('crash before provider dispatch');
       }
       stateAtAcquisition = structuredClone(candidate.state);
+      providerCalls.push('acquire');
       acquisitions++;
       current = { ...current, state: 'unavailable', providerUpdatedAt: '2026-10-01T11:01:00.000Z' };
       if (crashAcquire) {
@@ -323,7 +329,7 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
       const before = structuredClone(candidate);
       const previousEvidence = evidence;
       try {
-        return await action({
+        const settled = await action({
           get candidate() {
             return candidate;
           },
@@ -347,6 +353,9 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
             return digest;
           },
         });
+        // Each transaction's committed state, in commit order (#656 O4).
+        commits.push(candidate.state.kind);
+        return settled;
       } catch (error) {
         candidate = before;
         evidence = previousEvidence;
@@ -412,9 +421,12 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
         },
       },
     });
-  const advance = () => restart().advance({ shopId: scope.shopId, configId: 'config', operationId: 'operation' });
+  const advance = (options?: ActivationAdvanceOptions) =>
+    restart().advance({ shopId: scope.shopId, configId: 'config', operationId: 'operation' }, options);
   return {
     advance,
+    commits,
+    providerCalls,
     persistUnsupportedBefore: () => {
       const hold = candidate.state.hold;
       if (hold?.version !== 'm5-availability-hold-v3') throw new Error('expected v3');
@@ -1365,4 +1377,59 @@ it('unresolved historical v2 remains byte-equivalent and operator-held without a
   expect(JSON.stringify(f.candidate.state.hold)).toBe(original);
   expect(f.acquisitions).toBe(0);
   expect(f.restores).toBe(0);
+});
+
+describe('#656 O4: an advance that commits the hold intent can go on to acquire the hold', () => {
+  const through = { acquireAfterHoldIntent: true } as const;
+  it('commits the intent, then ACQUISITION_PENDING in its own transaction, before the acquisition', async () => {
+    const f = fixture();
+    f.phase = 'prepared';
+    expect((await f.advance(through)).kind).toBe('HELD');
+    expect(f.commits).toEqual(['HOLD_INTENT', 'ACQUISITION_PENDING', 'HELD']);
+    expect(f.stateAtAcquisition).toMatchObject({ kind: 'ACQUISITION_PENDING', hold: { held: null } });
+    expect(f.providerCalls).toEqual(['snapshot', 'acquire']);
+    expect(f.acquisitions).toBe(1);
+  });
+  it('without the option the advance stops at the committed intent, as before', async () => {
+    const f = fixture();
+    f.phase = 'prepared';
+    expect((await f.advance()).kind).toBe('WAITING_HOLD');
+    expect(f.commits).toEqual(['HOLD_INTENT']);
+    expect(f.acquisitions).toBe(0);
+  });
+  it('a decision step goes from the intent through the acquisition to activation', async () => {
+    const f = fixture();
+    expect((await f.advance(through)).kind).toBe('ACTIVATED_RESTORATION_PENDING');
+    expect(f.commits.slice(0, 2)).toEqual(['HOLD_INTENT', 'ACQUISITION_PENDING']);
+    expect(f.evidence).toMatchObject({ admissionClass: 'FIRST_PUBLICATION', hold: { held: { state: 'unavailable' } } });
+    expect(f.restores).toBe(0);
+  });
+  it('a release failure commits no intent and acquires nothing', async () => {
+    const f = fixture();
+    f.phase = 'prepared';
+    f.attestation = null;
+    expect((await f.advance(through)).kind).toBe('WAITING_RELEASE');
+    expect(f.commits).toEqual(['WAITING_RELEASE']);
+    expect(f.candidate.state.hold).toBeNull();
+    expect(f.acquisitions).toBe(0);
+  });
+  it('an advance already past the intent is not continued twice', async () => {
+    const f = fixture();
+    f.phase = 'prepared';
+    expect((await f.advance()).kind).toBe('WAITING_HOLD');
+    // A later advance with the option finds the intent committed: it acquires once, exactly as without it.
+    expect((await f.advance(through)).kind).toBe('HELD');
+    expect(f.commits).toEqual(['HOLD_INTENT', 'ACQUISITION_PENDING', 'HELD']);
+    expect(f.acquisitions).toBe(1);
+  });
+  it('a crash before dispatch keeps both commits; the unknown acquisition is never blindly resent', async () => {
+    const f = fixture();
+    f.phase = 'prepared';
+    f.crashBeforeAcquire = true;
+    await expect(f.advance(through)).rejects.toThrow('crash before provider dispatch');
+    expect(f.commits).toEqual(['HOLD_INTENT', 'ACQUISITION_PENDING']);
+    expect(f.candidate.state.kind).toBe('ACQUISITION_PENDING');
+    expect((await f.advance(through)).kind).toBe('OPERATOR_HOLD');
+    expect(f.acquisitions).toBe(0);
+  });
 });

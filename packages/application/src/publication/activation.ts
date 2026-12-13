@@ -193,6 +193,10 @@ export type ActivationResult = Readonly<{
     | 'ABANDONED';
   evidenceDigest: string | null;
 }>;
+/** #656 O4: `acquireAfterHoldIntent` lets an advance that commits the hold intent go on to the acquisition,
+ * which it otherwise leaves to the next advance. The acquisition still commits ACQUISITION_PENDING in its own
+ * transaction after the intent, and still reads the product before its write. */
+export type ActivationAdvanceOptions = Readonly<{ acquireAfterHoldIntent?: boolean }>;
 export class ActivationFenceError extends Error {}
 /** #466: thrown by the store before any fence or provider IO when the activation is ABANDON_* or
  * the phase is `abandoned`. The coordinator returns ABANDONED and never rewrites the state. */
@@ -456,7 +460,7 @@ export function createPublicationActivation(input: {
   const releaseAndProjection = (c: ActivationCandidate) =>
     Promise.allSettled([release(c), input.readiness.observeProjection(c)] as const);
   const coordinator = {
-    async advance(identity: ActivationIdentity): Promise<ActivationResult> {
+    async advance(identity: ActivationIdentity, options: ActivationAdvanceOptions = {}): Promise<ActivationResult> {
       try {
         // A fresh token exists only for this invocation, after durable acquisition intent commits.
         let dispatchAcquisition = false;
@@ -464,6 +468,7 @@ export function createPublicationActivation(input: {
         // #656: a restore's release and projection, read once before its claim commits in this advance.
         let restorationReads: Awaited<ReturnType<typeof releaseAndProjection>> | null = null;
         let resumeAfterConcurrentActivation = false;
+        let holdIntentCommitted = false;
         const prepared = await input.store.locked(identity, async (session): Promise<ActivationResult | null> => {
           const c = session.candidate;
           if (c.state.kind === 'OPERATOR_HOLD') return result('OPERATOR_HOLD', c);
@@ -584,9 +589,12 @@ export function createPublicationActivation(input: {
             kind: 'HOLD_INTENT',
             hold: { version: 'm5-availability-hold-v3', operationId: c.operationId, before, held: null },
           });
+          holdIntentCommitted = true;
           return result('WAITING_HOLD', c);
         });
-        if (prepared) return prepared;
+        // #656 O4: the hold intent is committed; the acquisition starts again from it, as the next advance would.
+        if (prepared)
+          return holdIntentCommitted && options.acquireAfterHoldIntent ? coordinator.advance(identity) : prepared;
         const outcome = await input.store.locked(identity, async (session): Promise<ActivationResult> => {
           let c = session.candidate;
           if (c.state.kind === 'OPERATOR_HOLD') return result('OPERATOR_HOLD', c);

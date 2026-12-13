@@ -131,6 +131,34 @@ test('#656: a sales channel removed after the observation the restore reuses is 
   }
 });
 
+test('#656 O4: a field changed after the activation decision stops the restore, which checks the fields itself', {
+  skip: !database,
+  timeout: 120000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  try {
+    const f = await firstPublication(core);
+    // After the last field write: its readback (3 reads), the ready step's (3) and the decision's (3). The next
+    // field read is the first after the activation decision committed: the restore's own projection read (before
+    // O4, the publication's separate active check). Shopify loses the registration as it starts.
+    let readsAfterWrites = 0;
+    f.beforeCall((label) => {
+      if (label !== 'metafield read' || f.calls.get('metafield write') !== 4) return;
+      if (++readsAfterWrites === 10) f.removeRegistration();
+    });
+    const response = await f.publish('m5-656-o4-drift-before-restore');
+    assert.equal(response.status, 202);
+    const body = await response.json();
+    assert.equal(body.state, 'RESTORATION_CONFLICT', JSON.stringify(body));
+    assert.equal(f.calls.get('product status write'), 1, 'no restore write over drifted fields');
+    assert.equal(f.status(), 'DRAFT', 'the product stays held');
+    // The publication's active check did not run before the restore: only the restore read the fields.
+    assert.equal(readsAfterWrites, 12);
+  } finally {
+    await core.close();
+  }
+});
+
 test('#436: a first publication spends its provider calls on sequencing, not repeated gates', {
   skip: !database,
   timeout: 120000,
@@ -145,7 +173,7 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
       setDenials,
       steps,
       timings,
-    } = await firstPublication(core);
+    } = await firstPublication(core, { labels: true });
     const started = performance.now();
     const response = await publish('m5-436-first-publication');
     const rounds = roundCount();
@@ -179,13 +207,13 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
       assert.equal(span.outcome, 'success');
     }
     t.diagnostic(`timing ${timing.totalMs} ms ${JSON.stringify(Object.fromEntries(byStage))}`);
+    t.diagnostic(`calls ${JSON.stringify(timing.calls)}`);
     assert.deepEqual(
       [...byStage.keys()],
       [
         'authentication',
-        // #656 O3: the Partner subscription read starts alongside the fresh staff exchange; the decision
-        // (`eligibility`) that waits for it is its own span.
-        'partner-read',
+        // This model reads nothing ahead, so `eligibility` makes the Partner read itself. With the read-ahead
+        // (#656 O3), `partner-read` is its own span: publication-latency-precommand.test.mts.
         'product-read',
         'eligibility',
         'shop-currency',
@@ -195,8 +223,44 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
         'publication-prepare',
         'publication-advance',
         'activation-advance',
+        // #656 O4: each product status write, inside its activation advance.
+        'status-write',
       ],
     );
+    // #656 O4: the hold's DRAFT write in the step that also commits its intent, and the restore's ACTIVE write.
+    const parentOf = (span: (typeof timing.spans)[number]) => timing.spans.find((entry) => entry.id === span.parentId);
+    const writes = timing.spans.filter((span) => span.stage === 'status-write');
+    assert.deepEqual(
+      writes.map((span) => parentOf(span)?.stage),
+      ['activation-advance', 'activation-advance'],
+    );
+    assert.ok(
+      writes.every((span) => span.durationMs >= latencyMs * 0.9),
+      JSON.stringify(writes),
+    );
+    // Every Shopify call of the advances, by kind, within the log whitelist: as many as the provider doubles saw.
+    const calledKinds = Object.fromEntries((timing.calls ?? []).map((entry) => [entry.kind, entry]));
+    assert.deepEqual(Object.keys(calledKinds), [
+      'availability-read',
+      'availability-readback',
+      'status-write',
+      'field-read',
+      'field-write',
+    ]);
+    assert.equal(calledKinds['status-write']?.count, calls.get('product status write'));
+    // The acquisition's and the restore's readbacks; every other availability document is a read.
+    assert.equal(calledKinds['availability-readback']?.count, 2);
+    assert.equal(
+      (calledKinds['availability-read']?.count ?? 0) + (calledKinds['availability-readback']?.count ?? 0),
+      calls.get('product availability read'),
+    );
+    assert.equal(calledKinds['field-read']?.count, calls.get('metafield read'));
+    assert.equal(calledKinds['field-write']?.count, calls.get('metafield write'));
+    for (const entry of timing.calls ?? []) {
+      assert.equal(entry.failures, 0, entry.kind);
+      assert.ok(entry.maxMs >= latencyMs * 0.9 && entry.totalMs >= entry.count * latencyMs * 0.9, entry.kind);
+    }
+    assert.match(line, /"calls":\[\{"kind":"availability-read"/);
     assert.equal(
       byStage.get('publication-advance')?.count,
       steps.filter((entry) => entry.kind === 'publication').length,
@@ -219,8 +283,9 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     assert.equal(calls.get('product status write'), 2);
     assert.equal(calls.get('metafield write'), 4);
     // Repeated gates within one request do not: an allowed subscription check and the shop
-    // currency are reused, not read again before every publication step.
-    assert.ok((calls.get('subscription read') ?? 0) <= 2, JSON.stringify(budget));
+    // currency are reused, not read again before every publication step. #656 O4: the post-command decision,
+    // for the immutable revision (no editor labels), decides on the pre-command decision's Partner read.
+    assert.equal(calls.get('subscription read'), 1, JSON.stringify(budget));
     assert.equal(calls.get('shop currency read'), 1);
     // A held-product observation reads its four sales channels together, and is not repeated
     // between two field writes. Before #436 this publication took 146 rounds.
@@ -254,6 +319,9 @@ test('#436: a first publication spends its provider calls on sequencing, not rep
     await core.close();
   }
 });
+
+/** A request stopped before any step: only the route's own product check ran; no publication read, capture or write. */
+const ROUTE_READS_ONLY = { 'product read': 1 };
 
 /** #468: the staff session ends while a step runs; the server answers `resend` at the next stop point. */
 async function interruptedPublication(core: DurableCore, key: string) {
@@ -359,8 +427,7 @@ test('#468: a session too short for the next step stops before any work', { skip
     assert.equal(response.status, 202);
     assert.equal(body.kind, 'resend');
     assert.equal(body.revisionId, undefined, 'nothing was admitted yet');
-    // Only the route's own product check ran; no publication read, capture or write.
-    assert.deepEqual(Object.fromEntries(f.calls), { 'product read': 1 });
+    assert.deepEqual(Object.fromEntries(f.calls), ROUTE_READS_ONLY);
   } finally {
     await core.close();
   }
@@ -498,8 +565,7 @@ test('owner decision 25 Nov 2026: a publish whose session token expires mid-way 
     legacy.tokens({ legacy: true });
     const refused = await (await legacy.publish('m5-deadline-legacy', bearer(Date.now() + 3_000))).json();
     assert.equal(refused.kind, 'resend', JSON.stringify(refused));
-    // Only the route's own product check ran; no publication read, capture or write.
-    assert.deepEqual(Object.fromEntries(legacy.calls), { 'product read': 1 });
+    assert.deepEqual(Object.fromEntries(legacy.calls), ROUTE_READS_ONLY);
 
     const f = await firstPublication(core);
     f.tokens();
@@ -599,7 +665,7 @@ test('owner decision 25 Nov 2026: an online staff grant that becomes invalid mid
     expiring.tokens({ grantMs: 30_000 + PUBLICATION_STEP_MARGIN_MS - 1_000 });
     const stopped = await (await expiring.publish('m5-deadline-grant', bearer(Date.now() + 60_000))).json();
     assert.equal(stopped.kind, 'resend', JSON.stringify(stopped));
-    assert.deepEqual(Object.fromEntries(expiring.calls), { 'product read': 1 });
+    assert.deepEqual(Object.fromEntries(expiring.calls), ROUTE_READS_ONLY);
   } finally {
     await core.close();
   }

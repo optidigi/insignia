@@ -214,9 +214,15 @@ function productProjection(raw: unknown, productId: string) {
     effectiveVisibility,
   };
 }
+/** #656 O4: what one Shopify request of the V3 port is. A readback is a read after a status write in the
+ * same port operation (acquire, restore or its compensation). */
+export type AvailabilityCallKind = 'availability-read' | 'availability-readback' | 'status-write';
 export function createShopifyAvailabilityHoldV3Port(
   config: Parameters<typeof createShopifyAvailabilityHoldPort>[0] & {
     beforeWrite?: () => boolean;
+    /** #656 O4: wraps each Shopify request of a V3 operation (each throttled attempt too), for timing. It must
+     * run `run` once and return or throw what it does; it learns only the call's kind. */
+    timeCall?: <T>(kind: AvailabilityCallKind, run: () => Promise<T>) => Promise<T>;
     /** 'serial' is the read before #656 O2 (one Shopify request per product read and per anchor). It is kept
      * for the recorded production replay and the equivalence test; production uses the aliased default. */
     readMode?: 'aliased' | 'serial';
@@ -230,7 +236,12 @@ export function createShopifyAvailabilityHoldV3Port(
     return date.toISOString();
   };
   let busy = false,
-    quarantined = false;
+    quarantined = false,
+    // Whether the operation in progress has started a status write: its later reads are readbacks.
+    operationWrote = false;
+  function timed<T>(kind: AvailabilityCallKind, run: () => Promise<T>): Promise<T> {
+    return config.timeCall ? config.timeCall(kind, run) : run();
+  }
   const acquisitionAttempts = new Set<string>(),
     restorationAttempts = new Set<string>(),
     compensationAttempts = new Set<string>();
@@ -282,6 +293,7 @@ export function createShopifyAvailabilityHoldV3Port(
     const ms = config.timeoutMs ?? 8000;
     if (!Number.isFinite(ms) || ms <= 0 || ms > 30000) return fail('invalid_request');
     busy = true;
+    operationWrote = false;
     const budget = { expires: performance.now() + ms, clockExpires: Date.parse(time()) + ms, expired: false };
     try {
       return await action(budget);
@@ -344,7 +356,9 @@ export function createShopifyAvailabilityHoldV3Port(
   ): Promise<Record<string, unknown>> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await execute(scope, budget, query, variables);
+        return await timed(operationWrote ? 'availability-readback' : 'availability-read', () =>
+          execute(scope, budget, query, variables),
+        );
       } catch (error) {
         if (!(error instanceof ShopifyAvailabilityHoldError) || error.kind !== 'throttled' || attempt >= 3) throw error;
         const hinted = (error as { retryAfterMs?: unknown }).retryAfterMs;
@@ -740,8 +754,11 @@ export function createShopifyAvailabilityHoldV3Port(
   ): Promise<AvailabilityMutationAcknowledgementV3> {
     const status = { available: 'ACTIVE', unavailable: 'DRAFT', archived: 'ARCHIVED', unlisted: 'UNLISTED' }[state];
     statusWrites++;
+    operationWrote = true;
     const observedAt = time();
-    const data = await execute(scope, budget, UPDATE, { product: { id: hold.before.productId, status } }, beforeSend);
+    const data = await timed('status-write', () =>
+      execute(scope, budget, UPDATE, { product: { id: hold.before.productId, status } }, beforeSend),
+    );
     const reply = record(data.productUpdate);
     if (!reply || !Array.isArray(reply.userErrors)) return fail('provider_shape');
     if (reply.userErrors.length) {

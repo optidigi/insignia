@@ -956,12 +956,41 @@ test('publication timing lines whitelist a bounded stage vocabulary and integer 
     ],
   );
   assert.doesNotMatch(output, /SECRET|secret/);
+  assert.equal(line.calls, undefined);
+  // #656 O4: the per-kind Shopify call summary, with nothing but its counts and milliseconds.
+  output = '';
+  const call = { kind: 'status-write' as const, count: 2, totalMs: 1400, maxMs: 750, failures: 0 };
+  logger.info('publication_request_timing', {
+    publicationTiming: {
+      ...publicationTiming,
+      spans: [...publicationTiming.spans, { ...span, id: 3, parentId: null, stage: 'status-write' as const }],
+      calls: [
+        { kind: 'availability-read' as const, count: 12, totalMs: 2400, maxMs: 260, failures: 1 },
+        { ...call, productId: 'SECRET', secret: 'SECRET' } as typeof call,
+      ],
+    },
+  });
+  const withCalls = parseRecord(lastLine(output));
+  assert.deepEqual(withCalls.calls, [
+    { kind: 'availability-read', count: 12, totalMs: 2400, maxMs: 260, failures: 1 },
+    call,
+  ]);
+  assert.equal((withCalls.spans as Record<string, unknown>[])[2]?.stage, 'status-write');
+  assert.doesNotMatch(output, /SECRET|secret/);
   output = '';
   logger.info('publication_request_timing', {
     publicationTiming: { ...publicationTiming, outcome: 'failure', state: undefined },
   });
   assert.doesNotMatch(lastLine(output), /"state"/);
   for (const invalid of [
+    { ...publicationTiming, calls: [{ ...call, kind: 'SECRET' }] },
+    { ...publicationTiming, calls: [call, call] },
+    { ...publicationTiming, calls: [{ ...call, failures: 3 }] },
+    { ...publicationTiming, calls: [{ ...call, count: 0, failures: 0 }] },
+    { ...publicationTiming, calls: [{ ...call, maxMs: 1401 }] },
+    { ...publicationTiming, calls: [{ ...call, totalMs: 1.5 }] },
+    { ...publicationTiming, calls: Array.from({ length: 6 }, () => call) },
+    { ...publicationTiming, calls: 'SECRET' },
     { ...publicationTiming, totalMs: 1.5 },
     { ...publicationTiming, outcome: 'SECRET' },
     { ...publicationTiming, state: 'shop.myshopify.com' },

@@ -607,8 +607,29 @@ export const PUBLICATION_TIMING_STAGES = [
   'publication-advance',
   'activation-advance',
   'release-check',
+  // #656 O4: one Shopify product status write (`productUpdate`), inside an activation advance.
+  'status-write',
 ] as const;
 export type PublicationTimingStage = (typeof PUBLICATION_TIMING_STAGES)[number];
+/** #656 O4: the Shopify calls of a publish request's publication and activation advances, by kind. A
+ * readback is an availability read after a status write in the same hold operation. */
+export const PUBLICATION_CALL_KINDS = [
+  'availability-read',
+  'availability-readback',
+  'status-write',
+  'field-read',
+  'field-write',
+] as const;
+export type PublicationCallKind = (typeof PUBLICATION_CALL_KINDS)[number];
+/** Every call of one kind in a request: how many, their summed and longest duration, and how many failed.
+ * Calls of one kind can overlap, so `totalMs` can exceed the request's own time. */
+export type PublicationCallSummary = {
+  kind: PublicationCallKind;
+  count: number;
+  totalMs: number;
+  maxMs: number;
+  failures: number;
+};
 export const PUBLICATION_TIMING_OUTCOMES = ['accepted', 'resend', 'conflict', 'invalid', 'refused', 'failure'] as const;
 /** One summary per publish request; at most 64 spans. Spans nest and overlap: never sum them. */
 export type PublicationTimingDiagnostic = {
@@ -626,6 +647,8 @@ export type PublicationTimingDiagnostic = {
     durationMs: number;
     outcome: 'success' | 'failure' | 'unfinished';
   }[];
+  /** #656 O4: one entry per call kind made, in PUBLICATION_CALL_KINDS order; absent when none was. */
+  calls?: PublicationCallSummary[];
 };
 
 /** The steps of a product configuration read (GET), draft save or draft create (#713). */
@@ -985,6 +1008,7 @@ function publicationTimingDetails(t: PublicationTimingDiagnostic | undefined) {
   } catch {
     throw new Error('Invalid publication timing span');
   }
+  const calls = t.calls === undefined ? undefined : publicationCalls(t.calls);
   return {
     correlationId: t.correlationId,
     outcome: t.outcome,
@@ -992,7 +1016,31 @@ function publicationTimingDetails(t: PublicationTimingDiagnostic | undefined) {
     totalMs: t.totalMs,
     truncated: t.truncated,
     spans,
+    ...(calls === undefined ? {} : { calls }),
   };
+}
+const callCount = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 10000;
+function publicationCalls(calls: unknown): PublicationCallSummary[] {
+  const kinds = new Set<string>();
+  if (!Array.isArray(calls) || calls.length > PUBLICATION_CALL_KINDS.length)
+    throw new Error('Invalid publication timing calls');
+  return calls.map((c: PublicationCallSummary) => {
+    if (
+      !c ||
+      !PUBLICATION_CALL_KINDS.includes(c.kind) ||
+      kinds.has(c.kind) ||
+      !callCount(c.count) ||
+      c.count < 1 ||
+      !callCount(c.failures) ||
+      c.failures > c.count ||
+      !timingMs(c.totalMs) ||
+      !timingMs(c.maxMs) ||
+      c.maxMs > c.totalMs
+    )
+      throw new Error('Invalid publication timing calls');
+    kinds.add(c.kind);
+    return { kind: c.kind, count: c.count, totalMs: c.totalMs, maxMs: c.maxMs, failures: c.failures };
+  });
 }
 function configTimingDetails(t: ConfigTimingDiagnostic | undefined) {
   if (

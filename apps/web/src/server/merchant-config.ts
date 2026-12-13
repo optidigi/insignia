@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type ActivationAdvanceOptions,
   type ActivationIdentity,
   type ActivationResult,
   type ArtworkInspection,
@@ -96,7 +97,8 @@ export type PublishReadAhead = {
   configId: string;
   draftVersion: string;
   /** The Partner subscription read (`readEligibility`) and when it started; null when it failed, and publish
-   * reads again. Only the request's pre-command decision uses it. */
+   * reads again. The request's pre-command decision uses it, then (#656 O4) the post-command decisions of the
+   * command that decision admitted, within PUBLICATION_ELIGIBILITY_REUSE_MS of its start. */
   eligibility: Promise<{
     decide: (draft: MerchantDraft, productId: string) => Promise<Eligibility>;
     startedAt: number;
@@ -428,7 +430,9 @@ export function createMerchantConfigService(input: {
     },
   ): PublicationPreviewSources;
   publication(actor: Actor): Publication;
-  activation?(actor: Actor): { advance(identity: ActivationIdentity): Promise<ActivationResult> };
+  activation?(actor: Actor): {
+    advance(identity: ActivationIdentity, options?: ActivationAdvanceOptions): Promise<ActivationResult>;
+  };
 }) {
   const { core } = input;
   async function selectedPreviewCoverage(
@@ -1006,29 +1010,50 @@ export function createMerchantConfigService(input: {
       const catalogProduct = await publicationStage('product-read', () => product(actor, productId, data.product));
       if (data.authority) await core.transactions.run((tx) => currentLocked(actor, tx, data.authority));
       const allowed = new Map<string, number>();
-      /** `early`: #656 O3, the subscription read started with the request's staff exchange. Only the
-       * pre-command decision passes it; if that read failed, it reads again. */
+      type SubscriptionRead = NonNullable<Awaited<PublishReadAhead['eligibility']>>;
+      /** #656 O4: the Partner read behind this request's pre-command decision, kept only when that decision
+       * allowed a paid plan. Set only for a new command (a replay or resend makes no pre-command decision), so
+       * only that command's post-command decisions use it, within the reuse window from when the read started. */
+      let commandSubscription: SubscriptionRead | null = null;
+      /** `precommand`: only the pre-command decision passes it, with `early`, the subscription read started with
+       * the request's staff exchange (#656 O3); it reads again if that read failed. */
       async function eligible(
         draft: MerchantDraft,
-        early?: PublishReadAhead['eligibility'],
+        precommand?: { early?: PublishReadAhead['eligibility'] },
       ): ReturnType<typeof input.eligibility> {
         const key = sha256CanonicalJson(draft);
         let checkedAt = Date.now();
         const reused = allowed.get(key);
         if (reused !== undefined && checkedAt - reused < PUBLICATION_ELIGIBILITY_REUSE_MS)
           return { allowed: true, reason: null };
+        let subscription: SubscriptionRead | null = null;
         const result = await publicationStage('eligibility', async () => {
-          const read = early ? await early : null;
-          if (!read) return input.eligibility(actor, draft, productId);
+          if (precommand) {
+            const early = precommand.early ? await precommand.early : null;
+            if (early) subscription = early;
+            else {
+              const startedAt = Date.now();
+              subscription = { decide: await input.readEligibility(actor), startedAt };
+            }
+          } else if (
+            commandSubscription &&
+            checkedAt - commandSubscription.startedAt < PUBLICATION_ELIGIBILITY_REUSE_MS
+          )
+            // #656 O4: a new command's post-command decision is made for the immutable revision, on the Partner read
+            // its pre-command decision used; the plan is as old as that read. Past the window, it reads again.
+            subscription = commandSubscription;
+          if (!subscription) return input.eligibility(actor, draft, productId);
           // A decision is as old as the read it used: it is reused from when that read started.
-          checkedAt = read.startedAt;
-          return read.decide(draft, productId);
+          checkedAt = subscription.startedAt;
+          return subscription.decide(draft, productId);
         }).catch(
           (): Awaited<ReturnType<typeof input.eligibility>> => ({ allowed: false, reason: 'Entitlement unavailable' }),
         );
         // Free also depends on the merchant's current local product choice.
-        if (result.allowed && !result.singleProduct) allowed.set(key, checkedAt);
+        const lasting = result.allowed && !result.singleProduct;
+        if (lasting) allowed.set(key, checkedAt);
         else allowed.delete(key);
+        if (precommand) commandSubscription = lasting ? (subscription as SubscriptionRead | null) : null;
         return result;
       }
       // Set when this request admits a new intent; a replay or recovery reads the currency again.
@@ -1132,7 +1157,7 @@ export function createMerchantConfigService(input: {
           };
         // Two independent provider reads, run together; a changed currency is still reported first.
         // The subscription read is drained before a currency failure is rethrown.
-        const checkingEligibility = eligible(snapshot, ahead?.eligibility);
+        const checkingEligibility = eligible(snapshot, { early: ahead?.eligibility });
         // Handled now so a rejection while the currency read is pending is never unhandled; awaited below.
         checkingEligibility.catch(() => undefined);
         const shopCurrency = await publicationStage('shop-currency', () => input.catalog.shopCurrency(actor)).catch(
@@ -1451,6 +1476,11 @@ export function createMerchantConfigService(input: {
       let progressToken = phase;
       let unchanged = 0;
       let activationKind: ActivationResult['kind'] | null = null;
+      // #656 O4: set right after the step whose activation decision committed (its publication step reported the
+      // remote fields ready). The next step restores availability without first running the publication's active
+      // check of the three fields: the restore reads and exactly checks the same fields itself, later, before its
+      // claim can lead to a write (spec §6.2: every check at dispatch). Later steps run that check as before.
+      let restoreNext = false;
       for (let attempt = 0; attempt < 16; attempt++) {
         if (activation) {
           await current(actor);
@@ -1462,17 +1492,22 @@ export function createMerchantConfigService(input: {
               message: eligibility.reason ?? 'Publication feature unavailable',
             };
         }
-        // The stop points: between persisted steps, before each advance that can write to a provider.
-        const beforePublicationStep = continuing(revisionId);
-        if (beforePublicationStep) return beforePublicationStep;
-        const advanced = await publicationStage('publication-advance', () =>
-          publication.advance(actor.tenantShopId, data.configId, prepared.operationId),
-        );
-        phase = advanced.phase;
-        if (advanced.kind === 'ABANDONED') break; // #466: claimed or restored; nothing was read or written
-        if (advanced.kind === 'CONFLICT' || advanced.kind === 'OPERATOR_HOLD') {
-          reconciliationFailure = advanced.kind;
-          break;
+        const restoring = restoreNext;
+        restoreNext = false;
+        let advanced: Awaited<ReturnType<Publication['advance']>> | null = null;
+        if (!restoring) {
+          // The stop points: between persisted steps, before each advance that can write to a provider.
+          const beforePublicationStep = continuing(revisionId);
+          if (beforePublicationStep) return beforePublicationStep;
+          advanced = await publicationStage('publication-advance', () =>
+            publication.advance(actor.tenantShopId, data.configId, prepared.operationId),
+          );
+          phase = advanced.phase;
+          if (advanced.kind === 'ABANDONED') break; // #466: claimed or restored; nothing was read or written
+          if (advanced.kind === 'CONFLICT' || advanced.kind === 'OPERATOR_HOLD') {
+            reconciliationFailure = advanced.kind;
+            break;
+          }
         }
         // While activation is HELD (or a same-mode PUBLICATION_PENDING), a PENDING step leaves it
         // where it was: activation only waits for the remaining field writes. PENDING means a field
@@ -1481,27 +1516,29 @@ export function createMerchantConfigService(input: {
         // re-running activation here would only repeat that observation (#436). Every other outcome,
         // including ADMISSION_PENDING, runs activation.
         const activationWaiting: boolean =
-          advanced.kind === 'PENDING' && (activationKind === 'HELD' || activationKind === 'PUBLICATION_PENDING');
+          advanced?.kind === 'PENDING' && (activationKind === 'HELD' || activationKind === 'PUBLICATION_PENDING');
         const beforeActivationStep = activation && !activationWaiting ? continuing(revisionId) : null;
         if (beforeActivationStep) return beforeActivationStep;
         const activated: Pick<ActivationResult, 'kind'> | null = activation
           ? activationWaiting
             ? { kind: activationKind! }
             : await publicationStage('activation-advance', () =>
-                activation.advance({
-                  shopId: actor.tenantShopId,
-                  configId: data.configId,
-                  operationId: prepared.operationId,
-                }),
+                activation.advance(
+                  { shopId: actor.tenantShopId, configId: data.configId, operationId: prepared.operationId },
+                  // #656 O4: a step that commits the hold intent goes on to acquire the hold.
+                  { acquireAfterHoldIntent: true },
+                ),
               )
           : null;
         activationKind = activated?.kind ?? null;
         if (activated?.kind === 'ABANDONED') break;
-        const token = `${phase}:${activated?.kind ?? advanced.kind}`;
+        restoreNext =
+          advanced?.kind === 'REMOTE_READY_ACTIVATION_PENDING' && activated?.kind === 'ACTIVATED_RESTORATION_PENDING';
+        const token = `${phase}:${activated?.kind ?? advanced?.kind}`;
         unchanged = token === progressToken ? unchanged + 1 : 0;
         progressToken = token;
         if (activated && ['WAITING_RELEASE', 'OPERATOR_HOLD', 'ACTIVE'].includes(activated.kind)) break;
-        if ((!activation && advanced.kind !== 'PENDING') || unchanged >= 2) break;
+        if ((!activation && advanced?.kind !== 'PENDING') || unchanged >= 2) break;
       }
       const observed = await core.configs.getCurrentPublication(actor.tenantShopId, data.configId);
       const recorded = await core.configs.getConfig(actor.tenantShopId, data.configId);
