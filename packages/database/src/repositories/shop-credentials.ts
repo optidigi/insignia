@@ -95,6 +95,17 @@ export function isHeld(row: ClaimMarker): boolean {
 const HELD_SQL = sql<boolean>`(state='refresh-in-progress'
   AND refresh_claim_until>updated_at+${MAXIMUM_CLAIM_LEASE_MS}*interval '1 millisecond')`;
 
+/**
+ * #912: when the first hold of a forced-refresh hold chain began, for an active version that the forced refresh
+ * of a held credential stored (`replaceClaim` keeps the hold's `updated_at` and stamps the storage time), or null.
+ * On an active row only that write leaves `updated_at` before `forced_refresh_at`: every other write sets both to
+ * the same time or moves `updated_at` later, which ends the chain (an ordinary refresh, a released claim, a forced
+ * expiry).
+ */
+function forcedRefreshHoldStart(row: { updated_at: Date; forced_refresh_at: Date | null }): Date | null {
+  return row.forced_refresh_at !== null && row.updated_at < row.forced_refresh_at ? row.updated_at : null;
+}
+
 /** No live credential: an admin session may exchange (and install) a new one. */
 function exchangeable(row: ClaimMarker | undefined): boolean {
   return !row || row.state === 'reauth-required' || isHeld(row);
@@ -637,7 +648,9 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         const version = (BigInt(row.credential_version) + 1n).toString();
         // #912: a 401 forced this refresh when it expired this version's access token (`markAccessRejected` sets
         // both to the same time). Only then is the replacement stamped, with when it was stored; an ordinary
-        // refresh, of a stamped version too, stores none.
+        // refresh, of a stamped version too, stores none. The forced refresh of a held credential (its hold
+        // lapsed and `acquire` claimed it) keeps `updated_at`, when the first hold began, on the version it
+        // stores: a 401 on that version continues the hold (see `forcedRefreshHoldStart`).
         const forcedRefresh = row.forced_refresh_at !== null && row.access_expires_at <= row.forced_refresh_at;
         const access = sealCredential(
           keys,
@@ -669,7 +682,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
             refresh_claim_id: null,
             refresh_claim_until: null,
             forced_refresh_at: forcedRefresh ? now : null,
-            updated_at: now,
+            updated_at: forcedRefresh && isHeld(row) ? row.updated_at : now,
           })
           .where('shop_id', '=', input.shopId)
           .where('installation_generation', '=', input.installationGeneration)
@@ -823,9 +836,13 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
      * Shopify accepts the refresh token but rejects each new access token, so the credential is cleared like a
      * refused refresh (`reauth_required`), through the same fleet guard: when the refusal looks app-wide it is
      * `held` instead (access token expired, claimed for REFUSAL_HOLD_MS, exchangeable), and the refresh after
-     * the hold is still a forced one. Lock order: this shop's installation and row, then the guard's lock. A
-     * refused refresh takes the guard's lock before its row, but only after its own shop's installation lock, so
-     * it never waits on a row this path holds and the two cannot deadlock.
+     * the hold is a forced one. It follows `markRefusedReauthRequired`'s hold rules: that refresh stores a
+     * version that keeps when the first hold began (`forcedRefreshHoldStart`), so a 401 on it counts the shop's
+     * own earlier hold, a re-hold keeps that start (other shops count the chain once, through its first hold),
+     * and once MAXIMUM_REFUSAL_HOLD_MS passed since it the credential is marked whatever the count. A trip that
+     * marks counts for other shops from when it was decided. Lock order: this shop's installation and row, then
+     * the guard's lock. A refused refresh takes the guard's lock before its row, but only after its own shop's
+     * installation lock, so it never waits on a row this path holds and the two cannot deadlock.
      */
     async markAccessRejected(input: CredentialIdentity & { credentialVersion: string }) {
       return database
@@ -835,7 +852,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           const now = await databaseNow(tx);
           const row = await tx
             .selectFrom('shop_credentials')
-            .select('forced_refresh_at')
+            .select(['forced_refresh_at', 'updated_at'])
             .where('shop_id', '=', input.shopId)
             .where('installation_generation', '=', input.installationGeneration)
             .where('credential_version', '=', input.credentialVersion)
@@ -860,7 +877,10 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           }
           await sql`SELECT pg_advisory_xact_lock(${REFUSAL_FLEET_LOCK}::bigint)`.execute(tx);
           const decided = await databaseNow(tx);
-          if ((await otherRecentRefusals(tx, input.shopId, decided)) + 1 >= REFUSAL_FLEET_THRESHOLD) {
+          const heldSince = forcedRefreshHoldStart(row);
+          const refusals = (await otherRecentRefusals(tx, input.shopId, decided)) + 1 + (heldSince ? 1 : 0);
+          const capped = heldSince !== null && decided.getTime() - heldSince.getTime() > MAXIMUM_REFUSAL_HOLD_MS;
+          if (refusals >= REFUSAL_FLEET_THRESHOLD && !capped) {
             await credential
               .set({
                 state: 'refresh-in-progress',
@@ -869,7 +889,8 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
                 refresh_claim_until: new Date(decided.getTime() + REFUSAL_HOLD_MS),
                 access_expires_at: decided,
                 forced_refresh_at: decided,
-                updated_at: decided,
+                // A re-hold keeps when the first hold began, like `markRefusedReauthRequired`'s.
+                updated_at: heldSince ?? decided,
               })
               .executeTakeFirstOrThrow();
             return 'held';
