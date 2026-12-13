@@ -22,7 +22,7 @@ const functionRef = { id: 'validation-id', handle: 'insignia-experimental-v2-val
 type Deployment = { id: string; blockOnFailure: boolean; createdAt: string };
 
 /** An in-memory store: its deployments are the only state, as on Shopify. */
-function store(initial: { transform?: Deployment | null; validation?: Deployment | null }) {
+function store(initial: { transform?: Deployment | null; validation?: Deployment | null; foreign?: boolean }) {
   const state = { transform: initial.transform ?? null, validation: initial.validation ?? null };
   const writes: string[] = [];
   let next = 200;
@@ -47,7 +47,10 @@ function store(initial: { transform?: Deployment | null; validation?: Deployment
                 },
                 { ...functionRef, apiType: 'cart_checkout_validation', apiVersion: '2026-07', inputQuery: null },
               ]),
-              cartTransforms: connection(state.transform ? [{ ...state.transform, functionId: 'transform-id' }] : []),
+              cartTransforms: connection([
+                ...(state.transform ? [{ ...state.transform, functionId: 'transform-id' }] : []),
+                ...(initial.foreign ? [{ ...deployment('transform', true, 99), functionId: 'foreign-id' }] : []),
+              ]),
               validations: connection(
                 state.validation ? [{ ...state.validation, enabled: true, shopifyFunction: functionRef }] : [],
               ),
@@ -171,6 +174,7 @@ test('any other partial state is left to the owner', async () => {
     { transform: null, validation: deployment('validation', false, 40) },
     { transform: deployment('transform', true, 40), validation: null },
     { transform: deployment('transform', false, 40), validation: null },
+    { transform: null, validation: deployment('validation', true, 40), foreign: true },
   ]) {
     const s = store(initial);
     expect(await run(s.transport)).toEqual({ outcome: 'OWNER_ACTION_REQUIRED' });

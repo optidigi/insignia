@@ -189,7 +189,7 @@ test.each(Object.keys(promotion) as (keyof typeof promotion)[])(
     expect(outbound).not.toHaveBeenCalled();
     const result = await setup.promote(step, tenant, () => true, id);
     expect(result).toEqual({
-      id: step === 'transform_create_blocking' ? 'gid://shopify/CartTransform/103' : fixture.variables.id,
+      id: step === 'transform_create_blocking' ? 'gid://shopify/CartTransform/103' : id,
     });
     const body = graphqlRequest(String(outbound.mock.calls[0]?.[1]?.body));
     for (const part of fixture.query) expect(body.query).toContain(part);

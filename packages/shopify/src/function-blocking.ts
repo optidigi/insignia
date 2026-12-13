@@ -1,7 +1,7 @@
 import {
   createFunctionOwnershipReconciler,
   type ExpectedFunctionOwnership,
-  type FunctionOwnership,
+  type FunctionDeploymentOwnership,
 } from './function-ownership.js';
 import { createFunctionProvisioningPort, type FunctionBlockingStep } from './function-provision.js';
 import type { PublicationAdminTransport, PublicationTenant } from './publication-admin.js';
@@ -56,19 +56,19 @@ export async function promoteOwnedFunctionBlocking(input: {
     deadline = (await input.verifyAuthority()).getTime();
     if (!Number.isFinite(deadline) || deadline > before + 30_000 || !live()) throw new Error('authority');
   }
-  async function read(): Promise<FunctionOwnership> {
-    const owned = await reconciler.read(input.tenant, input.expected);
+  async function read(): Promise<FunctionDeploymentOwnership> {
+    const owned = await reconciler.readDeployments(input.tenant, input.expected);
     if (!live()) throw new Error('authority');
     return owned;
   }
   /** The next write for what the store shows, or a final outcome. */
-  function next(owned: FunctionOwnership): FunctionBlockingStep | FunctionBlockingResult {
+  function next(owned: FunctionDeploymentOwnership): FunctionBlockingStep | FunctionBlockingResult {
     const { transform, validation } = owned;
     const ids = owned.deployments;
     if (transform === 'present' && validation === 'present') return { outcome: 'BLOCKING' };
     const promotable =
       (deployed(transform) && deployed(validation)) || (transform === 'missing' && validation === 'present');
-    if (!promotable || !ids) return { outcome: 'OWNER_ACTION_REQUIRED' };
+    if (!promotable || !ids || ids.otherTransforms !== 0) return { outcome: 'OWNER_ACTION_REQUIRED' };
     const pending = [ids.transform, ids.validation].flatMap((item) => (item && !item.blockOnFailure ? [item] : []));
     const readyAt = Math.max(...pending.map((item) => Date.parse(item.createdAt) + waitMs));
     if (pending.length && input.clock().getTime() < readyAt)
@@ -78,7 +78,12 @@ export async function promoteOwnedFunctionBlocking(input: {
     return 'transform_create_blocking';
   }
   /** What the store must show after a step's acknowledged write. */
-  function settled(step: FunctionBlockingStep, owned: FunctionOwnership, before: FunctionOwnership, id: string) {
+  function settled(
+    step: FunctionBlockingStep,
+    owned: FunctionDeploymentOwnership,
+    before: FunctionDeploymentOwnership,
+    id: string,
+  ) {
     const after = owned.deployments;
     if (owned.validation !== 'present') return false;
     if (step === 'validation_block')

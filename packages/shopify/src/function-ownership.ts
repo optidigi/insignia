@@ -44,8 +44,18 @@ export type FunctionOwnership = {
   readiness: 'unknown';
   /** Owned objects exist independently of active Transform/Validation deployments; no Wasm claim. */
   observation: OwnedFunctionObjectObservation | null;
-  /** The deployment behind a `present` or `non_blocking` status, else null. */
-  deployments?: Readonly<{ transform: OwnedFunctionDeployment | null; validation: OwnedFunctionDeployment | null }>;
+};
+/** {@link FunctionOwnership} with the deployments behind it, for turning blocking on (spec §6.2). Kept apart
+ * from `read`, whose exact keys the release verifier checks. */
+export type FunctionDeploymentOwnership = FunctionOwnership & {
+  /** Null when the store's deployments could not be read. */
+  deployments: Readonly<{
+    /** The deployment behind a `present` or `non_blocking` status, else null. */
+    transform: OwnedFunctionDeployment | null;
+    validation: OwnedFunctionDeployment | null;
+    /** Cart transforms of any other Function; first setup and promotion leave such a store to the owner. */
+    otherTransforms: number;
+  }> | null;
 };
 export type ExpectedFunctionOwnership = {
   /** The installed app's client ID, not an arbitrary merchant-supplied app key. */
@@ -116,8 +126,11 @@ export function createFunctionOwnershipReconciler(config: {
   transport: PublicationAdminTransport;
   clock?: () => Date;
 }) {
-  return {
-    async read(tenant: PublicationTenant, expected: ExpectedFunctionOwnership): Promise<FunctionOwnership> {
+  async function observe(
+    tenant: PublicationTenant,
+    expected: ExpectedFunctionOwnership,
+  ): Promise<FunctionDeploymentOwnership> {
+    {
       if (
         !config?.transport ||
         !tenant ||
@@ -149,11 +162,11 @@ export function createFunctionOwnershipReconciler(config: {
       if (!envelope) throw new PublicationAdminError('provider_shape');
       if (envelope.errors !== undefined) throw new PublicationAdminError('graphql_error');
       const data = record(envelope.data);
-      if (!data || record(data.shop)?.id !== tenant.shopifyShopId) return unknown;
+      if (!data || record(data.shop)?.id !== tenant.shopifyShopId) return { ...unknown, deployments: null };
       const functions = nodes(data.shopifyFunctions);
       const transforms = nodes(data.cartTransforms);
       const validations = nodes(data.validations);
-      if (!functions) return unknown;
+      if (!functions) return { ...unknown, deployments: null };
       const owned = (handle: string) => functions.filter((item) => item.handle === handle);
       const objectIdentity = (kind: 'transform' | 'validation'): NullableObjectIdentity | null => {
         const matches = owned(handles[kind]);
@@ -187,7 +200,7 @@ export function createFunctionOwnershipReconciler(config: {
         transform: objectIdentity('transform'),
         validation: objectIdentity('validation'),
       }) as OwnedFunctionObjectObservation;
-      if (!transforms || !validations) return { ...unknown, observation };
+      if (!transforms || !validations) return { ...unknown, observation, deployments: null };
       const found: Record<'transform' | 'validation', OwnedFunctionDeployment | null> = {
         transform: null,
         validation: null,
@@ -261,8 +274,21 @@ export function createFunctionOwnershipReconciler(config: {
         runtimeIdentity: 'unverifiable',
         readiness: 'unknown',
         observation,
-        deployments: Object.freeze({ ...found }),
+        deployments: Object.freeze({
+          ...found,
+          otherTransforms: transforms.filter(
+            (item) => !owned(handles.transform).some((fn) => fn.id === item.functionId),
+          ).length,
+        }),
       };
+    }
+  }
+  return {
+    async read(tenant: PublicationTenant, expected: ExpectedFunctionOwnership): Promise<FunctionOwnership> {
+      const { deployments: _deployments, ...ownership } = await observe(tenant, expected);
+      return ownership;
     },
+    /** The same read, with each owned deployment's ID, creation time and blocking flag. */
+    readDeployments: observe,
   };
 }

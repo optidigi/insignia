@@ -192,9 +192,18 @@ describe('read-only owned Function reconciliation', () => {
       blockOnFailure: false,
       createdAt: '2026-12-13T16:44:28Z',
     });
-    const result = await createFunctionOwnershipReconciler({
+    const reconciler = createFunctionOwnershipReconciler({
       transport: { execute: async () => ({ status: 200, body }) },
-    }).read(tenant, expected);
+    });
+    // The release verifier checks read()'s exact keys, so deployments come only from readDeployments().
+    expect(Object.keys(await reconciler.read(tenant, expected)).sort()).toEqual([
+      'observation',
+      'readiness',
+      'runtimeIdentity',
+      'transform',
+      'validation',
+    ]);
+    const result = await reconciler.readDeployments(tenant, expected);
     expect(result).toMatchObject({
       transform: 'non_blocking',
       validation: 'non_blocking',
