@@ -199,6 +199,27 @@ async function bodyObject(request: Request): Promise<Record<string, unknown> | n
  * they always did. */
 const CREATE_RESULT_HEADER = 'X-Insignia-Create-Result';
 const CREATE_RESULT_VERSION = 'version';
+/** #656: an editor opts in to the saved view in the save answer with this header, so Publish (and a plain save) needs
+ * no editor read after the save. Without it, a save and its replays answer with the version alone, as before. */
+const SAVE_RESULT_HEADER = 'X-Insignia-Save-Result';
+const SAVE_RESULT_VIEW = 'view';
+
+/** #656: the editor view after a committed save, read as GET reads it, from a product read started alongside the
+ * save. The save has committed whatever happens here: a view that cannot be read, or that names another product,
+ * is left out, and the editor reads it itself. */
+async function viewAfterSave(
+  services: AdminServices,
+  actor: AdminActor,
+  productId: string,
+  product: Promise<CatalogProduct | null>,
+): Promise<Awaited<ReturnType<AdminServices['configs']['read']>> | null> {
+  try {
+    const view = await services.configs.read(actor, productId, product);
+    return view.product.id === productId ? view : null;
+  } catch {
+    return null;
+  }
+}
 
 function outcome(
   services: AdminServices,
@@ -757,25 +778,31 @@ async function handleAuthenticatedAdminRequest(
       typeof body.draft === 'object' &&
       !Array.isArray(body.draft) &&
       Object.keys(body).length === 4
-    )
-      return outcome(
-        services,
-        'save',
-        await services.configs.save(
-          actor,
-          route.productId,
-          {
-            configId: body.configId,
-            draftVersion: body.draftVersion,
-            draft: body.draft,
-            idempotencyKey: key,
-            ...(request.headers.has('X-Insignia-Setup-Authority')
-              ? { authority: request.headers.get('X-Insignia-Setup-Authority')! }
-              : {}),
-          },
-          identity,
-        ),
+    ) {
+      // #656: the view's product read runs alongside the save; the rest of the view is read once it has committed.
+      const product =
+        request.headers.get(SAVE_RESULT_HEADER) === SAVE_RESULT_VIEW
+          ? configStage('product-read', () => services.catalog.get(actor, route.productId))
+          : null;
+      product?.catch(() => undefined);
+      const saved = await services.configs.save(
+        actor,
+        route.productId,
+        {
+          configId: body.configId,
+          draftVersion: body.draftVersion,
+          draft: body.draft,
+          idempotencyKey: key,
+          ...(request.headers.has('X-Insignia-Setup-Authority')
+            ? { authority: request.headers.get('X-Insignia-Setup-Authority')! }
+            : {}),
+        },
+        identity,
       );
+      const view =
+        product && saved.kind === 'saved' ? await viewAfterSave(services, actor, route.productId, product) : null;
+      return outcome(services, 'save', view && saved.kind === 'saved' ? { ...saved, view } : saved);
+    }
     return configRejected(services, 'command', 'INVALID_COMMAND', { error: 'Invalid command' });
   } catch (error) {
     if (error instanceof AdminRecoveryAuthorityError) {

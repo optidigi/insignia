@@ -92,6 +92,10 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     (!!view?.config && isMerchantPublicationContinuing(view.config.publication.state));
   /** One status read at a time for the editor's life, across effect runs (a poll-rate change must not overlap). */
   const inspecting = useRef(false);
+  /** #656: a publish settled from the server's answer asks for one status read at once, which refreshes the
+   * metadata that answer did not carry. It is the ordinary status read, so a write started meanwhile discards it. */
+  const [statusCheck, requestStatusCheck] = useState(0);
+  const checkedStatus = useRef(0);
   const [settled, setSettled] = useState<PlacementProduct | undefined>();
   const [adopted, setAdopted] = useState(false);
   const [, renderMetadata] = useState(0);
@@ -208,13 +212,17 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     };
     window.addEventListener('focus', focused);
     document.addEventListener('visibilitychange', visible);
+    if (statusCheck !== checkedStatus.current) {
+      checkedStatus.current = statusCheck;
+      void inspect();
+    }
     return () => {
       clearInterval(timer);
       clearTimeout(focusCheck);
       window.removeEventListener('focus', focused);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [productId, following]);
+  }, [productId, following, statusCheck]);
   function denied() {
     requestVersion.current++;
     activity.current++;
@@ -600,6 +608,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
                 return { status: 'pending' };
               }
               setRemote('idle');
+              requestStatusCheck((count) => count + 1);
               return {
                 status: 'published',
                 state: {
