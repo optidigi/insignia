@@ -213,6 +213,60 @@ is 63, and its modules equal the candidate readback (`moduleHash` `3ecf72d6…`;
   release changed only the theme extension, so USD signing code is unchanged, and USD passed on
   staging with Staging 6.
 
+### 13 December Staging 7 unsupported-Market release
+
+Staging 7 carries [#947](https://github.com/Optidigi/insignia/pull/947): when a required product is
+sold out in the buyer's Market, the storefront still reads the public config on page load, and only a
+`422 UNSUPPORTED_MARKET` keeps Customise enabled and opens the localized explanation. Version
+`1293462929409` (`insignia-staging-7-b9374691`, theme extension rebuilt from `b9374691`) was created
+inactive at 14:28:12 UTC. Its readback has the Staging 6 registrations; only the theme extension
+config differs (asset version, 6 assets, `customise-control.liquid`), and the Function WASM hashes
+are unchanged. `moduleHash` is `2059c0a5…` (Staging 6: `ce7ef00f…`).
+
+- **Release and switch.** Staging ran the `50274e58` images ([#949](https://github.com/Optidigi/insignia/pull/949),
+  the Staging 7 profile) from 14:52:21 UTC. `app release --allow-updates` released Staging 7 at
+  14:52:57–58 UTC; it is the only Active version of seven. [Infra #63](https://github.com/optidigi/infra/pull/63)
+  set `INSIGNIA_RELEASE_PROFILE` to `staging-insignia-staging-7-b9374691` and rebound the EUR v2
+  record the same way as for Staging 6 (only `activeVersionRef` changed; canonical SHA-256
+  `8791e78e…4cb490`). It merged as `b29f4bd9` at 14:53:01 UTC and the sync applied it at
+  14:54:25 UTC. Web, worker and verifier ran the Staging 7 profile with 0 restarts, and the web
+  process held the rebound record. Release records #349–364 are labelled `1293462929409`.
+- **Assets.** The USD and EUR storefronts served `01a26fcd-d598-7c24-bd9d-613e948783a6/insignia-staging-7-b9374691`.
+  All 17 assets returned HTTP 200 and equalled the build.
+- **Country switches (5.1.2).** On `insignia-staging-us-review`, The Complete Snowboard is sold out
+  outside the United States. For Philippines (`109439025485`), Belgium (`109473038669`), Spain
+  (`109473071437`) and Canada (`109438337357`), the page-load config read returned `422`. Customise
+  stayed enabled, and a click showed “Unavailable — Customization isn't available for your country
+  or currency. Your cart is unchanged.” with no Designer or artwork step. United States
+  (`109438927181`) returned config `200` and opened the Designer in place, with no redirect. Web logged
+  exactly these 12 refusals (`UnsupportedMarket`, `MARKET_NOT_PRIMARY`, 3 for each Market).
+- **#901 still holds.** All five variants of the same product were set to 0 at the staging shop
+  location. In the United States, config returned `200`, and Customise was disabled with “Sold out”;
+  a click opened nothing. With only Ice at 0, Customise was enabled and opened the Designer. All
+  five variants were restored to 10 available and 10 on hand at 15:06:09 UTC.
+- **USD checkout.** Placement 1 (Print Standard, Ice ×1) produced accepted quote
+  `02e12f3d-51a6-4c78-bbc7-bffcd28ea010` at 14:59:24 UTC (US, USD, 70495). One signed line carried
+  `_insignia_line_v3`, and Shopify checkout showed $704.95 with no alert.
+- **EUR checkout.** On `insignia-staging-u8gmwyhx` (NL/EUR, primary Market `115496583545`),
+  Placement 1 (Print Standard, Default Title ×1) produced accepted quote
+  `4083ddfa-0d30-4107-8629-443a0456b5e0` at 15:07:19 UTC (NL, EUR, 75495). One signed line carried
+  `_insignia_line_v3`, and Shopify checkout showed €754.95 (EUR 749.95 base plus EUR 5.00) with no
+  validation error.
+- Both checks stopped when the checkout page loaded, and both carts were emptied. The signer logged
+  two `signer_sign` outcomes `ok`. Web, worker, signer and verifier logged no warn or error lines from
+  the switch through the checks. Screenshots are in private operator custody at
+  `~/tmp/insignia-staging7-evidence/` on the operator host.
+
+**Production, prepared and not activated.** Production candidate `1293466009601`
+(`prod-staging7-b9374691-20261213`) was created with `deploy --no-release` at about 14:32 UTC.
+`1293353353217` stayed the sole Active version with unchanged config, and the version count is 64.
+The candidate differs from it only in the theme extension; the Function module IDs are unchanged.
+Its `moduleHash` is `e6bf24af…`, and its 17 assets under `01a26fd2-4778-77c6-9e65-9a33a98e0ea0`
+returned HTTP 200 and equalled the package. The profile and release binding are in draft
+[#950](https://github.com/Optidigi/insignia/pull/950). The rebound production EUR record has SHA-256
+`03815631…002768`. The `prod.env` switch is draft [infra #64](https://github.com/optidigi/infra/pull/64).
+The promote check with the candidate profile has not run, because #950 is not merged or on `:stable`.
+
 ## 2.1.1 Customized product unavailable
 
 Shopify's earlier review pause ended on 25 November 2026. The release running during the
@@ -753,7 +807,7 @@ On 13 December, a v2 draft replaced the unfilled 10 December template after an i
 
 - The reviewer storefront is `insignia-rewrite-dev`. It serves the production `1293353353217` assets, has only a United States Market and shows no country selector.
 - On the reviewer product, the Designer labels match the draft, and Placement 1 adds USD 5.00 to the USD 10.00 base.
-- On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the [10 December result](#10-december-staging-verification) and needs an owner decision before resubmission.
+- On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the [10 December result](#10-december-staging-verification). [#947](https://github.com/Optidigi/insignia/pull/947) fixes it on [Staging 7](#13-december-staging-7-unsupported-market-release); production keeps the Staging 6 behaviour until its prepared candidate is activated.
 
 ### Final reviewer rehearsal
 
