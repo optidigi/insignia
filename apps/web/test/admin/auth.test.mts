@@ -1483,7 +1483,10 @@ test('#913: a refresh whose port throws synchronously or whose logging fails nev
     assert.ok(await logging.cached());
     await logging.answer(installation);
     await logging.settle();
-    assert.equal(logging.cache.installations.get(identity.shop)!.observedAtMs, now + ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+    assert.equal(
+      logging.cache.installations.get(identity.shop)!.observedAtMs,
+      now + ADMIN_INSTALLATION_REFRESH_AHEAD_MS,
+    );
   } finally {
     process.off('unhandledRejection', record);
   }
@@ -1517,7 +1520,10 @@ test('#913: authentication log records keep bounded fields and warn on provider 
   const id = '01234567-89ab-4cde-8123-456789abcdef';
   assert.deepEqual(
     adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', id, { durationMs: 412 }),
-    { level: 'info', details: { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', correlationId: id, durationMs: 412 } },
+    {
+      level: 'info',
+      details: { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', correlationId: id, durationMs: 412 },
+    },
   );
   assert.deepEqual(
     adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', id, {

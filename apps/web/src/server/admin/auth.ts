@@ -222,7 +222,10 @@ export type AdminAuthenticationDetail = {
   durationMs?: number;
   failureStage?: AdminAuthenticationStage;
 };
-export type AdminAuthenticationDiagnostic = (stage: AdminAuthenticationStage, detail?: AdminAuthenticationDetail) => void;
+export type AdminAuthenticationDiagnostic = (
+  stage: AdminAuthenticationStage,
+  detail?: AdminAuthenticationDetail,
+) => void;
 /** Background refresh failures that point at a changed or mismatched installation rather than an outage. */
 const SECURITY_RELEVANT_REFRESH_FAILURES: readonly AdminAuthenticationStage[] = [
   'TENANT_NOT_FOUND_OR_SHOP_ID_MISMATCH',
@@ -336,7 +339,9 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     const startedAt = now();
     const durationMs = () => Math.max(0, now() - startedAt);
     // A port that throws synchronously must not fail the request that was already authorized.
-    new Promise<AdminInstallation>((resolve) => resolve(port.readInstallation(online, INSTALLATION_READ_BUDGET_MS, { background: true })))
+    new Promise<AdminInstallation>((resolve) =>
+      resolve(port.readInstallation(online, INSTALLATION_READ_BUDGET_MS, { background: true })),
+    )
       .then(
         (refreshed) => {
           if (cache.installations.get(shop) !== observation) return;
