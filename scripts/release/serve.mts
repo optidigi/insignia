@@ -32,7 +32,12 @@ async function main() {
     const profileName = process.argv[2];
     const profile = releaseProfile(profileName);
     assertProfileAppIdentity(profile, process.env);
-    const launchQualifiedTrustedRelease = await createQualifiedReleaseLauncher();
+    // One secret-free timing line per collection: durations, journal counts and the closed outcome.
+    const launchQualifiedTrustedRelease = await createQualifiedReleaseLauncher({
+      onTiming(timing) {
+        emit(`${JSON.stringify(timing)}\n`);
+      },
+    });
     const info = await lstat(DIRECTORY);
     assert.ok(
       info.isDirectory() && !info.isSymbolicLink() && info.uid === process.getuid?.() && (info.mode & 0o777) === 0o700,
