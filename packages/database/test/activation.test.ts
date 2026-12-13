@@ -920,6 +920,44 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     expect((await f.restart().read(f.identity))?.state.kind).toBe('HOLD_INTENT');
   });
 
+  it('#656 O4: acquireAfterHoldIntent commits HOLD_INTENT, then ACQUISITION_PENDING in its own transaction; a crash between them leaves the intent durable and resumable', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    const stateWrite = (text: string) => text.startsWith('UPDATE m5_activation_state SET kind=');
+    // What another connection sees as committed just before each state write runs. The second state write
+    // (ACQUISITION_PENDING) then fails: its transaction aborts, as on a crash between the two commits.
+    const committedBeforeWrite: (string | undefined)[] = [];
+    let writes = 0;
+    sqlGate = (text) => {
+      if (!stateWrite(text)) return undefined;
+      const write = ++writes;
+      return sql<{ kind: string }>`SELECT kind FROM m5_activation_state
+        WHERE shop_id=${f.identity.shopId} AND operation_id=${f.identity.operationId}`
+        .execute(database)
+        .then((row) => {
+          committedBeforeWrite.push(row.rows[0]?.kind);
+          if (write === 2) throw new Error('crash before ACQUISITION_PENDING commits');
+        });
+    };
+    try {
+      await expect(f.restart().advance(f.identity, { acquireAfterHoldIntent: true })).rejects.toThrow(
+        'crash before ACQUISITION_PENDING commits',
+      );
+    } finally {
+      sqlGate = undefined;
+    }
+    expect(writes).toBe(2);
+    // HOLD_INTENT was committed by its own transaction before the ACQUISITION_PENDING write started.
+    expect(committedBeforeWrite[1]).toBe('HOLD_INTENT');
+    expect(committedBeforeWrite[0]).not.toBe('HOLD_INTENT');
+    const intent = await f.restart().read(f.identity);
+    expect(intent?.state).toMatchObject({ kind: 'HOLD_INTENT', hold: { held: null } });
+    expect(f.providerWrites).toEqual([]);
+    // The ordinary HOLD_INTENT path resumes it: one DRAFT write on the intent's own pre-hold snapshot.
+    expect((await f.restart().advance(f.identity)).kind).toBe('HELD');
+    expect(f.providerWrites).toEqual(['DRAFT']);
+    expect((await f.restart().read(f.identity))?.state.hold?.before).toEqual(intent?.state.hold?.before);
+  });
+
   it('expiry after effective-evidence SQL rolls back every effective pointer and preserves the held receipt', async () => {
     const f = await fixture('required', 'ACTIVE');
     await f.prepareHold();

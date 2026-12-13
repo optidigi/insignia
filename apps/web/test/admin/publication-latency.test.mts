@@ -159,6 +159,44 @@ test('#656 O4: a field changed after the activation decision stops the restore, 
   }
 });
 
+test('#656 O4: a product changed after the hold intent commits is not held: the acquisition reads it before its write', {
+  skip: !database,
+  timeout: 120000,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: database }));
+  try {
+    const f = await firstPublication(core);
+    // The snapshot is the first two availability documents (the first learns the sales channels). The next
+    // provider call starts after the advance committed the hold intent and ACQUISITION_PENDING: the acquisition's
+    // pre-write read. The merchant removes the product from one sales channel as it starts. An acquisition that
+    // decided on the stored pre-hold snapshot instead would send its DRAFT write first.
+    let durableAtChange: Promise<string | null | undefined> | null = null;
+    f.beforeCall((label) => {
+      if (durableAtChange) return;
+      const acquisitionRead = label === 'product availability read' && f.calls.get('product availability read') === 2;
+      if (!acquisitionRead && label !== 'product status write') return;
+      durableAtChange = core.configs
+        .getCurrentPublication(f.shopId, f.configId)
+        .then((current) => current?.activationKind);
+      f.unpublish(304);
+    });
+    const response = await f.publish('m5-656-o4-changed-after-hold-intent');
+    assert.equal(f.calls.get('product status write') ?? 0, 0, 'no DRAFT write over the changed product');
+    assert.equal(response.status, 202);
+    assert.equal((await response.json()).state, 'OPERATOR_HOLD');
+    assert.equal(f.calls.get('metafield write') ?? 0, 0);
+    assert.equal(f.status(), 'ACTIVE', 'the merchant change is left as it is');
+    assert.equal(await durableAtChange, 'ACQUISITION_PENDING', 'the intent was durable when the product changed');
+    assert.equal(
+      (await core.configs.getCurrentPublication(f.shopId, f.configId))?.activationKind,
+      'OPERATOR_HOLD',
+      'the conflict is held for the operator',
+    );
+  } finally {
+    await core.close();
+  }
+});
+
 test('#436: a first publication spends its provider calls on sequencing, not repeated gates', {
   skip: !database,
   timeout: 120000,

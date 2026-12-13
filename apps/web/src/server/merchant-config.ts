@@ -1534,6 +1534,8 @@ export function createMerchantConfigService(input: {
         if (activated?.kind === 'ABANDONED') break;
         restoreNext =
           advanced?.kind === 'REMOTE_READY_ACTIVATION_PENDING' && activated?.kind === 'ACTIVATED_RESTORATION_PENDING';
+        // A restore step skips `publication.advance`, so it repeats the previous step's phase once: `unchanged`
+        // can reach 1 there, but not 2, since the next step advances the publication again.
         const token = `${phase}:${activated?.kind ?? advanced?.kind}`;
         unchanged = token === progressToken ? unchanged + 1 : 0;
         progressToken = token;

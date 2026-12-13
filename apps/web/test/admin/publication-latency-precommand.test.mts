@@ -393,6 +393,38 @@ test('#656 O4: a denied post-command decision on the read ahead is refused, not 
   }),
 );
 
+test(
+  '#656 O4: a Free single-product decision is not reused: the post-command decision reads again',
+  options,
+  async (t) =>
+    withCore(async (core) => {
+      // Free also depends on the merchant's current product choice, so its pre-command decision is not kept for the
+      // command: the post-command decision makes its own Partner read (spec §7.1).
+      let decisions = 0;
+      const f = await firstPublication(core, { preCommand: STAGING_PRE_COMMAND, labels: true });
+      f.decide(() => {
+        decisions++;
+        return { allowed: true, reason: null, singleProduct: true };
+      });
+      const response = await f.publish('m5-656-o4-free-single-product');
+      assert.equal(response.status, 202, await response.clone().text());
+      assert.equal((await response.json()).state, 'ACTIVE');
+      await assertSettled(f);
+      // The pre-command decision on the read ahead, the post-command decision, and one before each later
+      // publication step (a single-product decision is never reused within the request either).
+      assert.ok(decisions >= 2, `${decisions}`);
+      // Each decision made its own Partner read: none decided on the read ahead after the command.
+      assert.equal(f.calls.get('subscription read'), decisions * STAGING_PRE_COMMAND.subscriptionRounds);
+      const spans = f.timings[0]?.spans.filter((span) => span.stage === 'eligibility') ?? [];
+      t.diagnostic(`eligibility spans ${JSON.stringify(spans.map((span) => span.durationMs))}`);
+      // The post-command decision waited for its own Partner read.
+      assert.ok(
+        (spans[1]?.durationMs ?? 0) >= STAGING_PRE_COMMAND.subscriptionRounds * latencyMs * 0.9,
+        JSON.stringify(spans),
+      );
+    }),
+);
+
 test('#656 O3: a resend whose previews were stored before the command reads none of them ahead', options, async () =>
   withCore(async (core) => {
     let resend = true;

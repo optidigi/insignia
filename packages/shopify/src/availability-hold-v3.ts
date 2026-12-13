@@ -408,6 +408,8 @@ export function createShopifyAvailabilityHoldV3Port(
       }
       check(budget);
       sent = true;
+      // Only a status write that is actually sent makes the operation's later reads readbacks.
+      if (query === UPDATE) operationWrote = true;
       const response = await (config.fetchImpl ?? fetch)(
         `https://${token.shopDomain}/admin/api/${AVAILABILITY_ADMIN_API_VERSION}/graphql.json`,
         {
@@ -754,7 +756,6 @@ export function createShopifyAvailabilityHoldV3Port(
   ): Promise<AvailabilityMutationAcknowledgementV3> {
     const status = { available: 'ACTIVE', unavailable: 'DRAFT', archived: 'ARCHIVED', unlisted: 'UNLISTED' }[state];
     statusWrites++;
-    operationWrote = true;
     const observedAt = time();
     const data = await timed('status-write', () =>
       execute(scope, budget, UPDATE, { product: { id: hold.before.productId, status } }, beforeSend),
