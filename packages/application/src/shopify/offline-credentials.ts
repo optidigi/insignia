@@ -76,12 +76,16 @@ export interface OfflineCredentialLifecyclePort {
    * Shopify refused this version's unexpired access token (an Admin 401). Marks that access token expired so
    * the next acquire claims a refresh. Only an active pair of exactly this version whose access token has not
    * yet expired is marked, so each credential version is forced to refresh at most once.
+   *
+   * #912: a version that a forced refresh stored under an hour ago is not forced again: Shopify accepts the
+   * refresh token but not the access tokens it issues. Like a refused refresh, the credential then becomes
+   * `reauth_required`, or is `held` when the fleet guard finds the refusal app-wide.
    */
   markAccessRejected(input: {
     shopId: string;
     installationGeneration: string;
     credentialVersion: string;
-  }): Promise<'marked' | 'stale' | 'inactive'>;
+  }): Promise<'marked' | 'reauth_required' | 'held' | 'stale' | 'inactive'>;
 }
 
 export interface OfflineRefreshTransport {
@@ -90,7 +94,12 @@ export interface OfflineRefreshTransport {
 
 /** Why a credential became `reauth-required`: a fixed code, never a provider message. */
 export type ReauthTransition = {
-  failure: 'refresh_terminal_invalid_refresh' | 'refresh_terminal_refused' | 'refresh_token_expired';
+  /** `forced_refresh_rejected`: an Admin 401 on a version a forced refresh stored under an hour ago (#912). */
+  failure:
+    | 'refresh_terminal_invalid_refresh'
+    | 'refresh_terminal_refused'
+    | 'refresh_token_expired'
+    | 'forced_refresh_rejected';
   /** Shopify's HTTP status for a refused refresh. */
   providerStatus?: number;
 };

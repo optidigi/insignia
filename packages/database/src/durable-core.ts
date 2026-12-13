@@ -415,10 +415,13 @@ export interface DurableCore {
     markReauthRequired(input: ClaimIdentity): Promise<boolean>;
     /** A terminal refresh refusal: clears the credential unless the fleet guard holds it (#790). */
     markRefusedReauthRequired(input: ClaimIdentity): Promise<'marked' | 'held' | 'stale' | 'inactive'>;
-    /** Expires this version's access token after an Admin 401, at most once per version (#790). */
+    /**
+     * Expires this version's access token after an Admin 401, at most once per version (#790). A version a
+     * forced refresh stored under an hour ago becomes reauth-required or held instead (#912).
+     */
     markAccessRejected(
       input: CredentialIdentity & { credentialVersion: string },
-    ): Promise<'marked' | 'stale' | 'inactive'>;
+    ): Promise<'marked' | 'reauth_required' | 'held' | 'stale' | 'inactive'>;
     metadata(input: CredentialIdentity): Promise<
       | {
           shop_id: string;
@@ -431,6 +434,7 @@ export interface DurableCore {
           scopes: string | null;
           wrapping_key_id: string;
           refresh_claim_until: Date | null;
+          forced_refresh_at: Date | null;
         }
       | undefined
     >;

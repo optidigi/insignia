@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { createDurableCore, MissingCredentialKeyError } from '../src/index.js';
 import {
   ACQUISITION_UNRESOLVED_GRACE_MS,
+  FORCED_REFRESH_BOUND_MS,
   isHeld,
   MAXIMUM_CLAIM_LEASE_MS,
   MAXIMUM_REFUSAL_HOLD_MS,
@@ -1236,5 +1237,180 @@ describe('#790 B2: a held credential is exchangeable like a reauth-required one'
         await Promise.all([c.close(), db.destroy()]);
       }
     });
+  });
+});
+
+describe('#912 bound on forced refreshes after Admin 401s', () => {
+  const pair = (label: string, accessMs = 3_600_000) => ({
+    accessToken: `synthetic-access-${label}`,
+    refreshToken: `synthetic-refresh-${label}`,
+    accessExpiresAt: new Date(Date.now() + accessMs),
+    refreshExpiresAt: new Date(Date.now() + 86_400_000),
+    scopes: null,
+  });
+  const lease = { minimumRemainingMs: 30_000, claimLeaseMs: 10_000 };
+  async function installed(c: ReturnType<typeof core>, accessMs?: number) {
+    const input = await fixture(c);
+    await c.credentials.install({ ...input, pair: pair(`${input.shopId}-v1`, accessMs) });
+    return input;
+  }
+  /** One refresh through the claim, as the workflow runs it after `acquire` claims. */
+  async function refresh(c: ReturnType<typeof core>, input: Awaited<ReturnType<typeof fixture>>, label: string) {
+    const claim = await c.credentials.acquire({ ...input, ...lease });
+    if (claim.kind !== 'claimed') throw new Error(`Expected a claim, got ${claim.kind}`);
+    const identity = { ...input, claimId: claim.claimId, credentialVersion: claim.credentialVersion };
+    expect(await c.credentials.replaceClaim({ ...identity, pair: pair(label) })).toBe('replaced');
+  }
+  /** An Admin 401 on `version` and the one refresh it forces. */
+  async function forced(c: ReturnType<typeof core>, input: Awaited<ReturnType<typeof fixture>>, version: string) {
+    expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: version })).toBe('marked');
+    await refresh(c, input, `forced-${version}`);
+  }
+  async function exchange(c: ReturnType<typeof core>, input: Awaited<ReturnType<typeof fixture>>, label: string) {
+    const reserved = await c.credentials.reserveAcquisition(input);
+    if (reserved.kind !== 'reserved') throw new Error(`Expected a reservation, got ${reserved.kind}`);
+    const attempt = { ...input, attemptId: reserved.attemptId };
+    expect(await c.credentials.dispatchAcquisition(attempt)).toBe(true);
+    expect(await c.credentials.completeAcquisition({ ...attempt, pair: pair(label) })).toBe('installed');
+  }
+  /** Moves only the forced-refresh stamp back, as if the version had been stored `ms` earlier. */
+  async function ageStamp(db: Awaited<ReturnType<typeof openTestDatabase>>, shopId: string, ms: number) {
+    await sql`UPDATE shop_credentials SET forced_refresh_at=forced_refresh_at-${ms}*interval '1 millisecond'
+      WHERE shop_id=${shopId}`.execute(db);
+  }
+
+  it('records a forced refresh: marked on the rejected version, kept only by its replacement, cleared by install', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      const input = await installed(c);
+      shops.push(input.shopId);
+      expect(await c.credentials.metadata(input)).toMatchObject({ credential_version: '1', forced_refresh_at: null });
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '1' })).toBe('marked');
+      const marked = await c.credentials.metadata(input);
+      expect(marked?.forced_refresh_at).toBeInstanceOf(Date);
+      // A refresh that cannot finish now leaves the mark for the next claim on the same version.
+      const claim = await c.credentials.acquire({ ...input, ...lease });
+      if (claim.kind !== 'claimed') throw new Error(`Expected a claim, got ${claim.kind}`);
+      expect(await c.credentials.releaseClaim({ ...input, claimId: claim.claimId, credentialVersion: '1' })).toBe(true);
+      expect((await c.credentials.metadata(input))?.forced_refresh_at).toEqual(marked?.forced_refresh_at);
+      await refresh(c, input, 'forced-v2');
+      const stamped = await c.credentials.metadata(input);
+      expect(stamped?.credential_version).toBe('2');
+      expect(stamped?.forced_refresh_at?.getTime()).toBeGreaterThanOrEqual(marked?.forced_refresh_at?.getTime() ?? 0);
+      // An ordinary refresh of that version (its token running out, no 401) stores a version without the stamp.
+      await sql`UPDATE shop_credentials SET access_expires_at=clock_timestamp()+interval '10 seconds'
+        WHERE shop_id=${input.shopId}`.execute(db);
+      await refresh(c, input, 'ordinary-v3');
+      expect(await c.credentials.metadata(input)).toMatchObject({ credential_version: '3', forced_refresh_at: null });
+      // Forced again, then cut off by the bound; the merchant's exchange installs a version without the stamp.
+      await forced(c, input, '3');
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '4' })).toBe('reauth_required');
+      await exchange(c, input, 'exchanged-v5');
+      expect(await c.credentials.metadata(input)).toMatchObject({
+        state: 'active',
+        credential_version: '5',
+        forced_refresh_at: null,
+      });
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('a version a forced refresh stored under an hour ago is reauth-required at its own 401; otherwise it is forced', async () => {
+    expect(FORCED_REFRESH_BOUND_MS).toBe(3_600_000);
+    const c = core(),
+      peer = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      const recent = await installed(c);
+      const older = await installed(c);
+      const ordinary = await installed(c, 10_000);
+      shops.push(recent.shopId, older.shopId, ordinary.shopId);
+      await forced(c, recent, '1');
+      await forced(c, older, '1');
+      await ageStamp(db, recent.shopId, FORCED_REFRESH_BOUND_MS - 60_000);
+      await ageStamp(db, older.shopId, FORCED_REFRESH_BOUND_MS + 1000);
+      // Two workers report the second 401 at once: one moves it, the other finds nothing to do.
+      const reports = await Promise.all([
+        c.credentials.markAccessRejected({ ...recent, credentialVersion: '2' }),
+        peer.credentials.markAccessRejected({ ...recent, credentialVersion: '2' }),
+      ]);
+      expect(reports.sort()).toEqual(['reauth_required', 'stale']);
+      expect(await c.credentials.metadata(recent)).toMatchObject({
+        state: 'reauth-required',
+        credential_version: '2',
+        refresh_claim_until: null,
+      });
+      expect(await c.credentials.acquire({ ...recent, ...lease })).toEqual({ kind: 'reauth_required' });
+      // Stored by a forced refresh over an hour ago: forced once more, as any other version.
+      expect(await c.credentials.markAccessRejected({ ...older, credentialVersion: '2' })).toBe('marked');
+      expect(await c.credentials.metadata(older)).toMatchObject({ state: 'active', credential_version: '2' });
+      // Stored by an ordinary refresh: forced, and only its forced replacement is bounded.
+      await refresh(c, ordinary, 'ordinary-v2');
+      await forced(c, ordinary, '2');
+      expect(await c.credentials.markAccessRejected({ ...ordinary, credentialVersion: '3' })).toBe('reauth_required');
+      // After the merchant's exchange the new version is forced normally, once.
+      await exchange(c, recent, 'exchanged-v3');
+      await forced(c, recent, '3');
+      expect(await c.credentials.metadata(recent)).toMatchObject({ state: 'active', credential_version: '4' });
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), peer.close(), db.destroy()]);
+    }
+  });
+
+  it('goes through the fleet guard: with two other shops refused it holds, and the hold stays bounded and exchangeable', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      // Two shops whose refresh tokens Shopify refused moments ago.
+      for (let index = 0; index < 2; index++) {
+        const input = await installed(c, 60_000);
+        shops.push(input.shopId);
+        const claim = await c.credentials.acquire({ ...input, minimumRemainingMs: 300_000, claimLeaseMs: 10_000 });
+        if (claim.kind !== 'claimed') throw new Error(`Expected a claim, got ${claim.kind}`);
+        expect(
+          await c.credentials.markRefusedReauthRequired({ ...input, claimId: claim.claimId, credentialVersion: '1' }),
+        ).toBe('marked');
+      }
+      const held = await installed(c);
+      const later = await installed(c);
+      shops.push(held.shopId, later.shopId);
+      await forced(c, held, '1');
+      expect(await c.credentials.markAccessRejected({ ...held, credentialVersion: '2' })).toBe('held');
+      const row = await db
+        .selectFrom('shop_credentials')
+        .select(['state', 'refresh_claim_until', 'updated_at'])
+        .where('shop_id', '=', held.shopId)
+        .executeTakeFirstOrThrow();
+      expect(isHeld(row)).toBe(true);
+      expect(await c.credentials.acquire({ ...held, ...lease })).toMatchObject({ kind: 'busy' });
+      // The held shop counts for the next one too.
+      await forced(c, later, '1');
+      expect(await c.credentials.markAccessRejected({ ...later, credentialVersion: '2' })).toBe('held');
+      // After the hold the refresh runs again, and its version is still bounded (held again: the fleet still
+      // counts the two refused shops and the other live hold).
+      await age(db, REFUSAL_HOLD_MS + 1000, [held.shopId]);
+      await refresh(c, held, 'after-hold-v3');
+      expect(await c.credentials.markAccessRejected({ ...held, credentialVersion: '3' })).toBe('held');
+      // The merchant opening the app exchanges a held one like a reauth-required one.
+      await exchange(c, later, 'later-v3');
+      expect(await c.credentials.metadata(later)).toMatchObject({
+        state: 'active',
+        credential_version: '3',
+        forced_refresh_at: null,
+      });
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
   });
 });
