@@ -1,5 +1,5 @@
 import type { BuyerConfig } from './buyer';
-import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session';
+import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { mountLiveDesigner } from './designer/controller';
 
 type LiveDesigner = Awaited<ReturnType<typeof mountLiveDesigner>>;
@@ -778,8 +778,9 @@ function contextSupport(input: StorefrontContext): boolean | Promise<boolean | u
   const params = new URLSearchParams({ productId: input.productId });
   if (/^[A-Z]{2}$/.test(input.country)) params.set('country', input.country);
   if (input.marketId !== undefined) params.set('marketId', input.marketId);
+  // The buyer API accepts only these, so a page-load answer always matches what a click would get.
   const asked = (
-    /^[1-9][0-9]{0,19}$/.test(input.productId)
+    proxyBasePattern.test(input.proxyBase) && /^[1-9][0-9]{0,19}$/.test(input.productId)
       ? fetch(`${input.proxyBase}/v1/config?${params}`, {
           // Shopify's storefront access gate needs its same-origin cookie.
           credentials: 'same-origin',

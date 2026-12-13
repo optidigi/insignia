@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { chromium, firefox, type Page } from 'playwright';
+import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
 import { createStorefrontTestServer, serverPort } from './support.mts';
 
-async function fixture(t: TestContext, engine: typeof chromium = chromium) {
-  const server = await createStorefrontTestServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } });
+async function fixture(t: TestContext, engine: typeof chromium = chromium, plugins: Plugin[] = []) {
+  const server = await createStorefrontTestServer({
+    plugins,
+    server: { host: '127.0.0.1', port: 0, strictPort: true },
+  });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   t.after(async () => {
     await browser?.close();
@@ -841,4 +845,61 @@ test('a failed sold-out check is not repeated when the theme re-renders Customis
   }
   assert.equal(reads, 1, 'the failure holds for the page lifetime');
   assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
+});
+
+for (const changed of ['country', 'market-id'] as const)
+  test(`a sold-out Customise re-checks when only its ${changed} changes`, async (t) => {
+    const page = await fixture(t);
+    await page.route('**/apps/insignia/v1/config?*', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      return params.get('country') === 'US' && params.get('marketId') === '42'
+        ? route.fulfill({ json: supportedConfig })
+        : route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } });
+    });
+    const answered = page.waitForResponse('**/apps/insignia/v1/config?*');
+    await page.evaluate(
+      (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+      soldOutBuyer('111', 'US', '42'),
+    );
+    await answered;
+    await page.waitForTimeout(100);
+    assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
+    await page.evaluate(
+      ([name, value]) => document.getElementById('p111')?.setAttribute(name, value),
+      changed === 'country' ? ['country', 'BE'] : ['market-id', '9'],
+    );
+    await page.waitForFunction(() => !document.querySelector('#p111 button[aria-disabled]'));
+    assert.deepEqual(await disabled(page, '111'), { disabled: null, reason: null });
+  });
+
+test('a sold-out check asks only a valid app proxy and never follows a redirect', async (t) => {
+  // A real redirect from the server: Playwright cannot fulfill one that fetch follows.
+  const refused = JSON.stringify({ code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' });
+  const reads: string[] = [];
+  const page = await fixture(t, chromium, [
+    {
+      name: 'redirecting-config',
+      configureServer(server) {
+        server.middlewares.use((request, response, next) => {
+          const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+          if (path.endsWith('/v1/config')) reads.push(path);
+          if (path === '/apps/insignia/v1/config') {
+            response.writeHead(302, { Location: '/refused' }).end();
+          } else if (path === '/refused' || path === '/APPS/insignia/v1/config') {
+            response.writeHead(422, { 'Content-Type': 'application/json' }).end(refused);
+          } else next();
+        });
+      },
+    },
+  ]);
+  await page.evaluate(
+    (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+    // The buyer API refuses this proxy base, so the click path could never show the explanation either.
+    soldOutBuyer('111', 'US', '42').replace('/apps/insignia', '/APPS/insignia') + soldOutBuyer('112', 'US', '42'),
+  );
+  while (!reads.includes('/apps/insignia/v1/config')) await page.waitForTimeout(10);
+  await page.waitForTimeout(300);
+  assert.deepEqual(reads, ['/apps/insignia/v1/config'], 'the invalid proxy base is never asked');
+  assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
+  assert.deepEqual(await disabled(page, '112'), { disabled: 'true', reason: 'Sold out' }, 'a redirect is no answer');
 });
