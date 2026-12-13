@@ -325,7 +325,19 @@ Approval is a release prerequisite for the promised older-order reconciliation p
 
 ### 6.2 Function installation and projections
 
-Create one Insignia Cart Transform and one independent validation using the current handle-based installation APIs. Enable validation explicitly and set both applicable `blockOnFailure` flags. Those settings address runtime failures; they do not prove operation-collision safety. [S3]
+Create one Insignia Cart Transform and one independent validation using the current handle-based installation APIs. Enable validation explicitly, and once Shopify is ready to run them set both applicable `blockOnFailure` flags (below). Those settings address runtime failures; they do not prove operation-collision safety. [S3]
+
+**Fail open until ready (owner decision, 13 December 2026).** On a brand-new store Shopify did not run newly created Functions for about 18 minutes, and with `blockOnFailure` every cart on the store failed, plain carts included ([known limit](../delivery/state.md#known-behaviour-limits-and-open-follow-ups)). Ordinary carts must never break, and a customized line must never be sold unprotected.
+- **First publish.** A store with neither deployment gets both with `blockOnFailure: false`. Ordinary carts then work even while Shopify cannot run the Functions.
+- **No customized line meanwhile.** A deployment without `blockOnFailure` reads as `non_blocking`, never `present`. The release verifier, signing readiness, activation and checkout admission still require `present` for both, so nothing is published, signed or admitted. The publish is refused with `STORE_PREPARING` and no effect, and the admin shows that the store is getting ready.
+- **Readiness is a wait.** Shopify offers no signal that a deployment runs: there is no API for Function runs, and a plain cart's runs have no visible output. Blocking is therefore turned on once every non-blocking deployment's Shopify `createdAt` is at least 30 minutes old. The one measured sample ran 17 min 50 s after creation. The wait is re-checked from Shopify's own timestamps on every pass, so it survives restarts.
+- **Promotion.** The next publish after the wait promotes, by staff with the same online authority that created the deployments (§6.1: the offline token makes no Function change). Each write is preceded by a fresh read and followed by an exact readback:
+  1. `validationUpdate` sends title, `enable: true` and `blockOnFailure: true`, because omitted fields default to false.
+  2. API 2026-07 has no `cartTransformUpdate`, so the transform is replaced: `cartTransformDelete`, then `cartTransformCreate(blockOnFailure: true)`. The deployment ID changes. The Function ID, which release records and the verifier compare, does not.
+
+  A blocking validation without a transform, as left by a promotion stopped between delete and create, gets a blocking transform. The publish then verifies as before.
+- **Never downgraded.** A store whose deployments already block is never changed. Any other partial, duplicate or foreign state stays an owner action.
+- **Residual risk.** The wait is evidence-based, not a proof that Shopify runs the Functions. If a store's window outlasts it, carts fail as before until Shopify runs them. The replaced transform is assumed to run at once on a store whose Functions have already run, as a new validation did.
 
 Shop/product app-owned projections contain only what Functions need: installation generation, public key registry, epoch, protocol support, and required/optional product policy. No private keys, buyer artwork, detailed rules or quote JSON. Both Functions must read a compatible configuration version. Shopify is not a second quote database. App-controlled publication must preserve recognizable management evidence during an interrupted required-policy transition; a partial or malformed state remains detectable and rejects, rather than becoming optional by default. Option A accepts unexpected joint loss or coherent rollback of all trusted evidence *outside* the supported publication contract as a residual incident, not as normal publisher behavior.
 
