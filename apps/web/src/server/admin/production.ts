@@ -969,15 +969,19 @@ export function createProductionAdminServices(
       const correlationId = requestCorrelationId(request);
       const adminRoute = adminRouteOf(request);
       const route = adminRoute ? { adminRoute } : {};
-      const diagnostic: AdminAuthenticationDiagnostic = (authStage, detail) =>
-        detail?.providerCode
-          ? authenticationLogger.warn('admin_authentication', {
-              authStage,
-              correlationId,
-              providerCode: detail.providerCode,
-              ...route,
-            })
-          : authenticationLogger.info('admin_authentication', { authStage, correlationId, ...route });
+      // A background installation refresh (#913) logs under the request that started it, with its duration.
+      const diagnostic: AdminAuthenticationDiagnostic = (authStage, detail) => {
+        const duration = detail?.durationMs === undefined ? {} : { durationMs: detail.durationMs };
+        if (detail?.providerCode)
+          authenticationLogger.warn('admin_authentication', {
+            authStage,
+            correlationId,
+            providerCode: detail.providerCode,
+            ...duration,
+            ...route,
+          });
+        else authenticationLogger.info('admin_authentication', { authStage, correlationId, ...duration, ...route });
+      };
       const authenticator = createAdminGrantAuthenticator<OnlineStaffGrant>(
         {
           verifySessionToken: shopify.verify,

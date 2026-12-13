@@ -311,6 +311,34 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
     }),
   );
   assert.doesNotMatch(output, /SECRET/);
+  // #913: a background installation refresh reports its duration in whole milliseconds; nothing else does.
+  output = '';
+  logger.warn('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    providerCode: 'HTTP_429',
+    durationMs: 612.4,
+    correlationId: String(record.correlationId),
+  });
+  const refresh = parseRecord(output.trim());
+  assert.equal(refresh.durationMs, 612);
+  assert.equal(refresh.statusClass, 'failure');
+  output = '';
+  logger.info('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED',
+    durationMs: 0,
+    correlationId: String(record.correlationId),
+  });
+  assert.equal(parseRecord(output.trim()).statusClass, 'success');
+  for (const invalid of [
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', durationMs: -1 },
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', durationMs: Number.NaN },
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_REJECTED', durationMs: 'SECRET' },
+    { authStage: 'AUTHENTICATION_SUCCEEDED', durationMs: 5 },
+  ])
+    assert.throws(() =>
+      // @ts-expect-error Deliberately invalid durations.
+      logger.info('admin_authentication', { ...invalid, correlationId: String(record.correlationId) }),
+    );
   for (const stage of [
     'BEARER_MISSING',
     'BEARER_MALFORMED',

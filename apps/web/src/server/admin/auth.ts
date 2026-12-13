@@ -86,6 +86,10 @@ const READ = ['read_products', 'write_products'];
  * burst of requests (and its follow-ups) to share one Shopify read; short enough
  * that a scope change granted in Shopify appears within half a minute. */
 export const ADMIN_INSTALLATION_REUSE_MS = 30_000;
+/** Owner decision (13 Dec 2026, #913): a request that reuses an observation at least this old
+ * still answers from it and starts one background re-read, so an active admin session rarely
+ * pays the re-read inline. Every reuse remains bounded by ADMIN_INSTALLATION_REUSE_MS. */
+export const ADMIN_INSTALLATION_REFRESH_AHEAD_MS = 20_000;
 /** Online grants are reused only while at least this much lifetime remains, the
  * same margin publication and Shopify reads already require of a grant. */
 export const ADMIN_GRANT_REUSE_MARGIN_MS = 30_000;
@@ -127,6 +131,8 @@ export function adminAuthorityExpiry(
 }
 
 type Pending<T> = { value?: T; promise: Promise<T> };
+/** A verified installation observation. `refreshing`: it has started its one background refresh (#913). */
+type InstallationObservation = { installation: AdminInstallation; observedAtMs: number; refreshing?: boolean };
 /** Process-local reuse of verified authentication facts. Bounded; oldest entries are evicted first. */
 export function createAdminAuthenticationCache<G extends OnlineAdminGrant = OnlineAdminGrant>(
   options: { maxGrants?: number; maxInstallations?: number } = {},
@@ -134,7 +140,7 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
   const maxGrants = options.maxGrants ?? 1000;
   const maxInstallations = options.maxInstallations ?? 500;
   const grants = new Map<string, { grant: G; rememberedAtMs: number }>();
-  const installations = new Map<string, { installation: AdminInstallation; observedAtMs: number }>();
+  const installations = new Map<string, InstallationObservation>();
   const pendingGrants = new Map<string, Pending<G>>();
   const pendingInstallations = new Map<string, Pending<AdminInstallation>>();
   function bounded<V>(map: Map<string, V>, key: string, value: V, limit: number) {
@@ -195,7 +201,8 @@ export type AdminAuthenticationCache<G extends OnlineAdminGrant = OnlineAdminGra
 >;
 export type AdminAuthenticationDiagnostic = (
   stage: AdminAuthenticationStage,
-  detail?: { providerCode?: AdminProviderDiagnosticCode },
+  /** `durationMs`: a background installation refresh's duration. */
+  detail?: { providerCode?: AdminProviderDiagnosticCode; durationMs?: number },
 ) => void;
 export type AdminAuthentication<G extends OnlineAdminGrant> = {
   actor: AdminActor;
@@ -235,11 +242,23 @@ function transientFailure(error: unknown): boolean {
   );
 }
 
+/** The rejection stage of an installation observation that cannot authorize `shop`, if any. */
+function installationRejection(installation: AdminInstallation, shop: string): AdminAuthenticationStage | undefined {
+  if (installation.shop !== shop || !SHOP_ID.test(installation.shopId) || !Array.isArray(installation.grantedScopes))
+    return 'INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH';
+  if (!installation.active || !installation.tenantShopId || !/^[1-9][0-9]*$/.test(installation.installationGeneration))
+    return 'CURRENT_INSTALLATION_MISSING_OR_INACTIVE';
+  if (!installation.installationId || installation.installationId !== installation.trustedInstallationId)
+    return 'CURRENT_INSTALLATION_ID_MISMATCH';
+  return undefined;
+}
+
 /** Every request verifies its session token (signature, audience, expiry, not-before).
  * With a cache, a verified online grant is reused for the same shop, staff and
  * session until shortly before its expiry, and an installation observation for
  * ADMIN_INSTALLATION_REUSE_MS, fenced against the durable installation on every
- * reuse. `fresh` (staff-sensitive actions) bypasses both. Provider or database
+ * reuse; one reused for ADMIN_INSTALLATION_REFRESH_AHEAD_MS or more is re-read in the
+ * background (#913). `fresh` (staff-sensitive actions) bypasses both. Provider or database
  * outages throw so HTTP responds 503 (409 BUSY when Shopify is throttling);
  * invalid identity is null and responds 401. */
 export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
@@ -251,6 +270,45 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
   function unavailable(error: unknown): never {
     if (transientFailure(error)) throw new AdminAuthenticationBusyError();
     throw new Error('Authentication unavailable');
+  }
+  /** #913 refresh-ahead: one background re-read per reused observation, after the request that
+   * triggers it has been authorized from that still-valid observation. It changes the cache only
+   * while the observation it refreshes is still the shop's entry: a valid result replaces it,
+   * observed when the read started; an invalid one forgets the shop at once. A failed read leaves
+   * the observation to expire on its own; the read never exchanges a grant (#480). Requests never
+   * join it: once the observation expires a request reads for itself, as without the refresh. */
+  function refreshAhead(
+    cache: AdminAuthenticationCache<G>,
+    observation: InstallationObservation,
+    online: G,
+  ) {
+    const shop = observation.installation.shop;
+    observation.refreshing = true;
+    const startedAt = now();
+    const durationMs = () => Math.max(0, now() - startedAt);
+    // A port that throws synchronously must not fail the request that was already authorized.
+    new Promise<AdminInstallation>((resolve) => resolve(port.readInstallation(online, INSTALLATION_READ_BUDGET_MS)))
+      .then(
+        (refreshed) => {
+          if (cache.installations.get(shop) !== observation) return;
+          if (installationRejection(refreshed, shop)) {
+            cache.forgetShop(shop);
+            diagnostic('INSTALLATION_REFRESH_AHEAD_REJECTED', { durationMs: durationMs() });
+            return;
+          }
+          cache.rememberInstallation(shop, refreshed, startedAt);
+          diagnostic('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', { durationMs: durationMs() });
+        },
+        (error: unknown) => {
+          const providerCode =
+            (error instanceof AdminOnlineIdentityError || error instanceof AdminInstallationReconciliationError) &&
+            error.providerCode
+              ? { providerCode: error.providerCode }
+              : {};
+          diagnostic('INSTALLATION_REFRESH_AHEAD_FAILED', { ...providerCode, durationMs: durationMs() });
+        },
+      )
+      .catch(() => {});
   }
   return async (
     request: Request,
@@ -297,13 +355,16 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       throw new AdminRecoveryAuthorityError();
     const reuse = !!cache && !!port.confirmInstallation && !options.fresh;
     let installation: AdminInstallation | undefined;
+    let reusedObservation: InstallationObservation | undefined;
     if (reuse && !recovery) {
       const cached = cache.installations.get(identity.shop);
       if (cached && current - cached.observedAtMs < ADMIN_INSTALLATION_REUSE_MS && current >= cached.observedAtMs) {
         const confirmed = await port.confirmInstallation!(cached.installation).catch(() => false);
         if (cache.installations.get(identity.shop) === cached) {
-          if (confirmed) installation = cached.installation;
-          else cache.forgetShop(identity.shop);
+          if (confirmed) {
+            installation = cached.installation;
+            reusedObservation = cached;
+          } else cache.forgetShop(identity.shop);
         }
       } else if (cached) cache.installations.delete(identity.shop);
     }
@@ -443,26 +504,9 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       }
       if (!installation) unavailable(new Error('Installation read returned no result'));
     } else diagnostic('INSTALLATION_OBSERVATION_REUSED_SUCCEEDED');
-    if (
-      installation.shop !== identity.shop ||
-      !SHOP_ID.test(installation.shopId) ||
-      !Array.isArray(installation.grantedScopes)
-    ) {
-      diagnostic('INSTALLATION_PROVIDER_SHAPE_OR_IDENTITY_MISMATCH');
-      if (recovery) throw new AdminRecoveryAuthorityError();
-      return null;
-    }
-    if (
-      !installation.active ||
-      !installation.tenantShopId ||
-      !/^[1-9][0-9]*$/.test(installation.installationGeneration)
-    ) {
-      diagnostic('CURRENT_INSTALLATION_MISSING_OR_INACTIVE');
-      if (recovery) throw new AdminRecoveryAuthorityError();
-      return null;
-    }
-    if (!installation.installationId || installation.installationId !== installation.trustedInstallationId) {
-      diagnostic('CURRENT_INSTALLATION_ID_MISMATCH');
+    const rejection = installationRejection(installation, identity.shop);
+    if (rejection) {
+      diagnostic(rejection);
       if (recovery) throw new AdminRecoveryAuthorityError();
       return null;
     }
@@ -476,6 +520,12 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       throw new AdminRecoveryAuthorityError();
     diagnostic('TENANT_RECONCILIATION_SUCCEEDED');
     if (cache && !recovery && !reusedInstallation) cache.rememberInstallation(identity.shop, installation, current);
+    if (
+      reusedObservation &&
+      !reusedObservation.refreshing &&
+      current - reusedObservation.observedAtMs >= ADMIN_INSTALLATION_REFRESH_AHEAD_MS
+    )
+      refreshAhead(cache!, reusedObservation, grant);
     const canRead = [grant.appScopes, grant.userScopes, installation.grantedScopes].every((scopes) =>
       READ.some((scope) => scopes.includes(scope)),
     );
