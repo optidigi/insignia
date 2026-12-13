@@ -183,3 +183,35 @@ test('a new store getting ready reads as an expected wait with a time and next s
   for (const code of CONFIG_REJECTION_CODES.filter((code) => code !== 'STORE_PREPARING'))
     assert.equal(configRejectionTone({ code, reason: '', path: null }), 'critical', code);
 });
+
+test('the ready time reads naturally at one o’clock, where Spanish and Italian change the word before it', () => {
+  const at = (hour: number) => ({
+    code: 'STORE_PREPARING' as const,
+    reason: '',
+    path: null,
+    readyAt: new Date(2026, 11, 13, hour, 5).toISOString(),
+  });
+  const text = (language: string, hour: number) =>
+    configRejectionText(at(hour), createAdminTranslator(language).t, language);
+  assert.match(text('es', 1), /a partir de la 1:05\.$/);
+  assert.match(text('es', 13), /a partir de las 13:05\.$/);
+  assert.match(text('it', 1), /dall'1:05\.$/);
+  assert.match(text('it', 13), /dalle 13:05\.$/);
+  for (const language of languages)
+    for (const hour of [0, 1, 13]) assert.doesNotMatch(text(language, hour), /\{\{|\}\}|_one|_other/, language);
+});
+
+test('an interrupted store setup asks the merchant to publish again, not to contact support', () => {
+  const interrupted = { code: 'STORE_SETUP_INTERRUPTED', reason: 'The server reason', path: null } as const;
+  assert.equal(
+    configRejectionText(interrupted, createAdminTranslator('en').t),
+    'Setting up your store for product customization was interrupted, so nothing was published. Publish again to continue.',
+  );
+  for (const language of languages) {
+    const { t } = createAdminTranslator(language);
+    const text = configRejectionText(interrupted, t);
+    assert.notEqual(text, configRejectionText({ ...interrupted, code: 'PUBLICATION_UNAVAILABLE' }, t), language);
+    assert.doesNotMatch(text, /support|Support|assistenza|soporte|ondersteuning/, language);
+  }
+  assert.equal(configRejectionNeedsReload(interrupted), false);
+});

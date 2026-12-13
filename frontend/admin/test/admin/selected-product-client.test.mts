@@ -518,7 +518,7 @@ test('a publication validation rejection is durably fenced before local custody 
 });
 
 // A new store getting ready (STORE_PREPARING) is the same no-effect refusal: the merchant publishes again later.
-for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING'])
+for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_INTERRUPTED'])
 test(`a definite first publish refusal (${code}) stays actionable when reconciliation is unavailable`, async () => {
   const f = fixture();
   let saved = false;

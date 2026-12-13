@@ -411,8 +411,9 @@ export function createMerchantConfigService(input: {
     ready: boolean;
     reason: string | null;
     resend?: true;
-    /** A new store's Functions do not block yet (spec §6.2): nothing was published, publish again after `readyAt`. */
-    code?: 'STORE_PREPARING';
+    /** A new store's Functions do not block yet (spec §6.2): nothing was published, publish again after `readyAt`.
+     * `STORE_SETUP_INTERRUPTED`: setting them up stopped part-way; publishing again resumes from the store. */
+    code?: 'STORE_PREPARING' | 'STORE_SETUP_INTERRUPTED';
     readyAt?: string;
   }>;
   /** Capture outside command/tenant locks, then bind only to this exact draft.

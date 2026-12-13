@@ -28,6 +28,8 @@ function store(initial: { transform?: Deployment | null; validation?: Deployment
   let next = 200;
   /** Lets a test make Shopify acknowledge a write it did not apply. */
   const ignore = new Set<string>();
+  /** Lets a test change the store as if something else wrote to it right after a write. */
+  const meanwhile = new Map<string, () => void>();
   const transport: PublicationAdminTransport = {
     async execute(request, beforeSend) {
       if (request.operation === 'function_ownership')
@@ -63,6 +65,7 @@ function store(initial: { transform?: Deployment | null; validation?: Deployment
       if (request.operation === 'function_validation_block') {
         const validation = { ...state.validation!, blockOnFailure: true };
         if (applies) state.validation = validation;
+        meanwhile.get(request.operation)?.();
         return {
           status: 200,
           body: {
@@ -95,7 +98,7 @@ function store(initial: { transform?: Deployment | null; validation?: Deployment
       throw new Error(`unexpected ${request.operation}`);
     },
   };
-  return { state, writes, transport, ignore };
+  return { state, writes, transport, ignore, meanwhile };
 }
 const run = (transport: PublicationAdminTransport, authority = NOW + 25_000) =>
   promoteOwnedFunctionBlocking({
@@ -161,6 +164,26 @@ test('a write whose readback disagrees stops before the next write', async () =>
   s.ignore.add('function_validation_block');
   expect(await run(s.transport)).toEqual({ outcome: 'STOPPED' });
   expect(s.writes).toEqual(['function_validation_block']);
+});
+
+test('blocking the validation must leave the transform exactly as it was, or the pass stops', async () => {
+  const changes: Record<string, (state: ReturnType<typeof store>['state']) => void> = {
+    replaced: (state) => {
+      state.transform = { ...deployment('transform', false, 31), id: 'gid://shopify/CartTransform/150' };
+    },
+    deleted: (state) => {
+      state.transform = null;
+    },
+    blocking: (state) => {
+      state.transform = deployment('transform', true, 31);
+    },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const s = store({ transform: deployment('transform', false, 31), validation: deployment('validation', false, 31) });
+    s.meanwhile.set('function_validation_block', () => change(s.state));
+    expect(await run(s.transport), name).toEqual({ outcome: 'STOPPED' });
+    expect(s.writes, name).toEqual(['function_validation_block']);
+  }
 });
 
 test('expired authority stops before any write', async () => {

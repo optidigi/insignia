@@ -201,6 +201,9 @@ export function createProductionAdminServices(
   });
   const grants = new WeakMap<AdminActor, OnlineStaffGrant>();
   const requestTokens = new WeakMap<AdminActor, string>();
+  /** The URL and headers an actor authenticated with, so a later step can confirm the same staff member with a
+   * fresh online exchange (a new store's first Function creation from a draft write, spec §6.2). */
+  const authenticatedRequests = new WeakMap<AdminActor, Request>();
   const merchantTimezones = new WeakMap<AdminActor, string>();
   /** A refused publish names its failing preparation step (never a value) in the web log. */
   const preparationStopped = (preparationStage: string) => {
@@ -380,7 +383,9 @@ export function createProductionAdminServices(
    * neither and turning blocking on once the new-store wait has passed (spec §6.2); `preparing` until then,
    * with the time a publish can turn blocking on. A fresh release record already attests them, so it costs
    * no provider read then. */
-  type StoreFunctions = { status: 'ready' | 'unavailable' } | { status: 'preparing'; readyAt: string };
+  type StoreFunctions =
+    /** `interrupted`: creating or promoting stopped part-way; the next publish resumes from the store. */
+    { status: 'ready' | 'unavailable' | 'interrupted' } | { status: 'preparing'; readyAt: string };
   type FunctionSetupMode = 'draft' | 'publish';
   const functionSetups = new Map<string, { mode: FunctionSetupMode; result: Promise<StoreFunctions> }>();
   /** Stores whose first draft write already found or created their Functions in this process. */
@@ -408,7 +413,7 @@ export function createProductionAdminServices(
     if (!storeSetup || !releaseCollector || !appId || !actor.canEdit) return { status: 'ready' };
     if (mode === 'draft' && draftFunctionsStarted.has(key)) return { status: 'ready' };
     await active(actor);
-    const online = grant(actor);
+    grant(actor);
     const fresh = await core.trustedReleaseRecords.read({
       scope: { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration, appClientId: apiKey },
       expectedActiveAppVersionRef: releaseProfile.activeVersionRef,
@@ -424,14 +429,38 @@ export function createProductionAdminServices(
       appId,
       shopifyShopId: actor.shopId,
     };
+    // A draft write may run on a reused grant and installation observation. Before it creates a new store's
+    // Functions it confirms the same staff member with a fresh online exchange, as a publish does, and
+    // every later write of this check uses that fresher authority.
+    let authority = actor;
+    const confirmCreation = async () => {
+      const request = authenticatedRequests.get(actor);
+      const confirmed = request ? await services.authenticate(request, { fresh: true }) : null;
+      if (
+        !confirmed ||
+        !confirmed.canEdit ||
+        confirmed.expiresAtMs <= Date.now() ||
+        confirmed.shop !== actor.shop ||
+        confirmed.shopId !== actor.shopId ||
+        confirmed.staffId !== actor.staffId ||
+        confirmed.sessionId !== actor.sessionId ||
+        confirmed.tenantShopId !== actor.tenantShopId ||
+        confirmed.installationId !== actor.installationId ||
+        confirmed.installationGeneration !== actor.installationGeneration
+      )
+        return false;
+      authority = confirmed;
+      return true;
+    };
     const transport = createPublicationAdminHttpTransport({
       credentials: {
         async acquire(input) {
           if (input.shopId !== tenant.shopId || input.installationGeneration !== tenant.installationGeneration)
             return { kind: 'inactive' as const };
+          let online: OnlineStaffGrant;
           try {
-            await active(actor);
-            grant(actor);
+            await active(authority);
+            online = grant(authority);
           } catch {
             return { kind: 'inactive' as const };
           }
@@ -457,11 +486,13 @@ export function createProductionAdminServices(
         transport,
         clock: () => new Date(),
         async verifyAuthority() {
-          await active(actor);
-          const current = grant(actor);
-          return new Date(Math.min(Date.now() + 25_000, current.expiresAtMs - 30_000, actor.expiresAtMs));
+          await active(authority);
+          const current = grant(authority);
+          return new Date(Math.min(Date.now() + 25_000, current.expiresAtMs - 30_000, authority.expiresAtMs));
         },
         mode,
+        // A publish has just had its own fresh exchange; only a draft write confirms before creating.
+        ...(mode === 'draft' ? { confirmCreation } : {}),
       });
       if (['CREATED', 'DEFERRED', 'PRESENT', 'PROMOTED', 'WAITING'].includes(result.state))
         draftFunctionsStarted.add(key);
@@ -483,7 +514,9 @@ export function createProductionAdminServices(
         status:
           result.state === 'PRESENT' || result.state === 'PROMOTED' || result.state === 'UNREAD'
             ? 'ready'
-            : 'unavailable',
+            : result.state === 'STOPPED'
+              ? 'interrupted'
+              : 'unavailable',
       };
     } catch {
       return { status: 'unavailable' };
@@ -860,6 +893,15 @@ export function createProductionAdminServices(
           reason: `Your store is getting ready for customization. Publish again after ${functions.readyAt}.`,
         };
       }
+      if (functions.status === 'interrupted') {
+        // Every step re-reads the store, so publishing again continues where this one stopped.
+        preparationStopped('FUNCTIONS_INTERRUPTED');
+        return {
+          ready: false,
+          code: 'STORE_SETUP_INTERRUPTED' as const,
+          reason: 'Setting up your store was interrupted and nothing was published. Publish again.',
+        };
+      }
       if (functions.status !== 'ready') {
         preparationStopped('FUNCTIONS_SETUP');
         return { ready: false, reason: 'Publication setup is unavailable. Contact support.' };
@@ -960,7 +1002,7 @@ export function createProductionAdminServices(
     storeSetup && signingPorts
       ? createAutomaticSigningProvision(signingPorts, { onStopped: preparationStopped })
       : undefined;
-  return {
+  const services: AdminServices = {
     billing,
     async setupStatus(actor) {
       await active(actor);
@@ -1175,6 +1217,7 @@ export function createProductionAdminServices(
       if (actor && online) {
         grants.set(actor, online);
         requestTokens.set(actor, request.headers.get('Authorization')!.slice(7));
+        authenticatedRequests.set(actor, new Request(request.url, { headers: request.headers }));
         const merchantTimezone = authenticated.installation.ianaTimezone;
         if (merchantTimezone) merchantTimezones.set(actor, merchantTimezone);
         // Any verified staff member who can read the app may bootstrap (#800): the expiring offline token
@@ -1430,4 +1473,5 @@ export function createProductionAdminServices(
       },
     }),
   };
+  return services;
 }

@@ -143,23 +143,46 @@ describe('current checkout purchase admission', () => {
       expect(config.fetchImpl).not.toHaveBeenCalled();
     },
   );
-  it.each(['disabled', 'nonblocking', 'foreign_function', 'wrong_shop', 'incomplete', 'http_failure'])(
-    'rejects %s current provider evidence without retry',
-    async (caseName) => {
-      const { config, order, provider } = fixture();
-      if (caseName === 'disabled' && provider.validations.nodes[0]) provider.validations.nodes[0].enabled = false;
-      if (caseName === 'nonblocking' && provider.cartTransforms.nodes[0])
-        provider.cartTransforms.nodes[0].blockOnFailure = false;
-      if (caseName === 'foreign_function' && provider.shopifyFunctions.nodes[0])
-        provider.shopifyFunctions.nodes[0].appKey = 'foreign-client';
-      if (caseName === 'wrong_shop') provider.shop.id = 'gid://shopify/Shop/202';
-      if (caseName === 'incomplete') provider.shopifyFunctions.pageInfo.hasNextPage = true;
-      if (caseName === 'http_failure')
-        config.fetchImpl.mockImplementation(async () => new Response('', { status: 503 }));
-      expect(await createShopifyCheckoutPurchaseAdmission(config).admit({ order })).toBeNull();
-      expect(config.fetchImpl).toHaveBeenCalledTimes(1);
-    },
-  );
+  it.each([
+    'disabled',
+    'nonblocking',
+    'nonblocking_transform_ready_shape',
+    'nonblocking_validation_ready_shape',
+    'missing_transform',
+    'missing_validation',
+    'foreign_function',
+    'wrong_shop',
+    'incomplete',
+    'http_failure',
+  ])('rejects %s current provider evidence without retry', async (caseName) => {
+    const { config, order, provider } = fixture();
+    // A new store's deployment before blocking is on (spec §6.2) has a real ID and createdAt, so it reads
+    // non_blocking rather than drift; admission must still refuse it.
+    if (caseName === 'nonblocking_transform_ready_shape' && provider.cartTransforms.nodes[0])
+      Object.assign(provider.cartTransforms.nodes[0], {
+        id: 'gid://shopify/CartTransform/11',
+        createdAt: '2026-10-13T11:00:00.000Z',
+        blockOnFailure: false,
+      });
+    if (caseName === 'nonblocking_validation_ready_shape' && provider.validations.nodes[0])
+      Object.assign(provider.validations.nodes[0], {
+        id: 'gid://shopify/Validation/12',
+        createdAt: '2026-10-13T11:00:00.000Z',
+        blockOnFailure: false,
+      });
+    if (caseName === 'missing_transform') provider.cartTransforms.nodes = [];
+    if (caseName === 'missing_validation') provider.validations.nodes = [];
+    if (caseName === 'disabled' && provider.validations.nodes[0]) provider.validations.nodes[0].enabled = false;
+    if (caseName === 'nonblocking' && provider.cartTransforms.nodes[0])
+      provider.cartTransforms.nodes[0].blockOnFailure = false;
+    if (caseName === 'foreign_function' && provider.shopifyFunctions.nodes[0])
+      provider.shopifyFunctions.nodes[0].appKey = 'foreign-client';
+    if (caseName === 'wrong_shop') provider.shop.id = 'gid://shopify/Shop/202';
+    if (caseName === 'incomplete') provider.shopifyFunctions.pageInfo.hasNextPage = true;
+    if (caseName === 'http_failure') config.fetchImpl.mockImplementation(async () => new Response('', { status: 503 }));
+    expect(await createShopifyCheckoutPurchaseAdmission(config).admit({ order })).toBeNull();
+    expect(config.fetchImpl).toHaveBeenCalledTimes(1);
+  });
   it.each(['artifact_drift', 'scope_drift', 'expired', 'slow_read'])(
     'rejects %s trusted release evidence',
     async (caseName) => {

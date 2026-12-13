@@ -22,19 +22,31 @@ const START = Date.parse('2026-12-13T16:44:27Z');
 type Deployment = { id: string; blockOnFailure: boolean; createdAt: string };
 
 /** A store whose own deployments are the only state, as on Shopify; `now` is its clock. */
-function store(initial: { transform?: boolean; validation?: boolean; foreign?: boolean } = {}) {
+/** `true`: an existing blocking deployment; `'non_blocking'`: one left by a half-finished creation 40 minutes
+ * ago. `skewMs`: how far Shopify's createdAt is from the server clock. */
+function store(
+  initial: {
+    transform?: boolean | 'non_blocking';
+    validation?: boolean | 'non_blocking';
+    foreign?: boolean;
+    skewMs?: number;
+  } = {},
+) {
   const clock = { now: START };
-  const existing = (id: string): Deployment => ({ id, blockOnFailure: true, createdAt: '2026-11-01T00:00:00Z' });
+  const existing = (id: string, kind: true | 'non_blocking'): Deployment =>
+    kind === true
+      ? { id, blockOnFailure: true, createdAt: '2026-11-01T00:00:00Z' }
+      : { id, blockOnFailure: false, createdAt: new Date(START - 40 * 60_000).toISOString() };
   const state: { transform: Deployment | null; validation: Deployment | null } = {
-    transform: initial.transform ? existing('gid://shopify/CartTransform/7') : null,
-    validation: initial.validation ? existing('gid://shopify/Validation/8') : null,
+    transform: initial.transform ? existing('gid://shopify/CartTransform/7', initial.transform) : null,
+    validation: initial.validation ? existing('gid://shopify/Validation/8', initial.validation) : null,
   };
   const writes: string[] = [];
   let next = 20;
   const created = (type: string, blockOnFailure: boolean): Deployment => ({
     id: `gid://shopify/${type}/${next++}`,
     blockOnFailure,
-    createdAt: new Date(clock.now).toISOString(),
+    createdAt: new Date(clock.now + (initial.skewMs ?? 0)).toISOString(),
   });
   const transform = () => ({ ...state.transform, functionId: initial.foreign ? 'foreign-id' : 'transform-id' });
   const validation = () => ({ ...state.validation, enabled: true, shopifyFunction: functionRef });
@@ -193,4 +205,59 @@ test('a draft write leaves blocking and partial stores alone', async () => {
     assert.ok(['PRESENT', 'DEFERRED'].includes(result.state), JSON.stringify(result));
     assert.deepEqual(s.writes, []);
   }
+});
+
+test('a half-finished creation is completed without blocking and waits from the newest deployment', async () => {
+  for (const [initial, write] of [
+    [{ transform: 'non_blocking' }, 'function_validation_create'],
+    [{ validation: 'non_blocking' }, 'function_transform_create'],
+  ] as const) {
+    for (const mode of [undefined, 'draft'] as const) {
+      const s = store(initial);
+      // The older deployment's wait has passed; the completing one still gets its full 30 minutes.
+      assert.deepEqual(await run(s, mode), { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
+      assert.deepEqual(s.writes, [write]);
+      assert.equal(s.state.transform?.blockOnFailure, false);
+      assert.equal(s.state.validation?.blockOnFailure, false);
+      s.clock.now += 29 * 60_000;
+      assert.deepEqual(await run(s), { state: 'WAITING', readyAt: '2026-12-13T17:14:27.000Z' });
+      s.clock.now += 60_000;
+      assert.deepEqual(await run(s), { state: 'PROMOTED' });
+      assert.equal(s.state.transform?.blockOnFailure, true);
+      assert.equal(s.state.validation?.blockOnFailure, true);
+    }
+  }
+});
+
+test('the ready time comes from Shopify’s createdAt, not the server clock', async () => {
+  const s = store({ skewMs: -7_000 });
+  assert.deepEqual(await run(s), { state: 'CREATED', readyAt: '2026-12-13T17:14:20.000Z' });
+});
+
+test('a creation write first confirms the staff member; nothing else asks for it', async () => {
+  const confirm = (s: ReturnType<typeof store>, answer: boolean, calls: string[]) =>
+    ensureStoreFunctions({
+      tenant,
+      expected,
+      transport: s.transport,
+      clock: () => new Date(s.clock.now),
+      verifyAuthority: async () => new Date(s.clock.now + 25_000),
+      mode: 'draft',
+      async confirmCreation() {
+        calls.push(`confirm after ${s.writes.length} writes`);
+        return answer;
+      },
+    });
+  const calls: string[] = [];
+  const refused = store();
+  assert.deepEqual(await confirm(refused, false, calls), { state: 'UNREAD' });
+  assert.deepEqual(refused.writes, []);
+  const confirmed = store();
+  assert.equal((await confirm(confirmed, true, calls)).state, 'CREATED');
+  assert.equal(confirmed.writes.length, 2);
+  assert.deepEqual(calls, ['confirm after 0 writes', 'confirm after 0 writes']);
+  // Deployed stores (waiting, blocking or partial) need no creation, so no confirmation.
+  for (const s of [confirmed, store({ transform: true, validation: true }), store({ transform: true })])
+    await confirm(s, true, calls);
+  assert.equal(calls.length, 2);
 });

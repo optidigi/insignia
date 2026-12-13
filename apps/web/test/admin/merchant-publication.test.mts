@@ -122,6 +122,12 @@ async function run(mode: string) {
     },
     async preparePublication() {
       preparations++;
+      if (mode === 'store-interrupted')
+        return {
+          ready: false,
+          reason: 'Setup interrupted',
+          code: 'STORE_SETUP_INTERRUPTED' as const,
+        };
       if (mode === 'store-preparing')
         return {
           ready: false,
@@ -220,18 +226,22 @@ async function run(mode: string) {
       draftVersion: saved.draftVersion,
       idempotencyKey: `publish-${mode}`,
     });
-    if (mode === 'setup-waiting' || mode === 'store-preparing') {
+    if (mode === 'setup-waiting' || mode === 'store-preparing' || mode === 'store-interrupted') {
       // A refused preparation is a coded rejection with no effect, never an access denial. A new store whose
       // Functions do not block yet has its own code, so the admin shows it as getting ready (spec §6.2).
       assert.equal(published.kind, 'invalid');
       assert.equal(
         published.kind === 'invalid' && published.code,
-        mode === 'setup-waiting' ? 'PUBLICATION_UNAVAILABLE' : 'STORE_PREPARING',
+        mode === 'setup-waiting'
+          ? 'PUBLICATION_UNAVAILABLE'
+          : mode === 'store-interrupted'
+            ? 'STORE_SETUP_INTERRUPTED'
+            : 'STORE_PREPARING',
       );
       // The admin tells the merchant when they can publish again.
       assert.equal(
         published.kind === 'invalid' && published.readyAt,
-        mode === 'setup-waiting' ? undefined : '2026-12-13T17:14:27.000Z',
+        mode === 'store-preparing' ? '2026-12-13T17:14:27.000Z' : undefined,
       );
       assert.equal(published.kind === 'invalid' && published.noEffect, true);
       assert.equal(preparations, 1);
@@ -316,6 +326,7 @@ test('publication waits for internal signing preparation before durable intent o
 }, async () => {
   await run('setup-waiting');
   await run('store-preparing');
+  await run('store-interrupted');
 });
 
 test('incomplete default draft never initiates internal signing preparation', { skip: !database }, async () => {

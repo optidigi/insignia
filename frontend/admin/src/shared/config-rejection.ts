@@ -105,12 +105,18 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
       return t('editor:placementWorkflowPreview.configRejection.publicationUnavailable');
     case 'STORE_PREPARING': {
       const readyAt = Date.parse(rejection.readyAt ?? '');
-      return Number.isFinite(readyAt) && formatLocale
-        ? t('editor:placementWorkflowPreview.configRejection.storePreparingAt', {
-            time: new Intl.DateTimeFormat(formatLocale, { hour: 'numeric', minute: '2-digit' }).format(readyAt),
-          })
-        : t('editor:placementWorkflowPreview.configRejection.storePreparing');
+      if (!Number.isFinite(readyAt) || !formatLocale)
+        return t('editor:placementWorkflowPreview.configRejection.storePreparing');
+      const time = new Intl.DateTimeFormat(formatLocale, { hour: 'numeric', minute: '2-digit' });
+      // The hour as shown picks the grammar some languages need before it (Spanish "la 1:05", "las 13:05").
+      const hour = Number.parseInt(time.formatToParts(readyAt).find((part) => part.type === 'hour')?.value ?? '', 10);
+      return t('editor:placementWorkflowPreview.configRejection.storePreparingAt', {
+        time: time.format(readyAt),
+        count: Number.isFinite(hour) ? hour : 0,
+      });
     }
+    case 'STORE_SETUP_INTERRUPTED':
+      return t('editor:placementWorkflowPreview.configRejection.storeSetupInterrupted');
     case 'PUBLICATION_ANCHOR_CONFLICT':
       return t('editor:placementWorkflowPreview.configRejection.publicationAnchorConflict');
     case 'INSTALLATION_CHANGED':
