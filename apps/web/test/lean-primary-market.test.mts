@@ -279,6 +279,27 @@ test('Staging 5 v2 rejects a different Function, country scope or evidence recor
   }
 });
 
+test('the Staging 6 rebind keeps the Staging 5 record except its version and admits EUR only under Staging 6', async () => {
+  const staging6 = resolveRuntimeReleaseProfile('staging-insignia-staging-6-3280e251');
+  const rebind = { ...staging5V2, activeVersionRef: staging6.activeVersionRef };
+  assert.equal(staging6.functionsSourceCommit, staging5V2.functionsSourceCommit);
+  assert.deepEqual(parseEurQualification(JSON.stringify(rebind)), rebind);
+  const fresh = { ...stagingSnapshot, observedAt: '2026-12-13T11:59:00Z', freshUntil: '2026-12-13T12:04:00Z' };
+  const admit = (record: typeof staging5V2, expectedRelease: typeof staging6 | typeof staging5) =>
+    createLeanPrimaryMarketAdmission({
+      scope: stagingTenant,
+      active: async () => ({ ...authority, ...stagingTenant, shopifyShopId: fresh.shopifyShopId }),
+      observe: async () => fresh,
+      clock: () => new Date('2026-12-13T12:00:00Z'),
+      eurQualification: parseEurQualification(JSON.stringify(record)),
+      expectedRelease,
+    }).assertSupported(stagingTarget);
+  await admit(rebind, staging6);
+  // Whichever side lags (record or profile), EUR fails closed as an outage, not as a buyer refusal.
+  await assert.rejects(() => admit(staging5V2, staging6), outage);
+  await assert.rejects(() => admit(rebind, staging5), outage);
+});
+
 test('Staging 5 provisional EUR opens at its UTC start and closes at its exact deadline, including after reload', async () => {
   let at = new Date(provisional.qualifiedAt);
   const clock = () => at;

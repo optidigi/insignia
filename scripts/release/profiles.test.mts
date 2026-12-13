@@ -563,6 +563,34 @@ test('Insignia Staging version 5 keeps the version 4 app, grants and Function bu
   assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
 });
 
+test('Insignia Staging version 6 keeps the version 5 app, grants and Function build', () => {
+  const name = 'staging-insignia-staging-6-3280e251';
+  const previous = releaseProfile('staging-insignia-staging-5-6a32f870');
+  const staging = releaseProfile(name);
+  assert.deepEqual(staging, { ...previous, versionId: '1293328842753' });
+  assert.equal(staging.functions, previous.functions);
+  assert.deepEqual(resolveRuntimeReleaseProfile(name), {
+    ...resolveRuntimeReleaseProfile('staging-insignia-staging-5-6a32f870'),
+    name,
+    activeVersionRef: '1293328842753',
+  });
+  const request = {
+    requestId: randomUUID(),
+    binding: {
+      shopId: 'synthetic-tenant',
+      installationGeneration: '1',
+      appClientId: staging.app.appClientId,
+      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+      authorizationEpoch: 0,
+      externalInstallationId: 'gid://shopify/AppInstallation/321',
+    },
+    expectedActiveAppVersionRef: staging.versionId,
+    deadlineMs: Date.now() + 60_000,
+  };
+  assert.deepEqual(parseReleaseVerificationRequest(request, staging.versionId), request);
+  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
+});
+
 test('the production Staging 5 candidate binds its own version and Function modules', () => {
   const name = 'prod-staging5-33e9328b-20261211';
   const production = releaseProfile(name);
