@@ -76,6 +76,7 @@ async function run(mode: string) {
   let remoteWrites = 0;
   let eligible = true;
   let preparations = 0;
+  let draftPreparations = 0;
   let captures = 0;
   const remote: Remote = {
     async read(target) {
@@ -112,10 +113,22 @@ async function run(mode: string) {
     async eligibility() {
       return { allowed: eligible, reason: eligible ? null : 'Synthetic feature revoked' };
     },
+    prepareDraft(staff) {
+      assert.equal(staff, actor);
+      draftPreparations++;
+      // A failing start never changes the draft write's outcome (spec §6.2).
+      if (mode === 'setup-waiting') throw new Error('Synthetic Function setup failure');
+      return mode === 'hold' ? Promise.reject(new Error('Synthetic Function setup failure')) : Promise.resolve();
+    },
     async preparePublication() {
       preparations++;
       if (mode === 'store-preparing')
-        return { ready: false, reason: 'Store getting ready', code: 'STORE_PREPARING' as const };
+        return {
+          ready: false,
+          reason: 'Store getting ready',
+          code: 'STORE_PREPARING' as const,
+          readyAt: '2026-12-13T17:14:27.000Z',
+        };
       return {
         ready: mode !== 'setup-waiting',
         reason: mode === 'setup-waiting' ? 'Publication preparation unavailable' : null,
@@ -177,6 +190,7 @@ async function run(mode: string) {
     }
     const created = await service.create(actor, productId, `create-${mode}`);
     assert.equal(created.kind, 'created');
+    assert.equal(draftPreparations, 1, 'The first draft write starts the new-store Function wait');
     if (mode === 'invalid-default') {
       const rejected = await service.publish(actor, productId, {
         configId: created.configId,
@@ -197,7 +211,9 @@ async function run(mode: string) {
       idempotencyKey: `save-${mode}`,
     });
     assert.equal(saved.kind, 'saved');
+    assert.equal(draftPreparations, 2, 'Each saved draft asks; the composition reads Shopify only until deployed');
     await service.read(actor, productId);
+    assert.equal(draftPreparations, 2, 'A read never starts Function setup');
     assert.equal(preparations, 0, 'Create, save and status reads never prepare signing');
     const published = await service.publish(actor, productId, {
       configId: created.configId,
@@ -211,6 +227,11 @@ async function run(mode: string) {
       assert.equal(
         published.kind === 'invalid' && published.code,
         mode === 'setup-waiting' ? 'PUBLICATION_UNAVAILABLE' : 'STORE_PREPARING',
+      );
+      // The admin tells the merchant when they can publish again.
+      assert.equal(
+        published.kind === 'invalid' && published.readyAt,
+        mode === 'setup-waiting' ? undefined : '2026-12-13T17:14:27.000Z',
       );
       assert.equal(published.kind === 'invalid' && published.noEffect, true);
       assert.equal(preparations, 1);

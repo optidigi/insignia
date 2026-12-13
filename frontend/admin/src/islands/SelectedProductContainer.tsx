@@ -70,7 +70,7 @@ const IDLE_POLL_MS = 30_000;
 const FOCUS_CHECK_DELAY_MS = 500;
 function SelectedProductContainer({ productId, monthlyBilling = false }: { productId: string; monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);
-  const { t } = useAdminLocale();
+  const { t, formatLocale } = useAdminLocale();
   const [initial, setInitial] = useState<PlacementProduct | null>(null);
   const [view, setView] = useState<ConfigView | null>(null);
   /** How the editor's load ended; the product itself stays in `initial` and `view`. */
@@ -740,7 +740,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           }
         >
           {rejected && !reviewInBanner
-            ? configRejectionText(rejected, t)
+            ? configRejectionText(rejected, t, formatLocale)
             : t(
                 view.config && (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
                   ? 'editor:placementWorkflowPreview.realPublicationBlocked'

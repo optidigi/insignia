@@ -853,6 +853,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.shopCurrencyChanged': object;
   'editor:placementWorkflowPreview.configRejection.sizeInvalid': object;
   'editor:placementWorkflowPreview.configRejection.storePreparing': object;
+  'editor:placementWorkflowPreview.configRejection.storePreparingAt': { time: string };
   'editor:placementWorkflowPreview.confirmAlignment': object;
   'editor:placementWorkflowPreview.copiedViewImageGuidance': { viewName: string };
   'editor:placementWorkflowPreview.copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage': object;

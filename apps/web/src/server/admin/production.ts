@@ -377,22 +377,36 @@ export function createProductionAdminServices(
     },
   });
   /** `ready` when the store's cart transform and validation block, deploying both without blocking if it has
-   * neither and turning blocking on once the new-store wait has passed (spec §6.2); `preparing` until then.
-   * A fresh release record already attests them, so it costs no provider read then. */
-  type StoreFunctions = 'ready' | 'preparing' | 'unavailable';
-  const functionSetups = new Map<string, Promise<StoreFunctions>>();
-  /** Concurrent publishes on one store share one Functions check, so they never write twice. */
-  function storeFunctionsReady(actor: AdminActor): Promise<StoreFunctions> {
+   * neither and turning blocking on once the new-store wait has passed (spec §6.2); `preparing` until then,
+   * with the time a publish can turn blocking on. A fresh release record already attests them, so it costs
+   * no provider read then. */
+  type StoreFunctions = { status: 'ready' | 'unavailable' } | { status: 'preparing'; readyAt: string };
+  type FunctionSetupMode = 'draft' | 'publish';
+  const functionSetups = new Map<string, { mode: FunctionSetupMode; result: Promise<StoreFunctions> }>();
+  /** Stores whose first draft write already found or created their Functions in this process. */
+  const draftFunctionsStarted = new Set<string>();
+  /** One Functions check per store at a time, so concurrent draft writes and publishes never write twice. A
+   * publish that finds a draft write's check running waits for it, then checks for itself. */
+  function storeFunctions(actor: AdminActor, mode: FunctionSetupMode): Promise<StoreFunctions> {
     const key = `${actor.tenantShopId}:${actor.installationGeneration}`;
-    let pending = functionSetups.get(key);
-    if (!pending) {
-      pending = checkStoreFunctions(actor).finally(() => functionSetups.delete(key));
-      functionSetups.set(key, pending);
-    }
-    return pending;
+    const current = functionSetups.get(key);
+    if (current && (current.mode === mode || mode === 'draft')) return current.result;
+    const entry = {
+      mode,
+      result: (async () => {
+        await current?.result.catch(() => undefined);
+        return checkStoreFunctions(actor, mode);
+      })().finally(() => {
+        if (functionSetups.get(key) === entry) functionSetups.delete(key);
+      }),
+    };
+    functionSetups.set(key, entry);
+    return entry.result;
   }
-  async function checkStoreFunctions(actor: AdminActor): Promise<StoreFunctions> {
-    if (!storeSetup || !releaseCollector || !appId || !actor.canEdit) return 'ready';
+  async function checkStoreFunctions(actor: AdminActor, mode: FunctionSetupMode): Promise<StoreFunctions> {
+    const key = `${actor.tenantShopId}:${actor.installationGeneration}`;
+    if (!storeSetup || !releaseCollector || !appId || !actor.canEdit) return { status: 'ready' };
+    if (mode === 'draft' && draftFunctionsStarted.has(key)) return { status: 'ready' };
     await active(actor);
     const online = grant(actor);
     const fresh = await core.trustedReleaseRecords.read({
@@ -400,7 +414,10 @@ export function createProductionAdminServices(
       expectedActiveAppVersionRef: releaseProfile.activeVersionRef,
       now: new Date(),
     });
-    if (fresh) return 'ready';
+    if (fresh) {
+      draftFunctionsStarted.add(key);
+      return { status: 'ready' };
+    }
     const tenant = {
       shopId: actor.tenantShopId,
       installationGeneration: actor.installationGeneration,
@@ -444,7 +461,10 @@ export function createProductionAdminServices(
           const current = grant(actor);
           return new Date(Math.min(Date.now() + 25_000, current.expiresAtMs - 30_000, actor.expiresAtMs));
         },
+        mode,
       });
+      if (['CREATED', 'DEFERRED', 'PRESENT', 'PROMOTED', 'WAITING'].includes(result.state))
+        draftFunctionsStarted.add(key);
       const stage = FUNCTION_BLOCKING_LOG[result.state];
       if (stage) {
         try {
@@ -453,16 +473,20 @@ export function createProductionAdminServices(
             { functionBlockingStage: stage },
           );
         } catch {
-          /* Logging never changes the publish outcome. */
+          /* Logging never changes the publish or draft outcome. */
         }
       }
-      if (result.state === 'CREATED' || result.state === 'WAITING') return 'preparing';
+      if (result.state === 'CREATED' || result.state === 'WAITING')
+        return { status: 'preparing', readyAt: result.readyAt };
       // An unreadable state is left to verification, which reads with the store's own token.
-      return result.state === 'PRESENT' || result.state === 'PROMOTED' || result.state === 'UNREAD'
-        ? 'ready'
-        : 'unavailable';
+      return {
+        status:
+          result.state === 'PRESENT' || result.state === 'PROMOTED' || result.state === 'UNREAD'
+            ? 'ready'
+            : 'unavailable',
+      };
     } catch {
-      return 'unavailable';
+      return { status: 'unavailable' };
     }
   }
   function publicationAuthorityFresh(actor: AdminActor) {
@@ -816,22 +840,27 @@ export function createProductionAdminServices(
     readEligibility,
     publication: (actor) => activation(actor).publications,
     activation,
+    async prepareDraft(actor) {
+      // The first staff draft write starts a new store's Function wait early (spec §6.2).
+      await storeFunctions(actor, 'draft');
+    },
     async preparePublication(actor) {
       // Existing ready installations still use the ordinary M4 admission gates.
       // A private startup allocation allows initial setup; no browser plan or
       // status GET can select or dispatch it. Tokens live only with this actor.
       // A store's first publish deploys its checkout Functions, which verification then observes.
-      const functions = await publicationStage('functions-setup', () => storeFunctionsReady(actor));
-      if (functions === 'preparing') {
+      const functions = await publicationStage('functions-setup', () => storeFunctions(actor, 'publish'));
+      if (functions.status === 'preparing') {
         // Fail open until ready (spec §6.2): nothing is published or signed until both Functions block.
         preparationStopped('FUNCTIONS_PREPARING');
         return {
           ready: false,
           code: 'STORE_PREPARING' as const,
-          reason: 'Your store is getting ready for customization. Publish again in about 30 minutes.',
+          readyAt: functions.readyAt,
+          reason: `Your store is getting ready for customization. Publish again after ${functions.readyAt}.`,
         };
       }
-      if (functions !== 'ready') {
+      if (functions.status !== 'ready') {
         preparationStopped('FUNCTIONS_SETUP');
         return { ready: false, reason: 'Publication setup is unavailable. Contact support.' };
       }

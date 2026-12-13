@@ -59,6 +59,7 @@ async function jsonResponse<T>(response: Response): Promise<T> {
     message?: string;
     validationIssues?: { path: string; message: string }[];
     noEffect?: boolean;
+    readyAt?: unknown;
   };
   try {
     body = (await response.json()) as T & { error?: string; message?: string };
@@ -77,6 +78,8 @@ async function jsonResponse<T>(response: Response): Promise<T> {
       code: typeof body.code === 'string' ? body.code : undefined,
       validationIssues: body.validationIssues,
       noEffect: body.noEffect === true,
+      // STORE_PREPARING: when the store can publish again; callers validate it.
+      ...(typeof body.readyAt === 'string' ? { readyAt: body.readyAt } : {}),
     });
   return body;
 }

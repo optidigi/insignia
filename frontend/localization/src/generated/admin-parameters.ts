@@ -878,6 +878,7 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.configRejection.shopCurrencyChanged': {},
   'editor:placementWorkflowPreview.configRejection.sizeInvalid': {},
   'editor:placementWorkflowPreview.configRejection.storePreparing': {},
+  'editor:placementWorkflowPreview.configRejection.storePreparingAt': { time: 'string' },
   'editor:placementWorkflowPreview.confirmAlignment': {},
   'editor:placementWorkflowPreview.copiedViewImageGuidance': { viewName: 'string' },
   'editor:placementWorkflowPreview.copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage': {},

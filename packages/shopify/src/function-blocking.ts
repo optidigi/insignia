@@ -9,7 +9,8 @@ import type { PublicationAdminTransport, PublicationTenant } from './publication
 /**
  * How long a new store's deployments stay without blockOnFailure (spec §6.2, owner decision 13 December 2026).
  * Shopify exposes no signal that a deployment runs, so this is a wait measured from Shopify's own `createdAt`.
- * The one measured sample first ran 17 min 50 s after creation; thirty minutes leaves a margin over it.
+ * Three fresh staging stores (13 December 2026) first ran them after about 18 min, 6 s and 11.5 min; carts
+ * failed exactly until that first run. Thirty minutes is about 1.7 times the longest window seen.
  */
 export const FUNCTION_BLOCKING_WAIT_MS = 30 * 60_000;
 

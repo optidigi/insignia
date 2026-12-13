@@ -76,7 +76,8 @@ function store(initial: { transform?: boolean; validation?: boolean; foreign?: b
           state.validation = created('Validation', false);
           return { status: 200, body: { data: { validationCreate: { validation: validation(), userErrors: [] } } } };
         case 'function_validation_block':
-          state.validation = { ...state.validation!, blockOnFailure: true };
+          if (!state.validation) throw new Error('no validation to block');
+          state.validation = { ...state.validation, blockOnFailure: true };
           return { status: 200, body: { data: { validationUpdate: { validation: validation(), userErrors: [] } } } };
         case 'function_transform_delete': {
           const deletedId = state.transform?.id;
@@ -90,13 +91,14 @@ function store(initial: { transform?: boolean; validation?: boolean; foreign?: b
   };
   return { transport, writes, state, clock };
 }
-const run = (s: ReturnType<typeof store>) =>
+const run = (s: ReturnType<typeof store>, mode?: 'draft') =>
   ensureStoreFunctions({
     tenant,
     expected,
     transport: s.transport,
     clock: () => new Date(s.clock.now),
     verifyAuthority: async () => new Date(s.clock.now + 25_000),
+    ...(mode ? { mode } : {}),
   });
 
 test('a new store’s first publish creates both Functions without blocking, so ordinary carts keep working', async () => {
@@ -172,4 +174,23 @@ test('an unreadable store is left to verification, with no write', async () => {
   };
   const s = { ...store(), transport };
   assert.deepEqual(await run(s), { state: 'UNREAD' });
+});
+
+test('the first draft write starts the wait early but never turns blocking on; the next publish does', async () => {
+  const s = store();
+  assert.deepEqual(await run(s, 'draft'), { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
+  assert.deepEqual(s.writes, ['function_transform_create', 'function_validation_create']);
+  s.clock.now += 45 * 60_000;
+  assert.deepEqual(await run(s, 'draft'), { state: 'DEFERRED' });
+  assert.equal(s.writes.length, 2, 'A draft write never changes deployed Functions');
+  assert.deepEqual(await run(s), { state: 'PROMOTED' });
+});
+
+test('a draft write leaves blocking and partial stores alone', async () => {
+  for (const initial of [{ transform: true, validation: true }, { validation: true }, { transform: true }]) {
+    const s = store(initial);
+    const result = await run(s, 'draft');
+    assert.ok(['PRESENT', 'DEFERRED'].includes(result.state), JSON.stringify(result));
+    assert.deepEqual(s.writes, []);
+  }
 });
