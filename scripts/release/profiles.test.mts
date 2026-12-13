@@ -17,6 +17,9 @@ import productionStaging5Binding from '../../deployment/m5-runtime/prod-staging5
 import productionStaging6Binding from '../../deployment/m5-runtime/prod-staging6-3280e251-20261213-release-binding.json' with {
   type: 'json',
 };
+import productionStaging7Binding from '../../deployment/m5-runtime/prod-staging7-b9374691-20261213-release-binding.json' with {
+  type: 'json',
+};
 import {
   SHOPIFY_APPS as RUNTIME_SHOPIFY_APPS,
   resolveRuntimeReleaseProfile,
@@ -663,6 +666,38 @@ test('the production Staging 5 candidate binds its own version and Function modu
       production.versionId,
     ),
   );
+});
+
+test('the production Staging 7 candidate keeps the production Staging 6 app, grants and Function modules', () => {
+  const name = 'prod-staging7-b9374691-20261213';
+  const previous = releaseProfile('prod-staging6-3280e251-20261213');
+  const production = releaseProfile(name);
+  assert.deepEqual(production, { ...previous, versionId: '1293466009601' });
+  assert.equal(production.functions, previous.functions);
+  // Shopify kept both Function modules: the binding records the same IDs and Function source as Staging 6's.
+  assert.deepEqual(productionStaging7Binding.functionModuleIds, productionStaging6Binding.functionModuleIds);
+  assert.equal(productionStaging7Binding.functionsSourceCommit, production.functions.sourceCommit);
+  assert.equal(productionStaging7Binding.activeVersionIdAtObservation, previous.versionId);
+  assert.deepEqual(resolveRuntimeReleaseProfile(name), {
+    ...resolveRuntimeReleaseProfile('prod-staging6-3280e251-20261213'),
+    name,
+    activeVersionRef: '1293466009601',
+  });
+  const request = {
+    requestId: randomUUID(),
+    binding: {
+      shopId: 'synthetic-tenant',
+      installationGeneration: '1',
+      appClientId: production.app.appClientId,
+      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+      authorizationEpoch: 0,
+      externalInstallationId: 'gid://shopify/AppInstallation/321',
+    },
+    expectedActiveAppVersionRef: production.versionId,
+    deadlineMs: Date.now() + 60_000,
+  };
+  assert.deepEqual(parseReleaseVerificationRequest(request, production.versionId), request);
+  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
 });
 
 test('the production Staging 6 candidate keeps the production Staging 5 app, grants and Function modules', () => {

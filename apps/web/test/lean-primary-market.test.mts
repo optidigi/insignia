@@ -328,6 +328,36 @@ test('the Staging 7 rebind keeps the Staging 6 record except its version and adm
   await assert.rejects(() => admit(rebind, staging6), outage);
 });
 
+test('the production Staging 7 rebind keeps the production record except its version and admits EUR only under it', async () => {
+  const previous = resolveRuntimeReleaseProfile('prod-staging6-3280e251-20261213');
+  const next = resolveRuntimeReleaseProfile('prod-staging7-b9374691-20261213');
+  // The production record as deployed on 13 December 2026 (infra #62), and its planned rebind to the Staging 7 version.
+  const productionV2 = {
+    ...staging5V2,
+    activeVersionRef: previous.activeVersionRef,
+    qualifiedAt: '2026-12-11T11:24:52Z',
+    evidenceRef: 'production-1291182505985-nl-checkout-20261211',
+  };
+  const rebind = { ...productionV2, activeVersionRef: next.activeVersionRef };
+  assert.equal(next.functionsSourceCommit, productionV2.functionsSourceCommit);
+  assert.deepEqual(parseEurQualification(JSON.stringify(rebind)), rebind);
+  const fresh = { ...snapshot, observedAt: '2026-12-13T14:59:00Z', freshUntil: '2026-12-13T15:04:00Z' };
+  const admit = (record: typeof productionV2, release: typeof next | typeof previous) =>
+    createLeanPrimaryMarketAdmission({
+      scope: { shopId: 'tenant', installationGeneration: '1' },
+      active: async () => authority,
+      observe: async () => fresh,
+      clock: () => new Date('2026-12-13T15:00:00Z'),
+      eurQualification: parseEurQualification(JSON.stringify(record)),
+      expectedRelease: release,
+    }).assertSupported(target);
+  await admit(rebind, next);
+  await admit(productionV2, previous);
+  // Production profiles take the record as configured, so a lagging record or profile is an outage, not a refusal.
+  await assert.rejects(() => admit(productionV2, next), outage);
+  await assert.rejects(() => admit(rebind, previous), outage);
+});
+
 test('the production Staging 6 rebind keeps the production record except its version and admits EUR only under it', async () => {
   const previous = resolveRuntimeReleaseProfile('prod-staging5-33e9328b-20261211');
   const next = resolveRuntimeReleaseProfile('prod-staging6-3280e251-20261213');

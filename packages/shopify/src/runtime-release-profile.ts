@@ -1,6 +1,7 @@
 /** Deployment selects a closed reviewed target, never release authority.
  * Every consumer still independently reads and qualifies trusted release evidence. */
 export type RuntimeReleaseProfileName =
+  | 'prod-staging7-b9374691-20261213'
   | 'prod-staging6-3280e251-20261213'
   | 'prod-staging5-33e9328b-20261211'
   | 'staging-insignia-staging-7-b9374691'
@@ -88,7 +89,16 @@ export const SHOPIFY_APPS = Object.freeze({
 } satisfies Record<string, ShopifyAppIdentity>);
 const PRODUCTION_APP = SHOPIFY_APPS.production;
 const profiles = Object.freeze({
-  /** Inactive production version `prod-staging6-3280e251-20261213`: the Staging 6 theme extension (main 3280e251,
+  /** Inactive production version `prod-staging7-b9374691-20261213`: the Staging 7 theme extension (main b9374691,
+   * #947 unsupported-Market refusal wins over sold-out Customise) on the production app; Functions, their module IDs
+   * and app configuration unchanged. */
+  'prod-staging7-b9374691-20261213': Object.freeze({
+    name: 'prod-staging7-b9374691-20261213' as const,
+    activeVersionRef: '1293466009601',
+    functionsSourceCommit: '47527babe77a8db745a7f0cb03ad9e0cea787a07',
+    app: PRODUCTION_APP,
+  }),
+  /** Production version `prod-staging6-3280e251-20261213`: the Staging 6 theme extension (main 3280e251,
    * #901 sold-out Customise) on the production app; Functions, their module IDs and app configuration unchanged. */
   'prod-staging6-3280e251-20261213': Object.freeze({
     name: 'prod-staging6-3280e251-20261213' as const,
