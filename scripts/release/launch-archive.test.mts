@@ -7,6 +7,7 @@ import test from 'node:test';
 import {
   ARCHIVE_SWEEP_LIMIT,
   archiveSettledCollection,
+  assertFreshRecord,
   inspectPriorBridgeHandoverSettlement,
   inspectPriorCollectorSettlement,
   SETTLED_DIRECTORY,
@@ -304,6 +305,64 @@ test('archiving is idempotent and a stray intent with an unproven phase stays pu
     await rm(join(root, SETTLED_DIRECTORY, phaseName(id(2)), 'receipt.json'));
     await settlePriorCollections(root);
     assert.ok((await listing(root)).includes(intentName(id(2))));
+  });
+});
+
+test('a record ID is fresh only while neither the root nor settled/ has seen it', async () => {
+  await journal(async (root) => {
+    const archive = join(root, SETTLED_DIRECTORY);
+    await mkdir(archive, { mode: 0o700 });
+    await assertFreshRecord(root, id(9));
+    // Child phase still in the root.
+    await collection(root, id(1));
+    await assert.rejects(assertFreshRecord(root, id(1)), /fresh_intent_required/);
+    // Child phase archived (its intent left in the root, as after a lost directory entry).
+    await collection(root, id(2));
+    await rename(join(root, phaseName(id(2))), join(archive, phaseName(id(2))));
+    await assert.rejects(assertFreshRecord(root, id(2)), /fresh_intent_required/);
+    // Only the launcher intent archived (as after a crash between the two moves).
+    await collection(root, id(3));
+    await rename(join(root, intentName(id(3))), join(archive, intentName(id(3))));
+    await rm(join(root, phaseName(id(3))), { recursive: true });
+    await assert.rejects(assertFreshRecord(root, id(3)), /fresh_intent_required/);
+    await assertFreshRecord(root, id(9));
+  });
+});
+
+test('the bridge handover check refuses an archived intent whose receipt is corrupt', async () => {
+  await journal(async (root) => {
+    for (const n of [1, 2]) await collection(root, id(n));
+    assert.equal((await settlePriorCollections(root)).archived, 2);
+    assert.equal((await inspectPriorBridgeHandoverSettlement(root)).length, 2);
+    await writeFile(join(root, SETTLED_DIRECTORY, intentName(id(1)), 'receipt.json'), '{"version":', { mode: 0o600 });
+    await assert.rejects(inspectPriorBridgeHandoverSettlement(root), /prior_settlement_unknown/);
+  });
+});
+
+test('the bridge handover check refuses an archived intent whose archived phase is gone', async () => {
+  await journal(async (root) => {
+    for (const n of [1, 2]) await collection(root, id(n));
+    assert.equal((await settlePriorCollections(root)).archived, 2);
+    await rm(join(root, SETTLED_DIRECTORY, phaseName(id(1))), { recursive: true });
+    await assert.rejects(inspectPriorBridgeHandoverSettlement(root), /prior_settlement_unknown/);
+  });
+});
+
+test('the own collection stays put when its journal is malformed even though both receipts match', async () => {
+  await journal(async (root) => {
+    await collection(root, id(1));
+    // Collector and launcher receipts still agree; only the journal is wrong.
+    const observations = join(root, phaseName(id(1)), 'observations.json');
+    const value = JSON.parse(await readFile(observations, 'utf8'));
+    await writeFile(observations, JSON.stringify({ ...value, inputDigest: '1'.repeat(64) }), { mode: 0o600 });
+    const before = await snapshot(root);
+    assert.equal(await archiveSettledCollection(root, id(1)), false);
+    assert.deepEqual(
+      (await listing(root)).filter((name) => name !== SETTLED_DIRECTORY),
+      [intentName(id(1)), phaseName(id(1))].sort(),
+    );
+    const after = await snapshot(root);
+    for (const [file, content] of Object.entries(before)) assert.equal(after[file], content);
   });
 });
 

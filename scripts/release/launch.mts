@@ -544,6 +544,19 @@ export async function archiveSettledCollection(root: string, recordId: string, p
   }
 }
 
+/** A record ID is fresh only if neither the journal root nor the settled archive has seen it: its
+ * child phase is in neither, and its launcher intent is not archived. (An intent still in the root
+ * is refused by the launcher's exclusive `mkdir`.) Throws `fresh_intent_required` otherwise. */
+export async function assertFreshRecord(root: string, recordId: string) {
+  const phase = recordPhaseName(recordId);
+  for (const path of [
+    join(root, phase),
+    join(root, SETTLED_DIRECTORY, phase),
+    join(root, SETTLED_DIRECTORY, intentName(recordId)),
+  ])
+    if (!(await absent(path))) throw new Error('fresh_intent_required');
+}
+
 /** Real process seam; the production caller supplies only its fixed child.
  * Test ports may spawn synthetic processes, never used by executable main. */
 export async function runBoundedCollectorProcess({
@@ -846,13 +859,7 @@ async function launch(
     await mkdir(lock, { mode: 0o700 }); // Crashed/active launcher never silently reclaimed.
     try {
       prior = await settlePriorCollections(ROOT);
-      // A record ID is fresh only if neither the root nor the settled archive has seen it.
-      for (const path of [
-        ownerPhaseForRecord(recordId),
-        join(ROOT, SETTLED_DIRECTORY, basename(ownerPhaseForRecord(recordId))),
-        join(ROOT, SETTLED_DIRECTORY, intentName(recordId)),
-      ])
-        if (!(await absent(path))) throw new Error('fresh_intent_required');
+      await assertFreshRecord(ROOT, recordId);
       if (code) await code.current();
       const qualified =
         code?.qualified ?? (await qualifyLaunchInputs(await privateJson(join(REPOSITORY, 'identity.json'), 16384)));

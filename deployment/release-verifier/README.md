@@ -30,7 +30,7 @@ Live startup configuration is under `/srv/secrets/insignia/<env>/files/verifier-
 
 ## Journals
 
-The collector writes journal version `v3` (seven reservations: tenant, store token, installation, Functions, installation, tenant, append). The launcher still accepts settled `v1` and `v2` journals written before 1 December 2026, so this verifier can replace the previous one on the same journal directory. The reverse is not true: a verifier image from before this change refuses a directory that holds a `v3` journal. Roll back to such an image only after every `v3` phase is settled and moved out of the journal directory.
+The collector writes journal version `v3` (seven reservations: tenant, store token, installation, Functions, installation, tenant, append). The launcher still accepts settled `v1` and `v2` journals written before 1 December 2026, so this verifier can replace the previous one on the same journal directory. The reverse is not true: a verifier image from before this change refuses a directory that holds a `v3` journal. Roll back to such an image only after every `v3` phase is settled and moved out of the journal root (for example into `settled/`).
 
 Each collection leaves two directories in the journal root: the launcher intent (`m5-trusted-release-launch-intent-<id>`, with the intent and the launcher receipt) and the collector phase (`m5-trusted-release-collector-native-run-20261011-<id>`, with the invocation, reservations, observations and the collector receipt). Before every collection the launcher takes the exclusive lock and inspects every phase still in the root; an unresolved or ambiguous phase refuses the collection.
 
