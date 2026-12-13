@@ -14,10 +14,10 @@ import historicalModules from '../../deployment/m5-runtime/native-function-modul
 import productionStaging5Binding from '../../deployment/m5-runtime/prod-staging5-33e9328b-20261211-release-binding.json' with {
   type: 'json',
 };
-import productionStaging7Binding from '../../deployment/m5-runtime/prod-staging7-b9374691-20261213-release-binding.json' with {
+import productionStaging6Binding from '../../deployment/m5-runtime/prod-staging6-3280e251-20261213-release-binding.json' with {
   type: 'json',
 };
-import productionStaging6Binding from '../../deployment/m5-runtime/prod-staging6-3280e251-20261213-release-binding.json' with {
+import productionStaging7Binding from '../../deployment/m5-runtime/prod-staging7-b9374691-20261213-release-binding.json' with {
   type: 'json',
 };
 import {
