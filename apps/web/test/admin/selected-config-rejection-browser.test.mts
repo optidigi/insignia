@@ -279,6 +279,78 @@ test('a rejection of the publish request itself closes the review with the speci
   assert.equal(await nameField(f.page).inputValue(), 'Incomplete at publish');
 });
 
+test('a publish refused after its save committed leaves the saved draft clean', {
+  timeout: 30000,
+}, async (t) => {
+  // The publish request itself is refused (a plan feature) after its draft save committed.
+  const f = await fixture(t, { shopifyModal: true });
+  const message = 'Free supports one live customizable product. Choose this product for Free or upgrade.';
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    publishRequest(route)
+      ? route.fulfill({
+          status: 422,
+          json: { kind: 'invalid', code: 'PLAN_FEATURE_REQUIRED', noEffect: true, message },
+        })
+      : route.fallback(),
+  );
+  await f.open();
+  await editName(f.page, 'Saved, then refused');
+  await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
+  const modal = await confirmPublish(f.page);
+  await f.page
+    .getByText('Your Insignia plan doesn’t include everything this setup uses.', { exact: false })
+    .first()
+    .waitFor();
+  await modal.waitFor({ state: 'hidden' });
+  assert.equal(JSON.parse(f.mutations[0]?.body ?? '{}').action, 'save');
+  assert.equal(await storedIntent(f.page), null);
+  assert.equal(await nameField(f.page).inputValue(), 'Saved, then refused');
+  await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'detached' });
+});
+
+test('a publish the saved view makes ineligible leaves the saved draft clean', { timeout: 30000 }, async (t) => {
+  // Staging 13 Dec (#931 shape): the save answers with its view, which says Free cannot publish this product.
+  const f = await fixture(t, { shopifyModal: true });
+  const message = 'Free supports one live customizable product. Choose this product for Free or upgrade.';
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const request = route.request();
+    if (request.method() !== 'PUT' || request.headers()['x-insignia-save-result'] !== 'view') return route.fallback();
+    const view = f.view();
+    assert.ok(view.config);
+    const draft = JSON.parse(request.postData() ?? '{}').draft;
+    // The server's stored form fills fields the editor's copy may leave out (#914 compares them as equal).
+    for (const method of draft.selectedSetup.product.methods) {
+      const binding = draft.selectedSetup.methodBindings[method.id];
+      method.explanation ??= binding?.explanation.value;
+      method.translations ??= {};
+    }
+    return route.fulfill({
+      json: {
+        kind: 'saved',
+        draftVersion: '2',
+        view: {
+          ...view,
+          config: {
+            ...view.config,
+            draft,
+            draftVersion: '2',
+            publishEligibility: { allowed: false, reason: message },
+          },
+        },
+      },
+    });
+  });
+  await f.open();
+  await editName(f.page, 'Saved, then not eligible');
+  await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
+  const modal = await confirmPublish(f.page);
+  await f.page.getByText(message, { exact: false }).first().waitFor();
+  await modal.waitFor({ state: 'hidden' });
+  assert.equal(await storedIntent(f.page), null);
+  assert.equal(await nameField(f.page).inputValue(), 'Saved, then not eligible');
+  await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'detached' });
+});
+
 test('a rejection after the publication was recorded keeps the review open on its pending state', {
   timeout: 30000,
 }, async (t) => {

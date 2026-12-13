@@ -702,6 +702,8 @@ export function createSelectedProductClient(input: {
     dispose,
     isBusy: () => busy,
     isUnverified: () => unverified,
+    /** The latest view this client holds, including a draft a write saved before a later step was refused. */
+    view: () => current,
     /** A status read. Null when a write started while it was out: the observation may predate the write's result,
      * and the write reads the product back itself. */
     peek: async () => {

@@ -593,6 +593,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           },
           async publish(product): Promise<ProductPublicationResult> {
             const owned = client.current!;
+            const savedBefore = owned.view()?.config?.draftVersion;
             activity.current++;
             try {
               const value = await owned.publish({
@@ -651,6 +652,16 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
                 setRemote('pending');
                 return { status: 'pending' };
               }
+              const saved = owned.view();
+              if (
+                client.current === owned &&
+                configRejectionFrom(error) &&
+                !owned.hasPending() &&
+                saved?.config &&
+                saved.config.draftVersion !== savedBefore
+              )
+                // The draft save committed before the publish request was refused: the editor adopts the saved draft.
+                await observe(saved).catch(() => undefined);
               if (client.current === owned) {
                 const failure = failedRemote(owned, error, 'failed');
                 setRemote(failure);

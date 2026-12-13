@@ -451,6 +451,7 @@ export default function SelectedMethods({
             canDiscard={dirty && !pending && !readOnly}
             onSave={() => void save()}
             onDiscard={discardEditor}
+            discardDescription={t('methods:workflow.copy.leaveDescription')}
             showFallback={false}
             manageNavigation={false}
           />
