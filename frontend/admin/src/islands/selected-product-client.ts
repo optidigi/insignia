@@ -82,7 +82,14 @@ const custodyBase = z.strictObject({
 const journalSchema = custodyBase.extend({ setup: SelectedProductSetupSchema, draft: MerchantDraftSchema.nullable() });
 const markerSchema = custodyBase.extend({ requiresReconciliation: z.literal(true) });
 const custodySchema = z.union([journalSchema, markerSchema]);
-const savedSchema = z.strictObject({ kind: z.literal('saved'), draftVersion: z.string() });
+/** #656: asked for with X-Insignia-Save-Result, the save answer also carries the saved view, read after the save
+ * committed, so the save needs no editor read after it. A server that could not read it, or a replay from before
+ * this, answers with the version alone, and the editor reads the view itself. */
+const savedSchema = z.strictObject({
+  kind: z.literal('saved'),
+  draftVersion: z.string(),
+  view: AdminConfigViewSchema.optional(),
+});
 /** #713: the create answer, asked for with X-Insignia-Create-Result, carries the created draft, its version and installation, so the first save needs no
  * editor read in between. A replay of a receipt from before this answers with the config id alone. */
 const createdSchema = z.union([
@@ -277,7 +284,10 @@ export function createSelectedProductClient(input: {
     // Taken when the read is sent: a read sent before a create may answer after it, and its empty
     // configuration says nothing about the one this editor knows by then.
     const known = current?.config ?? created;
-    const view = AdminConfigViewSchema.parse(await request(endpoint));
+    return observed(AdminConfigViewSchema.parse(await request(endpoint)), known);
+  }
+  /** A view of this product, from the configuration and installation `known` names, if any. */
+  function observed(view: ConfigView, known: { configId: string; installationGeneration: string } | null | undefined) {
     if (view.product.id !== input.productId) throw new Error('Product identity changed');
     if (
       known &&
@@ -294,6 +304,13 @@ export function createSelectedProductClient(input: {
     const view = await read();
     current = view;
     return view;
+  }
+  /** #656: the view the save answered with, checked like a read; without one, read it. */
+  async function savedView(saved: z.infer<typeof savedSchema>) {
+    if (!saved.view) return refresh();
+    assertCurrent();
+    current = observed(saved.view, current?.config ?? created);
+    return current;
   }
   async function verifyAuthority() {
     const observed = MerchantPreferencesViewSchema.parse(await request('/api/admin/preferences'));
@@ -369,6 +386,7 @@ export function createSelectedProductClient(input: {
             headers: {
               'Content-Type': 'application/json',
               'Idempotency-Key': `${value.key}:save`,
+              'X-Insignia-Save-Result': 'view',
               'X-Insignia-Setup-Authority': value.authority,
             },
             body: saveBody(value),
@@ -383,7 +401,7 @@ export function createSelectedProductClient(input: {
       if (!value.publish) {
         input.storage.removeItem(key());
         unverified = true;
-        const view = await refresh();
+        const view = await savedView(saved);
         if (view.config?.draftVersion !== saved.draftVersion)
           throw Object.assign(new Error('The saved draft changed. Reload and review before editing again.'), {
             status: 409,
@@ -391,12 +409,12 @@ export function createSelectedProductClient(input: {
         unverified = false;
         return view;
       }
-      const savedView = await refresh();
-      if (savedView.config?.draftVersion !== saved.draftVersion) {
+      const confirmed = await savedView(saved);
+      if (confirmed.config?.draftVersion !== saved.draftVersion) {
         input.storage.removeItem(key());
-        throw new SelectedProductReviewChanged(savedView);
+        throw new SelectedProductReviewChanged(confirmed);
       }
-      const persisted = MerchantDraftSchema.parse(savedView.config.draft).selectedSetup;
+      const persisted = MerchantDraftSchema.parse(confirmed.config.draft).selectedSetup;
       const usedMethods = new Set(
         value.setup.product.views.flatMap((view) => view.placements.flatMap((placement) => placement.methodIds)),
       );
@@ -408,14 +426,14 @@ export function createSelectedProductClient(input: {
         )
       ) {
         input.storage.removeItem(key());
-        throw new SelectedProductReviewChanged(savedView);
+        throw new SelectedProductReviewChanged(confirmed);
       }
       if (
-        !savedView.config.publishEligibility.allowed ||
-        isMerchantPublicationOperatorBlocked(savedView.config.publication.state)
+        !confirmed.config.publishEligibility.allowed ||
+        isMerchantPublicationOperatorBlocked(confirmed.config.publication.state)
       ) {
         input.storage.removeItem(key());
-        throw new SelectedProductPublicationBlocked(savedView);
+        throw new SelectedProductPublicationBlocked(confirmed);
       }
       value = { ...value, setup: persisted, stage: 'publish', draftVersion: saved.draftVersion };
       store(value);
@@ -443,6 +461,9 @@ export function createSelectedProductClient(input: {
     // #468: the staff session ended between publication steps. Re-send the same request (same key and
     // bytes) as soon as a new session token is available; the server resumes from its persisted step.
     const sendUntilAccepted = async () => {
+      // The revision a retry of this custody already recorded for its key. The server answers a key with its stored
+      // result, so an answer naming another revision is not taken as this request's settlement (#656).
+      const recorded = value.acceptedRevisionId;
       let accepted = publishSchema.parse(await send());
       for (let resent = 0; accepted.kind === 'resend'; resent++) {
         if (accepted.revisionId && accepted.revisionId !== value.acceptedRevisionId) {
@@ -458,10 +479,14 @@ export function createSelectedProductClient(input: {
         value = { ...value, acceptedRevisionId: accepted.revisionId };
         store(value);
       }
+      return { accepted, recorded };
     };
-    await sendUntilAccepted();
+    // #656: the server's answer is authoritative. When it reports this request's revision ACTIVE, the editor
+    // settles from it instead of reading the product back first; the editor's next status read refreshes the rest.
+    const answered = async ({ accepted, recorded }: Awaited<ReturnType<typeof sendUntilAccepted>>) =>
+      answeredActive(accepted, value, recorded) ?? refresh();
     const deadline = now() + PUBLICATION_CONTINUE_LIMIT_MS;
-    let view = await refresh();
+    let view = await answered(await sendUntilAccepted());
     // An accepted request the server left in progress continues only when it is sent again: re-send it
     // while the server still shows this exact request in progress, reading first so a publication that
     // settled meanwhile is never sent again. Past the bound, custody stays and Retry is offered.
@@ -471,9 +496,51 @@ export function createSelectedProductClient(input: {
       assertCurrent();
       view = await refresh();
       if (settlePublication(view, value) || !continuesOwnPublication(view, value)) break;
-      await sendUntilAccepted();
-      view = await refresh();
+      view = await answered(await sendUntilAccepted());
     }
+    return view;
+  }
+  /** #656: the view after a publish answer that reports this exact request ACTIVE: its revision, the one the server
+   * stores for this custody's key (and the one a retry recorded before sending, if any), is the effective one,
+   * published from the draft version this editor saved and holds. The published setup is the saved setup that custody
+   * records (the server's own stored form). Null for any other answer, or when this editor no longer holds that saved
+   * draft or its setup (a reconciliation marker): those read the product back. */
+  function answeredActive(
+    accepted: z.infer<typeof acceptedSchema>,
+    value: z.infer<typeof custodySchema>,
+    recorded: string | null | undefined,
+  ) {
+    const config = current?.config;
+    if (
+      accepted.state !== 'ACTIVE' ||
+      !accepted.revisionId ||
+      (!!recorded && accepted.revisionId !== recorded) ||
+      !('setup' in value) ||
+      !current ||
+      !config ||
+      config.configId !== value.configId ||
+      config.installationGeneration !== value.installationGeneration ||
+      config.draftVersion !== value.draftVersion
+    )
+      return null;
+    const view: ConfigView = {
+      ...current,
+      config: {
+        ...config,
+        publishedSetup: value.setup,
+        publication: {
+          ...config.publication,
+          state: 'ACTIVE',
+          revisionId: accepted.revisionId,
+          activeRevisionId: accepted.revisionId,
+          sourceDraftVersion: value.draftVersion,
+          requestKey: `${value.key}:publish`,
+          reason: null,
+          functionReadiness: 'RELEASE_BOUND',
+        },
+      },
+    };
+    current = view;
     return view;
   }
   /** The config and request this custody identifies (#436): the accepted revision of its configuration,

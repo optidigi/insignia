@@ -775,6 +775,80 @@ test('#713: create answers with the id alone unless the request opts in to the d
   assert.deepEqual(await send({ 'X-Insignia-Create-Result': 'version' }), full);
 });
 
+/** #656: a save whose route reads the full product only when the request opts in to the saved view. */
+function viewSave(options: { read?: () => Promise<unknown>; save?: () => Promise<unknown> } = {}) {
+  const events: string[] = [];
+  const view = {
+    product: { id: productId, title: 'Synthetic shirt', status: 'ACTIVE', imageUrl: null, variants: [] },
+    config: { configId: 'config-1', draftVersion: '2' },
+  };
+  const h = deps({
+    catalog: {
+      list: async () => ({ products: [], nextCursor: null }),
+      identity: async () => ({ product: { id: productId }, shopCurrency: 'EUR' }),
+      get: async (_actor, id) => {
+        events.push('product-read');
+        return { id, title: 'Synthetic shirt', status: 'ACTIVE', imageUrl: null, variants: [] };
+      },
+    },
+    configs: {
+      save: async () => {
+        events.push('save');
+        return ((await options.save?.()) ?? { kind: 'saved', draftVersion: '2' }) as never;
+      },
+      read: async (_actor, _id, product) => {
+        await product;
+        events.push('view-read');
+        return ((await options.read?.()) ?? view) as never;
+      },
+    },
+  });
+  const send = (headers: Record<string, string> = {}) =>
+    handleAdminRequest(request('/api/admin/products/10485042479387/config', 'PUT', saveBody, headers), h.services, {
+      kind: 'config',
+      productId,
+    });
+  return { events, view, send, h };
+}
+
+test('#656: a save that opts in answers with the view read after it commits; without the header, as before', async () => {
+  const opted = viewSave();
+  const response = await opted.send({ 'X-Insignia-Save-Result': 'view' });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { kind: 'saved', draftVersion: '2', view: opted.view });
+  assert.equal(opted.events.at(-1), 'view-read', 'the view is read after the save committed');
+  assert.ok(opted.events.indexOf('save') < opted.events.indexOf('view-read'));
+  // An editor loaded before the opt-in parses the answer strictly: exactly the version, and no full product read.
+  for (const headers of [{}, { 'X-Insignia-Save-Result': 'other' }] as Record<string, string>[]) {
+    const plain = viewSave();
+    const answer = await plain.send(headers);
+    assert.deepEqual(await answer.json(), { kind: 'saved', draftVersion: '2' });
+    assert.deepEqual(plain.events, ['save']);
+  }
+});
+
+test('#656: a saved view that cannot be read leaves the committed save answered with its version alone', async () => {
+  for (const read of [
+    async () => {
+      throw new Error('Shopify unavailable');
+    },
+    async () => ({ product: { id: 'gid://shopify/Product/999' }, config: null }),
+  ]) {
+    const failing = viewSave({ read });
+    const response = await failing.send({ 'X-Insignia-Save-Result': 'view' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { kind: 'saved', draftVersion: '2' });
+  }
+});
+
+test('#656: a save that does not commit answers as before, with no view', async () => {
+  const conflict = viewSave({ save: async () => ({ kind: 'conflict', message: 'Draft changed' }) });
+  const response = await conflict.send({ 'X-Insignia-Save-Result': 'view' });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { kind: 'conflict', message: 'Draft changed' });
+  assert.equal(conflict.events.includes('view-read'), false);
+});
+
 test('#713: a missing product, or one Shopify answers for another product, is 404 before any save or create', async () => {
   for (const answered of [null, { id: 'gid://shopify/Product/999' }])
     for (const [method, body] of [

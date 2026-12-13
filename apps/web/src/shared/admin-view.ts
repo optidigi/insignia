@@ -78,7 +78,9 @@ export interface ConfigView {
 export type CommandOutcome =
   /** #713: the created draft, its version and installation; sent only to a request with X-Insignia-Create-Result: version, and absent on a replay of an older receipt. */
   | { kind: 'created'; configId: string; draftVersion?: string; installationGeneration?: string; draft?: unknown }
-  | { kind: 'saved'; draftVersion: string }
+  /** #656: `view`, the saved view read after the save committed; sent only to a request with X-Insignia-Save-Result: view,
+   * and absent when it could not be read. */
+  | { kind: 'saved'; draftVersion: string; view?: ConfigView }
   | { kind: 'accepted'; state: PublicationState; revisionId?: string }
   /** #468: the staff session ended between publication steps; re-send the same request with a
    * session token valid for at least `minimumValidityMs`. */

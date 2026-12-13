@@ -92,6 +92,13 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     (!!view?.config && isMerchantPublicationContinuing(view.config.publication.state));
   /** One status read at a time for the editor's life, across effect runs (a poll-rate change must not overlap). */
   const inspecting = useRef(false);
+  /** #656: a publish settled from the server's answer asks for one status read at once, which refreshes the
+   * metadata that answer did not carry. It is the ordinary status read, so a write started meanwhile discards it. */
+  const [statusCheck, requestStatusCheck] = useState(0);
+  const checkedStatus = useRef(0);
+  /** A requested status read that found another read in flight runs once that read ends: the read in flight may
+   * have started before the publish, so a write overtook it and it is discarded. */
+  const statusCheckWaiting = useRef(false);
   const [settled, setSettled] = useState<PlacementProduct | undefined>();
   const [adopted, setAdopted] = useState(false);
   const [, renderMetadata] = useState(0);
@@ -126,15 +133,17 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     };
   }, [productId]);
   useEffect(() => {
-    async function inspect() {
+    async function inspect(requested = false) {
       const owned = client.current;
       // #713: no status read starts while a write (a save, or a publish and its save) is in flight. Its observation
       // could predate the write's own result, so it was never adopted, and it competed with the write for the
       // network; the Shopify save bar fires `focus` just before its Save click (FOCUS_CHECK_DELAY_MS). A session
       // lost meanwhile is still noticed: the write's own 401/403 disposes the client, which clears private state
       // (`onDenied`).
+      if (owned && inspecting.current && requested) statusCheckWaiting.current = true;
       if (!owned || inspecting.current || owned.isBusy()) return;
       inspecting.current = true;
+      statusCheckWaiting.current = false;
       const version = requestVersion.current,
         started = activity.current;
       try {
@@ -186,6 +195,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
         /* The request boundary removes private state on authorization loss. Transient reads preserve edits. */
       } finally {
         inspecting.current = false;
+        // Not for another product or editor: a reload or a lost session changes the request version.
+        if (statusCheckWaiting.current && version === requestVersion.current) void inspect(true);
       }
     }
     const timer = setInterval(
@@ -208,13 +219,17 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     };
     window.addEventListener('focus', focused);
     document.addEventListener('visibilitychange', visible);
+    if (statusCheck !== checkedStatus.current) {
+      checkedStatus.current = statusCheck;
+      void inspect(true);
+    }
     return () => {
       clearInterval(timer);
       clearTimeout(focusCheck);
       window.removeEventListener('focus', focused);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [productId, following]);
+  }, [productId, following, statusCheck]);
   function denied() {
     requestVersion.current++;
     activity.current++;
@@ -600,6 +615,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
                 return { status: 'pending' };
               }
               setRemote('idle');
+              requestStatusCheck((count) => count + 1);
               return {
                 status: 'published',
                 state: {
