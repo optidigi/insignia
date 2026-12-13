@@ -309,6 +309,16 @@ const profiles = {
     functions: productionStaging5Functions,
     app: PRODUCTION_APP,
   },
+  /** Insignia Staging version `insignia-staging-7-b9374691`, created 13 December 2026 from the main b9374691 CI
+   * theme build (#947 unsupported-Market refusal wins over sold-out Customise). App Management readback found the
+   * same 15 modules and registrations as insignia-staging-6 with only the theme extension changed; Functions and
+   * grants are unchanged. */
+  'staging-insignia-staging-7-b9374691': {
+    versionId: '1293462929409',
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: rustRefreshFunctions,
+    app: SHOPIFY_APPS.staging,
+  },
   /** Insignia Staging version `insignia-staging-6-3280e251`, released 13 December 2026: the theme extension
    * rebuilt from the main 3280e251 CI build (#901 sold-out Customise). App Management readback found the same
    * 15 modules as insignia-staging-5 with only the theme extension changed; Functions and grants are unchanged. */

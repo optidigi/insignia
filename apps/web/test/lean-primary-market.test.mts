@@ -303,6 +303,31 @@ test('the Staging 6 rebind keeps the Staging 5 record except its version and adm
   await assert.rejects(() => admit(rebind, staging5), outage);
 });
 
+test('the Staging 7 rebind keeps the Staging 6 record except its version and admits EUR only under Staging 7', async () => {
+  const staging6 = resolveRuntimeReleaseProfile('staging-insignia-staging-6-3280e251');
+  const staging7 = resolveRuntimeReleaseProfile('staging-insignia-staging-7-b9374691');
+  // The Staging 6 record as deployed on 13 December 2026 (infra #61), and its rebind to Staging 7.
+  const staging6V2 = { ...staging5V2, activeVersionRef: staging6.activeVersionRef };
+  const rebind = { ...staging6V2, activeVersionRef: staging7.activeVersionRef };
+  assert.equal(staging7.functionsSourceCommit, staging6V2.functionsSourceCommit);
+  assert.deepEqual(parseEurQualification(JSON.stringify(rebind)), rebind);
+  const fresh = { ...stagingSnapshot, observedAt: '2026-12-13T14:59:00Z', freshUntil: '2026-12-13T15:04:00Z' };
+  const admit = (record: typeof staging6V2, expectedRelease: typeof staging7 | typeof staging6) =>
+    createLeanPrimaryMarketAdmission({
+      scope: stagingTenant,
+      active: async () => ({ ...authority, ...stagingTenant, shopifyShopId: fresh.shopifyShopId }),
+      observe: async () => fresh,
+      clock: () => new Date('2026-12-13T15:00:00Z'),
+      eurQualification: parseEurQualification(JSON.stringify(record)),
+      expectedRelease,
+    }).assertSupported(stagingTarget);
+  await admit(rebind, staging7);
+  await admit(staging6V2, staging6);
+  // Neither record is the digest-pinned Staging 5 one, so a lagging record or profile is an outage, not a refusal.
+  await assert.rejects(() => admit(staging6V2, staging7), outage);
+  await assert.rejects(() => admit(rebind, staging6), outage);
+});
+
 test('the production Staging 6 rebind keeps the production record except its version and admits EUR only under it', async () => {
   const previous = resolveRuntimeReleaseProfile('prod-staging5-33e9328b-20261211');
   const next = resolveRuntimeReleaseProfile('prod-staging6-3280e251-20261213');
