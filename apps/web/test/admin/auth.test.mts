@@ -1242,7 +1242,10 @@ function refreshSetup(options: { syncThrow?: boolean; throwingLogger?: boolean }
     async cached(options = {}) {
       const pending = auth(request, options);
       let answered = false;
-      void pending.then(() => (answered = true), () => (answered = true));
+      void pending.then(
+        () => (answered = true),
+        () => (answered = true),
+      );
       for (let turn = 0; !answered; turn++) {
         assert.ok(turn < 50, 'answers from the cached observation without waiting for a read');
         await settle();
@@ -1341,7 +1344,11 @@ test('#913: a refreshed observation that fails the installation checks drops the
   assert.ok(await h.cached());
   assert.equal(h.cache.size().grants, 1);
   await h.answer({ ...installation, active: false });
-  assert.equal(h.events.at(-1)!.stage, 'INSTALLATION_REFRESH_AHEAD_REJECTED');
+  assert.deepEqual(h.events.at(-1), {
+    stage: 'INSTALLATION_REFRESH_AHEAD_REJECTED',
+    failureStage: 'CURRENT_INSTALLATION_MISSING_OR_INACTIVE',
+    durationMs: 0,
+  });
   assert.deepEqual(h.cache.size(), { grants: 0, installations: 0 });
   // Still inside the cached observation's 30 s: the request reads again and is refused.
   h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 1_000);
@@ -1518,13 +1525,10 @@ test('a read that observes another installation revokes the reused grants of the
 
 test('#913: authentication log records keep bounded fields and warn on provider codes or installation mismatches', () => {
   const id = '01234567-89ab-4cde-8123-456789abcdef';
-  assert.deepEqual(
-    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', id, { durationMs: 412 }),
-    {
-      level: 'info',
-      details: { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', correlationId: id, durationMs: 412 },
-    },
-  );
+  assert.deepEqual(adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', id, { durationMs: 412 }), {
+    level: 'info',
+    details: { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', correlationId: id, durationMs: 412 },
+  });
   assert.deepEqual(
     adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', id, {
       failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
@@ -1543,6 +1547,12 @@ test('#913: authentication log records keep bounded fields and warn on provider 
   assert.equal(
     adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', id, { failureStage: 'TENANT_READ_FAILED' }).level,
     'info',
+  );
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_REJECTED', id, {
+      failureStage: 'CURRENT_INSTALLATION_ID_MISMATCH',
+    }).level,
+    'warn',
   );
   assert.equal(
     adminAuthenticationLogRecord('INSTALLATION_PROVIDER_READ_FAILED', id, { providerCode: 'HTTP_429' }).level,
@@ -1569,4 +1579,40 @@ test('#913: an observation dropped while its request was exchanging starts no re
   assert.ok(await waiting);
   await h.settle();
   assert.equal(h.reads.length, 1, 'no read for an observation that is no longer cached');
+});
+
+test('a fresh request that observes another installation revokes the reused grants of the shop', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  assert.equal(h.cache.size().grants, 1);
+  h.at(1_000);
+  assert.ok(await h.authReading({ ...installation, installationGeneration: '2' }, { fresh: true }));
+  assert.equal(h.cache.size().grants, 0);
+});
+
+test('a request that finishes after another recorded the installation change keeps grants exchanged since', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REUSE_MS);
+  // B (fresh) and A (its observation expired) both start while generation 1 is cached.
+  const b = h.auth({ fresh: true });
+  await h.settle();
+  const a = h.auth();
+  await h.settle();
+  assert.equal(h.open(), 2);
+  // B observes the reinstall first and revokes the shop's grants.
+  await h.answer({ ...installation, installationGeneration: '2' });
+  assert.ok(await b);
+  assert.equal(h.cache.size().grants, 0);
+  // C reuses generation 2 and exchanges a new grant.
+  h.useSession('session-c');
+  assert.ok(await h.cached());
+  assert.equal(h.cache.size().grants, 1);
+  // A finishes with the same generation 2: nothing changed since, so C's grant stays.
+  await h.answer({ ...installation, installationGeneration: '2' });
+  assert.ok(await a);
+  assert.equal(h.cache.size().grants, 1);
+  const exchanges = h.counts.exchange;
+  assert.ok(await h.cached());
+  assert.equal(h.counts.exchange, exchanges);
 });

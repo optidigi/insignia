@@ -162,14 +162,17 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
     rememberGrant(key: string, grant: G, rememberedAtMs: number) {
       bounded(grants, key, { grant, rememberedAtMs }, maxGrants);
     },
-    /** `previous`: the shop's observation before this read. An observation of another installation
-     * (generation, external id, tenant or Shopify shop) revokes the shop's reused grants first. */
+    /** An observation of another installation (generation, external id, tenant or Shopify shop) than
+     * the shop's current one revokes the shop's reused grants first. `previous`, the observation when
+     * the read began, is compared only when none is cached now: a request that finishes after another
+     * has already recorded the change must not revoke grants exchanged since. */
     rememberInstallation(
       shop: string,
       installation: AdminInstallation,
       observedAtMs: number,
       previous?: AdminInstallation,
     ) {
+      previous = installations.get(shop)?.installation ?? previous;
       if (
         previous &&
         (previous.installationGeneration !== installation.installationGeneration ||
@@ -216,7 +219,7 @@ export function sameGrantAuthority(a: OnlineAdminGrant, b: OnlineAdminGrant): bo
 export type AdminAuthenticationCache<G extends OnlineAdminGrant = OnlineAdminGrant> = ReturnType<
   typeof createAdminAuthenticationCache<G>
 >;
-/** `durationMs`: a background installation refresh's duration; `failureStage`: why it failed. */
+/** `durationMs`: a background installation refresh's duration; `failureStage`: why it failed or was rejected. */
 export type AdminAuthenticationDetail = {
   providerCode?: AdminProviderDiagnosticCode;
   durationMs?: number;
@@ -233,14 +236,15 @@ const SECURITY_RELEVANT_REFRESH_FAILURES: readonly AdminAuthenticationStage[] = 
   'INSTALLATION_BOOTSTRAP_STALE_STATE',
   'INSTALLATION_BOOTSTRAP_CONFIRMATION_REQUIRED',
 ];
-/** The `admin_authentication` log record of one diagnostic: warn for a provider code or a
- * security-relevant refresh failure, info otherwise. Only bounded fields are passed on. */
+/** The `admin_authentication` log record of one diagnostic: warn for a provider code, a rejected
+ * refresh or a security-relevant refresh failure, info otherwise. Only bounded fields are passed on. */
 export function adminAuthenticationLogRecord(
   authStage: AdminAuthenticationStage,
   correlationId: string,
   detail: AdminAuthenticationDetail = {},
 ) {
   const warn =
+    authStage === 'INSTALLATION_REFRESH_AHEAD_REJECTED' ||
     detail.providerCode !== undefined ||
     (detail.failureStage !== undefined && SECURITY_RELEVANT_REFRESH_FAILURES.includes(detail.failureStage));
   return {
@@ -327,11 +331,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
    * observed when the read started; an invalid one forgets the shop at once. A failed read leaves
    * the observation to expire on its own; the read never exchanges a grant (#480). Requests never
    * join it: once the observation expires a request reads for itself, as without the refresh. */
-  function refreshAhead(
-    cache: AdminAuthenticationCache<G>,
-    observation: InstallationObservation,
-    online: G,
-  ) {
+  function refreshAhead(cache: AdminAuthenticationCache<G>, observation: InstallationObservation, online: G) {
     const shop = observation.installation.shop;
     // Already replaced or dropped: a read would only repeat the reconciliation for nothing.
     if (cache.installations.get(shop) !== observation) return;
@@ -345,9 +345,10 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       .then(
         (refreshed) => {
           if (cache.installations.get(shop) !== observation) return;
-          if (installationRejection(refreshed, shop)) {
+          const rejection = installationRejection(refreshed, shop);
+          if (rejection) {
             cache.forgetShop(shop);
-            diagnostic('INSTALLATION_REFRESH_AHEAD_REJECTED', { durationMs: durationMs() });
+            diagnostic('INSTALLATION_REFRESH_AHEAD_REJECTED', { failureStage: rejection, durationMs: durationMs() });
             return;
           }
           cache.rememberInstallation(shop, refreshed, startedAt, observation.installation);

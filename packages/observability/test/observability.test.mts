@@ -329,6 +329,14 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
     correlationId: String(record.correlationId),
   });
   assert.equal(parseRecord(output.trim()).failureStage, 'INSTALLATION_BOOTSTRAP_STALE_STATE');
+  output = '';
+  logger.warn('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_REJECTED',
+    failureStage: 'CURRENT_INSTALLATION_MISSING_OR_INACTIVE',
+    durationMs: 3,
+    correlationId: String(record.correlationId),
+  });
+  assert.equal(parseRecord(output.trim()).failureStage, 'CURRENT_INSTALLATION_MISSING_OR_INACTIVE');
   assert.equal(refresh.statusClass, 'failure');
   output = '';
   logger.info('admin_authentication', {
