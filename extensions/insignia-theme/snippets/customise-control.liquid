@@ -18,7 +18,8 @@
     assign unavailable_variant_ids = product.variants | where: 'available', false | map: 'id' | join: ','
     # product.available is false when no variant can be bought in this Market: tracked stock is gone, or the
     # Market cannot buy the product at all (untracked variants included). Customise is then a dead end, as the
-    # theme's own sold-out button is (#793), unless the app refuses this Market: the element checks that first.
+    # theme's own sold-out button is (#793). Sold out is rendered here first; the element then asks whether the
+    # app refuses this Market and, if so, drops it so Customise explains the refusal instead (5.1.2).
     if product.available == false
       assign sold_out_label = 'insignia.sold_out' | t
     endif
