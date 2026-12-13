@@ -55,6 +55,8 @@ export type FunctionDeploymentOwnership = FunctionOwnership & {
     validation: OwnedFunctionDeployment | null;
     /** Cart transforms of any other Function; first setup and promotion leave such a store to the owner. */
     otherTransforms: number;
+    /** Validations of any other app or Function; creation leaves such a store to the owner. */
+    otherValidations: number;
   }> | null;
 };
 export type ExpectedFunctionOwnership = {
@@ -278,6 +280,9 @@ export function createFunctionOwnershipReconciler(config: {
           ...found,
           otherTransforms: transforms.filter(
             (item) => !owned(handles.transform).some((fn) => fn.id === item.functionId),
+          ).length,
+          otherValidations: validations.filter(
+            (item) => !owned(handles.validation).some((fn) => fn.id === record(item.shopifyFunction)?.id),
           ).length,
         }),
       };

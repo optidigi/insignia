@@ -1,108 +1,9 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import type { PublicationAdminTransport } from '@insignia/shopify';
 import { ensureStoreFunctions } from '../../src/server/admin/function-automatic.ts';
+import { expected, store, tenant } from './support/function-store.mts';
 
-const tenant = {
-  shopId: 'second-store-tenant',
-  installationGeneration: '3',
-  shopifyShopId: 'gid://shopify/Shop/101',
-  appId: '123',
-};
-const expected = {
-  appKey: 'synthetic-client',
-  observationVersion: 2 as const,
-  transformInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
-  validationInputQuerySha256: createHash('sha256').update('query{}').digest('hex'),
-};
-const connection = (nodes: unknown[]) => ({ nodes, pageInfo: { hasNextPage: false } });
-const functionRef = { id: 'validation-id', handle: 'insignia-experimental-v2-validation', appKey: expected.appKey };
-const START = Date.parse('2026-12-13T16:44:27Z');
-type Deployment = { id: string; blockOnFailure: boolean; createdAt: string };
-
-/** A store whose own deployments are the only state, as on Shopify; `now` is its clock. */
-/** `true`: an existing blocking deployment; `'non_blocking'`: one left by a half-finished creation 40 minutes
- * ago. `skewMs`: how far Shopify's createdAt is from the server clock. */
-function store(
-  initial: {
-    transform?: boolean | 'non_blocking';
-    validation?: boolean | 'non_blocking';
-    foreign?: boolean;
-    skewMs?: number;
-  } = {},
-) {
-  const clock = { now: START };
-  const existing = (id: string, kind: true | 'non_blocking'): Deployment =>
-    kind === true
-      ? { id, blockOnFailure: true, createdAt: '2026-11-01T00:00:00Z' }
-      : { id, blockOnFailure: false, createdAt: new Date(START - 40 * 60_000).toISOString() };
-  const state: { transform: Deployment | null; validation: Deployment | null } = {
-    transform: initial.transform ? existing('gid://shopify/CartTransform/7', initial.transform) : null,
-    validation: initial.validation ? existing('gid://shopify/Validation/8', initial.validation) : null,
-  };
-  const writes: string[] = [];
-  let next = 20;
-  const created = (type: string, blockOnFailure: boolean): Deployment => ({
-    id: `gid://shopify/${type}/${next++}`,
-    blockOnFailure,
-    createdAt: new Date(clock.now + (initial.skewMs ?? 0)).toISOString(),
-  });
-  const transform = () => ({ ...state.transform, functionId: initial.foreign ? 'foreign-id' : 'transform-id' });
-  const validation = () => ({ ...state.validation, enabled: true, shopifyFunction: functionRef });
-  const transport: PublicationAdminTransport = {
-    async execute(request, beforeSend) {
-      if (request.operation === 'function_ownership')
-        return {
-          status: 200,
-          body: {
-            data: {
-              shop: { id: tenant.shopifyShopId },
-              shopifyFunctions: connection([
-                {
-                  id: 'transform-id',
-                  handle: 'insignia-experimental-v2-transform',
-                  appKey: expected.appKey,
-                  apiType: 'cart_transform',
-                  apiVersion: '2026-07',
-                  inputQuery: null,
-                },
-                { ...functionRef, apiType: 'cart_checkout_validation', apiVersion: '2026-07', inputQuery: null },
-              ]),
-              cartTransforms: connection(state.transform ? [transform()] : []),
-              validations: connection(state.validation ? [validation()] : []),
-            },
-          },
-        };
-      assert.ok(beforeSend?.(), 'every write is admitted first');
-      writes.push(request.operation);
-      switch (request.operation) {
-        case 'function_transform_create':
-        case 'function_transform_create_blocking':
-          state.transform = created('CartTransform', request.operation === 'function_transform_create_blocking');
-          return {
-            status: 200,
-            body: { data: { cartTransformCreate: { cartTransform: transform(), userErrors: [] } } },
-          };
-        case 'function_validation_create':
-          state.validation = created('Validation', false);
-          return { status: 200, body: { data: { validationCreate: { validation: validation(), userErrors: [] } } } };
-        case 'function_validation_block':
-          if (!state.validation) throw new Error('no validation to block');
-          state.validation = { ...state.validation, blockOnFailure: true };
-          return { status: 200, body: { data: { validationUpdate: { validation: validation(), userErrors: [] } } } };
-        case 'function_transform_delete': {
-          const deletedId = state.transform?.id;
-          state.transform = null;
-          return { status: 200, body: { data: { cartTransformDelete: { deletedId, userErrors: [] } } } };
-        }
-        default:
-          throw new Error(`unexpected ${request.operation}`);
-      }
-    },
-  };
-  return { transport, writes, state, clock };
-}
 const run = (s: ReturnType<typeof store>, mode?: 'draft') =>
   ensureStoreFunctions({
     tenant,
@@ -260,4 +161,28 @@ test('a creation write first confirms the staff member; nothing else asks for it
   for (const s of [confirmed, store({ transform: true, validation: true }), store({ transform: true })])
     await confirm(s, true, calls);
   assert.equal(calls.length, 2);
+});
+
+test('another app’s cart transform or validation leaves a new store to the owner before any confirmation or write', async () => {
+  for (const other of [{ otherAppTransform: true }, { otherAppValidation: true }])
+    for (const mode of ['draft', 'publish'] as const) {
+      const s = store(other);
+      let confirmations = 0;
+      const result = await ensureStoreFunctions({
+        tenant,
+        expected,
+        transport: s.transport,
+        clock: () => new Date(s.clock.now),
+        verifyAuthority: async () => new Date(s.clock.now + 25_000),
+        mode,
+        async confirmCreation() {
+          confirmations++;
+          return true;
+        },
+      });
+      const label = `${JSON.stringify(other)} ${mode}`;
+      assert.deepEqual(result, { state: 'OWNER_ACTION_REQUIRED' }, label);
+      assert.deepEqual(s.writes, [], label);
+      assert.equal(confirmations, 0, `${label}: no fresh exchange for a store that cannot be set up`);
+    }
 });

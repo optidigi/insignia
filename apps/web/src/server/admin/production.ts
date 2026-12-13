@@ -62,7 +62,7 @@ import {
 import { createMerchantBillingReader } from './billing.js';
 import { type CatalogListInput, filteredCatalogPage } from './catalog-query.js';
 import type { AdminActor, AdminServices, CatalogProduct } from './contracts.js';
-import { type AutomaticFunctionResult, ensureStoreFunctions } from './function-automatic.js';
+import type { AutomaticFunctionResult } from './function-automatic.js';
 import { createInspectionGate } from './inspection-gate.js';
 import { createMerchantMediaService, MerchantMediaError } from './merchant-media.js';
 import { createMerchantPublicationPreviews } from './merchant-previews.js';
@@ -86,6 +86,7 @@ import {
 import { adminRouteOf, requestCorrelationId } from './request-context.ts';
 import { createAutomaticSigningProvision } from './signing-automatic.js';
 import { createSigningOwnerAction, type SigningOwnerConfiguration } from './signing-owner-action.js';
+import { draftCheckSettled, runStoreFunctions, type StoreFunctions, storeFunctionsStatus } from './store-functions.js';
 
 type DurableCoreReleaseReader = ReturnType<typeof createDemandDrivenReleaseReader>;
 
@@ -383,12 +384,9 @@ export function createProductionAdminServices(
    * neither and turning blocking on once the new-store wait has passed (spec §6.2); `preparing` until then,
    * with the time a publish can turn blocking on. A fresh release record already attests them, so it costs
    * no provider read then. */
-  type StoreFunctions =
-    /** `interrupted`: creating or promoting stopped part-way; the next publish resumes from the store. */
-    { status: 'ready' | 'unavailable' | 'interrupted' } | { status: 'preparing'; readyAt: string };
   type FunctionSetupMode = 'draft' | 'publish';
   const functionSetups = new Map<string, { mode: FunctionSetupMode; result: Promise<StoreFunctions> }>();
-  /** Stores whose first draft write already found or created their Functions in this process. */
+  /** Stores whose draft writes need not check their Functions again in this process: found, created or left to the owner. */
   const draftFunctionsStarted = new Set<string>();
   /** One Functions check per store at a time, so concurrent draft writes and publishes never write twice. A
    * publish that finds a draft write's check running waits for it, then checks for itself. */
@@ -423,59 +421,16 @@ export function createProductionAdminServices(
       draftFunctionsStarted.add(key);
       return { status: 'ready' };
     }
-    const tenant = {
-      shopId: actor.tenantShopId,
-      installationGeneration: actor.installationGeneration,
-      appId,
-      shopifyShopId: actor.shopId,
-    };
-    // A draft write may run on a reused grant and installation observation. Before it creates a new store's
-    // Functions it confirms the same staff member with a fresh online exchange, as a publish does, and
-    // every later write of this check uses that fresher authority.
-    let authority = actor;
-    const confirmCreation = async () => {
-      const request = authenticatedRequests.get(actor);
-      const confirmed = request ? await services.authenticate(request, { fresh: true }) : null;
-      if (
-        !confirmed ||
-        !confirmed.canEdit ||
-        confirmed.expiresAtMs <= Date.now() ||
-        confirmed.shop !== actor.shop ||
-        confirmed.shopId !== actor.shopId ||
-        confirmed.staffId !== actor.staffId ||
-        confirmed.sessionId !== actor.sessionId ||
-        confirmed.tenantShopId !== actor.tenantShopId ||
-        confirmed.installationId !== actor.installationId ||
-        confirmed.installationGeneration !== actor.installationGeneration
-      )
-        return false;
-      authority = confirmed;
-      return true;
-    };
-    const transport = createPublicationAdminHttpTransport({
-      credentials: {
-        async acquire(input) {
-          if (input.shopId !== tenant.shopId || input.installationGeneration !== tenant.installationGeneration)
-            return { kind: 'inactive' as const };
-          let online: OnlineStaffGrant;
-          try {
-            await active(authority);
-            online = grant(authority);
-          } catch {
-            return { kind: 'inactive' as const };
-          }
-          return {
-            kind: 'usable' as const,
-            shopDomain: online.shop,
-            accessToken: online.accessToken,
-            accessExpiresAt: new Date(online.expiresAtMs),
-          };
-        },
-      },
-    });
     try {
-      const result = await ensureStoreFunctions({
-        tenant,
+      const result = await runStoreFunctions({
+        actor,
+        mode,
+        tenant: {
+          shopId: actor.tenantShopId,
+          installationGeneration: actor.installationGeneration,
+          appId,
+          shopifyShopId: actor.shopId,
+        },
         // Live Admin does not return input queries (observation v2); the release record stays the gate.
         expected: {
           appKey: apiKey,
@@ -483,19 +438,14 @@ export function createProductionAdminServices(
           transformInputQuerySha256: LEGACY_TRANSFORM_QUERY_SHA256,
           validationInputQuerySha256: LEGACY_VALIDATION_QUERY_SHA256,
         },
-        transport,
-        clock: () => new Date(),
-        async verifyAuthority() {
-          await active(authority);
-          const current = grant(authority);
-          return new Date(Math.min(Date.now() + 25_000, current.expiresAtMs - 30_000, authority.expiresAtMs));
+        active,
+        grant,
+        async authenticateFresh() {
+          const request = authenticatedRequests.get(actor);
+          return request ? services.authenticate(request, { fresh: true }) : null;
         },
-        mode,
-        // A publish has just had its own fresh exchange; only a draft write confirms before creating.
-        ...(mode === 'draft' ? { confirmCreation } : {}),
       });
-      if (['CREATED', 'DEFERRED', 'PRESENT', 'PROMOTED', 'WAITING'].includes(result.state))
-        draftFunctionsStarted.add(key);
+      if (draftCheckSettled(result)) draftFunctionsStarted.add(key);
       const stage = FUNCTION_BLOCKING_LOG[result.state];
       if (stage) {
         try {
@@ -507,17 +457,7 @@ export function createProductionAdminServices(
           /* Logging never changes the publish or draft outcome. */
         }
       }
-      if (result.state === 'CREATED' || result.state === 'WAITING')
-        return { status: 'preparing', readyAt: result.readyAt };
-      // An unreadable state is left to verification, which reads with the store's own token.
-      return {
-        status:
-          result.state === 'PRESENT' || result.state === 'PROMOTED' || result.state === 'UNREAD'
-            ? 'ready'
-            : result.state === 'STOPPED'
-              ? 'interrupted'
-              : 'unavailable',
-      };
+      return storeFunctionsStatus(result);
     } catch {
       return { status: 'unavailable' };
     }

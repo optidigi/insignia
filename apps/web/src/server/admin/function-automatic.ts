@@ -54,12 +54,12 @@ export async function ensureStoreFunctions(input: {
    * online exchange (a draft write's own authority may be reused). False or a throw creates nothing. */
   confirmCreation?: () => Promise<boolean>;
 }): Promise<AutomaticFunctionResult> {
-  let owned: Awaited<ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['read']>>;
+  let owned: Awaited<ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['readDeployments']>>;
   try {
-    owned = await createFunctionOwnershipReconciler({ transport: input.transport, clock: input.clock }).read(
-      input.tenant,
-      input.expected,
-    );
+    owned = await createFunctionOwnershipReconciler({
+      transport: input.transport,
+      clock: input.clock,
+    }).readDeployments(input.tenant, input.expected);
   } catch {
     // Unreadable with this staff member's token: nothing is known, so nothing is written here.
     return { state: 'UNREAD' };
@@ -94,7 +94,16 @@ export async function ensureStoreFunctions(input: {
   }
   const transform = owned.observation?.transform?.functionId;
   const validation = owned.observation?.validation?.functionId;
-  if (!transform || !validation) return { state: 'OWNER_ACTION_REQUIRED' };
+  // Another app's cart transform or validation is never ours to work around, and creation would refuse it on
+  // every attempt: decided here, before any confirmation or write, and left to the owner.
+  if (
+    !transform ||
+    !validation ||
+    !owned.deployments ||
+    owned.deployments.otherTransforms !== 0 ||
+    owned.deployments.otherValidations !== 0
+  )
+    return { state: 'OWNER_ACTION_REQUIRED' };
   if (input.confirmCreation && !(await input.confirmCreation().catch(() => false))) return { state: 'UNREAD' };
   const result = await provisionOwnedFunctions({
     tenant: input.tenant,
