@@ -864,10 +864,12 @@ for (const changed of ['country', 'market-id'] as const)
     await answered;
     await page.waitForTimeout(100);
     assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
-    await page.evaluate(
-      ([name, value]) => document.getElementById('p111')?.setAttribute(name, value),
-      changed === 'country' ? ['country', 'BE'] : ['market-id', '9'],
-    );
+    // The other attribute keeps its supported value, so only this one can trigger the re-check.
+    const value = changed === 'country' ? 'BE' : '9';
+    await page.evaluate((attribute) => document.getElementById('p111')?.setAttribute(attribute.name, attribute.value), {
+      name: changed,
+      value,
+    });
     await page.waitForFunction(() => !document.querySelector('#p111 button[aria-disabled]'));
     assert.deepEqual(await disabled(page, '111'), { disabled: null, reason: null });
   });
