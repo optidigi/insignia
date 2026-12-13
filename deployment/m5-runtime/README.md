@@ -166,6 +166,56 @@ After handover, a failed cleanup attempt waits 5 s, doubling to 15 minutes. Each
 
 After the worker change, a failed `orders/create`, `orders/paid`, `orders/updated` or `refunds/create` attempt waits 5 s, doubling to a 15-minute cap (5, 10, 20, 40, 80, 160, 320, 640, 900, 900, 900 s; the 30-second recovery pass rounds the short ones up), for 12 attempts in all instead of 5 back-to-back ones. A pg-boss retry that arrives before the receipt is due completes as `deferred`. Since #794 each webhook job is sent with a 5-second `retryDelay` (the receipt's base), so pg-boss's own backoff (`retryDelay · 2^retryCount`, plus up to that again in jitter) never starts a retry before the receipt is due; the queue row keeps its reviewed 2-second policy, jobs queued before the change keep 2 seconds, and the 30-second recovery pass still takes any receipt a retry missed. When the job's sixth and last queue attempt fails while the receipt has attempts left, the job completes (a warning, not an error) and the recovery pass makes the remaining attempts; a failed job would have marked the receipt's handoff exhausted on the next duplicate delivery. After the 12th failure the receipt stays `failed` with its attempts and failure class and is not retried; recurring discovery reconciles the order and the migration-68 rule decides whether it alerts after payload erasure. Receipts already failed with 5 attempts and still retained get their remaining 7 attempts; on rewrite-dev the only such receipts are the three erased 7 November ones, which are never reselected (checked read-only, 15 Nov 2026). Rollback: the old worker ignores the column; migrate 69 down only after the old worker is back (dropping the column drops its grant).
 
+**Migration 83: forced-refresh bound (#912).** Staging applies it automatically on the first deploy after the merge (no manual-apply marker). Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it. [Deployed identities](../../docs/delivery/state.md#deployed-identities) records when each was applied. Every image that installs or refreshes offline credentials runs this code: worker (and its publication hold command), web and the release verifier.
+
+The migration adds the nullable column `shop_credentials.forced_refresh_at` with a finite-value check: no default, no backfill, no table rewrite, and no row touched (a brief `ACCESS EXCLUSIVE` lock on that small table). Running images never read or write it, so they keep working; new images need it (they write it on every install, refresh and Admin 401). There is no grant delta: every grant on `shop_credentials` in this repository is table-level ([queue-roles.sql](../../scripts/worker/queue-roles.sql), [publication-hold-command-grants.sql](publication-hold-command-grants.sql)) and nothing grants its columns, so a role that writes the table today can write the new column. Relation, column, function, membership and schema ACL digests stay unchanged (the column digest covers only columns with an ACL).
+
+Production, with the [migrator](#apply-a-migration-through-the-guarded-schema-owner) defined there and the merged commit's operations image:
+1. Set the variables, and a read-only `psql` for the checks:
+   ```sh
+   IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<merged commit>
+   DB=insignia-prod-db-1
+   ro() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' $DB psql -X -At -U insignia -d insignia"; }
+   ```
+2. Baseline. Expect `82|20261211000100` and `0`:
+   ```sh
+   ro <<'SQL'
+   SELECT count(*), max(version) FROM schema_migrations;
+   SELECT count(*) FROM pg_attribute WHERE attrelid='public.shop_credentials'::regclass AND attacl IS NOT NULL;
+   SQL
+   ```
+3. Checkpoint (DB only; delete it once the read-back passes):
+   ```sh
+   ssh -o BatchMode=yes prod 'umask 077; d=$HOME/tmp/insignia-prod-checkpoint-<date>; mkdir -p "$d"
+     docker exec insignia-prod-db-1 pg_dump -U insignia -d insignia -Fc > "$d/pre-20261213000100.dump"
+     sha256sum "$d/pre-20261213000100.dump"; docker exec -i insignia-prod-db-1 pg_restore -l < "$d/pre-20261213000100.dump" | grep -c "TABLE DATA"'
+   ```
+4. Dry run, rolled back: `migrate 82 20261211000100 --dry-run`. The last line must still show `82|20261211000100`.
+5. Apply: `migrate 82 20261211000100`. The last line must show `83|20261213000100`. Note the UTC time.
+6. Read back (no token columns). Expect `timestamp with time zone|YES|`, `1`, `0`, `0` and no role rows:
+   ```sh
+   ro <<'SQL'
+   SELECT data_type, is_nullable, column_default FROM information_schema.columns
+     WHERE table_schema='public' AND table_name='shop_credentials' AND column_name='forced_refresh_at';
+   SELECT count(*) FROM pg_constraint WHERE conrelid='public.shop_credentials'::regclass
+     AND pg_get_constraintdef(oid) LIKE '%isfinite(forced_refresh_at)%';
+   SELECT count(*) FROM shop_credentials WHERE forced_refresh_at IS NOT NULL;
+   SELECT count(*) FROM pg_attribute WHERE attrelid='public.shop_credentials'::regclass AND attacl IS NOT NULL;
+   SELECT rolname FROM pg_roles WHERE has_table_privilege(oid,'public.shop_credentials','UPDATE')
+     AND NOT has_column_privilege(oid,'public.shop_credentials','forced_refresh_at','UPDATE');
+   SQL
+   ```
+   Until `:stable` moves, the running worker logs one expected level-40 `schema_ledger_drift` line with `unexpectedVersions: ["20261213000100"]` (applied, not in its image); it does not repeat while the drift is unchanged, and the new worker logs none. Any other level 40/50 line counts against the read-back as usual.
+7. Gate the release on the new ledger. A manual release (`release.yml`) re-tags images and never checks the ledger, so read the production ledger again ([Promote to production](#promote-to-production), step 1) and run `promote-check.mts --commit <commit> ... --ledger ~/prod-ledger.txt` against it. Release only when it passes.
+
+Rollback: release the previous commit; old images ignore the column, so the migration can stay (the old worker then logs the same `schema_ledger_drift` line). A row the old images refresh keeps a stale stamp; if the new images return within the hour, a 401 on that version can mark the credential `reauth-required` one refresh early, which the merchant's next admin session recovers. Migrate 83 down through the guarded schema owner only after the old images are back; it drops the column and with it the forced-refresh records, nothing else.
+
+After the change, an Admin 401 on a version that a forced refresh stored less than an hour ago no longer forces another refresh: the credential becomes `reauth-required` through the refusal fleet guard (one level-50 `offline_credential_reauth_required` line, `failureKind: credential.forced_refresh_rejected`) or, when the guard finds the refusal app-wide, is held for 15 minutes (`offline_credential_refresh_refused_fleet`, `credential.forced_refresh_rejected_fleet`) under the #790 hold rules: re-holds keep when the first hold began, and six hours after it the next such 401 marks the credential. The merchant's next admin session exchanges a new credential. List credentials that a forced refresh stored in the last hour, as the schema owner (no token columns):
+```sql
+SELECT shop_id,installation_generation,credential_version,state,forced_refresh_at,access_expires_at,updated_at
+FROM shop_credentials WHERE forced_refresh_at>clock_timestamp()-interval '1 hour' ORDER BY forced_refresh_at;
+```
+
 **Migration 82: purchase discovery skips (#865).** Deployed: staging 11 December 2026 18:23:56Z, production 19:00:58Z (owner's go), each after a checkpoint and a rolled-back dry run. Only the worker image runs this code.
 1. Apply `20261211000100_purchase_discovery_skips.sql` through the schema owner (schema 81 to 82). It creates the empty table `purchase_discovery_skips`, a child of `purchase_reconciliation_cursors` (`ON DELETE CASCADE`, so shop erasure removes its order references with the cursor). The running worker ignores it.
 2. Apply the delta [discovery-skip-grants.sql](discovery-skip-grants.sql) as the schema owner (`psql -v ON_ERROR_STOP=1 -f deployment/m5-runtime/discovery-skip-grants.sql`). `insignia_queue_consume` gains `SELECT, INSERT, UPDATE` on the new table, never `DELETE`. A fresh installation gets the same grant from [purchase-runtime-grants.sql](../../scripts/database/purchase-runtime-grants.sql). The relation ACL digest changes by that one table.

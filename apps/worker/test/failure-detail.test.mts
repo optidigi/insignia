@@ -63,6 +63,7 @@ function reporter(credential: { version: string; state: 'active' | 'revoked'; ex
           scopes: 'read_orders',
           wrapping_key_id: 'never-logged-key-id',
           refresh_claim_until: null,
+          forced_refresh_at: null,
         };
       },
     },
@@ -432,6 +433,8 @@ test('#790: a refusal the fleet guard holds logs one error line with fixed codes
   const report = credentialRefusalHeldReporter(observability);
   report({ shopId, installationGeneration: '2', failure: 'refresh_refused_fleet', providerStatus: 401 });
   report({ shopId, installationGeneration: '3', failure: 'refresh_refused_fleet' });
+  // #912: the fleet guard held a forced-refresh bound instead of clearing the credential.
+  report({ shopId, installationGeneration: '4', failure: 'forced_refresh_rejected_fleet' });
   assert.deepEqual(lines, [
     {
       event: 'offline_credential_refresh_refused_fleet',
@@ -446,10 +449,16 @@ test('#790: a refusal the fleet guard holds logs one error line with fixed codes
       installationGeneration: '3',
       failureKind: 'credential.refresh_refused_fleet',
     },
+    {
+      event: 'offline_credential_refresh_refused_fleet',
+      shopId,
+      installationGeneration: '4',
+      failureKind: 'credential.forced_refresh_rejected_fleet',
+    },
   ]);
-  assert.deepEqual(levels, [ERROR, ERROR]);
+  assert.deepEqual(levels, [ERROR, ERROR, ERROR]);
   const metrics = await observability.registry.metrics();
-  assert.match(metrics, /insignia_credential_refresh_total\{outcome="transient"\} 2/);
+  assert.match(metrics, /insignia_credential_refresh_total\{outcome="transient"\} 3/);
   assert.doesNotMatch(metrics, /outcome="reauth_required"\} [1-9]/);
 });
 

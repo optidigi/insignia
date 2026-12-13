@@ -34,7 +34,7 @@ Staging is slower than production. The remaining cost is the two hold status wri
 **#790.** The recovery fix ([#907](https://github.com/Optidigi/insignia/pull/907)) is released. A 90-minute reproduction on a fresh development store (`insignia-790-repro-1212`) did not reproduce the refusal. The next real check is the next review-store install.
 
 **Open issues.**
-- [#912](https://github.com/Optidigi/insignia/issues/912): bound repeated forced refreshes. Needs a migration and the owner's go; must land before merchant rollout.
+- [#912](https://github.com/Optidigi/insignia/issues/912): bound repeated forced refreshes. Implementation in [#935](https://github.com/Optidigi/insignia/pull/935) with migration 83 (`20261213000100`, one nullable column, no grant delta). Staging applies it on deploy after the merge; production needs the owner's go for the migration, applied before the release ([runtime README](../../deployment/m5-runtime/README.md)). Must land before merchant rollout.
 - [#913](https://github.com/Optidigi/insignia/issues/913): admin latency, low priority.
 - [#921](https://github.com/Optidigi/insignia/issues/921): flaky Firefox storefront CI.
 - #656 and #790 (above), and #728 (Renovate Dependency Dashboard).

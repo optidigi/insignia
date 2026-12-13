@@ -29,11 +29,13 @@ export type CredentialReauthEvent = { shopId: string; installationGeneration: st
 /**
  * The fleet guard held a terminal refresh refusal instead of clearing the credential (#790): several shops
  * were refused at once. Reported by each call that held. Never carries a token or Shopify's body.
+ * `forced_refresh_rejected_fleet`: the refusal was an Admin 401 on a version a forced refresh stored under an
+ * hour ago (#912).
  */
 export type CredentialRefusalHeldEvent = {
   shopId: string;
   installationGeneration: string;
-  failure: 'refresh_refused_fleet';
+  failure: 'refresh_refused_fleet' | 'forced_refresh_rejected_fleet';
   providerStatus?: number;
 };
 
@@ -70,6 +72,13 @@ export function createAdminReadCredentialSource(config: {
   // The credential store refuses more than 300 s (shop-credentials readUsable/acquire).
   if (!Number.isSafeInteger(minimumRemainingMs) || minimumRemainingMs < 30_000 || minimumRemainingMs > 300_000)
     throw new TypeError('Credential remaining validity is invalid');
+  const report = (run: () => void) => {
+    try {
+      run();
+    } catch {
+      // Reporting cannot change the credential outcome.
+    }
+  };
   const refresh = async (input: { shopId: string; installationGeneration: string }) => {
     const result = await refreshExpiringOfflineCredentials(
       config.credentials,
@@ -77,7 +86,7 @@ export function createAdminReadCredentialSource(config: {
       { ...input, minimumRemainingMs, claimLeaseMs },
       config.now,
     );
-    try {
+    report(() => {
       if (result.kind === 'reauth_required' && result.transition)
         config.onReauthRequired?.({ ...input, ...result.transition });
       if (result.kind === 'blocked' && result.failure === 'refused_fleet')
@@ -88,9 +97,7 @@ export function createAdminReadCredentialSource(config: {
             ? { providerStatus: result.providerStatus }
             : {}),
         });
-    } catch {
-      // Reporting cannot change the credential outcome.
-    }
+    });
     return result;
   };
   const unavailableCause = (acquired: RefreshWorkflowResult): CredentialUnavailableCause => {
@@ -108,6 +115,8 @@ export function createAdminReadCredentialSource(config: {
      * but on its next normal attempt. At most one forced refresh per credential version: a second report
      * for the same version (a concurrent worker, or a repeat) changes nothing. A terminal refusal of the
      * refresh moves the credential to `reauth-required`, which the next admin session exchanges again.
+     * A 401 on a version a forced refresh stored under an hour ago forces nothing (#912): the credential
+     * becomes `reauth-required` (or is held by the fleet guard), reported once like a refused refresh.
      */
     async rejected(input: {
       shopId: string;
@@ -115,9 +124,18 @@ export function createAdminReadCredentialSource(config: {
       credentialVersion: string;
     }): Promise<CredentialRejectionOutcome> {
       const marked = await config.credentials.markAccessRejected(input);
+      const identity = { shopId: input.shopId, installationGeneration: input.installationGeneration };
       if (marked === 'inactive') return 'inactive';
+      if (marked === 'reauth_required') {
+        report(() => config.onReauthRequired?.({ ...identity, failure: 'forced_refresh_rejected' }));
+        return 'reauth_required';
+      }
+      if (marked === 'held') {
+        report(() => config.onRefusalHeld?.({ ...identity, failure: 'forced_refresh_rejected_fleet' }));
+        return 'temporarily_unavailable';
+      }
       if (marked !== 'marked') return 'unchanged';
-      const result = await refresh({ shopId: input.shopId, installationGeneration: input.installationGeneration });
+      const result = await refresh(identity);
       if (result.kind === 'refreshed' || result.kind === 'reauth_required' || result.kind === 'inactive')
         return result.kind;
       // `usable` cannot follow a marked token unless another holder refreshed first; either way it is new.

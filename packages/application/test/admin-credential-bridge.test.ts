@@ -144,7 +144,7 @@ describe('M3 Admin credential bridge', () => {
     const rejectedVersion = { ...input, credentialVersion: '3' };
     const fixture = (
       refreshResult: () => Promise<unknown>,
-      marked: 'marked' | 'stale' | 'inactive' = 'marked',
+      marked: Awaited<ReturnType<OfflineCredentialLifecyclePort['markAccessRejected']>> = 'marked',
       refused: 'marked' | 'held' = 'marked',
     ) => {
       const port = {
@@ -198,6 +198,24 @@ describe('M3 Admin credential bridge', () => {
       const inactive = fixture(pair, 'inactive');
       await expect(inactive.source.rejected(rejectedVersion)).resolves.toBe('inactive');
       expect(inactive.transport.refresh).not.toHaveBeenCalled();
+    });
+
+    test('#912: a version a forced refresh stored recently is not refreshed again; its reauth is reported once', async () => {
+      const { port, transport, events, held, source } = fixture(pair, 'reauth_required');
+      await expect(source.rejected(rejectedVersion)).resolves.toBe('reauth_required');
+      expect(port.acquire).not.toHaveBeenCalled();
+      expect(transport.refresh).not.toHaveBeenCalled();
+      expect(events).toEqual([{ ...input, failure: 'forced_refresh_rejected' }]);
+      expect(held).toEqual([]);
+    });
+
+    test('#912: when the fleet guard holds the bound instead, it is reported once as held', async () => {
+      const { port, transport, events, held, source } = fixture(pair, 'held');
+      await expect(source.rejected(rejectedVersion)).resolves.toBe('temporarily_unavailable');
+      expect(port.acquire).not.toHaveBeenCalled();
+      expect(transport.refresh).not.toHaveBeenCalled();
+      expect(events).toEqual([]);
+      expect(held).toEqual([{ ...input, failure: 'forced_refresh_rejected_fleet' }]);
     });
 
     test('a terminal refusal of the forced refresh moves it to reauth-required and reports it once', async () => {

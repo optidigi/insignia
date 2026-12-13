@@ -103,6 +103,7 @@ function fixture() {
           scopes: null,
           wrapping_key_id: 'synthetic',
           refresh_claim_until: null,
+          forced_refresh_at: null,
           state: 'active',
           access_expires_at: new Date(f.expires),
         }),

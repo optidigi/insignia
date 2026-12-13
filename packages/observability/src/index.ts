@@ -810,8 +810,12 @@ export const WORKER_FAILURE_KINDS = [
     'refresh_terminal_invalid_refresh',
     'refresh_terminal_refused',
     'refresh_token_expired',
+    /** An Admin 401 on a version a forced refresh stored under an hour ago (offline_credential_reauth_required, #912). */
+    'forced_refresh_rejected',
     /** The fleet guard held a terminal refusal (offline_credential_refresh_refused_fleet, #790). */
     'refresh_refused_fleet',
+    /** The fleet guard held that #912 bound instead (offline_credential_refresh_refused_fleet). */
+    'forced_refresh_rejected_fleet',
   ] as const),
   'uninstall_subscription.unavailable',
   /** A durable purchase command refused the attempt by its fixed code (e.g. a lost claim). */

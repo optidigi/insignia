@@ -179,6 +179,7 @@ test('#790: concurrent 401s force one refresh per credential version, through th
   const first = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
   const second = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
   try {
+    await quietFleet();
     const shop = await installedShop(first);
     const identity = { shopId: shop.shopId, installationGeneration: '1' };
     // Shopify issues a new pair after a short delay, so both workers' reports overlap the refresh.
@@ -232,11 +233,11 @@ test('#790: concurrent 401s force one refresh per credential version, through th
     assert.ok(source);
     assert.equal(await source.rejected({ ...identity, credentialVersion: '1' }), 'unchanged');
     assert.equal(refresh.state.calls, 1);
-    // The new version still gets its own single forced refresh, and no more.
-    assert.equal(await source.rejected({ ...identity, credentialVersion: '2' }), 'refreshed');
+    // Version 2 came from that forced refresh minutes ago, so a 401 on it forces nothing more (#912).
+    assert.equal(await source.rejected({ ...identity, credentialVersion: '2' }), 'reauth_required');
     assert.equal(await source.rejected({ ...identity, credentialVersion: '2' }), 'unchanged');
-    assert.equal(refresh.state.calls, 2);
-    assert.equal((await first.credentials.metadata(identity))?.credential_version, '3');
+    assert.equal(refresh.state.calls, 1);
+    assert.equal((await first.credentials.metadata(identity))?.state, 'reauth-required');
   } finally {
     await Promise.all([first.close(), second.close()]);
   }
@@ -380,3 +381,177 @@ for (const refusal of [
       await core.close();
     }
   });
+
+/** Shopify's refresh endpoint issuing a new pair each call, as when it accepts the refresh token. */
+function issuingEndpoint() {
+  return refreshEndpoint((call) =>
+    Response.json({
+      access_token: `synthetic-access-r${call}`,
+      refresh_token: `synthetic-refresh-r${call}`,
+      expires_in: 3600,
+      refresh_token_expires_in: 86_400,
+      scope: 'read_orders',
+    }),
+  );
+}
+
+/** Captures the worker's JSON log lines. */
+function capturedObservability() {
+  const lines: Record<string, unknown>[] = [];
+  const observability = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, done) {
+        lines.push(JSON.parse(String(chunk)) as Record<string, unknown>);
+        done();
+      },
+    }),
+  });
+  return { lines, observability };
+}
+
+/** Only the forced-refresh stamp moves, as if that version had been stored `ms` earlier. Reads no token. */
+async function ageForcedRefresh(shopId: string, ms: number) {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    await pool.query(
+      `UPDATE shop_credentials SET forced_refresh_at=forced_refresh_at-$2*interval '1 millisecond' WHERE shop_id=$1`,
+      [shopId, ms],
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+async function merchantExchange(core: DurableCore, shop: Awaited<ReturnType<typeof installedShop>>, label: string) {
+  const identity = { shopId: shop.shopId, installationGeneration: '1' };
+  const scope = await core.tenants.getActiveAuthorizationScope(identity);
+  assert.ok(scope);
+  const exchanged = await bootstrapExpiringOfflineCredentials({
+    credentials: core.credentials,
+    identity: {
+      ...identity,
+      authorizationGeneration: scope.authorizationGeneration,
+      authorizationEpoch: scope.authorizationEpoch,
+      externalInstallationId: shop.externalInstallationId,
+    },
+    exchange: async () => pair(label),
+  });
+  assert.equal(exchanged, 'installed');
+}
+
+test('#912: Shopify issuing new pairs but rejecting each access token stops after one forced refresh; the merchant recovers', {
+  skip,
+  timeout: 30_000,
+}, async () => {
+  assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
+  const shops: string[] = [];
+  try {
+    await quietFleet();
+    const shop = await installedShop(core);
+    shops.push(shop.shopId);
+    const identity = { shopId: shop.shopId, installationGeneration: '1' };
+    const refresh = issuingEndpoint();
+    const { lines, observability } = capturedObservability();
+    const source = createAdminReadCredentialSource({
+      tenants: core.tenants,
+      credentials: credentialLifecycle(core),
+      refresh: refresh.transport,
+      onReauthRequired: credentialReauthReporter(observability),
+      onRefusalHeld: credentialRefusalHeldReporter(observability),
+    });
+    const admin = { calls: 0 };
+
+    // The first 401 forces one refresh: Shopify issues version 2.
+    await assert.rejects(discover(source, shop, admin), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 1);
+    assert.equal((await core.credentials.metadata(identity))?.credential_version, '2');
+    assert.equal(lines.length, 0);
+    // Shopify rejects version 2 as well: no second refresh, the credential needs a new exchange, one error line.
+    await assert.rejects(discover(source, shop, admin), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 1);
+    const cutOff = await core.credentials.metadata(identity);
+    assert.equal(cutOff?.state, 'reauth-required');
+    assert.equal(cutOff?.credential_version, '2');
+    assert.deepEqual(
+      lines.map((line) => [line.event, line.level, line.shopId, line.installationGeneration, line.failureKind]),
+      [['offline_credential_reauth_required', 50, shop.shopId, '1', 'credential.forced_refresh_rejected']],
+    );
+    assert.equal(lines[0]?.providerCode, undefined);
+    assert.ok(!JSON.stringify(lines).includes('synthetic'), 'the log carries no token or secret');
+    // Later passes stop at the credential: no Admin request, no refresh, no further line.
+    for (let pass = 0; pass < 3; pass++)
+      await assert.rejects(discover(source, shop, admin), { name: 'WorkerCredentialError', kind: 'reauth_required' });
+    assert.equal(admin.calls, 2);
+    assert.equal(refresh.state.calls, 1);
+    assert.equal(lines.length, 1);
+
+    // The merchant opens the app: the exchanged version is forced normally once, and bounded again after.
+    await merchantExchange(core, shop, 'v3');
+    await assert.rejects(discover(source, shop, admin), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 2);
+    assert.equal((await core.credentials.metadata(identity))?.credential_version, '4');
+    await assert.rejects(discover(source, shop, admin), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 2);
+    assert.equal((await core.credentials.metadata(identity))?.state, 'reauth-required');
+    assert.equal(lines.length, 2);
+  } finally {
+    await quietFleet(shops).catch(() => {});
+    await core.close();
+  }
+});
+
+test('#912: a version a forced refresh stored over an hour ago, or an ordinary refresh stored, is forced as before', {
+  skip,
+  timeout: 30_000,
+}, async () => {
+  assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
+  const shops: string[] = [];
+  try {
+    await quietFleet();
+    const refresh = issuingEndpoint();
+    const events: CredentialReauthEvent[] = [];
+    const source = createAdminReadCredentialSource({
+      tenants: core.tenants,
+      credentials: credentialLifecycle(core),
+      refresh: refresh.transport,
+      onReauthRequired: (event) => events.push(event),
+    });
+    const older = await installedShop(core);
+    shops.push(older.shopId);
+    await assert.rejects(discover(source, older, { calls: 0 }), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 1);
+    await ageForcedRefresh(older.shopId, 3_600_000 + 1000);
+    await assert.rejects(discover(source, older, { calls: 0 }), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 2);
+    const forcedAgain = await core.credentials.metadata(older);
+    assert.equal(forcedAgain?.state, 'active');
+    assert.equal(forcedAgain?.credential_version, '3');
+
+    // Version 2 comes from an ordinary refresh (its access token ran out), so its 401 forces one refresh.
+    const ordinary = await installedShop(core);
+    shops.push(ordinary.shopId);
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    try {
+      await pool.query(
+        `UPDATE shop_credentials SET access_expires_at=clock_timestamp()+interval '10 seconds' WHERE shop_id=$1`,
+        [ordinary.shopId],
+      );
+    } finally {
+      await pool.end();
+    }
+    const acquired = await source.acquire(ordinary);
+    assert.equal(acquired.kind, 'usable');
+    assert.equal(refresh.state.calls, 3);
+    await assert.rejects(discover(source, ordinary, { calls: 0 }), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 4);
+    const forcedOnce = await core.credentials.metadata(ordinary);
+    assert.equal(forcedOnce?.state, 'active');
+    assert.equal(forcedOnce?.credential_version, '3');
+    assert.deepEqual(events, []);
+  } finally {
+    await quietFleet(shops).catch(() => {});
+    await core.close();
+  }
+});

@@ -140,6 +140,8 @@ export interface ShopCredentialsTable {
   refresh_envelope: Json | null;
   refresh_claim_id: string | null;
   refresh_claim_until: NullableTimestamp;
+  /** #912: when a 401 forced this version's refresh, or when a forced refresh stored this version. */
+  forced_refresh_at: NullableTimestamp;
   created_at: GeneratedTimestamp;
   updated_at: GeneratedTimestamp;
 }
