@@ -1931,3 +1931,136 @@ test('#656: a failed status read after a settled publish leaves it published, an
   await client.save({ ...setup, product: { ...setup.product, title: 'Renamed' } });
   assert.equal(bodies.at(-1)?.draftVersion, '2', 'the save after the publish uses the published draft version');
 });
+
+test('#656: a Retry after another tab saved a newer draft reads the product back instead of settling from the answer', async () => {
+  const f = fixture();
+  const log: string[] = [];
+  let version = '1';
+  let lose = true;
+  let published = false;
+  const otherSetup = { ...setup, product: { ...setup.product, title: 'Saved in another tab' } };
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) return preferences;
+    if (!init) {
+      log.push('GET config');
+      const view = configView(version, published ? 'ACTIVE' : 'DRAFT');
+      if (version === '3') view.config.draft = { ...draft, selectedSetup: otherSetup };
+      if (published)
+        Object.assign(view.config.publication, {
+          revisionId: 'new-revision',
+          activeRevisionId: 'new-revision',
+          sourceDraftVersion: '2',
+          requestKey: `${key}:publish`,
+        });
+      return view;
+    }
+    const body = JSON.parse(String(init.body));
+    log.push(`${init.method} ${body.action}`);
+    if (body.action === 'save') {
+      version = '2';
+      return { kind: 'saved', draftVersion: '2', view: configView('2') };
+    }
+    if (body.action === 'reconcile') return { kind: 'resolved', publicationRecorded: true };
+    if (lose) {
+      lose = false;
+      throw Object.assign(new Error('Reply lost'), { status: 503 });
+    }
+    published = true;
+    // The stored result for this key: the revision published from draft version 2.
+    return { kind: 'accepted', state: 'ACTIVE', revisionId: 'new-revision' };
+  };
+  const first = createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
+  await first.load();
+  await assert.rejects(first.publish(setup), /Reply lost/);
+  assert.equal(first.hasPendingPublication(), true);
+  // Another tab saves draft version 3; the merchant reloads and retries the recorded publish.
+  version = '3';
+  const reloaded = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request,
+    newKey: () => {
+      throw new Error('Must reuse original identity');
+    },
+  });
+  await reloaded.load();
+  log.length = 0;
+  const view = await reloaded.retry();
+  assert.deepEqual(log, ['POST publish', 'GET config'], 'the editor no longer holds the saved draft: read it back');
+  assert.equal(view.config?.draftVersion, '3');
+  assert.deepEqual(view.config?.draft, { ...draft, selectedSetup: otherSetup }, 'the newer draft is kept as read');
+  assert.equal(view.config?.publication.sourceDraftVersion, '2');
+  assert.equal(reloaded.hasPending(), false, 'the read settles the recorded request');
+});
+
+test('#656: a Retry whose ACTIVE answer names another revision than the one recorded for its key reads the product back', async () => {
+  const f = fixture();
+  const log: string[] = [];
+  let answer: { state: string; revisionId: string } = { state: 'REMOTE_PENDING', revisionId: 'new-revision' };
+  let published = false;
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) return preferences;
+    if (!init) {
+      log.push('GET config');
+      const view = configView(published ? '2' : '1');
+      if (published)
+        Object.assign(view.config.publication, {
+          state: 'REMOTE_PENDING',
+          revisionId: 'new-revision',
+          sourceDraftVersion: '2',
+          requestKey: `${key}:publish`,
+        });
+      return view;
+    }
+    const body = JSON.parse(String(init.body));
+    log.push(`${init.method} ${body.action}`);
+    if (body.action === 'save') return { kind: 'saved', draftVersion: '2', view: configView('2') };
+    published = true;
+    return { kind: 'accepted', ...answer };
+  };
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request,
+    newKey: () => key,
+    now: (() => {
+      let clock = 0;
+      return () => (clock += 10 * 60_000);
+    })(),
+    wait: async () => {},
+  });
+  await client.load();
+  await assert.rejects(client.publish(setup), /still in progress/);
+  const stored = JSON.parse(f.storage.getItem(`insignia:selected-product-write:v1:${preferences.shop}:${product.id}`)!);
+  assert.equal(stored.acceptedRevisionId, 'new-revision');
+  answer = { state: 'ACTIVE', revisionId: 'other-revision' };
+  log.length = 0;
+  const view = await client.retry().catch((error: unknown) => error);
+  assert.deepEqual(log.slice(0, 2), ['POST publish', 'GET config'], 'an answer for another revision is read back');
+  assert.notEqual(
+    (view as { config?: { publication: { activeRevisionId: string | null } } }).config?.publication.activeRevisionId,
+    'other-revision',
+    'never shown published from that answer',
+  );
+});
+
+test('#656: a saved view naming another product or installation stops the publish before it is sent', async () => {
+  for (const changed of ['product', 'installation'] as const) {
+    const f = fixture();
+    const server = viewSavingServer(undefined, {
+      saveView: (view) =>
+        changed === 'product'
+          ? { ...view, product: { ...view.product, id: 'gid://shopify/Product/222' } }
+          : { ...view, config: { ...view.config, installationGeneration: '2' } },
+    });
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    await client.load();
+    server.log.length = 0;
+    await assert.rejects(
+      client.publish(setup),
+      changed === 'product' ? /Product identity changed/ : /Product installation changed/,
+    );
+    assert.deepEqual(server.log, ['PUT save'], `${changed}: no publish request`);
+    if (changed === 'installation') await assert.rejects(client.load(), /no longer available/, 'the editor is disposed');
+  }
+});

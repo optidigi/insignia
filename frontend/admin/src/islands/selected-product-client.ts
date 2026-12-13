@@ -461,6 +461,9 @@ export function createSelectedProductClient(input: {
     // #468: the staff session ended between publication steps. Re-send the same request (same key and
     // bytes) as soon as a new session token is available; the server resumes from its persisted step.
     const sendUntilAccepted = async () => {
+      // The revision a retry of this custody already recorded for its key. The server answers a key with its stored
+      // result, so an answer naming another revision is not taken as this request's settlement (#656).
+      const recorded = value.acceptedRevisionId;
       let accepted = publishSchema.parse(await send());
       for (let resent = 0; accepted.kind === 'resend'; resent++) {
         if (accepted.revisionId && accepted.revisionId !== value.acceptedRevisionId) {
@@ -476,11 +479,12 @@ export function createSelectedProductClient(input: {
         value = { ...value, acceptedRevisionId: accepted.revisionId };
         store(value);
       }
-      return accepted;
+      return { accepted, recorded };
     };
     // #656: the server's answer is authoritative. When it reports this request's revision ACTIVE, the editor
     // settles from it instead of reading the product back first; the editor's next status read refreshes the rest.
-    const answered = async (accepted: z.infer<typeof acceptedSchema>) => answeredActive(accepted, value) ?? refresh();
+    const answered = async ({ accepted, recorded }: Awaited<ReturnType<typeof sendUntilAccepted>>) =>
+      answeredActive(accepted, value, recorded) ?? refresh();
     const deadline = now() + PUBLICATION_CONTINUE_LIMIT_MS;
     let view = await answered(await sendUntilAccepted());
     // An accepted request the server left in progress continues only when it is sent again: re-send it
@@ -496,16 +500,21 @@ export function createSelectedProductClient(input: {
     }
     return view;
   }
-  /** #656: the view after a publish answer that reports this exact request ACTIVE: its revision, accepted for this
-   * custody, is the effective one, published from the draft version this editor saved and holds. The published setup
-   * is the saved setup that custody records (the server's own stored form). Null for any other answer, or when this
-   * editor no longer holds that saved draft or its setup (a reconciliation marker): those read the product back. */
-  function answeredActive(accepted: z.infer<typeof acceptedSchema>, value: z.infer<typeof custodySchema>) {
+  /** #656: the view after a publish answer that reports this exact request ACTIVE: its revision, the one the server
+   * stores for this custody's key (and the one a retry recorded before sending, if any), is the effective one,
+   * published from the draft version this editor saved and holds. The published setup is the saved setup that custody
+   * records (the server's own stored form). Null for any other answer, or when this editor no longer holds that saved
+   * draft or its setup (a reconciliation marker): those read the product back. */
+  function answeredActive(
+    accepted: z.infer<typeof acceptedSchema>,
+    value: z.infer<typeof custodySchema>,
+    recorded: string | null | undefined,
+  ) {
     const config = current?.config;
     if (
       accepted.state !== 'ACTIVE' ||
       !accepted.revisionId ||
-      accepted.revisionId !== value.acceptedRevisionId ||
+      (!!recorded && accepted.revisionId !== recorded) ||
       !('setup' in value) ||
       !current ||
       !config ||

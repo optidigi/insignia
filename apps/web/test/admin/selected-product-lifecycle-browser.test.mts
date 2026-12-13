@@ -1057,6 +1057,95 @@ test('a status read begun before a save and answered after it is discarded, not 
   );
 });
 
+/** The status reads (permission check, product read) and writes of the product, in the order the page sent them.
+ * `read` resolves at the first product read sent after the publish request, or with `next`, at the first one. */
+function statusSequence(page: Page, next = false) {
+  const sequence: string[] = [];
+  let resolve: (() => void) | undefined;
+  const read = new Promise<void>((done) => {
+    resolve = done;
+  });
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path !== '/api/admin/preferences' && path !== '/api/admin/products/111/config') return;
+    const entry = `${request.method()} ${path.endsWith('/config') ? 'config' : 'preferences'}`;
+    sequence.push(entry);
+    if (entry === 'GET config' && (next || sequence.includes('POST config'))) resolve?.();
+  });
+  return { sequence, read };
+}
+function within<T>(promise: Promise<T>, ms: number, what: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} within ${ms} ms`)), ms);
+    }),
+  ]);
+}
+
+test('#656: a publish settled from its 202 ACTIVE answer reads the product status at once', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  await f.open();
+  await settleFrame(f.page);
+  const status = statusSequence(f.page);
+  const modal = await openPublication(f.page);
+  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  // Long before the 30-second idle poll.
+  await within(status.read, 5000, 'a status read after the publish');
+  assert.deepEqual(status.sequence, ['PUT config', 'GET config', 'POST config', 'GET preferences', 'GET config']);
+  assert.equal(await storedIntent(f.page), null);
+});
+
+test('#656: a status read asked for while another is in flight runs when that one ends', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  let armed = false;
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held: (() => void) | undefined;
+  const heldRead = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  await f.page.route('**/api/admin/products/111/config', async (route) => {
+    if (armed && route.request().method() === 'GET') {
+      armed = false;
+      // The server's answer as it stood before the publish, delivered after it.
+      const before = f.view();
+      held?.();
+      await gate;
+      return route.fulfill({ json: before });
+    }
+    return route.fallback();
+  });
+  await f.open();
+  await settleFrame(f.page);
+  armed = true;
+  await f.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await heldRead;
+  const modal = await openPublication(f.page);
+  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  await modal.waitFor({ state: 'hidden' });
+  await f.page.waitForFunction(
+    () =>
+      !sessionStorage.getItem(
+        'insignia:selected-product-write:v1:selected-browser.myshopify.com:gid://shopify/Product/111',
+      ),
+  );
+  await settleFrame(f.page);
+  // The publish settled while the earlier read was out; its status read waits for that read.
+  const status = statusSequence(f.page, true);
+  release?.();
+  await within(status.read, 5000, 'a status read after the in-flight one');
+  assert.deepEqual(status.sequence, ['GET preferences', 'GET config']);
+  assert.equal(await f.page.getByRole('button', { name: /^Reload/ }).count(), 0);
+});
+
 test('adding a real catalogue Method changes only the unsaved selected product and records explicit inheritance', {
   timeout: 20000,
 }, async (t) => {
