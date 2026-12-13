@@ -29,7 +29,7 @@ export class CatalogReadError extends Error {
 export interface CatalogTransport {
   read<T>(operation: CatalogOperation, variables: Record<string, unknown>): Promise<T>;
 }
-export type CatalogOperation = 'list' | 'detail' | 'currency' | 'availability' | 'identity';
+export type CatalogOperation = 'list' | 'detail' | 'variants' | 'currency' | 'availability' | 'identity';
 /** A product's identity and the shop's current currency, read together (#713). `product` is null when
  * this shop has no such product. */
 export type CatalogProductIdentity = { product: { id: string } | null; shopCurrency: string };
@@ -93,10 +93,13 @@ const listMetadata =
   'media(first: 8) { nodes { __typename ... on MediaImage { id image { id url altText width height } } } pageInfo { hasNextPage } } collections(first: 20) { nodes { id title } pageInfo { hasNextPage } }';
 const detailMetadata =
   'media(first: 100) { nodes { __typename ... on MediaImage { id image { id url altText width height } } } pageInfo { hasNextPage } } collections(first: 100) { nodes { id title } pageInfo { hasNextPage } }';
+// Every read asks for the same variant fields, so a variant costs the same in each query (#913).
+const variantNode =
+  'id title selectedOptions { name value optionValue { swatch { color } } } image { id url altText width height }';
 // Product.variantsCount (Count { count precision }) is declared by the pinned Admin 2026-07 schema; it reports the
 // whole-product total so the list can show it while still fetching only the first eight variants.
 const listFields = `${productFields} ${listMetadata} variantsCount { count precision }
-  variants(first: 8) { nodes { id title selectedOptions { name value optionValue { swatch { color } } } image { id url altText width height } } pageInfo { hasNextPage } }`;
+  variants(first: 8) { nodes { ${variantNode} } pageInfo { hasNextPage } }`;
 const listQuery = `query M5001Products($first: Int!, $after: String, $search: String) {
   products(first: $first, after: $after, query: $search, sortKey: TITLE) {
     nodes { ${listFields} }
@@ -105,8 +108,14 @@ const listQuery = `query M5001Products($first: Int!, $after: String, $search: St
 }`;
 const detailQuery = `query M5001Product($id: ID!, $after: String) { product(id: $id) {
   ${productFields} ${detailMetadata}
-  variants(first: 100, after: $after) { nodes { id title selectedOptions { name value optionValue { swatch { color } } } image { id url altText width height } } pageInfo { hasNextPage endCursor } }
+  variants(first: 100, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } }
 } }`;
+// #913: later variant pages repeat none of the product metadata above, so they can be larger. The list query, which
+// works, asks for 20 × 8 = 160 of these variant nodes plus product metadata, so a page of at most 150 variant nodes
+// with only the product's scalar identity requests less than it, whatever Shopify charges for each node. 100 + 150
+// covers the 250-variant customization capacity in two calls instead of three.
+const continuationVariants = 150;
+const variantsQuery = `query M5001ProductVariants($id: ID!, $after: String!, $first: Int!) { product(id: $id) { id title status variants(first: $first, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } } } }`;
 const currencyQuery = 'query M5001ShopCurrency { shop { currencyCode } }';
 // Draft save and create need only the product's identity and the shop currency: one call, no variant pages (#713).
 const identityQuery = 'query M5001ProductIdentity($id: ID!) { product(id: $id) { id } shop { currencyCode } }';
@@ -375,17 +384,19 @@ export function createCatalogReader(transport: CatalogTransport) {
       let product: CatalogProduct | null = null;
       const seenVariants = new Set<string>();
       const seenCursors = new Set<string>();
-      for (let page = 0; page < 5; page++) {
+      // At most 500 variants, as before: pages of 100, 150, 150 and 100, and never more than four calls.
+      for (let page = 0; page < 4 && seenVariants.size < 500; page++) {
+        const first = Math.min(continuationVariants, 500 - seenVariants.size);
         const response: { product: RawProduct | null } = await transport.read<{ product: RawProduct | null }>(
-          'detail',
-          { id: productId, after },
+          after === null ? 'detail' : 'variants',
+          after === null ? { id: productId, after } : { id: productId, after, first },
         );
         if (!response || !Object.hasOwn(response, 'product')) throw new Error('Invalid catalog response');
         if (!response.product) {
-          if (page > 0) throw new Error('Catalog product disappeared during pagination');
+          if (product) throw new Error('Catalog product disappeared during pagination');
           return null;
         }
-        const slice = project(response.product, 100);
+        const slice = project(response.product, after === null ? 100 : first);
         if (slice.id !== productId || (product && (slice.title !== product.title || slice.status !== product.status)))
           throw new Error('Catalog product identity mismatch');
         if (!product) product = { ...slice, variants: [] };
@@ -427,9 +438,11 @@ export function createCatalogTransport(input: {
             ? listQuery
             : operation === 'detail'
               ? detailQuery
-              : operation === 'identity'
-                ? identityQuery
-                : currencyQuery;
+              : operation === 'variants'
+                ? variantsQuery
+                : operation === 'identity'
+                  ? identityQuery
+                  : currencyQuery;
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       return withAdminDeadline(
         async (signal) => {

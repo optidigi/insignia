@@ -405,3 +405,127 @@ describe('product identity read (#713)', () => {
     );
   });
 });
+
+describe('variant-heavy product detail (#913)', () => {
+  const variantNodes = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `gid://shopify/ProductVariant/${from + index}`,
+      title: `Synthetic ${from + index}`,
+      selectedOptions: [{ name: 'Size', value: `S${from + index}`, optionValue: { swatch: null } }],
+      image: null,
+    }));
+  function shopifyProduct(total: number, mutate?: (page: number, data: Record<string, unknown>) => void) {
+    const bodies: { query: string; variables: Record<string, unknown> }[] = [];
+    const transport = createCatalogTransport({
+      shop: 'example.myshopify.com',
+      accessToken: 'synthetic',
+      fetchImpl: async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { query: string; variables: Record<string, unknown> };
+        bodies.push(body);
+        const offset = body.variables.after === null ? 0 : Number(String(body.variables.after).slice(1));
+        const size =
+          (body.query.match(/variants\(first: (\d+)/)?.[1] ?? '') === '100' ? 100 : Number(body.variables.first);
+        const count = Math.max(0, Math.min(size, total - offset));
+        const end = offset + count;
+        const data = {
+          product: {
+            ...product,
+            variants: {
+              nodes: variantNodes(offset + 1, count),
+              pageInfo: { hasNextPage: end < total, endCursor: end < total ? `c${end}` : null },
+            },
+          },
+        };
+        mutate?.(bodies.length, data);
+        return Response.json({ data });
+      },
+    });
+    return { reader: createCatalogReader(transport), bodies };
+  }
+
+  it('reads all 250 variants in two Shopify calls: the detail page and one variants-only page', async () => {
+    const { reader, bodies } = shopifyProduct(250);
+    const detail = await reader.get(id);
+    expect(detail?.variants.map((variant) => variant.id)).toEqual(variantNodes(1, 250).map((variant) => variant.id));
+    expect(detail?.variants[249]?.selectedOptions).toEqual([{ name: 'Size', value: 'S250' }]);
+    expect(detail?.variantsTruncated).toBe(false);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.variables).toEqual({ id, after: null });
+    expect(bodies[0]?.query).toContain('media(first: 100)');
+    expect(bodies[1]?.variables).toEqual({ id, after: 'c100', first: 150 });
+    // The continuation asks for no product metadata, which the first page already returned.
+    expect(bodies[1]?.query).not.toMatch(/media|collections|options \{|featuredMedia|tags/);
+    expect(bodies[1]?.query).toMatch(
+      /product\(id: \$id\) \{ id title status variants\(first: \$first, after: \$after\)/,
+    );
+  });
+
+  it('asks each continuation for the variant fields of the list and detail reads, so its cost stays bounded', async () => {
+    const { reader, bodies } = shopifyProduct(250);
+    await reader.get(id);
+    const node = (query = '') =>
+      query.replace(/\s+/g, ' ').match(/variants\([^)]*\) \{ nodes \{ (.*?) \} pageInfo/)?.[1];
+    const listBodies: string[] = [];
+    await createCatalogReader(
+      createCatalogTransport({
+        shop: 'example.myshopify.com',
+        accessToken: 'synthetic',
+        fetchImpl: async (_url, init) => {
+          listBodies.push((JSON.parse(String(init?.body)) as { query: string }).query);
+          return Response.json({
+            data: { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+          });
+        },
+      }),
+    ).list({ first: 1 });
+    const listNode = node(listBodies[0]);
+    expect(listNode).toContain('selectedOptions');
+    expect(node(bodies[0]?.query)).toBe(listNode);
+    expect(node(bodies[1]?.query)).toBe(listNode);
+  });
+
+  it('keeps one detail call for 100 variants and still stops at 500 variants', async () => {
+    const small = shopifyProduct(100);
+    expect((await small.reader.get(id))?.variants).toHaveLength(100);
+    expect(small.bodies).toHaveLength(1);
+    const large = shopifyProduct(600);
+    const detail = await large.reader.get(id);
+    expect(detail?.variants).toHaveLength(500);
+    expect(detail?.variantsTruncated).toBe(true);
+    expect(large.bodies.map((body) => body.variables.first ?? 100)).toEqual([100, 150, 150, 100]);
+  });
+
+  it('rejects a continuation page larger than requested, a changed product or a vanished product', async () => {
+    const oversize = shopifyProduct(250, (page, data) => {
+      if (page === 2) (data.product as { variants: { nodes: unknown[] } }).variants.nodes.push(...variantNodes(900, 1));
+    });
+    await expect(oversize.reader.get(id)).rejects.toThrow('Invalid catalog product');
+    const renamed = shopifyProduct(250, (page, data) => {
+      if (page === 2) (data.product as { title: string }).title = 'Renamed';
+    });
+    await expect(renamed.reader.get(id)).rejects.toThrow('identity mismatch');
+    const vanished = shopifyProduct(250, (page, data) => {
+      if (page === 2) data.product = null;
+    });
+    await expect(vanished.reader.get(id)).rejects.toThrow('disappeared');
+    const repeated = shopifyProduct(250, (page, data) => {
+      const first = (data.product as { variants: { nodes: { id: string }[] } }).variants.nodes[0];
+      if (page === 2 && first) first.id = 'gid://shopify/ProductVariant/1';
+    });
+    await expect(repeated.reader.get(id)).rejects.toThrow('Duplicate catalog variant identity');
+  });
+});
+
+it('stops after four calls when Shopify keeps answering empty variant pages (#913)', async () => {
+  let calls = 0;
+  const reader = createCatalogReader({
+    async read<T>(): Promise<T> {
+      calls += 1;
+      return {
+        product: { ...product, variants: { nodes: [], pageInfo: { hasNextPage: true, endCursor: `fresh-${calls}` } } },
+      } as T;
+    },
+  });
+  expect((await reader.get(id))?.variantsTruncated).toBe(true);
+  expect(calls).toBe(4);
+});
