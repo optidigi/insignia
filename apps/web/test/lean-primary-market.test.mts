@@ -295,9 +295,42 @@ test('the Staging 6 rebind keeps the Staging 5 record except its version and adm
       expectedRelease,
     }).assertSupported(stagingTarget);
   await admit(rebind, staging6);
-  // Whichever side lags (record or profile), EUR fails closed as an outage, not as a buyer refusal.
+  // The admission alone fails closed as an outage whichever side lags (record or profile). In the composed
+  // runtime (production.ts) these two Staging 5 pairings never reach it: a Staging 5 record under another profile,
+  // or another record under the Staging 5 profile, is dropped first, so the buyer gets a refusal
+  // (422 UNSUPPORTED_MARKET, reason EUR_PROFILE_UNAVAILABLE) rather than an outage.
   await assert.rejects(() => admit(staging5V2, staging6), outage);
   await assert.rejects(() => admit(rebind, staging5), outage);
+});
+
+test('the production Staging 6 rebind keeps the production record except its version and admits EUR only under it', async () => {
+  const previous = resolveRuntimeReleaseProfile('prod-staging5-33e9328b-20261211');
+  const next = resolveRuntimeReleaseProfile('prod-staging6-3280e251-20261213');
+  // The production record as deployed on 11 December 2026, and its planned rebind to the Staging 6 version.
+  const productionV2 = {
+    ...staging5V2,
+    activeVersionRef: previous.activeVersionRef,
+    qualifiedAt: '2026-12-11T11:24:52Z',
+    evidenceRef: 'production-1291182505985-nl-checkout-20261211',
+  };
+  const rebind = { ...productionV2, activeVersionRef: next.activeVersionRef };
+  assert.equal(next.functionsSourceCommit, productionV2.functionsSourceCommit);
+  assert.deepEqual(parseEurQualification(JSON.stringify(rebind)), rebind);
+  const fresh = { ...snapshot, observedAt: '2026-12-13T11:59:00Z', freshUntil: '2026-12-13T12:04:00Z' };
+  const admit = (record: typeof productionV2, release: typeof next | typeof previous) =>
+    createLeanPrimaryMarketAdmission({
+      scope: { shopId: 'tenant', installationGeneration: '1' },
+      active: async () => authority,
+      observe: async () => fresh,
+      clock: () => new Date('2026-12-13T12:00:00Z'),
+      eurQualification: parseEurQualification(JSON.stringify(record)),
+      expectedRelease: release,
+    }).assertSupported(target);
+  await admit(rebind, next);
+  await admit(productionV2, previous);
+  // Production profiles take the record as configured, so a lagging record or profile is an outage, not a refusal.
+  await assert.rejects(() => admit(productionV2, next), outage);
+  await assert.rejects(() => admit(rebind, previous), outage);
 });
 
 test('Staging 5 provisional EUR opens at its UTC start and closes at its exact deadline, including after reload', async () => {

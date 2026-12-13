@@ -1,0 +1,14 @@
+{
+  "versionId": "1293353353217",
+  "versionTag": "prod-staging6-3280e251-20261213",
+  "candidateObservedAt": "2026-12-13T11:22:38.687Z",
+  "activeVersionIdAtObservation": "1291182505985",
+  "moduleHash": "3ecf72d693128a13e33d0d7f7abf78bb64c522005796420e55dc4a7ca1ced704",
+  "foundationCommit": "3280e251d615ba475804ee6834df81d100d1cd5b",
+  "themeAssetVersion": "01a26f23-cf38-7518-a055-9c09512e486c",
+  "functionsSourceCommit": "47527babe77a8db745a7f0cb03ad9e0cea787a07",
+  "functionModuleIds": {
+    "transform": "197e3925-ad16-4461-9e87-53f80da4d330",
+    "validation": "3474848a-51a6-40ef-a19c-6f29082d0fcb"
+  }
+}
