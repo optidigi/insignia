@@ -29,6 +29,9 @@ test('selected Method cancel restores the saved name and reload keeps stored leg
     .nth(1)
     .evaluate((button: HTMLButtonElement) => button.click());
   const modal = f.page.locator('#method-draft-save-bar-discard');
+  // The discard confirmation names Method changes, not product changes.
+  await modal.getByText('Your unsaved method changes will be lost.', { exact: true }).waitFor();
+  assert.equal(await modal.getByText(/product/i).count(), 0);
   await modal.getByRole('button', { name: 'Discard', exact: true }).click();
   await modal.waitFor({ state: 'hidden' });
   assert.equal(await f.page.getByRole('textbox', { name: /^Method name/ }).inputValue(), 'Printing');

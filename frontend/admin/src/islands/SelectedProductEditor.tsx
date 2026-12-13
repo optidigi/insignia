@@ -141,6 +141,8 @@ export interface ProductEditorAdapter {
   revision(): number;
   pending(): boolean;
   getBindings?(): MethodBindings;
+  /** The draft this publish's own save stored before the publish was refused; null when it stored none. */
+  savedByRefusedPublish?(): PlacementProduct | null;
   restoreBindings?(bindings: MethodBindings): void;
   save(product: PlacementProduct): Promise<PlacementProduct | void>;
   publish(product: PlacementProduct, expectedRevision: number): Promise<ProductPublicationResult>;
@@ -457,21 +459,27 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const { t: translateUi, formatLocale } = useAdminLocale();
   const [writeBusy, setWriteBusy] = useState(false);
   const writeBusyRef = useRef(false);
+  function adoptSettled(settled: PlacementProduct) {
+    const confirmedBindings = adapter.getBindings?.() ?? {};
+    commitPlacementDraftChange(
+      history.current,
+      { product: currentProduct.current, bindings: currentBindings.current },
+      { product: settled, bindings: confirmedBindings },
+    );
+    currentBindings.current = confirmedBindings;
+    currentProduct.current = settled;
+    renderProduct(settled);
+    setSaved(settled);
+    savedBindings.current = confirmedBindings;
+  }
   useEffect(() => {
     if (!adapter.settled) return;
-    const confirmedBindings = adapter.getBindings?.() ?? {};
     if (!writeBusyRef.current && !adapter.pending()) {
-      commitPlacementDraftChange(
-        history.current,
-        { product: currentProduct.current, bindings: currentBindings.current },
-        { product: adapter.settled, bindings: confirmedBindings },
-      );
-      currentBindings.current = confirmedBindings;
-      currentProduct.current = adapter.settled;
-      renderProduct(adapter.settled);
+      adoptSettled(adapter.settled);
+      return;
     }
     setSaved(adapter.settled);
-    savedBindings.current = confirmedBindings;
+    savedBindings.current = adapter.getBindings?.() ?? {};
   }, [adapter.settled]);
   useEffect(() => {
     setPublication(adapter.publication);
@@ -2509,6 +2517,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setWriteBusy(true);
     let result: ProductPublicationResult;
     let shopifyBusy = false;
+    let refused = false;
     try {
       result = await adapter.publish(publishReview.product, publishReview.revision);
     } catch (error) {
@@ -2520,7 +2529,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           // Refused, not lost: close the review so the merchant can fix the edit the host's banner names.
           dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
           setNotice(null);
-          return;
+          refused = true;
+          result = { status: 'rejected' };
         }
       } else {
         shopifyBusy = isShopifyBusy(error);
@@ -2529,6 +2539,16 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     } finally {
       writeBusyRef.current = false;
       setWriteBusy(false);
+    }
+    // A refused publish can follow a committed draft save. The draft that save stored (only this write's, never an
+    // observation that merely arrived meanwhile) becomes the editor's draft, as a successful save's would.
+    const confirmed =
+      (refused || result.status === 'rejected') && !adapter.pending()
+        ? (adapter.savedByRefusedPublish?.() ?? null)
+        : null;
+    if (refused) {
+      if (confirmed) adoptSettled(confirmed);
+      return;
     }
     if (result.status === 'changed') {
       const confirmedBindings = adapter.getBindings?.() ?? currentBindings.current;
@@ -2547,6 +2567,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return;
     }
     if (result.status === 'rejected' || result.status === 'retry-required') {
+      if (confirmed) adoptSettled(confirmed);
       // With retained custody, the host renders the Retry action for the original request.
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
       setNotice(result.status === 'rejected' ? { kind: 'message', reason: 'publish-failed' } : null);
