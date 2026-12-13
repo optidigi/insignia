@@ -97,6 +97,60 @@ and the [delivery state](state.md#active-assignment) for the current privacy hol
   #1003 remained the sole fixture purchase with the same paid fact and design. This check ended
   at the cart with zero new checkouts, orders or payments.
 
+### 10 December staging USD quote renewal
+
+The [#848 staging grant](https://github.com/Optidigi/insignia/pull/848) committed after a rollback
+rehearsal. A separate connection verified exactly 13 column-level INSERT privileges on
+`quote_authorization_renewals` for `insignia_runtime`. SELECT and the database-generated
+`created_at` default remained in place. Explicit INSERT on `created_at`, table-wide INSERT,
+UPDATE, DELETE, TRUNCATE and grant option stayed denied.
+
+The actual US/USD fixture accepted USD 704.95 with one signed cart line. The cart was still valid,
+so the operator exercised the normal app-proxy renewal command directly. Renewal and the same-key
+retry each returned HTTP 200 with the same accepted quote, replacement set, cart application and
+signed bucket. Readback found one new renewal, set and application, with zero extra rows on retry.
+The cart was emptied and the fixture order count stayed at zero. The operator retains the staging
+reports privately. Production changes then required a separate owner go (since 11 December see the [operating model](operating-model.md#effective-resource-scope)).
+
+### 10 December reviewer access audit
+
+The audit used the same Shopify owner identity to inspect the production listing and confirm
+Staging 5 navigation and labels. It confirmed the listing declares that Insignia requires no
+separate account. The revised reviewer instructions are prepared in private custody. The
+independent Shopify Admin and storefront walkthrough remains open for the current review setup.
+The [production installed-scope readback](#11-december-production-checkout-and-order-scopes) was completed after promotion. The Shopify submission remains open.
+
+### 10 December production pricing and Terms
+
+With the owner's approval, Shopify saved the existing Standard plan with its default trial
+changed from 14 to 0 days for new signups. A reload confirmed the saved default, and the pricing
+index and English listing showed the same public plans and handles. Individual existing trial
+dates were outside the readback.
+
+| Plan | Handle | Price |
+| --- | --- | --- |
+| Free | `insignia-free` | Free |
+| Standard | `insignia-standard` | USD 49.99 per 30 days |
+| Pro | `insignia-pro` | USD 69.99 per 30 days |
+
+The active site-only deploy from [Infra #29](https://github.com/Optidigi/infra/pull/29) served
+the approved [English Terms](https://insigniacustomizer.com/terms) and
+[Dutch Terms](https://insigniacustomizer.com/nl/voorwaarden). Both matched the reviewed source
+after normalizing Cloudflare's email-link rewriting. [Insignia #845](https://github.com/Optidigi/insignia/pull/845)
+merged that source to `main` as `e8f9007`. The production app remains frozen.
+
+### 11 December production checkout and order scopes
+
+Shopify reported `1291182505985` as sole Active and all 17 served theme assets matched the
+qualified build. Web and Worker read the same fresh verifier record. A signed USD 30.00 checkout
+and signed NL/EUR 25.00 checkout passed on the two development fixtures. Both carts were emptied
+without submitting payment or an order. Production now uses the approved EUR v2 record and tracks
+`:stable`. The EUR checkout evidence covers NL within the approved country envelope.
+
+A read-only Shopify Admin API query verified `read_orders` on both production development-store
+installations. Both omitted `read_all_orders`. The exact reviewer localization path, native Safari
+chooser and independent reviewer-equivalent walkthrough still need evidence.
+
 ### 13 December Staging 6 EUR rebind
 
 The staging EUR v2 record for Staging 6 (`1293328842753`) is an **owner-approved rebind** of the
@@ -122,60 +176,6 @@ keeps the Staging 5 `qualifiedAt` and `evidenceRef`. Canonical SHA-256 is `c6e60
 - **USD.** `insignia-staging-us-review` (US) produced a signed $704.95 line, and checkout showed
   $704.95. The check stopped before payment and the cart was emptied.
 - Web, worker, signer and verifier logged no warn or error lines from the switch through the checks.
-
-### 10 December staging USD quote renewal
-
-The [#848 staging grant](https://github.com/Optidigi/insignia/pull/848) committed after a rollback
-rehearsal. A separate connection verified exactly 13 column-level INSERT privileges on
-`quote_authorization_renewals` for `insignia_runtime`. SELECT and the database-generated
-`created_at` default remained in place. Explicit INSERT on `created_at`, table-wide INSERT,
-UPDATE, DELETE, TRUNCATE and grant option stayed denied.
-
-The actual US/USD fixture accepted USD 704.95 with one signed cart line. The cart was still valid,
-so the operator exercised the normal app-proxy renewal command directly. Renewal and the same-key
-retry each returned HTTP 200 with the same accepted quote, replacement set, cart application and
-signed bucket. Readback found one new renewal, set and application, with zero extra rows on retry.
-The cart was emptied and the fixture order count stayed at zero. The operator retains the staging
-reports privately. Production changes then required a separate owner go (since 11 December see the [operating model](operating-model.md#effective-resource-scope)).
-
-### 10 December reviewer access audit
-
-The audit used the same Shopify owner identity to inspect the production listing and confirm
-Staging 5 navigation and labels. It confirmed the listing declares that Insignia requires no
-separate account. The revised reviewer instructions are prepared in private custody. The
-independent Shopify Admin and storefront walkthrough remains open for the current review setup.
-The [production installed-scope readback](#11-december-production-checkout-and-order-scopes) was completed after promotion. The Shopify submission remains open.
-
-### 11 December production checkout and order scopes
-
-Shopify reported `1291182505985` as sole Active and all 17 served theme assets matched the
-qualified build. Web and Worker read the same fresh verifier record. A signed USD 30.00 checkout
-and signed NL/EUR 25.00 checkout passed on the two development fixtures. Both carts were emptied
-without submitting payment or an order. Production now uses the approved EUR v2 record and tracks
-`:stable`. The EUR checkout evidence covers NL within the approved country envelope.
-
-A read-only Shopify Admin API query verified `read_orders` on both production development-store
-installations. Both omitted `read_all_orders`. The exact reviewer localization path, native Safari
-chooser and independent reviewer-equivalent walkthrough still need evidence.
-
-### 10 December production pricing and Terms
-
-With the owner's approval, Shopify saved the existing Standard plan with its default trial
-changed from 14 to 0 days for new signups. A reload confirmed the saved default, and the pricing
-index and English listing showed the same public plans and handles. Individual existing trial
-dates were outside the readback.
-
-| Plan | Handle | Price |
-| --- | --- | --- |
-| Free | `insignia-free` | Free |
-| Standard | `insignia-standard` | USD 49.99 per 30 days |
-| Pro | `insignia-pro` | USD 69.99 per 30 days |
-
-The active site-only deploy from [Infra #29](https://github.com/Optidigi/infra/pull/29) served
-the approved [English Terms](https://insigniacustomizer.com/terms) and
-[Dutch Terms](https://insigniacustomizer.com/nl/voorwaarden). Both matched the reviewed source
-after normalizing Cloudflare's email-link rewriting. [Insignia #845](https://github.com/Optidigi/insignia/pull/845)
-merged that source to `main` as `e8f9007`. The production app remains frozen.
 
 ## 2.1.1 Customized product unavailable
 

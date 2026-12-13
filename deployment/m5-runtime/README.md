@@ -258,19 +258,19 @@ FROM purchase_discovery_skips WHERE resolved_at IS NULL ORDER BY skipped_at;
    ```
 4. Rollback is images only: the old web works with the extended deadlines (with the rare deadlock above). Migrate 72 down refuses as soon as any asset is kept past 7 days (any recorded order or recent acceptance), because shortening would delete artwork early; treat the migration as forward-only.
 
-**Theme or other app-version change.** Do the server steps first under the current profile. Then:
-1. Create the candidate once from the frozen staging of the current profile. Replace only the changed files: theme assets come from the CI build of the source (artifact `m1-001-foundation-<sha>`; for a `main` commit it is kept by that commit's merge-group CI run, which the push run reuses), byte-identical to a local build. Functions stay byte-identical unless the owner authorizes a Function change.
-2. Read the candidate back: inactive, inventory and module baseline as expected.
-3. Bind it in a PR from a `release/` branch in this repository so Runtime retains the qualified archives. Include the release-binding JSON, module baseline, verifier profile, Shopify runtime profile, release verification protocol target and worker purchase admission target. On the binding tree, run the native purchase qualification tests to check that the runtime can resolve the version and send an exact release verification request.
-4. Phase B: replace verifier, web and worker with binding-head images and the new profile.
-5. Run exactly one `app release`. Read back: sole Active is the candidate, inventory equals the binding, NEVER_RELEASE versions inactive, Active modules equal the baseline.
-6. Obtain fresh admission: web and quiesced worker reads match one new release record.
+**Theme or other app-version change.** Do the server steps first under the current profile. Then (production: [#853](https://github.com/Optidigi/insignia/pull/853), [#940](https://github.com/Optidigi/insignia/pull/940)):
+1. Create the candidate once, inactive (`shopify app deploy --config <toml> --no-build --no-release`), from the frozen package of the current profile. Replace only the changed files: theme assets come from the CI build of the source (artifact `m1-001-foundation-<sha>`; for a `main` commit it is kept by that commit's merge-group CI run, which the push run reuses), byte-identical to a local build. Functions keep their frozen package bytes unless the owner authorizes a Function change.
+2. Read the candidate back through App Management: one new version, still inactive; the Active version and its modules unchanged; the same module registrations (uuid and identifier) in both versions; only the expected modules changed. Function modules must keep identical config, including `module_wasm_size_bytes`. Record the binding's `moduleHash` ([method](../release-verifier/README.md#app-identity-and-adding-a-release-profile)).
+3. Bind it while it is inactive, in a PR from a `release/` branch in this repository so Runtime retains the qualified archives. Include the release-binding JSON, verifier profile, Shopify runtime profile, release verification protocol target and worker purchase admission target. On the binding tree, run the native purchase qualification tests to check that the runtime can resolve the version and send an exact release verification request.
+4. Let the binding reach the running images (staging `:main`; production `:stable`). The new profile stays unused until the environment selects it.
+5. Release the candidate with exactly one `app release`, then switch `INSIGNIA_RELEASE_PROFILE` and the EUR record for web, worker and verifier in one infra change. On production this needs the owner's go: follow [Activate a production Shopify version](#activate-a-production-shopify-version).
+6. Obtain fresh admission: web and quiesced worker reads match one new release record labelled with the new version.
 
-**Fail-closed window.** Creating the candidate adds a version to the inventory, so the current profile fails closed. Quotes and Add to cart are unavailable from candidate creation until step 6. The windows on 12–13 November were 43, 33 and 33 minutes, with no buyer traffic. Plan for about 35 minutes.
+**No fail-closed window at candidate creation.** Since 1 December 2026 the verifier no longer reads the app's version list or Active version ([verifier README](../release-verifier/README.md#what-it-verifies)), so creating a candidate changes nothing at runtime. The only interruption is the deploy in step 5 that switches `INSIGNIA_RELEASE_PROFILE` and the EUR record for web, worker and verifier together: signing pauses for both currencies until all three run the new profile and a fresh release record is collected (about a minute). The 30–43 minute windows of 12–13 November came from the earlier inventory check and no longer apply.
 
 **Native staging.** Staging must retain the prior qualified theme manifest's UID/name. The repository's `extensions/insignia-theme/shopify.extension.toml` is explicitly local-preview configuration, not the native registration manifest. Copy reviewed blocks/snippets/locales and exact CI assets into fresh staging while preserving that native manifest, original Function targets and `.shopify/project.json`; omit cached deploy bundles. Compare every module identity and non-theme configuration before release, not only file hashes.
 
-CLI4.8.2's AppVersions query reads only20 nodes. The collector's bounded inventory reader uses that same official authenticated transport with first100 and requires returned length to equal provider count, unique IDs and one Active. The existing exact reviewed inventory/status checks still run at opening and closing. Counts above100 or incomplete results remain unavailable; SDK/auth adapter pins, authority and finite collection policy are unchanged.
+Historical (before 1 December 2026, when the collector still read the inventory): CLI4.8.2's AppVersions query reads only20 nodes. The collector's bounded inventory reader uses that same official authenticated transport with first100 and requires returned length to equal provider count, unique IDs and one Active. The existing exact reviewed inventory/status checks still run at opening and closing. Counts above100 or incomplete results remain unavailable; SDK/auth adapter pins, authority and finite collection policy are unchanged.
 
 ## Expected Function configuration
 
@@ -531,7 +531,56 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
    ```
 3. Apply any missing migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. A production migration needs the owner's go. Then run the check again.
 4. Set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
-5. Verify production after the release: read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Activating a new production Shopify version needs the owner's go.
+5. Verify production after the release: read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Activating a new production Shopify version needs the owner's go ([Activate a production Shopify version](#activate-a-production-shopify-version)).
+
+### Activate a production Shopify version
+
+Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. Current candidate:
+
+| | Now Active (rollback target) | Candidate |
+| --- | --- | --- |
+| Version | `1291182505985` | `1293353353217` |
+| Tag and profile | `prod-staging5-33e9328b-20261211` | `prod-staging6-3280e251-20261213` |
+| EUR record SHA-256 | `7e989306…cd6b5f` | `a874d0a7…b1b5f7` (rebind: only `activeVersionRef` changes) |
+| `moduleHash` | `cce095fa…` | `3ecf72d6…` |
+| Theme asset version | — | `01a26f23-cf38-7518-a055-9c09512e486c`, 17 assets |
+| Functions | `47527bab`: transform module `197e3925…`, validation `3474848a…` | the same |
+
+Never release `1248762724353` or the NEVER_RELEASE versions.
+
+**Before asking for the go:**
+1. Release the images that carry the binding to `:stable` under the current profile and current EUR record ([Promote to production](#promote-to-production)), and read production back.
+2. Run the promote check with `--release-profile <candidate profile>` and the exact rebound EUR string planned for `prod.env`, read from a 0600 file. It must print `names <candidate version> / <Functions commit>`. This is what keeps an unparseable record out of production.
+3. Open the Optidigi/infra PR that changes only `INSIGNIA_RELEASE_PROFILE` and `INSIGNIA_EUR_NL_QUALIFICATION` in `apps/insignia/prod.env` to exactly the checked values. Get an independent review, but don't merge it yet.
+
+**Owner go.** Ask once for both the activation and, if it fails, the rollback re-release of the current Active version, so a rollback does not wait on a second ask.
+
+**Activate:**
+1. Release exactly once, by version name:
+   ```sh
+   shopify app release --config shopify.app.prod.toml --version prod-staging6-3280e251-20261213
+   ```
+2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config equals the candidate readback (`moduleHash` `3ecf72d6…`).
+3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile and EUR record.
+4. Expect signing to pause for both currencies for about a minute, until all three services run the new profile and the verifier has collected a fresh record.
+
+**Failure modes:**
+- Profile and EUR record don't match (one changed without the other, or a wrong `activeVersionRef`): every EUR quote fails closed as a 5xx outage for buyers in the listed countries. USD is unaffected.
+- Unparseable EUR record: every buyer route is down until web restarts with a valid value. The promote check on the exact string prevents this.
+- Blank EUR record: EUR buyers get the polite `422 UNSUPPORTED_MARKET` refusal. USD is unaffected.
+
+**Verify:**
+- Web, worker and verifier (its command) run the candidate profile. The web process holds the EUR record with SHA-256 `a874d0a7…`; compare hashes, never print the value.
+- A fresh release record is labelled `1293353353217` with transform module `197e3925…` and validation module `3474848a…`.
+- The storefront serves theme asset version `01a26f23-cf38-7518-a055-9c09512e486c`, and the 17 asset hashes equal the candidate's served-asset list.
+- A sold-out product shows the #901 sold-out Customise state.
+- On the production development fixtures, a USD and an NL/EUR test cart reach checkout at the quoted total. Stop before payment and empty both carts.
+- All services are healthy, with no restarts and no warn or error lines (the known worker privacy-hold lines excepted).
+- Re-check the reviewer localization path and the record identities in [Deployed identities](../../docs/delivery/state.md#deployed-identities), then record the activation there.
+
+**Rollback:**
+- Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
+- Anything else: re-release the previous version (`shopify app release --config shopify.app.prod.toml --version prod-staging5-33e9328b-20261211`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the current values together. Expect the same short signing pause.
 
 ## Apply a migration through the guarded schema owner
 
@@ -628,11 +677,11 @@ The selected integration supports USD shops and EUR shops, each using its own sh
 {"version":"eur-qualification-v2","activeVersionRef":"<Active app version id>","functionsSourceCommit":"<40-hex Function source commit>","countries":["AT","BE","HR","CY","EE","FI","FR","DE","GR","IE","IT","LV","LT","LU","MT","NL","PT","SK","SI","ES"],"qualifiedAt":"<UTC, e.g. 2026-11-16T22:00:00Z>","evidenceRef":"<reviewed evidence id>"}
 ```
 
-`countries` is explicit, non-empty, two-letter uppercase ISO codes without duplicates (the euro area is the default list). `activeVersionRef` and `functionsSourceCommit` must equal the running release profile: after any app/theme release or Function change, write a new profile from a new qualification, or every EUR quote fails closed as an outage (not a buyer refusal). A buyer outside `countries`, a buyer outside the shop's primary Market, or a non-EUR shop gets `UNSUPPORTED_MARKET`.
+`countries` is explicit, non-empty, two-letter uppercase ISO codes without duplicates (the euro area is the default list). `activeVersionRef` and `functionsSourceCommit` must equal the running release profile. After any app/theme release or Function change, write a new record from a new qualification or, by owner decision, rebind the qualified record (only `activeVersionRef` changes; `qualifiedAt` and `evidenceRef` stay) when Functions, pricing and signing are unchanged, as for Staging 6 and production `1293353353217` (13 December 2026). Otherwise every EUR quote fails closed as an outage on production profiles (not a buyer refusal). A buyer outside `countries`, a buyer outside the shop's primary Market, or a non-EUR shop gets `UNSUPPORTED_MARKET`.
 
 **Legacy profile `eur-nl-qualification-v1`.** Covers one shop (`shopId`, `shopifyShopGid`, installation and authorization generation/epoch, `primaryMarketGid`) and Netherlands buyers. Production used it for the review store `insignia-review-eu` on 16 Nov 2026 while the release was being qualified. Use v2 after qualification.
 
-**Staging 5 provisional v1.** With `INSIGNIA_RELEASE_PROFILE=staging-insignia-staging-5-6a32f870`, Shopify version `1289858547713` and the registered Insignia Staging app identity, v1 also requires `expiresAt`. It is limited to the approved `insignia-hardening-eu-1125` fixture. Set `qualifiedAt` to the provisional start and `expiresAt` to the absolute cutoff, both as UTC timestamps ending in `Z`. Use the earliest possible effective start when setting the window. The cutoff must follow the start by at most 45 minutes. Keep the installation generation, authorization generation and epoch, primary Market and evidence reference bound to the approved run.
+**Staging 5 provisional v1.** With `INSIGNIA_RELEASE_PROFILE=staging-insignia-staging-5-6a32f870`, Shopify version `1289858547713` and the registered Insignia Staging app identity, v1 also requires `expiresAt`. It was limited to the NL/EUR staging fixture `insignia-staging-u8gmwyhx` (installation generation 3, primary Market `115496583545`), bound by the record's shop and installation fields. The window closed on 10 December 2026, when the final v2 record replaced it ([evidence](../../docs/delivery/shopify-review-resubmission.md#10-december-staging-5-eur-qualification)); the rules below record how it worked. Set `qualifiedAt` to the provisional start and `expiresAt` to the absolute cutoff, both as UTC timestamps ending in `Z`. Use the earliest possible effective start when setting the window. The cutoff must follow the start by at most 45 minutes. Keep the installation generation, authorization generation and epoch, primary Market and evidence reference bound to the approved run.
 
 The window admits fresh EUR work from `qualifiedAt` up to `expiresAt`, exclusive. A missing, invalid or expired qualification blocks fresh provisional EUR signing. USD and already applied Shopify carts remain available. Keep EUR blank during rollout. Merge the schema-only change first, apply the merged migration `20261210000100` through the guarded schema owner, then verify schema 81 and the web LOGIN policy and grants before merging the cutoff build. The migration configures an existing qualified LOGIN. Later LOGIN setup uses the same policy and grants through [web-runtime-grants.sql](../m8-journey/web-runtime-grants.sql).
 
