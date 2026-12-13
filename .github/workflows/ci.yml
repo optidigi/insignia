@@ -351,7 +351,7 @@ jobs:
           path: ${{ runner.temp }}
       - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
       - name: Owner trusted-release collector local accounting and process controls
-        run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts scripts/release/promote-check.test.mts scripts/release/immutable-code.test.mts scripts/release/private-pipe.test.mts
+        run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/launch-archive.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts scripts/release/promote-check.test.mts scripts/release/immutable-code.test.mts scripts/release/private-pipe.test.mts
       - name: Current signing and historical settlement controls
         run: node --test --test-concurrency=1 scripts/database/owner-settlement.test.mts scripts/release/append.test.mts scripts/runtime/signing-provision.test.mts scripts/runtime/signing-automatic.test.mts
       - name: Initialize runtime schema
