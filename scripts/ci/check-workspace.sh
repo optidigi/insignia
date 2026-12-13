@@ -55,10 +55,13 @@ check_web() {
   fi
 }
 
+# Storefront shards split by measured file weight, not --test-shard's round-robin (scripts/ci/test-shard.mts).
 check_storefront() {
   if [[ -n ${SHARD:-} ]]; then
-    timed "Storefront tests $SHARD" corepack pnpm --filter @insignia/storefront exec node --test --test-shard="$SHARD" \
-      'test/*.test.mts'
+    local selected files
+    selected=$(cd apps/storefront && node ../../scripts/ci/test-shard.mts "$SHARD" test/*.test.mts)
+    mapfile -t files <<< "$selected"
+    timed "Storefront tests $SHARD" corepack pnpm --filter @insignia/storefront exec node --test "${files[@]}"
   else
     timed 'Storefront tests' corepack pnpm --filter @insignia/storefront test
   fi
