@@ -514,7 +514,8 @@ describe('variant-heavy product detail (#913)', () => {
 
   it('rejects a fourth page larger than the 100 it asked for, though within the 150 of earlier pages', async () => {
     const oversize = shopifyProduct(600, (page, data) => {
-      if (page === 4) (data.product as { variants: { nodes: unknown[] } }).variants.nodes.push(...variantNodes(900, 50));
+      if (page === 4)
+        (data.product as { variants: { nodes: unknown[] } }).variants.nodes.push(...variantNodes(900, 50));
     });
     await expect(oversize.reader.get(id)).rejects.toThrow('Invalid catalog product');
     expect(oversize.bodies[3]?.variables.first).toBe(100);
