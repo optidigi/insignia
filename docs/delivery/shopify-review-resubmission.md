@@ -265,7 +265,46 @@ Its `moduleHash` is `e6bf24af…`, and its 17 assets under `01a26fd2-4778-77c6-9
 returned HTTP 200 and equalled the package. The profile and release binding are in draft
 [#950](https://github.com/Optidigi/insignia/pull/950). The rebound production EUR record has SHA-256
 `03815631…002768`. The `prod.env` switch is draft [infra #64](https://github.com/optidigi/infra/pull/64).
-The promote check with the candidate profile has not run, because #950 is not merged or on `:stable`.
+It was activated later the same day (next section).
+
+### 13 December production Staging 7 activation
+
+With the owner's go (activation plus, if needed, a rollback to `1293353353217`), production moved to
+Staging 7 in this order:
+
+- **Images first.** The promote check passed with the then-current profile
+  `prod-staging6-3280e251-20261213` and EUR record `a874d0a7…`. [Release run
+  49129915458](https://github.com/Optidigi/insignia/actions/runs/49129915458) moved `:stable` to
+  `d3f7a1b5` (#950). Infra tracker commit `16132748` (15:51:24 UTC) pinned web `cb330cbe…`,
+  worker and signer `474eb986…` and verifier `2a2ef78c…`. Production ran them under the unchanged
+  Staging 6 profile and record from 15:51:55 UTC, healthy with 0 restarts.
+- **Release.** The promote check with `prod-staging7-b9374691-20261213` and the rebound record named
+  `1293466009601` and Functions `47527bab`. `app release --allow-updates` released it at 15:52:48–54
+  UTC. It is the only Active version among the 20 the CLI lists; `1293353353217` and
+  `1248762724353` are inactive.
+- **Switch.** [Infra #64](https://github.com/optidigi/infra/pull/64) merged as `a676a939` at 15:52:59
+  UTC, and the sync applied it at 15:56:17 UTC. Web, worker and verifier ran the Staging 7 profile with
+  0 restarts on the same images, and the web process held record `03815631…002768`. Release records
+  #1483–1486 are labelled `1293466009601`.
+- **Assets.** The EUR storefront served `01a26fd2-4778-77c6-9e65-9a33a98e0ea0/prod-staging7-b9374691-20261213`,
+  and every asset request returned HTTP 200.
+- **EUR checkout.** On `insignia-hardening-eu-1125` (NL/EUR, Market `127128240458`), the Designer
+  opened. Front print (Screen print, Standard, S ×1) produced accepted quote
+  `66995499-8811-4ef9-9733-decc7c604b49` at 15:58:58 UTC (NL, EUR, 2500). The cart line carried
+  `_insignia_line_v3`, and Shopify checkout showed €25.00. The check stopped when the checkout page
+  loaded, and the cart was emptied. The signer logged `signer_sign` outcome `ok`.
+- **Unsupported country.** With Canada (`127128273226`), Customise stayed enabled. The click showed
+  “Unavailable — Customization isn't available for your country or currency. Your cart is
+  unchanged.”, not “Sold out”. Web logged one `UnsupportedMarket` refusal
+  (`EUR_COUNTRY_NOT_QUALIFIED`) for it.
+- **Logs.** From the switch through the checks, web, signer and verifier logged no warn or error lines.
+  The worker logged only the two known privacy-hold lines.
+- **No rollback was needed.** The rollback target is `1293353353217` (re-release
+  `prod-staging6-3280e251-20261213` with `--allow-updates`, then revert infra #64).
+- **Not verified on production:** a signed USD cart and the exact USD reviewer path (Belgium and
+  Spain), for the same reason as for Staging 6: no USD production store was reachable. USD passed on
+  staging with Staging 7. Screenshots are in private operator custody at
+  `~/tmp/insignia-staging7-evidence/` on the operator host.
 
 ## 2.1.1 Customized product unavailable
 

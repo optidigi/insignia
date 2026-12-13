@@ -539,11 +539,11 @@ Activating a production Shopify version needs the owner's go ([operating model](
 
 | | Before (rollback target) | Activated |
 | --- | --- | --- |
-| Version | `1291182505985` | `1293353353217` |
-| Tag and profile | `prod-staging5-33e9328b-20261211` | `prod-staging6-3280e251-20261213` |
-| EUR record SHA-256 | `7e989306…cd6b5f` | `a874d0a7…b1b5f7` (rebind: only `activeVersionRef` changes) |
-| `moduleHash` | `cce095fa…` | `3ecf72d6…` |
-| Theme asset version | — | `01a26f23-cf38-7518-a055-9c09512e486c`, 17 assets |
+| Version | `1293353353217` | `1293466009601` |
+| Tag and profile | `prod-staging6-3280e251-20261213` | `prod-staging7-b9374691-20261213` |
+| EUR record SHA-256 | `a874d0a7…b1b5f7` | `03815631…002768` (rebind: only `activeVersionRef` changes) |
+| `moduleHash` | `3ecf72d6…` | `e6bf24af…` |
+| Theme asset version | `01a26f23-cf38-7518-a055-9c09512e486c`, 17 assets | `01a26fd2-4778-77c6-9e65-9a33a98e0ea0`, 17 assets |
 | Functions | `47527bab`: transform module `197e3925…`, validation `3474848a…` | the same |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
@@ -559,10 +559,10 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 **Activate:**
 1. Release exactly once, by version name:
    ```sh
-   shopify app release --config shopify.app.prod.toml --version prod-staging6-3280e251-20261213 --allow-updates
+   shopify app release --config shopify.app.prod.toml --version prod-staging7-b9374691-20261213 --allow-updates
    ```
    Without `--allow-updates`, Shopify CLI 5.2.2 refuses a non-interactive release that changes extensions, and releases nothing.
-2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config equals the candidate readback (`moduleHash` `3ecf72d6…`).
+2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config equals the candidate readback (`moduleHash` `e6bf24af…`).
 3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile and EUR record.
 4. Expect signing to pause for both currencies for about a minute, until all three services run the new profile and the verifier has collected a fresh record.
 
@@ -572,9 +572,9 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 - Blank EUR record: EUR buyers get the polite `422 UNSUPPORTED_MARKET` refusal. USD is unaffected.
 
 **Verify:**
-- Web, worker and verifier (its command) run the candidate profile. The web process holds the EUR record with SHA-256 `a874d0a7…`; compare hashes, never print the value.
-- A fresh release record is labelled `1293353353217` with transform module `197e3925…` and validation module `3474848a…`.
-- The storefront serves theme asset version `01a26f23-cf38-7518-a055-9c09512e486c`, and the 17 asset hashes equal the candidate's served-asset list.
+- Web, worker and verifier (its command) run the candidate profile. The web process holds the EUR record with SHA-256 `03815631…`; compare hashes, never print the value.
+- A fresh release record is labelled `1293466009601` with transform module `197e3925…` and validation module `3474848a…`.
+- The storefront serves theme asset version `01a26fd2-4778-77c6-9e65-9a33a98e0ea0`, and the 17 asset hashes equal the candidate's served-asset list.
 - A sold-out product shows the #901 sold-out Customise state.
 - On the production development fixtures, a USD and an NL/EUR test cart reach checkout at the quoted total. Stop before payment and empty both carts.
 - All services are healthy, with no restarts and no warn or error lines (the known worker privacy-hold lines excepted).
@@ -582,9 +582,9 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 
 **Rollback:**
 - Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- Anything else: re-release the previous version (`shopify app release --config shopify.app.prod.toml --version prod-staging5-33e9328b-20261211 --allow-updates`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the current values together. Expect the same short signing pause.
+- Anything else: re-release the previous version (`shopify app release --config shopify.app.prod.toml --version prod-staging6-3280e251-20261213 --allow-updates`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the current values together. Expect the same short signing pause.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
-- Read the rollback back: `1291182505985` is the sole Active version; web, worker and verifier run `prod-staging5-33e9328b-20261211` and the web process holds the EUR record with SHA-256 `7e989306…`; a fresh release record is labelled `1291182505985`; all services are healthy.
+- Read the rollback back: `1293353353217` is the sole Active version; web, worker and verifier run `prod-staging6-3280e251-20261213` and the web process holds the EUR record with SHA-256 `a874d0a7…`; a fresh release record is labelled `1293353353217`; all services are healthy.
 
 ## Apply a migration through the guarded schema owner
 
