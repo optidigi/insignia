@@ -52,6 +52,7 @@ import {
   type AdminInstallation,
   AdminInstallationReconciliationError,
   AdminRecoveryAuthorityError,
+  adminAuthenticationLogRecord,
   adminGrantKey,
   createAdminAuthenticationCache,
   createAdminGrantAuthenticator,
@@ -969,18 +970,10 @@ export function createProductionAdminServices(
       const correlationId = requestCorrelationId(request);
       const adminRoute = adminRouteOf(request);
       const route = adminRoute ? { adminRoute } : {};
-      // A background installation refresh (#913) logs under the request that started it, with its duration.
+      // A background installation refresh (#913) logs its outcome under the request that started it.
       const diagnostic: AdminAuthenticationDiagnostic = (authStage, detail) => {
-        const duration = detail?.durationMs === undefined ? {} : { durationMs: detail.durationMs };
-        if (detail?.providerCode)
-          authenticationLogger.warn('admin_authentication', {
-            authStage,
-            correlationId,
-            providerCode: detail.providerCode,
-            ...duration,
-            ...route,
-          });
-        else authenticationLogger.info('admin_authentication', { authStage, correlationId, ...duration, ...route });
+        const record = adminAuthenticationLogRecord(authStage, correlationId, detail);
+        authenticationLogger[record.level]('admin_authentication', { ...record.details, ...route });
       };
       const authenticator = createAdminGrantAuthenticator<OnlineStaffGrant>(
         {
@@ -997,8 +990,15 @@ export function createProductionAdminServices(
               'gid://shopify/Shop/' + state.shopifyShopId === observed.shopId
             );
           },
-          async readInstallation(online, budgetMs = INSTALLATION_READ_BUDGET_MS): Promise<AdminInstallation> {
+          async readInstallation(
+            online,
+            budgetMs = INSTALLATION_READ_BUDGET_MS,
+            readOptions = {},
+          ): Promise<AdminInstallation> {
             const readDeadline = Date.now() + budgetMs;
+            // A background refresh (#913) reports one outcome stage itself; its inner success
+            // stages would read as an inline installation read of the request that started it.
+            const succeeded = readOptions.background ? () => {} : diagnostic;
             if (recovery) {
               // Recovery is evidence about the existing installation only. It cannot bootstrap,
               // reenroll webhooks or reconcile a provider installation the original read did not use.
@@ -1024,7 +1024,7 @@ export function createProductionAdminServices(
             });
             const observationStartedAt = new Date();
             const provider = await shopify.readInstallation(online, readDeadline - Date.now());
-            diagnostic('INSTALLATION_PROVIDER_READ_SUCCEEDED');
+            succeeded('INSTALLATION_PROVIDER_READ_SUCCEEDED');
             const identity: ManagedInstallationIdentity = {
               shopDomain: provider.shop,
               shopifyShopId: provider.shopId.slice('gid://shopify/Shop/'.length),
@@ -1070,7 +1070,7 @@ export function createProductionAdminServices(
               REUSED: 'INSTALLATION_BOOTSTRAP_REUSED_SUCCEEDED',
               REINSTALLED: 'INSTALLATION_BOOTSTRAP_REINSTALLED_SUCCEEDED',
             } as const;
-            diagnostic(outcomes[installed.outcome]);
+            succeeded(outcomes[installed.outcome]);
             await enrollUninstall(online, {
               shopId: installed.state.shopId,
               installationGeneration: installed.state.currentGeneration,

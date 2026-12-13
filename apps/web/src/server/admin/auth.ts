@@ -35,8 +35,9 @@ export interface AdminIdentityPort<G extends OnlineAdminGrant = OnlineAdminGrant
   /** Online exchange must bind the grant's staff and shop to that identity. */
   exchangeOnlineGrant(token: string, identity: VerifiedAdminIdentity): Promise<G>;
   /** Read current provider and durable installation state. Provider reads stay within
-   * `budgetMs`, the remaining installation read budget of the request. */
-  readInstallation(grant: G, budgetMs?: number): Promise<AdminInstallation>;
+   * `budgetMs`, the remaining installation read budget of the request. `background`: a #913
+   * refresh-ahead read, which reports its outcome itself and emits no inline success stages. */
+  readInstallation(grant: G, budgetMs?: number, options?: { background?: boolean }): Promise<AdminInstallation>;
   /** Durable fence for a reused observation: true only while the shop's current
    * database installation (active, generation, external installation id, tenant)
    * still equals it. Without this port nothing is reused. */
@@ -143,6 +144,11 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
   const installations = new Map<string, InstallationObservation>();
   const pendingGrants = new Map<string, Pending<G>>();
   const pendingInstallations = new Map<string, Pending<AdminInstallation>>();
+  /** A changed installation revokes every reused grant for the shop as well. */
+  function forgetShop(shop: string) {
+    installations.delete(shop);
+    for (const key of grants.keys()) if (key.startsWith(`${shop}\n`)) grants.delete(key);
+  }
   function bounded<V>(map: Map<string, V>, key: string, value: V, limit: number) {
     map.delete(key);
     map.set(key, value);
@@ -156,7 +162,22 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
     rememberGrant(key: string, grant: G, rememberedAtMs: number) {
       bounded(grants, key, { grant, rememberedAtMs }, maxGrants);
     },
-    rememberInstallation(shop: string, installation: AdminInstallation, observedAtMs: number) {
+    /** `previous`: the shop's observation before this read. An observation of another installation
+     * (generation, external id, tenant or Shopify shop) revokes the shop's reused grants first. */
+    rememberInstallation(
+      shop: string,
+      installation: AdminInstallation,
+      observedAtMs: number,
+      previous?: AdminInstallation,
+    ) {
+      if (
+        previous &&
+        (previous.installationGeneration !== installation.installationGeneration ||
+          previous.installationId !== installation.installationId ||
+          previous.tenantShopId !== installation.tenantShopId ||
+          previous.shopId !== installation.shopId)
+      )
+        forgetShop(shop);
       bounded(installations, shop, { installation, observedAtMs }, maxInstallations);
     },
     /** One online exchange for `key`, started after any exchange already issuing for it: Shopify
@@ -172,11 +193,7 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
         return exchanged;
       });
     },
-    /** A changed installation revokes every reused grant for the shop as well. */
-    forgetShop(shop: string) {
-      installations.delete(shop);
-      for (const key of grants.keys()) if (key.startsWith(`${shop}\n`)) grants.delete(key);
-    },
+    forgetShop,
     size() {
       return { grants: grants.size, installations: installations.size };
     },
@@ -199,11 +216,41 @@ export function sameGrantAuthority(a: OnlineAdminGrant, b: OnlineAdminGrant): bo
 export type AdminAuthenticationCache<G extends OnlineAdminGrant = OnlineAdminGrant> = ReturnType<
   typeof createAdminAuthenticationCache<G>
 >;
-export type AdminAuthenticationDiagnostic = (
-  stage: AdminAuthenticationStage,
-  /** `durationMs`: a background installation refresh's duration. */
-  detail?: { providerCode?: AdminProviderDiagnosticCode; durationMs?: number },
-) => void;
+/** `durationMs`: a background installation refresh's duration; `failureStage`: why it failed. */
+export type AdminAuthenticationDetail = {
+  providerCode?: AdminProviderDiagnosticCode;
+  durationMs?: number;
+  failureStage?: AdminAuthenticationStage;
+};
+export type AdminAuthenticationDiagnostic = (stage: AdminAuthenticationStage, detail?: AdminAuthenticationDetail) => void;
+/** Background refresh failures that point at a changed or mismatched installation rather than an outage. */
+const SECURITY_RELEVANT_REFRESH_FAILURES: readonly AdminAuthenticationStage[] = [
+  'TENANT_NOT_FOUND_OR_SHOP_ID_MISMATCH',
+  'INSTALLATION_BOOTSTRAP_IDENTITY_MISMATCH',
+  'INSTALLATION_BOOTSTRAP_STALE_STATE',
+  'INSTALLATION_BOOTSTRAP_CONFIRMATION_REQUIRED',
+];
+/** The `admin_authentication` log record of one diagnostic: warn for a provider code or a
+ * security-relevant refresh failure, info otherwise. Only bounded fields are passed on. */
+export function adminAuthenticationLogRecord(
+  authStage: AdminAuthenticationStage,
+  correlationId: string,
+  detail: AdminAuthenticationDetail = {},
+) {
+  const warn =
+    detail.providerCode !== undefined ||
+    (detail.failureStage !== undefined && SECURITY_RELEVANT_REFRESH_FAILURES.includes(detail.failureStage));
+  return {
+    level: warn ? ('warn' as const) : ('info' as const),
+    details: {
+      authStage,
+      correlationId,
+      ...(detail.providerCode === undefined ? {} : { providerCode: detail.providerCode }),
+      ...(detail.failureStage === undefined ? {} : { failureStage: detail.failureStage }),
+      ...(detail.durationMs === undefined ? {} : { durationMs: detail.durationMs }),
+    },
+  };
+}
 export type AdminAuthentication<G extends OnlineAdminGrant> = {
   actor: AdminActor;
   grant: G;
@@ -283,11 +330,13 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     online: G,
   ) {
     const shop = observation.installation.shop;
+    // Already replaced or dropped: a read would only repeat the reconciliation for nothing.
+    if (cache.installations.get(shop) !== observation) return;
     observation.refreshing = true;
     const startedAt = now();
     const durationMs = () => Math.max(0, now() - startedAt);
     // A port that throws synchronously must not fail the request that was already authorized.
-    new Promise<AdminInstallation>((resolve) => resolve(port.readInstallation(online, INSTALLATION_READ_BUDGET_MS)))
+    new Promise<AdminInstallation>((resolve) => resolve(port.readInstallation(online, INSTALLATION_READ_BUDGET_MS, { background: true })))
       .then(
         (refreshed) => {
           if (cache.installations.get(shop) !== observation) return;
@@ -296,16 +345,19 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
             diagnostic('INSTALLATION_REFRESH_AHEAD_REJECTED', { durationMs: durationMs() });
             return;
           }
-          cache.rememberInstallation(shop, refreshed, startedAt);
+          cache.rememberInstallation(shop, refreshed, startedAt, observation.installation);
           diagnostic('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', { durationMs: durationMs() });
         },
         (error: unknown) => {
-          const providerCode =
-            (error instanceof AdminOnlineIdentityError || error instanceof AdminInstallationReconciliationError) &&
-            error.providerCode
-              ? { providerCode: error.providerCode }
-              : {};
-          diagnostic('INSTALLATION_REFRESH_AHEAD_FAILED', { ...providerCode, durationMs: durationMs() });
+          // The observation stays until its limit: an online token can be refused for reasons other
+          // than an uninstall, which the durable fence and the 30 s bound still catch.
+          const known =
+            error instanceof AdminOnlineIdentityError || error instanceof AdminInstallationReconciliationError;
+          diagnostic('INSTALLATION_REFRESH_AHEAD_FAILED', {
+            failureStage: known ? error.stage : 'INSTALLATION_PROVIDER_READ_FAILED',
+            ...(known && error.providerCode ? { providerCode: error.providerCode } : {}),
+            durationMs: durationMs(),
+          });
         },
       )
       .catch(() => {});
@@ -356,8 +408,10 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     const reuse = !!cache && !!port.confirmInstallation && !options.fresh;
     let installation: AdminInstallation | undefined;
     let reusedObservation: InstallationObservation | undefined;
+    // Fresh requests read for themselves, but a changed installation still revokes reused grants.
+    const previousObservation = cache && !recovery ? cache.installations.get(identity.shop) : undefined;
     if (reuse && !recovery) {
-      const cached = cache.installations.get(identity.shop);
+      const cached = previousObservation;
       if (cached && current - cached.observedAtMs < ADMIN_INSTALLATION_REUSE_MS && current >= cached.observedAtMs) {
         const confirmed = await port.confirmInstallation!(cached.installation).catch(() => false);
         if (cache.installations.get(identity.shop) === cached) {
@@ -519,7 +573,8 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     )
       throw new AdminRecoveryAuthorityError();
     diagnostic('TENANT_RECONCILIATION_SUCCEEDED');
-    if (cache && !recovery && !reusedInstallation) cache.rememberInstallation(identity.shop, installation, current);
+    if (cache && !recovery && !reusedInstallation)
+      cache.rememberInstallation(identity.shop, installation, current, previousObservation?.installation);
     if (
       reusedObservation &&
       !reusedObservation.refreshing &&

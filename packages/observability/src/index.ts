@@ -859,6 +859,8 @@ export interface RuntimeLogDetails {
   providerCode?: AdminProviderDiagnosticCode;
   /** admin_authentication INSTALLATION_REFRESH_AHEAD_* only: the background refresh's duration. */
   durationMs?: number;
+  /** admin_authentication INSTALLATION_REFRESH_AHEAD_FAILED only: the bounded stage it failed at. */
+  failureStage?: AdminAuthenticationStage;
   /** admin_authentication only: the admin route template the request was for. */
   adminRoute?: AdminFailureDiagnostic['adminRoute'];
   configAction?: AdminConfigAction;
@@ -1279,9 +1281,15 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       input.durationMs < 0)
   )
     throw new Error('Invalid authentication duration');
+  if (
+    input.failureStage !== undefined &&
+    (input.authStage !== 'INSTALLATION_REFRESH_AHEAD_FAILED' || !ADMIN_AUTH_STAGES.includes(input.failureStage))
+  )
+    throw new Error('Invalid authentication failure stage');
   return {
     authStage: input.authStage,
     ...(input.providerCode === undefined ? {} : { providerCode: input.providerCode }),
+    ...(input.failureStage === undefined ? {} : { failureStage: input.failureStage }),
     ...(input.durationMs === undefined ? {} : { durationMs: Math.round(input.durationMs) }),
     ...(input.adminRoute === undefined ? {} : { adminRoute: input.adminRoute }),
     correlationId: input.correlationId,

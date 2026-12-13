@@ -8,6 +8,7 @@ import {
   ADMIN_INSTALLATION_REUSE_MS,
   AdminAuthenticationBusyError,
   AdminInstallationReconciliationError,
+  adminAuthenticationLogRecord,
   createAdminAuthenticationCache,
   createAdminAuthenticator,
   createAdminGrantAuthenticator,
@@ -1169,33 +1170,45 @@ test('B4: a request that joined a failed in-flight exchange falls back to its ow
 
 /** #913: a reused installation observation is refreshed in the background once it is
  * ADMIN_INSTALLATION_REFRESH_AHEAD_MS old. Every read is held until the test settles it. */
-function refreshSetup() {
+function refreshSetup(options: { syncThrow?: boolean; throwingLogger?: boolean } = {}) {
   let clock = now;
   let confirmed = true;
+  let session = identity.sessionId;
+  let exchangeGate: Promise<void> | undefined;
   const reads: {
+    grant: OnlineAdminGrant;
     budgetMs?: number;
     resolve: (value: AdminInstallation) => void;
     reject: (error: unknown) => void;
   }[] = [];
-  const events: { stage: string; providerCode?: string; durationMs?: number }[] = [];
+  const events: { stage: string; providerCode?: string; durationMs?: number; failureStage?: string }[] = [];
   const counts = { exchange: 0, confirm: 0 };
   const cache = createAdminAuthenticationCache();
   const auth = createAdminGrantAuthenticator(
     {
-      verifySessionToken: async () => ({ ...identity, expiresAtMs: clock + 60_000 }),
+      verifySessionToken: async () => ({ ...identity, sessionId: session, expiresAtMs: clock + 60_000 }),
       exchangeOnlineGrant: async () => {
+        await exchangeGate;
         counts.exchange++;
-        return { ...grant, expiresAtMs: now + 3_600_000 };
+        // Each exchange's grant is distinguishable by its expiry.
+        return { ...grant, expiresAtMs: now + 3_600_000 + counts.exchange };
       },
-      readInstallation: (_grant, budgetMs) =>
-        new Promise<AdminInstallation>((resolve, reject) => reads.push({ budgetMs, resolve, reject })),
+      readInstallation: (readGrant, budgetMs, readOptions) => {
+        if (options.syncThrow && readOptions?.background) throw new Error('synchronous port failure');
+        return new Promise<AdminInstallation>((resolve, reject) =>
+          reads.push({ grant: readGrant, budgetMs, resolve, reject }),
+        );
+      },
       confirmInstallation: async () => {
         counts.confirm++;
         return confirmed;
       },
     },
     () => clock,
-    (stage, detail) => events.push({ stage, ...detail }),
+    (stage, detail) => {
+      if (options.throwingLogger && stage.startsWith('INSTALLATION_REFRESH_AHEAD_')) throw new Error('logger failed');
+      events.push({ stage, ...detail });
+    },
     cache,
   );
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -1210,6 +1223,17 @@ function refreshSetup() {
     },
     unconfirm() {
       confirmed = false;
+    },
+    useSession(id: string) {
+      session = id;
+    },
+    holdExchanges() {
+      let release!: () => void;
+      exchangeGate = new Promise<void>((resolve) => (release = resolve));
+      return () => {
+        exchangeGate = undefined;
+        release();
+      };
     },
     async auth(options = {}) {
       return (await auth(request, options))?.actor ?? null;
@@ -1308,13 +1332,17 @@ test('#913: an expired observation is never served while its refresh is still in
   assert.equal(h.cache.installations.size, 0);
 });
 
-test('#913: an uninstall seen by the refresh is enforced at once, before the reuse limit', async () => {
+// Defensive: production's read fails rather than return an inactive or mismatched installation
+// (see the next test), but a refreshed observation is held to the same checks as an inline one.
+test('#913: a refreshed observation that fails the installation checks drops the shop and its grants', async () => {
   const h = refreshSetup();
   assert.ok(await h.authReading());
   h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
   assert.ok(await h.cached());
+  assert.equal(h.cache.size().grants, 1);
   await h.answer({ ...installation, active: false });
   assert.equal(h.events.at(-1)!.stage, 'INSTALLATION_REFRESH_AHEAD_REJECTED');
+  assert.deepEqual(h.cache.size(), { grants: 0, installations: 0 });
   // Still inside the cached observation's 30 s: the request reads again and is refused.
   h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 1_000);
   assert.equal(await h.authReading({ ...installation, active: false }), null);
@@ -1349,6 +1377,7 @@ test('#913: a failed refresh keeps the observation only until its limit and is n
   await h.answer(new AdminInstallationReconciliationError('UNINSTALL_ENROLLMENT_FAILED', { providerCode: 'HTTP_429' }));
   assert.deepEqual(h.events.at(-1), {
     stage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'UNINSTALL_ENROLLMENT_FAILED',
     providerCode: 'HTTP_429',
     durationMs: 250,
   });
@@ -1395,4 +1424,143 @@ test('#913: fresh requests and refreshes superseded by the durable fence do not 
   assert.equal(h.cache.installations.size, 0, 'the superseded refresh is not cached');
   await h.answer({ ...installation, active: false });
   assert.equal(await refused, null);
+});
+
+test('#913: after an uninstall the refresh fails and the durable fence or the 30 s bound still decides', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  // Production's read refuses a changed installation (or Shopify refuses the token) instead of
+  // returning it inactive: the refresh fails and the observation is kept, not dropped.
+  await h.answer(new AdminInstallationReconciliationError('INSTALLATION_BOOTSTRAP_STALE_STATE'));
+  assert.deepEqual(h.events.at(-1), {
+    stage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
+    durationMs: 0,
+  });
+  assert.equal(h.cache.size().installations, 1);
+  // Once the uninstall is recorded durably, the fence refuses the observation and the request reads.
+  h.unconfirm();
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 1_000);
+  assert.equal(await h.authReading({ ...installation, active: false }), null);
+});
+
+test('#913: the refresh reads with the grant of the request that started it', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  const first = h.reads[0]!.grant;
+  // Another staff session of the shop exchanges a newer grant and reuses the observation.
+  h.useSession('session-other');
+  h.at(1_000);
+  assert.ok(await h.cached());
+  assert.equal(h.counts.exchange, 2);
+  h.useSession(identity.sessionId);
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  assert.equal(h.reads.length, 2);
+  assert.equal(h.reads[1]!.grant, first);
+});
+
+test('#913: a refresh whose port throws synchronously or whose logging fails never fails a request', async () => {
+  const sync = refreshSetup({ syncThrow: true });
+  assert.ok(await sync.authReading());
+  sync.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await sync.cached());
+  await sync.settle();
+  assert.deepEqual(sync.events.at(-1), {
+    stage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'INSTALLATION_PROVIDER_READ_FAILED',
+    durationMs: 0,
+  });
+  const unhandled: unknown[] = [];
+  const record = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', record);
+  try {
+    const logging = refreshSetup({ throwingLogger: true });
+    assert.ok(await logging.authReading());
+    logging.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+    assert.ok(await logging.cached());
+    await logging.answer(installation);
+    await logging.settle();
+    assert.equal(logging.cache.installations.get(identity.shop)!.observedAtMs, now + ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  } finally {
+    process.off('unhandledRejection', record);
+  }
+  assert.deepEqual(unhandled, []);
+});
+
+test('a read that observes another installation revokes the reused grants of the shop', async () => {
+  // Inline: the expired observation is replaced by one of a new generation.
+  const inline = refreshSetup();
+  assert.ok(await inline.authReading());
+  inline.at(ADMIN_INSTALLATION_REUSE_MS);
+  assert.ok(await inline.authReading({ ...installation, installationGeneration: '2' }));
+  assert.equal(inline.cache.size().grants, 0);
+  assert.ok(await inline.cached());
+  assert.equal(inline.counts.exchange, 2, 'the next request exchanges again');
+  // The same observation again revokes nothing.
+  inline.at(ADMIN_INSTALLATION_REUSE_MS * 2);
+  assert.ok(await inline.authReading({ ...installation, installationGeneration: '2' }));
+  assert.equal(inline.cache.size().grants, 1);
+  // Background: the refresh observes a reinstalled installation.
+  const background = refreshSetup();
+  assert.ok(await background.authReading());
+  background.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await background.cached());
+  await background.answer({ ...installation, installationId: 'next', trustedInstallationId: 'next' });
+  assert.equal(background.events.at(-1)!.stage, 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED');
+  assert.deepEqual(background.cache.size(), { grants: 0, installations: 1 });
+});
+
+test('#913: authentication log records keep bounded fields and warn on provider codes or installation mismatches', () => {
+  const id = '01234567-89ab-4cde-8123-456789abcdef';
+  assert.deepEqual(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', id, { durationMs: 412 }),
+    { level: 'info', details: { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', correlationId: id, durationMs: 412 } },
+  );
+  assert.deepEqual(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', id, {
+      failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
+      durationMs: 9,
+    }),
+    {
+      level: 'warn',
+      details: {
+        authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+        correlationId: id,
+        failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
+        durationMs: 9,
+      },
+    },
+  );
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', id, { failureStage: 'TENANT_READ_FAILED' }).level,
+    'info',
+  );
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_PROVIDER_READ_FAILED', id, { providerCode: 'HTTP_429' }).level,
+    'warn',
+  );
+  assert.deepEqual(adminAuthenticationLogRecord('AUTHENTICATION_SUCCEEDED', id), {
+    level: 'info',
+    details: { authStage: 'AUTHENTICATION_SUCCEEDED', correlationId: id },
+  });
+});
+
+test('#913: an observation dropped while its request was exchanging starts no refresh', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  // A new staff session reuses the observation, then waits for its own exchange...
+  h.useSession('session-other');
+  const release = h.holdExchanges();
+  const waiting = h.auth();
+  await h.settle();
+  // ...while the shop's facts are dropped (here, by a refresh-free forget such as a failed fence).
+  h.cache.forgetShop(identity.shop);
+  release();
+  assert.ok(await waiting);
+  await h.settle();
+  assert.equal(h.reads.length, 1, 'no read for an observation that is no longer cached');
 });

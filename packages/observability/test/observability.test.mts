@@ -321,6 +321,14 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
   });
   const refresh = parseRecord(output.trim());
   assert.equal(refresh.durationMs, 612);
+  output = '';
+  logger.warn('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
+    durationMs: 3,
+    correlationId: String(record.correlationId),
+  });
+  assert.equal(parseRecord(output.trim()).failureStage, 'INSTALLATION_BOOTSTRAP_STALE_STATE');
   assert.equal(refresh.statusClass, 'failure');
   output = '';
   logger.info('admin_authentication', {
@@ -334,6 +342,8 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
     { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', durationMs: Number.NaN },
     { authStage: 'INSTALLATION_REFRESH_AHEAD_REJECTED', durationMs: 'SECRET' },
     { authStage: 'AUTHENTICATION_SUCCEEDED', durationMs: 5 },
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED', failureStage: 'Stale: SECRET' },
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', failureStage: 'TENANT_READ_FAILED' },
   ])
     assert.throws(() =>
       // @ts-expect-error Deliberately invalid durations.
