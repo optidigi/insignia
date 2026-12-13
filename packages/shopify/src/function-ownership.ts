@@ -7,7 +7,11 @@ import {
   type PublicationTenant,
 } from './publication-admin.js';
 
-export type FunctionPresence = 'present' | 'missing' | 'duplicate' | 'drift' | 'unknown';
+/** `non_blocking`: exactly our deployment, enabled, but without `blockOnFailure` (a new store's first
+ * deployments until Shopify runs them, spec §6.2). Never `present`, so nothing is signed or published. */
+export type FunctionPresence = 'present' | 'non_blocking' | 'missing' | 'duplicate' | 'drift' | 'unknown';
+/** One of our deployments as Shopify lists it; `createdAt` measures the new-store wait (spec §6.2). */
+export type OwnedFunctionDeployment = Readonly<{ id: string; createdAt: string; blockOnFailure: boolean }>;
 export type OwnedFunctionObjectIdentity = Readonly<{
   functionId: string;
   handle: string;
@@ -40,6 +44,8 @@ export type FunctionOwnership = {
   readiness: 'unknown';
   /** Owned objects exist independently of active Transform/Validation deployments; no Wasm claim. */
   observation: OwnedFunctionObjectObservation | null;
+  /** The deployment behind a `present` or `non_blocking` status, else null. */
+  deployments?: Readonly<{ transform: OwnedFunctionDeployment | null; validation: OwnedFunctionDeployment | null }>;
 };
 export type ExpectedFunctionOwnership = {
   /** The installed app's client ID, not an arbitrary merchant-supplied app key. */
@@ -182,6 +188,29 @@ export function createFunctionOwnershipReconciler(config: {
         validation: objectIdentity('validation'),
       }) as OwnedFunctionObjectObservation;
       if (!transforms || !validations) return { ...unknown, observation };
+      const found: Record<'transform' | 'validation', OwnedFunctionDeployment | null> = {
+        transform: null,
+        validation: null,
+      };
+      const settle = (
+        kind: 'transform' | 'validation',
+        deployment: Record<string, unknown>,
+        blocking: boolean,
+      ): FunctionPresence => {
+        const id = deployment.id;
+        const createdAt = deployment.createdAt;
+        if (
+          typeof id !== 'string' ||
+          !new RegExp(`^gid://shopify/${kind === 'transform' ? 'CartTransform' : 'Validation'}/[1-9][0-9]*$`).test(
+            id,
+          ) ||
+          typeof createdAt !== 'string' ||
+          !Number.isFinite(Date.parse(createdAt))
+        )
+          return blocking ? 'present' : 'drift';
+        found[kind] = Object.freeze({ id, createdAt, blockOnFailure: blocking });
+        return blocking ? 'present' : 'non_blocking';
+      };
       const status = (kind: 'transform' | 'validation'): FunctionPresence => {
         const matches = owned(handles[kind]);
         if (matches.length > 1) return 'duplicate';
@@ -211,26 +240,28 @@ export function createFunctionOwnershipReconciler(config: {
         if (deployments.length > 1) return 'duplicate';
         const deployment = deployments[0];
         if (!deployment) return 'missing';
-        if (kind === 'transform') {
-          if (deployment.blockOnFailure !== true) return 'drift';
-        } else {
+        if (kind === 'validation') {
           const functionRef = record(deployment.shopifyFunction);
           if (
             functionRef?.appKey !== expected.appKey ||
             functionRef.handle !== handles.validation ||
-            deployment.enabled !== true ||
-            deployment.blockOnFailure !== true
+            deployment.enabled !== true
           )
             return 'drift';
         }
-        return 'present';
+        if (deployment.blockOnFailure === true) return settle(kind, deployment, true);
+        if (deployment.blockOnFailure === false) return settle(kind, deployment, false);
+        return 'drift';
       };
+      const transform = status('transform');
+      const validation = status('validation');
       return {
-        transform: status('transform'),
-        validation: status('validation'),
+        transform,
+        validation,
         runtimeIdentity: 'unverifiable',
         readiness: 'unknown',
         observation,
+        deployments: Object.freeze({ ...found }),
       };
     },
   };

@@ -18,7 +18,8 @@ function requireFact(value: unknown): asserts value {
 
 /** Operator-only composition. Native release/build, current install/generation and staff
  * authority must be independently verified by verifyAuthority. This verifies deployment
- * presence, not signing readiness, runtime Wasm propagation or publication eligibility. */
+ * presence, not signing readiness, runtime Wasm propagation or publication eligibility.
+ * Deployments are created without blockOnFailure; `promoteOwnedFunctionBlocking` turns it on. */
 export async function provisionOwnedFunctions(input: {
   tenant: PublicationTenant;
   expected: ExpectedFunctionOwnership;
@@ -90,10 +91,15 @@ export async function provisionOwnedFunctions(input: {
     requireFact(
       validations.every((item) => object(object(item)?.shopifyFunction)?.id === input.functionIds.validation),
     );
-    requireFact(['present', 'missing'].includes(owned.transform) && ['present', 'missing'].includes(owned.validation));
+    // A deployment of ours is `present` (blocking) or `non_blocking` (a new store's, until Shopify runs it).
+    const deployed = (presence: string) => presence === 'present' || presence === 'non_blocking';
     requireFact(
-      (owned.transform === 'present') === (transforms.length === 1) &&
-        (owned.validation === 'present') === (validations.length === 1),
+      (deployed(owned.transform) || owned.transform === 'missing') &&
+        (deployed(owned.validation) || owned.validation === 'missing'),
+    );
+    requireFact(
+      deployed(owned.transform) === (transforms.length === 1) &&
+        deployed(owned.validation) === (validations.length === 1),
     );
     requireFact(
       transforms.every(
@@ -115,13 +121,14 @@ export async function provisionOwnedFunctions(input: {
     };
     const exact =
       operation === 'READ_PRESTATE'
-        ? (owned.transform === 'present' && owned.validation === 'present') ||
+        ? (deployed(owned.transform) && deployed(owned.validation)) ||
           (owned.transform === 'missing' && owned.validation === 'missing')
-        : owned.transform === 'present' &&
+        : // Created deployments start without blockOnFailure (spec §6.2).
+          owned.transform === 'non_blocking' &&
           evidence.transformId === created.transform &&
           (operation === 'READ_TRANSFORM'
             ? owned.validation === 'missing'
-            : owned.validation === 'present' && evidence.validationId === created.validation);
+            : owned.validation === 'non_blocking' && evidence.validationId === created.validation);
     input.journal.settle(operation, exact ? 'ACK' : 'STOP', evidence);
     requireFact(exact);
     return {
@@ -138,7 +145,7 @@ export async function provisionOwnedFunctions(input: {
       functionIds: input.functionIds,
     });
     const before = await snapshot('READ_PRESTATE');
-    if (before.transform === 'present' && before.validation === 'present') {
+    if (before.transform !== 'missing' && before.validation !== 'missing') {
       classification = 'FUNCTIONS_VERIFIED';
     } else {
       const ids: Partial<Record<'transform' | 'validation', string>> = {};

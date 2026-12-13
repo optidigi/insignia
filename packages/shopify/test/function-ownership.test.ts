@@ -166,6 +166,7 @@ describe('read-only owned Function reconciliation', () => {
     'profile %s retains enabled and block-on-failure deployment requirements',
     async (observationVersion) => {
       const body = fixture();
+      // Without a creation time the new-store wait cannot be measured, so it is drift, not non_blocking.
       Object.assign(required(body.data.cartTransforms.nodes[0]), { blockOnFailure: false });
       Object.assign(required(body.data.validations.nodes[0]), { enabled: false });
       const result = await createFunctionOwnershipReconciler({
@@ -181,6 +182,28 @@ describe('read-only owned Function reconciliation', () => {
       });
     },
   );
+  test('our enabled deployments without blockOnFailure read non_blocking with their age, never present', async () => {
+    const body = fixture();
+    Object.assign(required(body.data.cartTransforms.nodes[0]), {
+      blockOnFailure: false,
+      createdAt: '2026-12-13T16:44:27Z',
+    });
+    Object.assign(required(body.data.validations.nodes[0]), {
+      blockOnFailure: false,
+      createdAt: '2026-12-13T16:44:28Z',
+    });
+    const result = await createFunctionOwnershipReconciler({
+      transport: { execute: async () => ({ status: 200, body }) },
+    }).read(tenant, expected);
+    expect(result).toMatchObject({
+      transform: 'non_blocking',
+      validation: 'non_blocking',
+      deployments: {
+        transform: { id: 'gid://shopify/CartTransform/1', createdAt: '2026-12-13T16:44:27Z' },
+        validation: { id: 'gid://shopify/Validation/2', createdAt: '2026-12-13T16:44:28Z' },
+      },
+    });
+  });
   test.each(['missing', 'unknown'] as const)(
     'a nullable legacy query reports %s without conferring artifact authority',
     async (presence) => {

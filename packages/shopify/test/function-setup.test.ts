@@ -26,12 +26,21 @@ test.each(['settled', 'ambiguous', 'drift', 'identity', 'existing', 'partial', '
     const receipts: Array<{ operation: string; outcome: string; evidence: unknown }> = [];
     let transformed = ['existing', 'partial', 'foreign'].includes(scenario),
       validated = scenario === 'existing';
-    const transform = { id: 'gid://shopify/CartTransform/101', functionId: 'transform-id', blockOnFailure: true };
+    // Existing deployments block; created ones start without blockOnFailure (spec §6.2).
+    const existing = scenario === 'existing';
+    const createdAt = '2026-10-11T19:59:59Z';
+    const transform = {
+      id: 'gid://shopify/CartTransform/101',
+      functionId: 'transform-id',
+      blockOnFailure: existing,
+      createdAt,
+    };
     const functionRef = { id: 'validation-id', handle: 'insignia-experimental-v2-validation', appKey: expected.appKey };
     const validation = {
       id: 'gid://shopify/Validation/102',
       enabled: true,
-      blockOnFailure: true,
+      blockOnFailure: existing,
+      createdAt,
       shopifyFunction: functionRef,
     };
     const connection = (nodes: unknown[]) => ({ nodes, pageInfo: { hasNextPage: false } });
@@ -63,7 +72,7 @@ test.each(['settled', 'ambiguous', 'drift', 'identity', 'existing', 'partial', '
                         {
                           ...transform,
                           id: scenario === 'identity' ? 'gid://shopify/CartTransform/103' : transform.id,
-                          blockOnFailure: scenario !== 'drift',
+                          blockOnFailure: scenario === 'drift' ? !transform.blockOnFailure : transform.blockOnFailure,
                           functionId: scenario === 'foreign' ? 'foreign-id' : transform.functionId,
                         },
                       ]

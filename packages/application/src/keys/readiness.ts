@@ -16,7 +16,8 @@ export class PublicConfigDriftError extends Error {
   }
 }
 
-export type FunctionPresence = 'present' | 'missing' | 'duplicate' | 'drift' | 'unknown';
+/** `non_blocking`: a new store's deployment before Shopify runs it, without blockOnFailure (spec §6.2). */
+export type FunctionPresence = 'present' | 'non_blocking' | 'missing' | 'duplicate' | 'drift' | 'unknown';
 export type FunctionArtifactReadinessPorts = {
   expectedBuild: ExpectedFunctionBuildPort;
   trustedEvidence: TrustedFunctionArtifactEvidencePort;
@@ -64,6 +65,9 @@ export function assertQuoteIssuanceReady(input: QuoteIssuanceReadinessInput): vo
   )
     throw new Error('Public Function config unobserved or drifted');
   if (!publishedConfigMatches(desired, observed.value)) throw new PublicConfigDriftError();
+  // A customized line is never signed while a failed Function run would let a cart through (spec §6.2).
+  if (input.functions.transform === 'non_blocking' || input.functions.validation === 'non_blocking')
+    throw new Error('Function blocking not yet enabled');
   if (input.functions.transform !== 'present' || input.functions.validation !== 'present')
     throw new Error('Required Function pair not ready');
   if (!input.effectiveRevision) throw new Error('ProductConfig revision is not active');

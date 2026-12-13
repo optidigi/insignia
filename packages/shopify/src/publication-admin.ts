@@ -53,24 +53,45 @@ export const FUNCTION_OWNERSHIP_QUERY = `query InsigniaOwnedFunctions {
     pageInfo { hasNextPage }
   }
   cartTransforms(first: 25) {
-    nodes { id functionId blockOnFailure }
+    nodes { id functionId blockOnFailure createdAt }
     pageInfo { hasNextPage }
   }
   validations(first: 25) {
-    nodes { id enabled blockOnFailure shopifyFunction { id handle appKey } }
+    nodes { id enabled blockOnFailure createdAt shopifyFunction { id handle appKey } }
     pageInfo { hasNextPage }
   }
 }`;
-/** Fixed internal setup documents; no merchant-supplied handles or metafields. */
+/** Fixed internal setup documents; no merchant-supplied handles or metafields. A new store's deployments
+ * start without blockOnFailure and turn it on once Shopify runs them (fail open until ready, spec §6.2). */
 export const FUNCTION_TRANSFORM_CREATE = `mutation InsigniaCreateOwnedTransform {
-  cartTransformCreate(functionHandle: "insignia-experimental-v2-transform", blockOnFailure: true) {
+  cartTransformCreate(functionHandle: "insignia-experimental-v2-transform", blockOnFailure: false) {
     cartTransform { id functionId blockOnFailure }
     userErrors { code }
   }
 }`;
 export const FUNCTION_VALIDATION_CREATE = `mutation InsigniaCreateOwnedValidation {
-  validationCreate(validation: { functionHandle: "insignia-experimental-v2-validation", title: "Insignia", enable: true, blockOnFailure: true }) {
+  validationCreate(validation: { functionHandle: "insignia-experimental-v2-validation", title: "Insignia", enable: true, blockOnFailure: false }) {
     validation { id enabled blockOnFailure shopifyFunction { id handle appKey } }
+    userErrors { code }
+  }
+}`;
+/** Omitted ValidationUpdateInput fields default to false, so title and enable are always sent. */
+export const FUNCTION_VALIDATION_BLOCK = `mutation InsigniaBlockOwnedValidation($id: ID!) {
+  validationUpdate(id: $id, validation: { title: "Insignia", enable: true, blockOnFailure: true }) {
+    validation { id enabled blockOnFailure shopifyFunction { id handle appKey } }
+    userErrors { code }
+  }
+}`;
+/** 2026-07 has no cartTransformUpdate: blocking is turned on by replacing the deployment. */
+export const FUNCTION_TRANSFORM_DELETE = `mutation InsigniaDeleteOwnedTransform($id: ID!) {
+  cartTransformDelete(id: $id) {
+    deletedId
+    userErrors { code }
+  }
+}`;
+export const FUNCTION_TRANSFORM_CREATE_BLOCKING = `mutation InsigniaCreateBlockingTransform {
+  cartTransformCreate(functionHandle: "insignia-experimental-v2-transform", blockOnFailure: true) {
+    cartTransform { id functionId blockOnFailure }
     userErrors { code }
   }
 }`;
@@ -108,10 +129,23 @@ export type PublicationAdminRequest = {
     | 'set'
     | 'function_ownership'
     | 'function_transform_create'
-    | 'function_validation_create';
+    | 'function_validation_create'
+    | FunctionBlockingOperation;
   tenant: PublicationTenant;
   query: string;
   variables: Record<string, unknown>;
+};
+export type FunctionBlockingOperation =
+  | 'function_validation_block'
+  | 'function_transform_delete'
+  | 'function_transform_create_blocking';
+/** Every Function deployment write; each needs a final admission callback. */
+const FUNCTION_WRITES: Record<string, string> = {
+  function_transform_create: FUNCTION_TRANSFORM_CREATE,
+  function_validation_create: FUNCTION_VALIDATION_CREATE,
+  function_validation_block: FUNCTION_VALIDATION_BLOCK,
+  function_transform_delete: FUNCTION_TRANSFORM_DELETE,
+  function_transform_create_blocking: FUNCTION_TRANSFORM_CREATE_BLOCKING,
 };
 export interface PublicationAdminTransport {
   execute(request: PublicationAdminRequest, beforeSend?: () => boolean): Promise<{ status: number; body: unknown }>;
@@ -341,8 +375,7 @@ const DOCUMENTS = new Set([
   READ_POLICY,
   SET,
   FUNCTION_OWNERSHIP_QUERY,
-  FUNCTION_TRANSFORM_CREATE,
-  FUNCTION_VALIDATION_CREATE,
+  ...Object.values(FUNCTION_WRITES),
 ]);
 const MAX_RESPONSE_BYTES = 128 * 1024;
 function validWireVariables(request: PublicationAdminRequest): boolean {
@@ -352,9 +385,15 @@ function validWireVariables(request: PublicationAdminRequest): boolean {
   if (
     ['read_shop', 'function_ownership', 'function_transform_create', 'function_validation_create'].includes(
       request.operation,
-    )
+    ) ||
+    request.operation === 'function_transform_create_blocking'
   )
     return Object.keys(variables).length === 0;
+  if (request.operation === 'function_validation_block' || request.operation === 'function_transform_delete')
+    return (
+      Object.keys(variables).length === 1 &&
+      gid(request.operation === 'function_validation_block' ? 'Validation' : 'CartTransform', variables.id)
+    );
   if (request.operation === 'read_product')
     return Object.keys(variables).length === 1 && gid('Product', variables.productId);
   if (Object.keys(variables).length !== 1 || !Array.isArray(variables.metafields) || variables.metafields.length !== 1)
@@ -414,22 +453,15 @@ export function createPublicationAdminHttpTransport(config: {
           request.query !== READ_POLICY) ||
         (request.operation === 'set' && request.query !== SET) ||
         (request.operation === 'function_ownership' && request.query !== FUNCTION_OWNERSHIP_QUERY) ||
-        (request.operation === 'function_transform_create' && request.query !== FUNCTION_TRANSFORM_CREATE) ||
-        (request.operation === 'function_validation_create' && request.query !== FUNCTION_VALIDATION_CREATE) ||
-        ![
-          'read_shop',
-          'read_product',
-          'set',
-          'function_ownership',
-          'function_transform_create',
-          'function_validation_create',
-        ].includes(request.operation) ||
-        (['function_transform_create', 'function_validation_create'].includes(request.operation) &&
-          typeof beforeSend !== 'function') ||
+        (Object.hasOwn(FUNCTION_WRITES, request.operation) && request.query !== FUNCTION_WRITES[request.operation]) ||
+        !['read_shop', 'read_product', 'set', 'function_ownership', ...Object.keys(FUNCTION_WRITES)].includes(
+          request.operation,
+        ) ||
+        (Object.hasOwn(FUNCTION_WRITES, request.operation) && typeof beforeSend !== 'function') ||
         !validWireVariables(request)
       )
         fail('invalid_request');
-      const mutating = ['set', 'function_transform_create', 'function_validation_create'].includes(request.operation);
+      const mutating = request.operation === 'set' || Object.hasOwn(FUNCTION_WRITES, request.operation);
       const target = request.tenant;
       if (
         !target ||
