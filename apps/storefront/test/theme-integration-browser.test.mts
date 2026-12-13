@@ -585,7 +585,8 @@ test('the sticky copy of a sold-out Customise is disabled without a visible reas
   await trigger.click({ force: true });
   await page.waitForTimeout(300);
   assert.equal(await page.locator('dialog[open], iframe').count(), 0);
-  assert.deepEqual(configReads, []);
+  // Only the context check: a failed read is no refusal, so Sold out stays.
+  assert.equal(configReads.length, 1);
   await buyer.evaluate((element) => element.removeAttribute('sold-out'));
   assert.equal(await trigger.getAttribute('aria-disabled'), null);
   assert.equal(await trigger.getAttribute('aria-label'), null);
@@ -635,7 +636,12 @@ test('a sold-out product keeps a disabled Customise across variant changes and e
   assert.equal(await page.locator('#configured insignia-buyer').count(), 1);
   assert.equal(await trigger.getAttribute('aria-disabled'), 'true', 'Every variant is still sold out');
   assert.equal(await page.locator('dialog[open], iframe').count(), 0);
-  assert.deepEqual(configReads, []);
+  // Only the one context check (#793 vs 5.1.2): a failed read is no refusal, and no click or variant change opens
+  // or prepares the Designer.
+  assert.deepEqual(
+    configReads.map((url) => new URL(url).search),
+    ['?productId=111&country=US&marketId=42'],
+  );
   // A theme re-render that no longer reports the product sold out enables Customise in place.
   await page.evaluate(() => document.querySelector('#configured insignia-buyer')?.removeAttribute('sold-out'));
   assert.equal(await trigger.getAttribute('aria-disabled'), null);
@@ -645,4 +651,48 @@ test('a sold-out product keeps a disabled Customise across variant changes and e
   await trigger.click();
   await configRead;
   await page.waitForFunction(() => document.querySelector('dialog[open]') !== null);
+});
+
+test('a sold-out Customise in a Market the shop refuses shows the refusal instead of Sold out (5.1.2)', async (t) => {
+  const page = await fixture(t);
+  // Shopify reports every variant unavailable in a Market with no fulfilment for the product, untracked stock
+  // included, so `product.available` alone cannot tell that Market apart from a real sell-out.
+  const configReads: URLSearchParams[] = [];
+  await page.route('**/apps/insignia/v1/config?*', (route) => {
+    configReads.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } });
+  });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `
+      <product-form-component data-product-id="111"><form id="configured" action="/cart/add">
+        <input name="id" value="101"><button type="submit" name="add" class="button" disabled>Sold out</button>
+      </form></product-form-component>
+      <sticky-add-to-cart data-product-id="111">
+        <button class="sticky-add-to-cart__button" disabled>Sold out</button>
+      </sticky-add-to-cart>
+      <insignia-theme-integration product-id="111" variant-ids="101,102" unavailable-variant-ids="101,102" sold-out="Sold out"
+        known-required proxy-base="/apps/insignia" country="BE" market-id="43" trigger-label="Customise"></insignia-theme-integration>
+    `,
+    );
+  });
+  const trigger = page.locator('#configured insignia-buyer').getByRole('button', { name: 'Customise', exact: true });
+  await trigger.waitFor();
+  await page.waitForFunction(
+    () => !document.querySelector('insignia-buyer button[slot="trigger"][aria-disabled], [slot="availability"]'),
+  );
+  const sticky = page.locator('sticky-add-to-cart insignia-buyer button[slot="trigger"]');
+  assert.equal(await sticky.getAttribute('aria-label'), null, 'The sticky copy drops its Sold out suffix too');
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+  // One public config read per context answers for every copy: no session, nothing private.
+  assert.equal(configReads.length, 1);
+  assert.equal(configReads[0]?.get('country'), 'BE');
+  assert.equal(configReads[0]?.get('marketId'), '43');
+  await trigger.click();
+  await page
+    .getByText("Customization isn't available for your country or currency. Your cart is unchanged.")
+    .filter({ visible: true })
+    .first()
+    .waitFor();
 });

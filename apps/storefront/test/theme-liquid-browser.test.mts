@@ -1073,7 +1073,11 @@ test('a product Shopify reports sold out keeps Customise visible but disabled wi
     await trigger.click({ force: true });
     await page.waitForTimeout(300);
     assert.equal(await page.locator('iframe, dialog[open]').count(), 0);
-    assert.deepEqual(configReads, []);
+    // Only the context check, which this storefront does not refuse; activation prepares nothing.
+    assert.deepEqual(
+      configReads.map((url) => new URL(url).search),
+      ['?productId=111&country=US&marketId=42'],
+    );
     // The purchase controls stay replaced: the native button would only offer the same sold-out state.
     assert.equal(await page.locator('button[name=add]').isVisible(), false);
   }
@@ -1112,6 +1116,21 @@ test('the manual block server-renders its sold-out reason and the upgrade reuses
   // The reason still leaves with the sold-out state.
   await buyer.evaluate((element) => element.removeAttribute('sold-out'));
   assert.equal(await buyer.locator(':scope > [slot="availability"]').count(), 0);
+  assert.equal(await trigger.getAttribute('aria-disabled'), null);
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+});
+
+test('the manual block drops its server-rendered Sold out when the shop refuses the Market (5.1.2)', async (t) => {
+  const html = await renderTheme(t, 'required', true, { available: false });
+  const page = await browserFixture(t);
+  await page.route('**/apps/insignia/v1/config?*', (route) =>
+    route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } }),
+  );
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', `<section>${markup}</section>`), html);
+  const buyer = page.locator('insignia-buyer:not([data-insignia-auto])');
+  await buyer.waitFor({ state: 'attached' });
+  await buyer.locator(':scope > [slot="availability"]').waitFor({ state: 'detached' });
+  const trigger = buyer.locator('button[slot="trigger"]');
   assert.equal(await trigger.getAttribute('aria-disabled'), null);
   assert.equal(await trigger.getAttribute('aria-describedby'), null);
 });

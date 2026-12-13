@@ -28,6 +28,8 @@ const contextAttributes = [
 const shadowStyle =
   '::slotted([slot="trigger"][aria-disabled="true"]){cursor:not-allowed;opacity:.5}::slotted([slot="availability"]){display:block;margin-block-start:.5em}';
 let availabilityReasons = 0;
+// Attributes that decide whether a sold-out Customise is disabled or explains an unsupported context instead.
+const marketAttributes = ['sold-out', 'repair', 'product-id', 'proxy-base', 'country', 'market-id'];
 // Every chunk the open path needs (modal, buyer, controller, frame host, frame entry and their imports), written
 // here by the build. Fetching them together replaces a chain of round trips; a source host has none.
 const openPathChunks: string = '__INSIGNIA_OPEN_PATH_CHUNKS__';
@@ -180,9 +182,42 @@ export class InsigniaBuyer extends HTMLElement {
    * Shopify reports no variant of this product for sale in the buyer's Market (the theme's `sold-out` reason). Like
    * the theme's own sold-out button, Customise stays visible and focusable but does nothing, and says why (#793).
    * A single sold-out variant does not disable it: the Designer warns and offers the product's other variants.
+   * A context the shop's Insignia refuses takes precedence (see checkMarket).
    */
   private soldOut() {
-    return this.hasAttribute('sold-out') && !this.hasAttribute('repair');
+    return this.hasAttribute('sold-out') && !this.hasAttribute('repair') && !this.marketRefused;
+  }
+  private marketRefused = false;
+  private marketCheck = 0;
+  /**
+   * Shopify also reports every variant unavailable in a Market that cannot buy the product, untracked stock
+   * included, so `sold-out` alone cannot tell that Market from a sell-out. When the shop's Insignia refuses the
+   * storefront context (UNSUPPORTED_MARKET), that refusal is the reason: Customise stays enabled and opens the
+   * localized explanation, as in any unsupported context (5.1.2). The answer comes from one session-less public
+   * config read per context, made only for a sold-out product; a failed read keeps Sold out.
+   */
+  private checkMarket() {
+    const check = ++this.marketCheck;
+    this.marketRefused = false;
+    // Attributes arrive one by one: ask once they have settled, for the final context.
+    queueMicrotask(() => {
+      const productId = this.getAttribute('product-id') ?? '';
+      if (check !== this.marketCheck || !this.isConnected || !this.soldOut() || !/^[1-9][0-9]{0,19}$/.test(productId))
+        return;
+      const apply = (refused: boolean | undefined) => {
+        if (check !== this.marketCheck || !refused) return;
+        this.marketRefused = true;
+        this.syncAvailability();
+      };
+      const answer = contextSupport({
+        proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
+        productId,
+        country: this.getAttribute('country') ?? '',
+        marketId: this.getAttribute('market-id') ?? undefined,
+      });
+      if (typeof answer === 'boolean') apply(answer);
+      else void answer.then(apply);
+    });
   }
   private quietLabel = false;
   private syncAvailability() {
@@ -225,7 +260,10 @@ export class InsigniaBuyer extends HTMLElement {
   }
   attributeChangedCallback(name: string, previous: string | null, next: string | null) {
     if (previous === next || !this.isConnected) return;
-    if (name === 'sold-out' || name === 'repair') this.syncAvailability();
+    if (marketAttributes.includes(name)) {
+      this.checkMarket();
+      this.syncAvailability();
+    }
     if (name === 'sold-out') return;
     this.generation++;
     this.cancelOpening?.();
@@ -255,6 +293,7 @@ export class InsigniaBuyer extends HTMLElement {
     this.root.replaceChildren(style, slot, availability);
     button.addEventListener('click', this.triggerClick);
     for (const event of intentEvents) button.addEventListener(event, this.triggerIntent, { passive: true });
+    this.checkMarket();
     this.syncAvailability();
   }
   private async createController(
