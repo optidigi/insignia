@@ -179,6 +179,12 @@ const ADMIN_AUTH_STAGES = [
   'ONLINE_GRANT_REUSED_SUCCEEDED',
   /** A recent installation observation was reused after its durable generation fence matched. */
   'INSTALLATION_OBSERVATION_REUSED_SUCCEEDED',
+  /** #913: a background refresh replaced a reused installation observation (`durationMs`). */
+  'INSTALLATION_REFRESH_AHEAD_SUCCEEDED',
+  /** #913: a background refresh failed; the observation expires on its own (`durationMs`). */
+  'INSTALLATION_REFRESH_AHEAD_FAILED',
+  /** #913: a background refresh found the installation no longer valid; the shop was forgotten. */
+  'INSTALLATION_REFRESH_AHEAD_REJECTED',
   'OFFLINE_BOOTSTRAP_INSTALLED_SUCCEEDED',
   'OFFLINE_BOOTSTRAP_EXISTING_SUCCEEDED',
   'OFFLINE_BOOTSTRAP_BUSY',
@@ -851,6 +857,10 @@ export interface RuntimeLogDetails {
   primaryMarketId?: string;
   authStage?: AdminAuthenticationStage;
   providerCode?: AdminProviderDiagnosticCode;
+  /** admin_authentication INSTALLATION_REFRESH_AHEAD_* only: the background refresh's duration. */
+  durationMs?: number;
+  /** admin_authentication INSTALLATION_REFRESH_AHEAD_FAILED and _REJECTED only: the bounded stage it failed at. */
+  failureStage?: AdminAuthenticationStage;
   /** admin_authentication only: the admin route template the request was for. */
   adminRoute?: AdminFailureDiagnostic['adminRoute'];
   configAction?: AdminConfigAction;
@@ -1263,9 +1273,26 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     throw new Error('Invalid authentication provider code');
   if (input.adminRoute !== undefined && !ADMIN_FAILURE_ROUTES.includes(input.adminRoute))
     throw new Error('Invalid authentication route');
+  if (
+    input.durationMs !== undefined &&
+    (!input.authStage!.startsWith('INSTALLATION_REFRESH_AHEAD_') ||
+      typeof input.durationMs !== 'number' ||
+      !Number.isFinite(input.durationMs) ||
+      input.durationMs < 0)
+  )
+    throw new Error('Invalid authentication duration');
+  if (
+    input.failureStage !== undefined &&
+    ((input.authStage !== 'INSTALLATION_REFRESH_AHEAD_FAILED' &&
+      input.authStage !== 'INSTALLATION_REFRESH_AHEAD_REJECTED') ||
+      !ADMIN_AUTH_STAGES.includes(input.failureStage))
+  )
+    throw new Error('Invalid authentication failure stage');
   return {
     authStage: input.authStage,
     ...(input.providerCode === undefined ? {} : { providerCode: input.providerCode }),
+    ...(input.failureStage === undefined ? {} : { failureStage: input.failureStage }),
+    ...(input.durationMs === undefined ? {} : { durationMs: Math.round(input.durationMs) }),
     ...(input.adminRoute === undefined ? {} : { adminRoute: input.adminRoute }),
     correlationId: input.correlationId,
     statusClass:

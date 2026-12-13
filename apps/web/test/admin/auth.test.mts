@@ -4,9 +4,11 @@ import { AdminOnlineIdentityError, INSTALLATION_READ_BUDGET_MS, MIN_INSTALLATION
 import type { AdminIdentityPort, AdminInstallation, OnlineAdminGrant } from '../../src/server/admin/auth.ts';
 import {
   ADMIN_GRANT_REUSE_MAX_MS,
+  ADMIN_INSTALLATION_REFRESH_AHEAD_MS,
   ADMIN_INSTALLATION_REUSE_MS,
   AdminAuthenticationBusyError,
   AdminInstallationReconciliationError,
+  adminAuthenticationLogRecord,
   createAdminAuthenticationCache,
   createAdminAuthenticator,
   createAdminGrantAuthenticator,
@@ -409,7 +411,8 @@ test('#435: installation reuse is bounded in time and fenced against the durable
     { now: () => clock },
   );
   await h.auth(request);
-  clock = now + ADMIN_INSTALLATION_REUSE_MS - 1;
+  // Before the refresh-ahead age, so no background refresh (#913) renews the observation.
+  clock = now + ADMIN_INSTALLATION_REFRESH_AHEAD_MS - 1;
   await h.auth(request);
   assert.equal(h.counts.read, 1);
   clock = now + ADMIN_INSTALLATION_REUSE_MS;
@@ -1163,4 +1166,453 @@ test('B4: a request that joined a failed in-flight exchange falls back to its ow
   assert.equal(required(actor).grant.token, 3);
   assert.equal(reads, 2);
   assert.equal(h.exchanges(), 2);
+});
+
+/** #913: a reused installation observation is refreshed in the background once it is
+ * ADMIN_INSTALLATION_REFRESH_AHEAD_MS old. Every read is held until the test settles it. */
+function refreshSetup(options: { syncThrow?: boolean; throwingLogger?: boolean } = {}) {
+  let clock = now;
+  let confirmed = true;
+  let session = identity.sessionId;
+  let exchangeGate: Promise<void> | undefined;
+  const reads: {
+    grant: OnlineAdminGrant;
+    budgetMs?: number;
+    resolve: (value: AdminInstallation) => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  const events: { stage: string; providerCode?: string; durationMs?: number; failureStage?: string }[] = [];
+  const counts = { exchange: 0, confirm: 0 };
+  const cache = createAdminAuthenticationCache();
+  const auth = createAdminGrantAuthenticator(
+    {
+      verifySessionToken: async () => ({ ...identity, sessionId: session, expiresAtMs: clock + 60_000 }),
+      exchangeOnlineGrant: async () => {
+        await exchangeGate;
+        counts.exchange++;
+        // Each exchange's grant is distinguishable by its expiry.
+        return { ...grant, expiresAtMs: now + 3_600_000 + counts.exchange };
+      },
+      readInstallation: (readGrant, budgetMs, readOptions) => {
+        if (options.syncThrow && readOptions?.background) throw new Error('synchronous port failure');
+        return new Promise<AdminInstallation>((resolve, reject) =>
+          reads.push({ grant: readGrant, budgetMs, resolve, reject }),
+        );
+      },
+      confirmInstallation: async () => {
+        counts.confirm++;
+        return confirmed;
+      },
+    },
+    () => clock,
+    (stage, detail) => {
+      if (options.throwingLogger && stage.startsWith('INSTALLATION_REFRESH_AHEAD_')) throw new Error('logger failed');
+      events.push({ stage, ...detail });
+    },
+    cache,
+  );
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  return {
+    cache,
+    counts,
+    events,
+    reads,
+    settle,
+    at(ms: number) {
+      clock = now + ms;
+    },
+    unconfirm() {
+      confirmed = false;
+    },
+    useSession(id: string) {
+      session = id;
+    },
+    holdExchanges() {
+      let release!: () => void;
+      exchangeGate = new Promise<void>((resolve) => (release = resolve));
+      return () => {
+        exchangeGate = undefined;
+        release();
+      };
+    },
+    async auth(options = {}) {
+      return (await auth(request, options))?.actor ?? null;
+    },
+    /** Authenticates and requires the answer without waiting for any read. */
+    async cached(options = {}) {
+      const pending = auth(request, options);
+      let answered = false;
+      void pending.then(
+        () => (answered = true),
+        () => (answered = true),
+      );
+      for (let turn = 0; !answered; turn++) {
+        assert.ok(turn < 50, 'answers from the cached observation without waiting for a read');
+        await settle();
+      }
+      return (await pending)?.actor ?? null;
+    },
+    /** Authenticates while the next read is answered with `value`. */
+    async authReading(value: AdminInstallation = installation, options = {}) {
+      const pending = auth(request, options);
+      for (let turn = 0; !reads.some((read) => !('done' in read)); turn++) {
+        assert.ok(turn < 50, 'the request reads the installation');
+        await settle();
+      }
+      const read = reads.find((entry) => !('done' in entry))!;
+      Object.assign(read, { done: true });
+      read.resolve(value);
+      return (await pending)?.actor ?? null;
+    },
+    /** Answers the oldest unanswered read. */
+    async answer(value: AdminInstallation | Error) {
+      const read = reads.find((entry) => !('done' in entry));
+      assert.ok(read, 'a read is in flight');
+      Object.assign(read, { done: true });
+      if (value instanceof Error) read.reject(value);
+      else read.resolve(value);
+      await settle();
+    },
+    open: () => reads.filter((entry) => !('done' in entry)).length,
+  };
+}
+
+test('#913: a request near the reuse limit answers from the cache and refreshes the installation in the background', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS - 1);
+  assert.ok(await h.cached());
+  assert.equal(h.reads.length, 1, 'no refresh before the refresh-ahead age');
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  // Answers at once although the refresh it starts has not been answered.
+  assert.equal(required(await h.cached()).canEdit, true);
+  assert.equal(h.open(), 1);
+  assert.equal(h.reads.at(-1)!.budgetMs, INSTALLATION_READ_BUDGET_MS);
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 400);
+  await h.answer(installation);
+  assert.deepEqual(h.events.at(-1), { stage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', durationMs: 400 });
+  // Past the original observation's limit the refreshed one (observed when the refresh started) is used.
+  h.at(ADMIN_INSTALLATION_REUSE_MS + 5_000);
+  assert.ok(await h.cached());
+  assert.equal(h.reads.length, 2);
+  // ...and it is bounded from the refresh's start, not its end.
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + ADMIN_INSTALLATION_REUSE_MS);
+  let answered = false;
+  const late = h.auth().then((actor) => {
+    answered = true;
+    return actor;
+  });
+  await h.settle();
+  assert.equal(answered, false, 'the refreshed observation expired; the request waits for its own read');
+  assert.equal(h.open(), 1);
+  await h.answer(installation);
+  assert.ok(await late);
+  assert.equal(h.counts.exchange, 1);
+  assert.ok(ADMIN_INSTALLATION_REFRESH_AHEAD_MS < ADMIN_INSTALLATION_REUSE_MS);
+});
+
+test('#913: an expired observation is never served while its refresh is still in flight', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  h.at(ADMIN_INSTALLATION_REUSE_MS);
+  let answered = false;
+  const expired = h.auth().then((actor) => {
+    answered = true;
+    return actor;
+  });
+  await h.settle();
+  assert.equal(answered, false, 'waits for a read instead of using the expired observation');
+  assert.equal(h.open(), 2, 'reads for itself exactly as before, without joining the background refresh');
+  // The late refresh is superseded: it neither answers the request nor is cached.
+  await h.answer(installation);
+  assert.equal(answered, false);
+  assert.equal(h.cache.installations.size, 0);
+  // The request's own read finds the app uninstalled.
+  await h.answer({ ...installation, active: false });
+  assert.equal(await expired, null);
+  assert.equal(h.cache.installations.size, 0);
+});
+
+// Defensive: production's read fails rather than return an inactive or mismatched installation
+// (see the next test), but a refreshed observation is held to the same checks as an inline one.
+test('#913: a refreshed observation that fails the installation checks drops the shop and its grants', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  assert.equal(h.cache.size().grants, 1);
+  await h.answer({ ...installation, active: false });
+  assert.deepEqual(h.events.at(-1), {
+    stage: 'INSTALLATION_REFRESH_AHEAD_REJECTED',
+    failureStage: 'CURRENT_INSTALLATION_MISSING_OR_INACTIVE',
+    durationMs: 0,
+  });
+  assert.deepEqual(h.cache.size(), { grants: 0, installations: 0 });
+  // Still inside the cached observation's 30 s: the request reads again and is refused.
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 1_000);
+  assert.equal(await h.authReading({ ...installation, active: false }), null);
+  // A refreshed installation with another identity is rejected the same way.
+  h.at(60_000);
+  assert.ok(await h.authReading());
+  h.at(60_000 + ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  await h.answer({ ...installation, trustedInstallationId: 'reinstalled' });
+  assert.equal(h.events.at(-1)!.stage, 'INSTALLATION_REFRESH_AHEAD_REJECTED');
+  assert.equal(h.cache.installations.size, 0);
+});
+
+test('#913: a scope change seen by the refresh applies to the next request', async () => {
+  const h = refreshSetup();
+  assert.equal(required(await h.authReading()).canEdit, true);
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  await h.answer({ ...installation, grantedScopes: ['read_products'] });
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 1);
+  const actor = required(await h.cached());
+  assert.equal(actor.canRead, true);
+  assert.equal(actor.canEdit, false);
+});
+
+test('#913: a failed refresh keeps the observation only until its limit and is not retried per request', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 250);
+  await h.answer(new AdminInstallationReconciliationError('UNINSTALL_ENROLLMENT_FAILED', { providerCode: 'HTTP_429' }));
+  assert.deepEqual(h.events.at(-1), {
+    stage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'UNINSTALL_ENROLLMENT_FAILED',
+    providerCode: 'HTTP_429',
+    durationMs: 250,
+  });
+  // The failure neither drops nor extends the observation, and starts no second refresh.
+  h.at(ADMIN_INSTALLATION_REUSE_MS - 1);
+  assert.ok(await h.cached());
+  assert.equal(h.reads.length, 2);
+  h.at(ADMIN_INSTALLATION_REUSE_MS);
+  assert.ok(await h.authReading());
+  assert.equal(h.reads.length, 3);
+});
+
+test('#913: concurrent requests start one refresh; idle sessions start none', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 2_000);
+  const actors = await Promise.all(Array.from({ length: 5 }, () => h.cached()));
+  assert.ok(actors.every(Boolean));
+  assert.equal(h.reads.length, 2);
+  await h.answer(installation);
+  // Nothing refreshes without requests: no timer keeps reading Shopify for an open, idle page.
+  h.at(10 * 60_000);
+  await h.settle();
+  assert.equal(h.reads.length, 2);
+  assert.ok(await h.authReading());
+  assert.equal(h.reads.length, 3);
+});
+
+test('#913: fresh requests and refreshes superseded by the durable fence do not refresh or re-cache', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.authReading(installation, { fresh: true }));
+  assert.equal(h.reads.length, 2, 'a fresh request reads for itself and starts no refresh');
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS * 2);
+  assert.ok(await h.cached());
+  assert.equal(h.open(), 1);
+  // The durable installation changes while the refresh is in flight.
+  h.unconfirm();
+  const refused = h.auth();
+  await h.settle();
+  assert.equal(h.cache.installations.size, 0);
+  await h.answer(installation);
+  assert.equal(h.cache.installations.size, 0, 'the superseded refresh is not cached');
+  await h.answer({ ...installation, active: false });
+  assert.equal(await refused, null);
+});
+
+test('#913: after an uninstall the refresh fails and the durable fence or the 30 s bound still decides', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  // Production's read refuses a changed installation (or Shopify refuses the token) instead of
+  // returning it inactive: the refresh fails and the observation is kept, not dropped.
+  await h.answer(new AdminInstallationReconciliationError('INSTALLATION_BOOTSTRAP_STALE_STATE'));
+  assert.deepEqual(h.events.at(-1), {
+    stage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
+    durationMs: 0,
+  });
+  assert.equal(h.cache.size().installations, 1);
+  // Once the uninstall is recorded durably, the fence refuses the observation and the request reads.
+  h.unconfirm();
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 1_000);
+  assert.equal(await h.authReading({ ...installation, active: false }), null);
+});
+
+test('#913: the refresh reads with the grant of the request that started it', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  const first = h.reads[0]!.grant;
+  // Another staff session of the shop exchanges a newer grant and reuses the observation.
+  h.useSession('session-other');
+  h.at(1_000);
+  assert.ok(await h.cached());
+  assert.equal(h.counts.exchange, 2);
+  h.useSession(identity.sessionId);
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  assert.equal(h.reads.length, 2);
+  assert.equal(h.reads[1]!.grant, first);
+});
+
+test('#913: a refresh whose port throws synchronously or whose logging fails never fails a request', async () => {
+  const sync = refreshSetup({ syncThrow: true });
+  assert.ok(await sync.authReading());
+  sync.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await sync.cached());
+  await sync.settle();
+  assert.deepEqual(sync.events.at(-1), {
+    stage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'INSTALLATION_PROVIDER_READ_FAILED',
+    durationMs: 0,
+  });
+  const unhandled: unknown[] = [];
+  const record = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', record);
+  try {
+    const logging = refreshSetup({ throwingLogger: true });
+    assert.ok(await logging.authReading());
+    logging.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+    assert.ok(await logging.cached());
+    await logging.answer(installation);
+    await logging.settle();
+    assert.equal(
+      logging.cache.installations.get(identity.shop)!.observedAtMs,
+      now + ADMIN_INSTALLATION_REFRESH_AHEAD_MS,
+    );
+  } finally {
+    process.off('unhandledRejection', record);
+  }
+  assert.deepEqual(unhandled, []);
+});
+
+test('a read that observes another installation revokes the reused grants of the shop', async () => {
+  // Inline: the expired observation is replaced by one of a new generation.
+  const inline = refreshSetup();
+  assert.ok(await inline.authReading());
+  inline.at(ADMIN_INSTALLATION_REUSE_MS);
+  assert.ok(await inline.authReading({ ...installation, installationGeneration: '2' }));
+  assert.equal(inline.cache.size().grants, 0);
+  assert.ok(await inline.cached());
+  assert.equal(inline.counts.exchange, 2, 'the next request exchanges again');
+  // The same observation again revokes nothing.
+  inline.at(ADMIN_INSTALLATION_REUSE_MS * 2);
+  assert.ok(await inline.authReading({ ...installation, installationGeneration: '2' }));
+  assert.equal(inline.cache.size().grants, 1);
+  // Background: the refresh observes a reinstalled installation.
+  const background = refreshSetup();
+  assert.ok(await background.authReading());
+  background.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await background.cached());
+  await background.answer({ ...installation, installationId: 'next', trustedInstallationId: 'next' });
+  assert.equal(background.events.at(-1)!.stage, 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED');
+  assert.deepEqual(background.cache.size(), { grants: 0, installations: 1 });
+});
+
+test('#913: authentication log records keep bounded fields and warn on provider codes or installation mismatches', () => {
+  const id = '01234567-89ab-4cde-8123-456789abcdef';
+  assert.deepEqual(adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', id, { durationMs: 412 }), {
+    level: 'info',
+    details: { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', correlationId: id, durationMs: 412 },
+  });
+  assert.deepEqual(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', id, {
+      failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
+      durationMs: 9,
+    }),
+    {
+      level: 'warn',
+      details: {
+        authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+        correlationId: id,
+        failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
+        durationMs: 9,
+      },
+    },
+  );
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', id, { failureStage: 'TENANT_READ_FAILED' }).level,
+    'info',
+  );
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_REJECTED', id, {
+      failureStage: 'CURRENT_INSTALLATION_ID_MISMATCH',
+    }).level,
+    'warn',
+  );
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_PROVIDER_READ_FAILED', id, { providerCode: 'HTTP_429' }).level,
+    'warn',
+  );
+  assert.deepEqual(adminAuthenticationLogRecord('AUTHENTICATION_SUCCEEDED', id), {
+    level: 'info',
+    details: { authStage: 'AUTHENTICATION_SUCCEEDED', correlationId: id },
+  });
+});
+
+test('#913: an observation dropped while its request was exchanging starts no refresh', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  // A new staff session reuses the observation, then waits for its own exchange...
+  h.useSession('session-other');
+  const release = h.holdExchanges();
+  const waiting = h.auth();
+  await h.settle();
+  // ...while the shop's facts are dropped (here, by a refresh-free forget such as a failed fence).
+  h.cache.forgetShop(identity.shop);
+  release();
+  assert.ok(await waiting);
+  await h.settle();
+  assert.equal(h.reads.length, 1, 'no read for an observation that is no longer cached');
+});
+
+test('a fresh request that observes another installation revokes the reused grants of the shop', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  assert.equal(h.cache.size().grants, 1);
+  h.at(1_000);
+  assert.ok(await h.authReading({ ...installation, installationGeneration: '2' }, { fresh: true }));
+  assert.equal(h.cache.size().grants, 0);
+});
+
+test('a request that finishes after another recorded the installation change keeps grants exchanged since', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REUSE_MS);
+  // B (fresh) and A (its observation expired) both start while generation 1 is cached.
+  const b = h.auth({ fresh: true });
+  await h.settle();
+  const a = h.auth();
+  await h.settle();
+  assert.equal(h.open(), 2);
+  // B observes the reinstall first and revokes the shop's grants.
+  await h.answer({ ...installation, installationGeneration: '2' });
+  assert.ok(await b);
+  assert.equal(h.cache.size().grants, 0);
+  // C reuses generation 2 and exchanges a new grant.
+  h.useSession('session-c');
+  assert.ok(await h.cached());
+  assert.equal(h.cache.size().grants, 1);
+  // A finishes with the same generation 2: nothing changed since, so C's grant stays.
+  await h.answer({ ...installation, installationGeneration: '2' });
+  assert.ok(await a);
+  assert.equal(h.cache.size().grants, 1);
+  const exchanges = h.counts.exchange;
+  assert.ok(await h.cached());
+  assert.equal(h.counts.exchange, exchanges);
 });

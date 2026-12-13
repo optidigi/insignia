@@ -311,6 +311,52 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
     }),
   );
   assert.doesNotMatch(output, /SECRET/);
+  // #913: a background installation refresh reports its duration in whole milliseconds; nothing else does.
+  output = '';
+  logger.warn('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    providerCode: 'HTTP_429',
+    durationMs: 612.4,
+    correlationId: String(record.correlationId),
+  });
+  const refresh = parseRecord(output.trim());
+  assert.equal(refresh.durationMs, 612);
+  output = '';
+  logger.warn('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'INSTALLATION_BOOTSTRAP_STALE_STATE',
+    durationMs: 3,
+    correlationId: String(record.correlationId),
+  });
+  assert.equal(parseRecord(output.trim()).failureStage, 'INSTALLATION_BOOTSTRAP_STALE_STATE');
+  output = '';
+  logger.warn('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_REJECTED',
+    failureStage: 'CURRENT_INSTALLATION_MISSING_OR_INACTIVE',
+    durationMs: 3,
+    correlationId: String(record.correlationId),
+  });
+  assert.equal(parseRecord(output.trim()).failureStage, 'CURRENT_INSTALLATION_MISSING_OR_INACTIVE');
+  assert.equal(refresh.statusClass, 'failure');
+  output = '';
+  logger.info('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED',
+    durationMs: 0,
+    correlationId: String(record.correlationId),
+  });
+  assert.equal(parseRecord(output.trim()).statusClass, 'success');
+  for (const invalid of [
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', durationMs: -1 },
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', durationMs: Number.NaN },
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_REJECTED', durationMs: 'SECRET' },
+    { authStage: 'AUTHENTICATION_SUCCEEDED', durationMs: 5 },
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_FAILED', failureStage: 'Stale: SECRET' },
+    { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', failureStage: 'TENANT_READ_FAILED' },
+  ])
+    assert.throws(() =>
+      // @ts-expect-error Deliberately invalid durations.
+      logger.info('admin_authentication', { ...invalid, correlationId: String(record.correlationId) }),
+    );
   for (const stage of [
     'BEARER_MISSING',
     'BEARER_MALFORMED',
