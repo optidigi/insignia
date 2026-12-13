@@ -740,6 +740,12 @@ The billing step directs reviewers back to Settings → Billing if Shopify retur
 after approval.
 The listing remained a draft and the submission action was untouched.
 
+On 13 December, a v2 draft replaced the unfilled 10 December template after an independent walkthrough failed it. It is in private operator custody at `~/tmp/insignia-shopify-review-2026-12-10/reviewer-instructions-v2.md` on the operator host. It is pending owner review and has not been pasted into Shopify or submitted. The draft records what was verified read-only:
+
+- The reviewer storefront is `insignia-rewrite-dev`. It serves the production `1293353353217` assets, has only a United States Market and shows no country selector.
+- On the reviewer product, the Designer labels match the draft, and Placement 1 adds USD 5.00 to the USD 10.00 base.
+- On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the [10 December result](#10-december-staging-verification) and needs an owner decision before resubmission.
+
 ### Final reviewer rehearsal
 
 On 29 November, the saved instructions unlocked the USD reviewer storefront on
