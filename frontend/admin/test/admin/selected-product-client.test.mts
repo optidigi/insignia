@@ -1635,7 +1635,8 @@ test('a status read that observed the product before its create commits does not
   const view = await client.publish(setup);
   assert.equal(denied, 0);
   assert.equal(view.config?.publication.state, 'ACTIVE');
-  assert.deepEqual(sent.slice(1), ['POST create', 'PUT save', 'GET config', 'POST publish', 'GET config']);
+  // A save answer without its view is read back; the 202 ACTIVE answer for this revision needs no read (#656).
+  assert.deepEqual(sent.slice(1), ['POST create', 'PUT save', 'GET config', 'POST publish']);
   assert.equal(await reading, null, 'the observation from before the write is discarded');
   assert.equal(client.hasPending(), false);
 });
@@ -1703,5 +1704,363 @@ test('a status read sent after the create still closes the editor on another con
     await assert.rejects(client.publish(setup), /no longer available/);
     assert.equal(denied, 1);
     assert.deepEqual(server.sent, ['POST create', 'PUT save'], 'the save already sent is not followed by a publish');
+  }
+});
+
+/** #656 S6: a configured product whose save answers with its saved view when asked (X-Insignia-Save-Result: view),
+ * and whose publish answers `answer`. Every request is logged, reads included. */
+function viewSavingServer(
+  answer: { kind: 'accepted'; state: string; revisionId?: string } = {
+    kind: 'accepted',
+    state: 'ACTIVE',
+    revisionId: 'new-revision',
+  },
+  options: { saveView?: (view: ReturnType<typeof configView>) => unknown; readback?: (version: string) => unknown } = {},
+) {
+  const log: string[] = [];
+  const saveHeaders: (string | null)[] = [];
+  let version = '1';
+  let published = false;
+  const serverView = () => {
+    const view = configView(version, published && answer.state === 'ACTIVE' ? 'ACTIVE' : 'DRAFT');
+    if (published) {
+      Object.assign(view.config.publication, {
+        state: answer.state,
+        revisionId: 'new-revision',
+        activeRevisionId: answer.state === 'ACTIVE' ? 'new-revision' : null,
+        sourceDraftVersion: version,
+        requestKey: `${key}:publish`,
+      });
+    }
+    return view;
+  };
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) {
+      log.push('GET preferences');
+      return preferences;
+    }
+    if (!init) {
+      log.push('GET config');
+      return options.readback ? options.readback(version) : serverView();
+    }
+    const body = JSON.parse(String(init.body));
+    log.push(`${init.method} ${body.action}`);
+    if (body.action === 'save') {
+      saveHeaders.push(new Headers(init.headers).get('X-Insignia-Save-Result'));
+      version = String(Number(version) + 1);
+      const view = serverView();
+      return { kind: 'saved', draftVersion: version, view: options.saveView ? options.saveView(view) : view };
+    }
+    if (body.action === 'reconcile') return { kind: 'resolved', publicationRecorded: true };
+    published = true;
+    return answer;
+  };
+  return { request, log, saveHeaders, serverView };
+}
+
+test('#656: Publish sends the save and then the publish, with no read in between or after a 202 ACTIVE answer', async () => {
+  const f = fixture();
+  const server = viewSavingServer();
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  server.log.length = 0;
+  const view = await client.publish(setup);
+  assert.deepEqual(server.log, ['PUT save', 'POST publish']);
+  assert.deepEqual(server.saveHeaders, ['view'], 'the save asks for its saved view');
+  assert.equal(view.config?.draftVersion, '2');
+  assert.equal(view.config?.publication.state, 'ACTIVE');
+  assert.equal(view.config?.publication.revisionId, 'new-revision');
+  assert.equal(view.config?.publication.activeRevisionId, 'new-revision');
+  assert.equal(view.config?.publication.sourceDraftVersion, '2');
+  assert.equal(view.config?.publication.requestKey, `${key}:publish`);
+  assert.deepEqual(view.config?.publishedSetup, setup, 'the published setup is the saved one the server published');
+  assert.equal(client.hasPending(), false, 'the authoritative answer settles the publish');
+});
+
+test('#656: a plain save that answers with its view sends no readback', async () => {
+  const f = fixture();
+  const server = viewSavingServer();
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  server.log.length = 0;
+  const view = await client.save(setup);
+  assert.deepEqual(server.log, ['PUT save']);
+  assert.equal(view.config?.draftVersion, '2');
+  assert.equal(client.hasPending(), false);
+  assert.equal(client.isUnverified(), false);
+});
+
+test('#656: a saved view that shows another save, or blocked eligibility, stops before any publish, with no readback', async () => {
+  for (const change of ['newer save', 'eligibility'] as const) {
+    const f = fixture();
+    const server = viewSavingServer(undefined, {
+      saveView: (view) =>
+        change === 'newer save'
+          ? { ...view, config: { ...view.config, draftVersion: '7' } }
+          : { ...view, config: { ...view.config, publishEligibility: { allowed: false, reason: 'Plan required' } } },
+    });
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    await client.load();
+    server.log.length = 0;
+    await assert.rejects(client.publish(setup), change === 'newer save' ? /Inherited defaults changed/ : /Plan required/);
+    assert.deepEqual(server.log, ['PUT save'], change);
+    assert.equal(client.hasPending(), false, change);
+  }
+});
+
+test('#656: a publish answer other than ACTIVE for this revision reads the product back and never shows it published', async () => {
+  for (const answer of [
+    { kind: 'accepted' as const, state: 'CONFLICT', revisionId: 'new-revision' },
+    { kind: 'accepted' as const, state: 'OPERATOR_HOLD', revisionId: 'new-revision' },
+    { kind: 'accepted' as const, state: 'RESTORATION_CONFLICT', revisionId: 'new-revision' },
+    { kind: 'accepted' as const, state: 'FAILED', revisionId: 'new-revision' },
+    // An answer without its revision cannot identify this request: only the read can settle it.
+    { kind: 'accepted' as const, state: 'ACTIVE' },
+  ]) {
+    const f = fixture();
+    const server = viewSavingServer(answer);
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      request: server.request,
+      newKey: () => key,
+      wait: async () => {},
+    });
+    await client.load();
+    server.log.length = 0;
+    const view = await client.publish(setup);
+    assert.deepEqual(server.log.slice(0, 3), ['PUT save', 'POST publish', 'GET config'], answer.state);
+    assert.equal(view.config?.publication.state, answer.state, 'the server read decides');
+    if (answer.state !== 'ACTIVE') {
+      assert.notEqual(view.config?.publication.activeRevisionId, 'new-revision');
+      assert.equal(client.hasPending(), answer.state !== 'FAILED', `${answer.state}: custody follows the read`);
+    }
+  }
+});
+
+test('#656: a 202 ACTIVE for a revision the read later contradicts is settled only by that answer, never by an older read', async () => {
+  const f = fixture();
+  // A save view from before this publish (an older ACTIVE revision) must not stand in for the answer.
+  const server = viewSavingServer(undefined, { saveView: () => configView('2', 'ACTIVE') });
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  const view = await client.publish(setup);
+  assert.equal(view.config?.publication.revisionId, 'new-revision');
+  assert.equal(view.config?.publication.activeRevisionId, 'new-revision');
+});
+
+test('#656: the status read after a publish settled by its answer adopts the server view', async () => {
+  const f = fixture();
+  const server = viewSavingServer();
+  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  await client.load();
+  await client.publish(setup);
+  const fresh = await client.peek();
+  assert.ok(fresh);
+  assert.equal(client.adoptObservation(fresh), true);
+  assert.equal(fresh.config?.publication.state, 'ACTIVE');
+  assert.equal(client.hasPending(), false);
+});
+
+test('#656: a save during the status read after a settled publish wins; the late read is discarded', async () => {
+  const f = fixture();
+  const server = viewSavingServer();
+  let hold = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: (() => {
+      let n = 0;
+      return () => `11111111-1111-4111-8111-11111111111${n++}`;
+    })(),
+    request: async (path, init) => {
+      if (hold && !init && path.endsWith('config')) {
+        hold = false;
+        const stale = server.serverView();
+        await gate;
+        return stale;
+      }
+      return server.request(path, init);
+    },
+  });
+  await client.load();
+  await client.publish(setup);
+  hold = true;
+  const reading = client.peek();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const saved = await client.save({ ...setup, product: { ...setup.product, title: 'Renamed' } });
+  assert.equal(saved.config?.draftVersion, '3');
+  release();
+  const late = await reading;
+  assert.equal(late, null, 'a write overtook the read');
+  assert.equal(client.adoptObservation(late), false);
+  // The next save builds on the newer save, not on the discarded read.
+  server.log.length = 0;
+  const next = await client.save({ ...setup, product: { ...setup.product, title: 'Renamed again' } });
+  assert.equal(next.config?.draftVersion, '4');
+});
+
+test('#656: a failed status read after a settled publish leaves it published, and the next save builds on it', async () => {
+  const f = fixture();
+  const server = viewSavingServer();
+  let fail = false;
+  const bodies: Record<string, unknown>[] = [];
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: (() => {
+      let n = 0;
+      return () => `11111111-1111-4111-8111-11111111111${n++}`;
+    })(),
+    request: async (path, init) => {
+      if (fail && !init && path.endsWith('config')) throw Object.assign(new Error('Unavailable'), { status: 503 });
+      if (init) bodies.push(JSON.parse(String(init.body)));
+      return server.request(path, init);
+    },
+  });
+  await client.load();
+  await client.publish(setup);
+  fail = true;
+  await assert.rejects(client.peek(), /Unavailable/);
+  assert.equal(client.hasPending(), false);
+  fail = false;
+  await client.save({ ...setup, product: { ...setup.product, title: 'Renamed' } });
+  assert.equal(bodies.at(-1)?.draftVersion, '2', 'the save after the publish uses the published draft version');
+});
+
+test('#656: a Retry after another tab saved a newer draft reads the product back instead of settling from the answer', async () => {
+  const f = fixture();
+  const log: string[] = [];
+  let version = '1';
+  let lose = true;
+  let published = false;
+  const otherSetup = { ...setup, product: { ...setup.product, title: 'Saved in another tab' } };
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) return preferences;
+    if (!init) {
+      log.push('GET config');
+      const view = configView(version, published ? 'ACTIVE' : 'DRAFT');
+      if (version === '3') view.config.draft = { ...draft, selectedSetup: otherSetup };
+      if (published)
+        Object.assign(view.config.publication, {
+          revisionId: 'new-revision',
+          activeRevisionId: 'new-revision',
+          sourceDraftVersion: '2',
+          requestKey: `${key}:publish`,
+        });
+      return view;
+    }
+    const body = JSON.parse(String(init.body));
+    log.push(`${init.method} ${body.action}`);
+    if (body.action === 'save') {
+      version = '2';
+      return { kind: 'saved', draftVersion: '2', view: configView('2') };
+    }
+    if (body.action === 'reconcile') return { kind: 'resolved', publicationRecorded: true };
+    if (lose) {
+      lose = false;
+      throw Object.assign(new Error('Reply lost'), { status: 503 });
+    }
+    published = true;
+    // The stored result for this key: the revision published from draft version 2.
+    return { kind: 'accepted', state: 'ACTIVE', revisionId: 'new-revision' };
+  };
+  const first = createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
+  await first.load();
+  await assert.rejects(first.publish(setup), /Reply lost/);
+  assert.equal(first.hasPendingPublication(), true);
+  // Another tab saves draft version 3; the merchant reloads and retries the recorded publish.
+  version = '3';
+  const reloaded = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request,
+    newKey: () => {
+      throw new Error('Must reuse original identity');
+    },
+  });
+  await reloaded.load();
+  log.length = 0;
+  const view = await reloaded.retry();
+  assert.deepEqual(log, ['POST publish', 'GET config'], 'the editor no longer holds the saved draft: read it back');
+  assert.equal(view.config?.draftVersion, '3');
+  assert.deepEqual(view.config?.draft, { ...draft, selectedSetup: otherSetup }, 'the newer draft is kept as read');
+  assert.equal(view.config?.publication.sourceDraftVersion, '2');
+  assert.equal(reloaded.hasPending(), false, 'the read settles the recorded request');
+});
+
+test('#656: a Retry whose ACTIVE answer names another revision than the one recorded for its key reads the product back', async () => {
+  const f = fixture();
+  const log: string[] = [];
+  let answer: { state: string; revisionId: string } = { state: 'REMOTE_PENDING', revisionId: 'new-revision' };
+  let published = false;
+  const request = async (path: string, init?: RequestInit) => {
+    if (path.endsWith('preferences')) return preferences;
+    if (!init) {
+      log.push('GET config');
+      const view = configView(published ? '2' : '1');
+      if (published)
+        Object.assign(view.config.publication, {
+          state: 'REMOTE_PENDING',
+          revisionId: 'new-revision',
+          sourceDraftVersion: '2',
+          requestKey: `${key}:publish`,
+        });
+      return view;
+    }
+    const body = JSON.parse(String(init.body));
+    log.push(`${init.method} ${body.action}`);
+    if (body.action === 'save') return { kind: 'saved', draftVersion: '2', view: configView('2') };
+    published = true;
+    return { kind: 'accepted', ...answer };
+  };
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request,
+    newKey: () => key,
+    now: (() => {
+      let clock = 0;
+      return () => (clock += 10 * 60_000);
+    })(),
+    wait: async () => {},
+  });
+  await client.load();
+  await assert.rejects(client.publish(setup), /still in progress/);
+  const stored = JSON.parse(f.storage.getItem(`insignia:selected-product-write:v1:${preferences.shop}:${product.id}`)!);
+  assert.equal(stored.acceptedRevisionId, 'new-revision');
+  answer = { state: 'ACTIVE', revisionId: 'other-revision' };
+  log.length = 0;
+  const view = await client.retry().catch((error: unknown) => error);
+  assert.deepEqual(log.slice(0, 2), ['POST publish', 'GET config'], 'an answer for another revision is read back');
+  assert.notEqual(
+    (view as { config?: { publication: { activeRevisionId: string | null } } }).config?.publication.activeRevisionId,
+    'other-revision',
+    'never shown published from that answer',
+  );
+});
+
+test('#656: a saved view naming another product or installation stops the publish before it is sent', async () => {
+  for (const changed of ['product', 'installation'] as const) {
+    const f = fixture();
+    const server = viewSavingServer(undefined, {
+      saveView: (view) =>
+        changed === 'product'
+          ? { ...view, product: { ...view.product, id: 'gid://shopify/Product/222' } }
+          : { ...view, config: { ...view.config, installationGeneration: '2' } },
+    });
+    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    await client.load();
+    server.log.length = 0;
+    await assert.rejects(
+      client.publish(setup),
+      changed === 'product' ? /Product identity changed/ : /Product installation changed/,
+    );
+    assert.deepEqual(server.log, ['PUT save'], `${changed}: no publish request`);
+    if (changed === 'installation') await assert.rejects(client.load(), /no longer available/, 'the editor is disposed');
   }
 });
