@@ -459,6 +459,11 @@ for (const engine of [chromium, firefox])
       request.url().startsWith('https://preview.example/'),
     );
     await page.evaluate(async () => {
+      // Registered before the host's own listener, so it sees the frame's report in the same dispatch.
+      window.addEventListener('message', (event) => {
+        if (event.data?.type === 'insignia:designer:preview-failed')
+          (window as { previewFailureReported?: boolean } & Window).previewFailureReported = true;
+      });
       await customElements.whenDefined('insignia-buyer');
       document.body.innerHTML =
         '<button id="theme-focus">Theme</button><insignia-buyer product-id="111"></insignia-buyer>';
@@ -466,7 +471,13 @@ for (const engine of [chromium, firefox])
     });
     await page.locator('insignia-buyer button').hover();
     await failed;
-    await page.waitForLoadState('networkidle', { timeout: 3000 });
+    // The host has handled the frame's failure report once this resolves; a refresh would read the
+    // configuration again within the quiet window. Counting only those reads, not page-wide
+    // `networkidle`, keeps unrelated traffic from failing the test (Firefox CI, #921).
+    await page.waitForFunction(
+      () => (window as { previewFailureReported?: boolean } & Window).previewFailureReported === true,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1000));
     assert.equal(reads, 1, 'new signed URLs must not turn a prepared failed photo into a refresh loop');
     assert.equal(await page.locator('dialog:modal').count(), 0);
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'theme-focus');

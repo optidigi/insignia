@@ -112,11 +112,13 @@ for (const engine of [chromium, firefox])
       await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
     });
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt`);
+    // The waits below target the rendered Designer; `load` would also wait for every subresource of
+    // the srcdoc frame, which timed out in Firefox CI (#921).
+    await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt`, { waitUntil: 'domcontentloaded' });
     const frame = page.frameLocator('dialog > iframe');
     const documentLanguage = () =>
       page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang);
-    await frame.locator('.app[lang="de"]').waitFor({ timeout: 10000 });
+    await frame.locator('.app[lang="de"]').waitFor();
     assert.equal(await documentLanguage(), 'de', 'screen readers read the srcdoc document in the Designer language');
     assert.equal(await page.evaluate(() => document.documentElement.lang), '', 'the host page keeps its own language');
 
@@ -155,7 +157,7 @@ for (const engine of [chromium, firefox])
     assert.equal(await documentLanguage(), 'de');
 
     // A repair-only frame has no Designer to mirror its language; the srcdoc carries a baseline.
-    await page.goto(`http://127.0.0.1:${serverPort(server)}/products/repair`);
-    await page.frameLocator('dialog > iframe').locator('body > *').first().waitFor({ timeout: 10000 });
+    await page.goto(`http://127.0.0.1:${serverPort(server)}/products/repair`, { waitUntil: 'domcontentloaded' });
+    await page.frameLocator('dialog > iframe').locator('body > *').first().waitFor();
     assert.equal(await documentLanguage(), 'de', 'repair-only frame language');
   });
