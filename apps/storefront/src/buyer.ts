@@ -5,6 +5,7 @@ import {
   type BuyerSessionGrant,
   type BuyerSessionStorage,
   forgetBuyerSession,
+  proxyBasePattern,
   readBuyerSession,
   sharedBuyerStorage,
   withBuyerSessionLock,
@@ -115,7 +116,7 @@ export function createBuyerApi({
   /** Where the session capability lives; by default the store every tab shares (buyer-session.ts). */
   storage?: BuyerSessionStorage;
 }) {
-  if (!/^\/(?:[A-Za-z0-9_-]+\/)*apps\/[a-z0-9-]{1,64}$/.test(proxyBase) || !/^[1-9][0-9]{0,19}$/.test(productId))
+  if (!proxyBasePattern.test(proxyBase) || !/^[1-9][0-9]{0,19}$/.test(productId))
     throw new Error('Buyer configuration unavailable');
   let session: Promise<Session> | undefined;
   /** Capability of the session this instance last used. */

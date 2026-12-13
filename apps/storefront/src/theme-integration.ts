@@ -1,3 +1,5 @@
+import { proxyBasePattern } from './buyer-session';
+
 const idPattern = /^[1-9][0-9]{0,19}$/;
 const contextAttributes = [
   'proxy-base',
@@ -185,7 +187,7 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
   const abort = new AbortController();
   const interactionTriggers = new WeakSet<HTMLButtonElement>();
   const proxy = host.getAttribute('proxy-base') ?? '/apps/insignia';
-  if (!/^\/(?:[A-Za-z0-9_-]+\/)*apps\/[a-z0-9-]{1,64}$/.test(proxy)) return () => {};
+  if (!proxyBasePattern.test(proxy)) return () => {};
   const mainId = host.getAttribute('product-id') ?? '';
   const variants = new Set((host.getAttribute('variant-ids') ?? '').split(',').filter((id) => idPattern.test(id)));
   if (idPattern.test(mainId) && host.hasAttribute('known-required')) eligibility.set(mainId, true);

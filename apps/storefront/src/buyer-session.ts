@@ -19,6 +19,9 @@ export function sharedBuyerStorage(): Storage | undefined {
   }
 }
 
+/** A same-origin App Proxy mount (`/apps/<prefix>`, optionally under a locale root); every buyer request uses one. */
+export const proxyBasePattern = /^\/(?:[A-Za-z0-9_-]+\/)*apps\/[a-z0-9-]{1,64}$/;
+
 export function buyerSessionKey(proxyBase: string): string {
   return `insignia-buyer-session:${proxyBase.slice(proxyBase.lastIndexOf('/apps/'))}`;
 }

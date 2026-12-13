@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { chromium, firefox } from 'playwright';
+import { chromium, firefox, type Page } from 'playwright';
+import type { Plugin } from 'vite';
+import type { BuyerConfig } from '../src/buyer.ts';
 import { createStorefrontTestServer, serverPort } from './support.mts';
 
-async function fixture(t: TestContext, engine: typeof chromium = chromium) {
-  const server = await createStorefrontTestServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } });
+async function fixture(t: TestContext, engine: typeof chromium = chromium, plugins: Plugin[] = []) {
+  const server = await createStorefrontTestServer({
+    plugins,
+    server: { host: '127.0.0.1', port: 0, strictPort: true },
+  });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   t.after(async () => {
     await browser?.close();
@@ -585,7 +590,8 @@ test('the sticky copy of a sold-out Customise is disabled without a visible reas
   await trigger.click({ force: true });
   await page.waitForTimeout(300);
   assert.equal(await page.locator('dialog[open], iframe').count(), 0);
-  assert.deepEqual(configReads, []);
+  // Only the context check: a failed read is no refusal, so Sold out stays.
+  assert.equal(configReads.length, 1);
   await buyer.evaluate((element) => element.removeAttribute('sold-out'));
   assert.equal(await trigger.getAttribute('aria-disabled'), null);
   assert.equal(await trigger.getAttribute('aria-label'), null);
@@ -635,7 +641,12 @@ test('a sold-out product keeps a disabled Customise across variant changes and e
   assert.equal(await page.locator('#configured insignia-buyer').count(), 1);
   assert.equal(await trigger.getAttribute('aria-disabled'), 'true', 'Every variant is still sold out');
   assert.equal(await page.locator('dialog[open], iframe').count(), 0);
-  assert.deepEqual(configReads, []);
+  // Only the one context check (#793 vs 5.1.2): a failed read is no refusal, and no click or variant change opens
+  // or prepares the Designer.
+  assert.deepEqual(
+    configReads.map((url) => new URL(url).search),
+    ['?productId=111&country=US&marketId=42'],
+  );
   // A theme re-render that no longer reports the product sold out enables Customise in place.
   await page.evaluate(() => document.querySelector('#configured insignia-buyer')?.removeAttribute('sold-out'));
   assert.equal(await trigger.getAttribute('aria-disabled'), null);
@@ -645,4 +656,252 @@ test('a sold-out product keeps a disabled Customise across variant changes and e
   await trigger.click();
   await configRead;
   await page.waitForFunction(() => document.querySelector('dialog[open]') !== null);
+});
+
+test('a sold-out Customise in a Market the shop refuses shows the refusal instead of Sold out (5.1.2)', async (t) => {
+  const page = await fixture(t);
+  // Shopify reports every variant unavailable in a Market with no fulfilment for the product, untracked stock
+  // included, so `product.available` alone cannot tell that Market apart from a real sell-out.
+  const configReads: URLSearchParams[] = [];
+  await page.route('**/apps/insignia/v1/config?*', (route) => {
+    configReads.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } });
+  });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `
+      <product-form-component data-product-id="111"><form id="configured" action="/cart/add">
+        <input name="id" value="101"><button type="submit" name="add" class="button" disabled>Sold out</button>
+      </form></product-form-component>
+      <sticky-add-to-cart data-product-id="111">
+        <button class="sticky-add-to-cart__button" disabled>Sold out</button>
+      </sticky-add-to-cart>
+      <insignia-theme-integration product-id="111" variant-ids="101,102" unavailable-variant-ids="101,102" sold-out="Sold out"
+        known-required proxy-base="/apps/insignia" country="BE" market-id="43" trigger-label="Customise"></insignia-theme-integration>
+    `,
+    );
+  });
+  const trigger = page.locator('#configured insignia-buyer').getByRole('button', { name: 'Customise', exact: true });
+  await trigger.waitFor();
+  await page.waitForFunction(
+    () => !document.querySelector('insignia-buyer button[slot="trigger"][aria-disabled], [slot="availability"]'),
+  );
+  const sticky = page.locator('sticky-add-to-cart insignia-buyer button[slot="trigger"]');
+  assert.equal(await sticky.getAttribute('aria-label'), null, 'The sticky copy drops its Sold out suffix too');
+  assert.equal(await trigger.getAttribute('aria-describedby'), null);
+  // One public config read per context answers for every copy: no session, nothing private.
+  assert.equal(configReads.length, 1);
+  assert.equal(configReads[0]?.get('country'), 'BE');
+  assert.equal(configReads[0]?.get('marketId'), '43');
+  // The check is a plain fetch: the buyer API and its schema chunk load only on buyer intent (#653 budget).
+  assert.deepEqual(await scriptsLoaded(page, /\/src\/buyer\.ts|\/zod\/|\/packages\/contracts\//), []);
+  await trigger.click();
+  await page
+    .getByText("Customization isn't available for your country or currency. Your cart is unchanged.")
+    .filter({ visible: true })
+    .first()
+    .waitFor();
+});
+
+const supportedConfig: BuyerConfig = {
+  version: 'm7-config-v1',
+  productId: '111',
+  title: 'Sold-out shirt',
+  shopCurrency: 'USD',
+  revisionId: 'r1',
+  contentHash: 'a'.repeat(64),
+  ready: true,
+  methods: [{ id: 'print', label: 'Print' }],
+  placements: [
+    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
+  ],
+  steps: [{ id: 'small', label: 'Small' }],
+  options: [],
+  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '250' }],
+  variants: [{ id: '101', label: 'Blue / M', available: false, selectedOptions: [], baseUnitMinor: '1000' }],
+  geometry: {
+    version: 'm5-geometry-v1',
+    views: [
+      {
+        id: 'front',
+        image: { revisionId: 'photo', width: 1000, height: 1000 },
+        variantImages: [],
+        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
+      },
+    ],
+    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 50 } }],
+  },
+  imageUrls: { photo: 'https://preview.example/photo.png' },
+};
+
+/** Script URLs the page has requested that match `pattern`. */
+const scriptsLoaded = (page: Page, pattern: RegExp) =>
+  page.evaluate(
+    (source) =>
+      performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .filter((name) => new RegExp(source).test(name)),
+    pattern.source,
+  );
+
+/** A manual sold-out Customise for one storefront context. */
+const soldOutBuyer = (productId: string, country: string, marketId: string) =>
+  `<insignia-buyer id="p${productId}" product-id="${productId}" sold-out="Sold out" proxy-base="/apps/insignia" country="${country}" market-id="${marketId}"><button slot="trigger">Customise</button></insignia-buyer>`;
+
+const disabled = (page: Page, productId: string) =>
+  page.evaluate((id) => {
+    const buyer = document.getElementById(`p${id}`);
+    return {
+      disabled: buyer?.querySelector('button[slot="trigger"]')?.getAttribute('aria-disabled') ?? null,
+      reason: buyer?.querySelector(':scope > [slot="availability"]')?.textContent ?? null,
+    };
+  }, productId);
+
+test('a sold-out Customise keeps Sold out unless the shop answers UNSUPPORTED_MARKET', async (t) => {
+  const page = await fixture(t);
+  const answers: Record<string, { status: number; json: unknown }> = {
+    '111': { status: 200, json: supportedConfig },
+    '112': { status: 422, json: { code: 'PRODUCT_UNAVAILABLE', message: 'Unavailable', requestId: 'r' } },
+    '113': { status: 422, json: { code: 'ENTITLEMENT_DENIED', message: 'Denied', requestId: 'r' } },
+    '114': { status: 422, json: { message: 'No code', requestId: 'r' } },
+    '115': { status: 503, json: { code: 'UNSUPPORTED_MARKET' } },
+  };
+  let answered = 0;
+  await page.route('**/apps/insignia/v1/config?*', async (route) => {
+    const answer = answers[new URL(route.request().url()).searchParams.get('productId') ?? ''];
+    await route.fulfill(answer ?? { status: 500, json: {} });
+    answered++;
+  });
+  await page.evaluate(
+    (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+    Object.keys(answers)
+      .map((id) => soldOutBuyer(id, 'US', '42'))
+      .join(''),
+  );
+  while (answered < Object.keys(answers).length) await page.waitForTimeout(10);
+  await page.waitForTimeout(200);
+  for (const id of Object.keys(answers))
+    assert.deepEqual(await disabled(page, id), { disabled: 'true', reason: 'Sold out' }, `product ${id}`);
+});
+
+test('a sold-out Customise follows its current context: a stale refusal never enables it', async (t) => {
+  const page = await fixture(t);
+  let releaseBelgium: (() => void) | undefined;
+  const reads: string[] = [];
+  await page.route('**/apps/insignia/v1/config?*', async (route) => {
+    const country = new URL(route.request().url()).searchParams.get('country') ?? '';
+    reads.push(country);
+    if (country === 'BE') await new Promise<void>((resolve) => (releaseBelgium = resolve));
+    if (country === 'US') return route.fulfill({ json: supportedConfig });
+    return route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } });
+  });
+  await page.evaluate(
+    (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+    soldOutBuyer('111', 'ES', '8'),
+  );
+  await page.waitForFunction(() => !document.querySelector('#p111 button[aria-disabled]'));
+  // A new context is Sold out again until its own answer arrives.
+  await page.evaluate(() => {
+    const buyer = document.getElementById('p111');
+    buyer?.setAttribute('country', 'BE');
+    buyer?.setAttribute('market-id', '9');
+  });
+  assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
+  while (!releaseBelgium) await page.waitForTimeout(10);
+  // The buyer switches to a supported Market while Belgium's refusal is still pending.
+  await page.evaluate(() => {
+    const buyer = document.getElementById('p111');
+    buyer?.setAttribute('country', 'US');
+    buyer?.setAttribute('market-id', '42');
+  });
+  while (reads.length < 3) await page.waitForTimeout(10);
+  releaseBelgium();
+  await page.waitForTimeout(300);
+  assert.deepEqual(reads, ['ES', 'BE', 'US']);
+  assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
+});
+
+test('a failed sold-out check is not repeated when the theme re-renders Customise', async (t) => {
+  const page = await fixture(t);
+  let reads = 0;
+  await page.route('**/apps/insignia/v1/config?*', (route) => {
+    reads++;
+    return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } });
+  });
+  await page.evaluate(
+    (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+    soldOutBuyer('111', 'US', '42'),
+  );
+  while (reads < 1) await page.waitForTimeout(10);
+  await page.waitForTimeout(100);
+  for (let index = 0; index < 3; index++) {
+    await page.evaluate(() => {
+      const buyer = document.getElementById('p111');
+      if (buyer) document.body.append(buyer);
+    });
+    await page.waitForTimeout(100);
+  }
+  assert.equal(reads, 1, 'the failure holds for the page lifetime');
+  assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
+});
+
+for (const changed of ['country', 'market-id'] as const)
+  test(`a sold-out Customise re-checks when only its ${changed} changes`, async (t) => {
+    const page = await fixture(t);
+    await page.route('**/apps/insignia/v1/config?*', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      return params.get('country') === 'US' && params.get('marketId') === '42'
+        ? route.fulfill({ json: supportedConfig })
+        : route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } });
+    });
+    const answered = page.waitForResponse('**/apps/insignia/v1/config?*');
+    await page.evaluate(
+      (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+      soldOutBuyer('111', 'US', '42'),
+    );
+    await answered;
+    await page.waitForTimeout(100);
+    assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
+    // The other attribute keeps its supported value, so only this one can trigger the re-check.
+    const value = changed === 'country' ? 'BE' : '9';
+    await page.evaluate((attribute) => document.getElementById('p111')?.setAttribute(attribute.name, attribute.value), {
+      name: changed,
+      value,
+    });
+    await page.waitForFunction(() => !document.querySelector('#p111 button[aria-disabled]'));
+    assert.deepEqual(await disabled(page, '111'), { disabled: null, reason: null });
+  });
+
+test('a sold-out check asks only a valid app proxy and never follows a redirect', async (t) => {
+  // A real redirect from the server: Playwright cannot fulfill one that fetch follows.
+  const refused = JSON.stringify({ code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' });
+  const reads: string[] = [];
+  const page = await fixture(t, chromium, [
+    {
+      name: 'redirecting-config',
+      configureServer(server) {
+        server.middlewares.use((request, response, next) => {
+          const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+          if (path.endsWith('/v1/config')) reads.push(path);
+          if (path === '/apps/insignia/v1/config') {
+            response.writeHead(302, { Location: '/refused' }).end();
+          } else if (path === '/refused' || path === '/APPS/insignia/v1/config') {
+            response.writeHead(422, { 'Content-Type': 'application/json' }).end(refused);
+          } else next();
+        });
+      },
+    },
+  ]);
+  await page.evaluate(
+    (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+    // The buyer API refuses this proxy base, so the click path could never show the explanation either.
+    soldOutBuyer('111', 'US', '42').replace('/apps/insignia', '/APPS/insignia') + soldOutBuyer('112', 'US', '42'),
+  );
+  while (!reads.includes('/apps/insignia/v1/config')) await page.waitForTimeout(10);
+  await page.waitForTimeout(300);
+  assert.deepEqual(reads, ['/apps/insignia/v1/config'], 'the invalid proxy base is never asked');
+  assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
+  assert.deepEqual(await disabled(page, '112'), { disabled: 'true', reason: 'Sold out' }, 'a redirect is no answer');
 });

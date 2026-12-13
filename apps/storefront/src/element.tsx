@@ -1,5 +1,5 @@
 import type { BuyerConfig } from './buyer';
-import { adoptTabSession, readBuyerSession, sharedBuyerStorage } from './buyer-session';
+import { adoptTabSession, proxyBasePattern, readBuyerSession, sharedBuyerStorage } from './buyer-session';
 import type { mountLiveDesigner } from './designer/controller';
 
 type LiveDesigner = Awaited<ReturnType<typeof mountLiveDesigner>>;
@@ -28,6 +28,8 @@ const contextAttributes = [
 const shadowStyle =
   '::slotted([slot="trigger"][aria-disabled="true"]){cursor:not-allowed;opacity:.5}::slotted([slot="availability"]){display:block;margin-block-start:.5em}';
 let availabilityReasons = 0;
+// Attributes that decide whether a sold-out Customise is disabled or explains an unsupported context instead.
+const marketAttributes = ['sold-out', 'repair', 'product-id', 'proxy-base', 'country', 'market-id'];
 // Every chunk the open path needs (modal, buyer, controller, frame host, frame entry and their imports), written
 // here by the build. Fetching them together replaces a chain of round trips; a source host has none.
 const openPathChunks: string = '__INSIGNIA_OPEN_PATH_CHUNKS__';
@@ -180,9 +182,48 @@ export class InsigniaBuyer extends HTMLElement {
    * Shopify reports no variant of this product for sale in the buyer's Market (the theme's `sold-out` reason). Like
    * the theme's own sold-out button, Customise stays visible and focusable but does nothing, and says why (#793).
    * A single sold-out variant does not disable it: the Designer warns and offers the product's other variants.
+   * A context the shop's Insignia refuses takes precedence (see checkMarket).
    */
   private soldOut() {
-    return this.hasAttribute('sold-out') && !this.hasAttribute('repair');
+    return this.hasAttribute('sold-out') && !this.hasAttribute('repair') && !this.marketRefused;
+  }
+  private marketRefused = false;
+  private marketCheck = 0;
+  /**
+   * Shopify also reports every variant unavailable in a Market that cannot buy the product, untracked stock
+   * included, so `sold-out` alone cannot tell that Market from a sell-out. When the shop's Insignia refuses the
+   * storefront context (UNSUPPORTED_MARKET), that refusal is the reason: Customise stays enabled and opens the
+   * localized explanation, as in any unsupported context (5.1.2). The answer comes from the session-less public
+   * config read (contextSupport), made on page load only for a sold-out product and shared per context. Until it
+   * answers, and after any answer but 422 UNSUPPORTED_MARKET, Sold out stands; a failed check is not repeated for
+   * that context while the page lives, so theme re-renders do not re-ask.
+   */
+  private checkMarket() {
+    const check = ++this.marketCheck;
+    this.marketRefused = false;
+    // Attributes arrive one by one: ask once they have settled, for the final context.
+    queueMicrotask(() => {
+      const productId = this.getAttribute('product-id') ?? '';
+      if (check !== this.marketCheck || !this.isConnected || !this.soldOut() || !/^[1-9][0-9]{0,19}$/.test(productId))
+        return;
+      const context = {
+        proxyBase: this.getAttribute('proxy-base') ?? '/apps/insignia',
+        productId,
+        country: this.getAttribute('country') ?? '',
+        marketId: this.getAttribute('market-id') ?? undefined,
+      };
+      const key = contextKey(context);
+      if (failedSoldOutChecks.has(key)) return;
+      const apply = (refused: boolean | undefined) => {
+        if (refused === undefined) failedSoldOutChecks.add(key);
+        if (check !== this.marketCheck || !refused) return;
+        this.marketRefused = true;
+        this.syncAvailability();
+      };
+      const answer = contextSupport(context);
+      if (typeof answer === 'boolean') apply(answer);
+      else void answer.then(apply);
+    });
   }
   private quietLabel = false;
   private syncAvailability() {
@@ -225,7 +266,10 @@ export class InsigniaBuyer extends HTMLElement {
   }
   attributeChangedCallback(name: string, previous: string | null, next: string | null) {
     if (previous === next || !this.isConnected) return;
-    if (name === 'sold-out' || name === 'repair') this.syncAvailability();
+    if (marketAttributes.includes(name)) {
+      this.checkMarket();
+      this.syncAvailability();
+    }
     if (name === 'sold-out') return;
     this.generation++;
     this.cancelOpening?.();
@@ -255,6 +299,7 @@ export class InsigniaBuyer extends HTMLElement {
     this.root.replaceChildren(style, slot, availability);
     button.addEventListener('click', this.triggerClick);
     for (const event of intentEvents) button.addEventListener(event, this.triggerIntent, { passive: true });
+    this.checkMarket();
     this.syncAvailability();
   }
   private async createController(
@@ -715,35 +760,58 @@ export function markCustomizedLines(
 
 /**
  * Whether the shop's Insignia serves a storefront context, per product, country and Market: `true` when the public
- * config read answers UNSUPPORTED_MARKET, `false` when it answers. The context cannot change without a page load,
- * so an answer holds for the page; a pending read is shared. A failed read (network, 429, timeout) is no answer: it
- * is forgotten so a later refresh asks again, and the notice keeps the ordinary context wording meanwhile. The read
- * mints no session.
+ * config read answers 422 UNSUPPORTED_MARKET, `false` when it answers 200. The context cannot change without a page
+ * load, so an answer holds for the page; a pending read is shared. Anything else (another status or code, network,
+ * 429, timeout, an unreadable body) is no answer: it is forgotten so a later refresh asks again, and the notice keeps
+ * the ordinary context wording meanwhile. The read mints no session and is a plain fetch: it loads neither the buyer
+ * API nor its schemas, so a sold-out product page can ask on load (#653 budget).
  */
 const contextAnswers = new Map<string, boolean | Promise<boolean | undefined>>();
-function contextSupport(input: {
-  proxyBase: string;
-  productId: string;
-  country: string;
-  marketId?: string;
-}): boolean | Promise<boolean | undefined> {
-  const key = JSON.stringify([input.proxyBase, input.productId, input.country, input.marketId ?? '']);
+type StorefrontContext = { proxyBase: string; productId: string; country: string; marketId?: string };
+const contextKey = (input: StorefrontContext) =>
+  JSON.stringify([input.proxyBase, input.productId, input.country, input.marketId ?? '']);
+function contextSupport(input: StorefrontContext): boolean | Promise<boolean | undefined> {
+  const key = contextKey(input);
   const known = contextAnswers.get(key);
   if (known !== undefined) return known;
-  const asked = import('./buyer')
-    .then(({ createBuyerApi }) => createBuyerApi(input).config())
-    .then(
-      () => false,
-      (error: unknown) => ((error as { code?: unknown } | null)?.code === 'UNSUPPORTED_MARKET' ? true : undefined),
-    )
-    .then((answer) => {
-      if (answer === undefined) contextAnswers.delete(key);
-      else contextAnswers.set(key, answer);
-      return answer;
-    });
+  // The same URL as the buyer API's config read.
+  const params = new URLSearchParams({ productId: input.productId });
+  if (/^[A-Z]{2}$/.test(input.country)) params.set('country', input.country);
+  if (input.marketId !== undefined) params.set('marketId', input.marketId);
+  // The buyer API accepts only these, so a page-load answer always matches what a click would get.
+  const asked = (
+    proxyBasePattern.test(input.proxyBase) && /^[1-9][0-9]{0,19}$/.test(input.productId)
+      ? fetch(`${input.proxyBase}/v1/config?${params}`, {
+          // Shopify's storefront access gate needs its same-origin cookie.
+          credentials: 'same-origin',
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000),
+          headers: { Accept: 'application/json' },
+        }).then(
+          async (response) => {
+            if (response.ok) {
+              // Only the status matters: the presentation is not needed here.
+              void response.body?.cancel().catch(() => {});
+              return false;
+            }
+            if (response.status !== 422) return undefined;
+            const body: unknown = await response.json().catch(() => null);
+            return (body as { code?: unknown } | null)?.code === 'UNSUPPORTED_MARKET' ? true : undefined;
+          },
+          () => undefined,
+        )
+      : Promise.resolve(undefined)
+  ).then((answer) => {
+    if (answer === undefined) contextAnswers.delete(key);
+    else contextAnswers.set(key, answer);
+    return answer;
+  });
   contextAnswers.set(key, asked);
   return asked;
 }
+/** Contexts whose sold-out check failed: Sold out stands for the page lifetime instead of re-asking on re-render. */
+const failedSoldOutChecks = new Set<string>();
 export class InsigniaCartRepair extends HTMLElement {
   private abort?: AbortController;
   private observer?: PerformanceObserver;
