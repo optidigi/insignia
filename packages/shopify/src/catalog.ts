@@ -385,7 +385,7 @@ export function createCatalogReader(transport: CatalogTransport) {
       const seenVariants = new Set<string>();
       const seenCursors = new Set<string>();
       // At most 500 variants, as before: pages of 100, 150, 150 and 100, and never more than four calls.
-      for (let page = 0; page < 4 && seenVariants.size < 500; page++) {
+      for (let page = 0; page < 4; page++) {
         const first = Math.min(continuationVariants, 500 - seenVariants.size);
         const response: { product: RawProduct | null } = await transport.read<{ product: RawProduct | null }>(
           after === null ? 'detail' : 'variants',

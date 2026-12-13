@@ -414,6 +414,12 @@ describe('variant-heavy product detail (#913)', () => {
       selectedOptions: [{ name: 'Size', value: `S${from + index}`, optionValue: { swatch: null } }],
       image: null,
     }));
+  const metadata = {
+    options: [{ id: 'gid://shopify/ProductOption/1', name: 'Size', optionValues: [{ name: 'S1' }] }],
+    media: { nodes: [], pageInfo: { hasNextPage: false } },
+    tags: ['synthetic'],
+    collections: { nodes: [{ id: 'gid://shopify/Collection/1', title: 'Shirts' }], pageInfo: { hasNextPage: false } },
+  };
   function shopifyProduct(total: number, mutate?: (page: number, data: Record<string, unknown>) => void) {
     const bodies: { query: string; variables: Record<string, unknown> }[] = [];
     const transport = createCatalogTransport({
@@ -427,14 +433,15 @@ describe('variant-heavy product detail (#913)', () => {
           (body.query.match(/variants\(first: (\d+)/)?.[1] ?? '') === '100' ? 100 : Number(body.variables.first);
         const count = Math.max(0, Math.min(size, total - offset));
         const end = offset + count;
+        const variants = {
+          nodes: variantNodes(offset + 1, count),
+          pageInfo: { hasNextPage: end < total, endCursor: end < total ? `c${end}` : null },
+        };
+        // Like Shopify, the variants-only query answers with just the fields it selects.
         const data = {
-          product: {
-            ...product,
-            variants: {
-              nodes: variantNodes(offset + 1, count),
-              pageInfo: { hasNextPage: end < total, endCursor: end < total ? `c${end}` : null },
-            },
-          },
+          product: body.query.startsWith('query M5001ProductVariants(')
+            ? { id: product.id, title: product.title, status: product.status, variants }
+            : { ...product, ...metadata, variants },
         };
         mutate?.(bodies.length, data);
         return Response.json({ data });
@@ -449,6 +456,16 @@ describe('variant-heavy product detail (#913)', () => {
     expect(detail?.variants.map((variant) => variant.id)).toEqual(variantNodes(1, 250).map((variant) => variant.id));
     expect(detail?.variants[249]?.selectedOptions).toEqual([{ name: 'Size', value: 'S250' }]);
     expect(detail?.variantsTruncated).toBe(false);
+    // The metadata is page 1's: the variants-only page carries none.
+    expect(detail).toMatchObject({
+      image: { url: product.featuredMedia.preview.image.url },
+      options: [{ id: 'gid://shopify/ProductOption/1', name: 'Size', values: ['S1'] }],
+      images: [],
+      imagesTruncated: false,
+      tags: ['synthetic'],
+      collections: metadata.collections.nodes,
+      collectionsTruncated: false,
+    });
     expect(bodies).toHaveLength(2);
     expect(bodies[0]?.variables).toEqual({ id, after: null });
     expect(bodies[0]?.query).toContain('media(first: 100)');
@@ -493,6 +510,14 @@ describe('variant-heavy product detail (#913)', () => {
     expect(detail?.variants).toHaveLength(500);
     expect(detail?.variantsTruncated).toBe(true);
     expect(large.bodies.map((body) => body.variables.first ?? 100)).toEqual([100, 150, 150, 100]);
+  });
+
+  it('rejects a fourth page larger than the 100 it asked for, though within the 150 of earlier pages', async () => {
+    const oversize = shopifyProduct(600, (page, data) => {
+      if (page === 4) (data.product as { variants: { nodes: unknown[] } }).variants.nodes.push(...variantNodes(900, 50));
+    });
+    await expect(oversize.reader.get(id)).rejects.toThrow('Invalid catalog product');
+    expect(oversize.bodies[3]?.variables.first).toBe(100);
   });
 
   it('rejects a continuation page larger than requested, a changed product or a vanished product', async () => {
