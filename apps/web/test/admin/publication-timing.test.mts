@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PublicationTimingDiagnostic } from '@insignia/observability';
-import { publicationStage, timePublication } from '../../src/server/admin/publication-timing.ts';
+import { publicationCall, publicationStage, timePublication } from '../../src/server/admin/publication-timing.ts';
 
 function clock() {
   let at = 1000;
@@ -111,4 +111,56 @@ test('more than 64 spans are dropped and flagged as truncated', async () => {
   );
   assert.equal(reports[0]?.spans.length, 64);
   assert.equal(reports[0]?.truncated, true);
+});
+
+test('#656 O4: Shopify calls are summed by kind in a fixed-size summary; a status write is also a span', async () => {
+  const time = clock();
+  const reports: PublicationTimingDiagnostic[] = [];
+  await timePublication(
+    async () => {
+      await publicationStage('activation-advance', async () => {
+        await publicationCall('availability-read', async () => time.advance(120));
+        await publicationCall('status-write', async () => time.advance(700));
+        await publicationCall('availability-readback', async () => time.advance(200));
+      });
+      await publicationStage('publication-advance', async () => {
+        // Overlapping calls each count their own time (started 50 ms apart on this clock, all ending together):
+        // the summary can exceed wall time.
+        await Promise.all([1, 2, 3].map(() => publicationCall('field-read', async () => time.advance(50))));
+        await publicationCall('field-write', async () => {
+          time.advance(90);
+          throw new Error('synthetic write failure');
+        }).catch(() => undefined);
+        for (let i = 0; i < 100; i++) await publicationCall('field-read', async () => undefined);
+      });
+    },
+    () => ({ outcome: 'accepted' }),
+    (timing) => reports.push(timing),
+    time.now,
+  );
+  const [timing] = reports;
+  assert.deepEqual(
+    timing?.spans.map((span) => [span.id, span.parentId, span.stage, span.durationMs]),
+    [
+      [1, null, 'activation-advance', 1020],
+      [2, 1, 'status-write', 700],
+      [3, null, 'publication-advance', 240],
+    ],
+  );
+  assert.deepEqual(timing?.calls, [
+    { kind: 'availability-read', count: 1, totalMs: 120, maxMs: 120, failures: 0 },
+    { kind: 'availability-readback', count: 1, totalMs: 200, maxMs: 200, failures: 0 },
+    { kind: 'status-write', count: 1, totalMs: 700, maxMs: 700, failures: 0 },
+    { kind: 'field-read', count: 103, totalMs: 300, maxMs: 150, failures: 0 },
+    { kind: 'field-write', count: 1, totalMs: 90, maxMs: 90, failures: 1 },
+  ]);
+  // A request with no counted call has no summary; outside a request a call only runs.
+  const plain: PublicationTimingDiagnostic[] = [];
+  await timePublication(
+    async () => undefined,
+    () => ({ outcome: 'accepted' }),
+    (t) => plain.push(t),
+  );
+  assert.equal(plain[0]?.calls, undefined);
+  assert.equal(await publicationCall('field-read', async () => 9), 9);
 });

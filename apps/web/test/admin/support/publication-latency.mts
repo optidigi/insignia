@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import type { ExpectedFunctionBuild, FunctionArtifactIdentity } from '@insignia/application';
 import { SigningKeyLifecycle } from '@insignia/application';
+import type { MerchantDraft } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import type { PublicationTimingDiagnostic } from '@insignia/observability';
 import {
@@ -23,6 +24,7 @@ import {
   PUBLICATION_RELEASE_REFRESH_AFTER_MS,
   PUBLICATION_STEP_RELEASE_LEAD_MS,
 } from '../../../src/server/admin/publication-release.ts';
+import { publicationCall } from '../../../src/server/admin/publication-timing.ts';
 import {
   createDemandDrivenReleaseReader,
   createServerActivationReadiness,
@@ -39,8 +41,10 @@ export const database = process.env.DATABASE_URL;
 export const latencyMs = Number(process.env.PUBLICATION_LATENCY_MS ?? 100);
 export const delay = () => new Promise((resolve) => setTimeout(resolve, latencyMs));
 // #468: the largest step, in serial provider rounds; see PUBLICATION_STEP_MARGIN_MS. It was 13 before
-// #656 slice O1 (bounded at 15 then), 8 after O1, and is 4 since O2 read each hold check in one document.
-export const LARGEST_STEP_ROUNDS = 4;
+// #656 slice O1 (bounded at 15 then), 8 after O1, and 4 after O2 read each hold check in one document. Since
+// O4 the step that commits the hold intent also acquires the hold: the snapshot's two documents, then the
+// acquisition's pre-write read, DRAFT write and readback, 5.
+export const LARGEST_STEP_ROUNDS = 5;
 
 /** #468: production's Admin call latency as measured in November 2026, 350 ms a call. The timing tests
  * run at it as the conservative figure; at this rate 69 serial rounds are ~24 s of provider wait. */
@@ -50,9 +54,12 @@ export const VIRTUAL_CALL_MS = 350;
  * VIRTUAL_CALL_MS, and the round count is what the latency test bounds. */
 export const PRODUCTION_ROUND_MS = 155;
 /** #656: the first publication's serial provider rounds. 69 before slice O1 dropped or overlapped
- * redundant reads (every hold-safety read before a write is kept), 54 after it, and 33 since O2 reads
- * each availability check's product and sales channels in one aliased document. */
-export const FIRST_PUBLICATION_ROUNDS = 33;
+ * redundant reads (every hold-safety read before a write is kept), 54 after it, 33 after O2 read
+ * each availability check's product and sales channels in one aliased document, and 32 since O4: the restore
+ * follows the activation decision without the publication's separate active check of the three fields (the
+ * restore checks them itself). The #436 test publishes a draft with editor labels, as merchants' drafts are;
+ * before O4 its post-command decision read the Partner subscription again, one round more (34). */
+export const FIRST_PUBLICATION_ROUNDS = 32;
 /** A trusted release collection (spec: ~4.5–6 s). */
 export const COLLECTION_MS = 5_000;
 /** How much earlier than its delay (real ms) the model's refresh timers fire; see releaseModel. */
@@ -259,6 +266,9 @@ export async function firstPublication(
     preparePublication?: Preparation;
     release?: ReturnType<typeof releaseModel>;
     preCommand?: PreCommandModel;
+    /** Editor labels on the draft, as a merchant's saved draft carries them. The immutable revision
+     * publish decides on after its command has none. */
+    labels?: boolean;
   } = {},
 ) {
   const preCommand = options.preCommand;
@@ -286,6 +296,7 @@ export async function firstPublication(
         version: 'm5-merchant-draft-v1',
         mode: 'required',
         shopCurrency: 'USD',
+        ...(options.labels ? { labels: { methods: { print: 'Screen print' } } } : {}),
         methods: [{ id: 'print' }],
         placements: [{ id: 'front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: false }],
         productionOptions: [],
@@ -351,12 +362,17 @@ export async function firstPublication(
     registration: 'insignia_registration_v2',
     policy: 'insignia_policy_v2',
   };
+  // As composed in production.ts (#656 O4), each field read and write is counted in the request's call summary.
   const remote: Remote = {
-    read: async (target) => {
-      await count('metafield read');
-      return cells.get(target.field) ?? null;
-    },
-    set: async (target, beforeSend?: () => boolean) => {
+    read: (target) =>
+      publicationCall('field-read', async () => {
+        await count('metafield read');
+        return cells.get(target.field) ?? null;
+      }),
+    set: (target, beforeSend?: () => boolean) => publicationCall('field-write', () => write(target, beforeSend)),
+  };
+  async function write(target: Parameters<Remote['set']>[0], beforeSend?: () => boolean) {
+    {
       // As composed in production.ts: a field write is sent only while the staff session is current.
       if (!authorityFresh() || beforeSend?.() === false) throw new PublicationAdminError('not_dispatched');
       await count('metafield write');
@@ -372,8 +388,8 @@ export async function firstPublication(
       cells.set(target.field, observed);
       afterWrite?.('metafield write');
       return { observed };
-    },
-  };
+    }
+  }
   // Four sales channels, as on the development store's published products.
   const channels = [301, 302, 303, 304];
   let status = 'ACTIVE';
@@ -411,6 +427,7 @@ export async function firstPublication(
       }),
     },
     fetchImpl: (url, init) => providerFetch(url, init),
+    timeCall: publicationCall,
   });
   async function providerFetch(_url: unknown, init?: RequestInit): Promise<Response> {
     {
@@ -564,6 +581,10 @@ export async function firstPublication(
     },
   };
   let denials = 0;
+  // A decision per draft, in place of the default (allowed unless a denial is queued).
+  let decider:
+    | ((draft: MerchantDraft) => { allowed: boolean; reason: string | null; singleProduct?: boolean })
+    | undefined;
   const decision = () => {
     if (denials > 0) {
       denials--;
@@ -660,22 +681,18 @@ export async function firstPublication(
     core,
     catalog,
     // With `preCommand`, as production.ts: the whole Partner read, then the decision.
-    eligibility: async () => {
+    eligibility: async (_actor, draft) => {
       for (let round = 0; round < (preCommand?.subscriptionRounds ?? 1); round++) await count('subscription read');
       if (preCommand?.subscriptionFails?.()) throw new Error('Synthetic Partner read failed');
-      return decision();
+      return decider ? decider(draft) : decision();
     },
     // As production.ts: the actor-only Partner read, then a decision per draft.
-    ...(preCommand
-      ? {
-          readEligibility: async () => {
-            for (let round = 0; round < preCommand.subscriptionRounds; round++) await count('subscription read');
-            if (preCommand.subscriptionFails?.()) throw new Error('Synthetic Partner read failed');
-            const decided = decision();
-            return async () => decided;
-          },
-        }
-      : {}),
+    readEligibility: async () => {
+      for (let round = 0; round < (preCommand?.subscriptionRounds ?? 1); round++) await count('subscription read');
+      if (preCommand?.subscriptionFails?.()) throw new Error('Synthetic Partner read failed');
+      const decided = decision();
+      return async (draft) => (decider ? decider(draft) : decided);
+    },
     publication: () => measured.publications,
     activation: () => measured,
     capturePublicationPreviews: previews
@@ -727,7 +744,9 @@ export async function firstPublication(
     },
     catalog,
     configs: {
-      ...configs,
+      // Without `preCommand` the route reads nothing ahead: the pre-command decision makes the Partner read beside
+      // the shop currency read, one round, so the round count does not depend on how two read chains overlap.
+      ...(preCommand ? configs : { ...configs, readAhead: undefined }),
       // As production.ts: the background refresh runs while this publish request is in progress.
       async publish(...args: Parameters<typeof configs.publish>) {
         const end = release?.begin(args[0]) ?? (() => {});
@@ -820,6 +839,10 @@ export async function firstPublication(
     publish,
     setDenials: (value: number) => {
       denials = value;
+    },
+    /** Decide each draft with this instead (a decision on the Partner read already made, or a fresh one). */
+    decide: (next: (draft: MerchantDraft) => { allowed: boolean; reason: string | null; singleProduct?: boolean }) => {
+      decider = next;
     },
   };
 }

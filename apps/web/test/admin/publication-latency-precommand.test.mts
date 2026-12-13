@@ -355,6 +355,76 @@ test(
     }),
 );
 
+test(
+  '#656 O4: a new command makes exactly one Partner read: its post-command decision uses the read ahead',
+  options,
+  async (t) =>
+    withCore(async (core) => {
+      // A saved draft carries editor labels; the immutable revision the post-command decision checks does not,
+      // so the two decisions are for different drafts. Before O4 the second one missed the reuse and read again.
+      const f = await firstPublication(core, { preCommand: STAGING_PRE_COMMAND, labels: true });
+      const response = await f.publish('m5-656-o4-one-partner-read');
+      assert.equal(response.status, 202, await response.clone().text());
+      assert.equal((await response.json()).state, 'ACTIVE');
+      await assertSettled(f);
+      assert.equal(f.calls.get('subscription read'), STAGING_PRE_COMMAND.subscriptionRounds);
+      // The post-command decision waits for no Partner read: its span is local work only.
+      const decisions = f.timings[0]?.spans.filter((span) => span.stage === 'eligibility') ?? [];
+      t.diagnostic(`eligibility spans ${JSON.stringify(decisions.map((span) => span.durationMs))}`);
+      assert.equal(decisions.length, 2);
+      assert.ok((decisions[1]?.durationMs ?? Number.POSITIVE_INFINITY) < latencyMs, JSON.stringify(decisions));
+    }),
+);
+
+test('#656 O4: a denied post-command decision on the read ahead is refused, not reused', options, async () =>
+  withCore(async (core) => {
+    // The read ahead allows the editable draft, then a decision on the immutable revision denies it.
+    let decisions = 0;
+    const f = await firstPublication(core, { preCommand: STAGING_PRE_COMMAND, labels: true });
+    f.decide((draft) => {
+      decisions++;
+      return 'labels' in draft ? { allowed: true, reason: null } : { allowed: false, reason: 'Synthetic denial' };
+    });
+    const response = await f.publish('m5-656-o4-post-command-denial');
+    assert.equal(response.status, 422, await response.clone().text());
+    assert.equal(decisions, 2);
+    assert.equal(f.calls.get('subscription read'), STAGING_PRE_COMMAND.subscriptionRounds);
+    assert.equal((f.calls.get('product status write') ?? 0) + (f.calls.get('metafield write') ?? 0), 0);
+  }),
+);
+
+test(
+  '#656 O4: a Free single-product decision is not reused: the post-command decision reads again',
+  options,
+  async (t) =>
+    withCore(async (core) => {
+      // Free also depends on the merchant's current product choice, so its pre-command decision is not kept for the
+      // command: the post-command decision makes its own Partner read (spec §7.1).
+      let decisions = 0;
+      const f = await firstPublication(core, { preCommand: STAGING_PRE_COMMAND, labels: true });
+      f.decide(() => {
+        decisions++;
+        return { allowed: true, reason: null, singleProduct: true };
+      });
+      const response = await f.publish('m5-656-o4-free-single-product');
+      assert.equal(response.status, 202, await response.clone().text());
+      assert.equal((await response.json()).state, 'ACTIVE');
+      await assertSettled(f);
+      // The pre-command decision on the read ahead, the post-command decision, and one before each later
+      // publication step (a single-product decision is never reused within the request either).
+      assert.ok(decisions >= 2, `${decisions}`);
+      // Each decision made its own Partner read: none decided on the read ahead after the command.
+      assert.equal(f.calls.get('subscription read'), decisions * STAGING_PRE_COMMAND.subscriptionRounds);
+      const spans = f.timings[0]?.spans.filter((span) => span.stage === 'eligibility') ?? [];
+      t.diagnostic(`eligibility spans ${JSON.stringify(spans.map((span) => span.durationMs))}`);
+      // The post-command decision waited for its own Partner read.
+      assert.ok(
+        (spans[1]?.durationMs ?? 0) >= STAGING_PRE_COMMAND.subscriptionRounds * latencyMs * 0.9,
+        JSON.stringify(spans),
+      );
+    }),
+);
+
 test('#656 O3: a resend whose previews were stored before the command reads none of them ahead', options, async () =>
   withCore(async (core) => {
     let resend = true;
@@ -381,44 +451,51 @@ test('#656 O3: a resend whose previews were stored before the command reads none
   }),
 );
 
-test('#656 O3: a decision made with the read-ahead is reused only from when that read started', options, async (t) =>
-  withCore(async (core) => {
-    // The clock ends at the real time: stored rows compare their own timestamps with the database's.
-    const base = Date.now() - 35_000;
-    t.mock.timers.enable({ apis: ['Date'], now: base });
-    try {
-      const f = await firstPublication(core, {
-        preCommand: STAGING_PRE_COMMAND,
-        // 35 s after the read ahead started, 15 s after its decision.
-        preparePublication: async () => {
-          t.mock.timers.setTime(base + 35_000);
-          return { ready: true, reason: null };
-        },
-      });
-      const actor = f.actor();
-      const key = 'm5-656-o3-reuse-window';
-      const ahead = f.configs.readAhead(actor, f.productGid, {
-        configId: f.configId,
-        draftVersion: '1',
-        idempotencyKey: key,
-      });
-      await ahead.settled;
-      t.mock.timers.setTime(base + 20_000);
-      const reads = f.calls.get('subscription read') ?? 0;
-      const outcome = await f.configs.publish(actor, f.productGid, {
-        configId: f.configId,
-        draftVersion: '1',
-        idempotencyKey: key,
-        readAhead: ahead,
-      });
-      assert.equal(outcome.kind, 'accepted', JSON.stringify(outcome));
-      // The pre-command decision used the read ahead; the post-command one is over 30 s past it, so it read again.
-      assert.ok((f.calls.get('subscription read') ?? 0) > reads);
-    } finally {
-      t.mock.timers.reset();
-    }
-  }),
-);
+for (const labels of [false, true])
+  test(
+    `#656 O3: a decision made with the read-ahead is reused only from when that read started${labels ? ' (O4: so is the read, for another draft)' : ''}`,
+    options,
+    async (t) =>
+      withCore(async (core) => {
+        // The clock ends at the real time: stored rows compare their own timestamps with the database's.
+        const base = Date.now() - 35_000;
+        t.mock.timers.enable({ apis: ['Date'], now: base });
+        try {
+          const f = await firstPublication(core, {
+            preCommand: STAGING_PRE_COMMAND,
+            // Without labels the post-command decision is for the same draft, so the decision itself is reused. With
+            // them (#656 O4) the immutable revision is another draft: only the read is reused, as old as its start.
+            labels,
+            // 35 s after the read ahead started, 15 s after its decision.
+            preparePublication: async () => {
+              t.mock.timers.setTime(base + 35_000);
+              return { ready: true, reason: null };
+            },
+          });
+          const actor = f.actor();
+          const key = `m5-656-o3-reuse-window-${labels}`;
+          const ahead = f.configs.readAhead(actor, f.productGid, {
+            configId: f.configId,
+            draftVersion: '1',
+            idempotencyKey: key,
+          });
+          await ahead.settled;
+          t.mock.timers.setTime(base + 20_000);
+          const reads = f.calls.get('subscription read') ?? 0;
+          const outcome = await f.configs.publish(actor, f.productGid, {
+            configId: f.configId,
+            draftVersion: '1',
+            idempotencyKey: key,
+            readAhead: ahead,
+          });
+          assert.equal(outcome.kind, 'accepted', JSON.stringify(outcome));
+          // The pre-command decision used the read ahead; the post-command one is over 30 s past it, so it read again.
+          assert.equal((f.calls.get('subscription read') ?? 0) - reads, STAGING_PRE_COMMAND.subscriptionRounds);
+        } finally {
+          t.mock.timers.reset();
+        }
+      }),
+  );
 
 test('#656 O3: publish drops a read-ahead for another installation at once', options, async () =>
   withCore(async (core) => {

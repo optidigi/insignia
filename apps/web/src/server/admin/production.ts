@@ -76,7 +76,7 @@ import {
   releaseLifeStartedAt,
 } from './publication-release.ts';
 import { prepareSigningForPublication } from './publication-signing.ts';
-import { publicationStage } from './publication-timing.js';
+import { publicationCall, publicationStage } from './publication-timing.js';
 import {
   createBoundProductionActivationReadiness,
   createDemandDrivenReleaseReader,
@@ -603,7 +603,17 @@ export function createProductionAdminServices(
       },
     };
     const transport = createPublicationAdminHttpTransport({ credentials });
-    const adapter = createPublicationAdminAdapter({ transport });
+    // #656 O4: each Shopify request of the field reads and writes is counted in the publish request's call
+    // summary; a write's own readback inside `set` is a field read.
+    const adapter = createPublicationAdminAdapter({
+      transport: {
+        ...transport,
+        execute: (request, beforeSend) =>
+          publicationCall(request.operation === 'set' ? 'field-write' : 'field-read', () =>
+            transport.execute(request, beforeSend),
+          ),
+      },
+    });
     const remote = {
       ...adapter,
       set(target: Parameters<typeof adapter.set>[0], beforeSend?: () => boolean) {
@@ -634,6 +644,7 @@ export function createProductionAdminServices(
           }
         },
         fetchImpl: globalThis.fetch.bind(globalThis),
+        timeCall: publicationCall,
       }),
       readiness:
         activationReadiness ??
@@ -690,11 +701,11 @@ export function createProductionAdminServices(
           return coordinator.publications.advance(shopId, configId, operationId);
         },
       },
-      async advance(identity: Parameters<typeof coordinator.advance>[0]) {
+      async advance(...[identity, options]: Parameters<typeof coordinator.advance>) {
         // Independent collection completes before PgActivationStore takes locks.
         // The coordinator still consumes passive evidence and checks each write.
         if (!(await releaseChecked(identity))) throw new Error('Publication verification unavailable');
-        return coordinator.advance(identity);
+        return coordinator.advance(identity, options);
       },
     };
     activations.set(actor, coordinated);
