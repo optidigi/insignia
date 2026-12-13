@@ -757,6 +757,33 @@ test('a stopped publication preparation logs only its bounded step name', () => 
   assert.doesNotMatch(output, /SECRET|secret text/);
 });
 
+test('a new store’s Function blocking stage is logged by name only', () => {
+  let output = '';
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      output += chunk;
+      callback();
+    },
+  });
+  const { logger } = createObservability({ stream });
+  logger.info('store_functions_blocking', {
+    functionBlockingStage: 'PROMOTED',
+    // @ts-expect-error Deliberately inject private content to prove runtime omission.
+    accessToken: 'SECRET',
+  });
+  const entry = parseRecord(lastLine(output));
+  assert.deepEqual(entry, {
+    level: 30,
+    time: entry.time,
+    event: 'store_functions_blocking',
+    functionBlockingStage: 'PROMOTED',
+  });
+  // @ts-expect-error Only the closed stage names are accepted.
+  assert.throws(() => logger.info('store_functions_blocking', { functionBlockingStage: 'secret text' }));
+  assert.throws(() => logger.info('store_functions_blocking', {}));
+  assert.doesNotMatch(output, /SECRET|secret text/);
+});
+
 test('an unexpected admin failure logs only its route, method, class, code and own-code site', () => {
   let output = '';
   const stream = new Writable({

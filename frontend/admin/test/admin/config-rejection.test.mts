@@ -6,6 +6,7 @@ import {
   configRejectionFrom,
   configRejectionNeedsReload,
   configRejectionText,
+  configRejectionTone,
 } from '../../src/shared/config-rejection.ts';
 
 const languages = ['en', 'nl', 'de', 'fr', 'es', 'it'] as const;
@@ -141,4 +142,76 @@ test('a plan refusal for orders without artwork says how to publish; other plan 
     // The error appears away from the switch, so it names the setting by its exact label.
     assert.ok(text.includes(translated('editor:placementWorkflowPreview.allowOrdersWithoutArtwork')), language);
   }
+});
+
+test('a new store getting ready reads as an expected wait with a time and next step, not as an error', () => {
+  const preparing = { code: 'STORE_PREPARING', reason: 'The server reason', path: null } as const;
+  assert.equal(
+    configRejectionText(preparing, createAdminTranslator('en').t),
+    'Your store is still being set up for product customization, so nothing was published. This takes up to 30 minutes. Then publish again.',
+  );
+  for (const language of languages) {
+    const { t } = createAdminTranslator(language);
+    const text = configRejectionText(preparing, t);
+    assert.match(text, /30/, language);
+    assert.notEqual(text, configRejectionText({ ...preparing, code: 'PUBLICATION_UNAVAILABLE' }, t), language);
+  }
+  assert.equal(configRejectionTone(preparing), 'info');
+  // With the server's ready time the merchant sees when they can publish, in their own locale and time zone.
+  const at = { ...preparing, readyAt: '2026-12-13T17:14:27.000Z' };
+  const time = (locale: string) =>
+    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(at.readyAt));
+  assert.equal(
+    configRejectionText(at, createAdminTranslator('en').t, 'en-US'),
+    `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time('en-US')}.`,
+  );
+  for (const language of languages) {
+    const text = configRejectionText(at, createAdminTranslator(language).t, language);
+    assert.ok(text.includes(time(language)), `${language}: ${text}`);
+    assert.doesNotMatch(text, /\{\{|\}\}/, language);
+  }
+  // A ready time that is not a time falls back to the general wording.
+  assert.equal(
+    configRejectionText({ ...preparing, readyAt: 'soon' }, createAdminTranslator('en').t, 'en'),
+    configRejectionText(preparing, createAdminTranslator('en').t),
+  );
+  assert.equal(
+    configRejectionFrom(rejected({ code: 'STORE_PREPARING', readyAt: '2026-12-13T17:14:27.000Z' }))?.readyAt,
+    '2026-12-13T17:14:27.000Z',
+  );
+  assert.equal(configRejectionNeedsReload(preparing), false, 'Publishing again later needs no reload');
+  for (const code of CONFIG_REJECTION_CODES.filter((code) => code !== 'STORE_PREPARING'))
+    assert.equal(configRejectionTone({ code, reason: '', path: null }), 'critical', code);
+});
+
+test('the ready time reads naturally at one o’clock, where Spanish and Italian change the word before it', () => {
+  const at = (hour: number) => ({
+    code: 'STORE_PREPARING' as const,
+    reason: '',
+    path: null,
+    readyAt: new Date(2026, 11, 13, hour, 5).toISOString(),
+  });
+  const text = (language: string, hour: number) =>
+    configRejectionText(at(hour), createAdminTranslator(language).t, language);
+  assert.match(text('es', 1), /a partir de la 1:05\.$/);
+  assert.match(text('es', 13), /a partir de las 13:05\.$/);
+  assert.match(text('it', 1), /dall'1:05\.$/);
+  assert.match(text('it', 13), /dalle 13:05\.$/);
+  for (const language of languages)
+    for (const hour of [0, 1, 13]) assert.doesNotMatch(text(language, hour), /\{\{|\}\}|_one|_other/, language);
+});
+
+test('an interrupted store setup asks the merchant to publish again, not to contact support', () => {
+  const interrupted = { code: 'STORE_SETUP_INTERRUPTED', reason: 'The server reason', path: null } as const;
+  assert.equal(
+    configRejectionText(interrupted, createAdminTranslator('en').t),
+    'Setting up your store for product customization was interrupted, so nothing was published. Publish again to continue.',
+  );
+  for (const language of languages) {
+    const { t } = createAdminTranslator(language);
+    const text = configRejectionText(interrupted, t);
+    assert.notEqual(text, configRejectionText({ ...interrupted, code: 'PUBLICATION_UNAVAILABLE' }, t), language);
+    assert.doesNotMatch(text, /support|Support|assistenza|soporte|ondersteuning/, language);
+  }
+  assert.equal(configRejectionNeedsReload(interrupted), false);
 });

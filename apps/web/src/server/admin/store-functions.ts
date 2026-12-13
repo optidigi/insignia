@@ -1,0 +1,129 @@
+import {
+  createPublicationAdminHttpTransport,
+  type ExpectedFunctionOwnership,
+  type PublicationAdminTransport,
+  type PublicationTenant,
+} from '@insignia/shopify';
+import type { AdminActor } from './contracts.ts';
+import { type AutomaticFunctionResult, ensureStoreFunctions } from './function-automatic.ts';
+
+/** `ready` when the store's cart transform and validation block (or verification decides); `preparing` until a
+ * publish can turn blocking on (spec §6.2); `interrupted` when creating or promoting stopped part-way and the
+ * next publish resumes from the store; `unavailable` when only the owner can resolve it. */
+export type StoreFunctions =
+  | { status: 'ready' | 'unavailable' | 'interrupted' }
+  | { status: 'preparing'; readyAt: string };
+
+type Credentials = Parameters<typeof createPublicationAdminHttpTransport>[0]['credentials'];
+type Grant = Readonly<{ shop: string; accessToken: string; expiresAtMs: number }>;
+
+/** A fresh authentication confirms the original actor only as the same staff member, session, shop and
+ * installation, still able to edit. */
+export function sameStaffAuthority(original: AdminActor, confirmed: AdminActor | null, now: number) {
+  return (
+    !!confirmed &&
+    confirmed.canEdit &&
+    confirmed.expiresAtMs > now &&
+    confirmed.shop === original.shop &&
+    confirmed.shopId === original.shopId &&
+    confirmed.staffId === original.staffId &&
+    confirmed.sessionId === original.sessionId &&
+    confirmed.tenantShopId === original.tenantShopId &&
+    confirmed.installationId === original.installationId &&
+    confirmed.installationGeneration === original.installationGeneration
+  );
+}
+
+/**
+ * One check of a store's Functions with this staff member's online authority. A draft write may run on a
+ * reused grant and installation observation, so before it creates a new store's Functions it confirms the
+ * same staff member with a fresh authentication, as a publish does; every later write of the check then uses
+ * that fresher authority. A publish has just had its own fresh exchange and confirms nothing further.
+ */
+export async function runStoreFunctions(input: {
+  actor: AdminActor;
+  mode: 'draft' | 'publish';
+  tenant: PublicationTenant;
+  expected: ExpectedFunctionOwnership;
+  /** Throws unless the actor's installation is still the active one. */
+  active(actor: AdminActor): Promise<void>;
+  /** The actor's current online grant; throws when it is unusable. */
+  grant(actor: AdminActor): Grant;
+  /** A fresh online exchange and installation read for the actor's own request. */
+  authenticateFresh(): Promise<AdminActor | null>;
+  transportFor?(credentials: Credentials): PublicationAdminTransport;
+  now?: () => number;
+}): Promise<AutomaticFunctionResult> {
+  const now = input.now ?? Date.now;
+  let authority = input.actor;
+  const credentials: Credentials = {
+    async acquire(request) {
+      if (
+        request.shopId !== input.tenant.shopId ||
+        request.installationGeneration !== input.tenant.installationGeneration
+      )
+        return { kind: 'inactive' as const };
+      let online: Grant;
+      try {
+        await input.active(authority);
+        online = input.grant(authority);
+      } catch {
+        return { kind: 'inactive' as const };
+      }
+      return {
+        kind: 'usable' as const,
+        shopDomain: online.shop,
+        accessToken: online.accessToken,
+        accessExpiresAt: new Date(online.expiresAtMs),
+      };
+    },
+  };
+  return ensureStoreFunctions({
+    tenant: input.tenant,
+    expected: input.expected,
+    transport: (input.transportFor ?? ((source) => createPublicationAdminHttpTransport({ credentials: source })))(
+      credentials,
+    ),
+    clock: () => new Date(now()),
+    async verifyAuthority() {
+      await input.active(authority);
+      const current = input.grant(authority);
+      return new Date(Math.min(now() + 25_000, current.expiresAtMs - 30_000, authority.expiresAtMs));
+    },
+    mode: input.mode,
+    ...(input.mode === 'draft'
+      ? {
+          async confirmCreation() {
+            const confirmed = await input.authenticateFresh();
+            if (!confirmed || !sameStaffAuthority(input.actor, confirmed, now())) return false;
+            authority = confirmed;
+            return true;
+          },
+        }
+      : {}),
+  });
+}
+
+/** What a publish does with a check's result. An unreadable state is left to verification, which reads with
+ * the store's own token. A stop part-way is resumable by publishing again; owner action is not. */
+export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunctions {
+  switch (result.state) {
+    case 'CREATED':
+    case 'WAITING':
+      return { status: 'preparing', readyAt: result.readyAt };
+    case 'PRESENT':
+    case 'PROMOTED':
+    case 'UNREAD':
+    case 'DEFERRED':
+      return { status: 'ready' };
+    case 'STOPPED':
+      return { status: 'interrupted' };
+    case 'OWNER_ACTION_REQUIRED':
+      return { status: 'unavailable' };
+  }
+}
+
+/** Results after which a draft write need not check the store again in this process: its Functions exist,
+ * or only the owner can change them. A stop or an unreadable store is checked again on the next write. */
+export const draftCheckSettled = (result: AutomaticFunctionResult): boolean =>
+  result.state !== 'STOPPED' && result.state !== 'UNREAD';

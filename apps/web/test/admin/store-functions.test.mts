@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { PublicationAdminTransport } from '@insignia/shopify';
+import type { AdminActor } from '../../src/server/admin/contracts.ts';
+import type { AutomaticFunctionResult } from '../../src/server/admin/function-automatic.ts';
+import { draftCheckSettled, runStoreFunctions, storeFunctionsStatus } from '../../src/server/admin/store-functions.ts';
+import { expected, START, store, tenant } from './support/function-store.mts';
+
+const actor: AdminActor = {
+  shop: 'second-store.myshopify.com',
+  shopId: tenant.shopifyShopId,
+  installationId: 'installation-1',
+  tenantShopId: tenant.shopId,
+  installationGeneration: tenant.installationGeneration,
+  staffId: 'staff-1',
+  sessionId: 'session-1',
+  expiresAtMs: START + 60_000,
+  canRead: true,
+  canEdit: true,
+};
+
+/** The production wiring against a fake store: which grant each request and authority check used. */
+function wiring(
+  s: ReturnType<typeof store>,
+  options: {
+    mode: 'draft' | 'publish';
+    confirmed?: AdminActor | null;
+    /** Makes Shopify fail this write after dispatch. */
+    failing?: string;
+  },
+) {
+  const fresh = options.confirmed === undefined ? { ...actor, expiresAtMs: START + 50_000 } : options.confirmed;
+  const used: string[] = [];
+  let authentications = 0;
+  const tokenOf = (who: AdminActor) => (who === actor ? 'reused-token' : 'fresh-token');
+  const transportFor = (credentials: {
+    acquire(input: { shopId: string; installationGeneration: string }): Promise<{ kind: string; accessToken?: string }>;
+  }): PublicationAdminTransport => ({
+    async execute(request, beforeSend) {
+      const credential = await credentials.acquire({
+        shopId: tenant.shopId,
+        installationGeneration: tenant.installationGeneration,
+      });
+      used.push(`${request.operation}:${credential.accessToken ?? credential.kind}`);
+      if (request.operation === options.failing) {
+        assert.ok(beforeSend?.());
+        throw new Error('Synthetic provider failure after dispatch');
+      }
+      return s.transport.execute(request, beforeSend);
+    },
+  });
+  const run = () =>
+    runStoreFunctions({
+      actor,
+      mode: options.mode,
+      tenant,
+      expected,
+      async active(who) {
+        used.push(`active:${tokenOf(who)}`);
+      },
+      grant(who) {
+        return { shop: who.shop, accessToken: tokenOf(who), expiresAtMs: START + 10 * 60_000 };
+      },
+      async authenticateFresh() {
+        authentications++;
+        return fresh;
+      },
+      transportFor,
+      now: () => s.clock.now,
+    });
+  return { run, used, authentications: () => authentications };
+}
+
+test('a draft write confirms the same staff member before creating, then writes only with the fresh grant', async () => {
+  const s = store();
+  const w = wiring(s, { mode: 'draft' });
+  const result = await w.run();
+  assert.equal(result.state, 'CREATED');
+  assert.equal(w.authentications(), 1);
+  assert.deepEqual(s.writes, ['function_transform_create', 'function_validation_create']);
+  // The deciding read uses the draft write's own grant; nothing after the confirmation does.
+  const confirmedAt = w.used.indexOf('function_ownership:reused-token') + 1;
+  assert.ok(confirmedAt > 0);
+  assert.ok(
+    w.used.slice(confirmedAt).every((entry) => entry.endsWith(':fresh-token')),
+    w.used.join(', '),
+  );
+  assert.ok(w.used.includes('function_transform_create:fresh-token'));
+  assert.ok(w.used.includes('function_validation_create:fresh-token'));
+});
+
+test('a fresh authentication that is not the same staff member, session or installation creates nothing', async () => {
+  const changes: Record<string, Partial<AdminActor> | null> = {
+    none: null,
+    staffId: { staffId: 'staff-2' },
+    sessionId: { sessionId: 'session-2' },
+    shop: { shop: 'other-store.myshopify.com' },
+    shopId: { shopId: 'gid://shopify/Shop/202' },
+    tenantShopId: { tenantShopId: 'other-tenant' },
+    installationId: { installationId: 'installation-2' },
+    installationGeneration: { installationGeneration: '4' },
+    canEdit: { canEdit: false },
+    expired: { expiresAtMs: START },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const s = store();
+    const w = wiring(s, { mode: 'draft', confirmed: change ? { ...actor, ...change } : null });
+    assert.deepEqual(await w.run(), { state: 'UNREAD' }, name);
+    assert.deepEqual(s.writes, [], name);
+    assert.ok(!w.used.some((entry) => entry.endsWith(':fresh-token')), name);
+  }
+});
+
+test('a publish has had its own fresh exchange and never authenticates again; deployed stores never do', async () => {
+  const publish = wiring(store(), { mode: 'publish' });
+  assert.equal((await publish.run()).state, 'CREATED');
+  assert.equal(publish.authentications(), 0);
+  for (const initial of [
+    { transform: true, validation: true },
+    { transform: 'non_blocking', validation: 'non_blocking' },
+  ] as const) {
+    const w = wiring(store(initial), { mode: 'draft' });
+    await w.run();
+    assert.equal(w.authentications(), 0, JSON.stringify(initial));
+  }
+});
+
+test('a stop part-way asks for another publish; a store only the owner can fix says so, and draft writes stop checking', async () => {
+  const stopped = store();
+  const interrupted = await wiring(stopped, { mode: 'publish', failing: 'function_validation_create' }).run();
+  assert.deepEqual(interrupted, { state: 'STOPPED' });
+  assert.deepEqual(storeFunctionsStatus(interrupted), { status: 'interrupted' });
+  assert.equal(draftCheckSettled(interrupted), false, 'A stop is checked again on the next draft write');
+
+  for (const other of [{ otherAppTransform: true }, { otherAppValidation: true }]) {
+    const w = wiring(store(other), { mode: 'draft' });
+    const owner = await w.run();
+    assert.deepEqual(owner, { state: 'OWNER_ACTION_REQUIRED' }, JSON.stringify(other));
+    assert.deepEqual(storeFunctionsStatus(owner), { status: 'unavailable' });
+    assert.equal(draftCheckSettled(owner), true, 'An owner-action store costs later draft writes nothing');
+    assert.equal(w.authentications(), 0);
+  }
+
+  const statuses: Array<[AutomaticFunctionResult, ReturnType<typeof storeFunctionsStatus>]> = [
+    [
+      { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' },
+      { status: 'preparing', readyAt: '2026-12-13T17:14:27.000Z' },
+    ],
+    [
+      { state: 'WAITING', readyAt: '2026-12-13T17:14:27.000Z' },
+      { status: 'preparing', readyAt: '2026-12-13T17:14:27.000Z' },
+    ],
+    [{ state: 'PRESENT' }, { status: 'ready' }],
+    [{ state: 'PROMOTED' }, { status: 'ready' }],
+    [{ state: 'UNREAD' }, { status: 'ready' }],
+  ];
+  for (const [result, status] of statuses) assert.deepEqual(storeFunctionsStatus(result), status, result.state);
+  assert.equal(draftCheckSettled({ state: 'UNREAD' }), false);
+});

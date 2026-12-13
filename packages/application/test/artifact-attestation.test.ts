@@ -396,6 +396,14 @@ describe('Function artifact readiness authority', () => {
   test('independent release-bound evidence and current owned active pair permit production readiness', () => {
     expect(() => assertQuoteIssuanceReady(productionReady())).not.toThrow();
   });
+  test.each(['transform', 'validation'] as const)(
+    'a new store’s %s deployment without blockOnFailure refuses signing with its own reason',
+    (surface) => {
+      const value = productionReady();
+      value.functions = { ...value.functions, [surface]: 'non_blocking' };
+      expect(() => assertQuoteIssuanceReady(value)).toThrow('Function blocking not yet enabled');
+    },
+  );
   test('dev-preview evidence cannot authorize quote signing with an active pair and otherwise valid prerequisites', () => {
     const value = productionReady();
     const preview = diagnostic();

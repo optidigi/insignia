@@ -7,7 +7,11 @@ import {
   type PublicationTenant,
 } from './publication-admin.js';
 
-export type FunctionPresence = 'present' | 'missing' | 'duplicate' | 'drift' | 'unknown';
+/** `non_blocking`: exactly our deployment, enabled, but without `blockOnFailure` (a new store's first
+ * deployments until Shopify runs them, spec §6.2). Never `present`, so nothing is signed or published. */
+export type FunctionPresence = 'present' | 'non_blocking' | 'missing' | 'duplicate' | 'drift' | 'unknown';
+/** One of our deployments as Shopify lists it; `createdAt` measures the new-store wait (spec §6.2). */
+export type OwnedFunctionDeployment = Readonly<{ id: string; createdAt: string; blockOnFailure: boolean }>;
 export type OwnedFunctionObjectIdentity = Readonly<{
   functionId: string;
   handle: string;
@@ -40,6 +44,20 @@ export type FunctionOwnership = {
   readiness: 'unknown';
   /** Owned objects exist independently of active Transform/Validation deployments; no Wasm claim. */
   observation: OwnedFunctionObjectObservation | null;
+};
+/** {@link FunctionOwnership} with the deployments behind it, for turning blocking on (spec §6.2). Kept apart
+ * from `read`, whose exact keys the release verifier checks. */
+export type FunctionDeploymentOwnership = FunctionOwnership & {
+  /** Null when the store's deployments could not be read. */
+  deployments: Readonly<{
+    /** The deployment behind a `present` or `non_blocking` status, else null. */
+    transform: OwnedFunctionDeployment | null;
+    validation: OwnedFunctionDeployment | null;
+    /** Cart transforms of any other Function; first setup and promotion leave such a store to the owner. */
+    otherTransforms: number;
+    /** Validations of any other app or Function; creation leaves such a store to the owner. */
+    otherValidations: number;
+  }> | null;
 };
 export type ExpectedFunctionOwnership = {
   /** The installed app's client ID, not an arbitrary merchant-supplied app key. */
@@ -110,8 +128,11 @@ export function createFunctionOwnershipReconciler(config: {
   transport: PublicationAdminTransport;
   clock?: () => Date;
 }) {
-  return {
-    async read(tenant: PublicationTenant, expected: ExpectedFunctionOwnership): Promise<FunctionOwnership> {
+  async function observe(
+    tenant: PublicationTenant,
+    expected: ExpectedFunctionOwnership,
+  ): Promise<FunctionDeploymentOwnership> {
+    {
       if (
         !config?.transport ||
         !tenant ||
@@ -143,11 +164,11 @@ export function createFunctionOwnershipReconciler(config: {
       if (!envelope) throw new PublicationAdminError('provider_shape');
       if (envelope.errors !== undefined) throw new PublicationAdminError('graphql_error');
       const data = record(envelope.data);
-      if (!data || record(data.shop)?.id !== tenant.shopifyShopId) return unknown;
+      if (!data || record(data.shop)?.id !== tenant.shopifyShopId) return { ...unknown, deployments: null };
       const functions = nodes(data.shopifyFunctions);
       const transforms = nodes(data.cartTransforms);
       const validations = nodes(data.validations);
-      if (!functions) return unknown;
+      if (!functions) return { ...unknown, deployments: null };
       const owned = (handle: string) => functions.filter((item) => item.handle === handle);
       const objectIdentity = (kind: 'transform' | 'validation'): NullableObjectIdentity | null => {
         const matches = owned(handles[kind]);
@@ -181,7 +202,30 @@ export function createFunctionOwnershipReconciler(config: {
         transform: objectIdentity('transform'),
         validation: objectIdentity('validation'),
       }) as OwnedFunctionObjectObservation;
-      if (!transforms || !validations) return { ...unknown, observation };
+      if (!transforms || !validations) return { ...unknown, observation, deployments: null };
+      const found: Record<'transform' | 'validation', OwnedFunctionDeployment | null> = {
+        transform: null,
+        validation: null,
+      };
+      const settle = (
+        kind: 'transform' | 'validation',
+        deployment: Record<string, unknown>,
+        blocking: boolean,
+      ): FunctionPresence => {
+        const id = deployment.id;
+        const createdAt = deployment.createdAt;
+        if (
+          typeof id !== 'string' ||
+          !new RegExp(`^gid://shopify/${kind === 'transform' ? 'CartTransform' : 'Validation'}/[1-9][0-9]*$`).test(
+            id,
+          ) ||
+          typeof createdAt !== 'string' ||
+          !Number.isFinite(Date.parse(createdAt))
+        )
+          return blocking ? 'present' : 'drift';
+        found[kind] = Object.freeze({ id, createdAt, blockOnFailure: blocking });
+        return blocking ? 'present' : 'non_blocking';
+      };
       const status = (kind: 'transform' | 'validation'): FunctionPresence => {
         const matches = owned(handles[kind]);
         if (matches.length > 1) return 'duplicate';
@@ -211,27 +255,45 @@ export function createFunctionOwnershipReconciler(config: {
         if (deployments.length > 1) return 'duplicate';
         const deployment = deployments[0];
         if (!deployment) return 'missing';
-        if (kind === 'transform') {
-          if (deployment.blockOnFailure !== true) return 'drift';
-        } else {
+        if (kind === 'validation') {
           const functionRef = record(deployment.shopifyFunction);
           if (
             functionRef?.appKey !== expected.appKey ||
             functionRef.handle !== handles.validation ||
-            deployment.enabled !== true ||
-            deployment.blockOnFailure !== true
+            deployment.enabled !== true
           )
             return 'drift';
         }
-        return 'present';
+        if (deployment.blockOnFailure === true) return settle(kind, deployment, true);
+        if (deployment.blockOnFailure === false) return settle(kind, deployment, false);
+        return 'drift';
       };
+      const transform = status('transform');
+      const validation = status('validation');
       return {
-        transform: status('transform'),
-        validation: status('validation'),
+        transform,
+        validation,
         runtimeIdentity: 'unverifiable',
         readiness: 'unknown',
         observation,
+        deployments: Object.freeze({
+          ...found,
+          otherTransforms: transforms.filter(
+            (item) => !owned(handles.transform).some((fn) => fn.id === item.functionId),
+          ).length,
+          otherValidations: validations.filter(
+            (item) => !owned(handles.validation).some((fn) => fn.id === record(item.shopifyFunction)?.id),
+          ).length,
+        }),
       };
+    }
+  }
+  return {
+    async read(tenant: PublicationTenant, expected: ExpectedFunctionOwnership): Promise<FunctionOwnership> {
+      const { deployments: _deployments, ...ownership } = await observe(tenant, expected);
+      return ownership;
     },
+    /** The same read, with each owned deployment's ID, creation time and blocking flag. */
+    readDeployments: observe,
   };
 }

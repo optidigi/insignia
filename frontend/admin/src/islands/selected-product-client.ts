@@ -682,7 +682,9 @@ export function createSelectedProductClient(input: {
               rejection &&
               (original.stage !== 'publish' ||
                 (!original.acceptedRevisionId &&
-                  rejection.code === 'PUBLICATION_UNAVAILABLE' &&
+                  (rejection.code === 'PUBLICATION_UNAVAILABLE' ||
+                    rejection.code === 'STORE_PREPARING' ||
+                    rejection.code === 'STORE_SETUP_INTERRUPTED') &&
                   'noEffect' in error &&
                   error.noEffect === true))
             )

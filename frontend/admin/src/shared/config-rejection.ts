@@ -19,6 +19,8 @@ export interface ConfigRejection {
   reason: string;
   /** The field the server named, when it named one. */
   path: string | null;
+  /** STORE_PREPARING: when the store can publish again, as the server sent it. */
+  readyAt?: string;
 }
 
 /** These rejections come from state that moved after the draft was made: only a reload recovers. */
@@ -42,6 +44,7 @@ export function configRejectionFrom(error: unknown): ConfigRejection | null {
     code: CONFIG_REJECTION_CODES.find((code) => code === sent) ?? null,
     reason: ('message' in issueObject ? text(issueObject.message) : '') || ('message' in error ? text(error.message) : ''),
     path: ('path' in issueObject ? text(issueObject.path) : '') || null,
+    ...('readyAt' in error && typeof error.readyAt === 'string' ? { readyAt: error.readyAt } : {}),
   };
 }
 
@@ -61,8 +64,13 @@ function invalidItem(path: string | null): 'view' | 'placement' | 'size' | 'meth
 export const configRejectionNeedsReload = (rejection: ConfigRejection): boolean =>
   rejection.code !== null && needsReload.has(rejection.code);
 
-/** Merchant-readable wording for a rejection, rendered in the current language. */
-export function configRejectionText(rejection: ConfigRejection, t: Translate): string {
+/** A new store getting ready is an expected wait (spec §6.2), shown as information; every other rejection is an error. */
+export const configRejectionTone = (rejection: ConfigRejection): 'info' | 'critical' =>
+  rejection.code === 'STORE_PREPARING' ? 'info' : 'critical';
+
+/** Merchant-readable wording for a rejection, rendered in the current language. `formatLocale` formats a
+ * time the rejection names, in the merchant's own time zone. */
+export function configRejectionText(rejection: ConfigRejection, t: Translate, formatLocale?: string): string {
   const generic = () => t('editor:placementWorkflowPreview.configRejection.generic', { reason: rejection.reason });
   switch (rejection.code) {
     case 'DRAFT_SCHEMA_INVALID':
@@ -95,6 +103,20 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate): s
       return t('editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired');
     case 'PUBLICATION_UNAVAILABLE':
       return t('editor:placementWorkflowPreview.configRejection.publicationUnavailable');
+    case 'STORE_PREPARING': {
+      const readyAt = Date.parse(rejection.readyAt ?? '');
+      if (!Number.isFinite(readyAt) || !formatLocale)
+        return t('editor:placementWorkflowPreview.configRejection.storePreparing');
+      const time = new Intl.DateTimeFormat(formatLocale, { hour: 'numeric', minute: '2-digit' });
+      // The hour as shown picks the grammar some languages need before it (Spanish "la 1:05", "las 13:05").
+      const hour = Number.parseInt(time.formatToParts(readyAt).find((part) => part.type === 'hour')?.value ?? '', 10);
+      return t('editor:placementWorkflowPreview.configRejection.storePreparingAt', {
+        time: time.format(readyAt),
+        count: Number.isFinite(hour) ? hour : 0,
+      });
+    }
+    case 'STORE_SETUP_INTERRUPTED':
+      return t('editor:placementWorkflowPreview.configRejection.storeSetupInterrupted');
     case 'PUBLICATION_ANCHOR_CONFLICT':
       return t('editor:placementWorkflowPreview.configRejection.publicationAnchorConflict');
     case 'INSTALLATION_CHANGED':

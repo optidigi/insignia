@@ -18,7 +18,7 @@ import {
   reportPoolClientErrors,
   sha256CanonicalJson,
 } from '@insignia/database';
-import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
+import { createObservability, databasePoolErrorReporter, type FunctionBlockingStage } from '@insignia/observability';
 import {
   canonicalAdminAccessScopes,
   createActiveSubscriptionClient,
@@ -62,7 +62,7 @@ import {
 import { createMerchantBillingReader } from './billing.js';
 import { type CatalogListInput, filteredCatalogPage } from './catalog-query.js';
 import type { AdminActor, AdminServices, CatalogProduct } from './contracts.js';
-import { ensureStoreFunctions } from './function-automatic.js';
+import type { AutomaticFunctionResult } from './function-automatic.js';
 import { createInspectionGate } from './inspection-gate.js';
 import { createMerchantMediaService, MerchantMediaError } from './merchant-media.js';
 import { createMerchantPublicationPreviews } from './merchant-previews.js';
@@ -86,8 +86,18 @@ import {
 import { adminRouteOf, requestCorrelationId } from './request-context.ts';
 import { createAutomaticSigningProvision } from './signing-automatic.js';
 import { createSigningOwnerAction, type SigningOwnerConfiguration } from './signing-owner-action.js';
+import { draftCheckSettled, runStoreFunctions, type StoreFunctions, storeFunctionsStatus } from './store-functions.js';
 
 type DurableCoreReleaseReader = ReturnType<typeof createDemandDrivenReleaseReader>;
+
+/** The publish-path Function states worth a log line (spec §6.2); present and unread stores log nothing. */
+const FUNCTION_BLOCKING_LOG: Partial<Record<AutomaticFunctionResult['state'], FunctionBlockingStage>> = {
+  CREATED: 'CREATED_NON_BLOCKING',
+  WAITING: 'WAITING',
+  PROMOTED: 'PROMOTED',
+  STOPPED: 'STOPPED',
+  OWNER_ACTION_REQUIRED: 'OWNER_ACTION_REQUIRED',
+};
 
 function project(value: ShopifyCatalogProduct): CatalogProduct {
   const imageRecords: { id: string; image: ShopifyCatalogProduct['image'] }[] = [
@@ -192,6 +202,9 @@ export function createProductionAdminServices(
   });
   const grants = new WeakMap<AdminActor, OnlineStaffGrant>();
   const requestTokens = new WeakMap<AdminActor, string>();
+  /** The URL and headers an actor authenticated with, so a later step can confirm the same staff member with a
+   * fresh online exchange (a new store's first Function creation from a draft write, spec §6.2). */
+  const authenticatedRequests = new WeakMap<AdminActor, Request>();
   const merchantTimezones = new WeakMap<AdminActor, string>();
   /** A refused publish names its failing preparation step (never a value) in the web log. */
   const preparationStopped = (preparationStage: string) => {
@@ -367,58 +380,57 @@ export function createProductionAdminServices(
       return evidence ? releaseLifeStartedAt(evidence.record.attestation) : null;
     },
   });
-  /** True when the store's cart transform and validation are deployed, deploying both if it has
-   * neither. A fresh release record already attests them, so it costs no provider read then. */
-  const functionSetups = new Map<string, Promise<boolean>>();
-  /** Concurrent publishes on one store share one Functions check, so they never create twice. */
-  function storeFunctionsReady(actor: AdminActor): Promise<boolean> {
+  /** `ready` when the store's cart transform and validation block, deploying both without blocking if it has
+   * neither and turning blocking on once the new-store wait has passed (spec §6.2); `preparing` until then,
+   * with the time a publish can turn blocking on. A fresh release record already attests them, so it costs
+   * no provider read then. */
+  type FunctionSetupMode = 'draft' | 'publish';
+  const functionSetups = new Map<string, { mode: FunctionSetupMode; result: Promise<StoreFunctions> }>();
+  /** Stores whose draft writes need not check their Functions again in this process: found, created or left to the owner. */
+  const draftFunctionsStarted = new Set<string>();
+  /** One Functions check per store at a time, so concurrent draft writes and publishes never write twice. A
+   * publish that finds a draft write's check running waits for it, then checks for itself. */
+  function storeFunctions(actor: AdminActor, mode: FunctionSetupMode): Promise<StoreFunctions> {
     const key = `${actor.tenantShopId}:${actor.installationGeneration}`;
-    let pending = functionSetups.get(key);
-    if (!pending) {
-      pending = checkStoreFunctions(actor).finally(() => functionSetups.delete(key));
-      functionSetups.set(key, pending);
-    }
-    return pending;
+    const current = functionSetups.get(key);
+    if (current && (current.mode === mode || mode === 'draft')) return current.result;
+    const entry = {
+      mode,
+      result: (async () => {
+        await current?.result.catch(() => undefined);
+        return checkStoreFunctions(actor, mode);
+      })().finally(() => {
+        if (functionSetups.get(key) === entry) functionSetups.delete(key);
+      }),
+    };
+    functionSetups.set(key, entry);
+    return entry.result;
   }
-  async function checkStoreFunctions(actor: AdminActor): Promise<boolean> {
-    if (!storeSetup || !releaseCollector || !appId || !actor.canEdit) return true;
+  async function checkStoreFunctions(actor: AdminActor, mode: FunctionSetupMode): Promise<StoreFunctions> {
+    const key = `${actor.tenantShopId}:${actor.installationGeneration}`;
+    if (!storeSetup || !releaseCollector || !appId || !actor.canEdit) return { status: 'ready' };
+    if (mode === 'draft' && draftFunctionsStarted.has(key)) return { status: 'ready' };
     await active(actor);
-    const online = grant(actor);
+    grant(actor);
     const fresh = await core.trustedReleaseRecords.read({
       scope: { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration, appClientId: apiKey },
       expectedActiveAppVersionRef: releaseProfile.activeVersionRef,
       now: new Date(),
     });
-    if (fresh) return true;
-    const tenant = {
-      shopId: actor.tenantShopId,
-      installationGeneration: actor.installationGeneration,
-      appId,
-      shopifyShopId: actor.shopId,
-    };
-    const transport = createPublicationAdminHttpTransport({
-      credentials: {
-        async acquire(input) {
-          if (input.shopId !== tenant.shopId || input.installationGeneration !== tenant.installationGeneration)
-            return { kind: 'inactive' as const };
-          try {
-            await active(actor);
-            grant(actor);
-          } catch {
-            return { kind: 'inactive' as const };
-          }
-          return {
-            kind: 'usable' as const,
-            shopDomain: online.shop,
-            accessToken: online.accessToken,
-            accessExpiresAt: new Date(online.expiresAtMs),
-          };
-        },
-      },
-    });
+    if (fresh) {
+      draftFunctionsStarted.add(key);
+      return { status: 'ready' };
+    }
     try {
-      const state = await ensureStoreFunctions({
-        tenant,
+      const result = await runStoreFunctions({
+        actor,
+        mode,
+        tenant: {
+          shopId: actor.tenantShopId,
+          installationGeneration: actor.installationGeneration,
+          appId,
+          shopifyShopId: actor.shopId,
+        },
         // Live Admin does not return input queries (observation v2); the release record stays the gate.
         expected: {
           appKey: apiKey,
@@ -426,18 +438,28 @@ export function createProductionAdminServices(
           transformInputQuerySha256: LEGACY_TRANSFORM_QUERY_SHA256,
           validationInputQuerySha256: LEGACY_VALIDATION_QUERY_SHA256,
         },
-        transport,
-        clock: () => new Date(),
-        async verifyAuthority() {
-          await active(actor);
-          const current = grant(actor);
-          return new Date(Math.min(Date.now() + 25_000, current.expiresAtMs - 30_000, actor.expiresAtMs));
+        active,
+        grant,
+        async authenticateFresh() {
+          const request = authenticatedRequests.get(actor);
+          return request ? services.authenticate(request, { fresh: true }) : null;
         },
       });
-      // An unreadable state is left to verification, which reads with the store's own token.
-      return state === 'PRESENT' || state === 'CREATED' || state === 'UNREAD';
+      if (draftCheckSettled(result)) draftFunctionsStarted.add(key);
+      const stage = FUNCTION_BLOCKING_LOG[result.state];
+      if (stage) {
+        try {
+          authenticationLogger[result.state === 'PROMOTED' || result.state === 'CREATED' ? 'info' : 'warn'](
+            'store_functions_blocking',
+            { functionBlockingStage: stage },
+          );
+        } catch {
+          /* Logging never changes the publish or draft outcome. */
+        }
+      }
+      return storeFunctionsStatus(result);
     } catch {
-      return false;
+      return { status: 'unavailable' };
     }
   }
   function publicationAuthorityFresh(actor: AdminActor) {
@@ -791,12 +813,36 @@ export function createProductionAdminServices(
     readEligibility,
     publication: (actor) => activation(actor).publications,
     activation,
+    async prepareDraft(actor) {
+      // The first staff draft write starts a new store's Function wait early (spec §6.2).
+      await storeFunctions(actor, 'draft');
+    },
     async preparePublication(actor) {
       // Existing ready installations still use the ordinary M4 admission gates.
       // A private startup allocation allows initial setup; no browser plan or
       // status GET can select or dispatch it. Tokens live only with this actor.
       // A store's first publish deploys its checkout Functions, which verification then observes.
-      if (!(await publicationStage('functions-setup', () => storeFunctionsReady(actor)))) {
+      const functions = await publicationStage('functions-setup', () => storeFunctions(actor, 'publish'));
+      if (functions.status === 'preparing') {
+        // Fail open until ready (spec §6.2): nothing is published or signed until both Functions block.
+        preparationStopped('FUNCTIONS_PREPARING');
+        return {
+          ready: false,
+          code: 'STORE_PREPARING' as const,
+          readyAt: functions.readyAt,
+          reason: `Your store is getting ready for customization. Publish again after ${functions.readyAt}.`,
+        };
+      }
+      if (functions.status === 'interrupted') {
+        // Every step re-reads the store, so publishing again continues where this one stopped.
+        preparationStopped('FUNCTIONS_INTERRUPTED');
+        return {
+          ready: false,
+          code: 'STORE_SETUP_INTERRUPTED' as const,
+          reason: 'Setting up your store was interrupted and nothing was published. Publish again.',
+        };
+      }
+      if (functions.status !== 'ready') {
         preparationStopped('FUNCTIONS_SETUP');
         return { ready: false, reason: 'Publication setup is unavailable. Contact support.' };
       }
@@ -896,7 +942,7 @@ export function createProductionAdminServices(
     storeSetup && signingPorts
       ? createAutomaticSigningProvision(signingPorts, { onStopped: preparationStopped })
       : undefined;
-  return {
+  const services: AdminServices = {
     billing,
     async setupStatus(actor) {
       await active(actor);
@@ -1111,6 +1157,7 @@ export function createProductionAdminServices(
       if (actor && online) {
         grants.set(actor, online);
         requestTokens.set(actor, request.headers.get('Authorization')!.slice(7));
+        authenticatedRequests.set(actor, new Request(request.url, { headers: request.headers }));
         const merchantTimezone = authenticated.installation.ianaTimezone;
         if (merchantTimezone) merchantTimezones.set(actor, merchantTimezone);
         // Any verified staff member who can read the app may bootstrap (#800): the expiring offline token
@@ -1366,4 +1413,5 @@ export function createProductionAdminServices(
       },
     }),
   };
+  return services;
 }

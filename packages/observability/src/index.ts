@@ -35,6 +35,7 @@ const EVENTS = new Set([
   'web_listen_failed',
   'publication_abandonment',
   'publication_preparation_stopped',
+  'store_functions_blocking',
   'publication_request_timing',
   'config_request_timing',
   'request_origin_denied',
@@ -43,6 +44,15 @@ const EVENTS = new Set([
   'database_pool_client_error',
 ]);
 
+/** A new store's checkout Functions: created without blocking, waiting, turned to blocking, or not. */
+export const FUNCTION_BLOCKING_STAGES = [
+  'CREATED_NON_BLOCKING',
+  'WAITING',
+  'PROMOTED',
+  'STOPPED',
+  'OWNER_ACTION_REQUIRED',
+] as const;
+export type FunctionBlockingStage = (typeof FUNCTION_BLOCKING_STAGES)[number];
 export type RuntimeEvent =
   | 'admin_authentication'
   /** Info: a product configuration command was rejected (422) by one named validation rule. */
@@ -97,6 +107,8 @@ export type RuntimeEvent =
   | 'publication_abandonment'
   /** Warn: a publish could not be prepared (Functions, release verification or signing); names the step only. */
   | 'publication_preparation_stopped'
+  /** A new store's checkout Functions on the way to blockOnFailure (spec §6.2); names the stage only. */
+  | 'store_functions_blocking'
   /** Info: one line per publish request, its total and its finite-stage timing spans. */
   | 'publication_request_timing'
   /** Info: one line per product configuration read, draft save or draft create, its total and its stage spans. */
@@ -895,6 +907,8 @@ export interface RuntimeLogDetails {
   reasons?: readonly PublicationAbandonmentReason[];
   /** publication_preparation_stopped only: a bounded upper-snake-case step name. */
   preparationStage?: string;
+  /** store_functions_blocking only. */
+  functionBlockingStage?: FunctionBlockingStage;
   /** request_origin_denied only. */
   originDenial?: OriginDenialDiagnostic;
   /** schema_ledger_drift only: dbmate migration versions (digits). */
@@ -1233,6 +1247,11 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     if (!ledger || !versions(ledger.missingVersions) || !versions(ledger.unexpectedVersions))
       throw new Error('Invalid schema ledger diagnostic');
     return { missingVersions: [...ledger.missingVersions], unexpectedVersions: [...ledger.unexpectedVersions] };
+  }
+  if (event === 'store_functions_blocking') {
+    if (!FUNCTION_BLOCKING_STAGES.includes(input.functionBlockingStage as FunctionBlockingStage))
+      throw new Error('Invalid Function blocking diagnostic');
+    return { functionBlockingStage: input.functionBlockingStage };
   }
   if (event === 'publication_preparation_stopped') {
     if (typeof input.preparationStage !== 'string' || !REJECTION_CODE.test(input.preparationStage))

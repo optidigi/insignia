@@ -59,6 +59,8 @@ type Outcome =
       code: ConfigRejectionCode;
       noEffect?: true;
       message: string;
+      /** STORE_PREPARING only: when a publish can turn the store's Function blocking on (ISO 8601). */
+      readyAt?: string;
       validationIssues?: { path: string; message: string }[];
     };
 export type Eligibility = {
@@ -401,7 +403,19 @@ export function createMerchantConfigService(input: {
    * and durable-request replay must never initialize technical resources.
    * `resend`: preparation needs the session token itself (first signing key) and the request's token
    * is too short for it; nothing was dispatched, and the request is resent with a new token. */
-  preparePublication?(actor: Actor): Promise<{ ready: boolean; reason: string | null; resend?: true }>;
+  /** After a staff draft write commits (create or save): starts a new store's Function setup early, so the
+   * wait before checkout Functions can block overlaps setup (spec §6.2). Runs in the background; its failure or
+   * delay never changes the draft write's outcome. Reads never call it. */
+  prepareDraft?(actor: Actor): Promise<void> | void;
+  preparePublication?(actor: Actor): Promise<{
+    ready: boolean;
+    reason: string | null;
+    resend?: true;
+    /** A new store's Functions do not block yet (spec §6.2): nothing was published, publish again after `readyAt`.
+     * `STORE_SETUP_INTERRUPTED`: setting them up stopped part-way; publishing again resumes from the store. */
+    code?: 'STORE_PREPARING' | 'STORE_SETUP_INTERRUPTED';
+    readyAt?: string;
+  }>;
   /** Capture outside command/tenant locks, then bind only to this exact draft.
    * Completed durable intents bypass capture, including provider recovery. `sources` are this draft's images
    * read ahead (#656 O3); capture uses them only for the same tenant, installation and draft. */
@@ -693,6 +707,14 @@ export function createMerchantConfigService(input: {
       },
     };
   }
+  /** Starts a new store's Function setup after a committed draft write, never delaying or changing it. */
+  function draftWritten(actor: Actor) {
+    const prepare = input.prepareDraft;
+    if (!prepare) return;
+    void Promise.resolve()
+      .then(() => prepare(actor))
+      .catch(() => undefined);
+  }
   const service = {
     async reconcile(
       actor: Actor,
@@ -772,6 +794,7 @@ export function createMerchantConfigService(input: {
         throw error;
       }
       if (result.resultRef === 'occupied') return { kind: 'conflict', message: 'Product already has a configuration' };
+      draftWritten(actor);
       return createdOutcome(result.resultRef, actor);
     },
     async save(
@@ -865,6 +888,7 @@ export function createMerchantConfigService(input: {
         if (error instanceof DraftValidationError) return invalidDraft(error);
         throw error;
       }
+      if (result.resultRef.startsWith('saved:')) draftWritten(actor);
       return result.resultRef === 'conflict'
         ? { kind: 'conflict', noEffect: true, message: 'Draft changed. Reload and review the current version.' }
         : result.resultRef === 'currency'
@@ -1228,7 +1252,10 @@ export function createMerchantConfigService(input: {
               return (
                 continuing() ?? {
                   kind: 'invalid',
-                  code: 'PUBLICATION_UNAVAILABLE',
+                  code: preparation.code ?? 'PUBLICATION_UNAVAILABLE',
+                  ...(preparation.code === 'STORE_PREPARING' && preparation.readyAt
+                    ? { readyAt: preparation.readyAt }
+                    : {}),
                   noEffect: true,
                   message: preparation.reason ?? 'Publication preparation unavailable',
                 }

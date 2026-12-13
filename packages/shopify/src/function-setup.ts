@@ -18,7 +18,10 @@ function requireFact(value: unknown): asserts value {
 
 /** Operator-only composition. Native release/build, current install/generation and staff
  * authority must be independently verified by verifyAuthority. This verifies deployment
- * presence, not signing readiness, runtime Wasm propagation or publication eligibility. */
+ * presence, not signing readiness, runtime Wasm propagation or publication eligibility.
+ * Deployments are created without blockOnFailure; `promoteOwnedFunctionBlocking` turns it on.
+ * A half-finished creation (one non-blocking deployment of ours, the other missing) is completed
+ * the same way: both fail open, so only the missing one is created (spec §6.2). */
 export async function provisionOwnedFunctions(input: {
   tenant: PublicationTenant;
   expected: ExpectedFunctionOwnership;
@@ -46,6 +49,8 @@ export async function provisionOwnedFunctions(input: {
   };
   let classification: 'FUNCTIONS_VERIFIED' | 'FUNCTION_SETUP_STOPPED' = 'FUNCTION_SETUP_STOPPED';
   let receiptDurable = false;
+  /** The newest Shopify `createdAt` of a non-blocking deployment in the last readback: the new-store wait starts there. */
+  let newestCreatedAt: string | null = null;
   let deadline = 0;
   const start = input.clock().getTime();
   const live = () => {
@@ -58,7 +63,11 @@ export async function provisionOwnedFunctions(input: {
     requireFact(Number.isFinite(deadline) && deadline <= before + 30_000);
     live();
   }
-  async function snapshot(operation: Operation, created: Partial<Record<'transform' | 'validation', string>> = {}) {
+  /** `expected`: after a creation, the deployment IDs the store must list (null: none). */
+  async function snapshot(
+    operation: Operation,
+    expected: Record<'transform' | 'validation', string | null> = { transform: null, validation: null },
+  ) {
     await authority();
     requireFact(input.journal.reserve(operation) === true);
     let body: unknown;
@@ -73,7 +82,7 @@ export async function provisionOwnedFunctions(input: {
         },
       },
     });
-    const owned = await reconciler.read(input.tenant, input.expected);
+    const owned = await reconciler.readDeployments(input.tenant, input.expected);
     live();
     requireFact(
       owned.observation?.transform?.functionId === input.functionIds.transform &&
@@ -90,10 +99,15 @@ export async function provisionOwnedFunctions(input: {
     requireFact(
       validations.every((item) => object(object(item)?.shopifyFunction)?.id === input.functionIds.validation),
     );
-    requireFact(['present', 'missing'].includes(owned.transform) && ['present', 'missing'].includes(owned.validation));
+    // A deployment of ours is `present` (blocking) or `non_blocking` (a new store's, until Shopify runs it).
+    const deployed = (presence: string) => presence === 'present' || presence === 'non_blocking';
     requireFact(
-      (owned.transform === 'present') === (transforms.length === 1) &&
-        (owned.validation === 'present') === (validations.length === 1),
+      (deployed(owned.transform) || owned.transform === 'missing') &&
+        (deployed(owned.validation) || owned.validation === 'missing'),
+    );
+    requireFact(
+      deployed(owned.transform) === (transforms.length === 1) &&
+        deployed(owned.validation) === (validations.length === 1),
     );
     requireFact(
       transforms.every(
@@ -113,22 +127,31 @@ export async function provisionOwnedFunctions(input: {
       transformId: transforms.length ? String(object(transforms[0])?.id) : null,
       validationId: validations.length ? String(object(validations[0])?.id) : null,
     };
+    const half = (one: string, other: string) => one === 'non_blocking' && other === 'missing';
     const exact =
       operation === 'READ_PRESTATE'
-        ? (owned.transform === 'present' && owned.validation === 'present') ||
-          (owned.transform === 'missing' && owned.validation === 'missing')
-        : owned.transform === 'present' &&
-          evidence.transformId === created.transform &&
-          (operation === 'READ_TRANSFORM'
-            ? owned.validation === 'missing'
-            : owned.validation === 'present' && evidence.validationId === created.validation);
+        ? (deployed(owned.transform) && deployed(owned.validation)) ||
+          (owned.transform === 'missing' && owned.validation === 'missing') ||
+          half(owned.transform, owned.validation) ||
+          half(owned.validation, owned.transform)
+        : // Created and completed deployments are all without blockOnFailure (spec §6.2).
+          (['transform', 'validation'] as const).every((kind) =>
+            expected[kind] === null
+              ? owned[kind] === 'missing'
+              : owned[kind] === 'non_blocking' &&
+                evidence[kind === 'transform' ? 'transformId' : 'validationId'] === expected[kind],
+          );
     input.journal.settle(operation, exact ? 'ACK' : 'STOP', evidence);
     requireFact(exact);
+    const createdAt = [owned.deployments?.transform, owned.deployments?.validation].flatMap((item) =>
+      item && !item.blockOnFailure ? [Date.parse(item.createdAt)] : [],
+    );
     return {
       transform: owned.transform,
       validation: owned.validation,
-      transformId: object(transforms[0])?.id,
-      validationId: object(validations[0])?.id,
+      transformId: evidence.transformId,
+      validationId: evidence.validationId,
+      newestCreatedAt: createdAt.length ? new Date(Math.max(...createdAt)).toISOString() : null,
     };
   }
   try {
@@ -138,11 +161,15 @@ export async function provisionOwnedFunctions(input: {
       functionIds: input.functionIds,
     });
     const before = await snapshot('READ_PRESTATE');
-    if (before.transform === 'present' && before.validation === 'present') {
+    newestCreatedAt = before.newestCreatedAt;
+    if (before.transform !== 'missing' && before.validation !== 'missing') {
       classification = 'FUNCTIONS_VERIFIED';
     } else {
-      const ids: Partial<Record<'transform' | 'validation', string>> = {};
-      for (const kind of ['transform', 'validation'] as const) {
+      const ids: Record<'transform' | 'validation', string | null> = {
+        transform: before.transformId,
+        validation: before.validationId,
+      };
+      for (const kind of (['transform', 'validation'] as const).filter((item) => before[item] === 'missing')) {
         await authority();
         const operation = kind === 'transform' ? 'CREATE_TRANSFORM' : 'CREATE_VALIDATION';
         const result = await provision.create(kind, input.tenant, () => {
@@ -154,7 +181,7 @@ export async function provisionOwnedFunctions(input: {
         flags[kind === 'transform' ? 'transformAcknowledged' : 'validationAcknowledged'] = true;
         ids[kind] = result.id;
         input.journal.settle(operation, 'ACK', result.id);
-        await snapshot(kind === 'transform' ? 'READ_TRANSFORM' : 'READ_FINAL', ids);
+        newestCreatedAt = (await snapshot(kind === 'transform' ? 'READ_TRANSFORM' : 'READ_FINAL', ids)).newestCreatedAt;
       }
       classification = 'FUNCTIONS_VERIFIED';
     }
@@ -172,6 +199,7 @@ export async function provisionOwnedFunctions(input: {
   return Object.freeze({
     classification,
     ...flags,
+    newestCreatedAt: classification === 'FUNCTIONS_VERIFIED' ? newestCreatedAt : null,
     receiptDurable,
     retryAuthorized: false as const,
     publicationReady: false as const,

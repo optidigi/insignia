@@ -1,13 +1,22 @@
 import {
   createFunctionOwnershipReconciler,
   type ExpectedFunctionOwnership,
+  FUNCTION_BLOCKING_WAIT_MS,
   type FunctionSetupJournal,
   type PublicationAdminTransport,
   type PublicationTenant,
+  promoteOwnedFunctionBlocking,
   provisionOwnedFunctions,
 } from '@insignia/shopify';
 
-export type AutomaticFunctionState = 'PRESENT' | 'CREATED' | 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD';
+export type AutomaticFunctionResult =
+  /** Both deployments block: the store can publish. `PROMOTED`: this call turned blocking on. */
+  | { state: 'PRESENT' | 'PROMOTED' }
+  /** Deployments exist without blocking (fail open until ready, spec §6.2); blocking can be turned on at `readyAt`. */
+  | { state: 'CREATED' | 'WAITING'; readyAt: string }
+  | { state: 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD' }
+  /** Draft mode only: the store already has deployments; anything further is left to the next publish. */
+  | { state: 'DEFERRED' };
 
 /** One run's in-memory journal; the store's own Function deployments are the durable truth. */
 function memoryJournal(): FunctionSetupJournal {
@@ -24,10 +33,13 @@ function memoryJournal(): FunctionSetupJournal {
 }
 
 /**
- * Deploys the app's cart transform and validation on a store that has neither, the first time it
- * publishes. A store with both needs nothing. Anything partial, foreign, duplicated or drifted is
- * left for the owner: this never replaces or removes a deployment. The Function IDs are the ones
- * the store itself lists for this app; creation uses the reviewed handles only.
+ * Deploys the app's cart transform and validation on a store that has neither, without blockOnFailure:
+ * Shopify may not run a new store's Functions for a while, and a blocking deployment it cannot run fails
+ * every cart (spec §6.2). A half-finished creation (one non-blocking deployment of ours, the other
+ * missing) is completed the same way. The first staff draft write (`mode: 'draft'`) starts that wait
+ * early, with the first publish as the fallback. Only a publish, once the wait has passed, turns blocking
+ * on. Anything else partial, foreign, duplicated or drifted is left for the owner. The Function IDs are
+ * the ones the store itself lists for this app; writes use the reviewed handles only.
  */
 export async function ensureStoreFunctions(input: {
   tenant: PublicationTenant;
@@ -36,23 +48,63 @@ export async function ensureStoreFunctions(input: {
   clock: () => Date;
   /** Rechecks the installation and staff grant; returns how long both stay current (at most 30 s). */
   verifyAuthority: () => Promise<Date>;
-}): Promise<AutomaticFunctionState> {
-  let owned: Awaited<ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['read']>>;
+  /** `draft`: create only (a staff draft write); `publish` (default): create, or turn blocking on. */
+  mode?: 'draft' | 'publish';
+  /** Called once, only when a creation write is needed, before it: confirms the staff member with a fresh
+   * online exchange (a draft write's own authority may be reused). False or a throw creates nothing. */
+  confirmCreation?: () => Promise<boolean>;
+}): Promise<AutomaticFunctionResult> {
+  let owned: Awaited<ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['readDeployments']>>;
   try {
-    owned = await createFunctionOwnershipReconciler({ transport: input.transport, clock: input.clock }).read(
-      input.tenant,
-      input.expected,
-    );
+    owned = await createFunctionOwnershipReconciler({
+      transport: input.transport,
+      clock: input.clock,
+    }).readDeployments(input.tenant, input.expected);
   } catch {
-    // Unreadable with this staff member's token: nothing is known, so nothing is created here.
-    return 'UNREAD';
+    // Unreadable with this staff member's token: nothing is known, so nothing is written here.
+    return { state: 'UNREAD' };
   }
-  if (owned.transform === 'present' && owned.validation === 'present') return 'PRESENT';
-  if (owned.transform === 'unknown' || owned.validation === 'unknown') return 'UNREAD';
-  if (owned.transform !== 'missing' || owned.validation !== 'missing') return 'OWNER_ACTION_REQUIRED';
+  if (owned.transform === 'present' && owned.validation === 'present') return { state: 'PRESENT' };
+  if (owned.transform === 'unknown' || owned.validation === 'unknown') return { state: 'UNREAD' };
+  const half = (one: string, other: string) => one === 'non_blocking' && other === 'missing';
+  const create =
+    (owned.transform === 'missing' && owned.validation === 'missing') ||
+    half(owned.transform, owned.validation) ||
+    half(owned.validation, owned.transform);
+  if (!create) {
+    if (input.mode === 'draft') return { state: 'DEFERRED' };
+    // Deployed without blocking, or a promotion that stopped part-way: re-read and continue from the store.
+    const promoted = await promoteOwnedFunctionBlocking({
+      tenant: input.tenant,
+      expected: input.expected,
+      transport: input.transport,
+      clock: input.clock,
+      verifyAuthority: input.verifyAuthority,
+    });
+    switch (promoted.outcome) {
+      case 'BLOCKING':
+        return { state: 'PRESENT' };
+      case 'PROMOTED':
+        return { state: 'PROMOTED' };
+      case 'WAITING':
+        return { state: 'WAITING', readyAt: promoted.readyAt };
+      default:
+        return { state: promoted.outcome };
+    }
+  }
   const transform = owned.observation?.transform?.functionId;
   const validation = owned.observation?.validation?.functionId;
-  if (!transform || !validation) return 'OWNER_ACTION_REQUIRED';
+  // Another app's cart transform or validation is never ours to work around, and creation would refuse it on
+  // every attempt: decided here, before any confirmation or write, and left to the owner.
+  if (
+    !transform ||
+    !validation ||
+    !owned.deployments ||
+    owned.deployments.otherTransforms !== 0 ||
+    owned.deployments.otherValidations !== 0
+  )
+    return { state: 'OWNER_ACTION_REQUIRED' };
+  if (input.confirmCreation && !(await input.confirmCreation().catch(() => false))) return { state: 'UNREAD' };
   const result = await provisionOwnedFunctions({
     tenant: input.tenant,
     expected: input.expected,
@@ -63,5 +115,9 @@ export async function ensureStoreFunctions(input: {
     verifyAuthority: input.verifyAuthority,
     verifyClosingAuthority: input.verifyAuthority,
   });
-  return result.classification === 'FUNCTIONS_VERIFIED' ? 'CREATED' : 'STOPPED';
+  // The wait runs from Shopify's own createdAt of the newest non-blocking deployment (spec §6.2).
+  const createdAt = Date.parse(result.newestCreatedAt ?? '');
+  return result.classification === 'FUNCTIONS_VERIFIED' && Number.isFinite(createdAt)
+    ? { state: 'CREATED', readyAt: new Date(createdAt + FUNCTION_BLOCKING_WAIT_MS).toISOString() }
+    : { state: 'STOPPED' };
 }

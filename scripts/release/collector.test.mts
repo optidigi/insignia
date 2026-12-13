@@ -61,7 +61,16 @@ test('one original fresh observation set reaches unchanged append validation thr
 });
 
 test('original reconciler requires complete exact query-bound native deployments before append', async () => {
-  for (const failure of [null, 'missing', 'duplicate', 'drift', 'partial']) {
+  for (const failure of [
+    null,
+    'missing',
+    'missing_validation',
+    'non_blocking_transform',
+    'non_blocking_validation',
+    'duplicate',
+    'drift',
+    'partial',
+  ]) {
     const f = await fixture();
     try {
       f.ports.readFunctions = async (_token, binding) => {
@@ -91,26 +100,45 @@ test('original reconciler requires complete exact query-bound native deployments
           data: {
             shop: { id: binding.shopId },
             shopifyFunctions: connection(functions),
+            // A new store's deployments before blocking is on (spec §6.2): a real deployment ID and createdAt,
+            // so they read non_blocking rather than drift, and the verifier must still refuse them.
             cartTransforms: connection(
               failure === 'missing'
                 ? []
-                : [{ id: 'synthetic-deployment', functionId: required(functions[0]).id, blockOnFailure: true }],
+                : failure === 'non_blocking_transform'
+                  ? [
+                      {
+                        id: 'gid://shopify/CartTransform/11',
+                        createdAt: '2026-10-11T11:00:00Z',
+                        functionId: required(functions[0]).id,
+                        blockOnFailure: false,
+                      },
+                    ]
+                  : [{ id: 'synthetic-deployment', functionId: required(functions[0]).id, blockOnFailure: true }],
             ),
-            validations: connection([
-              {
-                id: 'synthetic-validation-deployment',
-                enabled: true,
-                blockOnFailure: true,
-                shopifyFunction: {
-                  id: required(functions[1]).id,
-                  handle: required(functions[1]).handle,
-                  appKey: required(functions[1]).appKey,
-                },
-              },
-            ]),
+            validations: connection(
+              failure === 'missing_validation'
+                ? []
+                : [
+                    {
+                      id:
+                        failure === 'non_blocking_validation'
+                          ? 'gid://shopify/Validation/12'
+                          : 'synthetic-validation-deployment',
+                      createdAt: '2026-10-11T11:00:00Z',
+                      enabled: true,
+                      blockOnFailure: failure !== 'non_blocking_validation',
+                      shopifyFunction: {
+                        id: required(functions[1]).id,
+                        handle: required(functions[1]).handle,
+                        appKey: required(functions[1]).appKey,
+                      },
+                    },
+                  ],
+            ),
           },
         };
-        return createFunctionOwnershipReconciler({
+        const ownership = await createFunctionOwnershipReconciler({
           clock: () => new Date(f.ports.now()),
           transport: {
             async execute(input) {
@@ -132,6 +160,10 @@ test('original reconciler requires complete exact query-bound native deployments
             validationInputQuerySha256: required(f.functions.observation.validation.inputQuerySha256),
           },
         );
+        if (failure === 'non_blocking_transform') assert.equal(ownership.transform, 'non_blocking');
+        if (failure === 'non_blocking_validation') assert.equal(ownership.validation, 'non_blocking');
+        if (failure === 'missing_validation') assert.equal(ownership.validation, 'missing');
+        return ownership;
       };
       const result = await collectFreshTrustedRelease(f.config, f.ports);
       assert.equal(

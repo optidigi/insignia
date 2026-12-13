@@ -37,6 +37,10 @@ export const CONFIG_REJECTION_CODES = [
   // The only feature missing is collecting artwork after checkout; turning it off also allows publishing.
   'LOGO_LATER_PLAN_REQUIRED',
   'PUBLICATION_UNAVAILABLE',
+  // A new store's checkout Functions are not blocking yet (spec §6.2); nothing was published, publish again later.
+  'STORE_PREPARING',
+  // Setting up a new store's checkout Functions stopped part-way; nothing was published, publishing again resumes it.
+  'STORE_SETUP_INTERRUPTED',
   'PUBLICATION_ANCHOR_CONFLICT',
   'INSTALLATION_CHANGED',
 ] as const;
