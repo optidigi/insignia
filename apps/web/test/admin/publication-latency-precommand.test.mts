@@ -665,3 +665,123 @@ test('#656 S2: a refused exchange aborts the availability read ahead, and answer
     await assertSettled(f);
   }),
 );
+
+test(
+  '#656 S2: a snapshot still being read ahead when the hold intent is decided is not waited for: the intent reads it',
+  options,
+  async () =>
+    withCore(async (core) => {
+      // The read ahead's first document outlasts the whole publish (100 rounds; the publish takes about 40).
+      const f = await fixture(core, { availabilityAheadRounds: 100 });
+      const response = await f.publish('m5-656-s2-unsettled');
+      assert.equal(response.status, 202, await response.clone().text());
+      assert.equal((await response.json()).state, 'ACTIVE');
+      // The step that commits the hold intent read the snapshot itself and went on; it did not wait for the read.
+      const [intentStep] = activationSteps(f);
+      assert.ok(intentStep && intentStep.ms < 30 * latencyMs, JSON.stringify(f.steps));
+      assert.equal(availabilityReads(f).length, 12, 'the publication read every snapshot itself');
+      // The read ahead was still running when the publish ended, which aborted it.
+      assert.ok(
+        f.events.some((event) => event.label === 'availability read ahead aborted'),
+        JSON.stringify(f.events.map((event) => event.label)),
+      );
+      assert.ok((f.calls.get('availability read ahead wait') ?? 0) < 99);
+    }),
+);
+
+test(
+  '#656 S2: no snapshot is read ahead for a resend of a recorded command on a config never published',
+  options,
+  async () =>
+    withCore(async (core) => {
+      const f = await fixture(core);
+      const key = 'm5-656-s2-recorded-unpublished';
+      // The command is recorded, but the publication never takes effect: the product changes after the read ahead,
+      // so the acquisition holds it for the operator.
+      f.beforeCall((label) => {
+        if (label === 'shop currency read') f.unpublish(304);
+      });
+      const first = await f.publish(key);
+      assert.equal((await first.json()).state, 'OPERATOR_HOLD');
+      f.beforeCall(() => {});
+      assert.equal((await core.configs.getConfig(f.shopId, f.configId))?.effectiveRevisionId, null);
+      const read = availabilityReads(f).length;
+      // The resend's read ahead: the config is still unpublished and on the same draft, so only the recorded command
+      // keeps it from spending a Shopify read.
+      const ahead = f.configs.readAhead(f.actor(), f.productGid, {
+        configId: f.configId,
+        draftVersion: '1',
+        idempotencyKey: key,
+      });
+      await ahead.settled;
+      assert.equal(await ahead.availability, null);
+      assert.equal(availabilityReads(f).length, read, 'no availability read');
+    }),
+);
+
+test(
+  '#656 S2: stopping the preview reads leaves the availability read running; aborting stops it too',
+  options,
+  async () =>
+    withCore(async (core) => {
+      // Three rounds of the first document: a stopped read would end at its next round.
+      const f = await fixture(core, { availabilityAheadRounds: 3 });
+      const read = (key: string) =>
+        f.configs.readAhead(f.actor(), f.productGid, { configId: f.configId, draftVersion: '1', idempotencyKey: key });
+      const kept = read('m5-656-s2-stop-previews');
+      kept.stopPreviews();
+      assert.equal(await kept.previews, null, 'the preview reads stopped');
+      const snapshot = await kept.availability;
+      assert.equal(snapshot?.productId, f.productGid, 'the availability read went on');
+      await kept.settled;
+      assert.ok(!f.events.some((event) => event.label === 'availability read ahead aborted'));
+      const stopped = read('m5-656-s2-abort');
+      // Once its read has started (its first round), abort stops it at the next round.
+      while ((f.calls.get('availability read ahead wait') ?? 0) < 3) await new Promise((r) => setTimeout(r, 5));
+      stopped.abort();
+      assert.equal(await stopped.availability, null);
+      await stopped.settled;
+      assert.ok(f.events.some((event) => event.label === 'availability read ahead aborted'));
+    }),
+);
+
+test(
+  '#656 S2: publish hands the hold only the read ahead it matched: one of an earlier draft under the same key is not used',
+  options,
+  async () =>
+    withCore(async (core) => {
+      const f = await fixture(core);
+      const actor = f.actor();
+      const key = 'm5-656-s2-earlier-draft';
+      // Read ahead for draft 1 under this key: the command is not yet recorded, so it reads the snapshot.
+      const ahead = f.configs.readAhead(actor, f.productGid, {
+        configId: f.configId,
+        draftVersion: '1',
+        idempotencyKey: key,
+      });
+      await ahead.settled;
+      assert.ok(await ahead.availability, 'it read the snapshot');
+      // The merchant then saves draft 2 and removes the product from one sales channel.
+      const config = await core.configs.getConfig(f.shopId, f.configId);
+      const saved = await core.transactions.run((tx) =>
+        core.configs.updateDraft(tx, {
+          shopId: f.shopId,
+          configId: f.configId,
+          expectedVersion: '1',
+          schemaVersion: 'm3-config-draft-v1',
+          draftValue: config?.draftValue,
+        }),
+      );
+      assert.equal(saved.kind === 'updated' && saved.config.draftVersion, '2');
+      f.unpublish(304);
+      // Draft 2 under the same key with draft 1's read ahead: the read matches the command key only. Handed to the
+      // hold, its four channels would differ from the acquisition's three and end in OPERATOR_HOLD.
+      const outcome = await f.configs.publish(actor, f.productGid, {
+        configId: f.configId,
+        draftVersion: '2',
+        idempotencyKey: key,
+        readAhead: ahead,
+      });
+      assert.deepEqual(outcome.kind === 'accepted' ? outcome.state : outcome, 'ACTIVE');
+    }),
+);

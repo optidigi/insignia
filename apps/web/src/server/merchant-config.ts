@@ -108,9 +108,9 @@ export type PublishReadAhead = {
   /** Null when nothing was read ahead. */
   previews: Promise<PublicationPreviewSources | null>;
   /** #656 S2: the product's pre-hold availability snapshot (`readAvailabilityAhead`), read only for a first
-   * publication's new command; null when it was not read or failed. Publish hands it, once, to the activation
-   * advance that commits the hold intent, which uses it only if it is still fresh and of the same product and
-   * availability scope, and otherwise reads again. Settles, never rejects. */
+   * publication's new command; null when it was not read or failed. Publish hands what it has read by then, once,
+   * to the activation advance that commits the hold intent, which uses it only if it has settled and is still
+   * fresh and of the same product and availability scope, and otherwise reads again. Settles, never rejects. */
   availability: Promise<AvailabilitySnapshot | null>;
   /** Stops every read above (the preview reads and the availability read) and forgets the preview sources. */
   abort(): void;
@@ -132,8 +132,19 @@ function settle<T>(read: Promise<T>): () => Promise<T> {
     return result.value;
   };
 }
+/** #656 S2: what a read has returned so far, asked synchronously: its value once it has settled, null before. */
+function settledSoFar<T>(read: Promise<T | null>): () => T | null {
+  let value: T | null = null;
+  read.then(
+    (result) => {
+      value = result;
+    },
+    () => {},
+  );
+  return () => value;
+}
 type Publication = Pick<ReturnType<DurableCore['productionPublications']['create']>, 'prepare' | 'advance'>;
-type AvailabilitySnapshot = NonNullable<Awaited<ActivationAdvanceOptions['snapshotAhead']>>;
+type AvailabilitySnapshot = NonNullable<ReturnType<NonNullable<ActivationAdvanceOptions['snapshotAhead']>>>;
 /** Within one publish request, an allowed subscription check for the same draft is reused for this
  * long instead of being read again before every publication step (#436). */
 export const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
@@ -1525,8 +1536,10 @@ export function createMerchantConfigService(input: {
       // check of the three fields: the restore reads and exactly checks the same fields itself, later, before its
       // claim can lead to a write (spec §6.2: every check at dispatch). Later steps run that check as before.
       let restoreNext = false;
-      // #656 S2: this request's own availability read ahead, for this exact command only; handed to one advance.
-      let snapshotAhead = ahead && ahead.idempotencyKey === data.idempotencyKey ? ahead.availability : undefined;
+      // #656 S2: this request's own availability read ahead (`ahead`, matched above), for this exact command only;
+      // handed to one advance as what it has read by then: the advance never waits for an unsettled read.
+      let snapshotAhead =
+        ahead && ahead.idempotencyKey === data.idempotencyKey ? settledSoFar(ahead.availability) : undefined;
       for (let attempt = 0; attempt < 16; attempt++) {
         if (activation) {
           await current(actor);

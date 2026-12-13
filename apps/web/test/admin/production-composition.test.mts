@@ -133,6 +133,11 @@ for (const releaseMode of [
     let partnerReads = 0;
     let sdkExchanges = 0;
     let functionReads = 0;
+    // #656 S2: the product availability documents Shopify answered, those it saw already aborted, and a hook run as
+    // each arrives.
+    let availabilityReads = 0;
+    let abortedAvailabilityReads = 0;
+    let onAvailabilityRead: (() => void) | undefined;
     let runtimePool: Pool | undefined,
       writerPool: Pool | undefined,
       verificationServer: ReturnType<typeof createReleaseVerificationServer> | undefined,
@@ -711,7 +716,19 @@ for (const releaseMode of [
               },
             },
           });
-        if (query.includes('InsigniaAvailabilityV3Product'))
+        if (query.includes('InsigniaAvailabilityV3Product')) {
+          onAvailabilityRead?.();
+          // As fetch does, a request whose signal is aborted is not answered.
+          if (init?.signal?.aborted) {
+            abortedAvailabilityReads++;
+            throw new DOMException('Synthetic Admin read aborted', 'AbortError');
+          }
+          availabilityReads++;
+          // #656 S2: a read made before this shop has any publication operation (the publish's read ahead) is marked
+          // by its updatedAt, so the persisted hold shows which read its intent kept as `before`.
+          const ahead =
+            (await pool.query('SELECT count(*)::integer n FROM publication_operations WHERE shop_id=$1', [tenantId]))
+              .rows[0].n === 0;
           return Response.json({
             data: {
               shop: { id: shopId },
@@ -725,13 +742,14 @@ for (const releaseMode of [
                 __typename: 'Product',
                 id: productId,
                 status: 'DRAFT',
-                updatedAt: '2026-10-01T00:00:00Z',
+                updatedAt: ahead ? '2026-10-01T00:00:01Z' : '2026-10-01T00:00:00Z',
                 publishedAt: null,
                 onlineStoreUrl: null,
                 resourcePublications: { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false } },
               },
             },
           });
+        }
         throw new Error('Unexpected synthetic Admin document');
       };
       const policy = {
@@ -795,6 +813,22 @@ for (const releaseMode of [
         idempotencyKey: 'composition-save',
       });
       assert.equal(saved.kind, 'saved');
+      // #656 S2: production's availability read ahead (its own port, on the request's grant) stops in its Shopify read
+      // when the request aborts it.
+      {
+        const reads = availabilityReads;
+        const ahead = services.configs.readAhead(actor, productId, {
+          configId: created.configId,
+          draftVersion: saved.draftVersion,
+          idempotencyKey: 'composition-read-ahead-aborted',
+        });
+        onAvailabilityRead = () => ahead.abort();
+        await ahead.settled;
+        onAvailabilityRead = undefined;
+        assert.equal(abortedAvailabilityReads, 1, 'the read reached Shopify with its signal aborted');
+        assert.equal(availabilityReads, reads, 'and was not answered');
+        assert.equal(await ahead.availability, null);
+      }
       async function prepareCapturedPreviews(draftVersion: string, idempotencyKey: string) {
         await captureSyntheticPublicationPreviews(
           core,
@@ -948,6 +982,14 @@ for (const releaseMode of [
         const current = await core.configs.getCurrentPublication(tenantId, created.configId);
         assert.equal(required(current).status, 'activated');
         assert.equal(required(current).activationKind, 'RESTORED');
+        // #656 S2: the publish read the pre-hold snapshot ahead on production's own port and scope, and the hold
+        // intent kept that read (marked by its updatedAt) as `before` instead of reading again after the command.
+        // (The bundled composition keeps its own timing context, so its spans do not reach this request's timing.)
+        const hold = await pool.query(
+          "SELECT hold#>>'{before,providerUpdatedAt}' AS at FROM m5_activation_state WHERE shop_id=$1 AND operation_id=$2",
+          [tenantId, required(current).operationId],
+        );
+        assert.equal(hold.rows[0]?.at, '2026-10-01T00:00:01.000Z');
         const evidence = (
           await pool.query('SELECT evidence FROM m5_activation_evidence WHERE shop_id=$1 AND operation_id=$2', [
             tenantId,
