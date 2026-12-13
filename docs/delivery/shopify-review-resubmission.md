@@ -6,7 +6,7 @@ The last resubmission was on 30 November 2026. Review is paused. The Partner Das
 
 ## 9 December review feedback
 
-Shopify reported the behavior below. The Market switch and Browse files fixes are active on Staging 5 and production.
+Shopify reported the behavior below. The Market switch and Browse files fixes are active on staging and production.
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
 The independent reviewer walkthrough and exact reviewer localization path remain open.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
@@ -176,6 +176,33 @@ keeps the Staging 5 `qualifiedAt` and `evidenceRef`. Canonical SHA-256 is `c6e60
 - **USD.** `insignia-staging-us-review` (US) produced a signed $704.95 line, and checkout showed
   $704.95. The check stopped before payment and the cart was emptied.
 - Web, worker, signer and verifier logged no warn or error lines from the switch through the checks.
+
+### 13 December production Staging 6 activation
+
+With the owner's go, production version `1293353353217` (`prod-staging6-3280e251-20261213`, theme
+extension only, #901 sold-out Customise) was released at 12:13:43–49 UTC. A first attempt without
+`--allow-updates` was refused and released nothing. It is the sole Active version, the version count
+is 63, and its modules equal the candidate readback (`moduleHash` `3ecf72d6…`; the previous
+`1291182505985` hashes to `cce095fa…` under the same method).
+
+- **Switch.** [Infra #62](https://github.com/optidigi/infra/pull/62) set `INSIGNIA_RELEASE_PROFILE`
+  to the new profile and the rebound EUR v2 record (only `activeVersionRef` changed, SHA-256
+  `a874d0a7…`). It merged as `1960152c` at 12:14:03 UTC and the sync applied it at 12:14:30 UTC.
+  Web, worker and verifier ran the new profile and were healthy.
+- **Release record and assets.** Fresh release records #1471–1473 were labelled `1293353353217`
+  with the `47527bab` Functions (modules `197e3925…` and `3474848a…`). The storefront served asset
+  version `01a26f23-cf38-7518-a055-9c09512e486c`, and all 17 asset hashes equalled the build.
+- **EUR checkout.** On `insignia-hardening-eu-1125`, checkout showed €25.00. The check stopped before
+  payment and the cart was emptied.
+- **Sold out.** A fully sold-out product showed Customise disabled with “Sold out”; a partly sold-out
+  product kept it enabled. Stock was restored.
+- **Reviewer-path equivalent.** Switching to Canada gave the polite `422` refusal before artwork
+  collection and returned focus; switching to NL reopened Designer.
+- **Not verified on production:** a signed USD cart and the exact USD reviewer path (Belgium and
+  Spain). No USD production store was reachable: the owner admin account lacks permission on
+  `insignia-review-qa`, and `insignia-790-repro-1212` and the billing QA store are EUR/NL. The
+  release changed only the theme extension, so USD signing code is unchanged, and USD passed on
+  staging with Staging 6.
 
 ## 2.1.1 Customized product unavailable
 
