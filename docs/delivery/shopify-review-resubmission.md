@@ -97,6 +97,32 @@ and the [delivery state](state.md#active-assignment) for the current privacy hol
   #1003 remained the sole fixture purchase with the same paid fact and design. This check ended
   at the cart with zero new checkouts, orders or payments.
 
+### 13 December Staging 6 EUR rebind
+
+The staging EUR v2 record for Staging 6 (`1293328842753`) is an **owner-approved rebind** of the
+Staging 5 qualification above, not a new native qualification. The [runtime README](../../deployment/m5-runtime/README.md#eur-admission)
+asks for a new qualification after any app or theme release. The owner chose the rebind on 13 December
+because Staging 6 changes only the theme extension (#901): Functions (`47527bab`), pricing and
+signing are unchanged. The record is the Staging 5 record with only `activeVersionRef` changed. It
+keeps the Staging 5 `qualifiedAt` and `evidenceRef`. Canonical SHA-256 is `c6e60145…87a6f2`.
+
+- **Switch.** [Infra #61](https://github.com/optidigi/infra/pull/61) set `INSIGNIA_RELEASE_PROFILE`
+  to `staging-insignia-staging-6-3280e251` and the rebound record. It had an independent review and
+  merged as `1cf580f0` at 11:12:55 UTC, after staging was running the `260b3e29` images. The sync
+  applied it at 11:14:18 UTC. Web, worker and verifier ran the Staging 6 profile, and the web
+  process held the rebound record. Staging 6 remained the only Active version before and after.
+- **Fresh EUR checkout (the evidence for the rebind).** On the original NL/EUR fixture
+  (`insignia-staging-u8gmwyhx`, generation 3, primary Market `115496583545`) the storefront served
+  `insignia-staging-6-3280e251` assets. Placement 1 (Print Standard, Default Title ×1) produced
+  accepted quote `3ee44c69-f4ca-4f13-b76f-abda58c8be6f` at 11:18:15 UTC (NL, EUR, 75495). The quote
+  was covered by Staging 6 release records labelled `1293328842753`. One signed line carried
+  `_insignia_line_v3`. Shopify checkout showed €754.95 (EUR 749.95 base plus EUR 5.00
+  customization) with no validation error. The check stopped before payment, the cart was emptied,
+  and #1003 remained the only fixture purchase.
+- **USD.** `insignia-staging-us-review` (US) produced a signed $704.95 line, and checkout showed
+  $704.95. The check stopped before payment and the cart was emptied.
+- Web, worker, signer and verifier logged no warn or error lines from the switch through the checks.
+
 ### 10 December staging USD quote renewal
 
 The [#848 staging grant](https://github.com/Optidigi/insignia/pull/848) committed after a rollback

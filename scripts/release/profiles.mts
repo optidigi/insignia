@@ -99,6 +99,9 @@ import unsupportedRepairBinding from '../../deployment/m5-runtime/native-unsuppo
 import productionStaging5Binding from '../../deployment/m5-runtime/prod-staging5-33e9328b-20261211-release-binding.json' with {
   type: 'json',
 };
+import productionStaging6Binding from '../../deployment/m5-runtime/prod-staging6-3280e251-20261213-release-binding.json' with {
+  type: 'json',
+};
 import refreshCandidate from '../../deployment/m5-runtime/selected-refresh-release-binding.json' with { type: 'json' };
 import selectedCandidate from '../../deployment/m5-runtime/selected-ui-release-binding.json' with { type: 'json' };
 import proxyCandidate from '../../deployment/m8-journey/app-proxy-release-binding.json' with { type: 'json' };
@@ -290,6 +293,16 @@ export const FUNCTION_BUILDS = {
 export const CURRENT_FUNCTION_BUILD = rustRefreshFunctions;
 
 const profiles = {
+  /** Inactive production version `prod-staging6-3280e251-20261213`, created 13 December 2026 from the Staging 6
+   * theme build (main 3280e251, #901 sold-out Customise). App Management readback found the same 15 modules and
+   * registrations as prod-staging5-33e9328b-20261211 with only the theme extension changed; the Function modules
+   * keep their IDs and configuration, so the profile reuses that Function build. */
+  'prod-staging6-3280e251-20261213': {
+    versionId: productionStaging6Binding.versionId,
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: productionStaging5Functions,
+    app: PRODUCTION_APP,
+  },
   'prod-staging5-33e9328b-20261211': {
     versionId: productionStaging5Binding.versionId,
     grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
