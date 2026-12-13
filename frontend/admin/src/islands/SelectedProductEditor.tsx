@@ -141,6 +141,8 @@ export interface ProductEditorAdapter {
   revision(): number;
   pending(): boolean;
   getBindings?(): MethodBindings;
+  /** The draft this publish's own save stored before the publish was refused; null when it stored none. */
+  savedByRefusedPublish?(): PlacementProduct | null;
   restoreBindings?(bindings: MethodBindings): void;
   save(product: PlacementProduct): Promise<PlacementProduct | void>;
   publish(product: PlacementProduct, expectedRevision: number): Promise<ProductPublicationResult>;
@@ -457,8 +459,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const { t: translateUi, formatLocale } = useAdminLocale();
   const [writeBusy, setWriteBusy] = useState(false);
   const writeBusyRef = useRef(false);
-  /** A confirmed draft observed while a write was running; the write's own outcome decides whether it is adopted. */
-  const deferredSettled = useRef<PlacementProduct | null>(null);
   function adoptSettled(settled: PlacementProduct) {
     const confirmedBindings = adapter.getBindings?.() ?? {};
     commitPlacementDraftChange(
@@ -475,11 +475,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   useEffect(() => {
     if (!adapter.settled) return;
     if (!writeBusyRef.current && !adapter.pending()) {
-      deferredSettled.current = null;
       adoptSettled(adapter.settled);
       return;
     }
-    if (writeBusyRef.current) deferredSettled.current = adapter.settled;
     setSaved(adapter.settled);
     savedBindings.current = adapter.getBindings?.() ?? {};
   }, [adapter.settled]);
@@ -2465,7 +2463,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return false;
     } finally {
       writeBusyRef.current = false;
-      deferredSettled.current = null;
       setWriteBusy(false);
     }
     setProduct(candidate);
@@ -2517,7 +2514,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return;
     }
     writeBusyRef.current = true;
-    deferredSettled.current = null;
     setWriteBusy(true);
     let result: ProductPublicationResult;
     let shopifyBusy = false;
@@ -2544,12 +2540,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       writeBusyRef.current = false;
       setWriteBusy(false);
     }
-    // A refused publish can follow a committed draft save. Its confirmed draft, observed while the write ran,
-    // becomes the editor's draft, as a successful save's would; nothing else edits while a write runs.
-    const confirmed = deferredSettled.current;
-    deferredSettled.current = null;
+    // A refused publish can follow a committed draft save. The draft that save stored (only this write's, never an
+    // observation that merely arrived meanwhile) becomes the editor's draft, as a successful save's would.
+    const confirmed =
+      (refused || result.status === 'rejected') && !adapter.pending()
+        ? (adapter.savedByRefusedPublish?.() ?? null)
+        : null;
     if (refused) {
-      if (confirmed && !adapter.pending()) adoptSettled(confirmed);
+      if (confirmed) adoptSettled(confirmed);
       return;
     }
     if (result.status === 'changed') {
@@ -2569,7 +2567,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return;
     }
     if (result.status === 'rejected' || result.status === 'retry-required') {
-      if (result.status === 'rejected' && confirmed && !adapter.pending()) adoptSettled(confirmed);
+      if (confirmed) adoptSettled(confirmed);
       // With retained custody, the host renders the Retry action for the original request.
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
       setNotice(result.status === 'rejected' ? { kind: 'message', reason: 'publish-failed' } : null);

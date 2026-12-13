@@ -210,7 +210,7 @@ test('a rejected first dispatch leaves no pending write even when the fence requ
 test('a rejection while publishing closes the review and shows what to fix, keeping the edit', {
   timeout: 30000,
 }, async (t) => {
-  const f = await fixture(t);
+  const f = await fixture(t, { shopifyModal: true });
   const rejecting = rejectSavesOnce({ code: 'SETUP_SIZE_INVALID' });
   await f.page.route('**/api/admin/products/111/config', rejecting.rule);
   await f.open();
@@ -234,6 +234,11 @@ test('a rejection while publishing closes the review and shows what to fix, keep
   assert.equal(await retry(f.page).count(), 0);
   assert.equal(await storedIntent(f.page), null);
   assert.equal(await nameField(f.page).inputValue(), 'Rejected while publishing');
+  // The save stored nothing: the edit is still unsaved, so the save bar stays.
+  assert.equal(rejecting.keys.length, 1);
+  assert.equal(await f.page.locator('[data-shopify-host-save-bar]').count(), 1);
+  await f.page.waitForTimeout(500);
+  assert.equal(await f.page.locator('[data-shopify-host-save-bar]').count(), 1);
 });
 
 async function confirmPublish(page: Page) {
@@ -279,20 +284,45 @@ test('a rejection of the publish request itself closes the review with the speci
   assert.equal(await nameField(f.page).inputValue(), 'Incomplete at publish');
 });
 
+type SelectedFixture = Awaited<ReturnType<typeof fixture>>;
+/** Answer the save with its view (#931), in the server's stored form: #914 fills Method fields the editor's copy may
+ * leave out. `refusePublish` then refuses the publish request itself. */
+function storedFormSave(f: SelectedFixture, options: { ineligible?: string; refusePublish?: boolean }) {
+  return f.page.route('**/api/admin/products/111/config', (route) => {
+    const request = route.request();
+    if (options.refusePublish && publishRequest(route))
+      return route.fulfill({
+        status: 422,
+        json: { kind: 'invalid', code: 'PLAN_FEATURE_REQUIRED', noEffect: true, message: 'Plan feature required' },
+      });
+    if (request.method() !== 'PUT' || request.headers()['x-insignia-save-result'] !== 'view') return route.fallback();
+    const view = f.view();
+    assert.ok(view.config);
+    const draft = JSON.parse(request.postData() ?? '{}').draft;
+    for (const method of draft.selectedSetup.product.methods) {
+      const binding = draft.selectedSetup.methodBindings[method.id];
+      method.explanation ??= binding?.explanation.value;
+      method.translations ??= {};
+    }
+    const publishEligibility = options.ineligible
+      ? { allowed: false, reason: options.ineligible }
+      : view.config.publishEligibility;
+    return route.fulfill({
+      json: {
+        kind: 'saved',
+        draftVersion: '2',
+        view: { ...view, config: { ...view.config, draft, draftVersion: '2', publishEligibility } },
+      },
+    });
+  });
+}
+
 test('a publish refused after its save committed leaves the saved draft clean', {
   timeout: 30000,
 }, async (t) => {
   // The publish request itself is refused (a plan feature) after its draft save committed.
   const f = await fixture(t, { shopifyModal: true });
-  const message = 'Free supports one live customizable product. Choose this product for Free or upgrade.';
-  await f.page.route('**/api/admin/products/111/config', (route) =>
-    publishRequest(route)
-      ? route.fulfill({
-          status: 422,
-          json: { kind: 'invalid', code: 'PLAN_FEATURE_REQUIRED', noEffect: true, message },
-        })
-      : route.fallback(),
-  );
+  await storedFormSave(f, { refusePublish: true });
   await f.open();
   await editName(f.page, 'Saved, then refused');
   await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
@@ -302,44 +332,16 @@ test('a publish refused after its save committed leaves the saved draft clean', 
     .first()
     .waitFor();
   await modal.waitFor({ state: 'hidden' });
-  assert.equal(JSON.parse(f.mutations[0]?.body ?? '{}').action, 'save');
   assert.equal(await storedIntent(f.page), null);
   assert.equal(await nameField(f.page).inputValue(), 'Saved, then refused');
   await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'detached' });
 });
 
 test('a publish the saved view makes ineligible leaves the saved draft clean', { timeout: 30000 }, async (t) => {
-  // Staging 13 Dec (#931 shape): the save answers with its view, which says Free cannot publish this product.
+  // Staging 13 Dec: the save's view says Free cannot publish this product.
   const f = await fixture(t, { shopifyModal: true });
   const message = 'Free supports one live customizable product. Choose this product for Free or upgrade.';
-  await f.page.route('**/api/admin/products/111/config', (route) => {
-    const request = route.request();
-    if (request.method() !== 'PUT' || request.headers()['x-insignia-save-result'] !== 'view') return route.fallback();
-    const view = f.view();
-    assert.ok(view.config);
-    const draft = JSON.parse(request.postData() ?? '{}').draft;
-    // The server's stored form fills fields the editor's copy may leave out (#914 compares them as equal).
-    for (const method of draft.selectedSetup.product.methods) {
-      const binding = draft.selectedSetup.methodBindings[method.id];
-      method.explanation ??= binding?.explanation.value;
-      method.translations ??= {};
-    }
-    return route.fulfill({
-      json: {
-        kind: 'saved',
-        draftVersion: '2',
-        view: {
-          ...view,
-          config: {
-            ...view.config,
-            draft,
-            draftVersion: '2',
-            publishEligibility: { allowed: false, reason: message },
-          },
-        },
-      },
-    });
-  });
+  await storedFormSave(f, { ineligible: message });
   await f.open();
   await editName(f.page, 'Saved, then not eligible');
   await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });

@@ -100,6 +100,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
    * have started before the publish, so a write overtook it and it is discarded. */
   const statusCheckWaiting = useRef(false);
   const [settled, setSettled] = useState<PlacementProduct | undefined>();
+  /** The draft the current publish's own save stored, when that publish is then refused. */
+  const publishSaved = useRef<PlacementProduct | null>(null);
   const [adopted, setAdopted] = useState(false);
   const [, renderMetadata] = useState(0);
   const client = useRef<Client | null>(null);
@@ -469,6 +471,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           },
           pending: () => client.current?.hasPending() ?? false,
           getBindings: () => bindings.current,
+          savedByRefusedPublish: () => publishSaved.current,
           restoreBindings: updateBindings,
           productChanging: (_previous, next) => {
             activity.current++;
@@ -594,6 +597,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           async publish(product): Promise<ProductPublicationResult> {
             const owned = client.current!;
             const savedBefore = owned.view()?.config?.draftVersion;
+            publishSaved.current = null;
             activity.current++;
             try {
               const value = await owned.publish({
@@ -608,6 +612,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
                 !owned.hasPending()
               ) {
                 // #466: an abandoned request is settled and its product restored; Publish stays allowed.
+                publishSaved.current = confirmed;
                 setRemote(value.config.publication.state === 'FAILED' ? 'failed' : 'idle');
                 return { status: 'rejected' };
               }
@@ -628,7 +633,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
               };
             } catch (error) {
               if (error instanceof SelectedProductPublicationBlocked) {
-                await observe(error.view);
+                publishSaved.current = await observe(error.view);
                 setRemote('failed');
                 return { status: 'rejected' };
               }
@@ -661,7 +666,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
                 saved.config.draftVersion !== savedBefore
               )
                 // The draft save committed before the publish request was refused: the editor adopts the saved draft.
-                await observe(saved).catch(() => undefined);
+                publishSaved.current = await observe(saved).catch(() => null);
               if (client.current === owned) {
                 const failure = failedRemote(owned, error, 'failed');
                 setRemote(failure);
