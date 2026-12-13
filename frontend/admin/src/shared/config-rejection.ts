@@ -61,6 +61,10 @@ function invalidItem(path: string | null): 'view' | 'placement' | 'size' | 'meth
 export const configRejectionNeedsReload = (rejection: ConfigRejection): boolean =>
   rejection.code !== null && needsReload.has(rejection.code);
 
+/** A new store getting ready is an expected wait (spec §6.2), shown as information; every other rejection is an error. */
+export const configRejectionTone = (rejection: ConfigRejection): 'info' | 'critical' =>
+  rejection.code === 'STORE_PREPARING' ? 'info' : 'critical';
+
 /** Merchant-readable wording for a rejection, rendered in the current language. */
 export function configRejectionText(rejection: ConfigRejection, t: Translate): string {
   const generic = () => t('editor:placementWorkflowPreview.configRejection.generic', { reason: rejection.reason });
@@ -95,6 +99,8 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate): s
       return t('editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired');
     case 'PUBLICATION_UNAVAILABLE':
       return t('editor:placementWorkflowPreview.configRejection.publicationUnavailable');
+    case 'STORE_PREPARING':
+      return t('editor:placementWorkflowPreview.configRejection.storePreparing');
     case 'PUBLICATION_ANCHOR_CONFLICT':
       return t('editor:placementWorkflowPreview.configRejection.publicationAnchorConflict');
     case 'INSTALLATION_CHANGED':

@@ -18,18 +18,26 @@ const expected = {
 };
 const connection = (nodes: unknown[]) => ({ nodes, pageInfo: { hasNextPage: false } });
 const functionRef = { id: 'validation-id', handle: 'insignia-experimental-v2-validation', appKey: expected.appKey };
+const START = Date.parse('2026-12-13T16:44:27Z');
+type Deployment = { id: string; blockOnFailure: boolean; createdAt: string };
 
+/** A store whose own deployments are the only state, as on Shopify; `now` is its clock. */
 function store(initial: { transform?: boolean; validation?: boolean; foreign?: boolean } = {}) {
-  let transformed = initial.transform ?? false,
-    validated = initial.validation ?? false;
-  const writes: string[] = [];
-  const transform = { id: 'gid://shopify/CartTransform/7', functionId: 'transform-id', blockOnFailure: true };
-  const validation = {
-    id: 'gid://shopify/Validation/8',
-    enabled: true,
-    blockOnFailure: true,
-    shopifyFunction: functionRef,
+  const clock = { now: START };
+  const existing = (id: string): Deployment => ({ id, blockOnFailure: true, createdAt: '2026-11-01T00:00:00Z' });
+  const state: { transform: Deployment | null; validation: Deployment | null } = {
+    transform: initial.transform ? existing('gid://shopify/CartTransform/7') : null,
+    validation: initial.validation ? existing('gid://shopify/Validation/8') : null,
   };
+  const writes: string[] = [];
+  let next = 20;
+  const created = (type: string, blockOnFailure: boolean): Deployment => ({
+    id: `gid://shopify/${type}/${next++}`,
+    blockOnFailure,
+    createdAt: new Date(clock.now).toISOString(),
+  });
+  const transform = () => ({ ...state.transform, functionId: initial.foreign ? 'foreign-id' : 'transform-id' });
+  const validation = () => ({ ...state.validation, enabled: true, shopifyFunction: functionRef });
   const transport: PublicationAdminTransport = {
     async execute(request, beforeSend) {
       if (request.operation === 'function_ownership')
@@ -49,64 +57,110 @@ function store(initial: { transform?: boolean; validation?: boolean; foreign?: b
                 },
                 { ...functionRef, apiType: 'cart_checkout_validation', apiVersion: '2026-07', inputQuery: null },
               ]),
-              cartTransforms: connection(
-                transformed ? [{ ...transform, functionId: initial.foreign ? 'foreign-id' : 'transform-id' }] : [],
-              ),
-              validations: connection(validated ? [validation] : []),
+              cartTransforms: connection(state.transform ? [transform()] : []),
+              validations: connection(state.validation ? [validation()] : []),
             },
           },
         };
       assert.ok(beforeSend?.(), 'every write is admitted first');
       writes.push(request.operation);
-      if (request.operation === 'function_transform_create') {
-        transformed = true;
-        return { status: 200, body: { data: { cartTransformCreate: { cartTransform: transform, userErrors: [] } } } };
+      switch (request.operation) {
+        case 'function_transform_create':
+        case 'function_transform_create_blocking':
+          state.transform = created('CartTransform', request.operation === 'function_transform_create_blocking');
+          return {
+            status: 200,
+            body: { data: { cartTransformCreate: { cartTransform: transform(), userErrors: [] } } },
+          };
+        case 'function_validation_create':
+          state.validation = created('Validation', false);
+          return { status: 200, body: { data: { validationCreate: { validation: validation(), userErrors: [] } } } };
+        case 'function_validation_block':
+          state.validation = { ...state.validation!, blockOnFailure: true };
+          return { status: 200, body: { data: { validationUpdate: { validation: validation(), userErrors: [] } } } };
+        case 'function_transform_delete': {
+          const deletedId = state.transform?.id;
+          state.transform = null;
+          return { status: 200, body: { data: { cartTransformDelete: { deletedId, userErrors: [] } } } };
+        }
+        default:
+          throw new Error(`unexpected ${request.operation}`);
       }
-      validated = true;
-      return { status: 200, body: { data: { validationCreate: { validation, userErrors: [] } } } };
     },
   };
-  return { transport, writes };
+  return { transport, writes, state, clock };
 }
-const run = (transport: PublicationAdminTransport) =>
+const run = (s: ReturnType<typeof store>) =>
   ensureStoreFunctions({
     tenant,
     expected,
-    transport,
-    clock: () => new Date(),
-    verifyAuthority: async () => new Date(Date.now() + 25_000),
+    transport: s.transport,
+    clock: () => new Date(s.clock.now),
+    verifyAuthority: async () => new Date(s.clock.now + 25_000),
   });
 
-test('a new store gets its cart transform and validation on its first publish, then needs nothing', async () => {
+test('a new store’s first publish creates both Functions without blocking, so ordinary carts keep working', async () => {
   const s = store();
-  assert.equal(await run(s.transport), 'CREATED');
+  assert.deepEqual(await run(s), { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
   assert.deepEqual(s.writes, ['function_transform_create', 'function_validation_create']);
-  assert.equal(await run(s.transport), 'PRESENT');
-  assert.equal(s.writes.length, 2, 'Deployed Functions are never created again');
+  assert.equal(s.state.transform?.blockOnFailure, false);
+  assert.equal(s.state.validation?.blockOnFailure, false);
 });
 
-test('a partial or foreign deployment is left to the owner, with no write', async () => {
-  for (const initial of [
-    { transform: true },
-    { validation: true },
-    { transform: true, validation: true, foreign: true },
-  ]) {
+test('until the wait has passed a publish changes nothing and says when the store is ready', async () => {
+  const s = store();
+  await run(s);
+  s.clock.now += 29 * 60_000;
+  assert.deepEqual(await run(s), { state: 'WAITING', readyAt: '2026-12-13T17:14:27.000Z' });
+  assert.equal(s.writes.length, 2);
+});
+
+test('the first publish after the wait turns blocking on for both, then nothing more', async () => {
+  const s = store();
+  await run(s);
+  s.clock.now += 30 * 60_000;
+  assert.deepEqual(await run(s), { state: 'PROMOTED' });
+  assert.deepEqual(s.writes.slice(2), [
+    'function_validation_block',
+    'function_transform_delete',
+    'function_transform_create_blocking',
+  ]);
+  assert.equal(s.state.transform?.blockOnFailure, true);
+  assert.equal(s.state.validation?.blockOnFailure, true);
+  assert.deepEqual(await run(s), { state: 'PRESENT' });
+  assert.equal(s.writes.length, 5);
+});
+
+test('an existing store that already blocks is never changed', async () => {
+  const s = store({ transform: true, validation: true });
+  assert.deepEqual(await run(s), { state: 'PRESENT' });
+  assert.deepEqual(s.writes, []);
+});
+
+test('a blocking validation without a transform, as a stopped promotion leaves it, gets a blocking transform', async () => {
+  const s = store({ validation: true });
+  assert.deepEqual(await run(s), { state: 'PROMOTED' });
+  assert.deepEqual(s.writes, ['function_transform_create_blocking']);
+});
+
+test('any other partial or foreign deployment is left to the owner, with no write', async () => {
+  for (const initial of [{ transform: true }, { transform: true, validation: true, foreign: true }]) {
     const s = store(initial);
-    assert.equal(await run(s.transport), 'OWNER_ACTION_REQUIRED', JSON.stringify(initial));
+    assert.deepEqual(await run(s), { state: 'OWNER_ACTION_REQUIRED' }, JSON.stringify(initial));
     assert.deepEqual(s.writes, []);
   }
 });
 
 test('expired authority stops before any write', async () => {
   const s = store();
-  const state = await ensureStoreFunctions({
+  const result = await ensureStoreFunctions({
     tenant,
     expected,
     transport: s.transport,
-    clock: () => new Date(),
-    verifyAuthority: async () => new Date(Date.now() - 1),
+    clock: () => new Date(s.clock.now),
+    verifyAuthority: async () => new Date(s.clock.now - 1),
   });
-  assert.equal(state, 'STOPPED');
+  assert.deepEqual(result, { state: 'STOPPED' });
   assert.deepEqual(s.writes, []);
 });
 
@@ -116,5 +170,6 @@ test('an unreadable store is left to verification, with no write', async () => {
       return { status: 403, body: {} };
     },
   };
-  assert.equal(await run(transport), 'UNREAD');
+  const s = { ...store(), transport };
+  assert.deepEqual(await run(s), { state: 'UNREAD' });
 });

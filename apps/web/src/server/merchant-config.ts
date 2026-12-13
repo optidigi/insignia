@@ -401,7 +401,13 @@ export function createMerchantConfigService(input: {
    * and durable-request replay must never initialize technical resources.
    * `resend`: preparation needs the session token itself (first signing key) and the request's token
    * is too short for it; nothing was dispatched, and the request is resent with a new token. */
-  preparePublication?(actor: Actor): Promise<{ ready: boolean; reason: string | null; resend?: true }>;
+  preparePublication?(actor: Actor): Promise<{
+    ready: boolean;
+    reason: string | null;
+    resend?: true;
+    /** A new store's Functions do not block yet (spec §6.2): nothing was published, publish again later. */
+    code?: 'STORE_PREPARING';
+  }>;
   /** Capture outside command/tenant locks, then bind only to this exact draft.
    * Completed durable intents bypass capture, including provider recovery. `sources` are this draft's images
    * read ahead (#656 O3); capture uses them only for the same tenant, installation and draft. */
@@ -1228,7 +1234,7 @@ export function createMerchantConfigService(input: {
               return (
                 continuing() ?? {
                   kind: 'invalid',
-                  code: 'PUBLICATION_UNAVAILABLE',
+                  code: preparation.code ?? 'PUBLICATION_UNAVAILABLE',
                   noEffect: true,
                   message: preparation.reason ?? 'Publication preparation unavailable',
                 }

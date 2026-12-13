@@ -114,6 +114,8 @@ async function run(mode: string) {
     },
     async preparePublication() {
       preparations++;
+      if (mode === 'store-preparing')
+        return { ready: false, reason: 'Store getting ready', code: 'STORE_PREPARING' as const };
       return {
         ready: mode !== 'setup-waiting',
         reason: mode === 'setup-waiting' ? 'Publication preparation unavailable' : null,
@@ -202,10 +204,14 @@ async function run(mode: string) {
       draftVersion: saved.draftVersion,
       idempotencyKey: `publish-${mode}`,
     });
-    if (mode === 'setup-waiting') {
-      // A refused preparation is a coded rejection with no effect, never an access denial.
+    if (mode === 'setup-waiting' || mode === 'store-preparing') {
+      // A refused preparation is a coded rejection with no effect, never an access denial. A new store whose
+      // Functions do not block yet has its own code, so the admin shows it as getting ready (spec §6.2).
       assert.equal(published.kind, 'invalid');
-      assert.equal(published.kind === 'invalid' && published.code, 'PUBLICATION_UNAVAILABLE');
+      assert.equal(
+        published.kind === 'invalid' && published.code,
+        mode === 'setup-waiting' ? 'PUBLICATION_UNAVAILABLE' : 'STORE_PREPARING',
+      );
       assert.equal(published.kind === 'invalid' && published.noEffect, true);
       assert.equal(preparations, 1);
       assert.equal(
@@ -288,6 +294,7 @@ test('publication waits for internal signing preparation before durable intent o
   timeout: 30000,
 }, async () => {
   await run('setup-waiting');
+  await run('store-preparing');
 });
 
 test('incomplete default draft never initiates internal signing preparation', { skip: !database }, async () => {

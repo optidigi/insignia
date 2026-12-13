@@ -1,13 +1,20 @@
 import {
   createFunctionOwnershipReconciler,
   type ExpectedFunctionOwnership,
+  FUNCTION_BLOCKING_WAIT_MS,
   type FunctionSetupJournal,
   type PublicationAdminTransport,
   type PublicationTenant,
+  promoteOwnedFunctionBlocking,
   provisionOwnedFunctions,
 } from '@insignia/shopify';
 
-export type AutomaticFunctionState = 'PRESENT' | 'CREATED' | 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD';
+export type AutomaticFunctionResult =
+  /** Both deployments block: the store can publish. `PROMOTED`: this call turned blocking on. */
+  | { state: 'PRESENT' | 'PROMOTED' }
+  /** Deployments exist without blocking (fail open until ready, spec §6.2); blocking can be turned on at `readyAt`. */
+  | { state: 'CREATED' | 'WAITING'; readyAt: string }
+  | { state: 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD' };
 
 /** One run's in-memory journal; the store's own Function deployments are the durable truth. */
 function memoryJournal(): FunctionSetupJournal {
@@ -25,9 +32,11 @@ function memoryJournal(): FunctionSetupJournal {
 
 /**
  * Deploys the app's cart transform and validation on a store that has neither, the first time it
- * publishes. A store with both needs nothing. Anything partial, foreign, duplicated or drifted is
- * left for the owner: this never replaces or removes a deployment. The Function IDs are the ones
- * the store itself lists for this app; creation uses the reviewed handles only.
+ * publishes, without blockOnFailure: Shopify may not run a new store's Functions for a while, and a
+ * blocking deployment it cannot run fails every cart (spec §6.2). A later publish, once the wait has
+ * passed, turns blocking on. A store whose deployments block needs nothing and is never changed.
+ * Anything else partial, foreign, duplicated or drifted is left for the owner. The Function IDs are the
+ * ones the store itself lists for this app; writes use the reviewed handles only.
  */
 export async function ensureStoreFunctions(input: {
   tenant: PublicationTenant;
@@ -36,7 +45,7 @@ export async function ensureStoreFunctions(input: {
   clock: () => Date;
   /** Rechecks the installation and staff grant; returns how long both stay current (at most 30 s). */
   verifyAuthority: () => Promise<Date>;
-}): Promise<AutomaticFunctionState> {
+}): Promise<AutomaticFunctionResult> {
   let owned: Awaited<ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['read']>>;
   try {
     owned = await createFunctionOwnershipReconciler({ transport: input.transport, clock: input.clock }).read(
@@ -44,15 +53,28 @@ export async function ensureStoreFunctions(input: {
       input.expected,
     );
   } catch {
-    // Unreadable with this staff member's token: nothing is known, so nothing is created here.
-    return 'UNREAD';
+    // Unreadable with this staff member's token: nothing is known, so nothing is written here.
+    return { state: 'UNREAD' };
   }
-  if (owned.transform === 'present' && owned.validation === 'present') return 'PRESENT';
-  if (owned.transform === 'unknown' || owned.validation === 'unknown') return 'UNREAD';
-  if (owned.transform !== 'missing' || owned.validation !== 'missing') return 'OWNER_ACTION_REQUIRED';
+  if (owned.transform === 'present' && owned.validation === 'present') return { state: 'PRESENT' };
+  if (owned.transform === 'unknown' || owned.validation === 'unknown') return { state: 'UNREAD' };
+  if (owned.transform !== 'missing' || owned.validation !== 'missing') {
+    // Deployed without blocking, or a promotion that stopped part-way: re-read and continue from the store.
+    const promoted = await promoteOwnedFunctionBlocking(input);
+    switch (promoted.outcome) {
+      case 'BLOCKING':
+        return { state: 'PRESENT' };
+      case 'PROMOTED':
+        return { state: 'PROMOTED' };
+      case 'WAITING':
+        return { state: 'WAITING', readyAt: promoted.readyAt };
+      default:
+        return { state: promoted.outcome };
+    }
+  }
   const transform = owned.observation?.transform?.functionId;
   const validation = owned.observation?.validation?.functionId;
-  if (!transform || !validation) return 'OWNER_ACTION_REQUIRED';
+  if (!transform || !validation) return { state: 'OWNER_ACTION_REQUIRED' };
   const result = await provisionOwnedFunctions({
     tenant: input.tenant,
     expected: input.expected,
@@ -63,5 +85,7 @@ export async function ensureStoreFunctions(input: {
     verifyAuthority: input.verifyAuthority,
     verifyClosingAuthority: input.verifyAuthority,
   });
-  return result.classification === 'FUNCTIONS_VERIFIED' ? 'CREATED' : 'STOPPED';
+  return result.classification === 'FUNCTIONS_VERIFIED'
+    ? { state: 'CREATED', readyAt: new Date(input.clock().getTime() + FUNCTION_BLOCKING_WAIT_MS).toISOString() }
+    : { state: 'STOPPED' };
 }

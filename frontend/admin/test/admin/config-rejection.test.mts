@@ -6,6 +6,7 @@ import {
   configRejectionFrom,
   configRejectionNeedsReload,
   configRejectionText,
+  configRejectionTone,
 } from '../../src/shared/config-rejection.ts';
 
 const languages = ['en', 'nl', 'de', 'fr', 'es', 'it'] as const;
@@ -141,4 +142,22 @@ test('a plan refusal for orders without artwork says how to publish; other plan 
     // The error appears away from the switch, so it names the setting by its exact label.
     assert.ok(text.includes(translated('editor:placementWorkflowPreview.allowOrdersWithoutArtwork')), language);
   }
+});
+
+test('a new store getting ready reads as an expected wait with a time and next step, not as an error', () => {
+  const preparing = { code: 'STORE_PREPARING', reason: 'The server reason', path: null } as const;
+  assert.equal(
+    configRejectionText(preparing, createAdminTranslator('en').t),
+    'Your store is still being set up for product customization, so nothing was published. This takes up to 30 minutes after your first publish. Then publish again.',
+  );
+  for (const language of languages) {
+    const { t } = createAdminTranslator(language);
+    const text = configRejectionText(preparing, t);
+    assert.match(text, /30/, language);
+    assert.notEqual(text, configRejectionText({ ...preparing, code: 'PUBLICATION_UNAVAILABLE' }, t), language);
+  }
+  assert.equal(configRejectionTone(preparing), 'info');
+  assert.equal(configRejectionNeedsReload(preparing), false, 'Publishing again later needs no reload');
+  for (const code of CONFIG_REJECTION_CODES.filter((code) => code !== 'STORE_PREPARING'))
+    assert.equal(configRejectionTone({ code, reason: '', path: null }), 'critical', code);
 });

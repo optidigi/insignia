@@ -15,6 +15,7 @@ import {
   configRejectionFrom,
   configRejectionNeedsReload,
   configRejectionText,
+  configRejectionTone,
   type ConfigRejection,
 } from '../shared/config-rejection';
 import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
@@ -727,7 +728,17 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
         <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>
       )}
       {(remote !== 'idle' || reviewInBanner) && (
-        <s-banner tone={publicationProgressing && !reviewInBanner ? 'info' : remote === 'pending' ? 'warning' : 'critical'}>
+        <s-banner
+          tone={
+            publicationProgressing && !reviewInBanner
+              ? 'info'
+              : remote === 'pending'
+                ? 'warning'
+                : rejected && !reviewInBanner
+                  ? configRejectionTone(rejected)
+                  : 'critical'
+          }
+        >
           {rejected && !reviewInBanner
             ? configRejectionText(rejected, t)
             : t(

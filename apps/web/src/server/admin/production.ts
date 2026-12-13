@@ -18,7 +18,7 @@ import {
   reportPoolClientErrors,
   sha256CanonicalJson,
 } from '@insignia/database';
-import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
+import { createObservability, databasePoolErrorReporter, type FunctionBlockingStage } from '@insignia/observability';
 import {
   canonicalAdminAccessScopes,
   createActiveSubscriptionClient,
@@ -62,7 +62,7 @@ import {
 import { createMerchantBillingReader } from './billing.js';
 import { type CatalogListInput, filteredCatalogPage } from './catalog-query.js';
 import type { AdminActor, AdminServices, CatalogProduct } from './contracts.js';
-import { ensureStoreFunctions } from './function-automatic.js';
+import { type AutomaticFunctionResult, ensureStoreFunctions } from './function-automatic.js';
 import { createInspectionGate } from './inspection-gate.js';
 import { createMerchantMediaService, MerchantMediaError } from './merchant-media.js';
 import { createMerchantPublicationPreviews } from './merchant-previews.js';
@@ -88,6 +88,15 @@ import { createAutomaticSigningProvision } from './signing-automatic.js';
 import { createSigningOwnerAction, type SigningOwnerConfiguration } from './signing-owner-action.js';
 
 type DurableCoreReleaseReader = ReturnType<typeof createDemandDrivenReleaseReader>;
+
+/** The publish-path Function states worth a log line (spec §6.2); present and unread stores log nothing. */
+const FUNCTION_BLOCKING_LOG: Partial<Record<AutomaticFunctionResult['state'], FunctionBlockingStage>> = {
+  CREATED: 'CREATED_NON_BLOCKING',
+  WAITING: 'WAITING',
+  PROMOTED: 'PROMOTED',
+  STOPPED: 'STOPPED',
+  OWNER_ACTION_REQUIRED: 'OWNER_ACTION_REQUIRED',
+};
 
 function project(value: ShopifyCatalogProduct): CatalogProduct {
   const imageRecords: { id: string; image: ShopifyCatalogProduct['image'] }[] = [
@@ -367,11 +376,13 @@ export function createProductionAdminServices(
       return evidence ? releaseLifeStartedAt(evidence.record.attestation) : null;
     },
   });
-  /** True when the store's cart transform and validation are deployed, deploying both if it has
-   * neither. A fresh release record already attests them, so it costs no provider read then. */
-  const functionSetups = new Map<string, Promise<boolean>>();
-  /** Concurrent publishes on one store share one Functions check, so they never create twice. */
-  function storeFunctionsReady(actor: AdminActor): Promise<boolean> {
+  /** `ready` when the store's cart transform and validation block, deploying both without blocking if it has
+   * neither and turning blocking on once the new-store wait has passed (spec §6.2); `preparing` until then.
+   * A fresh release record already attests them, so it costs no provider read then. */
+  type StoreFunctions = 'ready' | 'preparing' | 'unavailable';
+  const functionSetups = new Map<string, Promise<StoreFunctions>>();
+  /** Concurrent publishes on one store share one Functions check, so they never write twice. */
+  function storeFunctionsReady(actor: AdminActor): Promise<StoreFunctions> {
     const key = `${actor.tenantShopId}:${actor.installationGeneration}`;
     let pending = functionSetups.get(key);
     if (!pending) {
@@ -380,8 +391,8 @@ export function createProductionAdminServices(
     }
     return pending;
   }
-  async function checkStoreFunctions(actor: AdminActor): Promise<boolean> {
-    if (!storeSetup || !releaseCollector || !appId || !actor.canEdit) return true;
+  async function checkStoreFunctions(actor: AdminActor): Promise<StoreFunctions> {
+    if (!storeSetup || !releaseCollector || !appId || !actor.canEdit) return 'ready';
     await active(actor);
     const online = grant(actor);
     const fresh = await core.trustedReleaseRecords.read({
@@ -389,7 +400,7 @@ export function createProductionAdminServices(
       expectedActiveAppVersionRef: releaseProfile.activeVersionRef,
       now: new Date(),
     });
-    if (fresh) return true;
+    if (fresh) return 'ready';
     const tenant = {
       shopId: actor.tenantShopId,
       installationGeneration: actor.installationGeneration,
@@ -417,7 +428,7 @@ export function createProductionAdminServices(
       },
     });
     try {
-      const state = await ensureStoreFunctions({
+      const result = await ensureStoreFunctions({
         tenant,
         // Live Admin does not return input queries (observation v2); the release record stays the gate.
         expected: {
@@ -434,10 +445,24 @@ export function createProductionAdminServices(
           return new Date(Math.min(Date.now() + 25_000, current.expiresAtMs - 30_000, actor.expiresAtMs));
         },
       });
+      const stage = FUNCTION_BLOCKING_LOG[result.state];
+      if (stage) {
+        try {
+          authenticationLogger[result.state === 'PROMOTED' || result.state === 'CREATED' ? 'info' : 'warn'](
+            'store_functions_blocking',
+            { functionBlockingStage: stage },
+          );
+        } catch {
+          /* Logging never changes the publish outcome. */
+        }
+      }
+      if (result.state === 'CREATED' || result.state === 'WAITING') return 'preparing';
       // An unreadable state is left to verification, which reads with the store's own token.
-      return state === 'PRESENT' || state === 'CREATED' || state === 'UNREAD';
+      return result.state === 'PRESENT' || result.state === 'PROMOTED' || result.state === 'UNREAD'
+        ? 'ready'
+        : 'unavailable';
     } catch {
-      return false;
+      return 'unavailable';
     }
   }
   function publicationAuthorityFresh(actor: AdminActor) {
@@ -796,7 +821,17 @@ export function createProductionAdminServices(
       // A private startup allocation allows initial setup; no browser plan or
       // status GET can select or dispatch it. Tokens live only with this actor.
       // A store's first publish deploys its checkout Functions, which verification then observes.
-      if (!(await publicationStage('functions-setup', () => storeFunctionsReady(actor)))) {
+      const functions = await publicationStage('functions-setup', () => storeFunctionsReady(actor));
+      if (functions === 'preparing') {
+        // Fail open until ready (spec §6.2): nothing is published or signed until both Functions block.
+        preparationStopped('FUNCTIONS_PREPARING');
+        return {
+          ready: false,
+          code: 'STORE_PREPARING' as const,
+          reason: 'Your store is getting ready for customization. Publish again in about 30 minutes.',
+        };
+      }
+      if (functions !== 'ready') {
         preparationStopped('FUNCTIONS_SETUP');
         return { ready: false, reason: 'Publication setup is unavailable. Contact support.' };
       }
