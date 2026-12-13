@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { archiveJobs } from './release-source.mts';
 import { classifyStatusDocs } from './status-docs.mts';
+import { shardFiles, weightOf } from './test-shard.mts';
 
 const state = 'docs/delivery/state.md';
 const root = resolve(import.meta.dirname, '../..');
@@ -373,6 +374,18 @@ test('CI runs the frontend gate and the browser suites with their pinned tools',
       'functions',
     ],
   );
+});
+test('storefront shards run every test file exactly once and split the slow browser files evenly', () => {
+  const files = readdirSync(join(root, 'apps/storefront/test'))
+    .filter((file) => file.endsWith('.test.mts'))
+    .map((file) => `test/${file}`);
+  const shards = [1, 2, 3].map((index) => shardFiles(files, index, 3));
+  assert.deepEqual(shards.flat().sort(), [...files].sort());
+  const loads = shards.map((shard) => shard.reduce((sum, file) => sum + weightOf(file), 0));
+  assert.ok(Math.max(...loads) <= 1.25 * Math.min(...loads), `unbalanced storefront shards: ${loads.join(', ')}`);
+  assert.throws(() => shardFiles(files, 4, 3), /Invalid shard 4\/3/);
+  const workspaceChecks = readFileSync(join(root, 'scripts/ci/check-workspace.sh'), 'utf8');
+  assert.match(workspaceChecks, /node \.\.\/\.\.\/scripts\/ci\/test-shard\.mts "\$SHARD" test\/\*\.test\.mts/);
 });
 test('the ci gate passes only when every job the route selected succeeded and the rest were skipped', () => {
   const command = runOf(readFileSync(ciPath, 'utf8'), 'Require every job the route selected');
