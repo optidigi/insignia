@@ -448,8 +448,10 @@ selected setups a global Method change rewrites. Three sources mark:
   than 7 days ago, never-checked first. One Admin GraphQL `nodes(ids:)` read per shop also returns
   `shop { id }`. The answer is applied only when it has no errors, the shop ID equals the tenant's and
   the installation is still current: a null node marks the setup, a product sets
-  `shopify_checked_at`. Any failure writes nothing and rests that shop for an hour.
-  `INSIGNIA_PRODUCT_PRESENCE_SWEEP=off` turns the sweep off; it defaults on.
+  `shopify_checked_at`. Any failure writes nothing and rests that shop for an hour; a 401 is such a
+  failure, and the sweep forces no credential refresh for it. A failed selection of due setups rests
+  the whole sweep for 5 minutes. `INSIGNIA_PRODUCT_PRESENCE_SWEEP=off` turns the sweep off; it
+  defaults on.
 - **Publish.** A marked chosen Free product answers "deleted" without a Shopify read, and a publish
   that takes over a stale Free choice marks that product inside its transaction (§6.6). Reads before
   the command stay read-only.

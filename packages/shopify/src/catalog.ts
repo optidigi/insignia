@@ -469,8 +469,9 @@ export function createCatalogReader(transport: CatalogTransport) {
   };
 }
 
-/** Construct only after online staff authorization and active-installation binding. The worker's presence sweep
- * (#945) uses the shop's offline token instead, for its read-only `presence` operation only. */
+/** The admin constructs it after online staff authorization and active-installation binding. The worker's presence
+ * sweep (#945) constructs it with the shop's offline token for its read-only `presence` query, as the worker's
+ * other Admin reads use that token. */
 export function createCatalogTransport(input: {
   shop: string;
   accessToken: string;

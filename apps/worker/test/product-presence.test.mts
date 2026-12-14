@@ -269,3 +269,35 @@ test('#945: a failed presence read is reported for its installation', async () =
     [['queue_job_rejected', 'PRODUCT_PRESENCE_UNAVAILABLE', shopId, 'credential.reauth_required']],
   );
 });
+
+test('#945: a failed due-setup selection rests the sweep, so a database fault is reported once per rest', async () => {
+  let now = 1_000_000;
+  let selects = 0;
+  let failing = true;
+  const presence = createWorkerProductPresence({
+    core: durableCoreFixture({
+      productPresence: {
+        selectDue: async () => {
+          selects += 1;
+          if (failing) throw new Error('column "shopify_deleted_at" does not exist');
+          return [];
+        },
+      },
+    }),
+    env: {},
+    credentials: { acquire: async () => assert.fail('nothing is due') },
+    clock: () => now,
+  });
+  await assert.rejects(presence!.runOnce(), /shopify_deleted_at/);
+  // The reconciliation loop ticks every 30 seconds; within the rest no selection runs and nothing is reported.
+  now += 30_000;
+  await presence!.runOnce();
+  now += 4 * 60_000;
+  await presence!.runOnce();
+  assert.equal(selects, 1);
+  // After the rest the sweep tries again.
+  failing = false;
+  now += 60_000;
+  await presence!.runOnce();
+  assert.equal(selects, 2);
+});
