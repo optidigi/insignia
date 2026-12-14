@@ -304,20 +304,12 @@ export function functionApiVersion(build: { readonly apiVersion: string }): Acce
   assert.ok((FUNCTION_API_VERSIONS as readonly string[]).includes(version), 'unsupported_function_api_version');
   return version as AcceptedShopifyApiVersion;
 }
-/** Every reviewed Function build a profile can name. */
-export const FUNCTION_BUILDS = {
-  originalFunctions,
-  renewedFunctions,
-  cartLineV3Functions,
-  dependencyRefreshFunctions,
-  rustRefreshFunctions,
-  productionStaging5Functions,
-};
-/** Function API 2026-10 (PR-C, spec §6.10) with serde 1.0.230 and serde_json 1.0.157 (Renovate #728): same Function
- * source and input queries as rustRefreshFunctions, extensions and schemas at 2026-10, new Wasm bytes. No app version
- * runs it yet, so, as in #783, it has no `sourceCommit` (the merge commit) or `targetModules` (the released version's
- * Function modules): the first profile that releases it adds a FUNCTION_BUILDS entry with both. */
-const apiVersion202610Wasm = {
+/** Function API 2026-10 (PR-C, spec §6.10) with serde 1.0.230 and serde_json 1.0.157 (Renovate #728), merged as
+ * 959c9972 (#975): same Function source and input queries as rustRefreshFunctions, extensions and schemas at
+ * 2026-10, new Wasm bytes. First released as "Insignia Staging" version `insignia-staging-8-959c9972`;
+ * `targetModules` are that version's Function modules read back from App Management (`config.module_id`). */
+const apiVersion202610Functions = {
+  sourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
@@ -328,10 +320,32 @@ const apiVersion202610Wasm = {
     inputQuerySha256: rustRefreshFunctions.validation.inputQuerySha256,
     wasmSha256: '909fb140331f9f83977a5237e490dce99d2f636298d86d0f6ee43a615cfffe4c',
   },
+  targetModules: {
+    transform: {
+      moduleId: '7c638c18-43a5-4a72-9003-711d87051540',
+      target: 'cart.transform.run',
+      export: 'cart_transform_run',
+    },
+    validation: {
+      moduleId: '43d2101a-8a26-452e-a061-b7c9bd5b11c9',
+      target: 'cart.validations.generate.run',
+      export: 'cart_validations_generate_run',
+    },
+  },
+};
+/** Every reviewed Function build a profile can name. */
+export const FUNCTION_BUILDS = {
+  originalFunctions,
+  renewedFunctions,
+  cartLineV3Functions,
+  dependencyRefreshFunctions,
+  rustRefreshFunctions,
+  productionStaging5Functions,
+  apiVersion202610Functions,
 };
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI
  * Functions suite) fails when the rebuilt Wasm differs. Change it only with a reviewed new build. */
-export const CURRENT_FUNCTION_BUILD = apiVersion202610Wasm;
+export const CURRENT_FUNCTION_BUILD = apiVersion202610Functions;
 
 const profiles = {
   /** Inactive production version `prod-staging7-b9374691-20261213`, created 13 December 2026 from the Staging 7
@@ -359,6 +373,17 @@ const profiles = {
     grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
     functions: productionStaging5Functions,
     app: PRODUCTION_APP,
+  },
+  /** Insignia Staging version `insignia-staging-8-959c9972`, created 14 December 2026 from main 959c9972 (#975,
+   * API 2026-10): both Function modules with the apiVersion202610Functions Wasm at 2026-10, the webhooks at 2026-10
+   * plus a `products/delete` subscription, and the theme extension rebuilt from the 959c9972 CI build (translated
+   * block schemas). App Management readback found the insignia-staging-7 registrations plus one new webhook
+   * subscription; grants are unchanged. */
+  'staging-insignia-staging-8-959c9972': {
+    versionId: '1295007547393',
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: apiVersion202610Functions,
+    app: SHOPIFY_APPS.staging,
   },
   /** Insignia Staging version `insignia-staging-7-b9374691`, created 13 December 2026 from the main b9374691 CI
    * theme build (#947 unsupported-Market refusal wins over sold-out Customise). App Management readback found the

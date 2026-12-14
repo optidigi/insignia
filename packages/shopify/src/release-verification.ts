@@ -26,6 +26,7 @@ export function parseReleaseVerificationRequest(
     'prod-staging7-b9374691-20261213',
     'prod-staging6-3280e251-20261213',
     'prod-staging5-33e9328b-20261211',
+    'staging-insignia-staging-8-959c9972',
     'staging-insignia-staging-7-b9374691',
     'staging-insignia-staging-6-3280e251',
     'staging-insignia-staging-5-6a32f870',
