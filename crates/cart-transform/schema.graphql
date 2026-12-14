@@ -251,7 +251,8 @@ type CartLineCost {
   subtotalAmount: MoneyV2!
 
   """
-  The total cost of items in a cart.
+  The total cost of items in a cart, after any line-level discounts included in the function's input.
+  Order-level discounts aren't subtracted.
   """
   totalAmount: MoneyV2!
 }
@@ -265,7 +266,7 @@ input CartLineInput {
   cartLineId: ID!
 
   """
-  The quantity of the cart line to be merged.The max quantity is 2000.
+  The quantity of the cart line to be merged. The max quantity is 2000.
   """
   quantity: Int!
 }
@@ -1807,7 +1808,7 @@ enum CurrencyCode {
   """
   Netherlands Antillean Guilder.
   """
-  ANG
+  ANG @deprecated(reason: "Use `XCG` instead.")
 
   """
   Angolan Kwanza (AOA).
@@ -3018,7 +3019,7 @@ input FunctionRunResult {
 }
 
 """
-A function-scoped handle to a refer a resource.
+A function-scoped handle to refer to a resource.
 The Handle type appears in a JSON response as a String, but it is not intended to be human-readable.
 Example value: `"10079785100"`
 """
@@ -3205,7 +3206,7 @@ enum LanguageCode {
   BM
 
   """
-  Bangla.
+  Bengali.
   """
   BN
 
@@ -3730,7 +3731,7 @@ enum LanguageCode {
   SQ
 
   """
-  Serbian.
+  Serbian (Latin).
   """
   SR
 
@@ -4043,7 +4044,7 @@ type LocalTime {
   """
   dateTimeBefore(
     """
-    The date and time to compare against, assumed to be in the timezone of the parent timezone.
+    The date and time to compare against, assumed to be in the timezone of the parent object.
     """
     dateTime: DateTimeWithoutTimezone!
   ): Boolean!
@@ -4053,12 +4054,12 @@ type LocalTime {
   """
   dateTimeBetween(
     """
-    The upper bound time to compare against, assumed to be in the timezone of the parent timezone.
+    The upper bound time to compare against, assumed to be in the timezone of the parent object.
     """
     endDateTime: DateTimeWithoutTimezone!
 
     """
-    The lower bound time to compare against, assumed to be in the timezone of the parent timezone.
+    The lower bound time to compare against, assumed to be in the timezone of the parent object.
     """
     startDateTime: DateTimeWithoutTimezone!
   ): Boolean!
@@ -4068,7 +4069,7 @@ type LocalTime {
   """
   timeAfter(
     """
-    The time to compare against, assumed to be in the timezone of the parent timezone.
+    The time to compare against, assumed to be in the timezone of the parent object.
     """
     time: TimeWithoutTimezone!
   ): Boolean!
@@ -4078,7 +4079,7 @@ type LocalTime {
   """
   timeBefore(
     """
-    The time to compare against, assumed to be in the timezone of the parent timezone.
+    The time to compare against, assumed to be in the timezone of the parent object.
     """
     time: TimeWithoutTimezone!
   ): Boolean!
@@ -4088,12 +4089,12 @@ type LocalTime {
   """
   timeBetween(
     """
-    The upper bound time to compare against, assumed to be in the timezone of the parent timezone.
+    The upper bound time to compare against, assumed to be in the timezone of the parent object.
     """
     endTime: TimeWithoutTimezone!
 
     """
-    The lower bound time to compare against, assumed to be in the timezone of the parent timezone.
+    The lower bound time to compare against, assumed to be in the timezone of the parent object.
     """
     startTime: TimeWithoutTimezone!
   ): Boolean!
@@ -4554,7 +4555,7 @@ type MoneyV2 {
 
   """
   The three-letter currency code that represents a world currency used in a store. Currency codes
-  include standard [standard ISO 4217 codes](https://en.wikipedia.org/wiki/ISO_4217), legacy codes,
+  include [standard ISO 4217 codes](https://en.wikipedia.org/wiki/ISO_4217), legacy codes,
   and non-standard codes. For example, USD.
   """
   currencyCode: CurrencyCode!
