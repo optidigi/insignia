@@ -1,4 +1,4 @@
--- Separate owner operation AFTER install-queue.mts. pg-boss 12.40.0 / schema 48 only.
+-- Separate owner operation AFTER install-queue.mts. pg-boss 12.41.0 / schema 48 only.
 -- No passwords, login provisioning, application-table grants, upgrades or destructive down.
 BEGIN;
 DO $$ BEGIN
