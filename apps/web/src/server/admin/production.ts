@@ -45,7 +45,7 @@ import { createAutomaticUninstallEnrollment, inspectArtworkPrivately } from '@in
 import { Pool } from 'pg';
 import { loadCredentialKeys } from '../../../../worker/src/config.ts';
 import { RELEASE_FRESHNESS_MS } from '../buyer/release-refresh.ts';
-import { WEB_POOL_TIMEOUTS } from '../database-pool.ts';
+import { WEB_LOCKING_POOL_TIMEOUTS } from '../database-pool.ts';
 import { createMerchantConfigService, type Eligibility } from '../merchant-config.js';
 import { createSignerClient, type SignerClient } from '../signer-client.ts';
 import {
@@ -197,7 +197,7 @@ export function createProductionAdminServices(
   const core = createDurableCore(
     databasePool ??
       reportPoolClientErrors(
-        new Pool({ connectionString: databaseUrl, ...WEB_POOL_TIMEOUTS }),
+        new Pool({ connectionString: databaseUrl, ...WEB_LOCKING_POOL_TIMEOUTS }),
         databasePoolErrorReporter(authenticationLogger, 'web-admin'),
       ),
     { credentialKeys },

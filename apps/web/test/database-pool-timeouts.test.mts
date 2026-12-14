@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import { build, type Plugin } from 'esbuild';
 import { Pool, type PoolConfig } from 'pg';
 import { handleAdminRequest } from '../src/server/admin/http.ts';
-import { WEB_POOL_TIMEOUTS } from '../src/server/database-pool.ts';
+import { WEB_LOCKING_POOL_TIMEOUTS } from '../src/server/database-pool.ts';
 import { adminActor, adminServices } from './admin/support/fixtures.mts';
 
-const LIMITS = { connectionTimeoutMillis: 5000, query_timeout: 10000, statement_timeout: 10000 };
+const LIMITS = { connectionTimeoutMillis: 5000, query_timeout: 50000, statement_timeout: 45000 };
 
 /** Bundles a server module with `pg.Pool` recording each configuration it is built with (the pool stays real
  * and connects lazily) and, for the runtime, a queue that never connects. */
@@ -51,8 +51,11 @@ async function bundleRecordingPools(entry: string, name: string): Promise<string
 
 const recordedPools = () => (globalThis as { __recordedPools?: PoolConfig[] }).__recordedPools ?? [];
 
-test('the web pools without limits now share the buyer, purchase and notification limits', () => {
-  assert.deepEqual({ ...WEB_POOL_TIMEOUTS }, LIMITS);
+test('the runtime and admin limits clear a publication lock hold; the server cancels before the client gives up', () => {
+  assert.deepEqual({ ...WEB_LOCKING_POOL_TIMEOUTS }, LIMITS);
+  // Publication advance() holds the shop lock across three ~8 s Shopify calls (production-publication.ts).
+  assert.ok(WEB_LOCKING_POOL_TIMEOUTS.statement_timeout > 3 * 8000);
+  assert.ok(WEB_LOCKING_POOL_TIMEOUTS.query_timeout > WEB_LOCKING_POOL_TIMEOUTS.statement_timeout);
 });
 
 test('the runtime pool (webhook ingress, artwork, metrics) is built with the limits', async () => {
@@ -94,65 +97,87 @@ const postgres = {
   timeout: 60_000,
 };
 
+/** A real server-side statement cancellation on a pool built with the production limits. The configured 45 s is
+ * lowered for this one transaction only, so the test does not sleep for 45 s. */
+async function cancelledStatement(pool: Pool): Promise<{ error: unknown; elapsed: number }> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SET LOCAL statement_timeout = '1s'");
+    const started = performance.now();
+    const error = await client.query('SELECT pg_sleep(30)').then(
+      () => assert.fail('a 30 s statement completed'),
+      (rejected: unknown) => rejected,
+    );
+    const elapsed = performance.now() - started;
+    await client.query('ROLLBACK');
+    return { error, elapsed };
+  } finally {
+    client.release();
+  }
+}
+
 test(
-  'PostgreSQL: a slow statement on a limited pool fails after 10 s and the admin route answers its 503',
+  'PostgreSQL: the locking pools carry a 45 s statement limit and the server cancels with 57014',
   postgres,
   async () => {
     assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the PostgreSQL test');
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2, ...WEB_POOL_TIMEOUTS });
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2, ...WEB_LOCKING_POOL_TIMEOUTS });
     try {
-      assert.equal(
-        (await pool.query<{ statement_timeout: string }>('SHOW statement_timeout')).rows[0]?.statement_timeout,
-        '10s',
-      );
-      const started = performance.now();
-      const error = await pool.query('SELECT pg_sleep(30)').then(
-        () => assert.fail('a 30 s statement completed'),
-        (rejected: unknown) => rejected,
-      );
-      const elapsed = performance.now() - started;
-      assert.ok(elapsed >= 9_500 && elapsed < 12_000, `gave up after ${Math.round(elapsed)} ms`);
-      // Whichever side gives up first: the server's statement_timeout or the client's query_timeout.
-      assert.ok(
-        (error as { code?: unknown }).code === '57014' || (error as Error).message === 'Query read timeout',
-        String(error),
-      );
-      // The pool is usable afterwards.
+      const setting = async () =>
+        (await pool.query<{ statement_timeout: string }>('SHOW statement_timeout')).rows[0]?.statement_timeout;
+      assert.equal(await setting(), '45s');
+      const { error, elapsed } = await cancelledStatement(pool);
+      assert.equal((error as { code?: unknown }).code, '57014', String(error));
+      assert.ok(elapsed >= 900 && elapsed < 3_000, `cancelled after ${Math.round(elapsed)} ms`);
+      // The override ended with its transaction, and the pool is usable afterwards.
+      assert.equal(await setting(), '45s');
       assert.equal((await pool.query<{ one: number }>('SELECT 1 AS one')).rows[0]?.one, 1);
-
-      // The admin route turns that failure into its existing recorded 503, not an unexplained 500.
-      const recorded: Record<string, unknown>[] = [];
-      const response = await handleAdminRequest(
-        new Request('https://app.example/api/admin/products', { headers: { Authorization: 'Bearer synthetic' } }),
-        adminServices({
-          authenticate: async () => adminActor(),
-          recordAdminFailure: (failure) => recorded.push(failure as unknown as Record<string, unknown>),
-          catalog: {
-            list: async () => {
-              throw error;
-            },
-          },
-        }),
-        { kind: 'list' },
-      );
-      assert.equal(response.status, 503);
-      assert.deepEqual(await response.json(), { error: 'Admin service unavailable' });
-      assert.equal(recorded.length, 1);
-      assert.equal(recorded[0]?.adminRoute, 'catalog');
-      // pg's DatabaseError carries SQLSTATE 57014 into the log; the client timeout is a plain Error.
-      assert.deepEqual(
-        [recorded[0]?.errorClass, recorded[0]?.errorCode],
-        (error as { code?: unknown }).code === '57014' ? ['DatabaseError', '57014'] : ['Error', undefined],
-      );
     } finally {
       await pool.end();
     }
   },
 );
 
+test(
+  'PostgreSQL: the admin route maps a real statement timeout to its recorded 503 (stubbed catalog)',
+  postgres,
+  async () => {
+    assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the PostgreSQL test');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, ...WEB_LOCKING_POOL_TIMEOUTS });
+    let error: unknown;
+    try {
+      ({ error } = await cancelledStatement(pool));
+    } finally {
+      await pool.end();
+    }
+    // Only the error comes from PostgreSQL; the catalog that throws it is a stub, not the admin pool.
+    const recorded: Record<string, unknown>[] = [];
+    const response = await handleAdminRequest(
+      new Request('https://app.example/api/admin/products', { headers: { Authorization: 'Bearer synthetic' } }),
+      adminServices({
+        authenticate: async () => adminActor(),
+        recordAdminFailure: (failure) => recorded.push(failure as unknown as Record<string, unknown>),
+        catalog: {
+          list: async () => {
+            throw error;
+          },
+        },
+      }),
+      { kind: 'list' },
+    );
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'Admin service unavailable' });
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0]?.adminRoute, 'catalog');
+    assert.equal(recorded[0]?.errorClass, 'DatabaseError');
+    assert.equal(recorded[0]?.errorCode, '57014');
+  },
+);
+
 test('PostgreSQL: a request waiting for a connection from an exhausted pool fails after 5 s', postgres, async () => {
   assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the PostgreSQL test');
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, ...WEB_POOL_TIMEOUTS });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1, ...WEB_LOCKING_POOL_TIMEOUTS });
   const held = await pool.connect();
   try {
     const started = performance.now();
