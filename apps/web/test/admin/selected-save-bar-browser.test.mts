@@ -74,7 +74,8 @@ test('#441: the panel and history controls sit in the editor, not under the host
   const headerLabels = await f.page
     .locator('s-page > s-button[slot="secondary-actions"], s-page > s-button-group[slot="secondary-actions"] s-button')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('accessibilitylabel')));
-  assert.deepEqual(headerLabels, ['Preview customization', 'More actions']);
+  // #996: Preview is last, next to Publish, out from under Shopify's centred save bar.
+  assert.deepEqual(headerLabels, ['More actions', 'Preview customization']);
   for (const icon of ['layout-sidebar-left', 'undo', 'redo'])
     assert.equal(await f.page.locator(`[data-placement-editor] s-button[icon="${icon}"]`).count(), 1, icon);
   for (const name of ['Hide views and placements', 'Undo', 'Redo'])

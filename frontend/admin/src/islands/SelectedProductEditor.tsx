@@ -2919,25 +2919,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           </s-button>
           <s-button
             slot="secondary-actions"
-            variant="secondary"
-            icon="external"
-            accessibilityLabel={translateUi('products:actions.previewCustomization')}
-            disabled={movementEditing || drawing || calibrationEditing}
-            onClick={() =>
-              adapter.preview(
-                canonicalPlacementDecimals(product),
-                (reason) => {
-                  setNotice({ kind: 'customer-preview-failed', reason });
-                  setPanel('settings');
-                },
-                activePhoto ? { appearanceGroupKey: activePhoto.key } : {},
-              )
-            }
-          >
-            {translateUi('editor:placementWorkflowPreview.previewCustomization')}
-          </s-button>
-          <s-button
-            slot="secondary-actions"
             icon="menu-horizontal"
             accessibilityLabel={translateUi('editor:placementWorkflowPreview.moreActions')}
             commandFor="placement-page-actions"
@@ -2974,6 +2955,26 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               {translateUi('editor:placementWorkflowPreview.discardChanges')}
             </s-button>
           </s-menu>
+          {/* #996: Shopify's centred save bar covers the leftmost actions; keep Preview next to Publish. */}
+          <s-button
+            slot="secondary-actions"
+            variant="secondary"
+            icon="external"
+            accessibilityLabel={translateUi('products:actions.previewCustomization')}
+            disabled={movementEditing || drawing || calibrationEditing}
+            onClick={() =>
+              adapter.preview(
+                canonicalPlacementDecimals(product),
+                (reason) => {
+                  setNotice({ kind: 'customer-preview-failed', reason });
+                  setPanel('settings');
+                },
+                activePhoto ? { appearanceGroupKey: activePhoto.key } : {},
+              )
+            }
+          >
+            {translateUi('editor:placementWorkflowPreview.previewCustomization')}
+          </s-button>
           {adapter.kind !== 'production' && (
             <s-button
               slot="secondary-actions"
