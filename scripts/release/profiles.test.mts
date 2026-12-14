@@ -20,6 +20,9 @@ import productionStaging6Binding from '../../deployment/m5-runtime/prod-staging6
 import productionStaging7Binding from '../../deployment/m5-runtime/prod-staging7-b9374691-20261213-release-binding.json' with {
   type: 'json',
 };
+import productionStaging8Binding from '../../deployment/m5-runtime/prod-staging8-959c9972-20261214-release-binding.json' with {
+  type: 'json',
+};
 import { ACCEPTED_SHOPIFY_API_VERSIONS } from '../../packages/application/src/shopify/api-version.ts';
 import {
   SHOPIFY_APPS as RUNTIME_SHOPIFY_APPS,
@@ -42,9 +45,10 @@ import {
 import { createReleaseVerificationServer } from './server.mts';
 import { object, required, text } from './validation.mts';
 
-test('every Function build before the 2026-10 build names 2026-07; a build must name an accepted version', () => {
+test('every Function build before the 2026-10 builds names 2026-07; a build must name an accepted version', () => {
+  const builds202610 = ['apiVersion202610Functions', 'productionStaging8Functions'];
   for (const [name, build] of Object.entries(FUNCTION_BUILDS))
-    assert.equal(functionApiVersion(build), name === 'apiVersion202610Functions' ? '2026-10' : '2026-07', name);
+    assert.equal(functionApiVersion(build), builds202610.includes(name) ? '2026-10' : '2026-07', name);
   assert.equal(functionApiVersion({ ...FUNCTION_BUILDS.rustRefreshFunctions, apiVersion: '2026-10' }), '2026-10');
   assert.throws(() => functionApiVersion({ ...FUNCTION_BUILDS.rustRefreshFunctions, apiVersion: '2027-01' }));
   const { apiVersion: _, ...unnamed } = FUNCTION_BUILDS.rustRefreshFunctions;
@@ -158,11 +162,16 @@ test('the current Function source is the apiVersion202610Functions build: 2026-1
       CURRENT_FUNCTION_BUILD[kind].inputQuerySha256,
       FUNCTION_BUILDS.rustRefreshFunctions[kind].inputQuerySha256,
     );
-    // New bytes are a new build: no earlier build may share its Wasm or its Function modules.
+    // New bytes are a new build: no earlier build may share its Wasm or its Function modules. Production runs the
+    // same bytes under its own Function modules (productionStaging8Functions), as productionStaging5Functions does.
+    const production = FUNCTION_BUILDS.productionStaging8Functions;
+    assert.equal(production[kind], CURRENT_FUNCTION_BUILD[kind]);
+    assert.notEqual(production.targetModules[kind].moduleId, CURRENT_FUNCTION_BUILD.targetModules[kind].moduleId);
     for (const build of Object.values(FUNCTION_BUILDS)) {
-      if (build === CURRENT_FUNCTION_BUILD) continue;
+      if (build === CURRENT_FUNCTION_BUILD || build === production) continue;
       assert.notEqual(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
       assert.notEqual(CURRENT_FUNCTION_BUILD.targetModules[kind].moduleId, build.targetModules[kind].moduleId);
+      assert.notEqual(production.targetModules[kind].moduleId, build.targetModules[kind].moduleId);
     }
   }
 });
@@ -766,6 +775,76 @@ test('the production Staging 5 candidate binds its own version and Function modu
       production.versionId,
     ),
   );
+});
+
+test('the production Staging 8 candidate runs the 2026-10 Function build under its own production Function modules', () => {
+  const name = 'prod-staging8-959c9972-20261214';
+  const previous = releaseProfile('prod-staging7-b9374691-20261213');
+  const production = releaseProfile(name);
+  const staging = releaseProfile('staging-insignia-staging-8-959c9972');
+  assert.deepEqual(production, {
+    ...previous,
+    versionId: '1295160803329',
+    functions: FUNCTION_BUILDS.productionStaging8Functions,
+  });
+  assert.equal(production.functions, FUNCTION_BUILDS.productionStaging8Functions);
+  assert.equal(functionApiVersion(production.functions), '2026-10');
+  // Staging 8's Function source, API version, Wasm and input queries, under the production app's new modules.
+  const { targetModules: productionModules, ...productionBuild } = production.functions;
+  const { targetModules: stagingModules, ...stagingBuild } = staging.functions;
+  assert.deepEqual(productionBuild, stagingBuild);
+  assert.deepEqual(
+    [productionModules.transform.moduleId, productionModules.validation.moduleId],
+    ['85a11ead-63e0-44c4-894d-f8e78ad4caa1', 'a3e0f5a9-ed37-4376-a448-092e3a73b470'],
+  );
+  assert.deepEqual(productionStaging8Binding.functionModuleIds, {
+    transform: productionModules.transform.moduleId,
+    validation: productionModules.validation.moduleId,
+  });
+  for (const kind of ['transform', 'validation'] as const) {
+    assert.deepEqual(
+      { ...productionModules[kind], moduleId: stagingModules[kind].moduleId },
+      stagingModules[kind],
+      kind,
+    );
+    assert.notEqual(productionModules[kind].moduleId, previous.functions.targetModules[kind].moduleId, kind);
+  }
+  assert.equal(productionStaging8Binding.versionId, production.versionId);
+  assert.equal(productionStaging8Binding.functionsSourceCommit, production.functions.sourceCommit);
+  assert.equal(productionStaging8Binding.activeVersionIdAtObservation, previous.versionId);
+  // The current production profile keeps the 47527bab Functions at 2026-07 until the switch.
+  assert.equal(previous.versionId, '1293466009601');
+  assert.equal(previous.functions, FUNCTION_BUILDS.productionStaging5Functions);
+  assert.equal(functionApiVersion(previous.functions), '2026-07');
+  assert.deepEqual(resolveRuntimeReleaseProfile(name), {
+    ...resolveRuntimeReleaseProfile('prod-staging7-b9374691-20261213'),
+    name,
+    activeVersionRef: '1295160803329',
+    functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
+  });
+  assertProfileAppIdentity(production, {
+    SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId,
+    INSIGNIA_SHOPIFY_APP_ID: '429028933633',
+  });
+  assert.throws(
+    () => assertProfileAppIdentity(production, { SHOPIFY_CLIENT_ID: SHOPIFY_APPS.staging.appClientId }),
+    /release_profile_app_mismatch/,
+  );
+  const request = {
+    requestId: randomUUID(),
+    binding: {
+      shopId: 'synthetic-tenant',
+      installationGeneration: '1',
+      appClientId: production.app.appClientId,
+      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+      authorizationEpoch: 0,
+      externalInstallationId: 'gid://shopify/AppInstallation/321',
+    },
+    expectedActiveAppVersionRef: production.versionId,
+    deadlineMs: Date.now() + 60_000,
+  };
+  assert.deepEqual(parseReleaseVerificationRequest(request, production.versionId), request);
+  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
 });
 
 test('the production Staging 7 candidate keeps the production Staging 6 app, grants and Function modules', () => {
