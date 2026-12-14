@@ -509,6 +509,32 @@ test('Free: a publish request refused for the Free product shows the same refusa
   assert.deepEqual(chosen, [null]);
 });
 
+// Staging (insignia-free958-1214): the first publish on Free closed its dialog without the refusal. A publish request
+// refused for the Free product has no effect, so the refusal shows even when the reconciliation read fails.
+test('Free: a publish request refused for the Free product shows the refusal when the reconciliation request fails', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, onFree);
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    if (publishRequest(route))
+      return route.fulfill({
+        status: 422,
+        json: { kind: 'invalid', code: 'FREE_PRODUCT_TAKEN', noEffect: true, message: freeTaken().reason },
+      });
+    if (route.request().method() === 'POST' && route.request().postDataJSON().action === 'reconcile')
+      return route.fulfill({ status: 503, json: { error: 'Reconciliation unavailable' } });
+    return route.fallback();
+  });
+  await f.open();
+  await editName(f.page, 'Refused, reconciliation failed');
+  const modal = await confirmPublish(f.page);
+  await f.page.locator('s-banner[tone="critical"]').filter({ hasText: unnamedTakenText }).waitFor();
+  await modal.waitFor({ state: 'hidden' });
+  await chooseForFree(f.page).waitFor();
+  assert.equal(await retry(f.page).count(), 0);
+  assert.equal(await storedIntent(f.page), null);
+});
+
 test('Free: a fast double click on the confirmation sends one choice', { timeout: 30000 }, async (t) => {
   const f = await fixture(t, onFree);
   const free = await freeSlotTaken(f, () => ({ status: 200 }));
