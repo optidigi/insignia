@@ -16,9 +16,10 @@ test('automatic setup opens the one storefront embed activation without a theme 
   const links = storefrontLinks('example.myshopify.com', '1'.repeat(32));
   assert(links);
   assert.deepEqual(Object.fromEntries(new URL(links.activate).searchParams), {
-    context: 'apps', template: 'product', activateAppId: `${'1'.repeat(32)}/cart-repair`,
+    context: 'apps', activateAppId: `${'1'.repeat(32)}/cart-repair`,
   });
-  assert.deepEqual(Object.fromEntries(new URL(links.embeds).searchParams), { context: 'apps', template: 'product' });
+  // No `template`: Shopify then previews the home page, not an arbitrary product such as a failing gift card.
+  assert.deepEqual(Object.fromEntries(new URL(links.embeds).searchParams), { context: 'apps' });
   // One embed owns the Customize button and cart review: there is exactly one activation link.
   assert.deepEqual(
     Object.values(links).filter((href) => new URL(href).searchParams.has('activateAppId')),
