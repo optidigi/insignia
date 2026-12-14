@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { PurchaseListViewSchema } from '@insignia/contracts';
 import type { Page } from 'playwright';
+import { assertAccessible } from './support/accessibility.mts';
 import { browserFixture, preferences, routePolaris } from './support/selected-browser.mts';
 
 /** Built Home and storefront-setup pages against synthetic Shopify theme and store reads. */
@@ -577,4 +578,11 @@ test('Home says when a new store can publish while its checkout setup is still p
     assert.equal(await page.getByText(/still being set up/).count(), 0);
     await page.close();
   }
+});
+
+test('axe: the Home setup guide has no serious or critical violations', { timeout: 60000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published' });
+  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
+  await stepCheckbox(page, 'Mark customer test as complete').click({ trial: true }); // preferences loaded
+  await assertAccessible(page);
 });
