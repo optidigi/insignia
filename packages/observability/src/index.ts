@@ -203,6 +203,9 @@ const ADMIN_AUTH_STAGES = [
   'INSTALLATION_REFRESH_AHEAD_SUCCEEDED',
   /** #913: a background refresh failed; the observation expires on its own (`durationMs`). */
   'INSTALLATION_REFRESH_AHEAD_FAILED',
+  /** #913: a background refresh's online token was refused (401) after a newer exchange had replaced it (#480);
+   * expected, so it carries no provider code and is logged at info (`durationMs`). */
+  'INSTALLATION_REFRESH_AHEAD_SUPERSEDED',
   /** #913: a background refresh found the installation no longer valid; the shop was forgotten. */
   'INSTALLATION_REFRESH_AHEAD_REJECTED',
   'OFFLINE_BOOTSTRAP_INSTALLED_SUCCEEDED',
@@ -886,7 +889,8 @@ export interface RuntimeLogDetails {
   providerCode?: AdminProviderDiagnosticCode;
   /** admin_authentication INSTALLATION_REFRESH_AHEAD_* only: the background refresh's duration. */
   durationMs?: number;
-  /** admin_authentication INSTALLATION_REFRESH_AHEAD_FAILED and _REJECTED only: the bounded stage it failed at. */
+  /** admin_authentication INSTALLATION_REFRESH_AHEAD_FAILED, _SUPERSEDED and _REJECTED only: the bounded stage it
+   * failed at. */
   failureStage?: AdminAuthenticationStage;
   /** admin_authentication only: the admin route template the request was for. */
   adminRoute?: AdminFailureDiagnostic['adminRoute'];
@@ -924,7 +928,7 @@ export interface RuntimeLogDetails {
   reasons?: readonly PublicationAbandonmentReason[];
   /** publication_preparation_stopped only: a bounded upper-snake-case step name. */
   preparationStage?: string;
-  /** store_functions_blocking only. */
+  /** store_functions_blocking only, with the `correlationId` of the request that ran the check. */
   functionBlockingStage?: FunctionBlockingStage;
   /** request_origin_denied only. */
   originDenial?: OriginDenialDiagnostic;
@@ -1277,7 +1281,13 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (event === 'store_functions_blocking') {
     if (!FUNCTION_BLOCKING_STAGES.includes(input.functionBlockingStage as FunctionBlockingStage))
       throw new Error('Invalid Function blocking diagnostic');
-    return { functionBlockingStage: input.functionBlockingStage };
+    const { correlationId } = input;
+    if (correlationId !== undefined && (typeof correlationId !== 'string' || !UUID.test(correlationId)))
+      throw new Error('Invalid Function blocking correlation');
+    return {
+      functionBlockingStage: input.functionBlockingStage,
+      ...(correlationId === undefined ? {} : { correlationId }),
+    };
   }
   if (event === 'publication_preparation_stopped') {
     if (typeof input.preparationStage !== 'string' || !REJECTION_CODE.test(input.preparationStage))
@@ -1329,6 +1339,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (
     input.failureStage !== undefined &&
     ((input.authStage !== 'INSTALLATION_REFRESH_AHEAD_FAILED' &&
+      input.authStage !== 'INSTALLATION_REFRESH_AHEAD_SUPERSEDED' &&
       input.authStage !== 'INSTALLATION_REFRESH_AHEAD_REJECTED') ||
       !ADMIN_AUTH_STAGES.includes(input.failureStage))
   )

@@ -329,9 +329,16 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
    * triggers it has been authorized from that still-valid observation. It changes the cache only
    * while the observation it refreshes is still the shop's entry: a valid result replaces it,
    * observed when the read started; an invalid one forgets the shop at once. A failed read leaves
-   * the observation to expire on its own; the read never exchanges a grant (#480). Requests never
-   * join it: once the observation expires a request reads for itself, as without the refresh. */
-  function refreshAhead(cache: AdminAuthenticationCache<G>, observation: InstallationObservation, online: G) {
+   * the observation to expire on its own; the read never exchanges a grant (#480). A 401 on a
+   * token that a newer exchange has since replaced under `grantKey` is reported as superseded, not
+   * as a failure. Requests never join it: once the observation expires a request reads for itself,
+   * as without the refresh. */
+  function refreshAhead(
+    cache: AdminAuthenticationCache<G>,
+    observation: InstallationObservation,
+    online: G,
+    grantKey: string,
+  ) {
     const shop = observation.installation.shop;
     // Already replaced or dropped: a read would only repeat the reconciliation for nothing.
     if (cache.installations.get(shop) !== observation) return;
@@ -359,8 +366,17 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
           // than an uninstall, which the durable fence and the 30 s bound still catch.
           const known =
             error instanceof AdminOnlineIdentityError || error instanceof AdminInstallationReconciliationError;
+          const failureStage = known ? error.stage : 'INSTALLATION_PROVIDER_READ_FAILED';
+          // Shopify has been seen to refuse a session's older online token once it issues the next one
+          // (#480; not documented), so a refusal of a replaced token is expected: the next read uses the
+          // newer one. A refusal of the current token stays a failure (logout, uninstall, #790).
+          const newer = cache.grants.get(grantKey);
+          if (known && error.providerCode === 'HTTP_401' && newer && newer.grant !== online) {
+            diagnostic('INSTALLATION_REFRESH_AHEAD_SUPERSEDED', { failureStage, durationMs: durationMs() });
+            return;
+          }
           diagnostic('INSTALLATION_REFRESH_AHEAD_FAILED', {
-            failureStage: known ? error.stage : 'INSTALLATION_PROVIDER_READ_FAILED',
+            failureStage,
             ...(known && error.providerCode ? { providerCode: error.providerCode } : {}),
             durationMs: durationMs(),
           });
@@ -586,7 +602,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       !reusedObservation.refreshing &&
       current - reusedObservation.observedAtMs >= ADMIN_INSTALLATION_REFRESH_AHEAD_MS
     )
-      refreshAhead(cache!, reusedObservation, grant);
+      refreshAhead(cache!, reusedObservation, grant, grantKey);
     const canRead = [grant.appScopes, grant.userScopes, installation.grantedScopes].every((scopes) =>
       READ.some((scope) => scopes.includes(scope)),
     );

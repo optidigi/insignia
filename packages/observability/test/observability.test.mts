@@ -345,6 +345,17 @@ test('admin auth diagnostics emit only a bounded stage and independent correlati
     correlationId: String(record.correlationId),
   });
   assert.equal(parseRecord(output.trim()).statusClass, 'success');
+  output = '';
+  logger.info('admin_authentication', {
+    authStage: 'INSTALLATION_REFRESH_AHEAD_SUPERSEDED',
+    failureStage: 'UNINSTALL_ENROLLMENT_FAILED',
+    durationMs: 5,
+    correlationId: String(record.correlationId),
+  });
+  const superseded = parseRecord(output.trim());
+  assert.equal(superseded.level, 30);
+  assert.equal(superseded.failureStage, 'UNINSTALL_ENROLLMENT_FAILED');
+  assert.equal(superseded.durationMs, 5);
   for (const invalid of [
     { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', durationMs: -1 },
     { authStage: 'INSTALLATION_REFRESH_AHEAD_SUCCEEDED', durationMs: Number.NaN },
@@ -778,6 +789,12 @@ test('a new store’s Function blocking stage is logged by name only', () => {
     event: 'store_functions_blocking',
     functionBlockingStage: 'PROMOTED',
   });
+  const correlationId = '01234567-89ab-4cde-8123-456789abcdef';
+  logger.info('store_functions_blocking', { functionBlockingStage: 'WAITING', correlationId });
+  assert.equal(parseRecord(lastLine(output)).correlationId, correlationId);
+  assert.throws(() =>
+    logger.info('store_functions_blocking', { functionBlockingStage: 'WAITING', correlationId: 'secret text' }),
+  );
   // @ts-expect-error Only the closed stage names are accepted.
   assert.throws(() => logger.info('store_functions_blocking', { functionBlockingStage: 'secret text' }));
   assert.throws(() => logger.info('store_functions_blocking', {}));
