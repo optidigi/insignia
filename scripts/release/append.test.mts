@@ -175,6 +175,34 @@ test('cart-line v3 profile binds its own Function source, wasm and both input qu
   // The functions renew profile still requires its own Active version, queries and source.
   assert.throws(() => qualifyReleaseAppendInput(input, now, 'native-functions-renew-8fffc9de'));
 });
+test('the Staging 9 profiles admit the Staging 8 Function modules at 2026-10 under their own version only', () => {
+  // Theme-only versions: each new profile keeps the previous profile's Function source, Wasm and modules.
+  for (const [next, previous, version] of [
+    ['staging-insignia-staging-9-3b5f199e', 'staging-insignia-staging-8-959c9972', '1295623684097'],
+    ['prod-staging9-3b5f199e-20261214', 'prod-staging8-959c9972-20261214', '1295624372225'],
+  ] as const) {
+    const observed = (apiVersion: string) => {
+      const input = fixture();
+      const functions = input.readiness.functions.observation;
+      functions.schemaVersion = 2;
+      functions.transform.apiVersion = apiVersion;
+      functions.validation.apiVersion = apiVersion;
+      functions.appClientId = releaseProfile(next).app.appClientId;
+      for (const kind of ['transform', 'validation'] as const) functions[kind].inputQuerySha256 = null;
+      return input;
+    };
+    const q = qualifyReleaseAppendInput(observed('2026-10'), now, next);
+    const p = qualifyReleaseAppendInput(observed('2026-10'), now, previous);
+    assert.equal(q.expected.appVersionRef, version, next);
+    assert.equal(q.record.activeAppVersionRef, version, next);
+    assert.notEqual(p.expected.appVersionRef, version, previous);
+    assert.deepEqual({ ...q.expected, appVersionRef: p.expected.appVersionRef }, p.expected, next);
+    assert.equal(q.expected.sourceCommit, '959c997295e4a395192d77610bc30f29377b94ef', next);
+    assert(q.record.attestation.schemaVersion === 2 && p.record.attestation.schemaVersion === 2);
+    assert.deepEqual(q.record.attestation.targetModules, p.record.attestation.targetModules, next);
+    assert.throws(() => qualifyReleaseAppendInput(observed('2026-07'), now, next), next);
+  }
+});
 test('the production Staging 8 profile admits its Functions only at 2026-10, the current production profile only at 2026-07', () => {
   const next = 'prod-staging8-959c9972-20261214';
   const current = 'prod-staging7-b9374691-20261213';

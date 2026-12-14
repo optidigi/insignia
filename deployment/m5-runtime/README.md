@@ -565,16 +565,16 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
 
 ### Activate a production Shopify version
 
-Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. The last activation, applied on 14 December 2026 ([delivery state](../../docs/delivery/state.md#active-assignment)); use its values as the pattern for the next one:
+Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. The last activation, applied on 14 December 2026 ([delivery state](../../docs/delivery/state.md#active-assignment)); use its values as the pattern for the next one. The next candidate is the theme-only Staging 9 version; when it is activated, its column becomes Activated and the current Activated column becomes the rollback target:
 
-| | Before (rollback target) | Activated |
-| --- | --- | --- |
-| Version | `1293466009601` | `1295160803329` |
-| Tag and profile | `prod-staging7-b9374691-20261213` | `prod-staging8-959c9972-20261214` |
-| EUR record SHA-256 | `03815631…002768` | `7038087b…c4bebb` (rebind by owner decision: `activeVersionRef` and `functionsSourceCommit` change, [EUR admission](#eur-admission)) |
-| `moduleHash` | `e6bf24af…` | `c91d31d2…` |
-| Theme asset version | `01a26fd2-4778-77c6-9e65-9a33a98e0ea0`, 17 assets | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets |
-| Functions | `47527bab` (API 2026-07): transform module `197e3925…`, validation `3474848a…` | `959c9972` (API 2026-10): transform module `85a11ead…`, validation `a3e0f5a9…` |
+| | Before (rollback target) | Activated | Candidate (inactive, not yet released) |
+| --- | --- | --- | --- |
+| Version | `1293466009601` | `1295160803329` | `1295624372225` |
+| Tag and profile | `prod-staging7-b9374691-20261213` | `prod-staging8-959c9972-20261214` | `prod-staging9-3b5f199e-20261214` |
+| EUR record SHA-256 | `03815631…002768` | `7038087b…c4bebb` (rebind by owner decision: `activeVersionRef` and `functionsSourceCommit` change, [EUR admission](#eur-admission)) | `a25fee8c…d3abe5` (rebind approved 14 December 2026: only `activeVersionRef` changes) |
+| `moduleHash` | `e6bf24af…` | `c91d31d2…` | `88e63dfa…` |
+| Theme asset version | `01a26fd2-4778-77c6-9e65-9a33a98e0ea0`, 17 assets | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`: #995, #1003, #1005) |
+| Functions | `47527bab` (API 2026-07): transform module `197e3925…`, validation `3474848a…` | `959c9972` (API 2026-10): transform module `85a11ead…`, validation `a3e0f5a9…` | Unchanged: `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 

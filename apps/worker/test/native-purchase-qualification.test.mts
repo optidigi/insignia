@@ -86,10 +86,12 @@ test('observed native origin binds only the closed release profile and validated
 });
 
 for (const [releaseProfile, expectedVersion] of [
+  ['prod-staging9-3b5f199e-20261214', '1295624372225'],
   ['prod-staging8-959c9972-20261214', '1295160803329'],
   ['prod-staging7-b9374691-20261213', '1293466009601'],
   ['prod-staging6-3280e251-20261213', '1293353353217'],
   ['prod-staging5-33e9328b-20261211', '1291182505985'],
+  ['staging-insignia-staging-9-3b5f199e', '1295623684097'],
   ['staging-insignia-staging-8-959c9972', '1295007547393'],
   ['staging-insignia-staging-7-b9374691', '1293462929409'],
   ['staging-insignia-staging-6-3280e251', '1293328842753'],
