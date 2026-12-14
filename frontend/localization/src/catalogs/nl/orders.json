@@ -116,7 +116,7 @@
   },
   "summary": {
     "methods": "Decoratiemethoden",
-    "viewAllMethods": "Alle decoratiemethoden voor {{orderLabel}} weergeven",
+    "viewAllMethods": "Alle decoratiemethoden voor {{orderLabel}} bekijken",
     "noMethods": "Geen decoratiemethoden",
     "methodUnavailable": "Decoratiemethode niet beschikbaar"
   },
