@@ -2,6 +2,10 @@
 
 These notes were the Designer README while it was a standalone local prototype (October 2026). They record design decisions and verification runs at the time. Paths under `artifacts/` refer to the original standalone development folder and are not in this repository. Statements about missing integration, English-only copy and no saved drafts describe the prototype, not the shipped Designer. The [current Designer README](../../frontend/designer/README.md) is current.
 
+## Customer positioning demo
+
+Left chest demonstrates optional customer positioning directly on the existing product preview. Drag the selected artwork inside its dashed boundary, choose an approved size in the artwork card, or use the directional controls. Reset preserves the paid size; Undo reverses the last size/position change for that placement. Mobile can enlarge the same inline preview without opening another screen. The phone-case schematic scenario tests a portrait product image and a safe area below the camera. Relative labels require no ruler. Configurations without `movementArea` retain fixed-position controls. `Print.position` survives local review/cart editing; this remains a visual prototype rather than production checkout support.
+
 ## Control polish
 
 Colour and placement search share the floating-label field, clear action and name matching. Placement search no longer autofocuses. View filters and longer width/method lists use a matching compact native select with a permanent label.

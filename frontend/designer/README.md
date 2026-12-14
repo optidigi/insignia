@@ -29,6 +29,10 @@ This is an integration boundary, not a production protocol. The storefront's con
 
 `npm run check:runtime` exercises the public runtime with delayed, failing, malformed, canceled and stale results, local add/edit, replay and independent identical additions. It also bundles `Designer` alone and checks that no local host, fixture catalog, sample artwork or `FileReader` implementation is reachable. The normal `npm run build` still builds the local Vite preview. The repository browser suite additionally checks actual pending/failure/cancel UI, uploads, add/edit/resume, history and light/dark desktop/phone rendering.
 
+## Customer positioning
+
+A placement position with a `movementArea` lets the buyer move the artwork inside that area. The chosen point is stored as `Print.position`, a percentage point on the preview; when it is omitted the merchant's configured centre applies (`src/model.ts`). A position must keep the artwork's centre inside the movement area on every colour's preview, and a colour whose position has no `movementArea` accepts only a print without a custom position (`positionIsValid` in `src/designer.tsx`). Positions without a `movementArea` keep fixed-position controls. The interactive controls are in `src/inline-positioning.tsx`. The storefront carries the position into the cart line (`apps/storefront/src/designer/group-key.ts`).
+
 ## Product scenarios
 
 Open http://127.0.0.1:5173/scenarios for the fourteen configurable preview scenarios. Choose an empty start or a sample design, then switch product or starting state from the separate preview toolbar. Hide controls shows the customer layout at full viewport height. Switching scenarios resets all local state.
@@ -47,7 +51,7 @@ The Large colour range scenario contains 60 colours. Search uses a floating labe
 
 Quantity presentation is automatic. `quantity-layout.ts` chooses single, compact, grid or long-label list entry from the configured tuples and labels. `quantity-entry.tsx` renders the choices through the existing reducer. The policy does not inspect product names, current stock counts or entered quantities. Small sets support mixed quantities without adding rows manually; grids retain direct size entry. Long option lists support search without hiding selected or invalid entries. A retained unavailable or retired selection has an explicit Remove action before Review can continue.
 
-`npm run check:configs` includes the adaptive quantity policy/reducer checks. `npm run check:quantities` runs those checks alone. The repository's browser suite verifies all fourteen scenarios at desktop and phone widths, plus sparse, three-axis, filtered-edit and unavailable-state examples.
+`npm run check:configs` includes the adaptive quantity policy/reducer checks. `npm run check:quantities` runs those checks alone. Those config and quantity checks (`scripts/config-check.mts`, `scripts/quantity-entry-check.mts`) are what covers the scenario fixtures; no browser suite in this repository runs every scenario.
 
 The step labels are Artwork, Quantities and Review for every product. Optional `optionPresentation` has `rowOption: { label, display }` and `columnOption: { label }`. Labels are displayed unchanged; no singularization, pluralization, product classification or colour-name lookup is used. Missing metadata uses generic named choices. Swatches require explicit hex data; hex is optional for named choices.
 
