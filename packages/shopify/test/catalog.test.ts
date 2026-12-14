@@ -404,6 +404,26 @@ describe('product identity read (#713)', () => {
       'Invalid product ID',
     );
   });
+
+  it('#945: a partial error with a null product is a failed read, never a missing product', async () => {
+    // Shopify answers 200 with `errors` beside `data` when a field is denied. A null product there says
+    // nothing about the product, so it must not free a Free slot.
+    const transport = createCatalogTransport({
+      shop: 'example.myshopify.com',
+      accessToken: 'synthetic',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            errors: [{ message: 'Access denied', extensions: { code: 'ACCESS_DENIED' } }],
+            data: { product: null, shop: { currencyCode: 'EUR' } },
+          }),
+        ),
+    });
+    await expect(createCatalogReader(transport).productIdentity(id)).rejects.toMatchObject({
+      kind: 'graphql_error',
+      transient: false,
+    });
+  });
 });
 
 describe('variant-heavy product detail (#913)', () => {

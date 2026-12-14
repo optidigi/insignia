@@ -677,6 +677,8 @@ export const CONFIG_TIMING_STAGES = [
   'partner-read',
   'database-read',
   'transaction',
+  // #945: on Free, whether the product chosen for Free still exists in Shopify (one identity read).
+  'free-product-read',
 ] as const;
 export type ConfigTimingStage = (typeof CONFIG_TIMING_STAGES)[number];
 export const CONFIG_TIMING_OPERATIONS = ['read', 'save', 'create'] as const;

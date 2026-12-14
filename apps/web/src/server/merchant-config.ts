@@ -703,9 +703,10 @@ export function createMerchantConfigService(input: {
                 : 'ACTIVATION_PENDING'
             : null,
         },
+        // Only the answer leaves the server: the decision's Free internals (#945) stay here.
         publishEligibility: otherRecovery
           ? { allowed: false, reason: 'Availability recovery is required before another publication.' }
-          : eligibility,
+          : { allowed: eligibility.allowed, reason: eligibility.reason },
       },
     };
   }

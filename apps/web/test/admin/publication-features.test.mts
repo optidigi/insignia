@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EntitlementProjection } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
-import { publicationEligibility, publicationFeatures } from '../../src/server/admin/publication-features.ts';
+import type { ConfigTimingDiagnostic } from '@insignia/observability';
+import { timeConfigRequest } from '../../src/server/admin/config-timing.ts';
+import {
+  freeProductExistence,
+  publicationEligibility,
+  publicationFeatures,
+} from '../../src/server/admin/publication-features.ts';
 
 const rules = {
   base: 'm5.configure',
@@ -178,4 +184,38 @@ test('#945: a Free product deleted in Shopify no longer holds the slot', async (
   );
   assert.deepEqual(await decide(replacement, { chosen: null, published: true, exists: async () => false }), refused);
   assert.deepEqual(checked, []);
+});
+
+test('#945: the Free product check reads the product identity, timed, and only a null product is missing', async () => {
+  const asked: string[] = [];
+  const exists = (answer: () => Promise<{ product: { id: string } | null; shopCurrency: string }>) =>
+    freeProductExistence(async (productId) => {
+      asked.push(productId);
+      return answer();
+    });
+  assert.equal(await exists(async () => ({ product: null, shopCurrency: 'EUR' }))('111'), false);
+  assert.equal(
+    await exists(async () => ({ product: { id: 'gid://shopify/Product/111' }, shopCurrency: 'EUR' }))('111'),
+    true,
+  );
+  assert.deepEqual(asked, ['gid://shopify/Product/111', 'gid://shopify/Product/111']);
+  // A failed read rejects; the decision treats that as the product still existing.
+  await assert.rejects(
+    exists(async () => {
+      throw new Error('ACCESS_DENIED');
+    })('111'),
+    /ACCESS_DENIED/,
+  );
+  // Inside an editor read, the Shopify call is its own span.
+  const reported: ConfigTimingDiagnostic[] = [];
+  await timeConfigRequest(
+    '01234567-89ab-4cde-8123-456789abcdef',
+    () => exists(async () => ({ product: null, shopCurrency: 'EUR' }))('111'),
+    () => ({ operation: 'read', outcome: 'success' }),
+    (timing) => reported.push(timing),
+  );
+  assert.deepEqual(
+    reported.flatMap((timing) => timing.spans.map((span) => span.stage)),
+    ['free-product-read'],
+  );
 });

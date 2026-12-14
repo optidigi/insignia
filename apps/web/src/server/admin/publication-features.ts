@@ -1,6 +1,8 @@
 import type { EntitlementProjection } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
+import type { CatalogProductIdentity } from '@insignia/shopify';
 import type { Eligibility } from '../merchant-config.ts';
+import { configStage } from './config-timing.ts';
 
 export type FeatureRules = { base: string; required: string; logoLater: string; options: string; pricing: string };
 export type PublicationFeatureDecision =
@@ -75,4 +77,16 @@ export async function publicationEligibility(input: {
   // A failed read is no proof of deletion, so the slot stays held.
   const exists = await input.freeProductExists(selected).catch(() => true);
   return exists ? refused : { ...allowed, staleFreeProduct: selected };
+}
+
+/** `freeProductExists` from the shop's product identity read (#945), timed as its own editor-read span. Only
+ * Shopify's answer of no such product is false; a failed read rejects, which the decision treats as existing. */
+export function freeProductExistence(
+  identity: (productId: string) => Promise<CatalogProductIdentity>,
+): (productNumber: string) => Promise<boolean> {
+  return (productNumber) =>
+    configStage(
+      'free-product-read',
+      async () => (await identity(`gid://shopify/Product/${productNumber}`)).product !== null,
+    );
 }
