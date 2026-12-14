@@ -865,6 +865,8 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.view': {},
   'editor:placementWorkflowPreview.configRejection.freeProductChanged': {},
   'editor:placementWorkflowPreview.configRejection.freeProductChosen': {},
+  'editor:placementWorkflowPreview.configRejection.freeProductChosenLive': {},
+  'editor:placementWorkflowPreview.configRejection.freeProductNotChosen': {},
   'editor:placementWorkflowPreview.configRejection.freeProductTaken': { productName: 'string' },
   'editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed': {},
   'editor:placementWorkflowPreview.configRejection.generic': { reason: 'string' },

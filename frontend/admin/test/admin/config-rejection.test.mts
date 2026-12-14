@@ -251,3 +251,21 @@ test('Free\'s one-product refusal says another product holds Free, names it when
     assert.equal(freeProductTakenText(translated), unnamed, language);
   }
 });
+
+test('a published product that is not the Free product is told why and what choosing it does, in every language', () => {
+  const key = 'editor:placementWorkflowPreview.configRejection';
+  const { t } = createAdminTranslator('en');
+  assert.equal(
+    t(`${key}.freeProductNotChosen`),
+    'This product isn’t your Free product, so customers can’t order it with a customization. Choose it for Free to let customers customize it.',
+  );
+  assert.equal(t(`${key}.freeProductChosenLive`), 'This product is now your Free product. Customers can customize it.');
+  for (const language of languages) {
+    const translated = createAdminTranslator(language).t;
+    for (const message of ['freeProductNotChosen', 'freeProductChosenLive'] as const) {
+      const text = translated(`${key}.${message}`);
+      assert.match(text, /Free/, `${language} ${message}`);
+      if (language !== 'en') assert.notEqual(text, t(`${key}.${message}`), `${language} ${message} is translated`);
+    }
+  }
+});
