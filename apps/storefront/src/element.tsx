@@ -825,6 +825,8 @@ export class InsigniaCartRepair extends HTMLElement {
   private renewFailed = false;
   /** The stored session's cart-state called the cart's set renewable at the last load. */
   private renewableNow = false;
+  /** This element has read the cart: the page's `cart-clean` hint describes an older cart from then on. */
+  private hasRead = false;
   private readonly refresh = () => this.load();
   connectedCallback() {
     window.addEventListener('insignia-cart-updated', this.refresh);
@@ -838,24 +840,32 @@ export class InsigniaCartRepair extends HTMLElement {
       });
       this.mutations.observe(document.body, { childList: true, subtree: true });
     }
-    // Native theme quantity/remove controls change the cart without an Insignia event.
+    // Native theme quantity/remove controls change the cart without an Insignia event. `buffered` also reports a
+    // change the theme made before this element started (the bootstrap can start it late on pages that do not
+    // need Insignia at once).
     if (typeof PerformanceObserver === 'function') {
       const observer = new PerformanceObserver((list) => {
         if (list.getEntries().some((entry) => CART_MUTATION.test(new URL(entry.name, location.href).pathname)))
           this.load();
       });
       try {
-        observer.observe({ type: 'resource' });
+        observer.observe({ type: 'resource', buffered: true });
         this.observer = observer;
       } catch {
         /* Resource timing unavailable: Insignia events still refresh. */
       }
     }
-    this.load();
+    // The theme's Liquid marks a cart with no designed line and no leftover quote `cart-clean`: there is nothing to
+    // mark, review or clear, so the first read is skipped. A page from the history cache may show an older cart, and
+    // a reconnected element may have seen the cart change, so both read anyway. Every later cart change still reads
+    // (above and `insignia-cart-updated`).
+    const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (!this.hasAttribute('cart-clean') || this.hasRead || navigation?.type === 'back_forward') this.load();
   }
   private load() {
     // Renewal's own verified cart writes pass through transient states; it reloads when settled.
     if (this.renewing) return;
+    this.hasRead = true;
     this.abort?.abort();
     const controller = new AbortController();
     this.abort = controller;

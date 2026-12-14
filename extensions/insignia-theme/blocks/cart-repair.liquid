@@ -1,5 +1,23 @@
-{%- assign storefront_root = routes.root_url | append: '/' | replace: '//', '/' -%}
-<insignia-cart-repair proxy-base="{{ storefront_root }}apps/{{ block.settings.proxy_prefix | escape }}" cart-root="{{ storefront_root }}" country="{{ localization.country.iso_code }}" market-id="{{ localization.market.id }}" review-label="{{ 'insignia.cart_review.label' | t }}" review-message="{{ 'insignia.cart_review.message' | t }}" renew-label="{{ 'insignia.cart_review.renew_label' | t }}" expired-message="{{ 'insignia.cart_review.expired_message' | t }}" context-message="{{ 'insignia.cart_review.context_message' | t }}" unsupported-message="{{ 'insignia.cart_review.unsupported_message' | t }}" renew-failed-message="{{ 'insignia.cart_review.renew_failed_message' | t }}" line-label="{{ 'insignia.cart_review.line_label' | t }}" line-review-label="{{ 'insignia.cart_review.line_review_label' | t }}"></insignia-cart-repair>
+{%- liquid
+  assign storefront_root = routes.root_url | append: '/' | replace: '//', '/'
+  # cart-clean: this page's cart has no designed line (an Insignia line property, as isCustomized in element.tsx)
+  # and no leftover v2 quote attribute, so cart repair has nothing to read and skips its first /cart.js request.
+  # Cart changes after this render still reload the cart (element.tsx). Without a cart object the element reads as before.
+  assign cart_clean = false
+  if cart
+    assign cart_clean = true
+    if cart.attributes['_insignia_quote_v2'] != blank
+      assign cart_clean = false
+    endif
+    for item in cart.items
+      if item.properties['_insignia_line_v3'] != nil or item.properties['_insignia_quote_v2'] != nil or item.properties['_insignia_member_v2'] != nil
+        assign cart_clean = false
+        break
+      endif
+    endfor
+  endif
+-%}
+<insignia-cart-repair {% if cart_clean %}cart-clean {% endif %}proxy-base="{{ storefront_root }}apps/{{ block.settings.proxy_prefix | escape }}" cart-root="{{ storefront_root }}" country="{{ localization.country.iso_code }}" market-id="{{ localization.market.id }}" review-label="{{ 'insignia.cart_review.label' | t }}" review-message="{{ 'insignia.cart_review.message' | t }}" renew-label="{{ 'insignia.cart_review.renew_label' | t }}" expired-message="{{ 'insignia.cart_review.expired_message' | t }}" context-message="{{ 'insignia.cart_review.context_message' | t }}" unsupported-message="{{ 'insignia.cart_review.unsupported_message' | t }}" renew-failed-message="{{ 'insignia.cart_review.renew_failed_message' | t }}" line-label="{{ 'insignia.cart_review.line_label' | t }}" line-review-label="{{ 'insignia.cart_review.line_review_label' | t }}"></insignia-cart-repair>
 {% render 'customise-control', product: product, block: block, control: 'automatic' %}
 {% schema %}
 {

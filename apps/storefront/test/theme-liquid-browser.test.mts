@@ -7,9 +7,15 @@ import { Liquid } from 'liquidjs';
 import { chromium } from 'playwright';
 import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
-import { createStorefrontTestServer, lineCarriers, selectedFrameAssets, serverPort } from './support.mts';
+import { createStorefrontTestServer, lineCarriers, required, selectedFrameAssets, serverPort } from './support.mts';
 
 type StorefrontMarket = { root: string; country: string; marketId: string };
+/** The parts of Shopify's Liquid `cart` the embed reads. */
+type ThemeCart = {
+  item_count: number;
+  items: { properties: Record<string, string> }[];
+  attributes: Record<string, string>;
+};
 
 /** Shopify's `t` filter HTML-escapes a translation unless its key ends in `_html`. */
 function shopifyTranslationEscape(value: string): string {
@@ -40,6 +46,8 @@ async function renderTheme(
     market?: StorefrontMarket;
     /** Shopify's product.available; the fixture leaves it unset (nil) unless a test states it. */
     available?: boolean;
+    /** Shopify's `cart` object; the fixture leaves it unset (no cart hint) unless a test states it. */
+    cart?: ThemeCart;
   } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'insignia-liquid-'));
@@ -93,6 +101,7 @@ async function renderTheme(
     return key.endsWith('_html') ? value : shopifyTranslationEscape(value);
   });
   const values = {
+    ...(options.cart ? { cart: options.cart } : {}),
     product: {
       id: '111',
       ...(options.available === undefined ? {} : { available: options.available }),
@@ -492,6 +501,135 @@ test('cart repair ignores native quantity edits and prompts only when a line los
   extra = [];
   await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
   await message.waitFor({ state: 'hidden' });
+});
+
+test('the embed marks a cart with no designed line clean, so cart repair skips its first read and reads after any cart change', async (t) => {
+  const designedProperties = { _insignia_line_v3: 'carrier' };
+  const carts: Record<'empty' | 'ordinary' | 'designed' | 'legacyMember' | 'leftoverQuote', ThemeCart> = {
+    empty: { item_count: 0, items: [], attributes: {} },
+    ordinary: { item_count: 2, items: [{ properties: { gift: 'yes' } }, { properties: {} }], attributes: {} },
+    designed: { item_count: 2, items: [{ properties: {} }, { properties: designedProperties }], attributes: {} },
+    legacyMember: { item_count: 1, items: [{ properties: { _insignia_member_v2: 'm' } }], attributes: {} },
+    leftoverQuote: { item_count: 0, items: [], attributes: { _insignia_quote_v2: 'stale' } },
+  };
+  const clean = async (cart: ThemeCart) =>
+    /<insignia-cart-repair cart-clean /.test(await renderTheme(t, null, false, { cart }));
+  assert.equal(await clean(carts.empty), true);
+  assert.equal(await clean(carts.ordinary), true, 'ordinary lines need no repair');
+  assert.equal(await clean(carts.designed), false);
+  assert.equal(await clean(carts.legacyMember), false);
+  assert.equal(await clean(carts.leftoverQuote), false, 'a leftover quote attribute is still cleared');
+
+  const page = await browserFixture(t);
+  let reads = 0;
+  let items: unknown[] = [];
+  await page.route('**/cart.js', (route) => {
+    reads++;
+    return route.fulfill({ json: { items, currency: 'USD' } });
+  });
+  await page.route(/\/cart\/(?:add|change)\.js$/, (route) => route.fulfill({ json: {} }));
+  await page.evaluate(
+    async (markup) => {
+      document.body.insertAdjacentHTML('beforeend', markup);
+      await customElements.whenDefined('insignia-cart-repair');
+    },
+    await renderTheme(t, null, false, { cart: carts.empty }),
+  );
+  await page.waitForTimeout(300);
+  assert.equal(reads, 0, 'an empty cart is not read');
+
+  // The theme adds a line without a reload (here a designed line that lost its signed price): repair reads and runs.
+  items = [
+    {
+      product_id: 111,
+      quantity: 1,
+      original_price: 995,
+      properties: { _insignia_line_v3: v3Line({ validThroughDay: utcDay() + 2 }) },
+    },
+  ];
+  await page.evaluate(() => fetch('/cart/add.js', { method: 'POST', body: '{}' }));
+  await page.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
+  assert.equal(reads, 1);
+
+  // Started late (the bootstrap defers it where Insignia is not needed at once): a cart change the theme made before
+  // the element connected is still read.
+  const freshPage = async () => {
+    const fresh = await required(page.context().browser()).newPage();
+    await fresh.goto(page.url());
+    return fresh;
+  };
+  const late = await freshPage();
+  let lateReads = 0;
+  await late.route('**/cart.js', (route) => {
+    lateReads++;
+    return route.fulfill({ json: { items: [], currency: 'USD' } });
+  });
+  await late.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
+  await late.evaluate(() =>
+    fetch('/cart/change.js', { method: 'POST', body: '{}' }).then((response) => response.text()),
+  );
+  await late.waitForFunction(() =>
+    performance.getEntriesByType('resource').some((entry) => entry.name.endsWith('/cart/change.js')),
+  );
+  const read = late.waitForResponse((response) => response.url().endsWith('/cart.js'), { timeout: 5000 });
+  await late.evaluate(
+    (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+    await renderTheme(t, null, false, { cart: carts.ordinary }),
+  );
+  await read;
+  assert.equal(lateReads, 1);
+
+  // A designed line in the rendered cart is read at once, as before.
+  const designed = await freshPage();
+  const designedRead = designed.waitForResponse((response) => response.url().endsWith('/cart.js'));
+  await designed.evaluate(
+    (markup) => document.body.insertAdjacentHTML('beforeend', markup),
+    await renderTheme(t, null, false, { cart: carts.designed }),
+  );
+  await designedRead;
+});
+
+test('a clean cart hint is not trusted after this element read the cart, or on a page from the history', async (t) => {
+  const clean = await renderTheme(t, null, false, { cart: { item_count: 0, items: [], attributes: {} } });
+  const page = await browserFixture(t);
+  let reads = 0;
+  await page.route('**/cart.js', (route) => {
+    reads++;
+    return route.fulfill({ json: { items: [], currency: 'USD' } });
+  });
+  await page.evaluate(async (markup) => {
+    document.body.insertAdjacentHTML('beforeend', markup);
+    await customElements.whenDefined('insignia-cart-repair');
+  }, clean);
+  await page.waitForTimeout(200);
+  assert.equal(reads, 0);
+  // An Insignia cart event (it leaves no theme cart request behind) reads; once read, a reconnect reads again.
+  const firstRead = page.waitForResponse((response) => response.url().endsWith('/cart.js'), { timeout: 5000 });
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await firstRead;
+  assert.equal(reads, 1);
+  const reread = page.waitForResponse((response) => response.url().endsWith('/cart.js'), { timeout: 5000 });
+  await page.evaluate(() => {
+    const repair = document.querySelector('insignia-cart-repair');
+    if (!repair) throw new Error('Missing cart repair');
+    repair.remove();
+    document.body.append(repair);
+  });
+  await reread;
+  assert.equal(reads, 2);
+
+  // Back to this page: the history may show the document as it was rendered with an older cart.
+  const start = page.url();
+  await page.goto(new URL('/?elsewhere', start).href);
+  await page.goBack();
+  assert.equal(
+    await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type),
+    'back_forward',
+  );
+  const historyRead = page.waitForResponse((response) => response.url().endsWith('/cart.js'), { timeout: 5000 });
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), clean);
+  await historyRead;
+  assert.equal(reads, 3);
 });
 
 test('cart page marks each customized line and offers review above checkout, not after the footer', async (t) => {
