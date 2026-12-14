@@ -7,7 +7,8 @@ says when to resubmit. See the [deployed identities](state.md#deployed-identitie
 
 Shopify reported the behavior below. The Market switch and Browse files fixes are active on staging and production.
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
-The independent reviewer walkthrough and exact reviewer localization path remain open.
+The [14 December rehearsal](#14-december-production-usd-reviewer-path) passed the Belgium, Spain and United States switches on production.
+The independent reviewer walkthrough remains open.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
 | Requirement | Reviewer finding and resubmission check |
@@ -304,6 +305,17 @@ Staging 7 in this order:
   Spain), for the same reason as for Staging 6: no USD production store was reachable. USD passed on
   staging with Staging 7. Screenshots are in private operator custody at
   `~/tmp/insignia-staging7-evidence/` on the operator host.
+
+### 14 December production USD reviewer path
+
+Passed on the production app (Shopify version `1295160803329`) on `insignia-produsd-1214`, a new US/USD
+development store installed with the owner's go. In the United States, Customise opened Designer in
+place; $704.95 per item and $1,409.90 for two reached checkout. Belgium and Spain showed the localized
+refusal with the cart unchanged, and switching back opened Designer. One paid test order (#1001, Test
+Payment Gateway) reached Insignia Orders with its artwork and production sheet. Setup also showed the
+new-store wait and refusal. The first US try was refused (`MARKET_NOT_PRIMARY`) until the test store's
+primary Market was changed from the Netherlands to the United States. A Philippines start was not
+run. Evidence: `~/tmp/insignia-produsd-1214/REPORT.md` in private operator custody.
 
 ## 2.1.1 Customized product unavailable
 
