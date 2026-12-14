@@ -1397,6 +1397,70 @@ test('#913: a failed refresh keeps the observation only until its limit and is n
   assert.equal(h.reads.length, 3);
 });
 
+test('#480: a refresh refused on a token that a newer exchange replaced is logged at info as superseded', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  // A fresh request of the same staff session exchanges while the refresh is in flight.
+  const fresh = h.auth({ fresh: true });
+  await h.settle();
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 600);
+  await h.answer(new AdminInstallationReconciliationError('UNINSTALL_ENROLLMENT_FAILED', { providerCode: 'HTTP_401' }));
+  assert.deepEqual(h.events.at(-1), {
+    stage: 'INSTALLATION_REFRESH_AHEAD_SUPERSEDED',
+    failureStage: 'UNINSTALL_ENROLLMENT_FAILED',
+    durationMs: 600,
+  });
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_SUPERSEDED', '01234567-89ab-4cde-8123-456789abcdef', {
+      failureStage: 'UNINSTALL_ENROLLMENT_FAILED',
+      durationMs: 600,
+    }).level,
+    'info',
+  );
+  // The refresh neither exchanged nor dropped anything.
+  assert.equal(h.counts.exchange, 2);
+  assert.deepEqual(h.cache.size(), { grants: 1, installations: 1 });
+  await h.answer(installation);
+  assert.ok(await fresh);
+});
+
+test('#480: a refused refresh stays a warned failure unless a 401 has a newer token to explain it', async () => {
+  const refused = (providerCode: 'HTTP_401' | 'HTTP_429') =>
+    new AdminInstallationReconciliationError('UNINSTALL_ENROLLMENT_FAILED', { providerCode });
+  const failed = (providerCode: string) => ({
+    stage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+    failureStage: 'UNINSTALL_ENROLLMENT_FAILED',
+    providerCode,
+    durationMs: 0,
+  });
+  // The refused token is still the session's current one.
+  const current = refreshSetup();
+  assert.ok(await current.authReading());
+  current.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await current.cached());
+  await current.answer(refused('HTTP_401'));
+  assert.deepEqual(current.events.at(-1), failed('HTTP_401'));
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', '01234567-89ab-4cde-8123-456789abcdef', {
+      providerCode: 'HTTP_401',
+    }).level,
+    'warn',
+  );
+  // Any other refusal is reported even when a newer token exists.
+  const other = refreshSetup();
+  assert.ok(await other.authReading());
+  other.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await other.cached());
+  const fresh = other.auth({ fresh: true });
+  await other.settle();
+  await other.answer(refused('HTTP_429'));
+  assert.deepEqual(other.events.at(-1), failed('HTTP_429'));
+  await other.answer(installation);
+  assert.ok(await fresh);
+});
+
 test('#913: concurrent requests start one refresh; idle sessions start none', async () => {
   const h = refreshSetup();
   assert.ok(await h.authReading());

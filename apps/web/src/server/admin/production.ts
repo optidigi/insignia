@@ -212,6 +212,8 @@ export function createProductionAdminServices(
   /** The URL and headers an actor authenticated with, so a later step can confirm the same staff member with a
    * fresh online exchange (a new store's first Function creation from a draft write, spec §6.2). */
   const authenticatedRequests = new WeakMap<AdminActor, Request>();
+  /** Each actor's request correlation id; the stored request copy above would be given another. */
+  const actorCorrelationIds = new WeakMap<AdminActor, string>();
   const merchantTimezones = new WeakMap<AdminActor, string>();
   /** A refused publish names its failing preparation step (never a value) in the web log. */
   const preparationStopped = (preparationStage: string) => {
@@ -466,7 +468,7 @@ export function createProductionAdminServices(
         try {
           authenticationLogger[result.state === 'PROMOTED' || result.state === 'CREATED' ? 'info' : 'warn'](
             'store_functions_blocking',
-            { functionBlockingStage: stage },
+            { functionBlockingStage: stage, correlationId: actorCorrelationIds.get(actor) },
           );
         } catch {
           /* Logging never changes the publish or draft outcome. */
@@ -1184,6 +1186,7 @@ export function createProductionAdminServices(
         grants.set(actor, online);
         requestTokens.set(actor, request.headers.get('Authorization')!.slice(7));
         authenticatedRequests.set(actor, new Request(request.url, { headers: request.headers }));
+        actorCorrelationIds.set(actor, correlationId);
         const merchantTimezone = authenticated.installation.ianaTimezone;
         if (merchantTimezone) merchantTimezones.set(actor, merchantTimezone);
         // Any verified staff member who can read the app may bootstrap (#800): the expiring offline token
