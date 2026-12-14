@@ -367,9 +367,9 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
           const known =
             error instanceof AdminOnlineIdentityError || error instanceof AdminInstallationReconciliationError;
           const failureStage = known ? error.stage : 'INSTALLATION_PROVIDER_READ_FAILED';
-          // Shopify revokes a session's older online token when it issues the next one (#480), so a
-          // refusal of a replaced token is expected: the next read uses the newer one. A refusal of
-          // the current token stays a failure (logout, uninstall, #790).
+          // Shopify has been seen to refuse a session's older online token once it issues the next one
+          // (#480; not documented), so a refusal of a replaced token is expected: the next read uses the
+          // newer one. A refusal of the current token stays a failure (logout, uninstall, #790).
           const newer = cache.grants.get(grantKey);
           if (known && error.providerCode === 'HTTP_401' && newer && newer.grant !== online) {
             diagnostic('INSTALLATION_REFRESH_AHEAD_SUPERSEDED', { failureStage, durationMs: durationMs() });
