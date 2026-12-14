@@ -1144,7 +1144,10 @@
       "productIdentityChanged": "Ce brouillon appartient à un autre produit. Rechargez la page pour ouvrir le bon brouillon. Le rechargement abandonne les modifications non enregistrées.",
       "mediaUrlNotCanonical": "Une image de produit de ce brouillon est obsolète. Rechargez la page pour actualiser les images. Le rechargement abandonne les modifications non enregistrées.",
       "reloadAndDiscard": "Abandonner les modifications et recharger"
-    }
+    },
+    "storePreparingNotice_one": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier à partir de {{time}}.",
+    "storePreparingNotice_many": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier à partir de {{time}}.",
+    "storePreparingNotice_other": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier à partir de {{time}}."
   },
   "placementValidation": {
     "errors": {

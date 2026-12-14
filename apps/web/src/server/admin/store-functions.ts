@@ -127,3 +127,49 @@ export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunc
  * or only the owner can change them. A stop or an unreadable store is checked again on the next write. */
 export const draftCheckSettled = (result: AutomaticFunctionResult): boolean =>
   result.state !== 'STOPPED' && result.state !== 'UNREAD';
+
+/**
+ * Until when a new store is preparing (spec §6.2), as this process last learned it from the Function checks
+ * that draft writes and publishes already make, so Home and the editor can say so before a publish without
+ * any Shopify read. A check that learns nothing (unreadable, stopped) keeps what is known; blocking
+ * Functions, a fresh release record or a store only the owner can fix show nothing. A restart forgets it
+ * until the next draft write or publish checks the store again. Keyed by shop and installation generation.
+ */
+export function createStorePreparation(now: () => number = Date.now) {
+  const until = new Map<string, number>();
+  return {
+    record(key: string, result: AutomaticFunctionResult) {
+      switch (result.state) {
+        case 'CREATED':
+        case 'WAITING':
+        case 'DEFERRED': {
+          const at = Date.parse(result.readyAt ?? '');
+          if (Number.isFinite(at)) until.set(key, at);
+          else if (result.state !== 'DEFERRED') until.delete(key);
+          return;
+        }
+        case 'PRESENT':
+        case 'PROMOTED':
+        case 'OWNER_ACTION_REQUIRED':
+          until.delete(key);
+          return;
+        case 'UNREAD':
+        case 'STOPPED':
+          return;
+      }
+    },
+    clear(key: string) {
+      until.delete(key);
+    },
+    /** The ISO time a publish can turn blocking on, or null once it has passed or nothing is known. */
+    readyAt(key: string): string | null {
+      const at = until.get(key);
+      if (at === undefined) return null;
+      if (now() >= at) {
+        until.delete(key);
+        return null;
+      }
+      return new Date(at).toISOString();
+    },
+  };
+}

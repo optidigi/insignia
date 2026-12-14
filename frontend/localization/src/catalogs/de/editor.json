@@ -1107,7 +1107,9 @@
       "productIdentityChanged": "Dieser Entwurf gehört zu einem anderen Produkt. Laden Sie die Seite neu, um den richtigen Entwurf zu öffnen. Beim Neuladen gehen die nicht gespeicherten Änderungen verloren.",
       "mediaUrlNotCanonical": "Ein Produktbild in diesem Entwurf ist veraltet. Laden Sie die Seite neu, um die Bilder zu aktualisieren. Beim Neuladen gehen die nicht gespeicherten Änderungen verloren.",
       "reloadAndDiscard": "Änderungen verwerfen und neu laden"
-    }
+    },
+    "storePreparingNotice_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet. Sie können ab {{time}} veröffentlichen.",
+    "storePreparingNotice_other": "Ihr Shop wird noch für Produktanpassungen eingerichtet. Sie können ab {{time}} veröffentlichen."
   },
   "placementValidation": {
     "errors": {

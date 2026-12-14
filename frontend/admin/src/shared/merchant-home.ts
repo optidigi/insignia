@@ -141,6 +141,8 @@ export type MerchantHomeModel =
       notice?: HomeNotice;
       statistics?: HomeStatistics;
       guidance?: HomeGuidance;
+      /** A new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */
+      storePreparingUntil?: string;
     };
 
 export type HomePanel = 'products' | 'orders';

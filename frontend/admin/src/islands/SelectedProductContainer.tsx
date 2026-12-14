@@ -11,6 +11,7 @@ import { withAdminLocale, useAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
 import type { ConfigView } from '../shared/admin-view';
+import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing';
 import {
   configRejectionFrom,
   configRejectionNeedsReload,
@@ -178,6 +179,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
             ? {
                 ...previous,
                 product: fresh.product,
+                storePreparingUntil: fresh.storePreparingUntil,
                 config: {
                   ...previous.config,
                   publication: fresh.config.publication,
@@ -406,6 +408,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   const publicationProgressing = followUntil > 0 && !!client.current?.hasPendingPublication();
   const publicationNeedsReview = !!view?.config && isMerchantPublicationOperatorBlocked(view.config.publication.state);
   const rejected = typeof remote === 'object' ? remote.rejection : null;
+  // A new store's wait (spec §6.2), said before a publish; a refused publish already says it in its own banner.
+  const storePreparing = useStorePreparingUntil(view?.storePreparingUntil);
   const state = view?.config?.publication.state;
   // A current support refusal takes precedence over the older advice to publish again.
   const notice =
@@ -726,6 +730,11 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           keeps its own retry, rejection and reload behaviour (one owner per state). */}
       {notice && (
         <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>
+      )}
+      {storePreparing !== null && rejected?.code !== 'STORE_PREPARING' && (
+        <s-banner tone="info" data-store-preparing="">
+          {storePreparingNoticeText(storePreparing, t, formatLocale, 'editor')}
+        </s-banner>
       )}
       {(remote !== 'idle' || reviewInBanner) && (
         <s-banner

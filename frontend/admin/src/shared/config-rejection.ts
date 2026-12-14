@@ -4,6 +4,8 @@ import {
   type ConfigRejectionCode,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
 
+import { storeReadyTime } from './store-preparing.ts';
+
 export { EDIT_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
 
 type Translate = AdminLocaleSnapshot['t'];
@@ -107,13 +109,7 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
       const readyAt = Date.parse(rejection.readyAt ?? '');
       if (!Number.isFinite(readyAt) || !formatLocale)
         return t('editor:placementWorkflowPreview.configRejection.storePreparing');
-      const time = new Intl.DateTimeFormat(formatLocale, { hour: 'numeric', minute: '2-digit' });
-      // The hour as shown picks the grammar some languages need before it (Spanish "la 1:05", "las 13:05").
-      const hour = Number.parseInt(time.formatToParts(readyAt).find((part) => part.type === 'hour')?.value ?? '', 10);
-      return t('editor:placementWorkflowPreview.configRejection.storePreparingAt', {
-        time: time.format(readyAt),
-        count: Number.isFinite(hour) ? hour : 0,
-      });
+      return t('editor:placementWorkflowPreview.configRejection.storePreparingAt', storeReadyTime(readyAt, formatLocale));
     }
     case 'STORE_SETUP_INTERRUPTED':
       return t('editor:placementWorkflowPreview.configRejection.storeSetupInterrupted');

@@ -1107,7 +1107,9 @@
       "productIdentityChanged": "This draft belongs to a different product. Reload this page to open the right draft. Reloading discards the changes you have not saved.",
       "mediaUrlNotCanonical": "A product image in this draft is out of date. Reload to refresh the images. Reloading discards the changes you have not saved.",
       "reloadAndDiscard": "Discard changes and reload"
-    }
+    },
+    "storePreparingNotice_one": "Your store is still being set up for product customization. You can publish from {{time}}.",
+    "storePreparingNotice_other": "Your store is still being set up for product customization. You can publish from {{time}}."
   },
   "placementValidation": {
     "errors": {

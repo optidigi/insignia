@@ -272,6 +272,8 @@ type Scenario = {
   publicationPending?: boolean;
   /** Serve the page with monthly billing on and answer `/api/admin/billing` with these plan features. */
   billing?: Pick<BillingView, 'productionTools' | 'logoLater'>;
+  /** The editor read names a new store's Function wait (spec §6.2). */
+  storePreparingUntil?: string;
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
@@ -398,7 +400,8 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
     announceSave = resolve;
   });
   function view() {
-    return selectedConfigView(currentDraft, version, exists, state, published);
+    const read = selectedConfigView(currentDraft, version, exists, state, published);
+    return scenario.storePreparingUntil ? { ...read, storePreparingUntil: scenario.storePreparingUntil } : read;
   }
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());

@@ -186,3 +186,14 @@ test('another app’s cart transform or validation leaves a new store to the own
       assert.equal(confirmations, 0, `${label}: no fresh exchange for a store that cannot be set up`);
     }
 });
+
+test('a draft write that finds the store still waiting says until when, from the deployments it already read', async () => {
+  const s = store();
+  await run(s, 'draft');
+  // Another process (a restart) checks again: nothing is written, and the wait is the one Shopify's createdAt gives.
+  s.clock.now += 10 * 60_000;
+  assert.deepEqual(await run(s, 'draft'), { state: 'DEFERRED', readyAt: '2026-12-13T17:14:27.000Z' });
+  assert.equal(s.writes.length, 2);
+  s.clock.now += 20 * 60_000;
+  assert.deepEqual(await run(s, 'draft'), { state: 'DEFERRED' });
+});

@@ -156,4 +156,11 @@ test('the setup status is a strict database-only boolean', async () => {
   assert.equal(homeHasPublishedProductFromSetupStatus({ hasPublishedProduct: false }), false);
   assert.throws(() => homeHasPublishedProductFromSetupStatus({ hasPublishedProduct: 'yes' }));
   assert.throws(() => homeHasPublishedProductFromSetupStatus({ hasPublishedProduct: true, extra: 1 }));
+  const { homeSetupStatusFromResponse } = await import('../../src/shared/merchant-home-source.ts');
+  assert.deepEqual(
+    homeSetupStatusFromResponse({ hasPublishedProduct: false, storePreparingUntil: '2026-12-13T17:14:27.000Z' }),
+    { hasPublishedProduct: false, storePreparingUntil: '2026-12-13T17:14:27.000Z' },
+  );
+  assert.deepEqual(homeSetupStatusFromResponse({ hasPublishedProduct: true }), { hasPublishedProduct: true });
+  assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: false, storePreparingUntil: 1 }));
 });

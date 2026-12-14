@@ -54,6 +54,8 @@ export type PublicationState =
 
 export interface ConfigView {
   product: CatalogProduct;
+  /** While a new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed (ISO 8601). */
+  storePreparingUntil?: string;
   config: null | {
     configId: string;
     installationGeneration: string;

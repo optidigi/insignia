@@ -11,11 +11,11 @@ import type {
 } from '../shared/merchant-home';
 import {
   homeGuidanceWithObservedSteps,
-  homeHasPublishedProductFromSetupStatus,
   homeObservedGuidanceSteps,
   homeOrdersFromResponse,
   homeProductsFromResponse,
   homeSetupFromTheme,
+  homeSetupStatusFromResponse,
   homeStatisticsFromAggregate,
   homeStatisticsFromResponse,
 } from '../shared/merchant-home-source';
@@ -40,6 +40,7 @@ function MerchantHomeContainer() {
   const [orders, setOrders] = useState<HomeOrdersPanel>({ state: 'loading' });
   const [theme, setTheme] = useState<ThemeSetupStatus>('unknown');
   const [published, setPublished] = useState(false);
+  const [storePreparingUntil, setStorePreparingUntil] = useState<string | undefined>();
   // Both are derived from the store's observations, never stored separately. Any order in the store-wide
   // recent-orders read (test orders included) proves a customization was tested.
   const setup = homeSetupFromTheme(theme, published);
@@ -83,9 +84,11 @@ function MerchantHomeContainer() {
         // The default list is one page; Insignia's database alone says whether any product is published.
         let anyPublished: boolean | undefined;
         try {
-          anyPublished = homeHasPublishedProductFromSetupStatus(
+          const status = homeSetupStatusFromResponse(
             await authenticatedJson<unknown>('/api/admin/setup-status', { signal: controller.signal }),
           );
+          anyPublished = status.hasPublishedProduct;
+          if (mounted.current && !controller.signal.aborted) setStorePreparingUntil(status.storePreparingUntil);
         } catch {
           /* An unanswered read leaves publication to what the first page proves; unknown never ticks the step. */
         }
@@ -276,6 +279,7 @@ function MerchantHomeContainer() {
           products: products.state === 'ready' ? { ...products, canConfigure: !restrictedPlan } : products,
           orders,
           ...(statistics ? { statistics } : {}),
+          ...(storePreparingUntil ? { storePreparingUntil } : {}),
           ...(products.state === 'ready'
             ? {
                 guidance: homeGuidanceWithObservedSteps(

@@ -183,7 +183,9 @@
       "heading": "Review your plan",
       "description": "Review billing before starting a new product setup.",
       "action": "View billing"
-    }
+    },
+    "storePreparing_one": "Your store is still being set up for product customization. You can publish products from {{time}}.",
+    "storePreparing_other": "Your store is still being set up for product customization. You can publish products from {{time}}."
   },
   "homePreview": {}
 }

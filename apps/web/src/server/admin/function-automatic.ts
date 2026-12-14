@@ -15,8 +15,9 @@ export type AutomaticFunctionResult =
   /** Deployments exist without blocking (fail open until ready, spec §6.2); blocking can be turned on at `readyAt`. */
   | { state: 'CREATED' | 'WAITING'; readyAt: string }
   | { state: 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD' }
-  /** Draft mode only: the store already has deployments; anything further is left to the next publish. */
-  | { state: 'DEFERRED' };
+  /** Draft mode only: the store already has deployments; anything further is left to the next publish.
+   * `readyAt`: while non-blocking deployments are younger than the wait, when a publish can turn blocking on. */
+  | { state: 'DEFERRED'; readyAt?: string };
 
 /** One run's in-memory journal; the store's own Function deployments are the durable truth. */
 function memoryJournal(): FunctionSetupJournal {
@@ -72,7 +73,16 @@ export async function ensureStoreFunctions(input: {
     half(owned.transform, owned.validation) ||
     half(owned.validation, owned.transform);
   if (!create) {
-    if (input.mode === 'draft') return { state: 'DEFERRED' };
+    if (input.mode === 'draft') {
+      // The wait the next publish would find, from the deployments just read (spec §6.2); no further read.
+      const pending = [owned.deployments?.transform, owned.deployments?.validation].flatMap((item) =>
+        item && !item.blockOnFailure ? [Date.parse(item.createdAt) + FUNCTION_BLOCKING_WAIT_MS] : [],
+      );
+      const readyAt = pending.length ? Math.max(...pending) : Number.NaN;
+      return Number.isFinite(readyAt) && input.clock().getTime() < readyAt
+        ? { state: 'DEFERRED', readyAt: new Date(readyAt).toISOString() }
+        : { state: 'DEFERRED' };
+    }
     // Deployed without blocking, or a promotion that stopped part-way: re-read and continue from the store.
     const promoted = await promoteOwnedFunctionBlocking({
       tenant: input.tenant,

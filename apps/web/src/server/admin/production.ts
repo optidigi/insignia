@@ -86,7 +86,13 @@ import {
 import { adminRouteOf, requestCorrelationId } from './request-context.ts';
 import { createAutomaticSigningProvision } from './signing-automatic.js';
 import { createSigningOwnerAction, type SigningOwnerConfiguration } from './signing-owner-action.js';
-import { draftCheckSettled, runStoreFunctions, type StoreFunctions, storeFunctionsStatus } from './store-functions.js';
+import {
+  createStorePreparation,
+  draftCheckSettled,
+  runStoreFunctions,
+  type StoreFunctions,
+  storeFunctionsStatus,
+} from './store-functions.js';
 
 type DurableCoreReleaseReader = ReturnType<typeof createDemandDrivenReleaseReader>;
 
@@ -388,6 +394,10 @@ export function createProductionAdminServices(
   const functionSetups = new Map<string, { mode: FunctionSetupMode; result: Promise<StoreFunctions> }>();
   /** Stores whose draft writes need not check their Functions again in this process: found, created or left to the owner. */
   const draftFunctionsStarted = new Set<string>();
+  /** Until when each store is preparing, from these checks: shown on Home and in the editor before a publish. */
+  const storePreparation = createStorePreparation();
+  const storePreparingUntil = (actor: AdminActor) =>
+    storePreparation.readyAt(`${actor.tenantShopId}:${actor.installationGeneration}`);
   /** One Functions check per store at a time, so concurrent draft writes and publishes never write twice. A
    * publish that finds a draft write's check running waits for it, then checks for itself. */
   function storeFunctions(actor: AdminActor, mode: FunctionSetupMode): Promise<StoreFunctions> {
@@ -419,6 +429,7 @@ export function createProductionAdminServices(
     });
     if (fresh) {
       draftFunctionsStarted.add(key);
+      storePreparation.clear(key);
       return { status: 'ready' };
     }
     try {
@@ -446,6 +457,7 @@ export function createProductionAdminServices(
         },
       });
       if (draftCheckSettled(result)) draftFunctionsStarted.add(key);
+      storePreparation.record(key, result);
       const stage = FUNCTION_BLOCKING_LOG[result.state];
       if (stage) {
         try {
@@ -814,6 +826,7 @@ export function createProductionAdminServices(
     readEligibility,
     publication: (actor) => activation(actor).publications,
     activation,
+    storePreparingUntil,
     async prepareDraft(actor) {
       // The first staff draft write starts a new store's Function wait early (spec §6.2).
       await storeFunctions(actor, 'draft');
@@ -949,7 +962,8 @@ export function createProductionAdminServices(
       await active(actor);
       const hasPublishedProduct = await core.configs.hasPublished(actor.tenantShopId);
       await active(actor);
-      return { hasPublishedProduct };
+      const storePreparingUntilAt = storePreparingUntil(actor);
+      return { hasPublishedProduct, ...(storePreparingUntilAt ? { storePreparingUntil: storePreparingUntilAt } : {}) };
     },
     appOrigin,
     media,
