@@ -784,6 +784,42 @@ test('a new store’s Function blocking stage is logged by name only', () => {
   assert.doesNotMatch(output, /SECRET|secret text/);
 });
 
+test('#936: an unstored accepted refresh is logged at error with the shop id and stage only', () => {
+  let output = '';
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      output += chunk;
+      callback();
+    },
+  });
+  const { logger } = createObservability({ stream });
+  const shopId = '0b6ad3a4-55d4-4f0e-9c49-0e7c1c3f2a10';
+  logger.error('offline_credential_refresh_unpersisted', {
+    shopId,
+    unpersistedStage: 'store_failed',
+    installationGeneration: '1',
+    // @ts-expect-error Deliberately inject private content to prove runtime omission.
+    accessToken: 'SECRET',
+  });
+  const entry = parseRecord(lastLine(output));
+  assert.deepEqual(entry, {
+    level: 50,
+    time: entry.time,
+    event: 'offline_credential_refresh_unpersisted',
+    shopId,
+    unpersistedStage: 'store_failed',
+  });
+  logger.error('offline_credential_refresh_unpersisted', { shopId, unpersistedStage: 'claim_stale' });
+  assert.equal(parseRecord(lastLine(output)).unpersistedStage, 'claim_stale');
+  assert.throws(() =>
+    // @ts-expect-error Only the closed stage names are accepted.
+    logger.error('offline_credential_refresh_unpersisted', { shopId, unpersistedStage: 'secret text' }),
+  );
+  assert.throws(() => logger.error('offline_credential_refresh_unpersisted', { unpersistedStage: 'store_failed' }));
+  assert.throws(() => logger.error('offline_credential_refresh_unpersisted', { shopId: 'not-a-shop' }));
+  assert.doesNotMatch(output, /SECRET|secret text/);
+});
+
 test('an unexpected admin failure logs only its route, method, class, code and own-code site', () => {
   let output = '';
   const stream = new Writable({

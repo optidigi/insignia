@@ -13,7 +13,12 @@ import { createObservability } from '@insignia/observability';
 import { createShopifyOfflineRefreshTransport, readShopifyOrderChanges } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { withCredentialCause } from '../dist/failure-detail.js';
-import { credentialLifecycle, credentialReauthReporter, credentialRefusalHeldReporter } from '../dist/handlers.js';
+import {
+  credentialLifecycle,
+  credentialReauthReporter,
+  credentialRefusalHeldReporter,
+  credentialUnpersistedReporter,
+} from '../dist/handlers.js';
 
 /**
  * #790: on review stores Shopify refused an unexpired offline access token (Admin 401) and then its refresh
@@ -51,9 +56,9 @@ async function installedShop(core: DurableCore) {
 }
 
 /**
- * The fleet guard counts every shop's recent refusals and live holds; age the ones other tests left in its window
- * (and this test's own, afterwards) so each case decides from its own shops only. A held row's claim moves with
- * it, so it stays held but its hold leaves the window.
+ * The fleet guard counts every shop's recent refusals, live holds and forced-refresh chains between holds; age the
+ * ones other tests left in its window (and this test's own, afterwards) so each case decides from its own shops
+ * only. A held row's claim moves with it, so it stays held but its hold leaves the window; a chain stays a chain.
  */
 async function quietFleet(shopIds?: string[]) {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -62,7 +67,8 @@ async function quietFleet(shopIds?: string[]) {
       `UPDATE shop_credentials SET updated_at=updated_at-interval '1 hour',
          refresh_claim_until=refresh_claim_until-interval '1 hour'
        WHERE (updated_at>clock_timestamp()-interval '1 hour' OR refresh_claim_until>clock_timestamp()-interval '1 hour')
-         AND state IN ('reauth-required','refresh-in-progress')
+         AND (state IN ('reauth-required','refresh-in-progress')
+           OR (state='active' AND forced_refresh_at IS NOT NULL AND updated_at<forced_refresh_at))
          AND ($1::text[] IS NULL OR shop_id=ANY($1::text[]))`,
       [shopIds ?? null],
     );
@@ -552,6 +558,135 @@ test('#912: a version a forced refresh stored over an hour ago, or an ordinary r
     assert.deepEqual(events, []);
   } finally {
     await quietFleet(shops).catch(() => {});
+    await core.close();
+  }
+});
+
+test('#936: a refresh Shopify accepted after its claim lease lapsed is still stored', {
+  skip,
+  timeout: 30_000,
+}, async () => {
+  assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    const shop = await installedShop(core);
+    const identity = { shopId: shop.shopId, installationGeneration: '1' };
+    // Shopify answers slowly: by the time the new pair arrives, the claim's lease has lapsed (nobody took it over).
+    const refresh = refreshEndpoint(async (call) => {
+      await pool.query(
+        `UPDATE shop_credentials SET refresh_claim_until=clock_timestamp()-interval '1 second' WHERE shop_id=$1`,
+        [shop.shopId],
+      );
+      return Response.json({
+        access_token: `synthetic-access-r${call}`,
+        refresh_token: `synthetic-refresh-r${call}`,
+        expires_in: 3600,
+        refresh_token_expires_in: 86_400,
+        scope: 'read_orders',
+      });
+    });
+    const { lines, observability } = capturedObservability();
+    const source = createAdminReadCredentialSource({
+      tenants: core.tenants,
+      credentials: credentialLifecycle(core),
+      refresh: refresh.transport,
+      onRefreshUnpersisted: credentialUnpersistedReporter(observability),
+    });
+    await assert.rejects(discover(source, shop, { calls: 0 }), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 1);
+    const stored = await core.credentials.metadata(identity);
+    assert.equal(stored?.state, 'active');
+    assert.equal(stored?.credential_version, '2');
+    const usable = await source.acquire(identity);
+    if (usable.kind !== 'usable') throw new Error(`Expected a usable credential, got ${usable.kind}`);
+    assert.equal(usable.accessToken, 'synthetic-access-r1');
+    assert.equal(refresh.state.calls, 1);
+    assert.deepEqual(lines, []);
+  } finally {
+    await Promise.all([core.close(), pool.end()]);
+  }
+});
+
+test('#936: a transient failure storing an accepted refresh is retried once, and the pair is stored', {
+  skip,
+  timeout: 30_000,
+}, async () => {
+  assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
+  try {
+    const shop = await installedShop(core);
+    const identity = { shopId: shop.shopId, installationGeneration: '1' };
+    const refresh = issuingEndpoint();
+    const lifecycle = credentialLifecycle(core);
+    let failures = 0;
+    const { lines, observability } = capturedObservability();
+    const source = createAdminReadCredentialSource({
+      tenants: core.tenants,
+      credentials: {
+        ...lifecycle,
+        async replaceClaim(input) {
+          if (failures++ === 0) throw new Error('Connection terminated unexpectedly');
+          return lifecycle.replaceClaim(input);
+        },
+      },
+      refresh: refresh.transport,
+      onRefreshUnpersisted: credentialUnpersistedReporter(observability),
+    });
+    await assert.rejects(discover(source, shop, { calls: 0 }), { kind: 'access_denied' });
+    assert.equal(refresh.state.calls, 1);
+    assert.equal(failures, 2);
+    const stored = await core.credentials.metadata(identity);
+    assert.equal(stored?.state, 'active');
+    assert.equal(stored?.credential_version, '2');
+    const usable = await source.acquire(identity);
+    if (usable.kind !== 'usable') throw new Error(`Expected a usable credential, got ${usable.kind}`);
+    assert.equal(usable.accessToken, 'synthetic-access-r1');
+    assert.deepEqual(lines, []);
+  } finally {
+    await core.close();
+  }
+});
+
+test('#936: an accepted refresh that cannot be stored logs one error line, with no token', {
+  skip,
+  timeout: 30_000,
+}, async () => {
+  assert.ok(process.env.DATABASE_URL, 'DATABASE_URL is required for the credential recovery test');
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys: keys });
+  try {
+    const shop = await installedShop(core);
+    const refresh = issuingEndpoint();
+    const lifecycle = credentialLifecycle(core);
+    let failures = 0;
+    const { lines, observability } = capturedObservability();
+    const source = createAdminReadCredentialSource({
+      tenants: core.tenants,
+      credentials: {
+        ...lifecycle,
+        async replaceClaim() {
+          failures++;
+          throw new Error('Connection terminated unexpectedly');
+        },
+      },
+      refresh: refresh.transport,
+      onReauthRequired: credentialReauthReporter(observability),
+      onRefusalHeld: credentialRefusalHeldReporter(observability),
+      onRefreshUnpersisted: credentialUnpersistedReporter(observability),
+    });
+    await assert.rejects(discover(source, shop, { calls: 0 }));
+    assert.equal(refresh.state.calls, 1);
+    assert.equal(failures, 2);
+    assert.deepEqual(
+      lines.map((line) => Object.keys(line).sort()),
+      [['event', 'level', 'shopId', 'time', 'unpersistedStage']],
+    );
+    assert.deepEqual(
+      lines.map((line) => [line.event, line.level, line.shopId, line.unpersistedStage]),
+      [['offline_credential_refresh_unpersisted', 50, shop.shopId, 'store_failed']],
+    );
+    assert.ok(!JSON.stringify(lines).includes('synthetic'), 'the log carries no token or secret');
+  } finally {
     await core.close();
   }
 });

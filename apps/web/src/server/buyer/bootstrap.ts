@@ -18,6 +18,7 @@ import {
   credentialLifecycle,
   credentialReauthReporter,
   credentialRefusalHeldReporter,
+  credentialUnpersistedReporter,
 } from '../../../../worker/src/handlers.ts';
 import { createDemandDrivenReleaseReader, type ReleaseVerificationCollector } from '../admin/release-evidence.ts';
 import { createReleaseVerificationClient } from '../admin/release-verification.ts';
@@ -212,6 +213,7 @@ export async function createBuyerBootstrap(
       now: clock,
       onReauthRequired: credentialReauthReporter(webObservability),
       onRefusalHeld: credentialRefusalHeldReporter(webObservability),
+      onRefreshUnpersisted: credentialUnpersistedReporter(webObservability),
     });
     const collector =
       seam.releaseCollector ?? createReleaseVerificationClient(undefined, releaseProfile.activeVersionRef);

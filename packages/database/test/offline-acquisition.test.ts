@@ -559,8 +559,8 @@ describe('durable offline credential acquisition', () => {
 });
 
 /**
- * Moves rows back in time by `ms` (state change and claim lease together, so a held row stays held), as if that
- * much time had passed for them.
+ * Moves rows back in time by `ms` (state change and claim lease together, so a held row stays held, and an active
+ * forced-refresh chain stays one), as if that much time had passed for them.
  */
 async function age(db: Awaited<ReturnType<typeof openTestDatabase>>, ms: number, shopIds?: string[]) {
   await sql`
@@ -568,7 +568,8 @@ async function age(db: Awaited<ReturnType<typeof openTestDatabase>>, ms: number,
       refresh_claim_until=refresh_claim_until-${ms}*interval '1 millisecond'
     WHERE (updated_at>clock_timestamp()-${2 * REFUSAL_FLEET_WINDOW_MS}*interval '1 millisecond'
         OR refresh_claim_until>clock_timestamp()-${2 * REFUSAL_FLEET_WINDOW_MS}*interval '1 millisecond')
-      AND state IN ('reauth-required','refresh-in-progress')
+      AND (state IN ('reauth-required','refresh-in-progress')
+        OR (state='active' AND forced_refresh_at IS NOT NULL AND updated_at<forced_refresh_at))
       AND (${shopIds ?? null}::text[] IS NULL OR shop_id=ANY(${shopIds ?? null}::text[]))`.execute(db);
 }
 /** Ages every row the fleet guard would count out of its window, so each case starts from zero others. */
@@ -1565,6 +1566,194 @@ describe('#912 bound on forced refreshes after Admin 401s', () => {
       expect(await c.credentials.markAccessRejected({ ...chain, credentialVersion: '5' })).toBe('reauth_required');
       expect(await c.credentials.metadata(chain)).toMatchObject({ state: 'reauth-required', credential_version: '5' });
       expect(await tokensCleared(db, chain.shopId)).toBe(true);
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('#936: only a forced-refresh hold starts a chain; a refused refresh of a force-expired version does not', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    /** Lets this shop's hold lapse without moving when it began. */
+    const lapse = async (shopId: string) => {
+      await sql`UPDATE shop_credentials SET refresh_claim_until=clock_timestamp()-interval '1 second'
+        WHERE shop_id=${shopId}`.execute(db);
+    };
+    try {
+      await quietFleet(db);
+      expect([await refusedShop(c, shops), await refusedShop(c, shops)]).toEqual(['marked', 'marked']);
+      // X: a 401 expires version 1, then Shopify refuses the refresh it forces, and the guard holds that refusal.
+      const refused = await installed(c);
+      shops.push(refused.shopId);
+      expect(await c.credentials.markAccessRejected({ ...refused, credentialVersion: '1' })).toBe('marked');
+      const claim = await c.credentials.acquire({ ...refused, ...lease });
+      if (claim.kind !== 'claimed') throw new Error(`Expected a claim, got ${claim.kind}`);
+      expect(
+        await c.credentials.markRefusedReauthRequired({ ...refused, claimId: claim.claimId, credentialVersion: '1' }),
+      ).toBe('held');
+      // Y: a 401 on a version a forced refresh stored, which the guard holds (the #912 bound).
+      const chain = await installed(c);
+      shops.push(chain.shopId);
+      await forced(c, chain, '1');
+      expect(await c.credentials.markAccessRejected({ ...chain, credentialVersion: '2' })).toBe('held');
+      // Both holds lapse and leave the window with the two marks; one shop is refused afresh.
+      await travel(db, shops, REFUSAL_HOLD_MS + REFUSAL_FLEET_WINDOW_MS + 60_000);
+      const began = await updatedAt(db, chain.shopId);
+      expect(await refusedShop(c, shops)).toBe('marked');
+      // Y's refresh after the hold is refused too: the re-hold keeps when the chain began.
+      const retry = await c.credentials.acquire({ ...chain, ...lease });
+      if (retry.kind !== 'claimed') throw new Error(`Expected a claim, got ${retry.kind}`);
+      expect(
+        await c.credentials.markRefusedReauthRequired({ ...chain, claimId: retry.claimId, credentialVersion: '2' }),
+      ).toBe('held');
+      expect(await updatedAt(db, chain.shopId)).toBe(began);
+      await lapse(chain.shopId);
+      await refresh(c, chain, 'chain-v3');
+      expect(await updatedAt(db, chain.shopId)).toBe(began);
+      await refresh(c, refused, 'refused-v2');
+      // Y's 401 counts the fresh mark and its own earlier hold: held. X's counts only the mark, as a first trip.
+      expect(await c.credentials.markAccessRejected({ ...chain, credentialVersion: '3' })).toBe('held');
+      expect(await c.credentials.markAccessRejected({ ...refused, credentialVersion: '2' })).toBe('reauth_required');
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('#936: a chain between holds counts for other shops while its first hold is in the window', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      const marks: string[] = [];
+      expect([await refusedShop(c, marks), await refusedShop(c, marks)]).toEqual(['marked', 'marked']);
+      shops.push(...marks);
+      const chain = await installed(c);
+      shops.push(chain.shopId);
+      await forced(c, chain, '1');
+      expect(await c.credentials.markAccessRejected({ ...chain, credentialVersion: '2' })).toBe('held');
+      // The hold lapses and the refresh after it stores version 3: the chain is active between holds.
+      await travel(db, [chain.shopId], REFUSAL_HOLD_MS + 1000);
+      await refresh(c, chain, 'chain-v3');
+      expect(await c.credentials.metadata(chain)).toMatchObject({ state: 'active', credential_version: '3' });
+      // Only the chain is left in the window: with one fresh refusal elsewhere, a third shop is held.
+      await quietFleet(db, marks);
+      expect(await refusedShop(c, shops)).toBe('marked');
+      expect(await refusedShop(c, shops)).toBe('held');
+      // Once its first hold is outside the window it no longer counts: two fresh refusals are both marked.
+      await quietFleet(db, shops);
+      await sql`UPDATE shop_credentials
+        SET updated_at=clock_timestamp()-${REFUSAL_HOLD_MS + REFUSAL_FLEET_WINDOW_MS + 60_000}*interval '1 millisecond'
+        WHERE shop_id=${chain.shopId}`.execute(db);
+      expect([await refusedShop(c, shops), await refusedShop(c, shops)]).toEqual(['marked', 'marked']);
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('a re-held forced-refresh chain is exchangeable, and the exchange ends the chain', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      expect([await refusedShop(c, shops), await refusedShop(c, shops)]).toEqual(['marked', 'marked']);
+      const chain = await installed(c);
+      shops.push(chain.shopId);
+      await forced(c, chain, '1');
+      expect(await c.credentials.markAccessRejected({ ...chain, credentialVersion: '2' })).toBe('held');
+      // The hold ends (its claim moves into the past with the rest of the row), the refresh after it stores
+      // version 3, and its 401 re-holds the chain.
+      await travel(db, [chain.shopId], REFUSAL_HOLD_MS + 1000);
+      const began = await updatedAt(db, chain.shopId);
+      await refresh(c, chain, 'chain-v3');
+      expect(await c.credentials.markAccessRejected({ ...chain, credentialVersion: '3' })).toBe('held');
+      expect(await updatedAt(db, chain.shopId)).toBe(began);
+      // The merchant opening the app exchanges it like a reauth-required one.
+      await exchange(c, chain, 'exchanged-v4');
+      expect(await c.credentials.metadata(chain)).toMatchObject({
+        state: 'active',
+        credential_version: '4',
+        forced_refresh_at: null,
+      });
+      // The chain ended: its next 401 is forced like any other version's.
+      expect(await c.credentials.markAccessRejected({ ...chain, credentialVersion: '4' })).toBe('marked');
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('#936: a refresh stores after its claim lease lapsed, unless another holder took the claim over', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    const expire = (shopId: string) =>
+      sql`UPDATE shop_credentials SET refresh_claim_until=clock_timestamp()-interval '1 second'
+        WHERE shop_id=${shopId}`.execute(db);
+    try {
+      const slow = await installed(c, 10_000);
+      shops.push(slow.shopId);
+      const claim = await c.credentials.acquire({ ...slow, ...lease });
+      if (claim.kind !== 'claimed') throw new Error(`Expected a claim, got ${claim.kind}`);
+      // Shopify accepted the refresh (retiring the old refresh token) but answered after the lease ended.
+      await expire(slow.shopId);
+      expect(
+        await c.credentials.replaceClaim({
+          ...slow,
+          claimId: claim.claimId,
+          credentialVersion: '1',
+          pair: pair('slow-v2'),
+        }),
+      ).toBe('replaced');
+      expect(await c.credentials.metadata(slow)).toMatchObject({ state: 'active', credential_version: '2' });
+
+      // Once another acquire claimed the lapsed lease, the first claim stores nothing; the new holder does.
+      const raced = await installed(c, 10_000);
+      shops.push(raced.shopId);
+      const first = await c.credentials.acquire({ ...raced, ...lease });
+      if (first.kind !== 'claimed') throw new Error(`Expected a claim, got ${first.kind}`);
+      await expire(raced.shopId);
+      const second = await c.credentials.acquire({ ...raced, ...lease });
+      if (second.kind !== 'claimed') throw new Error(`Expected a claim, got ${second.kind}`);
+      const store = (claimId: string, label: string) =>
+        c.credentials.replaceClaim({ ...raced, claimId, credentialVersion: '1', pair: pair(label) });
+      expect(await store(first.claimId, 'first-v2')).toBe('stale');
+      expect(await store(second.claimId, 'second-v2')).toBe('replaced');
+      expect(await store(second.claimId, 'again-v2')).toBe('stale');
+      expect(await c.credentials.metadata(raced)).toMatchObject({ state: 'active', credential_version: '2' });
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([c.close(), db.destroy()]);
+    }
+  });
+
+  it('a 401 in the last five minutes of a forced-refresh version forces a refresh instead of tripping the bound', async () => {
+    const c = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    try {
+      await quietFleet(db);
+      const input = await installed(c);
+      shops.push(input.shopId);
+      await forced(c, input, '1');
+      // Version 2 is within the bound but its access token has under five minutes left (app and DB clocks may
+      // disagree near the end of its hour), so its 401 is an ordinary expiry, not Shopify rejecting the pair.
+      await sql`UPDATE shop_credentials SET access_expires_at=clock_timestamp()+interval '4 minutes'
+        WHERE shop_id=${input.shopId}`.execute(db);
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '2' })).toBe('marked');
+      expect(await c.credentials.metadata(input)).toMatchObject({ state: 'active', credential_version: '2' });
+      // With more than five minutes left it trips the bound as before.
+      const other = await installed(c);
+      shops.push(other.shopId);
+      await forced(c, other, '1');
+      await sql`UPDATE shop_credentials SET access_expires_at=clock_timestamp()+interval '6 minutes'
+        WHERE shop_id=${other.shopId}`.execute(db);
+      expect(await c.credentials.markAccessRejected({ ...other, credentialVersion: '2' })).toBe('reauth_required');
     } finally {
       await quietFleet(db, shops).catch(() => {});
       await Promise.all([c.close(), db.destroy()]);
