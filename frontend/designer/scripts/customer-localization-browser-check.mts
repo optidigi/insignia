@@ -792,3 +792,29 @@ test("position precision tools open on request and preserve nudge and undo behav
     assert.equal(await right.isVisible(), false);
   } finally { await page.close(); }
 });
+
+test("each review artwork control is named by its visible text in reading order, then the action", async () => {
+  const page = await openFixture();
+  try {
+    await page.locator(".steps button").nth(1).click();
+    await page.locator("#quantity-white-small").fill("1");
+    await page.locator(".steps button").nth(2).click();
+    const control = page.locator(".review-edit").first();
+    await control.waitFor();
+    for (const language of ["en", "nl", "de", "fr", "es", "it"]) {
+      await setLocale(page, language);
+      const visible = [
+        await control.locator("strong").innerText(),
+        await control.locator(".review-artwork-head > span").innerText(),
+        (await control.locator(".file-name").getAttribute("title"))!,
+      ].join(" ");
+      // The snapshot reads `- button "name"`, with the name as a JSON string.
+      const snapshot = await control.ariaSnapshot();
+      const name = JSON.parse(snapshot.slice(snapshot.indexOf('"'), snapshot.lastIndexOf('"') + 1)) as string;
+      assert.ok(name.startsWith(`${visible} `), `${language}: "${name}" should start with "${visible}"`);
+      assert.ok(name.length > visible.length + 1, `${language}: the action follows the visible text`);
+    }
+  } finally {
+    await page.close();
+  }
+});
