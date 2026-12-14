@@ -769,6 +769,9 @@ export function createProductionAdminServices(
         productId,
         freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
         hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
+        // #945: one light read; `product` is null only when Shopify answers that this shop has no such product.
+        freeProductExists: async (product) =>
+          (await catalog.identity(actor, `gid://shopify/Product/${product}`)).product !== null,
       });
     };
   }

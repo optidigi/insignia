@@ -46,7 +46,9 @@ export function publicationFeatures(
 
 /**
  * The publish decision for one draft of one product. Free (`m5.one-product`) allows one live customizable
- * product: the one chosen for Free, or, before a choice, the first product published.
+ * product: the one chosen for Free, or, before a choice, the first product published. A chosen product that
+ * Shopify says no longer exists holds no slot (#945): the decision allows the publish and names that stale
+ * choice, which the publish command replaces under the authorization lock.
  */
 export async function publicationEligibility(input: {
   entitlement: EntitlementProjection;
@@ -56,15 +58,21 @@ export async function publicationEligibility(input: {
   /** The product number chosen for Free, if any. */
   freeProduct(): Promise<string | null>;
   hasPublished(): Promise<boolean>;
+  /** Whether this shop still has the product number. False only on Shopify's authoritative answer of no product. */
+  freeProductExists(productNumber: string): Promise<boolean>;
 }): Promise<Eligibility> {
   const features = publicationFeatures(input.entitlement, input.rules, input.draft);
   if (!features.allowed) return features;
   if (!input.entitlement.features.includes('m5.one-product')) return { allowed: true, reason: null };
+  const refused = {
+    allowed: false,
+    reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
+  };
+  const allowed = { allowed: true, reason: null, singleProduct: true };
   const selected = await input.freeProduct();
-  if (selected !== null ? input.productId !== `gid://shopify/Product/${selected}` : await input.hasPublished())
-    return {
-      allowed: false,
-      reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
-    };
-  return { allowed: true, reason: null, singleProduct: true };
+  if (selected === null) return (await input.hasPublished()) ? refused : allowed;
+  if (input.productId === `gid://shopify/Product/${selected}`) return allowed;
+  // A failed read is no proof of deletion, so the slot stays held.
+  const exists = await input.freeProductExists(selected).catch(() => true);
+  return exists ? refused : { ...allowed, staleFreeProduct: selected };
 }

@@ -91,6 +91,7 @@ test('Free publishes one product: the first, or the chosen one, and refuses a se
       productId,
       freeProduct: async () => state.chosen,
       hasPublished: async () => state.published,
+      freeProductExists: async () => true,
     });
   const first = 'gid://shopify/Product/111';
   const second = 'gid://shopify/Product/222';
@@ -118,7 +119,63 @@ test('Free publishes one product: the first, or the chosen one, and refuses a se
       productId: second,
       freeProduct: () => assert.fail('a paid plan reads no Free product'),
       hasPublished: () => assert.fail('a paid plan reads no publication'),
+      freeProductExists: () => assert.fail('a paid plan reads no catalog'),
     }),
     { allowed: true, reason: null },
   );
+});
+
+test('#945: a Free product deleted in Shopify no longer holds the slot', async () => {
+  const free = entitlement([...standard, 'm5.one-product'], { recognizedPolicyId: 'free' });
+  const refused = {
+    allowed: false,
+    reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
+  };
+  const checked: string[] = [];
+  const decide = (
+    productId: string,
+    state: { chosen: string | null; published: boolean; exists: () => Promise<boolean> },
+  ) =>
+    publicationEligibility({
+      entitlement: free,
+      rules,
+      draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
+      productId,
+      freeProduct: async () => state.chosen,
+      hasPublished: async () => state.published,
+      freeProductExists: async (product) => {
+        checked.push(product);
+        return state.exists();
+      },
+    });
+  const replacement = 'gid://shopify/Product/222';
+  // The chosen product was deleted: the publish may proceed and names the stale choice for publication to replace.
+  assert.deepEqual(await decide(replacement, { chosen: '111', published: true, exists: async () => false }), {
+    allowed: true,
+    reason: null,
+    singleProduct: true,
+    staleFreeProduct: '111',
+  });
+  assert.deepEqual(checked, ['111']);
+  // A chosen product that still exists, in any status, keeps the slot.
+  assert.deepEqual(await decide(replacement, { chosen: '111', published: true, exists: async () => true }), refused);
+  // A failed read is no proof of deletion: the slot stays held.
+  assert.deepEqual(
+    await decide(replacement, {
+      chosen: '111',
+      published: true,
+      exists: async () => {
+        throw new Error('Shopify throttled');
+      },
+    }),
+    refused,
+  );
+  checked.length = 0;
+  // Publishing the chosen product, or deciding without a choice, reads no catalog.
+  assert.deepEqual(
+    await decide('gid://shopify/Product/111', { chosen: '111', published: true, exists: async () => false }),
+    { allowed: true, reason: null, singleProduct: true },
+  );
+  assert.deepEqual(await decide(replacement, { chosen: null, published: true, exists: async () => false }), refused);
+  assert.deepEqual(checked, []);
 });
