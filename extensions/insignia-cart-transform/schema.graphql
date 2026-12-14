@@ -1,4 +1,4 @@
-# api_version: 2026-07
+# api_version: 2026-10
 
 schema {
   query: Input
@@ -2647,6 +2647,11 @@ type Customer implements HasMetafields {
   The amount is converted from the shop's currency to the currency of the cart using a market rate.
   """
   amountSpent: MoneyV2!
+
+  """
+  The date and time ([ISO 8601 format](http://en.wikipedia.org/wiki/ISO_8601)) at which the customer was created in Shopify.
+  """
+  createdAt: DateTime!
 
   """
   The full name of the customer, based on the values for `firstName` and `lastName`.
