@@ -11,11 +11,13 @@ export function storePreparingUntil(readyAt: unknown, now: number): number | nul
 }
 
 /** The local time a store can publish from, and the hour as shown: it picks the grammar some languages need
- * before it (Spanish "la 1:05", "las 13:05"). */
+ * before it (Spanish "la 1:05", "las 13:05"). Rounded up to a whole minute, so that a publish at the shown
+ * time is not refused. */
 export function storeReadyTime(readyAt: number, formatLocale: string): { time: string; count: number } {
   const format = new Intl.DateTimeFormat(formatLocale, { hour: 'numeric', minute: '2-digit' });
-  const hour = Number.parseInt(format.formatToParts(readyAt).find((part) => part.type === 'hour')?.value ?? '', 10);
-  return { time: format.format(readyAt), count: Number.isFinite(hour) ? hour : 0 };
+  const shown = Math.ceil(readyAt / 60_000) * 60_000;
+  const hour = Number.parseInt(format.formatToParts(shown).find((part) => part.type === 'hour')?.value ?? '', 10);
+  return { time: format.format(shown), count: Number.isFinite(hour) ? hour : 0 };
 }
 
 /** The proactive notice before any publish, in the editor or on Home. */

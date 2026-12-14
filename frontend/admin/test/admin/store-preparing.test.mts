@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
-import { storePreparingNoticeText, storePreparingUntil } from '../../src/shared/store-preparing.ts';
+import { configRejectionText } from '../../src/shared/config-rejection.ts';
+import { storePreparingNoticeText, storePreparingUntil, storeReadyTime } from '../../src/shared/store-preparing.ts';
 
 const languages = ['en', 'nl', 'de', 'fr', 'es', 'it'] as const;
 const readyAt = '2026-12-13T17:14:27.000Z';
@@ -16,7 +17,9 @@ test('a new store is preparing only while its server ready time is still ahead',
 
 test('the notice says when the merchant can publish, before any publish, without saying nothing was published', () => {
   const time = (locale: string) =>
-    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(ready));
+    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(
+      new Date('2026-12-13T17:15:00.000Z'),
+    );
   assert.equal(
     storePreparingNoticeText(ready, createAdminTranslator('en').t, 'en-US', 'editor'),
     `Your store is still being set up for product customization. You can publish from ${time('en-US')}.`,
@@ -36,6 +39,23 @@ test('the notice says when the merchant can publish, before any publish, without
         language,
       );
     }
+});
+
+test('the ready time is rounded up to a whole minute, the same in the notices and the refusal', () => {
+  const { t } = createAdminTranslator('en');
+  const shown = (at: Date) => [
+    storePreparingNoticeText(at.getTime(), t, 'en-GB', 'editor'),
+    storePreparingNoticeText(at.getTime(), t, 'en-GB', 'home'),
+    configRejectionText({ code: 'STORE_PREPARING', reason: '', path: null, readyAt: at.toISOString() }, t, 'en-GB'),
+  ];
+  for (const [at, time] of [
+    [new Date(2026, 11, 14, 18, 50, 58), '18:51'],
+    [new Date(2026, 11, 14, 18, 50, 0, 1), '18:51'],
+    [new Date(2026, 11, 14, 18, 50), '18:50'],
+    [new Date(2026, 11, 14, 18, 59, 30), '19:00'],
+  ] as const)
+    for (const text of shown(at)) assert.ok(text.endsWith(`from ${time}.`), `${at.toISOString()}: ${text}`);
+  assert.equal(storeReadyTime(new Date(2026, 11, 14, 12, 59, 30).getTime(), 'en-GB').count, 13);
 });
 
 test('the ready time reads naturally at one o’clock in Spanish and Italian', () => {

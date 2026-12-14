@@ -4,7 +4,11 @@ import type { Page } from 'playwright';
 import { editName, fixture, hostSave } from './support/selected-browser.mts';
 
 // Built selected UI + real Polaris: a new store's Function wait (spec §6.2) is said before any publish.
-const time = (at: Date) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(at);
+// As shown: rounded up to a whole minute.
+const time = (at: Date) =>
+  new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
+    Math.ceil(at.getTime() / 60_000) * 60_000,
+  );
 
 test('the editor says when a new store can publish as soon as it opens, before any publish', {
   timeout: 30000,

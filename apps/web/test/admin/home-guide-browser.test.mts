@@ -556,7 +556,9 @@ test('Home says when a new store can publish while its checkout setup is still p
   timeout: 30000,
 }, async (t) => {
   const readyAt = new Date(Date.now() + 20 * 60_000);
-  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(readyAt);
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
+    Math.ceil(readyAt.getTime() / 60_000) * 60_000,
+  );
   const notice = `Your store is still being set up for product customization. You can publish products from ${time}.`;
   const preparing = await openMerchantPage(t, '/admin/home', {
     embed: 'active',

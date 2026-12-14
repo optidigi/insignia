@@ -2921,7 +2921,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             slot="secondary-actions"
             variant="secondary"
             icon="external"
-            accessibilityLabel={translateUi('editor:placementWorkflowPreview.previewCustomization')}
+            accessibilityLabel={translateUi('products:actions.previewCustomization')}
             disabled={movementEditing || drawing || calibrationEditing}
             onClick={() =>
               adapter.preview(
