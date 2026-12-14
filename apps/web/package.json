@@ -12,8 +12,8 @@
     "start": "node dist/server/entry.mjs"
   },
   "dependencies": {
-    "@astrojs/node": "11.1.15",
-    "@astrojs/preact": "6.1.6",
+    "@astrojs/node": "11.2.0",
+    "@astrojs/preact": "6.1.7",
     "@insignia/application": "workspace:*",
     "@insignia/cart-authorization": "workspace:*",
     "@insignia/contracts": "workspace:*",
@@ -24,7 +24,7 @@
     "@insignia/storage": "workspace:*",
     "@insignia/visualizer": "workspace:*",
     "@insignia/worker": "workspace:*",
-    "astro": "7.4.14",
+    "astro": "7.5.0",
     "aws4fetch": "1.0.20",
     "pg": "8.23.1",
     "pg-boss": "12.40.0",
