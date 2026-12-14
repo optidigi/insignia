@@ -1,6 +1,14 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
-  "files": { "includes": ["**", "!**/.m1-artifacts/**", "!apps/worker/test/fixtures/artwork/**"] },
+  "files": {
+    "includes": [
+      "**",
+      "!**/.m1-artifacts/**",
+      "!**/dist/**",
+      "!**/dist-library/**",
+      "!apps/worker/test/fixtures/artwork/**"
+    ]
+  },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "javascript": { "formatter": { "quoteStyle": "single" } },
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
