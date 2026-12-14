@@ -150,7 +150,7 @@ export function homeSetupFromTheme(input: ThemeSetupStatus, hasPublishedProduct:
 const SetupStatusSchema = z.strictObject({
   hasPublishedProduct: z.boolean(),
   /** While a new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */
-  storePreparingUntil: z.string().optional(),
+  storePreparingUntil: z.iso.datetime().optional(),
 });
 
 /** Store-wide setup facts from Insignia's own database and known state (`/api/admin/setup-status`). */

@@ -8,6 +8,7 @@ import {
   draftCheckSettled,
   runStoreFunctions,
   storeFunctionsStatus,
+  trackStorePreparation,
 } from '../../src/server/admin/store-functions.ts';
 import { expected, START, store, tenant } from './support/function-store.mts';
 
@@ -212,4 +213,48 @@ test('creation starting records a provisional ready time, never earlier than the
   }
   preparation.record('shop:1', { state: 'STOPPED' });
   assert.equal(preparation.readyAt('shop:1'), '2026-12-13T17:14:27.000Z');
+});
+
+test('a creation that throws after it started leaves no provisional time, and the failure still reaches the caller', async () => {
+  const preparation = createStorePreparation(() => Date.parse('2026-12-13T16:44:00Z'));
+  await assert.rejects(
+    trackStorePreparation(preparation, 'shop:1', async (onCreating) => {
+      onCreating();
+      assert.notEqual(preparation.readyAt('shop:1'), null, 'Provisional while creation runs');
+      throw new Error('provider failed');
+    }),
+    /provider failed/,
+  );
+  assert.equal(preparation.readyAt('shop:1'), null);
+  // A known time survives a later check that throws.
+  preparation.record('shop:1', { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
+  await assert.rejects(
+    trackStorePreparation(preparation, 'shop:1', async () => {
+      throw new Error('read failed');
+    }),
+  );
+  assert.equal(preparation.readyAt('shop:1'), '2026-12-13T17:14:27.000Z');
+  // A result is recorded as it is.
+  const result = await trackStorePreparation(preparation, 'shop:2', async () => ({
+    state: 'WAITING' as const,
+    readyAt: '2026-12-13T17:10:00.000Z',
+  }));
+  assert.equal(result.state, 'WAITING');
+  assert.equal(preparation.readyAt('shop:2'), '2026-12-13T17:10:00.000Z');
+});
+
+test('expired times are dropped on every write, not only when read', () => {
+  let now = Date.parse('2026-12-13T16:44:00Z');
+  const preparation = createStorePreparation(() => now);
+  for (let shop = 0; shop < 50; shop++)
+    preparation.record(`shop:${shop}`, { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
+  assert.equal(preparation.size(), 50);
+  now = Date.parse('2026-12-13T17:15:00Z');
+  preparation.creating('shop:new');
+  assert.equal(preparation.size(), 1, 'creating() prunes');
+  for (let shop = 0; shop < 50; shop++)
+    preparation.record(`shop:${shop}`, { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
+  now = Date.parse('2026-12-13T18:00:00Z');
+  preparation.record('shop:other', { state: 'STOPPED' });
+  assert.equal(preparation.size(), 0, 'record() prunes');
 });

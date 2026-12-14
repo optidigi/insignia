@@ -79,7 +79,7 @@ export const AdminPublicationStateSchema = z.enum([
 export const AdminConfigViewSchema = z.object({
   product: AdminCatalogProductSchema,
   /** While a new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */
-  storePreparingUntil: z.string().optional(),
+  storePreparingUntil: z.iso.datetime().optional(),
   config: z
     .object({
       configId: z.string(),

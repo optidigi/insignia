@@ -162,5 +162,6 @@ test('the setup status is a strict database-only boolean', async () => {
     { hasPublishedProduct: false, storePreparingUntil: '2026-12-13T17:14:27.000Z' },
   );
   assert.deepEqual(homeSetupStatusFromResponse({ hasPublishedProduct: true }), { hasPublishedProduct: true });
-  assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: false, storePreparingUntil: 1 }));
+  for (const storePreparingUntil of [1, 'soon', '2026-12-13'])
+    assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: false, storePreparingUntil }));
 });

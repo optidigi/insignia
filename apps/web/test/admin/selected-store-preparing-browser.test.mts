@@ -38,6 +38,12 @@ test('after the first draft save starts a new store’s setup, the notice appear
   const f = await fixture(t);
   await f.page.clock.install();
   await f.open();
+  // Counted from before the save, so a status read at any point after the wait is named is seen.
+  let counting = false;
+  let rereads = 0;
+  f.page.on('request', (request) => {
+    if (counting && request.method() === 'GET' && request.url().endsWith('/api/admin/products/111/config')) rereads++;
+  });
   await editName(f.page, 'First save');
   const saved = f.page.waitForResponse((entry) => entry.request().method() === 'PUT');
   await hostSave(f.page);
@@ -47,12 +53,9 @@ test('after the first draft save starts a new store’s setup, the notice appear
   // The draft save started Function creation in the background; the editor's next status read names the wait.
   const readyAt = new Date(Date.now() + 35 * 60_000);
   f.setStorePreparingUntil(readyAt.toISOString());
+  counting = true;
   await f.page.evaluate(() => Object.assign(window, { samePageForTest: true }));
   // The idle status read runs every 30 s; a tick that finds the save still settling skips, so allow a few.
-  let rereads = 0;
-  f.page.on('request', (request) => {
-    if (request.method() === 'GET' && request.url().endsWith('/api/admin/products/111/config')) rereads++;
-  });
   for (let tick = 0; tick < 3 && (await notice.count()) === 0; tick++) {
     await f.page.clock.runFor(31_000);
     await notice.waitFor({ timeout: 3000 }).catch(() => undefined);

@@ -147,12 +147,19 @@ export const PROVISIONAL_READY_MARGIN_MS = 5 * 60_000;
  */
 export function createStorePreparation(now: () => number = Date.now) {
   const until = new Map<string, { at: number; provisional: boolean }>();
+  /** Drops passed times, so stores that never read again do not stay in memory. */
+  function prune() {
+    const at = now();
+    for (const [key, known] of until) if (at >= known.at) until.delete(key);
+  }
   return {
     /** Creation is about to write for this store. */
     creating(key: string) {
+      prune();
       until.set(key, { at: now() + FUNCTION_BLOCKING_WAIT_MS + PROVISIONAL_READY_MARGIN_MS, provisional: true });
     },
     record(key: string, result: AutomaticFunctionResult) {
+      prune();
       switch (result.state) {
         case 'CREATED':
         case 'WAITING':
@@ -176,6 +183,8 @@ export function createStorePreparation(now: () => number = Date.now) {
     clear(key: string) {
       until.delete(key);
     },
+    /** Entries held, for tests of the memory bound. */
+    size: () => until.size,
     /** The ISO time a publish can turn blocking on, or null once it has passed or nothing is known. */
     readyAt(key: string): string | null {
       const known = until.get(key);
@@ -187,4 +196,22 @@ export function createStorePreparation(now: () => number = Date.now) {
       return new Date(known.at).toISOString();
     },
   };
+}
+
+/** Runs one Functions check that may create, recording what it learns. A check that throws (creation included)
+ * leaves no provisional time behind, as an unreadable one does, and the error still reaches the caller. */
+export async function trackStorePreparation(
+  preparation: ReturnType<typeof createStorePreparation>,
+  key: string,
+  run: (onCreating: () => void) => Promise<AutomaticFunctionResult>,
+): Promise<AutomaticFunctionResult> {
+  let result: AutomaticFunctionResult;
+  try {
+    result = await run(() => preparation.creating(key));
+  } catch (error) {
+    preparation.record(key, { state: 'UNREAD' });
+    throw error;
+  }
+  preparation.record(key, result);
+  return result;
 }

@@ -92,6 +92,7 @@ import {
   runStoreFunctions,
   type StoreFunctions,
   storeFunctionsStatus,
+  trackStorePreparation,
 } from './store-functions.js';
 
 type DurableCoreReleaseReader = ReturnType<typeof createDemandDrivenReleaseReader>;
@@ -433,32 +434,33 @@ export function createProductionAdminServices(
       return { status: 'ready' };
     }
     try {
-      const result = await runStoreFunctions({
-        actor,
-        mode,
-        tenant: {
-          shopId: actor.tenantShopId,
-          installationGeneration: actor.installationGeneration,
-          appId,
-          shopifyShopId: actor.shopId,
-        },
-        // Live Admin does not return input queries (observation v2); the release record stays the gate.
-        expected: {
-          appKey: apiKey,
-          observationVersion: 2,
-          transformInputQuerySha256: LEGACY_TRANSFORM_QUERY_SHA256,
-          validationInputQuerySha256: LEGACY_VALIDATION_QUERY_SHA256,
-        },
-        active,
-        grant,
-        onCreating: () => storePreparation.creating(key),
-        async authenticateFresh() {
-          const request = authenticatedRequests.get(actor);
-          return request ? services.authenticate(request, { fresh: true }) : null;
-        },
-      });
+      const result = await trackStorePreparation(storePreparation, key, (onCreating) =>
+        runStoreFunctions({
+          actor,
+          mode,
+          tenant: {
+            shopId: actor.tenantShopId,
+            installationGeneration: actor.installationGeneration,
+            appId,
+            shopifyShopId: actor.shopId,
+          },
+          // Live Admin does not return input queries (observation v2); the release record stays the gate.
+          expected: {
+            appKey: apiKey,
+            observationVersion: 2,
+            transformInputQuerySha256: LEGACY_TRANSFORM_QUERY_SHA256,
+            validationInputQuerySha256: LEGACY_VALIDATION_QUERY_SHA256,
+          },
+          active,
+          grant,
+          onCreating,
+          async authenticateFresh() {
+            const request = authenticatedRequests.get(actor);
+            return request ? services.authenticate(request, { fresh: true }) : null;
+          },
+        }),
+      );
       if (draftCheckSettled(result)) draftFunctionsStarted.add(key);
-      storePreparation.record(key, result);
       const stage = FUNCTION_BLOCKING_LOG[result.state];
       if (stage) {
         try {
