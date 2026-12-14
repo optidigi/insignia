@@ -932,7 +932,7 @@ export function createShopifyAvailabilityHoldV3Port(
     let compensationAck: AvailabilityMutationAcknowledgementV3;
     try {
       compensationAck = await mutate(scope, hold, budget, 'unavailable');
-    } catch (error) {
+    } catch {
       quarantined = true;
       return { kind: 'RESTORATION_PENDING', current: null, acknowledgement, compensation: receipt };
     }

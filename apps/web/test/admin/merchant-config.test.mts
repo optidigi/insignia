@@ -14,16 +14,7 @@ import { Pool } from 'pg';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { SelectedEditPermissionError, SelectedSetupAuthorityError } from '../../src/server/selected-product.ts';
-import { fixtureCore } from './support/durable-core.mts';
-import {
-  adminServices,
-  configRecord,
-  createProductionConfigService,
-  fixtureTransaction,
-  record,
-  required,
-  unexpected,
-} from './support/fixtures.mts';
+import { adminServices, createProductionConfigService, record, required, unexpected } from './support/fixtures.mts';
 import { type FixtureDraft, readConfig, readGeometry } from './support/merchant-draft.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
 

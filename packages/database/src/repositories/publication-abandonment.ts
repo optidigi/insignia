@@ -71,7 +71,6 @@ type Locked = Identity & {
   quietSince: Date;
   now: Date;
 };
-const ABANDON_KINDS = ['ABANDON_CLAIMED', 'ABANDON_RESTORED'];
 
 /**
  * Locks shops, the current installation, the config, the operation, its progress and its

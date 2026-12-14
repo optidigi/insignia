@@ -8,7 +8,6 @@ import {
   download,
   pruneReplica,
   pruneWithStatus,
-  type ReplicaTransport,
   replicate,
   replicateStore,
   type TransportOptions,
