@@ -91,6 +91,11 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   const knownFreeProductDeleted = useRef(false);
   /** The current plan, not a pending one, is Free (the same test the Billing reader uses). */
   const currentPlanFree = useRef(false);
+  /** The active revision this editor last saw for its product; a new one on Free means a publish took Free. */
+  const seenActiveRevision = useRef<{ productId: string; revision: string | null } | null>(null);
+  /** The Billing view read before a publish that took Free: its Free choice is out of date until read again. */
+  const staleBilling = useRef<object | null>(null);
+  const billingAfterPublish = useRef(false);
   /** The last choice came from the not-chosen notice of a published product, not from a publish refusal. */
   const chosenFromNotice = useRef(false);
   const [followUntil, setFollowUntil] = useState(0);
@@ -436,7 +441,30 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   /** Free's one live product is held by another product: the refused publish (422), or the publish the saved view
    * made ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
   const freeProductTaken = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
-  if (billing.view) {
+  const productNumber = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
+  // A publish accepted on Free records this product as the Free choice in its own transaction (§6.6), whatever the
+  // slot held before (a live holder refuses the publish). Its answer says nothing about Free, so the editor takes this
+  // product as the Free product at once and reads Billing again to confirm it; the earlier read is set aside.
+  const activeRevision = view ? (view.config?.publication.activeRevisionId ?? null) : undefined;
+  if (activeRevision !== undefined) {
+    const seen = seenActiveRevision.current;
+    if (
+      seen?.productId === productId &&
+      activeRevision !== null &&
+      activeRevision !== seen.revision &&
+      currentPlanFree.current &&
+      knownFreeProduct.current !== undefined &&
+      productNumber
+    ) {
+      knownFreeProduct.current = productNumber;
+      knownFreeProductDeleted.current = false;
+      staleBilling.current = billing.view;
+      billingAfterPublish.current = true;
+    }
+    seenActiveRevision.current = { productId, revision: activeRevision };
+  }
+  if (billing.view && billing.view !== staleBilling.current) {
+    staleBilling.current = null;
     knownFreeProduct.current = billing.view.freeProductId;
     knownFreeProductDeleted.current = billing.view.freeProductDeleted === true;
     currentPlanFree.current = billing.view.plan?.monthlyAmount === '0.00';
@@ -447,7 +475,12 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   const freeChoiceRefreshing = monthlyBilling && billing.view === null;
   const freeProductTitle = eligibility?.code === 'FREE_PRODUCT_TAKEN' ? eligibility.freeProductTitle : undefined;
   const freeChoiceModal = 'editor-choose-free-product-modal';
-  const productNumber = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
+  useEffect(() => {
+    // Free only: a paid plan never reaches this, so it reads nothing more.
+    if (!billingAfterPublish.current) return;
+    billingAfterPublish.current = false;
+    billing.refresh();
+  });
   /** Another product, not marked deleted in Shopify, holds Free: choosing this one stops it. */
   const liveFreeHolder =
     typeof expectedFreeProduct === 'string' && expectedFreeProduct !== productNumber && !knownFreeProductDeleted.current;
