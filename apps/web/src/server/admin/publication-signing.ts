@@ -15,7 +15,7 @@ const NEW_SESSION: SigningPreparation = { ready: false, reason: 'Publication nee
 /** Signing provisioning re-uses the session token itself (it verifies and exchanges it again), so
  * unlike the other publication steps it needs the token's own step margin. A publish may otherwise
  * outlive its token (owner decision, 25 Nov 2026). */
-export function sessionTokenUsable(actor: AdminActor, now = Date.now()): boolean {
+function sessionTokenUsable(actor: AdminActor, now = Date.now()): boolean {
   return (actor.sessionTokenExpiresAtMs ?? actor.expiresAtMs) - now >= PUBLICATION_STEP_MARGIN_MS;
 }
 

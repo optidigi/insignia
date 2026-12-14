@@ -1,7 +1,7 @@
 /** Pure cross-product setup snapshots shared by the selected UI hosts. No media or Shopify writes are copied. */
 import type { EditorMethod, EditorPlacement, PlacementProduct } from './placement-workflow-model.mts';
 
-export type CopySetupIdKind = 'view' | 'placement' | 'size' | 'option' | 'value';
+type CopySetupIdKind = 'view' | 'placement' | 'size' | 'option' | 'value';
 
 export interface CopyPlacementSetupOptions {
   selectedViewIds: readonly string[];
@@ -21,7 +21,7 @@ export type CopyPlacementSetupError =
   | 'missing-source-method'
   | 'id-collision';
 
-export type PlacementSetupCopyProduct = PlacementProduct & {
+type PlacementSetupCopyProduct = PlacementProduct & {
   views: (PlacementProduct['views'][number] & { needsAlignmentReview: true })[];
 };
 

@@ -17,7 +17,7 @@ export const ROUNDING_POLICY_VERSION = 'm2-half-even-v1' as const;
 // Known exponent assertions catch accidental mismatch. The versioned resolution
 // is supplied by the application; its source and full ISO coverage are outside
 // this pure pricing slice.
-export const KNOWN_CURRENCY_EXPONENTS = Object.freeze({ EUR: 2, USD: 2, GBP: 2, JPY: 0, KWD: 3, BHD: 3 });
+const KNOWN_CURRENCY_EXPONENTS = Object.freeze({ EUR: 2, USD: 2, GBP: 2, JPY: 0, KWD: 3, BHD: 3 });
 
 export interface CurrencyResolution {
   readonly version: typeof CURRENCY_RESOLUTION_VERSION;

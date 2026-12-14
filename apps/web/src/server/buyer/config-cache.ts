@@ -1,8 +1,8 @@
 /** Owner decision 10 Nov 2026: public configuration reads are reused briefly. */
-export const CONFIG_CACHE_MS = 30_000;
+const CONFIG_CACHE_MS = 30_000;
 /** Per-shop budget for uncached configuration reads (each costs Admin API calls). */
-export const CONFIG_MISS_BURST = 60;
-export const CONFIG_MISS_PER_SECOND = 2;
+const CONFIG_MISS_BURST = 60;
+const CONFIG_MISS_PER_SECOND = 2;
 const MAX_ENTRIES = 2048;
 
 /**

@@ -2,7 +2,7 @@ import type { CatalogProduct } from '../shared/admin-view.js';
 
 export type ProductPage = { products: CatalogProduct[]; nextCursor: string | null };
 export type ConfigurationFilter = 'all' | 'not_configured' | 'draft' | 'published' | 'unavailable';
-export type ProductNotice = 'preview-failed' | 'summary-download-failed';
+type ProductNotice = 'preview-failed' | 'summary-download-failed';
 type CatalogState =
   | { kind: 'loading'; page?: ProductPage }
   | { kind: 'ready'; page: ProductPage }

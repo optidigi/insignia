@@ -158,7 +158,7 @@ export function productionArtworkAvailable(
   );
 }
 
-export type ProductionWarningCode =
+type ProductionWarningCode =
   | 'orderCancelled'
   | 'paymentReview'
   | 'testOrder'

@@ -2,7 +2,7 @@ import type { Artwork, Design } from "../model";
 import type { DesignerPorts } from "../runtime";
 
 /** Browser-only preview upload. A connected upload adapter must return an accepted asset reference. */
-export async function readLocalArtwork(
+async function readLocalArtwork(
   file: File,
   { signal }: { signal: AbortSignal },
 ): Promise<Artwork> {

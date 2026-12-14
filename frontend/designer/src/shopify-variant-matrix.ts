@@ -15,7 +15,7 @@ const shopifyOptionsSchema = z.object({
   })),
 });
 
-export type UnsupportedVariantReason =
+type UnsupportedVariantReason =
   | "invalid-input"
   | "no-variants"
   | "unknown-options"
@@ -26,7 +26,7 @@ export type UnsupportedVariantReason =
   | "inconsistent-option-names"
   | "duplicate-option-tuple";
 
-export interface ShopifyVariantMatrix {
+interface ShopifyVariantMatrix {
   status: "ready";
   colors: {
     id: string;

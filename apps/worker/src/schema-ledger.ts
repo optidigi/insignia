@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import type { Observability } from '@insignia/observability';
 
 /** The image's own migrations: build-worker.sh copies packages/database/migrations next to dist. */
-export const BUNDLED_MIGRATIONS = new URL('../migrations/', import.meta.url);
+const BUNDLED_MIGRATIONS = new URL('../migrations/', import.meta.url);
 
 /**
  * #802: compares the applied `schema_migrations` ledger with the migrations bundled in this image. Drift logs

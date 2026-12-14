@@ -103,7 +103,7 @@ const transactionBrand: unique symbol = Symbol('insignia durable transaction');
 /** A transaction may only be passed to the scoped repository methods below. */
 export type DurableTransaction = { readonly [transactionBrand]: true };
 
-export type ConfigInput = {
+type ConfigInput = {
   shopId: string;
   configId: string;
   externalProductId: string;

@@ -40,7 +40,7 @@ type SelectedSize = SelectedPlacement['sizes'][number];
  * placement is unfinished authoring work. Drafts keep it (its values are still validated), the
  * commerce projection leaves it out, and publication readiness reports it (#438).
  */
-export function placementIsComplete(placement: Pick<SelectedPlacement, 'methodIds' | 'sizes'>): boolean {
+function placementIsComplete(placement: Pick<SelectedPlacement, 'methodIds' | 'sizes'>): boolean {
   return placement.methodIds.length > 0 && placement.sizes.length > 0;
 }
 

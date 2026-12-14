@@ -34,7 +34,7 @@ function previewExpansion(document: Document): boolean {
   return ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.searchParams.get('__i18n') === 'expanded';
 }
 
-export function adminHostLocale(document: Document): string | null {
+function adminHostLocale(document: Document): string | null {
   if (previewExpansion(document)) return 'en-XA';
   const host = document.defaultView as unknown as { shopify?: { config?: { locale?: unknown } } } | null;
   let value: unknown;
@@ -117,11 +117,6 @@ export function getAdminLocaleController(document: Document): AdminLocaleControl
   return owner[controllerSlot];
 }
 
-/** SSR callers receive a fresh snapshot; mutable language never crosses requests. */
-export function getAdminLocalization(): AdminLocaleSnapshot {
-  return typeof document === 'undefined' ? createAdminTranslator() : getAdminLocaleController(document).getSnapshot();
-}
-
 /** Stable provider wrapper for each independently hydrated Astro island. */
 export function withAdminLocale<Props extends object>(
   Component: ComponentType<Props>,
@@ -148,7 +143,7 @@ export function withAdminLocale<Props extends object>(
 }
 
 /** Preserve only presentation context on app-owned navigation, never API/signature URLs. */
-export function adminLocaleHref(href: string, document: Document, requestedLocale: string | null): string {
+function adminLocaleHref(href: string, document: Document, requestedLocale: string | null): string {
   try {
     const url = new URL(href, document.URL);
     if (url.origin !== new URL(document.URL).origin || !url.pathname.startsWith('/admin/')) return href;

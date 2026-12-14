@@ -4,7 +4,7 @@
  * a save shows the requested value only while it is in flight, and every outcome settles back to
  * what the server last confirmed. Late completions are fenced by load generation and operation.
  */
-export type CustomerEmailNotice = 'saved' | 'save-failed' | 'busy' | 'changed-elsewhere';
+type CustomerEmailNotice = 'saved' | 'save-failed' | 'busy' | 'changed-elsewhere';
 export type CustomerEmailSettingState =
   | { phase: 'loading'; generation: number; operation: number; notice: CustomerEmailNotice | null }
   | { phase: 'unavailable'; generation: number; operation: number }

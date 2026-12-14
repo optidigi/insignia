@@ -1,7 +1,7 @@
 import type { Observability, RuntimeErrorClass } from '@insignia/observability';
 
 /** An unchanged held-row count is repeated at most this often. */
-export const HELD_ROW_SIGNAL_PERIOD_MS = 3_600_000;
+const HELD_ROW_SIGNAL_PERIOD_MS = 3_600_000;
 
 /**
  * Rows a maintenance pass cannot resolve stay held for hours or days, and every pass sees them again.

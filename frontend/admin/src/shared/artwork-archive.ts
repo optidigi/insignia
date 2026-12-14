@@ -15,7 +15,7 @@ import {
 import { PurchaseOriginalDownloadSchema } from './purchase-presentation.ts';
 
 export { ArtworkArchiveError } from './artwork-archive-error.js';
-export interface ArtworkArchiveEntry {
+interface ArtworkArchiveEntry {
   order: string;
   orderLabel: ExportMessage;
   archiveOrderLabel: ExportMessage;
@@ -41,7 +41,7 @@ const maxBytes = 64 * 1024 * 1024;
 const maxFiles = 200;
 const english = createAdminTranslator('en');
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-export function archiveName(value: string): string {
+function archiveName(value: string): string {
   return (
     value
       .normalize('NFKC')

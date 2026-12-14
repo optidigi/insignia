@@ -25,7 +25,7 @@ export const isMerchantPublicationOperatorBlocked = (state: PublicationState) =>
 export const isMerchantPublicationSettledFailure = (state: PublicationState) =>
   state === 'FAILED' || state === 'ABANDONED_RESTORED';
 
-export type PublicationNoticeKey =
+type PublicationNoticeKey =
   | 'publicationAbandonedRestored'
   | 'publicationAbandonmentRestoring'
   | 'publicationHoldNeedsSupport';

@@ -3,7 +3,7 @@ import { type HomeGuidanceStepId, homeGuidanceStepIds } from './merchant-home.ts
 /** Browser-local guide progress, separate from product/theme state and app authority. */
 export type HomePreferenceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-export function homeGuidanceStorageKey(shop: unknown): string | null {
+function homeGuidanceStorageKey(shop: unknown): string | null {
   return typeof shop === 'string' && /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(shop)
     ? `insignia:home-introduction:v2:${shop}`
     : null;

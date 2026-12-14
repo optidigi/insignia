@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-export type TimingSpan<Stage extends string> = {
+type TimingSpan<Stage extends string> = {
   id: number;
   parentId: number | null;
   stage: Stage;
@@ -9,7 +9,7 @@ export type TimingSpan<Stage extends string> = {
   outcome: 'success' | 'failure' | 'unfinished';
 };
 /** Every call of one kind in a timed request (#656 O4): a fixed-size tally, however many calls there were. */
-export type TimingCalls<Kind extends string> = {
+type TimingCalls<Kind extends string> = {
   kind: Kind;
   count: number;
   totalMs: number;

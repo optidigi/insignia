@@ -5,11 +5,11 @@ import { isVariantPhotoExample, variantPhotoExamples } from './placement-variant
 import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 import type { PlacementPublicationState } from '../../../src/islands/selected-product-publication.ts';
 
-export const SETUP_EXAMPLE_STORAGE_KEY = 'insignia-placement-example';
+const SETUP_EXAMPLE_STORAGE_KEY = 'insignia-placement-example';
 const placementDraftPrefix = 'insignia-placement-preview-v2:';
 const maximumDraftCharacters = 8 * 1024 * 1024;
 
-export const placementSetupExamples = [
+const placementSetupExamples = [
   'configured',
   'partial',
   'large',
@@ -75,7 +75,7 @@ export function readPlacementSetupExample(storage = sessionStorageOrNull()): Pla
   }
 }
 
-export function placementPreviewStorageKey(example: PlacementSetupExample, productId: string): string {
+function placementPreviewStorageKey(example: PlacementSetupExample, productId: string): string {
   return `${placementDraftPrefix}${example}:${productId}`;
 }
 
@@ -223,7 +223,7 @@ export function writePlacementPreviewProduct(
   );
 }
 
-export function placementProductSummary(product: PlacementProduct): ProductConfigurationSummary {
+function placementProductSummary(product: PlacementProduct): ProductConfigurationSummary {
   const methodsById = new Map<string, string>();
   for (const method of product.methods) {
     if (!methodsById.has(method.id)) methodsById.set(method.id, method.name);

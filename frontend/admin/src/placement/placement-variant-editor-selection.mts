@@ -16,7 +16,7 @@ export type PlacementVariantEditorSelection = {
   appearanceKey: string | null;
 };
 
-export type PlacementVariantEditorSelectionView = {
+type PlacementVariantEditorSelectionView = {
   id: string;
   placementIds: readonly string[];
 };

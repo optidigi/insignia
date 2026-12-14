@@ -12,7 +12,7 @@ import { isIPv4, isIPv6 } from 'node:net';
  * The limit uses the last entry, so anything prepended upstream cannot move it. A missing or
  * malformed header means no trusted address, and the limit fails open; the shop ceilings still apply.
  */
-export const CLIENT_CHAIN_HEADER = 'x-insignia-client-chain';
+const CLIENT_CHAIN_HEADER = 'x-insignia-client-chain';
 
 /** The address the limit uses, normalized: IPv4 dotted quad, or the /64 prefix of an IPv6 address. */
 export function visitorAddress(request: Request): string | null {

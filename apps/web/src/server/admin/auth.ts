@@ -2,7 +2,7 @@ import type { AdminAuthenticationStage, AdminProviderDiagnosticCode } from '@ins
 import { AdminOnlineIdentityError, INSTALLATION_READ_BUDGET_MS, MIN_INSTALLATION_ATTEMPT_MS } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
 
-export interface VerifiedAdminIdentity {
+interface VerifiedAdminIdentity {
   shop: string;
   staffId: string;
   sessionId: string;
@@ -93,7 +93,7 @@ export const ADMIN_INSTALLATION_REUSE_MS = 30_000;
 export const ADMIN_INSTALLATION_REFRESH_AHEAD_MS = 20_000;
 /** Online grants are reused only while at least this much lifetime remains, the
  * same margin publication and Shopify reads already require of a grant. */
-export const ADMIN_GRANT_REUSE_MARGIN_MS = 30_000;
+const ADMIN_GRANT_REUSE_MARGIN_MS = 30_000;
 /** Owner decision (14 Nov 2026): a remembered online grant is reused for at most five
  * minutes, so staff permission changes in Shopify apply within that time even on
  * non-sensitive actions. */

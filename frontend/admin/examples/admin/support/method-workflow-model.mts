@@ -5,8 +5,8 @@ export type { PriceResult } from '../../../src/methods/method-workflow-prices.mt
 export { cellKey, formatPrice, parsePrice };
 
 export type DemoMethod = { id: string; name: string; explanation: string };
-export type DemoSize = { id: string; label: string };
-export type DemoLocation = {
+type DemoSize = { id: string; label: string };
+type DemoLocation = {
   id: string;
   label: string;
   view: string;

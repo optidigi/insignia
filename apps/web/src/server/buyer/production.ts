@@ -46,7 +46,7 @@ import { assertOutsideSigningFence, fenceGuarded, fenceGuardedFetch, runSigningF
 import { createVisitorKey } from './visitor-address.ts';
 
 type Scope = { shopId: string; installationGeneration: string };
-export type BuyerVariantAvailability = Scope & {
+type BuyerVariantAvailability = Scope & {
   productId: string;
   observedAt: string;
   freshUntil: string;

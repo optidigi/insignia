@@ -29,7 +29,7 @@ type CredentialSource = {
  * Shopify refused the access token itself (HTTP 401 from the Admin API), not a permission: an order read's
  * `access_denied` with status 401, or an uninstall-subscription request's `HTTP_401`.
  */
-export function adminTokenRejected(error: unknown): boolean {
+function adminTokenRejected(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (error.name === 'ShopifyOrderReadError') return (error as { status?: unknown }).status === 401;
   if (error.name === 'UninstallSubscriptionError')

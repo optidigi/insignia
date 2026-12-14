@@ -81,7 +81,7 @@ export function releaseLifeStartedAt(attestation: { observedAt: string; expiresA
 
 /** The server's publish deadline (PUBLICATION_REQUEST_DEADLINE_MS, 60 s after the request was accepted;
  * owner decision, 25 Nov 2026); a publish's background refresh never outlives it. */
-export const PUBLICATION_RELEASE_ACTIVE_MS = 60_000;
+const PUBLICATION_RELEASE_ACTIVE_MS = 60_000;
 
 /**
  * Keeps a shop's trusted release record fresh while a publish request for it is in progress, with

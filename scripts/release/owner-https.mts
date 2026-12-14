@@ -2,9 +2,10 @@ import type { EventEmitter } from 'node:events';
 import type { IncomingMessage } from 'node:http';
 import type { RequestOptions } from 'node:https';
 import { array, object, text } from './validation.mts';
-export type OwnerResponse = EventEmitter &
+
+type OwnerResponse = EventEmitter &
   Pick<IncomingMessage, 'headers' | 'complete' | 'statusCode'> & { destroy(): unknown };
-export type OwnerRequestHandle = EventEmitter & { end(bytes: Buffer): unknown; destroy(): unknown };
+type OwnerRequestHandle = EventEmitter & { end(bytes: Buffer): unknown; destroy(): unknown };
 export type OwnerRequest = (
   endpoint: string,
   options: RequestOptions,
@@ -20,7 +21,7 @@ import { SHOP_DOMAIN } from './tenant-binding.mts';
 export const OWNER_ADMIN_API_VERSION = '2026-10';
 
 /** Time a token refresh leaves before the collection deadline to store the rotated pair. */
-export const REFRESH_SETTLE_MS = 15000;
+const REFRESH_SETTLE_MS = 15000;
 
 export const INSTALLATION_BOUNDARY = `query M5027InstallationBoundary {
   shop { id myshopifyDomain }

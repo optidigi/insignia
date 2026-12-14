@@ -112,7 +112,7 @@ const CSS_FUNCTIONS = new Set([
   'skewy',
 ]);
 /** Element and expansion budgets cover representative editor exports (10k+ shapes) with headroom. */
-export const SVG_LIMITS = {
+const SVG_LIMITS = {
   elements: 20_000,
   depth: 32,
   attributes: 64,

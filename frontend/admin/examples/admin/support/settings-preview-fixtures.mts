@@ -9,7 +9,7 @@ export type StorefrontPreviewProduct = {
   templateSuffix: string | null;
 };
 
-export const storefrontPreviewProducts = [
+const storefrontPreviewProducts = [
   {
     id: 'gid://shopify/Product/15464675246464',
     title: 'Ontwerp je eigen superfunny T-shirt',
@@ -24,7 +24,7 @@ export const storefrontPreviewProducts = [
   },
 ] as const satisfies readonly StorefrontPreviewProduct[];
 
-export const storefrontLongProductTitle =
+const storefrontLongProductTitle =
   'Organic cotton heavyweight relaxed-fit unisex T-shirt with a reinforced rib-knit crew neck, substantial midweight jersey, garment-dyed finish, soft washed texture, responsibly sourced fibres, durable stitching, and a relaxed silhouette for everyday layering.';
 
 export function storefrontProductsForExample(example: string): StorefrontPreviewProduct[] {

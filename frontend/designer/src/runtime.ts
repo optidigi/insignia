@@ -13,7 +13,7 @@ import {
 import { type CommitFailure, commitFailure } from "./commit-failure";
 import { portFailure } from "./port-failure";
 
-export type UploadPhase = 'uploading' | 'processing';
+type UploadPhase = 'uploading' | 'processing';
 function uploadFailure(error: unknown, phase?: UploadPhase): { reason: Exclude<UploadFailureReason, 'file-too-large' | 'unsupported-file-type'>; retryAfterSeconds?: number } {
   const { status, code, retryAfter, reason } = portFailure(error);
   // Neither a retry nor another file helps until the visitor window admits a new session.

@@ -1,4 +1,4 @@
-export type PermissionStatus =
+type PermissionStatus =
   | 'allow-product-setup'
   | 'product-setup-needed'
   | 'checkout-setup-needed'

@@ -115,8 +115,8 @@ const maxResends = 3;
 /** A publish the server accepted but left in progress (it stopped making progress or waits for
  * Shopify) advances only when the same request is sent again; nothing advances it in the background.
  * The editor re-sends it at this cadence, within this overall bound, before offering Retry. */
-export const PUBLICATION_CONTINUE_INTERVAL_MS = 5_000;
-export const PUBLICATION_CONTINUE_LIMIT_MS = 5 * 60_000;
+const PUBLICATION_CONTINUE_INTERVAL_MS = 5_000;
+const PUBLICATION_CONTINUE_LIMIT_MS = 5 * 60_000;
 
 /** Local custody contains only the exact unresolved write intent, never an authoritative product draft. */
 export class SelectedProductReviewChanged extends Error {

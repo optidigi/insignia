@@ -11,7 +11,7 @@ import type { AdminActor } from './contracts.js';
 
 export class PreferencesAuthorizationError extends Error {}
 export class PreferencesValidationError extends Error {}
-export type PreferencesOutcome =
+type PreferencesOutcome =
   | { kind: 'saved'; preferences: MerchantPreferencesView }
   | { kind: 'conflict'; message: string };
 export interface MerchantPreferences {

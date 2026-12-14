@@ -62,7 +62,7 @@ export interface VariantMatrixCell {
   available: boolean;
 }
 
-export interface SelectedVariant {
+interface SelectedVariant {
   variantId: string;
   quantity: number;
 }

@@ -1,7 +1,8 @@
 import type { AdminActor } from './contracts.js';
 import type { SigningEmergencyPlan } from './signing-emergency.ts';
+
 /** Emergency plan file (#375): revocations, optional epoch bump; the epoch comes from the binding. */
-export type SigningEmergencyPlanFile = Omit<SigningEmergencyPlan, 'authorizationEpoch'>;
+type SigningEmergencyPlanFile = Omit<SigningEmergencyPlan, 'authorizationEpoch'>;
 export interface SigningOwnerConfiguration {
   directory: string;
   /** A rotation plan, or an emergency plan (revoke / epoch bump / publish-only). */

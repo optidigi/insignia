@@ -83,7 +83,7 @@ export const FORCED_REFRESH_BOUND_MS = 60 * 60_000;
  * Shopify issues with a lifetime this short (no lifetime is enforced) bounded, so it cannot force a refresh on
  * every 401; each version gets the exception at most once, and the version its refresh stores is bounded anew.
  */
-export const FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS = 5 * 60_000;
+const FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS = 5 * 60_000;
 
 /**
  * A held credential (#790): the fleet guard kept a refused claim instead of clearing it. Its marker is a claim

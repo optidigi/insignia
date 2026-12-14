@@ -1,4 +1,4 @@
-import type { CustomerArtworkView, createCustomerArtworkLinks } from '@insignia/application';
+import type { createCustomerArtworkLinks } from '@insignia/application';
 import { MerchantPresentationSchema } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
@@ -71,9 +71,6 @@ export function createCustomerArtworkViewReader(input: {
     return { ...view, currency: purchase.currency, wording, configurations };
   };
 }
-export type CustomerArtworkPublicView = CustomerArtworkView &
-  Awaited<ReturnType<ReturnType<typeof createCustomerArtworkViewReader>>>;
-
 /** Shared production binding: capability views require real immutable captured imagery. */
 export async function createCustomerArtworkRuntimeView(input: {
   core: DurableCore;

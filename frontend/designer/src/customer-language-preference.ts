@@ -1,6 +1,6 @@
 import { parseLanguagePreference, type SupportedLanguage } from "@insignia/ui-localization/core";
 
-export const CUSTOMER_LANGUAGE_PREFERENCE_KEY = "insignia.customer.language.v1";
+const CUSTOMER_LANGUAGE_PREFERENCE_KEY = "insignia.customer.language.v1";
 
 /** Read a valid manual choice. Component state remains the session fallback if storage is blocked. */
 export function readCustomerLanguagePreference(): SupportedLanguage | null {
