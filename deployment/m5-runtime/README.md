@@ -565,16 +565,16 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
 
 ### Activate a production Shopify version
 
-Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. The last activation, applied on 13 December 2026 ([delivery state](../../docs/delivery/state.md#active-assignment)); use its values as the pattern for the next one:
+Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. The last activation, applied on 14 December 2026 ([delivery state](../../docs/delivery/state.md#active-assignment)); use its values as the pattern for the next one:
 
 | | Before (rollback target) | Activated |
 | --- | --- | --- |
-| Version | `1293353353217` | `1293466009601` |
-| Tag and profile | `prod-staging6-3280e251-20261213` | `prod-staging7-b9374691-20261213` |
-| EUR record SHA-256 | `a874d0a7…b1b5f7` | `03815631…002768` (rebind: only `activeVersionRef` changes) |
-| `moduleHash` | `3ecf72d6…` | `e6bf24af…` |
-| Theme asset version | `01a26f23-cf38-7518-a055-9c09512e486c`, 17 assets | `01a26fd2-4778-77c6-9e65-9a33a98e0ea0`, 17 assets |
-| Functions | `47527bab`: transform module `197e3925…`, validation `3474848a…` | the same |
+| Version | `1293466009601` | `1295160803329` |
+| Tag and profile | `prod-staging7-b9374691-20261213` | `prod-staging8-959c9972-20261214` |
+| EUR record SHA-256 | `03815631…002768` | `7038087b…c4bebb` (rebind by owner decision: `activeVersionRef` and `functionsSourceCommit` change, [EUR admission](#eur-admission)) |
+| `moduleHash` | `e6bf24af…` | `c91d31d2…` |
+| Theme asset version | `01a26fd2-4778-77c6-9e65-9a33a98e0ea0`, 17 assets | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets |
+| Functions | `47527bab` (API 2026-07): transform module `197e3925…`, validation `3474848a…` | `959c9972` (API 2026-10): transform module `85a11ead…`, validation `a3e0f5a9…` |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 
@@ -589,10 +589,10 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 **Activate:**
 1. Release exactly once, by version name:
    ```sh
-   shopify app release --config shopify.app.prod.toml --version prod-staging7-b9374691-20261213 --allow-updates
+   shopify app release --config shopify.app.prod.toml --version prod-staging8-959c9972-20261214 --allow-updates
    ```
-   Without `--allow-updates`, Shopify CLI 5.2.2 refuses a non-interactive release that changes extensions, and releases nothing.
-2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config equals the candidate readback (`moduleHash` `e6bf24af…`).
+   Always pass `--allow-updates`: without it, Shopify CLI 5.2.2 refuses a non-interactive release that changes extensions, and releases nothing.
+2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config equals the candidate readback (`moduleHash` `c91d31d2…`).
 3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile and EUR record.
 4. Expect signing to pause for both currencies for about a minute, until all three services run the new profile and the verifier has collected a fresh record.
 
@@ -602,9 +602,10 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 - Blank EUR record: EUR buyers get the polite `422 UNSUPPORTED_MARKET` refusal. USD is unaffected.
 
 **Verify:**
-- Web, worker and verifier (its command) run the candidate profile. The web process holds the EUR record with SHA-256 `03815631…`; compare hashes, never print the value.
-- A fresh release record is labelled `1293466009601` with transform module `197e3925…` and validation module `3474848a…`.
-- The storefront serves theme asset version `01a26fd2-4778-77c6-9e65-9a33a98e0ea0`, and the 17 asset hashes equal the candidate's served-asset list.
+- Web, worker and verifier (its command) run the candidate profile. The web process holds the EUR record with SHA-256 `7038087b…`; compare hashes, never print the value.
+- A fresh release record is labelled `1295160803329` with transform module `85a11ead…` and validation module `a3e0f5a9…`.
+- The storefront serves theme asset version `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, and the 17 asset hashes equal the candidate's served-asset list.
+- On the production development fixtures an NL/EUR test order may be paid with the test payment method ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); its order webhooks must be processed and the purchase recorded.
 - A sold-out product shows the #901 sold-out Customise state.
 - On the production development fixtures, a USD and an NL/EUR test cart reach checkout at the quoted total. Stop before payment and empty both carts.
 - All services are healthy, with no restarts and no warn or error lines (the known worker privacy-hold lines excepted).
@@ -612,9 +613,9 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 
 **Rollback:**
 - Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- Anything else: re-release the previous version (`shopify app release --config shopify.app.prod.toml --version prod-staging6-3280e251-20261213 --allow-updates`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the current values together. Expect the same short signing pause.
+- Anything else: re-release the previous version (`shopify app release --config shopify.app.prod.toml --version prod-staging7-b9374691-20261213 --allow-updates`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the current values together. Expect the same short signing pause.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
-- Read the rollback back: `1293353353217` is the sole Active version; web, worker and verifier run `prod-staging6-3280e251-20261213` and the web process holds the EUR record with SHA-256 `a874d0a7…`; a fresh release record is labelled `1293353353217`; all services are healthy.
+- Read the rollback back: `1293466009601` is the sole Active version and the count is unchanged; web, worker and verifier run `prod-staging7-b9374691-20261213` and the web process holds the EUR record with SHA-256 `03815631…`; a fresh release record is labelled `1293466009601` with modules `197e3925…` / `3474848a…`; all services are healthy.
 
 ## Apply a migration through the guarded schema owner
 
@@ -711,7 +712,12 @@ The selected integration supports USD shops and EUR shops, each using its own sh
 {"version":"eur-qualification-v2","activeVersionRef":"<Active app version id>","functionsSourceCommit":"<40-hex Function source commit>","countries":["AT","BE","HR","CY","EE","FI","FR","DE","GR","IE","IT","LV","LT","LU","MT","NL","PT","SK","SI","ES"],"qualifiedAt":"<UTC, e.g. 2026-11-16T22:00:00Z>","evidenceRef":"<reviewed evidence id>"}
 ```
 
-`countries` is explicit, non-empty, two-letter uppercase ISO codes without duplicates (the euro area is the default list). `activeVersionRef` and `functionsSourceCommit` must equal the running release profile. After any app/theme release or Function change, write a new record from a new qualification or, by owner decision, rebind the qualified record (only `activeVersionRef` changes; `qualifiedAt` and `evidenceRef` stay) when Functions, pricing and signing are unchanged, as for Staging 6, production `1293353353217` and Staging 7 (all applied on 13 December 2026; production at 12:14Z, Staging 7 at 14:54Z). Otherwise every EUR quote fails closed as an outage on production profiles (not a buyer refusal). A buyer outside `countries`, a buyer outside the shop's primary Market, or a non-EUR shop gets `UNSUPPORTED_MARKET`.
+`countries` is explicit, non-empty, two-letter uppercase ISO codes without duplicates (the euro area is the default list). `activeVersionRef` and `functionsSourceCommit` must both equal the running release profile (`apps/web/src/server/buyer/lean-primary-market.ts` compares both). After any app/theme release or Function change, write a new record from a new qualification or, by owner decision, rebind the qualified record; `qualifiedAt` and `evidenceRef` stay:
+- Functions, pricing and signing unchanged: only `activeVersionRef` changes, as for Staging 6, production `1293353353217` and Staging 7 (all on 13 December 2026).
+- The Function build changed but its behaviour did not (the production vectors are identical, and pricing and signing are unchanged): both `activeVersionRef` and `functionsSourceCommit` move to the new profile, as for the API 2026-10 rebuild on Staging 8 and production `1295160803329` (14 December 2026), each confirmed by a fresh EUR test order.
+- Any other Function change: requalify.
+
+Without a matching record every EUR quote fails closed as an outage on production profiles (not a buyer refusal). A buyer outside `countries`, a buyer outside the shop's primary Market, or a non-EUR shop gets `UNSUPPORTED_MARKET`.
 
 **Legacy profile `eur-nl-qualification-v1`.** Covers one shop (`shopId`, `shopifyShopGid`, installation and authorization generation/epoch, `primaryMarketGid`) and Netherlands buyers. Production used it for the review store `insignia-review-eu` on 16 Nov 2026 while the release was being qualified. Use v2 after qualification.
 
