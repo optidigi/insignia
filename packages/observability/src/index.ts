@@ -32,6 +32,7 @@ const EVENTS = new Set([
   'lifecycle_credential_unavailable',
   'offline_credential_reauth_required',
   'offline_credential_refresh_refused_fleet',
+  'offline_credential_refresh_unpersisted',
   'web_listen_failed',
   'publication_abandonment',
   'publication_preparation_stopped',
@@ -101,6 +102,9 @@ export type RuntimeEvent =
   /** Error: the fleet guard held a shop's terminal refresh refusal instead of clearing its credential, because
    * several shops were refused at once (#790); once per held refresh. Same fields as the reauth event. */
   | 'offline_credential_refresh_refused_fleet'
+  /** Error: Shopify accepted a shop's refresh (retiring its stored refresh token) but the new pair was not stored
+   * (#936), so the credential may next look refused (#790). Names the internal shop id and the stage only. */
+  | 'offline_credential_refresh_unpersisted'
   /** Error: the web server could not bind its address; the process exits non-zero. */
   | 'web_listen_failed'
   /** #466 abandoned publication hold: restored/finalized at info; flagged/ambiguous/conflict at warn. */
@@ -854,6 +858,10 @@ export const WORKER_FAILURE_KINDS = [
 ] as const;
 export type WorkerFailureKind = (typeof WORKER_FAILURE_KINDS)[number];
 const CREDENTIAL_STATES = ['active', 'refresh-in-progress', 'reauth-required', 'revoked', 'absent'] as const;
+/** Why an accepted refresh was not stored (offline_credential_refresh_unpersisted, #936): the claim was no longer
+ * this refresh's, or storing it failed twice. */
+export const CREDENTIAL_UNPERSISTED_STAGES = ['claim_stale', 'store_failed'] as const;
+export type CredentialUnpersistedStage = (typeof CREDENTIAL_UNPERSISTED_STAGES)[number];
 export type CredentialStateDiagnostic = (typeof CREDENTIAL_STATES)[number];
 
 export interface RuntimeLogDetails {
@@ -902,6 +910,8 @@ export interface RuntimeLogDetails {
   credentialVersion?: string;
   credentialState?: CredentialStateDiagnostic;
   credentialAccessExpired?: boolean;
+  /** offline_credential_refresh_unpersisted only. */
+  unpersistedStage?: CredentialUnpersistedStage;
   /** publication_abandonment only: internal identifiers and bounded codes. */
   configId?: string;
   operationId?: string;
@@ -1227,6 +1237,15 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       errorClass: f.errorClass,
       ...(f.errorCode === undefined ? {} : { errorCode: f.errorCode }),
     };
+  }
+  if (event === 'offline_credential_refresh_unpersisted') {
+    if (
+      typeof input.shopId !== 'string' ||
+      !UUID.test(input.shopId) ||
+      !CREDENTIAL_UNPERSISTED_STAGES.includes(input.unpersistedStage as CredentialUnpersistedStage)
+    )
+      throw new Error('Invalid unpersisted refresh diagnostic');
+    return { shopId: input.shopId, unpersistedStage: input.unpersistedStage };
   }
   if (event === 'request_origin_denied') {
     const d = input.originDenial;

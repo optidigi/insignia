@@ -313,6 +313,84 @@ describe('expiring offline credential lifecycle', () => {
     });
   });
 
+  test('#936: a transient failure storing an accepted refresh retries once, and the pair is stored', async () => {
+    const replaceClaim = vi
+      .fn<OfflineCredentialLifecyclePort['replaceClaim']>()
+      .mockRejectedValueOnce(new Error('connection terminated'))
+      .mockResolvedValueOnce('replaced');
+    const port = credentials({ replaceClaim });
+    const onUnpersisted = vi.fn();
+    expect(
+      await refreshExpiringOfflineCredentials(port, { refresh: async () => pair() }, target, () => now, {
+        onUnpersisted,
+      }),
+    ).toMatchObject({ kind: 'refreshed', accessToken: 'access-new', credentialVersion: '5' });
+    expect(replaceClaim).toHaveBeenCalledTimes(2);
+    expect(replaceClaim).toHaveBeenNthCalledWith(2, replaceClaim.mock.calls[0]?.[0]);
+    expect(onUnpersisted).not.toHaveBeenCalled();
+    expect(port.releaseClaim).not.toHaveBeenCalled();
+  });
+
+  test('#936: an accepted refresh that still cannot be stored is reported once, without a token', async () => {
+    const failure = new Error('connection terminated');
+    const replaceClaim = vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => {
+      throw failure;
+    });
+    const onUnpersisted = vi.fn();
+    await expect(
+      refreshExpiringOfflineCredentials(
+        credentials({ replaceClaim }),
+        { refresh: async () => pair() },
+        target,
+        () => now,
+        { onUnpersisted },
+      ),
+    ).rejects.toBe(failure);
+    expect(replaceClaim).toHaveBeenCalledTimes(2);
+    expect(onUnpersisted.mock.calls).toEqual([
+      [{ shopId: 'shop-uuid', installationGeneration: '2', stage: 'store_failed' }],
+    ]);
+
+    // A claim another holder took over (or an exchange re-keyed) loses the accepted pair too.
+    const stale = vi.fn();
+    expect(
+      await refreshExpiringOfflineCredentials(
+        credentials({ replaceClaim: vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => 'stale') }),
+        { refresh: async () => pair() },
+        target,
+        () => now,
+        { onUnpersisted: stale },
+      ),
+    ).toEqual({ kind: 'stale' });
+    expect(stale.mock.calls).toEqual([[{ shopId: 'shop-uuid', installationGeneration: '2', stage: 'claim_stale' }]]);
+
+    // An uninstalled shop needs no pair; a reporter that throws changes nothing.
+    const inactive = vi.fn();
+    expect(
+      await refreshExpiringOfflineCredentials(
+        credentials({ replaceClaim: vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => 'inactive') }),
+        { refresh: async () => pair() },
+        target,
+        () => now,
+        { onUnpersisted: inactive },
+      ),
+    ).toEqual({ kind: 'stale' });
+    expect(inactive).not.toHaveBeenCalled();
+    expect(
+      await refreshExpiringOfflineCredentials(
+        credentials({ replaceClaim: vi.fn<OfflineCredentialLifecyclePort['replaceClaim']>(async () => 'stale') }),
+        { refresh: async () => pair() },
+        target,
+        () => now,
+        {
+          onUnpersisted: () => {
+            throw new Error('reporter failed');
+          },
+        },
+      ),
+    ).toEqual({ kind: 'stale' });
+  });
+
   test('inactive generation and busy claim never reach transport', async () => {
     const transport = { refresh: vi.fn() };
     const inactive = credentials({

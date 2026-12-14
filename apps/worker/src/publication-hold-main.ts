@@ -9,7 +9,12 @@ import {
 } from '@insignia/shopify';
 import { Pool } from 'pg';
 import { loadCredentialKeys } from './config.js';
-import { credentialLifecycle, credentialReauthReporter, credentialRefusalHeldReporter } from './handlers.js';
+import {
+  credentialLifecycle,
+  credentialReauthReporter,
+  credentialRefusalHeldReporter,
+  credentialUnpersistedReporter,
+} from './handlers.js';
 import { runPublicationHoldCommand } from './publication-hold.js';
 
 /**
@@ -56,14 +61,16 @@ process.exitCode = await runPublicationHoldCommand(process.argv.slice(2), {
     if (!row?.operator || row.privileged || row.runtime)
       throw new Error('The publication hold command must run as its own operator identity');
     core = createDurableCore(pool, { credentialKeys: keys });
-    // A credential this command moves to `reauth-required`, or whose refusal the fleet guard holds, gets the same
-    // one structured error line as in the worker (#790), on stderr.
+    // A credential this command moves to `reauth-required`, or whose refusal the fleet guard holds, or whose
+    // accepted refresh it could not store, gets the same one structured error line as in the worker (#790,
+    // #936), on stderr.
     const offline = createAdminReadCredentialSource({
       tenants: core.tenants,
       credentials: credentialLifecycle(core),
       refresh: createShopifyOfflineRefreshTransport({ clientId, clientSecret }),
       onReauthRequired: credentialReauthReporter(observability),
       onRefusalHeld: credentialRefusalHeldReporter(observability),
+      onRefreshUnpersisted: credentialUnpersistedReporter(observability),
     });
     return core.publicationHoldOperator.create({
       appId,
