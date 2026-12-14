@@ -1,5 +1,7 @@
 # Customizer reference notes
 
+Moved from `frontend/designer/REFERENCE-NOTES.md` on 14 December 2026. Source paths are relative to `frontend/designer/`. The [Designer README](../../frontend/designer/README.md) is current.
+
 Updated 20 October 2026. The design follows the user's priorities and the references below. Numeric values and control arrangements are prototype decisions, not universal UX or accessibility requirements.
 
 ## Source order
@@ -34,7 +36,7 @@ Desktop step badges use the same fixed box for digits and checks, lining/tabular
 
 ## Theme implementation audit
 
-The audit is recorded in [DARK-MODE-REVIEW.md](DARK-MODE-REVIEW.md). [Geist colours](https://vercel.com/geist/colors) remains the primary reference for role-based backgrounds, borders and text. [Vercel interface guidelines](https://vercel.com/design/guidelines) informs visible focus, native-select colours and document theme configuration. [web.dev's implementation guide](https://web.dev/articles/prefers-color-scheme) supports early theme detection and explicit user overrides.
+The audit is recorded in [DARK-MODE-REVIEW.md](designer-dark-mode-review-2026-10-20.md). [Geist colours](https://vercel.com/geist/colors) remains the primary reference for role-based backgrounds, borders and text. [Vercel interface guidelines](https://vercel.com/design/guidelines) informs visible focus, native-select colours and document theme configuration. [web.dev's implementation guide](https://web.dev/articles/prefers-color-scheme) supports early theme detection and explicit user overrides.
 
 Geist's own Theme Switcher shows three choices. The user explicitly requested two, so this prototype keeps device detection implicit and displays only the resolved Light/Dark state. It follows the device until a manual choice is made. This product choice should not be attributed to Geist as its prescribed picker design.
 

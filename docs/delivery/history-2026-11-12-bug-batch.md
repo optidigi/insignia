@@ -408,7 +408,7 @@ The next owner rotation or publication rewrites the config without key 2.
 ## Combined cart-line v3 release — complete
 
 - **Owner grant, 10–11 November 2026:** ship PRs 298–306 as one new rewrite-dev app version, release it as the single v3 cutover (no dual-format Function), then deploy the matching runtime to `prod`. The grant explicitly authorized changing Function bytes, behavior and input queries for this release. It granted no new scopes, markets, database reset or rollout.
-- Phase A created inactive candidate `1202999689217/native-cart-line-v3-aa3b6166` once (CLI 4.9.4, Node 24.21.0) from merge `aa3b6166eb2b4679f27e1b7f128d914137ba8412`; PR307 bound it. [Runtime README](../../deployment/m5-runtime/README.md#cart-line-v3-candidate-development-transition) has the pins and operator changes. Phase A packet: `~/.local/share/insignia/recovery-release-20261110/cart-line-v3-42932707400-1`.
+- Phase A created inactive candidate `1202999689217/native-cart-line-v3-aa3b6166` once (CLI 4.9.4, Node 24.21.0) from merge `aa3b6166eb2b4679f27e1b7f128d914137ba8412`; PR307 bound it. [Runtime transitions history](../history/rewrite-dev-through-2026-11-15.md#cart-line-v3-candidate-development-transition) has the pins and operator changes. Phase A packet: `~/.local/share/insignia/recovery-release-20261110/cart-line-v3-42932707400-1`.
 - Phase B (migration 53, web grant, runtime deployment, release, fresh admission) completed on 11 November 2026; the result is recorded below. Open carts that still held v2 carriers now fail at checkout and need Designer repair, as the owner accepted.
 
 ## Cart-line v3 — deployed and natively verified

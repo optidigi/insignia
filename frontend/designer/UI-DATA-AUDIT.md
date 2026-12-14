@@ -32,7 +32,7 @@ This audit is based on the current prototype and the new Insignia's local buyer 
 
 ## Where the new Insignia already helps
 
-`../insignia/packages/contracts/src/v1/buyer.ts` defines stable labelled methods, placements, steps, options, variant availability, per-placement `logoLaterAllowed`, `geometry` and image URLs. `merchant-draft.ts` separately supplies labels keyed by IDs. These support the split above.
+`packages/contracts/src/v1/buyer.ts` (repository root) defines stable labelled methods, placements, steps, options, variant availability, per-placement `logoLaterAllowed`, `geometry` and image URLs. `packages/contracts/src/v1/merchant-draft.ts` separately supplies labels keyed by IDs. These support the split above.
 
 Geometry is currently typed as `unknown` at that boundary. Production still needs a defined, validated mapping from geometry and image URLs to views and coordinate systems. The prototype's percentages of a square photo are a UI fixture convention, not proof that the production geometry has this shape. Photos must use consistent crops or provide per-image geometry.
 
