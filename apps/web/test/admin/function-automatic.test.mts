@@ -186,3 +186,50 @@ test('another app’s cart transform or validation leaves a new store to the own
       assert.equal(confirmations, 0, `${label}: no fresh exchange for a store that cannot be set up`);
     }
 });
+
+test('a draft write that finds the store still waiting says until when, from the deployments it already read', async () => {
+  const s = store();
+  await run(s, 'draft');
+  // Another process (a restart) checks again: nothing is written, and the wait is the one Shopify's createdAt gives.
+  s.clock.now += 10 * 60_000;
+  assert.deepEqual(await run(s, 'draft'), { state: 'DEFERRED', readyAt: '2026-12-13T17:14:27.000Z' });
+  assert.equal(s.writes.length, 2);
+  s.clock.now += 20 * 60_000;
+  assert.deepEqual(await run(s, 'draft'), { state: 'DEFERRED' });
+});
+
+test('only an actual creation announces itself, after confirmation and before its first write', async () => {
+  const s = store();
+  const events: string[] = [];
+  const draft = () =>
+    ensureStoreFunctions({
+      tenant,
+      expected,
+      transport: s.transport,
+      clock: () => new Date(s.clock.now),
+      verifyAuthority: async () => new Date(s.clock.now + 25_000),
+      mode: 'draft',
+      confirmCreation: async () => {
+        events.push('confirmed');
+        return true;
+      },
+      onCreating: () => events.push(`creating after ${s.writes.length} writes`),
+    });
+  await draft();
+  assert.deepEqual(events, ['confirmed', 'creating after 0 writes']);
+  await draft();
+  assert.equal(events.length, 2, 'Existing deployments are not a creation');
+  const blocking = store({ transform: true, validation: true });
+  let announced = false;
+  await ensureStoreFunctions({
+    tenant,
+    expected,
+    transport: blocking.transport,
+    clock: () => new Date(blocking.clock.now),
+    verifyAuthority: async () => new Date(blocking.clock.now + 25_000),
+    onCreating: () => {
+      announced = true;
+    },
+  });
+  assert.equal(announced, false);
+});

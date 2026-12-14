@@ -397,7 +397,9 @@
       "productIdentityChanged": "Dit concept hoort bij een ander product. Laad de pagina opnieuw om het juiste concept te openen. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
       "mediaUrlNotCanonical": "Een productafbeelding in dit concept is verouderd. Laad de pagina opnieuw om de afbeeldingen te vernieuwen. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
       "reloadAndDiscard": "Wijzigingen verwerpen en opnieuw laden"
-    }
+    },
+    "storePreparingNotice_one": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} publiceren.",
+    "storePreparingNotice_other": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} publiceren."
   },
   "placementValidation": {
     "errors": {

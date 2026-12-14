@@ -184,7 +184,10 @@
       "heading": "Revisa tu plan",
       "description": "Revisa la facturación antes de empezar a configurar otro producto.",
       "action": "Ver facturación"
-    }
+    },
+    "storePreparing_one": "Tu tienda aún se está preparando para la personalización. Podrás publicar productos a partir de la {{time}}.",
+    "storePreparing_many": "Tu tienda aún se está preparando para la personalización. Podrás publicar productos a partir de las {{time}}.",
+    "storePreparing_other": "Tu tienda aún se está preparando para la personalización. Podrás publicar productos a partir de las {{time}}."
   },
   "homePreview": {}
 }

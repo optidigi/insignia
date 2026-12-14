@@ -42,6 +42,7 @@ type Reads = {
   currency?: () => Promise<string>;
   partner?: () => Promise<(draft: MerchantDraft) => Promise<Eligibility>>;
   draft?: unknown;
+  storePreparingUntil?: string | null;
 };
 function seen<T>(calls: string[], name: string, value: T): T {
   calls.push(name);
@@ -83,6 +84,9 @@ function service(reads: Reads = {}) {
         return (reads.partner ?? (async () => async () => ({ allowed: true, reason: null })))();
       },
       publication: unexpected,
+      ...(reads.storePreparingUntil !== undefined
+        ? { storePreparingUntil: () => seen(calls, 'preparing', reads.storePreparingUntil ?? null) }
+        : {}),
     }),
   };
 }
@@ -409,4 +413,17 @@ test('#945: the editor view carries only whether publishing is allowed and why, 
     partner: async () => async () => ({ allowed: true, reason: null, singleProduct: true, staleFreeProduct: '999' }),
   });
   assert.deepEqual(result, { allowed: true, reason: null });
+});
+
+test('a new store still preparing is named in the editor view, from known state, with no further read', async () => {
+  const preparing = await eligibility({ storePreparingUntil: '2026-12-13T17:14:27.000Z' });
+  assert.equal(preparing.view.storePreparingUntil, '2026-12-13T17:14:27.000Z');
+  assert.deepEqual(preparing.eligibility, { allowed: true, reason: null }, 'Eligibility is unchanged');
+  assert.deepEqual(preparing.calls.filter((call) => !call.startsWith('db:')).sort(), [
+    'currency',
+    'partner',
+    'preparing',
+  ]);
+  const ready = await eligibility({ storePreparingUntil: null });
+  assert.equal('storePreparingUntil' in ready.view, false);
 });

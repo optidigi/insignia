@@ -1129,6 +1129,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.status.draftChanges': object;
   'editor:placementWorkflowPreview.status.previewPublished': object;
   'editor:placementWorkflowPreview.storefrontSetup': object;
+  'editor:placementWorkflowPreview.storePreparingNotice': { count: number; time: string };
   'editor:placementWorkflowPreview.testOnYourStore': object;
   'editor:placementWorkflowPreview.tryReloadingPage': object;
   'editor:placementWorkflowPreview.undo': object;
@@ -1535,6 +1536,7 @@ export interface AdminMessageTable {
   'home:notice.planRestriction.choosePlan': object;
   'home:notice.planRestriction.description': object;
   'home:notice.planRestriction.heading': object;
+  'home:notice.storePreparing': { count: number; time: string };
   'home:orders.customizedProduct': object;
   'home:orders.emptyBody': object;
   'home:orders.emptyHeading': object;

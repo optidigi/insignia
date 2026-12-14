@@ -184,7 +184,10 @@
       "heading": "Vérifiez votre forfait",
       "description": "Vérifiez la facturation avant de commencer la configuration d’un nouveau produit.",
       "action": "Afficher la facturation"
-    }
+    },
+    "storePreparing_one": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}.",
+    "storePreparing_many": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}.",
+    "storePreparing_other": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}."
   },
   "homePreview": {}
 }

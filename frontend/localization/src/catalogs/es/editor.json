@@ -1240,6 +1240,9 @@
       "productIdentityChanged": "Este borrador pertenece a otro producto. Recarga la página para abrir el borrador correcto. Al recargar se descartan los cambios que no hayas guardado.",
       "mediaUrlNotCanonical": "Una imagen de producto de este borrador está desactualizada. Recarga la página para actualizar las imágenes. Al recargar se descartan los cambios que no hayas guardado.",
       "reloadAndDiscard": "Descartar cambios y recargar"
-    }
+    },
+    "storePreparingNotice_one": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de la {{time}}.",
+    "storePreparingNotice_many": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}.",
+    "storePreparingNotice_other": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}."
   }
 }

@@ -18,6 +18,7 @@ import type {
   HomeSetup,
   MerchantHomeModel,
 } from '../shared/merchant-home.js';
+import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing.js';
 import '../styles/merchant-home.css';
 
 export interface MerchantHomeProps {
@@ -297,6 +298,8 @@ export default function MerchantHome({
 }: MerchantHomeProps) {
   const { t, formatLocale } = useAdminLocale();
   useAdminPageReady(true);
+  // A new store's wait (spec §6.2), said before the merchant first tries to publish.
+  const storePreparing = useStorePreparingUntil(model.state === 'ready' ? model.storePreparingUntil : undefined);
   const [actions, dispatchAction] = useReducer(homeActionReducer, undefined, initialHomeActionState);
   const retrying = actions.retrying;
   const creatingProduct = actions.creation === 'pending';
@@ -864,6 +867,11 @@ export default function MerchantHome({
                 <s-link href="/admin/settings/billing">{t('home:notice.planRestriction.action')}</s-link>
               </s-stack>
             </s-stack>
+          </s-banner>
+        )}
+        {storePreparing !== null && (
+          <s-banner tone="info" data-home-section="store-preparing">
+            {storePreparingNoticeText(storePreparing, t, formatLocale, 'home')}
           </s-banner>
         )}
         {firstUse && knownNoOrders && (

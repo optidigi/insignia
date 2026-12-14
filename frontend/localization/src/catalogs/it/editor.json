@@ -1144,7 +1144,10 @@
       "productIdentityChanged": "Questa bozza appartiene a un altro prodotto. Ricarica la pagina per aprire la bozza giusta. Ricaricando si perdono le modifiche non salvate.",
       "mediaUrlNotCanonical": "Un'immagine del prodotto in questa bozza non è aggiornata. Ricarica la pagina per aggiornare le immagini. Ricaricando si perdono le modifiche non salvate.",
       "reloadAndDiscard": "Scarta le modifiche e ricarica"
-    }
+    },
+    "storePreparingNotice_one": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare dall'{{time}}.",
+    "storePreparingNotice_many": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare dalle {{time}}.",
+    "storePreparingNotice_other": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare dalle {{time}}."
   },
   "placementValidation": {
     "errors": {

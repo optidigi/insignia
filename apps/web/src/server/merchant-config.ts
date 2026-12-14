@@ -409,6 +409,8 @@ export function createMerchantConfigService(input: {
    * wait before checkout Functions can block overlaps setup (spec §6.2). Runs in the background; its failure or
    * delay never changes the draft write's outcome. Reads never call it. */
   prepareDraft?(actor: Actor): Promise<void> | void;
+  /** Until when a new store is preparing (spec §6.2), from checks already made; no I/O. Null when not known. */
+  storePreparingUntil?(actor: Actor): string | null;
   preparePublication?(actor: Actor): Promise<{
     ready: boolean;
     reason: string | null;
@@ -582,7 +584,9 @@ export function createMerchantConfigService(input: {
       await found();
       throw error;
     }
-    if (!config) return { product: await found(), config: null };
+    const preparing = input.storePreparingUntil?.(actor);
+    const storePreparing = preparing ? { storePreparingUntil: preparing } : {};
+    if (!config) return { product: await found(), ...storePreparing, config: null };
     // The draft checks are synchronous; their outcome is applied below, after the currency read, as before.
     const checked = ((): { draft: MerchantDraft } | { error: unknown } => {
       try {
@@ -670,6 +674,7 @@ export function createMerchantConfigService(input: {
     const abandonedView = publicationState === 'ABANDONED_RESTORED' ? abandonment : null;
     return {
       product: item,
+      ...storePreparing,
       config: {
         configId: config.configId,
         installationGeneration: actor.installationGeneration,
