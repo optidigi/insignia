@@ -222,8 +222,8 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
       pg-boss:
-        specifier: 12.40.0
-        version: 12.40.0(@opentelemetry/api@1.10.0)
+        specifier: 12.41.0
+        version: 12.41.0(@opentelemetry/api@1.10.0)
       tar-stream:
         specifier: 3.3.0
         version: 3.3.0(bare-buffer@3.7.4)
@@ -316,8 +316,8 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
       pg-boss:
-        specifier: 12.40.0
-        version: 12.40.0(@opentelemetry/api@1.10.0)
+        specifier: 12.41.0
+        version: 12.41.0(@opentelemetry/api@1.10.0)
       preact:
         specifier: 11.3.0
         version: 11.3.0(preact-render-to-string@6.8.3)
@@ -371,8 +371,8 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
       pg-boss:
-        specifier: 12.40.0
-        version: 12.40.0(@opentelemetry/api@1.10.0)
+        specifier: 12.41.0
+        version: 12.41.0(@opentelemetry/api@1.10.0)
       saxes:
         specifier: 6.0.0
         version: 6.0.0
@@ -2363,10 +2363,6 @@ packages:
     resolution: {integrity: sha512-SL0cVuEdETEp7pN0FuZb01toc3vnODEfVUCooxG1SJN0yIirh7JMb9X9bvfCFf0vzzbT68RdbKDHYTiWy7a7iw==}
     engines: {node: '>=22'}
 
-  cron-parser@5.10.6:
-    resolution: {integrity: sha512-kpoxgQyveO1l29nw+FWdvmotyV7eOSzGHQpxiXOEZIDOjqO1iR6kfgJ0PVHTuV26uBemKq3ppzma7dHFAG7viw==}
-    engines: {node: '>=18'}
-
   cron-parser@5.10.7:
     resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
     engines: {node: '>=18'}
@@ -3059,8 +3055,8 @@ packages:
     engines: {node: '>=22.12.0'}
     hasBin: true
 
-  pg-boss@12.40.0:
-    resolution: {integrity: sha512-iGnTn4NFSkDiPy10HgtGxpbAHabb3acro5VnbIpzR0O/hgGre8x7r70aN90U8/j3RS/NkLk/aVY6r+SsB80xvg==}
+  pg-boss@12.41.0:
+    resolution: {integrity: sha512-ZYkxHbBmgMOD7WnTtkJFAQmHJa9B8DPy2zJdLCiiXH1Q0Cw+EdbQcosMzg8ElI+Y4+PAiOFaRvn+6A7YpDD4Cg==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -5386,10 +5382,6 @@ snapshots:
 
   cookie@2.0.2: {}
 
-  cron-parser@5.10.6:
-    dependencies:
-      luxon: 3.7.2
-
   cron-parser@5.10.7:
     dependencies:
       luxon: 3.7.2
@@ -6036,10 +6028,10 @@ snapshots:
     transitivePeerDependencies:
       - pg-native
 
-  pg-boss@12.40.0(@opentelemetry/api@1.10.0):
+  pg-boss@12.41.0(@opentelemetry/api@1.10.0):
     dependencies:
       '@opentelemetry/api': 1.10.0
-      cron-parser: 5.10.6
+      cron-parser: 5.10.7
       pg: 8.23.1
       rrule-temporal: 2.3.1
       serialize-error: 13.1.0

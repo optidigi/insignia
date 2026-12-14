@@ -27,7 +27,7 @@
     "astro": "7.5.0",
     "aws4fetch": "1.0.20",
     "pg": "8.23.1",
-    "pg-boss": "12.40.0",
+    "pg-boss": "12.41.0",
     "preact": "11.3.0",
     "@insignia/ui-localization": "workspace:*",
     "@insignia/ui-visualizer": "workspace:*"
