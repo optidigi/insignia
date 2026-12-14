@@ -106,7 +106,7 @@ test('Free: no notice while a live product holds Free, nor when this product is 
 
 test('a paid plan shows no Free notice, even with a pending change to Free', { timeout: 30000 }, async (t) => {
   const { freeProductId: _id, freeProductDeleted: _deleted, ...rest } = freePlan({ freeProductId: null });
-  const standard = { ...rest, plan: { name: 'Insignia Standard', monthlyAmount: '49.99' } };
+  const standard: BillingView = { ...rest, plan: { name: 'Insignia Standard', monthlyAmount: '49.99' } };
   let billing: BillingView = standard;
   const { f, billingReads } = await openPublished(t, () => billing);
   await settled(f.page, billingReads);
