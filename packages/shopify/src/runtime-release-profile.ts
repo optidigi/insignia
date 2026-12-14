@@ -4,6 +4,7 @@ export type RuntimeReleaseProfileName =
   | 'prod-staging7-b9374691-20261213'
   | 'prod-staging6-3280e251-20261213'
   | 'prod-staging5-33e9328b-20261211'
+  | 'staging-insignia-staging-8-959c9972'
   | 'staging-insignia-staging-7-b9374691'
   | 'staging-insignia-staging-6-3280e251'
   | 'staging-insignia-staging-5-6a32f870'
@@ -111,6 +112,15 @@ const profiles = Object.freeze({
     activeVersionRef: '1291182505985',
     functionsSourceCommit: '47527babe77a8db745a7f0cb03ad9e0cea787a07',
     app: PRODUCTION_APP,
+  }),
+  /** "Insignia Staging" version `insignia-staging-8-959c9972`: main 959c9972 (#975, API 2026-10). Functions built at
+   * 2026-10 (new Function modules), webhooks at 2026-10 plus `products/delete`, and the theme extension rebuilt from
+   * the 959c9972 CI build with translated block schemas. */
+  'staging-insignia-staging-8-959c9972': Object.freeze({
+    name: 'staging-insignia-staging-8-959c9972' as const,
+    activeVersionRef: '1295007547393',
+    functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
+    app: SHOPIFY_APPS.staging,
   }),
   /** "Insignia Staging" version `insignia-staging-7-b9374691`: Staging 6 with the theme extension rebuilt from
    * main b9374691 (#947 unsupported-Market refusal wins over sold-out Customise); Functions and app configuration

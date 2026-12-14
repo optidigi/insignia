@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import type { ActiveQuoteTenant } from '@insignia/application';
 import { type PrimaryMarketSnapshot, resolveRuntimeReleaseProfile } from '@insignia/shopify';
@@ -326,6 +327,43 @@ test('the Staging 7 rebind keeps the Staging 6 record except its version and adm
   // Neither record is the digest-pinned Staging 5 one, so a lagging record or profile is an outage, not a refusal.
   await assert.rejects(() => admit(staging6V2, staging7), outage);
   await assert.rejects(() => admit(rebind, staging6), outage);
+});
+
+test('the Staging 8 rebind moves the version and Function source together and admits EUR only under Staging 8', async () => {
+  const staging7 = resolveRuntimeReleaseProfile('staging-insignia-staging-7-b9374691');
+  const staging8 = resolveRuntimeReleaseProfile('staging-insignia-staging-8-959c9972');
+  // The Staging 7 record as deployed on 13 December 2026 (infra #63), and its planned rebind to Staging 8. Staging 8
+  // runs new Functions (959c9972, API 2026-10), so both release fields move; qualifiedAt and evidenceRef stay.
+  const staging7V2 = { ...staging5V2, activeVersionRef: staging7.activeVersionRef };
+  const rebind = {
+    ...staging7V2,
+    activeVersionRef: staging8.activeVersionRef,
+    functionsSourceCommit: staging8.functionsSourceCommit,
+  };
+  assert.notEqual(staging8.functionsSourceCommit, staging7.functionsSourceCommit);
+  assert.deepEqual(parseEurQualification(JSON.stringify(rebind)), rebind);
+  const digest = (record: typeof staging7V2) =>
+    createHash('sha256')
+      .update(JSON.stringify(parseEurQualification(JSON.stringify(record))))
+      .digest('hex');
+  assert.equal(digest(staging7V2), '8791e78e6430e92a1855d6cea8e927ec2735e60178d2627549bb613dfe4cb490');
+  assert.equal(digest(rebind), '0887e8268f1f6f2535d7169619883d430ef1b14660f6e9270b165f0546177a37');
+  const fresh = { ...stagingSnapshot, observedAt: '2026-12-14T15:59:00Z', freshUntil: '2026-12-14T16:04:00Z' };
+  const admit = (record: typeof staging7V2, expectedRelease: typeof staging8 | typeof staging7) =>
+    createLeanPrimaryMarketAdmission({
+      scope: stagingTenant,
+      active: async () => ({ ...authority, ...stagingTenant, shopifyShopId: fresh.shopifyShopId }),
+      observe: async () => fresh,
+      clock: () => new Date('2026-12-14T16:00:00Z'),
+      eurQualification: parseEurQualification(JSON.stringify(record)),
+      expectedRelease,
+    }).assertSupported(stagingTarget);
+  await admit(rebind, staging8);
+  await admit(staging7V2, staging7);
+  // A lagging record or profile is an outage, and so is a rebind that moves only the version.
+  await assert.rejects(() => admit(staging7V2, staging8), outage);
+  await assert.rejects(() => admit(rebind, staging7), outage);
+  await assert.rejects(() => admit({ ...staging7V2, activeVersionRef: staging8.activeVersionRef }, staging8), outage);
 });
 
 test('the production Staging 7 rebind keeps the production record except its version and admits EUR only under it', async () => {

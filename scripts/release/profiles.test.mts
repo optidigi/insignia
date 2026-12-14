@@ -42,8 +42,9 @@ import {
 import { createReleaseVerificationServer } from './server.mts';
 import { object, required, text } from './validation.mts';
 
-test('every existing Function build names 2026-07; a build must name an accepted version', () => {
-  for (const [name, build] of Object.entries(FUNCTION_BUILDS)) assert.equal(functionApiVersion(build), '2026-07', name);
+test('every Function build before the 2026-10 build names 2026-07; a build must name an accepted version', () => {
+  for (const [name, build] of Object.entries(FUNCTION_BUILDS))
+    assert.equal(functionApiVersion(build), name === 'apiVersion202610Functions' ? '2026-10' : '2026-07', name);
   assert.equal(functionApiVersion({ ...FUNCTION_BUILDS.rustRefreshFunctions, apiVersion: '2026-10' }), '2026-10');
   assert.throws(() => functionApiVersion({ ...FUNCTION_BUILDS.rustRefreshFunctions, apiVersion: '2027-01' }));
   const { apiVersion: _, ...unnamed } = FUNCTION_BUILDS.rustRefreshFunctions;
@@ -122,15 +123,19 @@ test('the dependency refresh selects the exact new Function build and retains th
   );
 });
 
-test('the current Function source pins 2026-10 Wasm for the released input queries, which no profile runs yet', () => {
+test('the current Function source is the apiVersion202610Functions build: 2026-10 Wasm for the released input queries', () => {
   const query = (path: string) =>
     createHash('sha256')
       .update(readFileSync(new URL(`../../${path}`, import.meta.url)))
       .digest('hex');
+  assert.equal(CURRENT_FUNCTION_BUILD, FUNCTION_BUILDS.apiVersion202610Functions);
   assert.equal(functionApiVersion(CURRENT_FUNCTION_BUILD), '2026-10');
-  // As in #783: no merge commit or released Function modules yet; the profile that releases it adds a build entry.
-  assert.deepEqual(Object.keys(CURRENT_FUNCTION_BUILD).sort(), ['apiVersion', 'transform', 'validation']);
-  assert.ok(!(Object.values(FUNCTION_BUILDS) as object[]).includes(CURRENT_FUNCTION_BUILD));
+  // #975's merge commit; the modules are insignia-staging-8-959c9972's, read back from App Management on 14 December.
+  assert.equal(CURRENT_FUNCTION_BUILD.sourceCommit, '959c997295e4a395192d77610bc30f29377b94ef');
+  assert.deepEqual(
+    [CURRENT_FUNCTION_BUILD.targetModules.transform.moduleId, CURRENT_FUNCTION_BUILD.targetModules.validation.moduleId],
+    ['7c638c18-43a5-4a72-9003-711d87051540', '43d2101a-8a26-452e-a061-b7c9bd5b11c9'],
+  );
   assert.equal(
     CURRENT_FUNCTION_BUILD.transform.wasmSha256,
     '81b9730819d42db36de2befc5af143a037d96fef29f2f529976879dc9bd19aad',
@@ -153,9 +158,12 @@ test('the current Function source pins 2026-10 Wasm for the released input queri
       CURRENT_FUNCTION_BUILD[kind].inputQuerySha256,
       FUNCTION_BUILDS.rustRefreshFunctions[kind].inputQuerySha256,
     );
-    // A profile for these bytes needs a FUNCTION_BUILDS entry with the released version's modules.
-    for (const build of Object.values(FUNCTION_BUILDS))
+    // New bytes are a new build: no earlier build may share its Wasm or its Function modules.
+    for (const build of Object.values(FUNCTION_BUILDS)) {
+      if (build === CURRENT_FUNCTION_BUILD) continue;
       assert.notEqual(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
+      assert.notEqual(CURRENT_FUNCTION_BUILD.targetModules[kind].moduleId, build.targetModules[kind].moduleId);
+    }
   }
 });
 
@@ -591,6 +599,62 @@ test('Insignia Staging version 5 keeps the version 4 app, grants and Function bu
     name,
     activeVersionRef: '1289858547713',
   });
+  const request = {
+    requestId: randomUUID(),
+    binding: {
+      shopId: 'synthetic-tenant',
+      installationGeneration: '1',
+      appClientId: staging.app.appClientId,
+      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+      authorizationEpoch: 0,
+      externalInstallationId: 'gid://shopify/AppInstallation/321',
+    },
+    expectedActiveAppVersionRef: staging.versionId,
+    deadlineMs: Date.now() + 60_000,
+  };
+  assert.deepEqual(parseReleaseVerificationRequest(request, staging.versionId), request);
+  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
+});
+
+test('Insignia Staging version 8 runs the 2026-10 Function build with the version 7 app and grants', () => {
+  const name = 'staging-insignia-staging-8-959c9972';
+  const previous = releaseProfile('staging-insignia-staging-7-b9374691');
+  const staging = releaseProfile(name);
+  assert.deepEqual(staging, {
+    ...previous,
+    versionId: '1295007547393',
+    functions: FUNCTION_BUILDS.apiVersion202610Functions,
+  });
+  assert.equal(staging.functions, FUNCTION_BUILDS.apiVersion202610Functions);
+  assert.equal(functionApiVersion(staging.functions), '2026-10');
+  // Staging 7 and every production profile keep the 47527bab Functions at 2026-07.
+  assert.equal(previous.functions, FUNCTION_BUILDS.rustRefreshFunctions);
+  for (const production of [
+    'prod-staging7-b9374691-20261213',
+    'prod-staging6-3280e251-20261213',
+    'prod-staging5-33e9328b-20261211',
+  ]) {
+    const profile = releaseProfile(production);
+    assert.equal(profile.functions, FUNCTION_BUILDS.productionStaging5Functions, production);
+    assert.equal(functionApiVersion(profile.functions), '2026-07', production);
+    assert.equal(profile.functions.sourceCommit, '47527babe77a8db745a7f0cb03ad9e0cea787a07', production);
+    assert.equal(resolveRuntimeReleaseProfile(production).functionsSourceCommit, profile.functions.sourceCommit);
+  }
+  assert.equal(releaseProfile('prod-staging7-b9374691-20261213').versionId, '1293466009601');
+  assert.deepEqual(resolveRuntimeReleaseProfile(name), {
+    ...resolveRuntimeReleaseProfile('staging-insignia-staging-7-b9374691'),
+    name,
+    activeVersionRef: '1295007547393',
+    functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
+  });
+  assertProfileAppIdentity(staging, {
+    SHOPIFY_CLIENT_ID: SHOPIFY_APPS.staging.appClientId,
+    INSIGNIA_SHOPIFY_APP_ID: '454004244481',
+  });
+  assert.throws(
+    () => assertProfileAppIdentity(staging, { SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId }),
+    /release_profile_app_mismatch/,
+  );
   const request = {
     requestId: randomUUID(),
     binding: {
