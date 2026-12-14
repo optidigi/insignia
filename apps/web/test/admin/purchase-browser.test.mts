@@ -1378,7 +1378,8 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   await page.route(`${base}/api/purchases/v1?**`, (route) =>
     route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [view('READY')], nextCursor: null } }),
   );
-  const note = 'Production sheets and artwork downloads are part of Insignia Pro.';
+  const note =
+    'Downloading production sheets and artwork for several orders at once is part of Insignia Pro. Each order’s own sheet and files are on every plan.';
   const hint = page.locator('s-paragraph').filter({ hasText: note });
   const link = page.locator('s-link[href="/admin/settings/billing"]');
   const noteId = 'orders-production-tools-note';

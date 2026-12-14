@@ -9,7 +9,7 @@
     "selectionActions": "Selected order actions",
     "productionSheets": "Production sheets",
     "downloadArtwork": "Download artwork",
-    "productionToolsProOnly": "Production sheets and artwork downloads are part of Insignia Pro.",
+    "productionToolsProOnly": "Downloading production sheets and artwork for several orders at once is part of Insignia Pro. Each order’s own sheet and files are on every plan.",
     "seePlansInBilling": "See plans in Billing",
     "clearSelection": "Clear selection",
     "clearFilters": "Clear filters",
