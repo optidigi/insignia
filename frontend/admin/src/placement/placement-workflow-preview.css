@@ -1942,3 +1942,28 @@
   gap: 4px;
   flex: none;
 }
+
+/* The product route stacks the host's notices (store setup, refusals, publication state) above the editor. The editor
+   takes the height they leave, so the canvas controls (zoom, Measure image) stay in view with or without a notice.
+   `.placement-workflow-content` is `display: contents`, so its children are items of `.placement-workflow`. */
+@media (min-width: 801px) {
+  .product-editor-host {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  .product-editor-host > *,
+  .product-editor-host .placement-workflow-content > * {
+    flex: none;
+  }
+  .product-editor-host > .placement-workflow {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .product-editor-host .placement-workflow .placement-editor {
+    flex: 1 1 0;
+    height: auto;
+  }
+}
