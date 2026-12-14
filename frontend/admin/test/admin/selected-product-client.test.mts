@@ -518,8 +518,10 @@ test('a publication validation rejection is durably fenced before local custody 
 });
 
 // A new store getting ready (STORE_PREPARING) is the same no-effect refusal: the merchant publishes again later.
-// Free's taken product slot (FREE_PRODUCT_TAKEN) is too: the merchant chooses this product for Free or upgrades.
-for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_INTERRUPTED', 'FREE_PRODUCT_TAKEN'])
+// The plan refusals (Free's taken product slot, a missing plan feature, orders without artwork) are too: the
+// merchant chooses this product for Free, changes the setup or upgrades.
+const planRefusals = ['FREE_PRODUCT_TAKEN', 'PLAN_FEATURE_REQUIRED', 'LOGO_LATER_PLAN_REQUIRED'];
+for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_INTERRUPTED', ...planRefusals])
 test(`a definite first publish refusal (${code}) stays actionable when reconciliation is unavailable`, async () => {
   const f = fixture();
   let saved = false;
@@ -547,6 +549,33 @@ test(`a definite first publish refusal (${code}) stays actionable when reconcili
   await assert.rejects(client.publish(setup), (error) => error === refusal);
   assert.equal(client.hasPending(), false);
 });
+
+// After the command recorded a revision, a later eligibility check refuses without `noEffect`: that publish may have
+// had an effect, so its custody stays until reconciliation settles it.
+for (const code of planRefusals)
+  test(`a ${code} refusal without noEffect keeps custody when reconciliation is unavailable`, async () => {
+    const f = fixture();
+    let saved = false;
+    const refusal = Object.assign(new Error('Plan refusal after the command'), { status: 422, code });
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      newKey: () => key,
+      request: async (path, init) => {
+        if (path.endsWith('preferences')) return preferences;
+        if (init?.method === 'PUT') {
+          saved = true;
+          return { kind: 'saved', draftVersion: '2' };
+        }
+        if (init && JSON.parse(String(init.body)).action === 'reconcile') throw new Error('Reconciliation unavailable');
+        if (init) throw refusal;
+        return configView(saved ? '2' : '1');
+      },
+    });
+    await client.load();
+    await assert.rejects(client.publish(setup), (error) => error === refusal);
+    assert.equal(client.hasPending(), true);
+  });
 
 test('a first publish refusal preserves the scrubbed intent when reconciliation denies access', async () => {
   const f = fixture();

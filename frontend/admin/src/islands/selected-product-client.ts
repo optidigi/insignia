@@ -675,8 +675,10 @@ export function createSelectedProductClient(input: {
           } catch {
             // A rejected duplicate cannot prove a concurrent original did not commit. Keep custody until the barrier settles.
             const rejection = configRejectionFrom(error);
-            // A preflight refusal is final for a new publication key with no recorded acceptance. Free's taken
-            // product slot is one too: refused before the command or inside its transaction, it publishes nothing.
+            // A preflight refusal is final for a new publication key with no recorded acceptance. So is a plan
+            // refusal (Free's taken product slot, a missing plan feature, orders without artwork) marked noEffect:
+            // refused before the command or inside its transaction, it publishes nothing. The same codes after the
+            // command recorded a revision carry no noEffect and keep custody.
             // A resumed key or known revision still needs the durable barrier.
             if (
               !resumed &&
@@ -686,7 +688,9 @@ export function createSelectedProductClient(input: {
                   (rejection.code === 'PUBLICATION_UNAVAILABLE' ||
                     rejection.code === 'STORE_PREPARING' ||
                     rejection.code === 'STORE_SETUP_INTERRUPTED' ||
-                    rejection.code === 'FREE_PRODUCT_TAKEN') &&
+                    rejection.code === 'FREE_PRODUCT_TAKEN' ||
+                    rejection.code === 'PLAN_FEATURE_REQUIRED' ||
+                    rejection.code === 'LOGO_LATER_PLAN_REQUIRED') &&
                   'noEffect' in error &&
                   error.noEffect === true))
             )
