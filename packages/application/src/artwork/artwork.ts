@@ -154,11 +154,13 @@ export class ArtworkError extends Error {
     super(`Artwork: ${code}`);
   }
 }
-/** The stored reason for a terminal inspection failure: a buyer-actionable one when the inspector named it (#445). */
+/** Inspector reasons the buyer can act on: over the pixel limits (#445), or too heavy to decode within them. */
+const BUYER_REJECTION_REASONS = ['DIMENSIONS_TOO_LARGE', 'TOO_LARGE_TO_PROCESS'] as const;
+/** The stored reason for a terminal inspection failure: a buyer-actionable one when the inspector named it. */
 const rejectionReason = (error: unknown) =>
-  error && typeof error === 'object' && 'reason' in error && error.reason === 'DIMENSIONS_TOO_LARGE'
-    ? 'DIMENSIONS_TOO_LARGE'
-    : 'INSPECTION_REJECTED';
+  (error && typeof error === 'object' && 'reason' in error
+    ? BUYER_REJECTION_REASONS.find((reason) => reason === error.reason)
+    : undefined) ?? 'INSPECTION_REJECTED';
 const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const datePlus = (now: Date, ms: number) => new Date(now.getTime() + ms);
 const missing = (error: unknown) =>

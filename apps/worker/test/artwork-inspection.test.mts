@@ -128,11 +128,81 @@ isolatedTest('cgroup memory and whole-unit wall/CPU limits kill misbehaving nati
   const { runArtworkSandbox } = await import('../dist/artwork/sandbox.js');
   for (const mode of ['memory', 'cpu', 'hang']) {
     const start = Date.now();
-    await assert.rejects(runArtworkSandbox('isolation-probe.js', Buffer.from(JSON.stringify({ mode }))), {
-      code: 'REJECTED',
-    });
+    await assert.rejects(
+      runArtworkSandbox('isolation-probe.js', Buffer.from(JSON.stringify({ mode }))),
+      (error: Record<string, unknown>) => {
+        assert.equal(error.code, 'REJECTED');
+        // Only the memory kill is a "too large to process" outcome; CPU and wall-clock kills stay generic.
+        assert.equal(error.reason, mode === 'memory' ? 'TOO_LARGE_TO_PROCESS' : undefined, mode);
+        return true;
+      },
+    );
     assert.ok(Date.now() - start < 12500, `${mode} did not terminate promptly`);
   }
+});
+/**
+ * Valid images at the 40 MP limit, generated rather than committed. Each stays under 5 MiB. The comments give
+ * the peak per-job cgroup memory measured on 14 Dec 2026 (spec §12.2).
+ */
+let fixtures: Promise<{ heavy: Record<string, Buffer>; baseline: Record<string, Buffer> }> | undefined;
+function nearLimitFixtures() {
+  fixtures ??= (async () => {
+    const { default: sharp } = await import('sharp');
+    const side = 6324; // 39.99 MP
+    // A coarse noise tile scaled up: real decoder work, yet each file stays well under 5 MiB.
+    const noise = Buffer.alloc(64 * 64 * 4);
+    for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) >>> 24;
+    const tile = (channels: 3 | 4) =>
+      sharp(noise.subarray(0, 64 * 64 * channels), { raw: { width: 64, height: 64, channels } }).resize(side, side, {
+        kernel: 'nearest',
+      });
+    // Convert the small tile, then scale in CMYK: converting 40 MP through the colour profile takes ~20 s.
+    const cmykTile = await tile(3).resize(64, 64).toColourspace('cmyk').jpeg().toBuffer();
+    const cmyk = () =>
+      sharp(cmykTile).pipelineColourspace('cmyk').resize(side, side, { kernel: 'nearest' }).toColourspace('cmyk');
+    return {
+      // Decoders that hold the whole image besides the raw output: all killed under the former 256 MiB.
+      heavy: {
+        'progressive JPEG 4:4:4': await tile(3).jpeg({ progressive: true, chromaSubsampling: '4:4:4' }).toBuffer(), // ~380 MiB
+        'progressive CMYK JPEG': await cmyk().jpeg({ progressive: true }).toBuffer(), // ~465 MiB
+        'interlaced RGBA PNG': await tile(4).png({ progressive: true }).toBuffer(), // ~328 MiB
+        'interlaced 16-bit RGBA PNG': await tile(4).toColourspace('rgb16').png({ progressive: true }).toBuffer(), // ~488 MiB, the heaviest
+      },
+      baseline: {
+        'CMYK JPEG': await cmyk().jpeg().toBuffer(), // ~160 MiB
+        '16-bit RGBA PNG': await tile(4).toColourspace('rgb16').png().toBuffer(), // ~210 MiB
+      },
+    };
+  })();
+  return fixtures;
+}
+isolatedTest('valid images at the pixel limit pass inspection within the per-job memory budget', async () => {
+  const { default: sharp } = await import('sharp');
+  const { heavy, baseline } = await nearLimitFixtures();
+  for (const [name, source] of Object.entries({ ...heavy, ...baseline })) {
+    const metadata = await sharp(source).metadata();
+    assert.ok(source.length <= 5 * 1024 * 1024, `${name} must be a valid upload size`);
+    assert.equal(metadata.isProgressive ?? false, !!/progressive|interlaced/.exec(name), name);
+    if (/CMYK/.test(name)) assert.equal(metadata.space, 'cmyk', name);
+    if (/16-bit/.test(name)) assert.equal(metadata.depth, 'ushort', name);
+    const result = await inspectArtwork(source);
+    assert.deepEqual([result.width, result.height], [6324, 6324], name);
+    assert.equal(result.originalSha256, createHash('sha256').update(source).digest('hex'), name);
+    assert.equal((await sharp(result.preview).metadata()).width, 512, name);
+  }
+});
+isolatedTest('under the former 256 MiB budget those valid images are killed, and say so honestly', async () => {
+  for (const [name, source] of Object.entries((await nearLimitFixtures()).heavy))
+    await assert.rejects(
+      runArtworkSandbox('child.js', source, undefined, { memoryMaxMiB: 256 }),
+      { code: 'REJECTED', reason: 'TOO_LARGE_TO_PROCESS' },
+      name,
+    );
+});
+isolatedTest('a test budget can only lower the per-job memory limit', async () => {
+  const { ARTWORK_JOB_MEMORY_MAX_MIB } = await import('../dist/artwork/sandbox.js');
+  for (const memoryMaxMiB of [ARTWORK_JOB_MEMORY_MAX_MIB + 1, 4096, 0, 1.5])
+    await assert.rejects(runArtworkSandbox('child.js', svg, undefined, { memoryMaxMiB }), { code: 'UNAVAILABLE' });
 });
 isolatedTest('abort cancels isolated work and never returns success', async () => {
   const { runArtworkSandbox } = await import('../dist/artwork/sandbox.js');
