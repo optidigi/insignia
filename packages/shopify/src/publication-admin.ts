@@ -1,7 +1,8 @@
-/** Fixed 2026-07 Admin documents for the app-owned fields consumed by both v2 Functions. */
+/** Fixed Admin documents (API 2026-10, spec §6.10) for the app-owned fields consumed by both v2 Functions. */
+import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 
-export const PUBLICATION_ADMIN_API_VERSION = '2026-07' as const;
+export const PUBLICATION_ADMIN_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export type PublicationField = 'public_config' | 'registration' | 'policy';
 export type PublicationTenant = {
   shopId: string;
@@ -82,7 +83,7 @@ export const FUNCTION_VALIDATION_BLOCK = `mutation InsigniaBlockOwnedValidation(
     userErrors { code }
   }
 }`;
-/** 2026-07 has no cartTransformUpdate: blocking is turned on by replacing the deployment. */
+/** Neither 2026-07 nor 2026-10 has cartTransformUpdate: blocking is turned on by replacing the deployment. */
 export const FUNCTION_TRANSFORM_DELETE = `mutation InsigniaDeleteOwnedTransform($id: ID!) {
   cartTransformDelete(id: $id) {
     deletedId
@@ -529,13 +530,16 @@ export function createPublicationAdminHttpTransport(config: {
             if (!approved) return fail('not_dispatched');
           }
           sent = true;
-          const response = await fetchImpl(`https://${credential.shopDomain}/admin/api/2026-07/graphql.json`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-shopify-access-token': credential.accessToken },
-            body,
-            signal: controller.signal,
-            redirect: 'error',
-          });
+          const response = await fetchImpl(
+            `https://${credential.shopDomain}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-shopify-access-token': credential.accessToken },
+              body,
+              signal: controller.signal,
+              redirect: 'error',
+            },
+          );
           if (expired) {
             void response.body?.cancel().catch(() => {});
             return fail('network_or_timeout');

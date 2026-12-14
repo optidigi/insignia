@@ -83,7 +83,7 @@ test('presentation transport uses pinned read-only query and rejects revoked aut
     shop: 'fixture.myshopify.com',
     accessToken: 'synthetic',
     fetchImpl: async (url, init) => {
-      expect(url).toBe('https://fixture.myshopify.com/admin/api/2026-07/graphql.json');
+      expect(url).toBe('https://fixture.myshopify.com/admin/api/2026-10/graphql.json');
       request = init;
       return new Response(JSON.stringify({ data: { order } }));
     },

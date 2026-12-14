@@ -32,6 +32,7 @@ import {
   assertProfileAppIdentity,
   CURRENT_FUNCTION_BUILD,
   FUNCTION_BUILDS,
+  functionApiVersion,
   releaseProfile,
   releaseProfileNames,
   SHOPIFY_APPS,
@@ -39,6 +40,10 @@ import {
 import { createReleaseVerificationServer } from './server.mts';
 import { object, required, text } from './validation.mts';
 
+test('every existing Function build was built at 2026-07; a build that names its API version keeps it', () => {
+  for (const [name, build] of Object.entries(FUNCTION_BUILDS)) assert.equal(functionApiVersion(build), '2026-07', name);
+  assert.equal(functionApiVersion({ ...FUNCTION_BUILDS.rustRefreshFunctions, apiVersion: '2026-10' }), '2026-10');
+});
 test('a profile holds only what the per-shop verifier compares a store against', () => {
   for (const name of releaseProfileNames()) {
     const profile = releaseProfile(name);

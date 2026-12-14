@@ -554,7 +554,7 @@ for (const releaseMode of [
             },
           });
         }
-        assert.equal(address, `https://${shop}/admin/api/2026-07/graphql.json`);
+        assert.equal(address, `https://${shop}/admin/api/2026-10/graphql.json`);
         // A publish that provisions signing must adopt the signing exchange's grant, not reuse its revoked one.
         if (
           new Headers(required(init).headers).get('x-shopify-access-token') !== `synthetic-online-grant-${sdkExchanges}`

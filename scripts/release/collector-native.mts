@@ -40,7 +40,7 @@ import { collectFreshTrustedRelease, recordPhaseName } from './collector.mts';
 import { createOwnerHttps } from './owner-https.mts';
 import { VERIFIER_STATE } from './paths.mts';
 import { readPrivatePacket } from './private-pipe.mts';
-import { releaseProfile } from './profiles.mts';
+import { functionApiVersion, releaseProfile } from './profiles.mts';
 import { currentTenantBinding } from './tenant-binding.mts';
 
 const NATIVE_PARENT = VERIFIER_STATE;
@@ -257,6 +257,10 @@ async function main() {
             observationVersion: 2,
             transformInputQuerySha256: profile.functions.transform.inputQuerySha256,
             validationInputQuerySha256: profile.functions.validation.inputQuerySha256,
+            apiVersions: {
+              transform: functionApiVersion(profile.functions),
+              validation: functionApiVersion(profile.functions),
+            },
           });
         },
         append: (input: unknown) =>

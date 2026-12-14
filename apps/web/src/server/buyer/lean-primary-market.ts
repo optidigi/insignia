@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
-import { BuyerRejectedError, type MarketRefusalReason, type QuoteAuthorityPorts } from '@insignia/application';
 import {
-  PRIMARY_MARKET_API_VERSION,
+  BuyerRejectedError,
+  isAcceptedShopifyApiVersion,
+  type MarketRefusalReason,
+  type QuoteAuthorityPorts,
+} from '@insignia/application';
+import {
   PRIMARY_MARKET_FRESHNESS_MS,
   type PrimaryMarketSnapshot,
   resolveRuntimeReleaseProfile,
@@ -307,7 +311,7 @@ export function createLeanPrimaryMarketAdmission(input: {
         freshUntil = Date.parse(observed.freshUntil),
         at = now();
       if (
-        observed.sourceApiVersion !== PRIMARY_MARKET_API_VERSION ||
+        !isAcceptedShopifyApiVersion(observed.sourceApiVersion) ||
         observed.shopId !== input.scope.shopId ||
         observed.installationGeneration !== input.scope.installationGeneration ||
         observed.shopifyShopId !== before.shopifyShopId ||

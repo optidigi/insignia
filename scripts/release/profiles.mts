@@ -282,6 +282,12 @@ const productionStaging5Functions = {
     },
   },
 };
+/** The Shopify Functions API version a build was made for (its extensions' `api_version`). Builds that do not
+ * name one were all built at 2026-07, before the move to 2026-10 (spec §6.10); a later build names its version.
+ * The release record and Function ownership compare what Shopify reports against this value. */
+export function functionApiVersion(build: { readonly sourceCommit: string; readonly apiVersion?: string }): string {
+  return build.apiVersion ?? '2026-07';
+}
 /** Every reviewed Function build a profile can name. */
 export const FUNCTION_BUILDS = {
   originalFunctions,

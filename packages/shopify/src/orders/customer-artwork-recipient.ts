@@ -1,3 +1,4 @@
+import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 
 type Credential = Awaited<ReturnType<AdminCredentialSource['acquire']>>;
@@ -32,14 +33,17 @@ export function createCustomerArtworkRecipientReader(input: {
       )
         return null;
       try {
-        const response = await fetchImpl(`https://${credential.shopDomain}/admin/api/2026-07/graphql.json`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': credential.accessToken },
-          body: JSON.stringify({ query, variables: { id: target.orderId } }),
-          redirect: 'error',
-          cache: 'no-store',
-          signal: AbortSignal.timeout(10000),
-        });
+        const response = await fetchImpl(
+          `https://${credential.shopDomain}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': credential.accessToken },
+            body: JSON.stringify({ query, variables: { id: target.orderId } }),
+            redirect: 'error',
+            cache: 'no-store',
+            signal: AbortSignal.timeout(10000),
+          },
+        );
         if (!response.ok || !response.body) return null;
         const reader = response.body.getReader();
         const chunks: Uint8Array[] = [];

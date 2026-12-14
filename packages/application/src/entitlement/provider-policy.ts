@@ -129,6 +129,7 @@ export function projectEntitlement(
           age >= 0 &&
           age <= config.maxAgeMs &&
           snapshot.schemaVersion === 'm4-active-subscription-v1' &&
+          // Partner API snapshots stay on 2026-07 while Admin requests use 2026-10 (spec §6.10).
           snapshot.sourceApiVersion === '2026-07' &&
           snapshot.appId === context.appId &&
           snapshot.shopId === context.shopId &&

@@ -1,7 +1,8 @@
+import { type AcceptedShopifyApiVersion, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlTransient, transientStatus } from './admin-deadline.js';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 
-export const SHOP_CONTEXT_API_VERSION = '2026-07' as const;
+export const SHOP_CONTEXT_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export const SHOP_CONTEXT_FRESHNESS_MS = 5 * 60 * 1000;
 const QUERY = 'query InsigniaShopContext { shop { id currencyCode ianaTimezone } }';
 const MAX_BODY_BYTES = 32 * 1024;
@@ -12,7 +13,7 @@ export type ShopContextSnapshot = {
   shopifyShopId: string;
   shopCurrency: string;
   ianaTimezone: string;
-  sourceApiVersion: typeof SHOP_CONTEXT_API_VERSION;
+  sourceApiVersion: AcceptedShopifyApiVersion;
   observedAt: string;
   freshUntil: string;
 };

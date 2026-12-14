@@ -1,7 +1,8 @@
+import { type AcceptedShopifyApiVersion, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlTransient, transientStatus, withAdminDeadline } from './admin-deadline.js';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 
-export const PRIMARY_MARKET_API_VERSION = '2026-07' as const;
+export const PRIMARY_MARKET_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export const PRIMARY_MARKET_FRESHNESS_MS = 5 * 60 * 1000;
 const QUERY = `query LeanPrimaryMarket($after: String) {
   shop { id currencyCode }
@@ -22,7 +23,7 @@ export type PrimaryMarketSnapshot = {
   shopCurrency: string;
   primaryMarketId: string;
   countryCodes: string[];
-  sourceApiVersion: typeof PRIMARY_MARKET_API_VERSION;
+  sourceApiVersion: AcceptedShopifyApiVersion;
   observedAt: string;
   freshUntil: string;
 };

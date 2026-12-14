@@ -1,5 +1,10 @@
-/** Admin GraphQL 2026-07, requiring read_products. Contextual prices resolve active Markets only. */
-export const CONTEXTUAL_PRICING_API_VERSION = '2026-07' as const;
+import {
+  type AcceptedShopifyApiVersion,
+  isAcceptedShopifyApiVersion,
+  SHOPIFY_ADMIN_API_VERSION,
+} from '@insignia/application';
+/** Admin GraphQL 2026-10 (spec §6.10), requiring read_products. Contextual prices resolve active Markets only. */
+export const CONTEXTUAL_PRICING_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export const CONTEXTUAL_PRICING_BATCH_SIZE = 25;
 export const CONTEXTUAL_PRICING_MAX_VARIANTS = 100;
 export const CONTEXTUAL_PRICING_FRESHNESS_MS = 5 * 60 * 1000;
@@ -34,7 +39,8 @@ export type VariantContextSnapshot = {
   context: { country: string };
   amount: string;
   currencyCode: string;
-  sourceApiVersion: typeof CONTEXTUAL_PRICING_API_VERSION;
+  /** New snapshots carry the request version; one observed at an earlier accepted version stays valid. */
+  sourceApiVersion: AcceptedShopifyApiVersion;
   observedAt: string;
   freshUntil: string;
   correlation: { requestId: string | null };
@@ -398,7 +404,7 @@ export function assertFreshVariantContext(
     snapshot.variantId !== target.variantId ||
     snapshot.context?.country !== target.context.country ||
     snapshot.productIdVerified !== true ||
-    snapshot.sourceApiVersion !== CONTEXTUAL_PRICING_API_VERSION ||
+    !isAcceptedShopifyApiVersion(snapshot.sourceApiVersion) ||
     observedMs > currentMs ||
     currentMs >= freshMs ||
     freshMs - observedMs !== CONTEXTUAL_PRICING_FRESHNESS_MS

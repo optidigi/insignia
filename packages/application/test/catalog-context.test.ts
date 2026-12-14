@@ -58,4 +58,21 @@ describe('quote catalog-context eligibility', () => {
       ),
     ).rejects.toMatchObject({ reason: 'stale' });
   });
+  it('accepts snapshots observed at 2026-07 and at 2026-10, and no other version', async () => {
+    const at07 = { ...price('variant-a'), sourceApiVersion: '2026-07' };
+    const at10 = { ...price('variant-b'), sourceApiVersion: '2026-10' };
+    const result = await resolveFreshCatalogContext(
+      { resolveVariantContext: async () => [at07, at10] },
+      input,
+      () => at,
+    );
+    expect(result.map((x) => x.sourceApiVersion)).toEqual(['2026-07', '2026-10']);
+    await expect(
+      resolveFreshCatalogContext(
+        { resolveVariantContext: async () => [at07, { ...at10, sourceApiVersion: '2027-01' }] },
+        input,
+        () => at,
+      ),
+    ).rejects.toMatchObject({ reason: 'invalid' });
+  });
 });

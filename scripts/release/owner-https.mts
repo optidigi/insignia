@@ -43,7 +43,8 @@ export function createOwnerHttps({
 }) {
   releaseProfile(profileName);
   assert.ok(typeof shop === 'string' && SHOP_DOMAIN.test(shop));
-  const ADMIN = `https://${shop}/admin/api/2026-07/graphql.json`;
+  // Admin API version policy: spec §6.10 (SHOPIFY_ADMIN_API_VERSION in @insignia/application).
+  const ADMIN = `https://${shop}/admin/api/2026-10/graphql.json`;
   const OAUTH = `https://${shop}/admin/oauth/access_token`;
   let oauthCalls = 0,
     adminCalls = 0;

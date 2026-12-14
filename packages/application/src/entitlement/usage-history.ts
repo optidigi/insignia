@@ -116,6 +116,7 @@ export function normalizeCurrentCycleUsageHistory(
     !/^gid:\/\/shopify\/Shop\/[1-9][0-9]{0,39}$/.test(installation.providerShopId) ||
     !instant(installation.activatedAt) ||
     current.schemaVersion !== 'm4-active-subscription-v1' ||
+    // Partner API reads stay on 2026-07 while Admin requests use 2026-10 (spec §6.10).
     current.sourceApiVersion !== '2026-07' ||
     range.sourceApiVersion !== '2026-07'
   )
@@ -227,6 +228,7 @@ export function normalizeCurrentCycleUsageHistory(
         {
           kind: 'PAID',
           policy: { ...binding.policy },
+          // A stored identifier qualified at Partner 2026-07 (spec §6.10): never renamed.
           cycleId: `partner-2026-07:${current.appId.split('/').at(-1)}:${current.shopId.split('/').at(-1)}:${cycle.startTime}/${cycle.endTime}`,
           cycle: { startsAt: cycle.startTime, endsAt: cycle.endTime },
           startsAt,

@@ -1,3 +1,4 @@
+import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { withAdminDeadline } from '../admin-deadline.js';
 export type OrderPresentationTarget = {
   orderId: string;
@@ -86,17 +87,20 @@ export function createOrderPresentationTransport(input: {
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       return withAdminDeadline(
         async (signal) => {
-          const response = await (input.fetchImpl ?? fetch)(`https://${input.shop}/admin/api/2026-07/graphql.json`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': input.accessToken },
-            body: JSON.stringify({
-              query: Array.isArray(variables.ids)
-                ? `query InsigniaOrderPresentations($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id name } } }`
-                : query,
-              variables,
-            }),
-            signal,
-          });
+          const response = await (input.fetchImpl ?? fetch)(
+            `https://${input.shop}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': input.accessToken },
+              body: JSON.stringify({
+                query: Array.isArray(variables.ids)
+                  ? `query InsigniaOrderPresentations($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id name } } }`
+                  : query,
+                variables,
+              }),
+              signal,
+            },
+          );
           if (!response.ok) throw new OrderPresentationReadError(response.status);
           reader = response.body?.getReader();
           if (!reader) throw new Error('Order presentation response body missing');

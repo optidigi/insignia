@@ -1,3 +1,4 @@
+import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import {
   graphqlInternalError,
   graphqlThrottled,
@@ -85,7 +86,7 @@ type RawProduct = {
   variantsCount?: { count: number; precision: string } | null;
 };
 
-// Product.tags and Product.collections are declared by the pinned Admin 2026-07 schema.
+// Product.tags and Product.collections are declared by the pinned Admin 2026-10 schema.
 const productFields =
   'id title status tags options { id name optionValues { id name } } featuredMedia { preview { image { id url altText width height } } }';
 // Nested list connections are deliberately smaller than detail connections to bound requested query cost.
@@ -96,7 +97,7 @@ const detailMetadata =
 // Every read asks for the same variant fields, so a variant costs the same in each query (#913).
 const variantNode =
   'id title selectedOptions { name value optionValue { swatch { color } } } image { id url altText width height }';
-// Product.variantsCount (Count { count precision }) is declared by the pinned Admin 2026-07 schema; it reports the
+// Product.variantsCount (Count { count precision }) is declared by the pinned Admin 2026-10 schema; it reports the
 // whole-product total so the list can show it while still fetching only the first eight variants.
 const listFields = `${productFields} ${listMetadata} variantsCount { count precision }
   variants(first: 8) { nodes { ${variantNode} } pageInfo { hasNextPage } }`;
@@ -284,8 +285,8 @@ function project(value: RawProduct, maxVariants = 8): CatalogProduct {
   };
 }
 
-// Admin 2026-07 Product.variants is a connection; 250 plus hasNextPage bounds support.
-// https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Product
+// Admin 2026-10 Product.variants is a connection; 250 plus hasNextPage bounds support.
+// https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Product
 const availabilityQuery = `query InsigniaAvailabilityProduct($id: ID!) {
   product(id: $id) { id status variants(first: 250) { nodes { id } pageInfo { hasNextPage } } }
 }`;
@@ -449,12 +450,15 @@ export function createCatalogTransport(input: {
           const body = JSON.stringify({ query, variables });
           let response: Response;
           try {
-            response = await (input.fetchImpl ?? fetch)(`https://${input.shop}/admin/api/2026-07/graphql.json`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': input.accessToken },
-              body,
-              signal,
-            });
+            response = await (input.fetchImpl ?? fetch)(
+              `https://${input.shop}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': input.accessToken },
+                body,
+                signal,
+              },
+            );
           } catch (error) {
             if (signal.aborted) throw error;
             throw new ShopifyAdminUnavailableError('Catalog read failed', 'network');

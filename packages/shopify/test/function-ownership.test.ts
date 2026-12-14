@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
+import type { ExpectedFunctionBuild } from '@insignia/application';
 import { describe, expect, test, vi } from 'vitest';
-import { createFunctionOwnershipReconciler } from '../src/function-ownership.js';
+import { createFunctionOwnershipReconciler, expectedFunctionOwnership } from '../src/function-ownership.js';
 import type { PublicationAdminRequest } from '../src/publication-admin.js';
 import { required } from './fixture-assertions.js';
 
@@ -253,5 +254,82 @@ describe('read-only owned Function reconciliation', () => {
     const unknown = fixture();
     unknown.data.shopifyFunctions.pageInfo.hasNextPage = true;
     expect(await read(unknown)).toMatchObject({ transform: 'unknown', validation: 'unknown', readiness: 'unknown' });
+  });
+});
+
+describe('Function API version follows the release build (2026-07 to 2026-10)', () => {
+  const reportedAt = (transform: string, validation = transform) => {
+    const body = fixture();
+    Object.assign(required(body.data.shopifyFunctions.nodes[0]), { apiVersion: transform, inputQuery: null });
+    Object.assign(required(body.data.shopifyFunctions.nodes[1]), { apiVersion: validation, inputQuery: null });
+    return body;
+  };
+  const build = (apiVersion: string): ExpectedFunctionBuild => {
+    const identity = (kind: 'transform' | 'validation') => ({
+      functionId: `function-${kind}`,
+      handle: `insignia-experimental-v2-${kind}`,
+      apiType: kind === 'transform' ? ('cart_transform' as const) : ('cart_checkout_validation' as const),
+      apiVersion,
+      inputQuerySha256: kind === 'transform' ? expected.transformInputQuerySha256 : expected.validationInputQuerySha256,
+      wasmSha256: (kind === 'transform' ? 'c' : 'd').repeat(64),
+    });
+    return {
+      shopId: tenant.shopId,
+      installationGeneration: tenant.installationGeneration,
+      appClientId: expected.appKey,
+      schemaVersion: 2,
+      sourceCommit: '1'.repeat(40),
+      appVersionRef: 'active-reviewed',
+      devPreviewRef: null,
+      transform: identity('transform'),
+      validation: identity('validation'),
+      targetModules: {
+        transform: { moduleId: 'module-transform', target: 'cart.transform.run', export: 'cart_transform_run' },
+        validation: {
+          moduleId: 'module-validation',
+          target: 'cart.validations.generate.run',
+          export: 'cart_validations_generate_run',
+        },
+      },
+    };
+  };
+  const read = (
+    body: unknown,
+    expectation: Parameters<ReturnType<typeof createFunctionOwnershipReconciler>['read']>[1],
+  ) =>
+    createFunctionOwnershipReconciler({ transport: { execute: async () => ({ status: 200, body }) } }).read(
+      tenant,
+      expectation,
+    );
+
+  test('Functions Shopify reports at 2026-10 are owned when the release build names 2026-10', async () => {
+    const result = await read(reportedAt('2026-10'), expectedFunctionOwnership(expected.appKey, build('2026-10')));
+    expect(result).toMatchObject({ transform: 'present', validation: 'present' });
+    expect(result.observation).toMatchObject({
+      transform: { apiVersion: '2026-10' },
+      validation: { apiVersion: '2026-10' },
+    });
+  });
+  test('Functions at 2026-07 stay owned under a release build that names 2026-07', async () => {
+    expect(
+      await read(reportedAt('2026-07'), expectedFunctionOwnership(expected.appKey, build('2026-07'))),
+    ).toMatchObject({ transform: 'present', validation: 'present' });
+  });
+  test('a Function at a version the release build does not name is not owned', async () => {
+    expect(
+      await read(reportedAt('2026-10', '2026-07'), expectedFunctionOwnership(expected.appKey, build('2026-07'))),
+    ).toMatchObject({ transform: 'unknown', validation: 'present' });
+    expect(
+      await read(reportedAt('2026-07', '2026-10'), expectedFunctionOwnership(expected.appKey, build('2026-10'))),
+    ).toMatchObject({ transform: 'unknown', validation: 'present' });
+  });
+  test('without a release build both supported versions are accepted and no other', async () => {
+    const legacy = { ...expected, observationVersion: 2 as const };
+    expect(await read(reportedAt('2026-07'), legacy)).toMatchObject({ transform: 'present', validation: 'present' });
+    expect(await read(reportedAt('2026-10'), legacy)).toMatchObject({ transform: 'present', validation: 'present' });
+    expect(await read(reportedAt('2027-01', '2026-04'), legacy)).toMatchObject({
+      transform: 'unknown',
+      validation: 'unknown',
+    });
   });
 });
