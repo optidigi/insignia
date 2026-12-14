@@ -56,15 +56,15 @@ describe('complete bundled languages', () => {
   // AdminValueSummary shows `view` and is named by one of these (WCAG 2.5.3, label in name).
   it('keeps the visible summary action inside every accessible name that replaces it', () => {
     for (const language of SUPPORTED_LANGUAGES) {
-      const { t, locale } = createAdminTranslator(language);
-      const visible = t('admin-shell:shared.summary.view').toLocaleLowerCase(locale);
+      const { t } = createAdminTranslator(language);
+      const visible = t('admin-shell:shared.summary.view').toLocaleLowerCase(language);
       for (const name of [
         t('admin-shell:shared.summary.viewAllValues'),
         t('products:summary.viewAllMethods'),
         t('products:summary.viewAllPrintLocations'),
         t('orders:summary.viewAllMethods', { orderLabel: '#1001' }),
       ])
-        expect(name.toLocaleLowerCase(locale), language).toContain(visible);
+        expect(name.toLocaleLowerCase(language), language).toContain(visible);
     }
   });
 
