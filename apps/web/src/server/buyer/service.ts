@@ -34,13 +34,14 @@ import {
   validateLeanConfig,
 } from '@insignia/domain';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
-import type { createArtworkGuestAuthority } from '../artwork/guest.ts';
+import type { ActiveShopLookup, createArtworkGuestAuthority } from '../artwork/guest.ts';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
 import type { FrozenPreviewReader } from '../merchant-preview/read.ts';
 import { publicSelectedSetup } from '../merchant-preview/selected-public.ts';
 import { createConfigCache } from './config-cache.ts';
 import { noteCache, proposalStage } from './diagnostics.ts';
 import { draftCompatibility } from './draft-compatibility.ts';
+import { createEligibilityCache } from './eligibility-cache.ts';
 import { validateBuyerProductionPositions } from './production-position.ts';
 import { createRevisionReads } from './revision-cache.ts';
 
@@ -147,6 +148,7 @@ export function createBuyerServices(input: {
   type Wording = Awaited<ReturnType<DurableCore['preferences']['readWording']>>;
   const revisions = createRevisionReads(input.core.configs, () => +clock());
   const configCache = createConfigCache<{ catalog: CatalogView; wording: Wording | undefined }>(() => +clock());
+  const eligibilityCache = createEligibilityCache<NonNullable<Awaited<ReturnType<ActiveShopLookup>>>>(() => +clock());
   const binding = (scope: BuyerScope, ports = input.ports({ ...scope, kind: 'guest' })) => {
     const value = ports.artwork.replayBinding?.(scope);
     if (!value || !/^[a-f0-9]{64}$/.test(value)) throw new Error('Resource authority missing');
@@ -351,15 +353,18 @@ export function createBuyerServices(input: {
       // unknown shop stays 404. A product without an effective required
       // publication is an ordinary product, an expected answer rather than an
       // error, so storefront pages that list such products log nothing.
-      // Presentation hints never grant purchase authority.
-      const scope = await input.guest.resolveShop(request);
+      // Presentation hints never grant purchase authority. The shop read and the answer are reused for
+      // at most 5 s (eligibility-cache.ts); nothing else reads this cache, and proposal and acceptance
+      // re-read the effective publication.
+      const scope = await input.guest.resolveShop(request, eligibilityCache.shop);
       if (!scope) return notFound();
-      const ordinary = { productId: scope.productId, configured: false };
-      const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
-      if (!revision) return ordinary;
-      const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
-      if (!geometry || geometry.mode !== 'required') return ordinary;
-      return { productId: scope.productId, configured: true };
+      const configured = await eligibilityCache.configured(scope, async () => {
+        const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
+        if (!revision) return false;
+        const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
+        return geometry?.mode === 'required';
+      });
+      return { productId: scope.productId, configured };
     },
     async config(request: Request) {
       const scope = await proposalStage('tenant', () => input.guest.resolve(request));

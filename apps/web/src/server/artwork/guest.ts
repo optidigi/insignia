@@ -12,6 +12,12 @@ type Guest = {
   nonce: string;
   expiresAt: number;
 };
+type ActiveShop = NonNullable<Awaited<ReturnType<DurableCore['tenants']['getShopByDomain']>>>;
+/** Reads (or reuses) the active shop of a signed proxy domain; `read` is the uncached read. */
+export type ActiveShopLookup = (
+  shopDomain: string,
+  read: () => Promise<ActiveShop | null>,
+) => Promise<ActiveShop | null>;
 /** App Proxy proves routing identity; the separate resource capability proves session ownership. */
 export function createArtworkGuestAuthority(input: {
   core: Pick<DurableCore, 'tenants' | 'acceptedQuotes'>;
@@ -28,8 +34,15 @@ export function createArtworkGuestAuthority(input: {
     throw new Error('Guest session duration invalid');
   const digest = (body: string) =>
     createHmac('sha256', input.secret).update('insignia-artwork-guest-v1\0').update(body).digest();
+  /** The shop of a signed proxy domain when its current installation is active. */
+  async function activeShop(shopDomain: string): Promise<ActiveShop | null> {
+    const shop = await input.core.tenants.getShopByDomain(shopDomain);
+    if (!shop) return null;
+    const active = await input.core.tenants.getCurrentAdminInstallation(shop.shopId);
+    return active?.active && active.generation === shop.currentGeneration ? shop : null;
+  }
   /** A signed proxy shop with an active installation and one well-formed product ID; publication is not checked. */
-  async function shopResource(request: Request, expected?: Guest) {
+  async function shopResource(request: Request, expected?: Guest, lookup?: ActiveShopLookup) {
     const url = new URL(request.url);
     const proxy = await input.verifyProxy(url);
     if (!proxy || (expected && expected.shop !== proxy.shop)) return null;
@@ -37,11 +50,9 @@ export function createArtworkGuestAuthority(input: {
     // Storefront custom domains are supported. Guest mutation authority is a private
     // body capability (no ambient cookies); JSON responses expose no cross-origin grant.
     // A caller with that bearer capability has the same authority when Origin is absent.
-    const shop = await input.core.tenants.getShopByDomain(proxy.shop);
+    const shop = await (lookup ? lookup(proxy.shop, () => activeShop(proxy.shop)) : activeShop(proxy.shop));
     if (!shop || (expected && (shop.shopId !== expected.shopId || shop.currentGeneration !== expected.generation)))
       return null;
-    const active = await input.core.tenants.getCurrentAdminInstallation(shop.shopId);
-    if (!active?.active || active.generation !== shop.currentGeneration) return null;
     const productId = expected?.productId ?? url.searchParams.get('productId');
     if (
       !productId ||
@@ -70,10 +81,13 @@ export function createArtworkGuestAuthority(input: {
       if (request.method !== 'GET') return null;
       return scopeOf(await resource(request));
     },
-    /** The signed shop and product of a GET, whether or not the product has an effective publication. */
-    async resolveShop(request: Request) {
+    /**
+     * The signed shop and product of a GET, whether or not the product has an effective publication.
+     * `lookup` may reuse the shop and installation read; only the storefront eligibility hint passes one.
+     */
+    async resolveShop(request: Request, lookup?: ActiveShopLookup) {
       if (request.method !== 'GET') return null;
-      return scopeOf(await shopResource(request));
+      return scopeOf(await shopResource(request, undefined, lookup));
     },
     async issue(request: Request) {
       if (request.method !== 'GET') return null;

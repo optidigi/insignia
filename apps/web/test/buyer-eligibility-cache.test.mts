@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createArtworkGuestAuthority } from '../src/server/artwork/guest.ts';
+import { createEligibilityCache, ELIGIBILITY_CACHE_MS } from '../src/server/buyer/eligibility-cache.ts';
+import { createBuyerServices } from '../src/server/buyer/service.ts';
+import { coreFixture, effectiveRevision } from './http-fixtures.mts';
+
+const START = Date.parse('2026-12-14T12:00:00Z');
+
+/** The real guest authority and buyer service over counted repository reads; only the clock is faked. */
+function storefront() {
+  const state = {
+    now: START,
+    active: true,
+    generation: '1',
+    /** productId → effective revision id; a missing product is ordinary. */
+    published: new Map<string, string>(),
+    /** Revision ids whose geometry is in required mode. */
+    required: new Set<string>(),
+  };
+  const reads = { proxy: 0, shop: 0, installation: 0, effective: 0, geometry: 0 };
+  const core = coreFixture({
+    tenants: {
+      getShopByDomain: async (shopDomain: string) => {
+        reads.shop++;
+        return shopDomain === 'alpha.myshopify.com'
+          ? { shopId: 'tenant', shopDomain, shopifyShopId: null, currentGeneration: state.generation }
+          : null;
+      },
+      getCurrentAdminInstallation: async () => {
+        reads.installation++;
+        return { active: state.active, generation: state.generation, externalInstallationId: null };
+      },
+    },
+    acceptedQuotes: {
+      getEffective: async (shopId: string, productId: string) => {
+        reads.effective++;
+        assert.equal(shopId, 'tenant');
+        const revisionId = state.active ? state.published.get(productId) : undefined;
+        if (!revisionId) return null;
+        const revision = effectiveRevision();
+        return { ...revision, config: { ...revision.config, productId, revisionId } };
+      },
+    },
+    configs: {
+      getRevisionGeometry: async (_shopId: string, revisionId: string) => {
+        reads.geometry++;
+        return {
+          version: 'm5-geometry-v1',
+          contentHash: 'b'.repeat(64),
+          mode: state.required.has(revisionId) ? 'required' : 'optional',
+          value: {},
+        };
+      },
+    },
+  });
+  const guest = createArtworkGuestAuthority({
+    clock: () => state.now,
+    secret: 'synthetic-eligibility-cache',
+    verifyProxy: async (url) => {
+      reads.proxy++;
+      return url.searchParams.get('signature') === 'valid' ? { shop: url.searchParams.get('shop') ?? '' } : null;
+    },
+    core,
+  });
+  const service = createBuyerServices({
+    core,
+    guest,
+    ports: () => {
+      throw new Error('Eligibility cannot authorize a quote');
+    },
+    catalog: async () => {
+      throw new Error('Eligibility makes no catalogue read');
+    },
+    clock: () => new Date(state.now),
+  });
+  const eligibility = (productId: string, extra = '', shop = 'alpha.myshopify.com', signature = 'valid') =>
+    service.eligibility(
+      new Request(
+        `https://app.invalid/v1/eligibility?productId=${productId}&shop=${shop}&signature=${signature}${extra}`,
+      ),
+    );
+  const publish = (productId: string, revisionId: string) => {
+    state.published.set(productId, revisionId);
+    state.required.add(revisionId);
+  };
+  return { state, reads, eligibility, publish };
+}
+
+const dbReads = (reads: ReturnType<typeof storefront>['reads']) =>
+  reads.shop + reads.installation + reads.effective + reads.geometry;
+
+test('a 24-card collection page reads the shop once and each product once; a repeat view reads nothing', async () => {
+  const s = storefront();
+  const products = Array.from({ length: 24 }, (_, i) => String(1001 + i));
+  // Three of the 24 products have a required publication.
+  s.publish('1001', 'rev-a');
+  s.publish('1005', 'rev-b');
+  s.publish('1010', 'rev-c');
+  const page = () => Promise.all(products.map((productId) => s.eligibility(productId)));
+  const first = await page();
+  assert.deepEqual(
+    first.filter((answer) => answer.configured).map((answer) => answer.productId),
+    ['1001', '1005', '1010'],
+  );
+  // Uncached, the same page costs 24 × (shop + installation + effective) + 3 geometry = 75 reads.
+  assert.deepEqual(s.reads, { proxy: 24, shop: 1, installation: 1, effective: 24, geometry: 3 });
+  assert.equal(dbReads(s.reads), 29);
+  // Another visitor (or a reload) within 5 s: every signature is still verified, no database read.
+  s.state.now += ELIGIBILITY_CACHE_MS - 1;
+  assert.deepEqual(await page(), first);
+  assert.deepEqual(s.reads, { proxy: 48, shop: 1, installation: 1, effective: 24, geometry: 3 });
+});
+
+test('a publish clears a cached "not configured" within 5 s, and an unpublish a cached "configured"', async () => {
+  const s = storefront();
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: false });
+  s.publish('123', 'rev-1');
+  s.state.now += ELIGIBILITY_CACHE_MS - 1;
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: false }, 'still within 5 s');
+  s.state.now += 1;
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true });
+  s.state.published.delete('123');
+  s.state.now += ELIGIBILITY_CACHE_MS - 1;
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true }, 'still within 5 s');
+  s.state.now += 1;
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: false });
+  // A republish with optional geometry is not configured either.
+  s.state.published.set('123', 'rev-optional');
+  s.state.now += ELIGIBILITY_CACHE_MS;
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: false });
+});
+
+test('an uninstall answers NOT_FOUND within 5 s, and a reinstall never reuses the old generation answer', async () => {
+  const s = storefront();
+  s.publish('123', 'rev-1');
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true });
+  s.state.active = false;
+  s.state.now += ELIGIBILITY_CACHE_MS;
+  await assert.rejects(s.eligibility('123'), /NOT_FOUND/);
+  // An unknown or inactive shop is not kept, so the reinstall is answered at once.
+  s.state.active = true;
+  s.state.generation = '2';
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true });
+
+  // Generation 2's shop read is cached at t; product 123's generation-2 answer at t + 3 s outlives it.
+  s.state.now += ELIGIBILITY_CACHE_MS;
+  await s.eligibility('999');
+  s.state.now += 3_000;
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true });
+  // Reinstall as generation 3 with nothing published. Once the shop read expires the answer is read
+  // again under the new generation, although generation 2's answer for 123 is still within its 5 s.
+  s.state.generation = '3';
+  s.state.published.clear();
+  s.state.now += 2_000;
+  const effective = s.reads.effective;
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: false });
+  assert.equal(s.reads.effective, effective + 1);
+});
+
+test('buyer, Market, country and currency share one answer because the answer depends on none of them', async () => {
+  const s = storefront();
+  s.publish('123', 'rev-1');
+  const contexts = [
+    '',
+    '&country=DE&currency=EUR',
+    '&country=US&currency=USD&marketId=gid://shopify/Market/2',
+    '&logged_in_customer_id=42&path_prefix=/apps/insignia&locale=nl',
+  ];
+  for (const context of contexts)
+    assert.deepEqual(await s.eligibility('123', context), { productId: '123', configured: true });
+  assert.equal(s.reads.effective, 1);
+  assert.equal(s.reads.proxy, contexts.length, 'every request is still signature-checked');
+});
+
+test('signatures, unknown shops and failed reads are never answered from the cache', async () => {
+  const s = storefront();
+  s.publish('123', 'rev-1');
+  assert.deepEqual(await s.eligibility('123'), { productId: '123', configured: true });
+  await assert.rejects(s.eligibility('123', '', 'alpha.myshopify.com', 'forged'), /NOT_FOUND/);
+  // Another shop with the same product ID gets nothing from the first shop's entries.
+  await assert.rejects(s.eligibility('123', '', 'beta.myshopify.com'), /NOT_FOUND/);
+  await assert.rejects(s.eligibility('123', '', 'beta.myshopify.com'), /NOT_FOUND/);
+  assert.equal(s.reads.shop, 3, 'an unknown shop is read every time');
+  // A failed read is not kept: the next request reads again.
+  const published = s.state.published;
+  s.state.published = new Map(published);
+  s.state.published.get = () => {
+    throw new Error('database unavailable');
+  };
+  await assert.rejects(s.eligibility('500'), /database unavailable/);
+  s.state.published = published;
+  s.publish('500', 'rev-x');
+  assert.deepEqual(await s.eligibility('500'), { productId: '500', configured: true });
+  assert.equal(s.reads.effective, 3);
+});
+
+test('the cache is bounded: past 8192 answers the oldest are dropped, expired ones first', async () => {
+  let now = START;
+  const cache = createEligibilityCache<{ shopId: string }>(() => now);
+  let loads = 0;
+  const read = (productId: string) =>
+    cache.configured({ shopId: 'tenant', installationGeneration: '1', productId }, async () => {
+      loads++;
+      return false;
+    });
+  for (let i = 0; i < 9000; i++) await read(String(i + 1));
+  assert.equal(cache.size.answers, 8192);
+  assert.equal(loads, 9000);
+  await read('9000');
+  assert.equal(loads, 9000, 'the newest is kept');
+  await read('1');
+  assert.equal(loads, 9001, 'the oldest was dropped');
+  // Once they expire, a new entry sweeps every expired entry ahead of it.
+  now += ELIGIBILITY_CACHE_MS;
+  await read('new');
+  assert.equal(cache.size.answers, 1);
+  for (let i = 0; i < 1100; i++) await cache.shop(`shop-${i}.myshopify.com`, async () => ({ shopId: String(i) }));
+  assert.equal(cache.size.shops, 1024);
+});
