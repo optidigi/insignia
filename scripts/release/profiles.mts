@@ -105,6 +105,9 @@ import productionStaging6Binding from '../../deployment/m5-runtime/prod-staging6
 import productionStaging7Binding from '../../deployment/m5-runtime/prod-staging7-b9374691-20261213-release-binding.json' with {
   type: 'json',
 };
+import productionStaging8Binding from '../../deployment/m5-runtime/prod-staging8-959c9972-20261214-release-binding.json' with {
+  type: 'json',
+};
 import refreshCandidate from '../../deployment/m5-runtime/selected-refresh-release-binding.json' with { type: 'json' };
 import selectedCandidate from '../../deployment/m5-runtime/selected-ui-release-binding.json' with { type: 'json' };
 import proxyCandidate from '../../deployment/m8-journey/app-proxy-release-binding.json' with { type: 'json' };
@@ -333,6 +336,21 @@ const apiVersion202610Functions = {
     },
   },
 };
+/** Production runs the apiVersion202610Functions binaries under its own existing registrations: Shopify gave the
+ * 2026-10 Wasm new Function modules on the production app too (`prod-staging8-959c9972-20261214`). */
+const productionStaging8Functions = {
+  ...apiVersion202610Functions,
+  targetModules: {
+    transform: {
+      ...apiVersion202610Functions.targetModules.transform,
+      moduleId: productionStaging8Binding.functionModuleIds.transform,
+    },
+    validation: {
+      ...apiVersion202610Functions.targetModules.validation,
+      moduleId: productionStaging8Binding.functionModuleIds.validation,
+    },
+  },
+};
 /** Every reviewed Function build a profile can name. */
 export const FUNCTION_BUILDS = {
   originalFunctions,
@@ -342,13 +360,26 @@ export const FUNCTION_BUILDS = {
   rustRefreshFunctions,
   productionStaging5Functions,
   apiVersion202610Functions,
+  productionStaging8Functions,
 };
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI
  * Functions suite) fails when the rebuilt Wasm differs. Change it only with a reviewed new build. */
 export const CURRENT_FUNCTION_BUILD = apiVersion202610Functions;
 
 const profiles = {
-  /** Inactive production version `prod-staging7-b9374691-20261213`, created 13 December 2026 from the Staging 7
+  /** Inactive production version `prod-staging8-959c9972-20261214`, created 14 December 2026 from main 959c9972
+   * (#975, API 2026-10), as insignia-staging-8-959c9972 on staging: both Function modules with the
+   * apiVersion202610Functions Wasm at 2026-10 (new production Function modules), the webhooks at 2026-10 plus a
+   * `products/delete` subscription, and the theme extension rebuilt from the 959c9972 CI build (translated block
+   * schemas). App Management readback found the prod-staging7-b9374691-20261213 registrations plus one new webhook
+   * subscription; grants are unchanged. */
+  'prod-staging8-959c9972-20261214': {
+    versionId: productionStaging8Binding.versionId,
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: productionStaging8Functions,
+    app: PRODUCTION_APP,
+  },
+  /** Production version `prod-staging7-b9374691-20261213`, created 13 December 2026 from the Staging 7
    * theme build (main b9374691, #947 unsupported-Market refusal wins over sold-out Customise). App Management readback
    * found the same 15 modules and registrations as prod-staging6-3280e251-20261213 with only the theme extension
    * changed; the Function modules keep their IDs and configuration, so the profile reuses that Function build. */

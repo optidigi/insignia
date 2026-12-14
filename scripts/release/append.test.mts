@@ -175,6 +175,68 @@ test('cart-line v3 profile binds its own Function source, wasm and both input qu
   // The functions renew profile still requires its own Active version, queries and source.
   assert.throws(() => qualifyReleaseAppendInput(input, now, 'native-functions-renew-8fffc9de'));
 });
+test('the production Staging 8 profile admits its Functions only at 2026-10, the current production profile only at 2026-07', () => {
+  const next = 'prod-staging8-959c9972-20261214';
+  const current = 'prod-staging7-b9374691-20261213';
+  // A v2 store observation of the production app's two Functions at the given API versions (live Admin: null queries).
+  const observed = (transform: string, validation: string, profile?: string) => {
+    const input = fixture();
+    const functions = input.readiness.functions.observation;
+    functions.schemaVersion = 2;
+    functions.transform.apiVersion = transform;
+    functions.validation.apiVersion = validation;
+    for (const kind of ['transform', 'validation'] as const)
+      functions[kind].inputQuerySha256 = profile ? releaseProfile(profile).functions[kind].inputQuerySha256 : null;
+    return input;
+  };
+  const q = qualifyReleaseAppendInput(observed('2026-10', '2026-10'), now, next);
+  assert.equal(q.expected.appVersionRef, '1295160803329');
+  assert.equal(q.record.activeAppVersionRef, '1295160803329');
+  assert.equal(q.expected.sourceCommit, '959c997295e4a395192d77610bc30f29377b94ef');
+  assert.equal(q.expected.transform.apiVersion, '2026-10');
+  assert.equal(q.expected.validation.apiVersion, '2026-10');
+  assert.equal(q.expected.transform.wasmSha256, '81b9730819d42db36de2befc5af143a037d96fef29f2f529976879dc9bd19aad');
+  assert.equal(q.expected.validation.wasmSha256, '909fb140331f9f83977a5237e490dce99d2f636298d86d0f6ee43a615cfffe4c');
+  assert(q.record.attestation.schemaVersion === 2);
+  assert.deepEqual(
+    [q.record.attestation.targetModules.transform.moduleId, q.record.attestation.targetModules.validation.moduleId],
+    ['85a11ead-63e0-44c4-894d-f8e78ad4caa1', 'a3e0f5a9-ed37-4376-a448-092e3a73b470'],
+  );
+  // An observed query must still be the profile's.
+  qualifyReleaseAppendInput(observed('2026-10', '2026-10', next), now, next);
+  // Functions still at 2026-07, or only one of them moved, are not the new release.
+  for (const [transform, validation] of [
+    ['2026-07', '2026-07'],
+    ['2026-10', '2026-07'],
+    ['2026-07', '2026-10'],
+  ] as const)
+    assert.throws(
+      () => qualifyReleaseAppendInput(observed(transform, validation), now, next),
+      `${transform} ${validation}`,
+    );
+
+  // The current production profile keeps working until the switch, and only at 2026-07.
+  const c = qualifyReleaseAppendInput(observed('2026-07', '2026-07'), now, current);
+  assert.equal(c.expected.appVersionRef, '1293466009601');
+  assert.equal(c.expected.sourceCommit, '47527babe77a8db745a7f0cb03ad9e0cea787a07');
+  assert.equal(c.expected.transform.apiVersion, '2026-07');
+  assert.equal(c.expected.transform.wasmSha256, '1a37de24d11693ad8e4a9a1b45d1218be757709fd914384977f8f05704490b12');
+  assert(c.record.attestation.schemaVersion === 2);
+  assert.deepEqual(
+    [c.record.attestation.targetModules.transform.moduleId, c.record.attestation.targetModules.validation.moduleId],
+    ['197e3925-ad16-4461-9e87-53f80da4d330', '3474848a-51a6-40ef-a19c-6f29082d0fcb'],
+  );
+  qualifyReleaseAppendInput(observed('2026-07', '2026-07', current), now, current);
+  for (const [transform, validation] of [
+    ['2026-10', '2026-10'],
+    ['2026-10', '2026-07'],
+    ['2026-07', '2026-10'],
+  ] as const)
+    assert.throws(
+      () => qualifyReleaseAppendInput(observed(transform, validation), now, current),
+      `${transform} ${validation}`,
+    );
+});
 const invalid: Record<string, (x: ReturnType<typeof fixture>) => unknown> = {
   'app-wide active observation is not accepted': (x) =>
     Reflect.set(x, 'activeObservation', { observedAt: at(), versions: [] }),

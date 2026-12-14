@@ -23,6 +23,7 @@ export function parseReleaseVerificationRequest(
   expectedVersion: string = resolveRuntimeReleaseProfile().activeVersionRef,
 ): ReleaseVerificationRequest {
   const reviewedVersions: readonly string[] = [
+    'prod-staging8-959c9972-20261214',
     'prod-staging7-b9374691-20261213',
     'prod-staging6-3280e251-20261213',
     'prod-staging5-33e9328b-20261211',
