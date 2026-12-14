@@ -317,6 +317,26 @@ new-store wait and refusal. The first US try was refused (`MARKET_NOT_PRIMARY`) 
 primary Market was changed from the Netherlands to the United States. A Philippines start was not
 run. Evidence: `~/tmp/insignia-produsd-1214/REPORT.md` in private operator custody.
 
+### 14 December production Lighthouse
+
+Mobile Lighthouse 13.6.0 on production app version `1295160803329`, with Insignia's live CDN prefix
+(`…/prod-staging8-959c9972-20261214/assets/`, all 17 files matching the build) loaded or blocked. It ran three
+pairs per page in an admin theme-preview session on the `myshopify.com` domain, because both development
+storefronts are password protected; the preview bar is in both arms, so this isn't directly comparable
+with the 27 November visitor-session series. Accepted runs had a one-minute host load below 4. Scores are
+medians.
+
+| Store | Home (17%) | Product (40%) | Collection (43%) | Weighted, loaded minus blocked |
+| --- | ---: | ---: | ---: | ---: |
+| USD `insignia-produsd-1214` | 88 vs 83 | 90 vs 88 | 92 vs 88 | +3.4 |
+| EUR `insignia-hardening-eu-1125` | 75 vs 92 | 46 vs 52 | 94 vs 92 | −4.4 |
+
+Both are within Shopify's 10-point benchmark. The median of paired differences is −0.8 (USD) and −4.7 (EUR).
+Runs are noisy: single runs varied by up to 29 points. EUR Home loaded had an LCP above 6 s in 2 of 3 runs
+and no blocked run did. That isn't explained yet; it is tracked in
+[#999](https://github.com/Optidigi/insignia/issues/999). Evidence: `~/tmp/insignia-lighthouse-1214/` on the
+operator host.
+
 ## 2.1.1 Customized product unavailable
 
 Shopify's earlier review pause ended on 25 November 2026. The release running during the
