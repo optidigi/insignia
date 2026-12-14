@@ -589,6 +589,49 @@ test('the embed marks a cart with no designed line clean, so cart repair skips i
   await designedRead;
 });
 
+test('a clean cart hint is not trusted after this element read the cart, or on a page from the history', async (t) => {
+  const clean = await renderTheme(t, null, false, { cart: { item_count: 0, items: [], attributes: {} } });
+  const page = await browserFixture(t);
+  let reads = 0;
+  await page.route('**/cart.js', (route) => {
+    reads++;
+    return route.fulfill({ json: { items: [], currency: 'USD' } });
+  });
+  await page.evaluate(async (markup) => {
+    document.body.insertAdjacentHTML('beforeend', markup);
+    await customElements.whenDefined('insignia-cart-repair');
+  }, clean);
+  await page.waitForTimeout(200);
+  assert.equal(reads, 0);
+  // An Insignia cart event (it leaves no theme cart request behind) reads; once read, a reconnect reads again.
+  const firstRead = page.waitForResponse((response) => response.url().endsWith('/cart.js'), { timeout: 5000 });
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await firstRead;
+  assert.equal(reads, 1);
+  const reread = page.waitForResponse((response) => response.url().endsWith('/cart.js'), { timeout: 5000 });
+  await page.evaluate(() => {
+    const repair = document.querySelector('insignia-cart-repair');
+    if (!repair) throw new Error('Missing cart repair');
+    repair.remove();
+    document.body.append(repair);
+  });
+  await reread;
+  assert.equal(reads, 2);
+
+  // Back to this page: the history may show the document as it was rendered with an older cart.
+  const start = page.url();
+  await page.goto(new URL('/?elsewhere', start).href);
+  await page.goBack();
+  assert.equal(
+    await page.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type),
+    'back_forward',
+  );
+  const historyRead = page.waitForResponse((response) => response.url().endsWith('/cart.js'), { timeout: 5000 });
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), clean);
+  await historyRead;
+  assert.equal(reads, 3);
+});
+
 test('cart page marks each customized line and offers review above checkout, not after the footer', async (t) => {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t);

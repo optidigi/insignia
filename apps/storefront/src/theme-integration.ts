@@ -265,9 +265,10 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
   }
   /**
    * Relevant page mutations scan at once, as discrete events do, unless a scan already ran in this animation frame;
-   * then they share one scan in the next frame, which still runs before that frame paints. A theme re-rendering its
-   * form therefore never paints its purchase controls, and a theme changing it from many tasks costs at most one
-   * scan per frame. A submit in between is still diverted to Customise by `preventPlainSubmission`.
+   * then they share one scan in the next frame. A theme changing its form from many tasks therefore costs at most
+   * about one scan per frame, and a re-shown purchase control is hidden again within a frame. A theme that re-renders
+   * inside its own animation frame callback after such a scan can paint the native control for that one frame. A
+   * submit in between is still diverted to Customise by `preventPlainSubmission`.
    */
   function mutated(records: MutationRecord[]) {
     if (!records.some(relevant)) return;

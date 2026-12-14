@@ -41,6 +41,16 @@ const pages: Record<string, { body: string; head?: string; immediate: boolean }>
     body: `${'<quick-add-component data-product-id="111"><button name="add" class="button">Add</button></quick-add-component>'.repeat(3)}${embed('cart-clean')}${integration('auto-placement="true"')}`,
     immediate: true,
   },
+  // Dawn's multi-variant card (quick add "standard"): no form until the buyer opens the modal, which fetches it.
+  'Dawn quick-add modal cards': {
+    body: `${[1, 2, 3]
+      .map(
+        (card) =>
+          `<div class="card"><modal-opener data-modal="#QuickAdd-${card}"><button class="quick-add__submit button">Choose options</button></modal-opener><quick-add-modal id="QuickAdd-${card}" class="quick-add-modal"><div role="dialog" class="quick-add-modal__content"><div id="QuickAddInfo-${card}" class="quick-add-modal__content-info"></div></div></quick-add-modal></div>`,
+      )
+      .join('')}${embed('cart-clean')}${integration('auto-placement="true"')}`,
+    immediate: true,
+  },
   'cart with designed lines': { body: embed() + integration('auto-placement="true"'), immediate: true },
   'theme editor': {
     head: '<script>window.Shopify={designMode:true}</script>',

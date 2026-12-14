@@ -1043,17 +1043,21 @@ test('an animated theme does not rescan the page, and a burst of relevant change
   assert.equal((await scans()) - beforePresses, 0);
 
   // Resizing (here 30 resize events, 10 ms apart) re-scans at most every 100 ms and once after the last one.
+  // The bound follows the measured time, so a busy machine that stretches the events stretches it too.
   const beforeResize = await scans();
-  await page.evaluate(async () => {
+  const resizing = await page.evaluate(async () => {
+    const started = performance.now();
     for (let event = 0; event < 30; event++) {
       window.dispatchEvent(new Event('resize'));
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+    return performance.now() - started;
   });
   await page.waitForTimeout(200);
   await nextFrames(page);
   const resized = (await scans()) - beforeResize;
-  assert.ok(resized >= 1 && resized <= 6, `${resized} scans for 30 resize events`);
+  const bound = Math.ceil(resizing / 100) + 2;
+  assert.ok(resized >= 1 && resized <= bound, `${resized} scans for 30 resize events over ${Math.round(resizing)} ms`);
 });
 
 test('a theme colour-scheme class around a form and an inline style hiding a manual block still update Customise', async (t) => {
