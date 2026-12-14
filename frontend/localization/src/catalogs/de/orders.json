@@ -273,9 +273,9 @@
       "refundLine": "{{itemName}}: {{formattedQuantity}} zur Erstattung erfasst, {{amount}}"
     },
     "customerLink": {
-      "copy": "Upload-Link für Kunden kopieren",
-      "help": "Teilen Sie diesen sicheren Link, damit der Kunde fehlende Druckdaten auch vor der Zahlung hochladen kann.",
-      "copied": "Upload-Link kopiert. Teilen Sie ihn vertraulich mit dem Kunden.",
+      "copy": "Upload-Link für die Kundschaft kopieren",
+      "help": "Teilen Sie diesen sicheren Link, damit die Kundschaft fehlende Druckdaten auch vor der Zahlung hochladen kann.",
+      "copied": "Upload-Link kopiert. Teilen Sie ihn vertraulich mit der Kundschaft.",
       "failed": "Der Link konnte nicht kopiert werden. Prüfen Sie den Zugriff auf die Zwischenablage und versuchen Sie es erneut oder laden Sie die Druckdaten hier hoch."
     },
     "commands": {

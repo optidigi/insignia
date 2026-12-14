@@ -288,8 +288,6 @@ function ReviewArtwork({
     <article className="review-artwork">
       <button
         className="review-edit"
-        aria-label={t('customer:review.editPositionArtwork', { positionName })}
-        aria-describedby={`review-details-${positionId} review-filename-${positionId}`}
         onClick={() => onEdit(positionId)}
       >
         <span className="artwork-thumb">
@@ -298,7 +296,7 @@ function ReviewArtwork({
         <span className="review-artwork-info">
           <span className="review-artwork-head">
             <strong>{positionName}</strong>
-            <span id={`review-details-${positionId}`}>
+            <span>
               {customPosition
                 ? t('customer:review.methodSizeCustom', {
                     methodLabel,
@@ -308,7 +306,7 @@ function ReviewArtwork({
                 : t('customer:review.methodSize', { methodLabel, sizeLabel })}
             </span>
           </span>
-          <span className="review-artwork-filename" id={`review-filename-${positionId}`}>
+          <span className="review-artwork-filename">
             {artwork ? (
               <FileName name={artwork.name} onTruncationChange={setTruncated} />
             ) : (
@@ -316,6 +314,8 @@ function ReviewArtwork({
             )}
           </span>
         </span>
+        {/* The name is the visible row text, then the action, so it contains what is shown (WCAG 2.5.3). */}
+        <span className="sr-only">{t('customer:review.editPositionArtwork', { positionName })}</span>
       </button>
       {artwork && truncated && (
         <details className="review-filename">
