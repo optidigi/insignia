@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Page } from 'playwright';
 import { editName, fixture, hostSave } from './support/selected-browser.mts';
 
 // Built selected UI + real Polaris: a new store's Function wait (spec §6.2) is said before any publish.
@@ -68,4 +69,139 @@ test('after the first draft save starts a new store’s setup, the notice appear
   );
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'First save');
   assert.equal(await f.page.evaluate(() => 'samePageForTest' in window), true, 'No reload');
+});
+
+// Blind review (staging, 2026-12-14): with the setup notice shown, the canvas's Measure image button sat below the
+// viewport. The editor was one viewport high beneath the host's notices, so the page scrolled by the notice's height.
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 1440, height: 900 },
+]) {
+  test(`the canvas controls stay in view at ${viewport.width}×${viewport.height}, with or without the setup notice`, {
+    timeout: 45000,
+  }, async (t) => {
+    for (const storePreparingUntil of [new Date(Date.now() + 20 * 60_000).toISOString(), undefined]) {
+      const f = await fixture(t, storePreparingUntil ? { storePreparingUntil } : {});
+      await f.page.setViewportSize(viewport);
+      await f.open();
+      if (storePreparingUntil) await f.page.locator('[data-store-preparing]').waitFor();
+      const ruler = f.page.locator('.placement-canvas-ruler');
+      await ruler.waitFor();
+      const zoom = f.page.locator('.placement-zoom-controls');
+      const label = storePreparingUntil ? 'with the notice' : 'without the notice';
+      for (const control of [ruler, zoom]) {
+        const box = await control.boundingBox();
+        assert.ok(box, label);
+        assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, `${label}: ${JSON.stringify(box)}`);
+      }
+      assert.deepEqual(
+        await f.page.evaluate(() => ({ scrollY, overflow: document.documentElement.scrollHeight - innerHeight })),
+        { scrollY: 0, overflow: 0 },
+        `${label}: the editor page does not scroll`,
+      );
+    }
+  });
+}
+
+const refusalNotice = '[data-refusal-notice]';
+/** The refusal banner has focus and is inside the viewport, and keeps focus a few frames later. */
+async function refusalShown(page: Page, height: number) {
+  await page.waitForFunction((selector) => document.activeElement?.matches(selector), refusalNotice);
+  // Nothing (a closing review, a late re-render) takes focus back afterwards.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 200)))),
+  );
+  assert.equal(await page.evaluate((selector) => document.activeElement?.matches(selector), refusalNotice), true);
+  const box = await page.locator(refusalNotice).boundingBox();
+  assert.ok(box && box.y >= 0 && box.y + box.height <= height, `In view: ${JSON.stringify(box)}`);
+}
+/** Scrolls to the bottom of a frame short enough that the editor's minimum height makes the page scroll. */
+async function scrollDown(page: Page) {
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  assert.ok((await page.evaluate(() => scrollY)) > 0, 'The merchant is looking further down the page');
+}
+const short = { width: 1280, height: 480 };
+
+// Blind review (staging, 2026-12-14): Publish › Publish during the store's setup closed the review and the refusal
+// appeared at the top of the page, out of view, so nothing seemed to happen.
+test('a publish refused while the store is set up brings its one explanation into view and focus, each time', {
+  timeout: 45000,
+}, async (t) => {
+  const readyAt = new Date(Date.now() + 20 * 60_000);
+  const f = await fixture(t, { storePreparingUntil: readyAt.toISOString(), shopifyModal: true });
+  await f.page.setViewportSize(short);
+  let publishes = 0;
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    if (route.request().method() !== 'POST' || route.request().postDataJSON().action !== 'publish')
+      return route.fallback();
+    publishes++;
+    return route.fulfill({
+      status: 422,
+      json: {
+        kind: 'invalid',
+        code: 'STORE_PREPARING',
+        noEffect: true,
+        readyAt: readyAt.toISOString(),
+        message: 'Your store is getting ready for customization.',
+      },
+    });
+  });
+  await f.open();
+  await editName(f.page, 'Refused while preparing');
+  await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
+  const text = `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time(readyAt)}.`;
+  for (const attempt of [1, 2]) {
+    // The merchant goes back to editing before trying again, so the second refusal has to move focus itself.
+    await f.page.getByRole('textbox', { name: /^Placement name/ }).focus();
+    await scrollDown(f.page);
+    assert.equal(await f.page.evaluate((selector) => document.activeElement?.matches(selector), refusalNotice), false);
+    await f.page
+      .locator('s-button[slot="primary-action"]')
+      .filter({ hasText: /^Publish$/ })
+      .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+    const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+    await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+    await modal.waitFor({ state: 'hidden' });
+    await refusalShown(f.page, short.height);
+    assert.equal(publishes, attempt);
+    assert.equal((await f.page.locator(refusalNotice).innerText()).trim(), text, `attempt ${attempt}`);
+    assert.equal(
+      await f.page.getByText(/still being set up/).count(),
+      1,
+      'One message: the refusal replaces the notice',
+    );
+  }
+  assert.equal(publishes, 2);
+  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Refused while preparing');
+});
+
+test('a save refused from the save bar brings its explanation into view and focus', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t, { storePreparingUntil: new Date(Date.now() + 20 * 60_000).toISOString() });
+  await f.page.setViewportSize(short);
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({
+          status: 422,
+          json: {
+            kind: 'invalid',
+            code: 'CONFIG_POLICY_INVALID',
+            noEffect: true,
+            message: 'Review the configuration validation errors before saving or publishing.',
+            validationIssues: [{ path: 'placements', message: 'Placement uses a method that is not allowed' }],
+          },
+        })
+      : route.fallback(),
+  );
+  await f.open();
+  await editName(f.page, 'Refused save');
+  await scrollDown(f.page);
+  const response = f.page.waitForResponse((entry) => entry.request().method() === 'PUT');
+  await hostSave(f.page);
+  assert.equal((await response).status(), 422);
+  await refusalShown(f.page, short.height);
+  assert.match(
+    await f.page.locator(refusalNotice).innerText(),
+    /This change can’t be saved: Placement uses a method that is not allowed/,
+  );
+  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Refused save');
 });

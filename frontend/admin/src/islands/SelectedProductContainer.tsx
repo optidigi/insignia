@@ -85,6 +85,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   const [freeChoice, setFreeChoice] = useState<'idle' | 'saving' | 'chosen' | 'changed' | 'owner' | 'failed'>('idle');
   const freeChoiceBusy = useRef(false);
   const freeChosenNotice = useRef<HTMLDivElement>(null);
+  /** The banner that explains a refused save or publish; the merchant may be looking at the canvas, far below it. */
+  const refusalNotice = useRef<HTMLDivElement>(null);
   /** The Free choice last read from Billing, kept while Billing is read again so the refusal's actions stay put. */
   const knownFreeProduct = useRef<string | null | undefined>(undefined);
   /** Whether the Free choice the page last read is marked deleted in Shopify (#945). */
@@ -441,6 +443,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   /** Free's one live product is held by another product: the refused publish (422), or the publish the saved view
    * made ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
   const freeProductTaken = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
+  /** The refusal a banner is explaining: a review state in the write-state banner says something else instead. */
+  const refusalShown = reviewInBanner ? null : rejected;
   const productNumber = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
   // A publish accepted on Free records this product as the Free choice in its own transaction (§6.6), whatever the
   // slot held before (a live holder refuses the publish). Its answer says nothing about Free, so the editor takes this
@@ -526,6 +530,19 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     // The refusal and its actions are gone: focus the outcome rather than leaving it on the page body.
     if (freeChoice === 'chosen') freeChosenNotice.current?.focus();
   }, [freeChoice]);
+  useEffect(() => {
+    // A refused write changes nothing on the canvas, so show its explanation where the merchant is: bring the banner
+    // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
+    // review the Shopify host owns closes outside this frame on its own schedule.
+    if (!refusalShown) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        refusalNotice.current?.scrollIntoView({ block: 'start' });
+        refusalNotice.current?.focus({ preventScroll: true });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [refusalShown]);
   async function retry() {
     if (!client.current) return;
     const owned = client.current;
@@ -831,7 +848,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     );
   if (!initial || !adapter || !view) return null;
   return (
-    <>
+    // The host's notices and the editor share one viewport-high column (placement-workflow-preview.css).
+    <div class="product-editor-host">
       {currencyReview && (
         <s-banner tone="warning">
           {t('editor:placementWorkflowPreview.realCurrencyReview', { currency: currency.current! })}
@@ -893,29 +911,31 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
         </s-banner>
       )}
       {freeProductTaken && rejected && (
-        <s-banner tone={configRejectionTone(rejected)}>
-          <s-stack gap="small-200">
-            <s-paragraph>{freeProductTakenText(t, freeProductTitle)}</s-paragraph>
-            {freeChoice === 'changed' && (
-              <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
+        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
+          <s-banner tone={configRejectionTone(rejected)}>
+            <s-stack gap="small-200">
+              <s-paragraph>{freeProductTakenText(t, freeProductTitle)}</s-paragraph>
+              {freeChoice === 'changed' && (
+                <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
+              )}
+              {freeChoice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
+              {freeChoice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
+            </s-stack>
+            {expectedFreeProduct !== undefined && canEdit.current && (
+              <s-button
+                slot="secondary-actions"
+                disabled={freeChoiceRefreshing}
+                commandFor={freeChoiceModal}
+                command="--show"
+              >
+                {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
+              </s-button>
             )}
-            {freeChoice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
-            {freeChoice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
-          </s-stack>
-          {expectedFreeProduct !== undefined && canEdit.current && (
-            <s-button
-              slot="secondary-actions"
-              disabled={freeChoiceRefreshing}
-              commandFor={freeChoiceModal}
-              command="--show"
-            >
-              {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
+            <s-button slot="secondary-actions" href="/admin/settings/billing">
+              {t('products:actions.seePlansInBilling')}
             </s-button>
-          )}
-          <s-button slot="secondary-actions" href="/admin/settings/billing">
-            {t('products:actions.seePlansInBilling')}
-          </s-button>
-        </s-banner>
+          </s-banner>
+        </div>
       )}
       {(freeProductTaken || freeNotChosen) && expectedFreeProduct !== undefined && canEdit.current && (
         <s-modal id={freeChoiceModal} heading={t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}>
@@ -947,49 +967,51 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
         </s-modal>
       )}
       {(remote !== 'idle' || reviewInBanner) && !freeProductTaken && (
-        <s-banner
-          tone={
-            publicationProgressing && !reviewInBanner
-              ? 'info'
-              : remote === 'pending'
-                ? 'warning'
-                : rejected && !reviewInBanner
-                  ? configRejectionTone(rejected)
-                  : 'critical'
-          }
-        >
-          {rejected && !reviewInBanner
-            ? configRejectionText(rejected, t, formatLocale)
-            : t(
-                view.config && (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
-                  ? 'editor:placementWorkflowPreview.realPublicationBlocked'
-                  : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
-                    ? 'editor:placementWorkflowPreview.realPublicationFailed'
-                    : publicationProgressing
-                      ? 'editor:placementWorkflowPreview.realPublicationProgress'
-                      : remote === 'conflict'
-                        ? 'editor:placementWorkflowPreview.realDraftConflict'
-                        : 'editor:placementWorkflowPreview.realSaveFailed',
-              )}
-          {!rejected && (view.config?.publication.reason || view.config?.publishEligibility.reason) && (
-            <s-paragraph>{view.config.publication.reason ?? view.config.publishEligibility.reason}</s-paragraph>
-          )}
-          {client.current?.hasPending() && !publicationProgressing && rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT' && (
-            <s-button onClick={() => void retry()}>{t('common:actions.retry')}</s-button>
-          )}
-          {!client.current?.hasPending() && (!rejected || configRejectionNeedsReload(rejected)) && (
-            <s-button onClick={() => location.reload()}>
-              {t(
-                rejected
-                  ? 'editor:placementWorkflowPreview.configRejection.reloadAndDiscard'
-                  : 'editor:placementWorkflowPreview.realReloadDraft',
-              )}
-            </s-button>
-          )}
-        </s-banner>
+        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
+          <s-banner
+            tone={
+              publicationProgressing && !reviewInBanner
+                ? 'info'
+                : remote === 'pending'
+                  ? 'warning'
+                  : rejected && !reviewInBanner
+                    ? configRejectionTone(rejected)
+                    : 'critical'
+            }
+          >
+            {rejected && !reviewInBanner
+              ? configRejectionText(rejected, t, formatLocale)
+              : t(
+                  view.config && (reviewInBanner || (remote === 'failed' && !view.config.publishEligibility.allowed))
+                    ? 'editor:placementWorkflowPreview.realPublicationBlocked'
+                    : view.config?.publication.state === 'FAILED' && !client.current?.hasPending()
+                      ? 'editor:placementWorkflowPreview.realPublicationFailed'
+                      : publicationProgressing
+                        ? 'editor:placementWorkflowPreview.realPublicationProgress'
+                        : remote === 'conflict'
+                          ? 'editor:placementWorkflowPreview.realDraftConflict'
+                          : 'editor:placementWorkflowPreview.realSaveFailed',
+                )}
+            {!rejected && (view.config?.publication.reason || view.config?.publishEligibility.reason) && (
+              <s-paragraph>{view.config.publication.reason ?? view.config.publishEligibility.reason}</s-paragraph>
+            )}
+            {client.current?.hasPending() && !publicationProgressing && rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT' && (
+              <s-button onClick={() => void retry()}>{t('common:actions.retry')}</s-button>
+            )}
+            {!client.current?.hasPending() && (!rejected || configRejectionNeedsReload(rejected)) && (
+              <s-button onClick={() => location.reload()}>
+                {t(
+                  rejected
+                    ? 'editor:placementWorkflowPreview.configRejection.reloadAndDiscard'
+                    : 'editor:placementWorkflowPreview.realReloadDraft',
+                )}
+              </s-button>
+            )}
+          </s-banner>
+        </div>
       )}
       <PlacementEditor initial={initial} adapter={adapter} />
-    </>
+    </div>
   );
 }
 export default withAdminLocale(SelectedProductContainer);
