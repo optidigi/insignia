@@ -67,7 +67,10 @@ async function openPublished(
 async function settled(page: Page, reads: { count: number }) {
   await page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
   await page.waitForFunction(() => !!document.querySelector('s-page'));
-  while (reads.count === 0) await page.waitForTimeout(50);
+  for (let waited = 0; reads.count === 0; waited += 50) {
+    if (waited >= 10000) throw new Error('The editor never read Billing');
+    await page.waitForTimeout(50);
+  }
   await page.waitForTimeout(300);
 }
 
@@ -98,8 +101,9 @@ test('Free: no notice while a live product holds Free, nor when this product is 
   await settled(f.page, billingReads);
   assert.equal(await notice(f.page).count(), 0);
   free = freePlan({ freeProductId: '111', freeProductDeleted: false });
-  await f.page.reload();
+  // Reset before reloading: the reloaded page may read Billing before reload() returns.
   billingReads.count = 0;
+  await f.page.reload();
   await settled(f.page, billingReads);
   assert.equal(await notice(f.page).count(), 0);
 });
@@ -174,7 +178,7 @@ test('Free: a choice made meanwhile changes nothing and the notice says so', { t
   // The next choice expects the new holder, and the confirmation now says a live product stops.
   await chooseButton(f.page).click();
   await dialog(f.page)
-    .getByText('The product that has Free now will stop accepting new customizations.', { exact: true })
+    .getByText('The product currently on Free will stop accepting new customizations.', { exact: true })
     .waitFor();
 });
 
