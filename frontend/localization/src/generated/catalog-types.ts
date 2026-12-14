@@ -2346,6 +2346,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_artwork_samples': object;
   'settings:translations.fields.customer_artwork_selectedPreviewFailed': object;
   'settings:translations.fields.customer_artwork_sessionLimited': object;
+  'settings:translations.fields.customer_artwork_tooLargeToProcess': object;
   'settings:translations.fields.customer_artwork_unavailable': object;
   'settings:translations.fields.customer_artwork_uploadArtworkFile': object;
   'settings:translations.fields.customer_artwork_uploadErrorTitle': object;
@@ -2728,6 +2729,7 @@ export interface CustomerMessageTable {
   'customer:artwork.samples': object;
   'customer:artwork.selectedPreviewFailed': object;
   'customer:artwork.sessionLimited': { count: number };
+  'customer:artwork.tooLargeToProcess': object;
   'customer:artwork.unavailable': object;
   'customer:artwork.uploadArtworkFile': object;
   'customer:artwork.uploadErrorTitle': object;

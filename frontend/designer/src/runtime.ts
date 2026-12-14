@@ -21,7 +21,12 @@ function uploadFailure(error: unknown, phase?: UploadPhase): { reason: Exclude<U
     return { reason: code === 'RATE_LIMITED' ? 'rate-limited' : 'session-limited', ...(retryAfter ? { retryAfterSeconds: retryAfter } : {}) };
   if (status === 410) return { reason: 'artwork-expired' };
   if (phase === 'processing' && status === 422)
-    return { reason: reason === 'DIMENSIONS_TOO_LARGE' ? 'dimensions-too-large' : 'inspection-rejected' };
+    return {
+      reason:
+        reason === 'DIMENSIONS_TOO_LARGE' ? 'dimensions-too-large'
+        : reason === 'TOO_LARGE_TO_PROCESS' ? 'too-large-to-process'
+        : 'inspection-rejected',
+    };
   if (phase === 'processing') return { reason: 'processing-failed' };
   return { reason: phase === 'uploading' ? 'upload-failed' : 'read-failed' };
 }

@@ -85,6 +85,7 @@
     "processingTimeout": "La comprobación está tardando más de lo esperado. Inténtalo de nuevo.",
     "inspectionRejected": "Esta imagen fue rechazada. Elige una imagen estática compatible.",
     "dimensionsTooLarge": "Esta imagen es demasiado grande (máximo {{maxEdgePx}} px por lado y {{maxMegapixels}} megapíxeles). Redimensiónala e inténtalo de nuevo.",
+    "tooLargeToProcess": "Esta imagen es demasiado grande para comprobarla. Redimensiónala e inténtalo de nuevo.",
     "artworkExpired": "Este archivo ha caducado. Súbelo de nuevo.",
     "sessionLimited_one": "Demasiadas sesiones de personalización nuevas desde tu red. Inténtalo de nuevo dentro de {{count}} minuto.",
     "sessionLimited_many": "Demasiadas sesiones de personalización nuevas desde tu red. Inténtalo de nuevo dentro de {{count}} minutos.",

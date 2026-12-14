@@ -59,6 +59,7 @@ export const customerParameterContracts = {
   'customer:artwork.samples': {},
   'customer:artwork.selectedPreviewFailed': {},
   'customer:artwork.sessionLimited': { count: 'number' },
+  'customer:artwork.tooLargeToProcess': {},
   'customer:artwork.unavailable': {},
   'customer:artwork.uploadArtworkFile': {},
   'customer:artwork.uploadErrorTitle': {},

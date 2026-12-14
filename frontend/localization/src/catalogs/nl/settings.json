@@ -594,6 +594,7 @@
       "customer_artwork_processingTimeout": "Het controleren duurt langer dan verwacht. Probeer opnieuw.",
       "customer_artwork_inspectionRejected": "Deze afbeelding is afgewezen. Kies een ondersteunde statische afbeelding.",
       "customer_artwork_dimensionsTooLarge": "Afbeelding is te groot",
+      "customer_artwork_tooLargeToProcess": "Afbeelding is te groot om te controleren",
       "customer_artwork_artworkExpired": "Dit bestand is verlopen. Upload het opnieuw.",
       "customer_artwork_sessionLimited": "Melding bij te veel sessies",
       "customer_artwork_uploadRateLimited": "Melding uploadlimiet",
