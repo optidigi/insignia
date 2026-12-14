@@ -57,8 +57,12 @@ export function storefrontLinks(shop: unknown, apiKey: unknown) {
     // Shopify's app block deep link: proposes the optional customization block (blocks/customize.liquid) in the
     // product page's main section; the merchant positions and saves it in the theme editor.
     productBlock: `${editor}?${new URLSearchParams({ template: 'product', addAppBlockId: `${apiKey}/customize`, target: 'mainSection' })}`,
-    embeds: `${editor}?context=apps&template=product`,
+    // The embed links leave out `template`, so the editor previews the home page (Shopify's documented default).
+    // `template=product` let Shopify preview an arbitrary product; on fresh stores that was the gift card, whose
+    // preview fails to load and leaves Save disabled, so the activation was never saved.
+    // https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration#app-embed-block-deep-linking
+    embeds: `${editor}?context=apps`,
     // The one "Insignia storefront" app embed (handle cart-repair) owns the Customize button and cart review.
-    activate: `${editor}?${new URLSearchParams({ context: 'apps', template: 'product', activateAppId: `${apiKey}/cart-repair` })}`,
+    activate: `${editor}?${new URLSearchParams({ context: 'apps', activateAppId: `${apiKey}/cart-repair` })}`,
   };
 }
