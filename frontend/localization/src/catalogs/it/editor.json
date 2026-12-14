@@ -292,7 +292,7 @@
     "showingUpTo20MatchesRefineTheSearchIfYourDestinationIsMissingExistingDestinationConfigurat": "Sono mostrati fino a 20 risultati. Se il prodotto di destinazione non compare, affina la ricerca. La configurazione esistente del prodotto di destinazione non verrà sovrascritta.",
     "copyConfiguration": "Copia la configurazione",
     "nextStorefrontButton": "Avanti: pulsante di personalizzazione",
-    "oncePublicationIsActiveAddTheInsigniaCustomizationBlockToTheProductTemplateInShopify": "Quando la pubblicazione sarà attiva, aggiungi il blocco Personalizzazione Insignia al modello di prodotto in Shopify.",
+    "oncePublicationIsActiveAddTheInsigniaCustomizationBlockToTheProductTemplateInShopify": "Quando la pubblicazione sarà attiva, aggiungi il blocco “Personalizza con Insignia” al modello di prodotto in Shopify.",
     "openStorefrontSetup": "Apri la configurazione del negozio online",
     "draftStatus": "Stato della bozza",
     "retrySavingToReconcileThisRequestBeforeEditingDiscardingOrLoadingAnotherDraft": "Riprova a salvare per verificare l'esito della richiesta prima di modificare, annullare o caricare un'altra bozza.",

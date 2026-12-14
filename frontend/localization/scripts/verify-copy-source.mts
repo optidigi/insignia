@@ -625,8 +625,8 @@ const selectedSupportComponents = [
 async function scanRepository(root: string): Promise<CopyLintIssue[]> {
   const appSource = resolve(root, 'frontend/admin/src');
   const supportRoot = resolve(root, 'frontend/admin/examples/admin/support');
-  const themeRoot = resolve(root, 'frontend/theme/blocks');
-  const localePath = resolve(root, 'frontend/theme/locales/en.default.schema.json');
+  const themeRoot = resolve(root, 'extensions/insignia-theme/blocks');
+  const localePath = resolve(root, 'extensions/insignia-theme/locales/en.default.schema.json');
   const locale: unknown = JSON.parse(await readFile(localePath, 'utf8'));
   const issues: CopyLintIssue[] = [];
 

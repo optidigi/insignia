@@ -6,7 +6,7 @@ application_url = "https://app.insigniacustomizer.com/admin/home"
 embedded = true
 
 [webhooks]
-api_version = "2026-07"
+api_version = "2026-10"
 
   [[webhooks.subscriptions]]
   uri = "https://app.insigniacustomizer.com/api/webhooks/shopify"
@@ -22,6 +22,11 @@ api_version = "2026-07"
   uri = "https://app.insigniacustomizer.com/api/webhooks/shopify"
   topics = [ "refunds/create" ]
   include_fields = [ "id", "admin_graphql_api_id", "order_id", "created_at" ]
+
+  [[webhooks.subscriptions]]
+  uri = "https://app.insigniacustomizer.com/api/webhooks/shopify"
+  topics = [ "products/delete" ]
+  include_fields = [ "id" ]
 
   [[webhooks.subscriptions]]
   uri = "https://app.insigniacustomizer.com/api/webhooks/shopify"

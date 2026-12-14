@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 
-// Buyer-facing storefront copy shipped with the theme app extension.
+// Buyer-facing storefront copy and merchant-facing theme editor schema copy shipped with the theme app extension.
 const localesDirectory = new URL('../../../extensions/insignia-theme/locales/', import.meta.url);
+const blocksDirectory = new URL('../../../extensions/insignia-theme/blocks/', import.meta.url);
+const schemaLanguages = ['nl', 'de', 'fr', 'es', 'it'];
 
 function messages(value: unknown, prefix = ''): Map<string, string> {
   const leaves = new Map<string, string>();
@@ -25,8 +27,70 @@ test('every theme storefront locale has exactly the English keys', async () => {
   for (const file of files) assert.deepEqual([...(await catalog(file)).keys()].sort(), source, file);
 });
 
-test('German theme storefront copy addresses the buyer formally (Sie)', async () => {
+test('German theme copy addresses the buyer and the merchant formally (Sie)', async () => {
   const informal = /\b(du|dich|dir|dein(e|en|em|er|es)?)\b/i;
-  const offending = [...(await catalog('de.json'))].filter(([, text]) => informal.test(text));
-  assert.deepEqual(offending, []);
+  for (const file of ['de.json', 'de.schema.json']) {
+    const offending = [...(await catalog(file))].filter(([, text]) => informal.test(text));
+    assert.deepEqual(offending, [], file);
+  }
+});
+
+async function blockSchemas(): Promise<Map<string, unknown>> {
+  const schemas = new Map<string, unknown>();
+  for (const file of (await readdir(blocksDirectory)).filter((name) => name.endsWith('.liquid'))) {
+    const source = await readFile(new URL(file, blocksDirectory), 'utf8');
+    const match = /\{%\s*schema\s*%\}([\s\S]*?)\{%\s*endschema\s*%\}/.exec(source);
+    assert.ok(match?.[1], file);
+    schemas.set(file, JSON.parse(match[1]));
+  }
+  return schemas;
+}
+
+function references(value: unknown, found = new Set<string>()): Set<string> {
+  if (typeof value === 'string' && value.startsWith('t:')) found.add(value.slice(2));
+  else if (Array.isArray(value)) for (const child of value) references(child, found);
+  else if (value && typeof value === 'object') for (const child of Object.values(value)) references(child, found);
+  return found;
+}
+
+test('theme editor schema copy is translated for every shipped language with exactly the English keys', async () => {
+  const source = await catalog('en.default.schema.json');
+  const files = (await readdir(localesDirectory)).filter((file) => file.endsWith('.schema.json')).sort();
+  assert.deepEqual(files, ['en.default.schema.json', ...schemaLanguages.map((l) => `${l}.schema.json`)].sort());
+  for (const language of schemaLanguages) {
+    const target = await catalog(`${language}.schema.json`);
+    assert.deepEqual([...target.keys()].sort(), [...source.keys()].sort(), language);
+    for (const [key, text] of target) assert.ok(text.trim(), `${language}: ${key}`);
+  }
+});
+
+test('block schemas show only translated text, and every key they use exists', async () => {
+  const source = await catalog('en.default.schema.json');
+  const used = new Set<string>();
+  for (const [file, schema] of await blockSchemas()) {
+    const { name, settings } = schema as { name: string; settings: Record<string, unknown>[] };
+    assert.match(name, /^t:/, file);
+    for (const setting of settings)
+      for (const field of ['label', 'info', 'content'])
+        if (field in setting) assert.match(String(setting[field]), /^t:/, `${file} ${String(setting.id)} ${field}`);
+    for (const option of settings.flatMap((setting) => (setting.options ?? []) as { label: string }[]))
+      assert.match(option.label, /^t:/, file);
+    for (const key of references(schema)) {
+      assert.ok(source.has(key), `${file}: ${key}`);
+      used.add(key);
+    }
+  }
+  assert.deepEqual(
+    [...source.keys()].filter((key) => !used.has(key)),
+    [],
+    'unused schema keys',
+  );
+});
+
+test('block and embed names fit the 25-character theme editor limit in every language', async () => {
+  const names = [...(await blockSchemas()).values()].map((schema) => (schema as { name: string }).name.slice(2));
+  for (const file of ['en.default.schema.json', ...schemaLanguages.map((l) => `${l}.schema.json`)]) {
+    const target = await catalog(file);
+    for (const key of names) assert.ok([...(target.get(key) ?? '')].length <= 25, `${file}: ${target.get(key)}`);
+  }
 });

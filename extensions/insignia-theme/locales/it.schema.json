@@ -1,0 +1,65 @@
+{
+  "blocks": {
+    "customize": {
+      "name": "Personalizza con Insignia",
+      "intro": "Posizionamento manuale facoltativo. Attiva l’incorporamento app “Insignia storefront” per sostituire i pulsanti di acquisto del tema. Il pulsante appare sui prodotti con una personalizzazione obbligatoria pubblicata."
+    },
+    "cart_repair": {
+      "name": "Insignia storefront",
+      "intro": "Attivalo una volta, poi salva il tema. I prodotti Insignia pubblicati mostrano automaticamente “Personalizza” al posto dei pulsanti di acquisto. Gli altri prodotti mantengono i pulsanti del tema.",
+      "auto_placement": {
+        "label": "Posiziona “Personalizza” automaticamente",
+        "info": "Disattivalo solo se usi il blocco “Personalizza con Insignia” per il posizionamento."
+      }
+    }
+  },
+  "settings": {
+    "button_label": {
+      "label": "Testo del pulsante",
+      "info": "Lascia vuoto per usare la lingua del negozio."
+    },
+    "button_style": {
+      "label": "Stile del pulsante",
+      "options": {
+        "auto": "Come il pulsante di acquisto del tema",
+        "primary": "Primario",
+        "secondary": "Secondario"
+      }
+    },
+    "button_width": {
+      "label": "Larghezza del pulsante",
+      "options": {
+        "theme": "Come il tema",
+        "full": "Larghezza piena",
+        "content": "Adatta al testo"
+      }
+    },
+    "button_background": {
+      "label": "Colore di sfondo specifico"
+    },
+    "button_color": {
+      "label": "Colore del testo specifico"
+    },
+    "override_radius": {
+      "label": "Usa un raggio degli angoli specifico"
+    },
+    "button_radius": {
+      "label": "Raggio degli angoli"
+    },
+    "override_border": {
+      "label": "Usa uno spessore del bordo specifico"
+    },
+    "button_border_width": {
+      "label": "Spessore del bordo"
+    },
+    "button_border_color": {
+      "label": "Colore del bordo specifico"
+    },
+    "button_spacing": {
+      "label": "Spaziatura verticale"
+    },
+    "proxy_prefix": {
+      "label": "Prefisso del proxy dell’app"
+    }
+  }
+}

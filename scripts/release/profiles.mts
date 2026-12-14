@@ -299,10 +299,7 @@ export const FUNCTION_API_VERSIONS: readonly AcceptedShopifyApiVersion[] = Objec
 /** The Shopify Functions API version a build was made for (its extensions' `api_version`). Every build names it, so
  * a new build cannot silently inherit an older version. The release record and Function ownership compare what
  * Shopify reports against this value. */
-export function functionApiVersion(build: {
-  readonly sourceCommit: string;
-  readonly apiVersion: string;
-}): AcceptedShopifyApiVersion {
+export function functionApiVersion(build: { readonly apiVersion: string }): AcceptedShopifyApiVersion {
   const version = build.apiVersion;
   assert.ok((FUNCTION_API_VERSIONS as readonly string[]).includes(version), 'unsupported_function_api_version');
   return version as AcceptedShopifyApiVersion;
@@ -316,9 +313,25 @@ export const FUNCTION_BUILDS = {
   rustRefreshFunctions,
   productionStaging5Functions,
 };
+/** Function API 2026-10 (PR-C, spec §6.10) with serde 1.0.230 and serde_json 1.0.157 (Renovate #728): same Function
+ * source and input queries as rustRefreshFunctions, extensions and schemas at 2026-10, new Wasm bytes. No app version
+ * runs it yet, so, as in #783, it has no `sourceCommit` (the merge commit) or `targetModules` (the released version's
+ * Function modules): the first profile that releases it adds a FUNCTION_BUILDS entry with both. */
+const apiVersion202610Wasm = {
+  /** Its extensions' `api_version`. */
+  apiVersion: '2026-10' as const,
+  transform: {
+    inputQuerySha256: rustRefreshFunctions.transform.inputQuerySha256,
+    wasmSha256: '81b9730819d42db36de2befc5af143a037d96fef29f2f529976879dc9bd19aad',
+  },
+  validation: {
+    inputQuerySha256: rustRefreshFunctions.validation.inputQuerySha256,
+    wasmSha256: '909fb140331f9f83977a5237e490dce99d2f636298d86d0f6ee43a615cfffe4c',
+  },
+};
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI
  * Functions suite) fails when the rebuilt Wasm differs. Change it only with a reviewed new build. */
-export const CURRENT_FUNCTION_BUILD = rustRefreshFunctions;
+export const CURRENT_FUNCTION_BUILD = apiVersion202610Wasm;
 
 const profiles = {
   /** Inactive production version `prod-staging7-b9374691-20261213`, created 13 December 2026 from the Staging 7

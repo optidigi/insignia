@@ -1,80 +1,80 @@
 {% render 'customise-control', product: product, block: block, control: 'manual' %}
 {% schema %}
 {
-  "name": "Insignia customization",
+  "name": "t:blocks.customize.name",
   "target": "section",
   "javascript": "insignia-storefront.js",
   "settings": [
     {
       "type": "paragraph",
-      "content": "Optional manual placement. Enable the Insignia storefront app embed to replace native purchase controls. The button appears for products with published required customization."
+      "content": "t:blocks.customize.intro"
     },
     {
       "type": "text",
       "id": "button_label",
-      "label": "Button label",
-      "info": "Leave blank to use the storefront language."
+      "label": "t:settings.button_label.label",
+      "info": "t:settings.button_label.info"
     },
     {
       "type": "select",
       "id": "button_style",
-      "label": "Button style",
+      "label": "t:settings.button_style.label",
       "default": "auto",
       "options": [
         {
           "value": "auto",
-          "label": "Match theme purchase button"
+          "label": "t:settings.button_style.options.auto"
         },
         {
           "value": "primary",
-          "label": "Primary"
+          "label": "t:settings.button_style.options.primary"
         },
         {
           "value": "secondary",
-          "label": "Secondary"
+          "label": "t:settings.button_style.options.secondary"
         }
       ]
     },
     {
       "type": "select",
       "id": "button_width",
-      "label": "Button width",
+      "label": "t:settings.button_width.label",
       "default": "theme",
       "options": [
         {
           "value": "theme",
-          "label": "Match theme"
+          "label": "t:settings.button_width.options.theme"
         },
         {
           "value": "full",
-          "label": "Full width"
+          "label": "t:settings.button_width.options.full"
         },
         {
           "value": "content",
-          "label": "Fit text"
+          "label": "t:settings.button_width.options.content"
         }
       ]
     },
     {
       "type": "color",
       "id": "button_background",
-      "label": "Background override"
+      "label": "t:settings.button_background.label"
     },
     {
       "type": "color",
       "id": "button_color",
-      "label": "Text color override"
+      "label": "t:settings.button_color.label"
     },
     {
       "type": "checkbox",
       "id": "override_radius",
-      "label": "Override corner radius",
+      "label": "t:settings.override_radius.label",
       "default": false
     },
     {
       "type": "range",
       "id": "button_radius",
-      "label": "Corner radius",
+      "label": "t:settings.button_radius.label",
       "min": 0,
       "max": 40,
       "step": 1,
@@ -84,13 +84,13 @@
     {
       "type": "checkbox",
       "id": "override_border",
-      "label": "Override border width",
+      "label": "t:settings.override_border.label",
       "default": false
     },
     {
       "type": "range",
       "id": "button_border_width",
-      "label": "Border width",
+      "label": "t:settings.button_border_width.label",
       "min": 0,
       "max": 6,
       "step": 1,
@@ -100,12 +100,12 @@
     {
       "type": "color",
       "id": "button_border_color",
-      "label": "Border color override"
+      "label": "t:settings.button_border_color.label"
     },
     {
       "type": "range",
       "id": "button_spacing",
-      "label": "Vertical spacing",
+      "label": "t:settings.button_spacing.label",
       "min": 0,
       "max": 40,
       "step": 1,
@@ -115,7 +115,7 @@
     {
       "type": "text",
       "id": "proxy_prefix",
-      "label": "App proxy prefix",
+      "label": "t:settings.proxy_prefix.label",
       "default": "insignia"
     }
   ]

@@ -122,12 +122,23 @@ test('the dependency refresh selects the exact new Function build and retains th
   );
 });
 
-test('the current Function source is the rustRefreshFunctions build: new Wasm for the released input queries', () => {
+test('the current Function source pins 2026-10 Wasm for the released input queries, which no profile runs yet', () => {
   const query = (path: string) =>
     createHash('sha256')
       .update(readFileSync(new URL(`../../${path}`, import.meta.url)))
       .digest('hex');
-  assert.equal(CURRENT_FUNCTION_BUILD, FUNCTION_BUILDS.rustRefreshFunctions);
+  assert.equal(functionApiVersion(CURRENT_FUNCTION_BUILD), '2026-10');
+  // As in #783: no merge commit or released Function modules yet; the profile that releases it adds a build entry.
+  assert.deepEqual(Object.keys(CURRENT_FUNCTION_BUILD).sort(), ['apiVersion', 'transform', 'validation']);
+  assert.ok(!(Object.values(FUNCTION_BUILDS) as object[]).includes(CURRENT_FUNCTION_BUILD));
+  assert.equal(
+    CURRENT_FUNCTION_BUILD.transform.wasmSha256,
+    '81b9730819d42db36de2befc5af143a037d96fef29f2f529976879dc9bd19aad',
+  );
+  assert.equal(
+    CURRENT_FUNCTION_BUILD.validation.wasmSha256,
+    '909fb140331f9f83977a5237e490dce99d2f636298d86d0f6ee43a615cfffe4c',
+  );
   assert.equal(
     CURRENT_FUNCTION_BUILD.transform.inputQuerySha256,
     query('extensions/insignia-cart-transform/src/cart_transform_run.graphql'),
@@ -136,22 +147,15 @@ test('the current Function source is the rustRefreshFunctions build: new Wasm fo
     CURRENT_FUNCTION_BUILD.validation.inputQuerySha256,
     query('extensions/insignia-cart-validation/src/cart_validations_generate_run.graphql'),
   );
-  // Rust 1.100.1 and curve25519-dalek 5.1.0 move only the bytes; the queries are the released ones.
+  // The 2026-10 schemas and serde 1.0.230 / serde_json 1.0.157 move only the bytes; the queries are the released ones.
   for (const kind of ['transform', 'validation'] as const) {
     assert.equal(
       CURRENT_FUNCTION_BUILD[kind].inputQuerySha256,
-      FUNCTION_BUILDS.dependencyRefreshFunctions[kind].inputQuerySha256,
+      FUNCTION_BUILDS.rustRefreshFunctions[kind].inputQuerySha256,
     );
-    // The same source can ship under distinct app registrations with the same Wasm.
-    for (const build of Object.values(FUNCTION_BUILDS)) {
-      if (build === CURRENT_FUNCTION_BUILD) continue;
-      if (build.sourceCommit === CURRENT_FUNCTION_BUILD.sourceCommit) {
-        assert.equal(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
-      } else {
-        assert.notEqual(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
-      }
-      assert.notEqual(CURRENT_FUNCTION_BUILD.targetModules[kind].moduleId, build.targetModules[kind].moduleId);
-    }
+    // A profile for these bytes needs a FUNCTION_BUILDS entry with the released version's modules.
+    for (const build of Object.values(FUNCTION_BUILDS))
+      assert.notEqual(CURRENT_FUNCTION_BUILD[kind].wasmSha256, build[kind].wasmSha256);
   }
 });
 

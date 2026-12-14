@@ -1,0 +1,65 @@
+{
+  "blocks": {
+    "customize": {
+      "name": "Personalización Insignia",
+      "intro": "Colocación manual opcional. Activa la integración de aplicación «Insignia storefront» para sustituir los botones de compra del tema. El botón aparece en los productos con una personalización obligatoria publicada."
+    },
+    "cart_repair": {
+      "name": "Insignia storefront",
+      "intro": "Actívala una vez y guarda el tema. Los productos de Insignia publicados muestran automáticamente «Personalizar» en lugar de los botones de compra. Los demás productos conservan los botones del tema.",
+      "auto_placement": {
+        "label": "Colocar «Personalizar» automáticamente",
+        "info": "Desactívalo solo si usas el bloque de personalización de Insignia para la colocación."
+      }
+    }
+  },
+  "settings": {
+    "button_label": {
+      "label": "Texto del botón",
+      "info": "Déjalo vacío para usar el idioma de la tienda."
+    },
+    "button_style": {
+      "label": "Estilo del botón",
+      "options": {
+        "auto": "Igual que el botón de compra del tema",
+        "primary": "Principal",
+        "secondary": "Secundario"
+      }
+    },
+    "button_width": {
+      "label": "Ancho del botón",
+      "options": {
+        "theme": "Igual que el tema",
+        "full": "Ancho completo",
+        "content": "Ajustado al texto"
+      }
+    },
+    "button_background": {
+      "label": "Color de fondo propio"
+    },
+    "button_color": {
+      "label": "Color de texto propio"
+    },
+    "override_radius": {
+      "label": "Usar radio de esquina propio"
+    },
+    "button_radius": {
+      "label": "Radio de esquina"
+    },
+    "override_border": {
+      "label": "Usar grosor de borde propio"
+    },
+    "button_border_width": {
+      "label": "Grosor del borde"
+    },
+    "button_border_color": {
+      "label": "Color de borde propio"
+    },
+    "button_spacing": {
+      "label": "Espaciado vertical"
+    },
+    "proxy_prefix": {
+      "label": "Prefijo del proxy de la aplicación"
+    }
+  }
+}

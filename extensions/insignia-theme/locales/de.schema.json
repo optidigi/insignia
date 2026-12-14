@@ -1,0 +1,65 @@
+{
+  "blocks": {
+    "customize": {
+      "name": "Insignia-Produktanpassung",
+      "intro": "Optionale manuelle Platzierung. Aktivieren Sie die App-Einbettung „Insignia storefront“, um die Kaufschaltflächen des Themes zu ersetzen. Die Schaltfläche erscheint bei Produkten mit veröffentlichter, erforderlicher Anpassung."
+    },
+    "cart_repair": {
+      "name": "Insignia storefront",
+      "intro": "Aktivieren Sie die Einbettung einmal und speichern Sie dann Ihr Theme. Veröffentlichte Insignia-Produkte zeigen automatisch „Anpassen“ anstelle der Kaufschaltflächen. Andere Produkte behalten die Schaltflächen des Themes.",
+      "auto_placement": {
+        "label": "„Anpassen“ automatisch platzieren",
+        "info": "Deaktivieren Sie diese Option nur, wenn Sie den Insignia-Block zur Produktanpassung für die Platzierung verwenden."
+      }
+    }
+  },
+  "settings": {
+    "button_label": {
+      "label": "Schaltflächentext",
+      "info": "Leer lassen, um die Sprache des Onlineshops zu verwenden."
+    },
+    "button_style": {
+      "label": "Schaltflächenstil",
+      "options": {
+        "auto": "Wie die Kaufschaltfläche des Themes",
+        "primary": "Primär",
+        "secondary": "Sekundär"
+      }
+    },
+    "button_width": {
+      "label": "Schaltflächenbreite",
+      "options": {
+        "theme": "Wie im Theme",
+        "full": "Volle Breite",
+        "content": "An Text anpassen"
+      }
+    },
+    "button_background": {
+      "label": "Eigene Hintergrundfarbe"
+    },
+    "button_color": {
+      "label": "Eigene Textfarbe"
+    },
+    "override_radius": {
+      "label": "Eigenen Eckenradius verwenden"
+    },
+    "button_radius": {
+      "label": "Eckenradius"
+    },
+    "override_border": {
+      "label": "Eigene Rahmenbreite verwenden"
+    },
+    "button_border_width": {
+      "label": "Rahmenbreite"
+    },
+    "button_border_color": {
+      "label": "Eigene Rahmenfarbe"
+    },
+    "button_spacing": {
+      "label": "Vertikaler Abstand"
+    },
+    "proxy_prefix": {
+      "label": "App-Proxy-Präfix"
+    }
+  }
+}

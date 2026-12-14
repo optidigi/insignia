@@ -1,0 +1,65 @@
+{
+  "blocks": {
+    "customize": {
+      "name": "Insignia customization",
+      "intro": "Optional manual placement. Enable the Insignia storefront app embed to replace native purchase controls. The button appears for products with published required customization."
+    },
+    "cart_repair": {
+      "name": "Insignia storefront",
+      "intro": "Enable once, then save your theme. Published Insignia products automatically use Customise in place of purchase buttons. Ordinary products keep their theme controls.",
+      "auto_placement": {
+        "label": "Place Customise automatically",
+        "info": "Turn off only when using the Insignia customization app block for placement."
+      }
+    }
+  },
+  "settings": {
+    "button_label": {
+      "label": "Button label",
+      "info": "Leave blank to use the storefront language."
+    },
+    "button_style": {
+      "label": "Button style",
+      "options": {
+        "auto": "Match theme purchase button",
+        "primary": "Primary",
+        "secondary": "Secondary"
+      }
+    },
+    "button_width": {
+      "label": "Button width",
+      "options": {
+        "theme": "Match theme",
+        "full": "Full width",
+        "content": "Fit text"
+      }
+    },
+    "button_background": {
+      "label": "Background override"
+    },
+    "button_color": {
+      "label": "Text color override"
+    },
+    "override_radius": {
+      "label": "Override corner radius"
+    },
+    "button_radius": {
+      "label": "Corner radius"
+    },
+    "override_border": {
+      "label": "Override border width"
+    },
+    "button_border_width": {
+      "label": "Border width"
+    },
+    "button_border_color": {
+      "label": "Border color override"
+    },
+    "button_spacing": {
+      "label": "Vertical spacing"
+    },
+    "proxy_prefix": {
+      "label": "App proxy prefix"
+    }
+  }
+}
