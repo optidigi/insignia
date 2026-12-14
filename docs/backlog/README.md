@@ -8,25 +8,19 @@ The [technical audit checklist](technical-audit.md) tracks every item from the 2
 
 Since 11 December 2026 these may be worked on now where it makes sense ([operating model](../delivery/operating-model.md#engineering-ownership)).
 
-- [#711](https://github.com/Optidigi/insignia/issues/711) simplifies the empty product editor guidance.
-- [#712](https://github.com/Optidigi/insignia/issues/712) shortens the successful save toast to “Draft saved.”
-- [#713](https://github.com/Optidigi/insignia/issues/713) measures first and repeat merchant draft saves and tracks the verified speedup.
-- [#656](https://github.com/Optidigi/insignia/issues/656) tracks first-publish performance. See the [benchmark and hold decision](#after-the-hardening-pass-25-nov-2026).
+- [#962](https://github.com/Optidigi/insignia/issues/962) adds a Market-aware stock check before quoting (the part of [#637](https://github.com/Optidigi/insignia/issues/637) not built).
 
-Codebase cleanup after review:
-
-- [#716](https://github.com/Optidigi/insignia/issues/716) gives the Billing API response and merchant UI one shared contract.
-- [#717](https://github.com/Optidigi/insignia/issues/717) moves production editor helpers out of the admin examples tree.
-- [#718](https://github.com/Optidigi/insignia/issues/718) consolidates the identical quote JSON serializers with byte-for-byte compatibility checks.
-- [#719](https://github.com/Optidigi/insignia/issues/719) removes the worker's no-op usage-metering setup while preserving historical usage handling.
+Other deferred issues carry the [`after-review` label](https://github.com/Optidigi/insignia/issues?q=is%3Aopen+label%3Aafter-review).
 
 ## Dependency updates
 
-Updated 25 Nov 2026. There is no update automation: Dependabot was removed, and no workflow merges or opens dependency PRs.
-Dependencies, GitHub Actions, Node, the Rust toolchain and pinned tools are updated by hand in one reviewed batch, then
-qualified by CI and a fresh-store walkthrough before any deploy. The Astro 7.3 → 7.4 minor update in #575 passed every CI check
-and still broke all admin saves in production (403 "Origin denied", 18 Nov), so a green CI run alone does not qualify an update.
-Any future automation is an owner decision.
+Updated 14 December 2026. Renovate opens dependency PRs daily (lock file maintenance weekly) under the
+[shared preset](https://github.com/Optidigi/renovate-config/blob/main/default.json) and [`renovate.json`](../../renovate.json).
+PRs that pass CI merge automatically, majors after a 14-day wait. Node majors, the Shopify Function build (Rust toolchain
+and crates) and pg-boss wait for approval on the [Dependency Dashboard](https://github.com/Optidigi/insignia/issues/728) and never auto-merge; database engine
+majors are not proposed. The [release workflow](../../.github/workflows/release.yml) moves `:stable` by itself on weekdays
+only when every commit since the last release came from Renovate, CI is green and none of its manual paths changed
+([operating model](../delivery/operating-model.md#effective-resource-scope)).
 
 ## Admin rough edges from the fresh-store walkthroughs
 
@@ -82,14 +76,8 @@ Added 25 Nov 2026 from the 24–25 Nov hardening pass ([evidence](../delivery/sh
 **Fixed (owner approval 25 Nov 2026).** A publish step that started on a 25–30 s-old release record could be
 refused mid-step; #641 and #650 narrowed the window. PR #658 closes it: a step reuses a record only while it
 stays fresh for another 7 s (its measured write budget), otherwise it joins or runs a collection first.
-
-**Deferred.**
-- [#656](https://github.com/Optidigi/insignia/issues/656) targets first-publish p95 of 10 s or less. The
-  isolated four-channel fixture took 69 serial Shopify rounds at 350 ms per round. The 14 availability
-  observations alone took 42 rounds (14.7 s). A trial that overlapped the hold and field reads saved five
-  rounds but allowed a policy write after the pending registration disappeared. The trial was reverted
-  and the registration-drift regression was retained. Owner decision 3 keeps the current hold checks
-  through approval. Production p95 remains unverified.
+- [#656](https://github.com/Optidigi/insignia/issues/656) met the first-publish target of 10 s or less on production on 13 December
+  ([measurements](../delivery/state.md#active-assignment)).
 - AZ classifies catalog transport failures as retryable on safe reads ([#686](https://github.com/Optidigi/insignia/pull/686)).
 - A persistent Shopify INTERNAL_SERVER_ERROR now shows as BUSY (warn) rather than unavailable (error) since #647.
 - The [48-hour journal readback](../delivery/shopify-review-resubmission.md#48-hour-journal-readback)

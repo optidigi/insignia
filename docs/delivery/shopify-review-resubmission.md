@@ -1,8 +1,7 @@
 # Shopify review resubmission
 
-The last resubmission was on 30 November 2026. Review is paused. The Partner Dashboard says
-“Resubmit after Dec 12, 2026—check your email for updates”. See the
-[deployed identities](state.md#deployed-identities) for live release status.
+The last resubmission was on 30 November 2026. The [active assignment](state.md#active-assignment)
+says when to resubmit. See the [deployed identities](state.md#deployed-identities) for live release status.
 
 ## 9 December review feedback
 
@@ -897,7 +896,8 @@ first-publication p95. This is a dev-store baseline.
 ## Release record
 
 1. Run the required `ci` check, including the browser and buyer HTTP regressions.
-2. Follow the [runtime release procedure](../../deployment/m5-runtime/README.md#deploy-next).
+2. Follow [promote to production](../../deployment/m5-runtime/README.md#promote-to-production) and, for a Shopify
+   version, [activate a production version](../../deployment/m5-runtime/README.md#activate-a-production-shopify-version).
    Check that the active Shopify version, runtime release profile and EUR qualification match.
    Verify Shopify serves the actual extension assets and obtain fresh Function admission.
 3. Complete the [9 December checks](#9-december-review-feedback) and attach current evidence for the
