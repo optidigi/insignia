@@ -446,7 +446,10 @@ Qualify actual recurring-only provider configuration and its supported billing-m
 
 A Free product reservation is scoped to the installation and recorded under its existing
 authorization lock. A store with an existing published catalog selects the product explicitly.
-The store owner can choose it before a scheduled change to Free takes effect. The current plan
+The store owner can choose it before a scheduled change to Free takes effect. A chosen product
+that Shopify says no longer exists stops holding the reservation: the next publish of another
+product takes it over ([#945](https://github.com/Optidigi/insignia/issues/945)). A failed product
+read keeps the reservation, and the stored setup and its history are kept. The current plan
 controls new checkout authorization. Previously accepted signed carts, fulfilled or pending
 orders, and retained order artwork keep their original access and terms. See the
 [monthly plan rollout](../../deployment/m8-journey/monthly-plan-rollout.md).

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MerchantDraft } from '@insignia/contracts';
-import { ConfigProductNotFoundError, createMerchantConfigService } from '../../src/server/merchant-config.ts';
+import {
+  ConfigProductNotFoundError,
+  createMerchantConfigService,
+  type Eligibility,
+} from '../../src/server/merchant-config.ts';
 import { fixtureCore } from './support/durable-core.mts';
 import { adminActor, configRecord, unexpected } from './support/fixtures.mts';
 
@@ -36,7 +40,7 @@ function draft(overrides: Partial<MerchantDraft> = {}) {
 }
 type Reads = {
   currency?: () => Promise<string>;
-  partner?: () => Promise<(draft: MerchantDraft) => Promise<{ allowed: boolean; reason: string | null }>>;
+  partner?: () => Promise<(draft: MerchantDraft) => Promise<Eligibility>>;
   draft?: unknown;
 };
 function seen<T>(calls: string[], name: string, value: T): T {
@@ -398,4 +402,11 @@ test('#713: a product without a configuration waits for its product read, and a 
   });
   assert.deepEqual(await configs.read(actor, productId, Promise.resolve(product)), { product, config: null });
   await assert.rejects(configs.read(actor, productId, Promise.resolve(null)), ConfigProductNotFoundError);
+});
+
+test('#945: the editor view carries only whether publishing is allowed and why, never the Free decision internals', async () => {
+  const { eligibility: result } = await eligibility({
+    partner: async () => async () => ({ allowed: true, reason: null, singleProduct: true, staleFreeProduct: '999' }),
+  });
+  assert.deepEqual(result, { allowed: true, reason: null });
 });

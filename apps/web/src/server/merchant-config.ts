@@ -67,6 +67,8 @@ export type Eligibility = {
   allowed: boolean;
   reason: string | null;
   singleProduct?: boolean;
+  /** Free only: the chosen product number Shopify no longer has, which this publish may replace (#945). */
+  staleFreeProduct?: string;
   /** The refusal's code; omitted means the generic plan refusal. */
   code?: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED';
 };
@@ -701,9 +703,10 @@ export function createMerchantConfigService(input: {
                 : 'ACTIVATION_PENDING'
             : null,
         },
+        // Only the answer leaves the server: the decision's Free internals (#945) stay here.
         publishEligibility: otherRecovery
           ? { allowed: false, reason: 'Availability recovery is required before another publication.' }
-          : eligibility,
+          : { allowed: eligibility.allowed, reason: eligibility.reason },
       },
     };
   }
@@ -1298,8 +1301,10 @@ export function createMerchantConfigService(input: {
                 tx,
               );
               const numericProductId = productNumber(productId);
-              if (selected !== null && selected !== numericProductId) return 'free-product';
-              if (selected === null)
+              // #945: a choice the decision found deleted in Shopify is replaced; any other choice still holds.
+              const replaceable = selected === null || selected === eligibility.staleFreeProduct;
+              if (selected !== numericProductId && !replaceable) return 'free-product';
+              if (selected !== numericProductId)
                 await core.preferences.chooseFreeProduct(
                   tx,
                   actor.tenantShopId,

@@ -1104,7 +1104,12 @@ test('config request timing logs operation, outcome and finite stage spans only 
     outcome: 'success' as const,
     totalMs: 900,
     truncated: false,
-    spans: [span, { ...span, id: 2, parentId: null, stage: 'product-read' as const }],
+    spans: [
+      span,
+      { ...span, id: 2, parentId: null, stage: 'product-read' as const },
+      // #945: the Free product check's own span.
+      { ...span, id: 3, parentId: null, stage: 'free-product-read' as const },
+    ],
     shop: 'SECRET.myshopify.com',
   };
   logger.info('config_request_timing', { configTiming });
@@ -1115,7 +1120,7 @@ test('config request timing logs operation, outcome and finite stage spans only 
   assert.equal(line.totalMs, 900);
   assert.deepEqual(
     (line.spans as Record<string, unknown>[]).map((item) => item.stage),
-    ['transaction', 'product-read'],
+    ['transaction', 'product-read', 'free-product-read'],
   );
   assert.doesNotMatch(output, /SECRET/);
   for (const invalid of [

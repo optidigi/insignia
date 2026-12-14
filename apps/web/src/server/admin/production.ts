@@ -69,7 +69,7 @@ import { createMerchantPublicationPreviews } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
 import { createMerchantPreferences } from './preferences.js';
 import { productSummary } from './product-summary.js';
-import { type FeatureRules, publicationEligibility } from './publication-features.ts';
+import { type FeatureRules, freeProductExistence, publicationEligibility } from './publication-features.ts';
 import {
   createPublicationReleaseRefresh,
   lastingReleaseRecords,
@@ -769,6 +769,7 @@ export function createProductionAdminServices(
         productId,
         freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
         hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
+        freeProductExists: freeProductExistence((productId) => catalog.identity(actor, productId)),
       });
     };
   }
