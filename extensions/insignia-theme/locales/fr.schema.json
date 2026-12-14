@@ -1,0 +1,65 @@
+{
+  "blocks": {
+    "customize": {
+      "name": "Personnalisation Insignia",
+      "intro": "Placement manuel facultatif. Activez l’intégration d’application « Insignia storefront » pour remplacer les boutons d’achat du thème. Le bouton s’affiche pour les produits dont la personnalisation obligatoire est publiée."
+    },
+    "cart_repair": {
+      "name": "Insignia storefront",
+      "intro": "Activez cette intégration une seule fois, puis enregistrez votre thème. Les produits Insignia publiés affichent automatiquement « Personnaliser » à la place des boutons d’achat. Les autres produits conservent les boutons du thème.",
+      "auto_placement": {
+        "label": "Placer « Personnaliser » automatiquement",
+        "info": "Désactivez cette option uniquement si vous utilisez le bloc de personnalisation Insignia pour le placement."
+      }
+    }
+  },
+  "settings": {
+    "button_label": {
+      "label": "Texte du bouton",
+      "info": "Laissez vide pour utiliser la langue de la boutique."
+    },
+    "button_style": {
+      "label": "Style du bouton",
+      "options": {
+        "auto": "Comme le bouton d’achat du thème",
+        "primary": "Principal",
+        "secondary": "Secondaire"
+      }
+    },
+    "button_width": {
+      "label": "Largeur du bouton",
+      "options": {
+        "theme": "Comme le thème",
+        "full": "Pleine largeur",
+        "content": "Ajustée au texte"
+      }
+    },
+    "button_background": {
+      "label": "Couleur d’arrière-plan spécifique"
+    },
+    "button_color": {
+      "label": "Couleur du texte spécifique"
+    },
+    "override_radius": {
+      "label": "Utiliser un rayon d’angle spécifique"
+    },
+    "button_radius": {
+      "label": "Rayon d’angle"
+    },
+    "override_border": {
+      "label": "Utiliser une épaisseur de bordure spécifique"
+    },
+    "button_border_width": {
+      "label": "Épaisseur de bordure"
+    },
+    "button_border_color": {
+      "label": "Couleur de bordure spécifique"
+    },
+    "button_spacing": {
+      "label": "Espacement vertical"
+    },
+    "proxy_prefix": {
+      "label": "Préfixe du proxy d’application"
+    }
+  }
+}

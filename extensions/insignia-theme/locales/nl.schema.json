@@ -1,0 +1,65 @@
+{
+  "blocks": {
+    "customize": {
+      "name": "Insignia-personalisatie",
+      "intro": "Optionele handmatige plaatsing. Schakel de app-embed “Insignia storefront” in om de aankoopknoppen van het thema te vervangen. De knop verschijnt bij producten met een gepubliceerde, verplichte personalisatie."
+    },
+    "cart_repair": {
+      "name": "Insignia storefront",
+      "intro": "Schakel dit één keer in en sla daarna je thema op. Gepubliceerde Insignia-producten tonen dan automatisch Personaliseren in plaats van de aankoopknoppen. Gewone producten houden de knoppen van het thema.",
+      "auto_placement": {
+        "label": "Personaliseren automatisch plaatsen",
+        "info": "Zet dit alleen uit als je het Insignia-personalisatieblok gebruikt voor de plaatsing."
+      }
+    }
+  },
+  "settings": {
+    "button_label": {
+      "label": "Knoptekst",
+      "info": "Laat dit leeg om de taal van de webwinkel te gebruiken."
+    },
+    "button_style": {
+      "label": "Knopstijl",
+      "options": {
+        "auto": "Zoals de aankoopknop van het thema",
+        "primary": "Primair",
+        "secondary": "Secundair"
+      }
+    },
+    "button_width": {
+      "label": "Knopbreedte",
+      "options": {
+        "theme": "Zoals het thema",
+        "full": "Volledige breedte",
+        "content": "Passend bij de tekst"
+      }
+    },
+    "button_background": {
+      "label": "Eigen achtergrondkleur"
+    },
+    "button_color": {
+      "label": "Eigen tekstkleur"
+    },
+    "override_radius": {
+      "label": "Eigen hoekradius gebruiken"
+    },
+    "button_radius": {
+      "label": "Hoekradius"
+    },
+    "override_border": {
+      "label": "Eigen randdikte gebruiken"
+    },
+    "button_border_width": {
+      "label": "Randdikte"
+    },
+    "button_border_color": {
+      "label": "Eigen randkleur"
+    },
+    "button_spacing": {
+      "label": "Verticale ruimte"
+    },
+    "proxy_prefix": {
+      "label": "App-proxyprefix"
+    }
+  }
+}

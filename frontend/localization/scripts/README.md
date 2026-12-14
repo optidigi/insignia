@@ -4,7 +4,7 @@ The localization source check is intentionally split across parsers:
 
 - `i18next.config.mts` configures the pinned `i18next-cli` 1.97.0 linter for app TS/TSX and the selected Methods/editor presentation files. Its JSX linter checks visible child text, listed text-bearing props, translation interpolation, and concatenation. The input list excludes the Home preview host and its fixture controls.
 - `verify-copy-source.mts` uses the TypeScript AST for app TSX sinks, the Astro compiler AST for rendered template markup, and JSON parsing for the Shopify `{% schema %}` block. It checks Astro component markup separately because extending an `i18next-cli` input glob does not add an Astro parser.
-- Shopify `t:` schema references are checked against `frontend/theme/locales/en.default.schema.json`. Theme schema `name`, `label`, `info`, `placeholder`, and `content` are display text; string defaults are checked for `text`, `textarea`, and `richtext` settings. The `proxy_prefix` setting default is a protocol value and remains technical.
+- Shopify `t:` schema references are checked against the shipped theme app extension’s `extensions/insignia-theme/locales/en.default.schema.json`, and `validate-target-catalogs.mts` checks its `*.schema.json` translations. Theme schema `name`, `label`, `info`, `placeholder`, and `content` are display text; string defaults are checked for `text`, `textarea`, and `richtext` settings. The `proxy_prefix` setting default is a protocol value and remains technical.
 
 Run `corepack pnpm exec i18next-cli lint --config frontend/localization/scripts/i18next.config.mts` and `node frontend/localization/scripts/verify-copy-source.mts` from the repository root. Neither is wired into a package script or CI job.
 

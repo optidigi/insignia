@@ -45,7 +45,6 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 | `designer/src/demo`, preview shell and scenario files | Optional sample data, local upload/cart results and Shopify host stand-in |
 | `localization` | Shared English, Dutch, German, French, Spanish and Italian UI text and locale state |
 | `visualizer` | Browser canvas/camera interactions; production geometry delegates to canonical `packages/visualizer` |
-| `theme` | Reference Liquid blocks/locales for later integration; not a deployable extension |
 
 Some shared selected components remain beside example composition. Keep those components and their reducers; do not delete the whole support folder. The production routes use the selected placement/Methods composition identified above. The selected publication-state classifications remain in `admin/src/islands/publication-state.ts`. The replaced editor/workflows have been retired; accepted publication/history authority remains in the application/backend.
 

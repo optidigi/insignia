@@ -99,7 +99,7 @@ Checked means source inventoried, **not** backend integrated or visually accepte
 | [x] | Customer `/scenarios` | Demo scenario catalog (`frontend/designer/src/preview-shell.tsx:52`), not storefront route. |
 | [x] | Customer `/product`, preview/customizer shell | Development Shopify product/cart stand-in; `storefront-host-preview.tsx:22`, `preview-shell.tsx:8`. No production Shopify cart authority. |
 | [x] | Customer embedded library | `frontend/designer/src/index.ts:1` exports Designer, config schema, ports, variant matrix. Host adapter required. |
-| [x] | Theme references vs production extension | `frontend/theme` is reference-only per README:23; real extension lives in `extensions/insignia-theme`. |
+| [x] | Theme schema copy | The stale `frontend/theme` reference copy was removed ([#967](https://github.com/Optidigi/insignia/issues/967)); the theme editor schema and its `*.schema.json` translations live in `extensions/insignia-theme`. |
 | [x] | All local `/__preview/*` controls | Assets, home/settings handoffs, method data, placement catalog/data, demo/reset, bridge, Polaris and iframe host are local composition (`preview.mts:260`, `:278`, `:324`, `:360`, `:390`, `:414`, `:451`, `:690`). No production API implied. |
 | [x] | Guided tour | Deferred explicitly at `frontend/README.md:71`; onboarding guide/checklist below is not authority to implement a tour. |
 

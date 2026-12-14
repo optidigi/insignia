@@ -516,7 +516,7 @@ async function readCatalogDirectory(directory: string): Promise<Map<string, unkn
 async function main(): Promise<void> {
   const catalogRoot = join(process.cwd(), 'src/catalogs');
   const sourceCatalogs = await readCatalogDirectory(join(catalogRoot, 'en'));
-  const themeDirectory = resolve(process.cwd(), '../../frontend/theme/locales');
+  const themeDirectory = resolve(process.cwd(), '../../extensions/insignia-theme/locales');
   const themeSource = new Map<string, unknown>([
     ['theme-schema', parseCatalog(await readFile(join(themeDirectory, 'en.default.schema.json'), 'utf8'))],
   ]);
