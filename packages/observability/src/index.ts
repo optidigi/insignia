@@ -35,6 +35,7 @@ const EVENTS = new Set([
   'offline_credential_refresh_unpersisted',
   'web_listen_failed',
   'publication_abandonment',
+  'product_presence',
   'publication_preparation_stopped',
   'store_functions_blocking',
   'publication_request_timing',
@@ -109,6 +110,9 @@ export type RuntimeEvent =
   | 'web_listen_failed'
   /** #466 abandoned publication hold: restored/finalized at info; flagged/ambiguous/conflict at warn. */
   | 'publication_abandonment'
+  /** Info (#945): the presence sweep marked setups whose Shopify product was deleted; names the internal shop id,
+   * installation generation and how many were marked only. */
+  | 'product_presence'
   /** Warn: a publish could not be prepared (Functions, release verification or signing); names the step only. */
   | 'publication_preparation_stopped'
   /** A new store's checkout Functions on the way to blockOnFailure (spec §6.2); names the stage only. */
@@ -773,6 +777,7 @@ const RUNTIME_ERROR_CLASSES = [
   'BUYER_PAYLOAD_CLEANUP_UNAVAILABLE',
   'SIGNING_KEY_DESTRUCTION_UNAVAILABLE',
   'PUBLICATION_ABANDONMENT_UNAVAILABLE',
+  'PRODUCT_PRESENCE_UNAVAILABLE',
   'PUBLIC_CONFIG_DRIFT',
   'QueueRuntimeError',
   'UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE',

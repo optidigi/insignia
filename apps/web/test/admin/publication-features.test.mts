@@ -331,3 +331,79 @@ test('the editor starts the Free database reads with the subscription read; Shop
   );
   assert.equal((await throttled(decision({ entitlement: free }))).code, 'FREE_PRODUCT_TAKEN');
 });
+
+test('#945: a chosen product already marked as deleted in Shopify is answered without the identity read', async () => {
+  const asked: string[] = [];
+  const checked: string[] = [];
+  const holder = (marked: boolean) =>
+    freeProductHolderRead(
+      async (productId) => {
+        asked.push(productId);
+        return { product: { id: productId, title: 'Cap' }, shopCurrency: 'EUR' };
+      },
+      async (productNumber) => {
+        checked.push(productNumber);
+        return marked;
+      },
+    );
+  assert.equal(await holder(true)('111'), null);
+  assert.deepEqual([checked, asked], [['111'], []]);
+  // An unmarked product still asks Shopify, and only Shopify's answer decides.
+  assert.deepEqual(await holder(false)('111'), { title: 'Cap' });
+  assert.deepEqual(asked, ['gid://shopify/Product/111']);
+  // A failed database read is no proof of deletion either: the decision keeps the slot.
+  const failing = freeProductHolderRead(
+    async () => assert.fail('no identity read after a failed mark read'),
+    async () => {
+      throw new Error('database unavailable');
+    },
+  );
+  await assert.rejects(failing('111'), /database unavailable/);
+  const free = entitlement([...standard, 'm5.one-product'], { recognizedPolicyId: 'free' });
+  const decide = eligibilityDecisions({
+    freeProduct: async () => '111',
+    hasPublished: async () => true,
+    freeProductHolder: failing,
+  });
+  assert.equal(
+    (
+      await decide({
+        entitlement: free,
+        rules,
+        draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
+        productId: 'gid://shopify/Product/222',
+      })
+    ).code,
+    'FREE_PRODUCT_TAKEN',
+  );
+  // On a paid plan the mark is never read: the holder read stays lazy.
+  checked.length = 0;
+  const paid = eligibilityDecisions(
+    { freeProduct: async () => '111', hasPublished: async () => true, freeProductHolder: holder(true) },
+    { productId: 'gid://shopify/Product/222' },
+  );
+  await paid({
+    entitlement: entitlement(standard),
+    rules,
+    draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
+    productId: 'gid://shopify/Product/222',
+  });
+  assert.deepEqual(checked, []);
+});
+
+test('#945: with no Free choice, only products still in Shopify count as published', async () => {
+  const free = entitlement([...standard, 'm5.one-product'], { recognizedPolicyId: 'free' });
+  // hasPublished is the database-only fact, which skips setups marked as deleted in Shopify.
+  assert.deepEqual(
+    await publicationEligibility({
+      entitlement: free,
+      rules,
+      draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
+      productId: 'gid://shopify/Product/222',
+      freeProduct: async () => null,
+      hasPublished: async () => false,
+      freeProductHolder: () => assert.fail('no choice reads no catalog'),
+    }),
+    { allowed: true, reason: null, singleProduct: true },
+  );
+});

@@ -497,6 +497,8 @@ export function createProductionAdminServices(
           now: entitlementClock,
           readFreeProduct: (actor) =>
             core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
+          readFreeProductDeleted: (actor, productNumber) =>
+            core.configs.isShopifyDeleted(actor.tenantShopId, productNumber),
           async current(actor) {
             await active(actor);
             grant(actor);
@@ -764,7 +766,11 @@ export function createProductionAdminServices(
       {
         freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
         hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
-        freeProductHolder: freeProductHolderRead((productId) => catalog.identity(actor, productId)),
+        // #945: a chosen product already marked deleted in Shopify answers without the identity read.
+        freeProductHolder: freeProductHolderRead(
+          (productId) => catalog.identity(actor, productId),
+          (productNumber) => core.configs.isShopifyDeleted(actor.tenantShopId, productNumber),
+        ),
       },
       ahead,
     );

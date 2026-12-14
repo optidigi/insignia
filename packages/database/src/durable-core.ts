@@ -43,6 +43,12 @@ import { PgOutboxRepository } from './repositories/delivery/pg-outbox-repository
 import { createMerchantPreferencesRepository } from './repositories/merchant-preferences.js';
 import { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
 import { createMethodCatalogRepository, type MethodTemplate } from './repositories/method-catalog.js';
+import {
+  createProductPresenceRepository,
+  isShopifyProductDeleted,
+  markShopifyProductDeleted,
+  type ProductPresenceRepository,
+} from './repositories/product-presence.js';
 import { createProductionActivation, type ProductionActivationOptions } from './repositories/production-activation.js';
 import { PgProductionPublication, type ProductionPublicationRemote } from './repositories/production-publication.js';
 import {
@@ -155,6 +161,8 @@ export interface DurableCore {
     ): ReturnType<ReturnType<typeof createMerchantPreferencesRepository>['save']>;
   };
   readonly customerPrivacy: CustomerPrivacyRepository;
+  /** #945: products/delete receipts and the presence sweep. */
+  readonly productPresence: ProductPresenceRepository;
   readonly usageLedger: UsageLedgerRepository;
   readonly usageDeliveryIntents: UsageDeliveryIntentRepository;
   readonly purchases: PurchaseRepository;
@@ -202,6 +210,10 @@ export interface DurableCore {
     ): Promise<ConfigRecord[]>;
     summaries(shopId: string, productIds: readonly string[]): Promise<ConfigSummaryRecord[]>;
     hasPublished(shopId: string): Promise<boolean>;
+    /** #945, database-only: the shop's setup for this product number is marked as deleted in Shopify. */
+    isShopifyDeleted(shopId: string, productNumber: string): Promise<boolean>;
+    /** #945: marks the shop's setup for this product number as deleted in Shopify; draft and history stay. */
+    markShopifyDeleted(transaction: DurableTransaction, shopId: string, productNumber: string): Promise<boolean>;
     createConfig(transaction: DurableTransaction, input: ConfigInput): Promise<ConfigRecord>;
     getConfig(shopId: string, configId: string): Promise<ConfigRecord | null>;
     getConfigInTransaction(
@@ -638,6 +650,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       save: (tx, shopId, shop, command) => createMerchantPreferencesRepository(resolve(tx)).save(shopId, shop, command),
     },
     customerPrivacy: createCustomerPrivacyRepository(database),
+    productPresence: createProductPresenceRepository(database),
     purchases: createPurchaseRepository(database),
     customerArtwork: createCustomerArtworkRepository(database),
     usageLedger: createUsageLedgerRepository(database),
@@ -724,6 +737,9 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
         createConfigRepositoryInternal(resolve(tx)).listSelectedForMethod(shopId, methodId, lock),
       summaries: (shopId, productIds) => readConfigSummaries(database, shopId, productIds),
       hasPublished: (shopId) => hasPublishedConfig(database, shopId),
+      isShopifyDeleted: (shopId, productNumber) => isShopifyProductDeleted(database, shopId, productNumber),
+      markShopifyDeleted: async (handle, shopId, productNumber) =>
+        markShopifyProductDeleted(resolve(handle), shopId, productNumber),
       createConfig: async (handle, input) => createConfigRepository(resolve(handle)).createConfig(input),
       getConfig: (shopId, configId) => configs.getConfig(shopId, configId),
       getConfigInTransaction: async (handle, shopId, configId) =>

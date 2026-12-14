@@ -68,6 +68,14 @@ GRANT UPDATE(shop_id, installation_generation, state, attempts, last_error_class
 REVOKE UPDATE(payload, erasure_state) ON public.inbox_messages FROM insignia_queue_consume;
 GRANT UPDATE(queue_handoff_state, queue_cleanup_pending, queue_recovery_selected_at) ON public.shopify_webhook_deliveries TO insignia_queue_consume;
 GRANT UPDATE(effective_revision_id, effective_operation_id, updated_at) ON public.product_configs TO insignia_queue_consume;
+-- #945 (schema 84): the products/delete receipt and the presence sweep mark a setup whose product
+-- Shopify no longer has, and the sweep records when it last saw the product.
+DO $$ BEGIN
+ IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.product_configs'::regclass
+   AND attname='shopify_deleted_at' AND NOT attisdropped) THEN
+  GRANT UPDATE(shopify_deleted_at, shopify_checked_at) ON public.product_configs TO insignia_queue_consume;
+ END IF;
+END $$;
 -- A later qualified retention migration supplies only fixed-expiry executors.
 -- No direct payload UPDATE or unexpired/Shop-wide erasure authority is granted.
 DO $$ BEGIN

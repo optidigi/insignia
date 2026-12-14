@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
+import { markShopifyProductDeleted } from '../src/repositories/product-presence.js';
 import { createPurchaseRepository } from '../src/repositories/purchase.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
@@ -370,6 +371,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     expect(await drain(inactive.shopId)).toBe('drained');
     expect(await configs(inactive.shopId)).toEqual([]);
     expect(await finalize(inactive.shopId)).toBe('drained');
+  });
+
+  it('#945: erases a setup marked as deleted in Shopify like any other', async () => {
+    const shop = await fixture();
+    await insertConfig(shop.shopId, '945001');
+    await insertConfig(shop.shopId, '945002');
+    expect(await markShopifyProductDeleted(db, shop.shopId, '945001')).toBe(true);
+    await shop.deactivate();
+    expect(await shop.receive()).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+    expect(await drain(shop.shopId)).toBe('drained');
+    expect(await configs(shop.shopId)).toEqual([]);
   });
 
   it('drains immutable purchase, quote and publication rows in FK order and scrubs a legacy private key first', async () => {

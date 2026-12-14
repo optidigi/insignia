@@ -5,7 +5,8 @@
     "confirm": "Dit product gebruiken",
     "saved": "Free-product geselecteerd.",
     "failed": "Het Free-product kon niet worden geselecteerd. Controleer je abonnement en probeer het opnieuw.",
-    "ownerRequired": "Alleen de winkeleigenaar kan het Free-product kiezen."
+    "ownerRequired": "Alleen de winkeleigenaar kan het Free-product kiezen.",
+    "deleted": "Het product dat je voor Free hebt gekozen, is verwijderd in Shopify. Kies een ander product."
   },
   "pageTitle": "Producten",
   "actions": {

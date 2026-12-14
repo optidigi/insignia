@@ -1326,6 +1326,10 @@ export function createMerchantConfigService(input: {
               // #945: a choice the decision found deleted in Shopify is replaced; any other choice still holds.
               const replaceable = selected === null || selected === eligibility.staleFreeProduct;
               if (selected !== numericProductId && !replaceable) return 'free-product';
+              // The replaced choice is gone from Shopify: its stored setup is marked, never removed, so live
+              // reads (the Home checklist, method changes) skip it from now on.
+              if (selected !== null && selected !== numericProductId)
+                await core.configs.markShopifyDeleted(tx, actor.tenantShopId, selected);
               if (selected !== numericProductId)
                 await core.preferences.chooseFreeProduct(
                   tx,

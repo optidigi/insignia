@@ -6,7 +6,7 @@ type Observed = NonNullable<Awaited<ReturnType<Remote['read']>>>;
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { createDurableCore } from '@insignia/database';
+import { CONFIG_DRAFT_STORAGE_VERSION, createDurableCore } from '@insignia/database';
 import { Pool } from 'pg';
 import { createProductionConfigService, required } from './support/fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
@@ -225,10 +225,35 @@ async function run(mode: string) {
       idempotencyKey: `save-${mode}`,
     });
     assert.equal(saved.kind, 'saved');
-    if (free)
+    const staleSetup = async () => {
+      const rows = new Pool({ connectionString: database });
+      try {
+        return (
+          await rows.query(
+            'SELECT draft_version::text,updated_at,shopify_deleted_at FROM product_configs WHERE shop_id=$1 AND external_product_id=$2',
+            [shopId, '999'],
+          )
+        ).rows[0];
+      } finally {
+        await rows.end();
+      }
+    };
+    if (free) {
       await core.transactions.run((tx) =>
         core.preferences.chooseFreeProduct(tx, shopId, actor.installationGeneration, '999'),
       );
+      // The deleted Free product still has its stored setup.
+      await core.transactions.run((tx) =>
+        core.configs.createConfig(tx, {
+          shopId,
+          configId: randomUUID(),
+          externalProductId: '999',
+          draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+          draftValue: draft(),
+        }),
+      );
+    }
+    const staleBefore = free ? await staleSetup() : undefined;
     assert.equal(draftPreparations, 2, 'Each saved draft asks; the composition reads Shopify only until deployed');
     await service.read(actor, productId);
     assert.equal(draftPreparations, 2, 'A read never starts Function setup');
@@ -274,14 +299,24 @@ async function run(mode: string) {
       assert.equal(await core.preferences.readFreeProduct(shopId, actor.installationGeneration), '888');
       assert.equal(await core.configs.getCurrentPublication(shopId, created.configId), null);
       assert.equal(remoteWrites, 0);
+      // A refused publish writes nothing, so the deleted product's setup is not marked either.
+      assert.equal(required(await staleSetup()).shopify_deleted_at, null);
       return;
     }
     assert.equal(published.kind, 'accepted');
     assert.equal(preparations, 1);
     assert.equal(captures, 1);
     if (mode === 'free-stale') {
-      // The publish replaced the deleted Free product with this one.
+      // The publish replaced the deleted Free product with this one ...
       assert.equal(await core.preferences.readFreeProduct(shopId, actor.installationGeneration), '555');
+      // ... and marked that product's setup as deleted in Shopify, leaving its draft alone.
+      const staleAfter = required(await staleSetup());
+      assert.ok(staleAfter.shopify_deleted_at instanceof Date);
+      assert.deepEqual(
+        [staleAfter.draft_version, staleAfter.updated_at],
+        [required(staleBefore).draft_version, required(staleBefore).updated_at],
+      );
+      assert.equal(await core.configs.isShopifyDeleted(shopId, '999'), true);
       return;
     }
     assert.ok(await core.configs.getRevisionGeometry(shopId, published.revisionId));

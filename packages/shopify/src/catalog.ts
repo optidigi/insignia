@@ -30,7 +30,7 @@ export class CatalogReadError extends Error {
 export interface CatalogTransport {
   read<T>(operation: CatalogOperation, variables: Record<string, unknown>): Promise<T>;
 }
-export type CatalogOperation = 'list' | 'detail' | 'variants' | 'currency' | 'availability' | 'identity';
+export type CatalogOperation = 'list' | 'detail' | 'variants' | 'currency' | 'availability' | 'identity' | 'presence';
 /** A product's identity and the shop's current currency, read together (#713). `product` is null when
  * this shop has no such product. */
 export type CatalogProductIdentity = { product: { id: string; title?: string } | null; shopCurrency: string };
@@ -120,6 +120,11 @@ const variantsQuery = `query M5001ProductVariants($id: ID!, $after: String!, $fi
 const currencyQuery = 'query M5001ShopCurrency { shop { currencyCode } }';
 // Draft save and create need only the product's identity and the shop currency: one call, no variant pages (#713).
 const identityQuery = 'query M5001ProductIdentity($id: ID!) { product(id: $id) { id title } shop { currencyCode } }';
+// #945: the worker's presence sweep asks which stored products Shopify still has, with the shop's id so the answer
+// is bound to the tenant. A deleted product's node is null. The cost is about one point per id, so 100 ids stay far
+// below a single query's limit.
+const presenceQuery =
+  'query M5945ProductPresence($ids: [ID!]!) { shop { id } nodes(ids: $ids) { ... on Product { id } } }';
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
 const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]*$/;
 
@@ -348,6 +353,42 @@ export function createCatalogReader(transport: CatalogTransport) {
         shopCurrency: response.shop.currencyCode,
       };
     },
+    /**
+     * #945: which of these product numbers the shop still has. Only a null node is a deleted product. The answer
+     * must name `shopGid` and list exactly one node per id, in order; anything else is a failed read.
+     */
+    async productPresence(
+      shopGid: string,
+      productNumbers: readonly string[],
+    ): Promise<{ deleted: string[]; present: string[] }> {
+      if (
+        !/^gid:\/\/shopify\/Shop\/[1-9][0-9]{0,19}$/.test(shopGid) ||
+        productNumbers.length < 1 ||
+        productNumbers.length > 100 ||
+        productNumbers.some((number) => !/^[1-9][0-9]{0,19}$/.test(number)) ||
+        new Set(productNumbers).size !== productNumbers.length
+      )
+        throw new Error('Invalid product presence request');
+      const ids = productNumbers.map((number) => `gid://shopify/Product/${number}`);
+      const response = await transport.read<{ shop: { id: string } | null; nodes: ({ id?: string } | null)[] }>(
+        'presence',
+        { ids },
+      );
+      if (response?.shop?.id !== shopGid) throw new CatalogReadError('invalid_shape', 'Product presence shop mismatch');
+      const nodes = response.nodes;
+      if (
+        !Array.isArray(nodes) ||
+        nodes.length !== ids.length ||
+        nodes.some((node, index) => node !== null && node?.id !== ids[index])
+      )
+        throw new CatalogReadError('invalid_shape', 'Invalid product presence');
+      const deleted: string[] = [];
+      const present: string[] = [];
+      nodes.forEach((node, index) => {
+        (node === null ? deleted : present).push(productNumbers[index] as string);
+      });
+      return { deleted, present };
+    },
     async shopCurrency(): Promise<string> {
       const response = await transport.read<{ shop: { currencyCode: string } }>('currency', {});
       if (!/^[A-Z]{3}$/.test(response?.shop?.currencyCode ?? '')) throw new Error('Invalid shop currency');
@@ -428,7 +469,9 @@ export function createCatalogReader(transport: CatalogTransport) {
   };
 }
 
-/** Construct only after online staff authorization and active-installation binding. */
+/** The admin constructs it after online staff authorization and active-installation binding. The worker's presence
+ * sweep (#945) constructs it with the shop's offline token for its read-only `presence` query, as the worker's
+ * other Admin reads use that token. */
 export function createCatalogTransport(input: {
   shop: string;
   accessToken: string;
@@ -449,7 +492,9 @@ export function createCatalogTransport(input: {
                 ? variantsQuery
                 : operation === 'identity'
                   ? identityQuery
-                  : currencyQuery;
+                  : operation === 'presence'
+                    ? presenceQuery
+                    : currencyQuery;
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       return withAdminDeadline(
         async (signal) => {

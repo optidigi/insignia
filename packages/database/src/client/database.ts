@@ -41,6 +41,10 @@ export interface ProductConfigsTable {
   effective_operation_id: string | null;
   created_at: GeneratedTimestamp;
   updated_at: GeneratedTimestamp;
+  /** #945: when Insignia learned that Shopify has no such product; never cleared. */
+  shopify_deleted_at: Generated<Date | null>;
+  /** #945: when the presence sweep last saw the product in Shopify. */
+  shopify_checked_at: Generated<Date | null>;
 }
 
 export interface ConfigRevisionsTable {

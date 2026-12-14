@@ -20,6 +20,7 @@ import {
   credentialUnpersistedReporter,
 } from './handlers.js';
 import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
+import { createWorkerProductPresence } from './product-presence.js';
 import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
 import { createProductionPurchaseAdmission, resolveNativePurchaseQualification } from './purchase-admission.js';
 import { createPurchaseReleasePreparation } from './purchase-release.js';
@@ -99,6 +100,15 @@ if (process.argv.includes('--diagnostic')) {
         })
       : undefined;
   const reportFailure = createWorkerFailureReporter({ core, logger: queue.observability.logger });
+  // #945: on unless INSIGNIA_PRODUCT_PRESENCE_SWEEP=off; an unknown value is a startup error. One ordinary
+  // read-only presence query per shop with the shop's offline token (spec §6.5.1).
+  const productPresence = createWorkerProductPresence({
+    core,
+    env: process.env,
+    credentials: offlineCredentials,
+    observability: queue.observability,
+    onFailure: (failure) => void reportFailure('PRODUCT_PRESENCE_UNAVAILABLE', failure),
+  });
   const purchaseRunner =
     process.env.INSIGNIA_M8_PURCHASE_ENABLED === '1'
       ? createPurchaseRunner({
@@ -152,6 +162,7 @@ if (process.argv.includes('--diagnostic')) {
     purchases: purchaseRunner,
     lifecycle,
     publicationAbandonment,
+    productPresence,
   });
   const checkSchemaLedger = createSchemaLedgerCheck({ database: pool, logger: queue.observability.logger });
   const recoveryTimer = setInterval(() => {

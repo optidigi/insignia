@@ -111,6 +111,13 @@ export function createDurableWorkerHandlers(
       }
       if (['orders/create', 'orders/paid', 'orders/updated', 'refunds/create'].includes(state.topic))
         return purchaseRunner ? purchaseRunner.processInbox(inboxId) : 'deferred';
+      if (state.topic === 'products/delete') {
+        // #945: every retained receipt ends processed; only one for the current installation marks a setup.
+        const outcome = await core.productPresence.processDeleteInbox(inboxId);
+        if (outcome === 'not_found') throw new Error('Shopify inbox identity is absent');
+        if (outcome === 'expired' || outcome === 'exhausted') return outcome;
+        return;
+      }
       if (state.topic !== 'app/uninstalled') return 'deferred';
       const result = await core.webhooks.processUninstall(inboxId);
       if (result === 'unresolved' || result === 'not_found') throw new Error('Uninstall delivery cannot yet resolve');

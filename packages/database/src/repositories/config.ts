@@ -149,11 +149,13 @@ export function createConfigRepositoryInternal(executor: DatabaseExecutor) {
       return row ? mapConfig(row) : null;
     },
 
+    /** Setups whose draft binds the method. A setup whose product was deleted in Shopify (#945) is left alone. */
     async listSelectedForMethod(shopId: string, catalogMethodId: string, lock = false): Promise<ConfigRecord[]> {
       let query = executor
         .selectFrom('product_configs')
         .selectAll()
         .where('shop_id', '=', shopId)
+        .where('shopify_deleted_at', 'is', null)
         .where(
           sql<boolean>`EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(product_configs.draft_value->'selectedSetup'->'methodBindings')='object' THEN product_configs.draft_value->'selectedSetup'->'methodBindings' ELSE '{}'::jsonb END) AS binding WHERE binding.value->>'catalogMethodId'=${catalogMethodId})`,
         )

@@ -2057,6 +2057,7 @@ export interface AdminMessageTable {
   'products:filter.products': object;
   'products:freeProduct.choose': object;
   'products:freeProduct.confirm': object;
+  'products:freeProduct.deleted': object;
   'products:freeProduct.explanation': object;
   'products:freeProduct.failed': object;
   'products:freeProduct.ownerRequired': object;

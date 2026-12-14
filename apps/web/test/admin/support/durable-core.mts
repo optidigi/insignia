@@ -187,6 +187,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       ...overrides.productionActivations,
     },
     publicationAbandonment: { create: unexpected },
+    productPresence: { processDeleteInbox: unexpected, selectDue: unexpected, apply: unexpected },
     publicationHoldOperator: { create: unexpected },
     acceptedQuotes: {
       resolveBuyerAcceptance: unexpected,
@@ -242,6 +243,9 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       getAvailabilityRecoveryInTransaction: unexpected,
       getCurrentPublicationInTransaction: unexpected,
       setCurrentPublicationPointer: unexpected,
+      // #945: no product is marked deleted in Shopify unless a test says so.
+      isShopifyDeleted: async () => false,
+      markShopifyDeleted: unexpected,
       ...overrides.configs,
     },
     artwork: {

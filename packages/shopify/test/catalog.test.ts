@@ -577,3 +577,76 @@ it('stops after four calls when Shopify keeps answering empty variant pages (#91
   expect((await reader.get(id))?.variantsTruncated).toBe(true);
   expect(calls).toBe(4);
 });
+
+describe('#945 product presence read', () => {
+  const shopGid = 'gid://shopify/Shop/7';
+  const ids = ['101', '9007199254740993'];
+  it('asks once for the shop id and the product nodes, and splits missing from present products', async () => {
+    const bodies: { query: string; variables: Record<string, unknown> }[] = [];
+    const urls: string[] = [];
+    const transport = createCatalogTransport({
+      shop: 'example.myshopify.com',
+      accessToken: 'synthetic',
+      fetchImpl: async (url, init) => {
+        urls.push(String(url));
+        bodies.push(JSON.parse(String(init?.body)));
+        return new Response(
+          JSON.stringify({
+            data: { shop: { id: shopGid }, nodes: [null, { id: 'gid://shopify/Product/9007199254740993' }] },
+          }),
+        );
+      },
+    });
+    expect(await createCatalogReader(transport).productPresence(shopGid, ids)).toEqual({
+      deleted: ['101'],
+      present: ['9007199254740993'],
+    });
+    expect(bodies).toHaveLength(1);
+    expect(urls[0]).toMatch(/^https:\/\/example\.myshopify\.com\/admin\/api\/2026-(07|10)\/graphql\.json$/);
+    expect(bodies[0]?.variables).toEqual({
+      ids: ['gid://shopify/Product/101', 'gid://shopify/Product/9007199254740993'],
+    });
+    expect(bodies[0]?.query.replace(/\s+/g, ' ')).toBe(
+      'query M5945ProductPresence($ids: [ID!]!) { shop { id } nodes(ids: $ids) { ... on Product { id } } }',
+    );
+  });
+
+  it('refuses another shop, a reordered, short or non-product answer, and GraphQL errors', async () => {
+    const reader = (data: unknown) =>
+      createCatalogReader({ read: async <T>() => data as T }).productPresence(shopGid, ids);
+    await expect(
+      reader({ shop: { id: 'gid://shopify/Shop/8' }, nodes: [null, { id: 'gid://shopify/Product/9007199254740993' }] }),
+    ).rejects.toThrow('shop');
+    await expect(
+      reader({ shop: { id: shopGid }, nodes: [{ id: 'gid://shopify/Product/9007199254740993' }, null] }),
+    ).rejects.toThrow('Invalid product presence');
+    await expect(reader({ shop: { id: shopGid }, nodes: [null] })).rejects.toThrow('Invalid product presence');
+    await expect(reader({ shop: { id: shopGid }, nodes: [null, {}] })).rejects.toThrow('Invalid product presence');
+    await expect(reader({ shop: { id: shopGid } })).rejects.toThrow('Invalid product presence');
+    const partial = createCatalogTransport({
+      shop: 'example.myshopify.com',
+      accessToken: 'synthetic',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            errors: [{ message: 'Access denied', extensions: { code: 'ACCESS_DENIED' } }],
+            data: { shop: { id: shopGid }, nodes: [null, null] },
+          }),
+        ),
+    });
+    await expect(createCatalogReader(partial).productPresence(shopGid, ids)).rejects.toMatchObject({
+      kind: 'graphql_error',
+    });
+  });
+
+  it('accepts at most 100 distinct product numbers', async () => {
+    const reader = createCatalogReader({ read: async <T>() => ({}) as T });
+    const many = Array.from({ length: 101 }, (_, index) => String(index + 1));
+    await expect(reader.productPresence(shopGid, many)).rejects.toThrow('Invalid product presence request');
+    await expect(reader.productPresence(shopGid, ['1', '1'])).rejects.toThrow('Invalid product presence request');
+    await expect(reader.productPresence(shopGid, ['01'])).rejects.toThrow('Invalid product presence request');
+    await expect(reader.productPresence('gid://shopify/Shop/x', ['1'])).rejects.toThrow(
+      'Invalid product presence request',
+    );
+  });
+});
