@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BillingView } from '@insignia/contracts';
 import type { Page, Route } from 'playwright';
-import { draft, fixture, selectedConfigView, setup } from './support/selected-browser.mts';
+import { draft, editName, fixture, selectedConfigView, setup } from './support/selected-browser.mts';
 
 // Staging (insignia-free958-1214): a published product that lost the Free slot to a product later deleted in Shopify
 // could not be chosen again from its editor. With nothing to publish, the editor now says why customers can't order it
@@ -192,3 +192,84 @@ test('Free: staff without owner access are told only the store owner can choose'
   await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
   await notice(f.page).getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
 });
+
+// Staging (insignia-s8fresh-1214): on Free with no product chosen, a first publish takes the Free slot in its own
+// transaction. The editor's Billing read predates it, so the notice claimed the product that now holds Free wasn't
+// the Free product. After an accepted publish on Free, this product is the Free product, and Billing is read again.
+test('Free: a publish that takes the empty Free slot shows no notice and reads Billing again', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { shopifyModal: true, billing: { productionTools: false, logoLater: false } });
+  const server = { freeProductId: null as string | null, billingReads: 0 };
+  await f.page.route('**/api/admin/billing', (route) => {
+    server.billingReads++;
+    return route.fulfill({ json: freePlan({ freeProductId: server.freeProductId }) });
+  });
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const request = route.request();
+    // The accepted publish records this product as the Free choice, as the publish command does.
+    if (request.method() === 'POST' && request.postDataJSON()?.action === 'publish') server.freeProductId = '111';
+    return route.fallback();
+  });
+  await f.open();
+  while (server.billingReads === 0) await f.page.waitForTimeout(50);
+  await editName(f.page, 'First publish on Free');
+  await f.page
+    .locator('s-button[slot="primary-action"]')
+    .filter({ hasText: /^Publish$/ })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const review = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const readsBefore = server.billingReads;
+  // From the moment the publish is accepted, the notice never appears.
+  await f.page.evaluate(
+    (text) => {
+      window.freeNoticeSeen = false;
+      new MutationObserver(() => {
+        if (document.body.innerText.includes(text)) window.freeNoticeSeen = true;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    },
+    notChosenText.slice(0, 40),
+  );
+  await review.getByRole('button', { name: 'Publish', exact: true }).click();
+  await review.waitFor({ state: 'hidden' });
+  await f.page.getByText('Published', { exact: false }).first().waitFor();
+  for (let waited = 0; server.billingReads === readsBefore; waited += 50) {
+    if (waited >= 10000) break;
+    await f.page.waitForTimeout(50);
+  }
+  await f.page.waitForTimeout(500);
+  assert.equal(await notice(f.page).count(), 0, 'The product that took Free is not told it is not the Free product');
+  assert.equal(await f.page.evaluate(() => window.freeNoticeSeen), false, 'The notice never flashed');
+  assert.ok(server.billingReads > readsBefore, 'Billing is read again after the publish');
+});
+
+test('a publish on a paid plan reads Billing no more than before', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t, { shopifyModal: true, billing: { productionTools: false, logoLater: false } });
+  const { freeProductId: _id, freeProductDeleted: _deleted, ...rest } = freePlan({ freeProductId: null });
+  const standard: BillingView = { ...rest, plan: { name: 'Insignia Standard', monthlyAmount: '49.99' } };
+  let billingReads = 0;
+  await f.page.route('**/api/admin/billing', (route) => {
+    billingReads++;
+    return route.fulfill({ json: standard });
+  });
+  await f.open();
+  while (billingReads === 0) await f.page.waitForTimeout(50);
+  await editName(f.page, 'Publish on Standard');
+  await f.page
+    .locator('s-button[slot="primary-action"]')
+    .filter({ hasText: /^Publish$/ })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  const review = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  const readsBefore = billingReads;
+  await review.getByRole('button', { name: 'Publish', exact: true }).click();
+  await review.waitFor({ state: 'hidden' });
+  await f.page.getByText('Published', { exact: false }).first().waitFor();
+  await f.page.waitForTimeout(1000);
+  assert.equal(billingReads, readsBefore);
+});
+
+declare global {
+  interface Window {
+    freeNoticeSeen: boolean;
+  }
+}
