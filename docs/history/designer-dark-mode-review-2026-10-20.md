@@ -1,5 +1,7 @@
 # Dark mode review
 
+Moved from `frontend/designer/DARK-MODE-REVIEW.md` on 14 December 2026. Source paths are relative to `frontend/designer/`. The [Designer README](../../frontend/designer/README.md) is current.
+
 Reviewed 20 October 2026. Scope: `src/theme.tsx`, `src/theme.css`, `src/style.css`, `src/polish.css`, `src/review.css`, and the head bootstrap in `index.html`. This report records a source review and calculated contrast samples. It does not certify browser or accessibility conformance.
 
 ## Findings and implemented fixes
