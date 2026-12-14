@@ -1139,6 +1139,8 @@
       "chooseFreeProductConsequenceUnnamed": "L’attuale prodotto Free non accetterà più nuove personalizzazioni.",
       "freeProductChanged": "Nel frattempo è stato scelto un altro prodotto per Free, quindi non è cambiato nulla. Controlla la scelta attuale e riprova.",
       "freeProductChosen": "Questo prodotto è ora il tuo prodotto Free. Puoi pubblicarlo.",
+      "freeProductNotChosen": "Questo prodotto non è il tuo prodotto Free, quindi i clienti non possono ordinarlo con una personalizzazione. Sceglilo per Free per permettere ai clienti di personalizzarlo.",
+      "freeProductChosenLive": "Questo prodotto è ora il tuo prodotto Free. I clienti possono personalizzarlo.",
       "publicationUnavailable": "Al momento non è possibile pubblicare per questo negozio, quindi non è stato pubblicato nulla. Riprova tra qualche minuto. Se il problema continua, contatta l’assistenza.",
       "storePreparing": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Ci vogliono fino a 30 minuti. Poi pubblica di nuovo.",
       "storePreparingAt_one": "Il tuo negozio è ancora in preparazione per la personalizzazione, quindi non è stato pubblicato nulla. Potrai pubblicare di nuovo dall'{{time}}.",

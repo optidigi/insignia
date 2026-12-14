@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { BillingView } from '@insignia/contracts';
+import type { Page, Route } from 'playwright';
+import { draft, fixture, selectedConfigView, setup } from './support/selected-browser.mts';
+
+// Staging (insignia-free958-1214): a published product that lost the Free slot to a product later deleted in Shopify
+// could not be chosen again from its editor. With nothing to publish, the editor now says why customers can't order it
+// and offers the same choice and confirmation as the Free refusal (#971), while the slot is free or held by a product
+// marked deleted. A live holder is the publish refusal's case; paid plans carry no Free fields and show nothing.
+
+const notChosenText =
+  'This product isn’t your Free product, so customers can’t order it with a customization. Choose it for Free to let customers customize it.';
+const chosenLiveText = 'This product is now your Free product. Customers can customize it.';
+const notice = (page: Page) => page.locator('s-banner[tone="info"]').filter({ hasText: notChosenText });
+const chooseButton = (page: Page) =>
+  notice(page).getByRole('button', { name: 'Choose this product for Free', exact: true });
+const dialog = (page: Page) => page.locator('s-modal').filter({ hasText: 'Only the selected product can accept' });
+
+const freePlan = (free: Pick<BillingView, 'freeProductId' | 'freeProductDeleted'>): BillingView => ({
+  status: 'active',
+  observedAt: '2026-12-14T10:00:00.000Z',
+  trialEndsAt: null,
+  currentCycle: null,
+  scheduledCancellation: false,
+  pendingChange: false,
+  newActionsAllowed: true,
+  plan: { name: 'Insignia Free', monthlyAmount: '0.00' },
+  productionTools: false,
+  logoLater: false,
+  standardPrice: null,
+  recurringPrice: null,
+  developmentTerms: false,
+  managementUrl: null,
+  ...free,
+});
+const isChoice = (route: Route) =>
+  route.request().method() === 'POST' && route.request().postDataJSON()?.action === 'choose-free-product';
+
+/** The editor of published product 111, with Billing answering `billing()` on each read. */
+async function openPublished(
+  t: Parameters<typeof fixture>[0],
+  billing: () => BillingView,
+  choose?: (expected: unknown) => { status: number; json: object },
+) {
+  const f = await fixture(t, { billing: { productionTools: false, logoLater: false } });
+  const billingReads = { count: 0 };
+  await f.page.route('**/api/admin/billing', (route) => {
+    billingReads.count++;
+    return route.fulfill({ json: billing() });
+  });
+  const choices: unknown[] = [];
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    if (isChoice(route)) {
+      const expected = route.request().postDataJSON().expectedProductId;
+      choices.push(expected);
+      const answer = choose?.(expected) ?? { status: 200, json: { selected: true } };
+      return route.fulfill(answer);
+    }
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({ json: selectedConfigView(structuredClone(draft), '1', true, 'ACTIVE', setup) });
+  });
+  await f.open();
+  return { f, choices, billingReads };
+}
+/** The editor settled with its Billing read answered. */
+async function settled(page: Page, reads: { count: number }) {
+  await page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
+  await page.waitForFunction(() => !!document.querySelector('s-page'));
+  while (reads.count === 0) await page.waitForTimeout(50);
+  await page.waitForTimeout(300);
+}
+
+test('Free: a published product shows the not-chosen notice while no product is chosen for Free', {
+  timeout: 30000,
+}, async (t) => {
+  const { f } = await openPublished(t, () => freePlan({ freeProductId: null }));
+  await notice(f.page).waitFor();
+  await chooseButton(f.page).waitFor();
+});
+
+test('Free: a published product shows the notice while a product marked deleted in Shopify holds Free', {
+  timeout: 30000,
+}, async (t) => {
+  const { f } = await openPublished(t, () => freePlan({ freeProductId: '945', freeProductDeleted: true }));
+  await notice(f.page).waitFor();
+  // Nobody live loses Free, so the confirmation names no product that will stop.
+  await chooseButton(f.page).click();
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).waitFor();
+  assert.equal(await dialog(f.page).getByText('will stop accepting new customizations', { exact: false }).count(), 0);
+});
+
+test('Free: no notice while a live product holds Free, nor when this product is the Free product', {
+  timeout: 30000,
+}, async (t) => {
+  let free = freePlan({ freeProductId: '999', freeProductDeleted: false });
+  const { f, billingReads } = await openPublished(t, () => free);
+  await settled(f.page, billingReads);
+  assert.equal(await notice(f.page).count(), 0);
+  free = freePlan({ freeProductId: '111', freeProductDeleted: false });
+  await f.page.reload();
+  billingReads.count = 0;
+  await settled(f.page, billingReads);
+  assert.equal(await notice(f.page).count(), 0);
+});
+
+test('a paid plan shows no Free notice', { timeout: 30000 }, async (t) => {
+  const { freeProductId: _id, freeProductDeleted: _deleted, ...rest } = freePlan({ freeProductId: null });
+  const { f, billingReads } = await openPublished(t, () => ({
+    ...rest,
+    plan: { name: 'Insignia Standard', monthlyAmount: '49.99' },
+    productionTools: false,
+    logoLater: false,
+  }));
+  await settled(f.page, billingReads);
+  assert.equal(await notice(f.page).count(), 0);
+  assert.equal(await f.page.getByRole('button', { name: 'Choose this product for Free' }).count(), 0);
+});
+
+test('Free: choosing from the notice, confirmed once, makes this the Free product', { timeout: 30000 }, async (t) => {
+  let free = freePlan({ freeProductId: '945', freeProductDeleted: true });
+  const { f, choices } = await openPublished(
+    t,
+    () => free,
+    () => {
+      free = freePlan({ freeProductId: '111', freeProductDeleted: false });
+      return { status: 200, json: { selected: true } };
+    },
+  );
+  await chooseButton(f.page).click();
+  // Cancelling sends nothing.
+  await dialog(f.page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog(f.page).waitFor({ state: 'hidden' });
+  assert.deepEqual(choices, []);
+  await chooseButton(f.page).click();
+  await dialog(f.page)
+    .getByRole('button', { name: 'Use this product', exact: true })
+    .evaluate((element: HTMLElement) => {
+      element.click();
+      element.click();
+    });
+  await f.page.getByText(chosenLiveText, { exact: true }).waitFor();
+  assert.deepEqual(choices, ['945'], 'One choice, expecting the deleted product the page read');
+  await notice(f.page).waitFor({ state: 'detached' });
+  await f.page.waitForFunction((text) => document.activeElement?.textContent?.includes(text) ?? false, chosenLiveText);
+});
+
+test('Free: a choice made meanwhile changes nothing and the notice says so', { timeout: 30000 }, async (t) => {
+  let free = freePlan({ freeProductId: null });
+  const { f, choices } = await openPublished(
+    t,
+    () => free,
+    () => {
+      // Another staff member chose a live product meanwhile.
+      free = freePlan({ freeProductId: '888', freeProductDeleted: false });
+      return { status: 409, json: { error: 'Free product changed. Reload and try again.' } };
+    },
+  );
+  await chooseButton(f.page).click();
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
+  await f.page
+    .getByText('Another product was chosen for Free in the meantime, so nothing was changed.', { exact: false })
+    .waitFor();
+  assert.deepEqual(choices, [null]);
+  // The next choice expects the new holder, and the confirmation now says a live product stops.
+  await chooseButton(f.page).click();
+  await dialog(f.page)
+    .getByText('The product that has Free now will stop accepting new customizations.', { exact: true })
+    .waitFor();
+});
+
+test('Free: staff without owner access are told only the store owner can choose', { timeout: 30000 }, async (t) => {
+  const { f } = await openPublished(
+    t,
+    () => freePlan({ freeProductId: null }),
+    () => ({ status: 403, json: { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' } }),
+  );
+  await chooseButton(f.page).click();
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
+  await notice(f.page).getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
+});

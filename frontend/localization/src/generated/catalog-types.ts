@@ -840,6 +840,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.view': object;
   'editor:placementWorkflowPreview.configRejection.freeProductChanged': object;
   'editor:placementWorkflowPreview.configRejection.freeProductChosen': object;
+  'editor:placementWorkflowPreview.configRejection.freeProductChosenLive': object;
+  'editor:placementWorkflowPreview.configRejection.freeProductNotChosen': object;
   'editor:placementWorkflowPreview.configRejection.freeProductTaken': { productName: string };
   'editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed': object;
   'editor:placementWorkflowPreview.configRejection.generic': { reason: string };

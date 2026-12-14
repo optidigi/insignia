@@ -87,6 +87,10 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   const freeChosenNotice = useRef<HTMLDivElement>(null);
   /** The Free choice last read from Billing, kept while Billing is read again so the refusal's actions stay put. */
   const knownFreeProduct = useRef<string | null | undefined>(undefined);
+  /** Whether the Free choice the page last read is marked deleted in Shopify (#945). */
+  const knownFreeProductDeleted = useRef(false);
+  /** The last choice came from the not-chosen notice of a published product, not from a publish refusal. */
+  const chosenFromNotice = useRef(false);
   const [followUntil, setFollowUntil] = useState(0);
   useEffect(() => {
     if (!followUntil) return;
@@ -430,17 +434,35 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   /** Free's one live product is held by another product: the refused publish (422), or the publish the saved view
    * made ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
   const freeProductTaken = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
-  if (billing.view) knownFreeProduct.current = billing.view.freeProductId;
+  if (billing.view) {
+    knownFreeProduct.current = billing.view.freeProductId;
+    knownFreeProductDeleted.current = billing.view.freeProductDeleted === true;
+  }
   /** The Free choice the page last read (Billing, store owner on Free), sent as the compare-and-set expectation. */
   const expectedFreeProduct = knownFreeProduct.current;
   /** Billing is being read again after a choice: the choice waits for the current expectation. */
   const freeChoiceRefreshing = monthlyBilling && billing.view === null;
   const freeProductTitle = eligibility?.code === 'FREE_PRODUCT_TAKEN' ? eligibility.freeProductTitle : undefined;
   const freeChoiceModal = 'editor-choose-free-product-modal';
+  const productNumber = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
+  /** Another product, not marked deleted in Shopify, holds Free: choosing this one stops it. */
+  const liveFreeHolder =
+    typeof expectedFreeProduct === 'string' && expectedFreeProduct !== productNumber && !knownFreeProductDeleted.current;
+  /** Free, and this published product isn't the Free product while the slot is free or held by a product marked
+   * deleted in Shopify (§6.6): nothing to publish, so the editor offers the choice itself. A live holder is the
+   * publish refusal's case, except right after a choice found one chosen meanwhile. Paid plans read no Free fields. */
+  const freeNotChosen =
+    !freeProductTaken &&
+    freeChoice !== 'chosen' &&
+    expectedFreeProduct !== undefined &&
+    expectedFreeProduct !== productNumber &&
+    !!view?.config?.publication.activeRevisionId &&
+    (!liveFreeHolder || freeChoice === 'changed');
   async function chooseForFree() {
-    const number = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
+    const number = productNumber;
     if (!number || expectedFreeProduct === undefined || freeChoiceRefreshing || freeChoiceBusy.current) return;
     freeChoiceBusy.current = true;
+    chosenFromNotice.current = freeNotChosen;
     setFreeChoice('saving');
     let outcome: 'chosen' | 'changed' | 'owner' | 'failed' = 'failed';
     try {
@@ -800,8 +822,36 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
       )}
       {freeChoice === 'chosen' && (
         <div ref={freeChosenNotice} tabIndex={-1}>
-          <s-banner tone="success">{t('editor:placementWorkflowPreview.configRejection.freeProductChosen')}</s-banner>
+          <s-banner tone="success">
+            {t(
+              chosenFromNotice.current
+                ? 'editor:placementWorkflowPreview.configRejection.freeProductChosenLive'
+                : 'editor:placementWorkflowPreview.configRejection.freeProductChosen',
+            )}
+          </s-banner>
         </div>
+      )}
+      {freeNotChosen && (
+        <s-banner tone="info">
+          <s-stack gap="small-200">
+            <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductNotChosen')}</s-paragraph>
+            {freeChoice === 'changed' && (
+              <s-paragraph>{t('editor:placementWorkflowPreview.configRejection.freeProductChanged')}</s-paragraph>
+            )}
+            {freeChoice === 'owner' && <s-paragraph>{t('products:freeProduct.ownerRequired')}</s-paragraph>}
+            {freeChoice === 'failed' && <s-paragraph>{t('products:freeProduct.failed')}</s-paragraph>}
+          </s-stack>
+          {canEdit.current && (
+            <s-button
+              slot="secondary-actions"
+              disabled={freeChoiceRefreshing}
+              commandFor={freeChoiceModal}
+              command="--show"
+            >
+              {t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}
+            </s-button>
+          )}
+        </s-banner>
       )}
       {freeProductTaken && rejected && (
         <s-banner tone={configRejectionTone(rejected)}>
@@ -828,16 +878,19 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           </s-button>
         </s-banner>
       )}
-      {freeProductTaken && expectedFreeProduct !== undefined && canEdit.current && (
+      {(freeProductTaken || freeNotChosen) && expectedFreeProduct !== undefined && canEdit.current && (
         <s-modal id={freeChoiceModal} heading={t('editor:placementWorkflowPreview.configRejection.chooseFreeProduct')}>
           <s-stack gap="small-200">
-            <s-paragraph>
-              {freeProductTitle
-                ? t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', {
-                    productName: freeProductTitle,
-                  })
-                : t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequenceUnnamed')}
-            </s-paragraph>
+            {/* A free slot or one held by a deleted product stops no live product, so nothing is said to stop. */}
+            {(freeProductTaken || liveFreeHolder) && (
+              <s-paragraph>
+                {freeProductTaken && freeProductTitle
+                  ? t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', {
+                      productName: freeProductTitle,
+                    })
+                  : t('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequenceUnnamed')}
+              </s-paragraph>
+            )}
             <s-paragraph>{t('products:freeProduct.explanation')}</s-paragraph>
           </s-stack>
           <s-button slot="secondary-actions" commandFor={freeChoiceModal} command="--hide">

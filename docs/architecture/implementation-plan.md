@@ -491,8 +491,10 @@ stored mark, never Shopify. Publishing another
 product while the reservation is held is refused with its own reason (`FREE_PRODUCT_TAKEN`), not the
 generic plan refusal. The editor names the product holding it when Shopify returns its title, and
 offers to choose this product for Free or to see plans in Billing. Choosing asks for confirmation
-first, saying the holding product stops accepting new customizations. Only the store owner can choose,
-and the choice is a compare-and-set: a choice made meanwhile changes nothing. The current plan
+first, saying the holding product stops accepting new customizations. On Free, the editor of a published
+product that isn't the chosen product, while no product is chosen or the chosen one is marked deleted
+in Shopify, says customers can't order it with a customization and offers the same choice and
+confirmation. Only the store owner can choose, and the choice is a compare-and-set: a choice made meanwhile changes nothing. The current plan
 controls new checkout authorization. Previously accepted signed carts, fulfilled or pending
 orders, and retained order artwork keep their original access and terms. See the
 [monthly plan rollout](../../deployment/m8-journey/monthly-plan-rollout.md).

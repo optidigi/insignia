@@ -393,6 +393,8 @@
       "chooseFreeProductConsequenceUnnamed": "Het huidige Free-product accepteert dan geen nieuwe personalisaties meer.",
       "freeProductChanged": "Intussen is een ander product voor Free gekozen, dus er is niets gewijzigd. Controleer de huidige keuze en probeer het opnieuw.",
       "freeProductChosen": "Dit product is nu je Free-product. Je kunt het publiceren.",
+      "freeProductNotChosen": "Dit product is niet je Free-product, dus klanten kunnen het niet met een personalisatie bestellen. Kies het voor Free zodat klanten het kunnen personaliseren.",
+      "freeProductChosenLive": "Dit product is nu je Free-product. Klanten kunnen het personaliseren.",
       "publicationUnavailable": "Publiceren is op dit moment niet mogelijk voor deze winkel, dus er is niets gepubliceerd. Probeer het over een paar minuten opnieuw. Blijft dit gebeuren, neem dan contact op met support.",
       "storePreparing": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Dit duurt tot 30 minuten. Publiceer daarna opnieuw.",
       "storePreparingAt_one": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt vanaf {{time}} opnieuw publiceren.",
