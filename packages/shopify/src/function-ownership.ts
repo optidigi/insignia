@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ExpectedFunctionBuild } from '@insignia/application';
+import { type ExpectedFunctionBuild, isAcceptedShopifyApiVersion } from '@insignia/application';
 import {
   FUNCTION_OWNERSHIP_QUERY,
   PublicationAdminError,
@@ -67,6 +67,9 @@ export type ExpectedFunctionOwnership = {
   validationInputQuerySha256: string;
   /** Native identity only; v2 release authority must be independently verified by the caller. */
   observationVersion?: 2;
+  /** Each Function's API version as the release build names it. Without a build (first setup, diagnostics),
+   * any accepted version is (spec §6.10). */
+  apiVersions?: Readonly<{ transform: string; validation: string }>;
 };
 /**
  * The trusted release record (Active version + module baseline, including each
@@ -80,6 +83,7 @@ export function expectedFunctionOwnership(appKey: string, build: ExpectedFunctio
     ...(build.schemaVersion === 2 ? { observationVersion: 2 as const } : {}),
     transformInputQuerySha256: build.transform.inputQuerySha256,
     validationInputQuerySha256: build.validation.inputQuerySha256,
+    apiVersions: { transform: build.transform.apiVersion, validation: build.validation.apiVersion },
   };
 }
 const record = (value: unknown): Record<string, unknown> | null =>
@@ -140,7 +144,10 @@ export function createFunctionOwnershipReconciler(config: {
         !expected ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(expected.appKey) ||
         !/^[a-f0-9]{64}$/.test(expected.transformInputQuerySha256) ||
-        !/^[a-f0-9]{64}$/.test(expected.validationInputQuerySha256)
+        !/^[a-f0-9]{64}$/.test(expected.validationInputQuerySha256) ||
+        (expected.apiVersions !== undefined &&
+          (!isAcceptedShopifyApiVersion(expected.apiVersions.transform) ||
+            !isAcceptedShopifyApiVersion(expected.apiVersions.validation)))
       )
         throw new PublicationAdminError('invalid_request');
       let response: Awaited<ReturnType<PublicationAdminTransport['execute']>>;
@@ -233,7 +240,9 @@ export function createFunctionOwnershipReconciler(config: {
         if (!found) return 'missing';
         if (
           found.appKey !== expected.appKey ||
-          found.apiVersion !== '2026-07' ||
+          !(expected.apiVersions
+            ? found.apiVersion === expected.apiVersions[kind]
+            : isAcceptedShopifyApiVersion(found.apiVersion)) ||
           typeof found.id !== 'string' ||
           !found.id
         )

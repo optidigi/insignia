@@ -271,7 +271,11 @@ type Scenario = {
   holdSave?: boolean;
   publicationPending?: boolean;
   /** Serve the page with monthly billing on and answer `/api/admin/billing` with these plan features. */
-  billing?: Pick<BillingView, 'productionTools' | 'logoLater'>;
+  billing?: Pick<BillingView, 'productionTools' | 'logoLater'> & Pick<Partial<BillingView>, 'freeProductId'>;
+  /** The editor read names a new store's Function wait (spec §6.2). */
+  storePreparingUntil?: string;
+  /** The current Free choice each Billing read answers, when it changes during the test. */
+  freeProductId?: () => string | null;
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
@@ -397,8 +401,10 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   const saveReceived = new Promise<void>((resolve) => {
     announceSave = resolve;
   });
+  let storePreparingUntil = scenario.storePreparingUntil;
   function view() {
-    return selectedConfigView(currentDraft, version, exists, state, published);
+    const read = selectedConfigView(currentDraft, version, exists, state, published);
+    return storePreparingUntil ? { ...read, storePreparingUntil } : read;
   }
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -425,7 +431,13 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
       return route.fulfill({ json: { ...preferences, canEdit: !scenario.readOnly } });
     if (url.pathname === '/api/admin/methods') return route.fulfill({ json: catalog });
     if (url.pathname === '/api/admin/billing' && scenario.billing)
-      return route.fulfill({ json: { ...billingView, ...scenario.billing } });
+      return route.fulfill({
+        json: {
+          ...billingView,
+          ...scenario.billing,
+          ...(scenario.freeProductId ? { freeProductId: scenario.freeProductId() } : {}),
+        },
+      });
     if (url.pathname !== '/api/admin/products/111/config')
       return route.fulfill({ status: 404, json: { error: 'No synthetic endpoint' } });
     if (route.request().method() === 'GET') return route.fulfill({ json: view() });
@@ -532,6 +544,10 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   return {
     page,
     open,
+    /** Later reads name a new store's Function wait, as once background creation has started. */
+    setStorePreparingUntil(value: string | undefined) {
+      storePreparingUntil = value;
+    },
     mutations,
     reconciliations,
     read: () => currentDraft,

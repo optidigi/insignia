@@ -183,6 +183,8 @@
       "heading": "Controleer je abonnement",
       "description": "Bekijk je facturering voordat je een nieuw product instelt.",
       "action": "Facturering bekijken"
-    }
+    },
+    "storePreparing_one": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} producten publiceren.",
+    "storePreparing_other": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} producten publiceren."
   }
 }

@@ -633,7 +633,7 @@ async function handleAuthenticatedAdminRequest(
       const fresh = await authenticateAdmin(request, services, failureRoute, { fresh: true });
       if (fresh instanceof Response) return fresh;
       if (fresh.tenantShopId !== actor.tenantShopId || fresh.staffId !== actor.staffId || !fresh.canReadOrders)
-        return adminJson(403, { error: 'Store owner access required' });
+        return adminJson(403, { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' });
       const result = await services.configs.chooseFreeProduct?.(fresh, route.productId, body.expectedProductId);
       if (result === 'selected') return adminJson(200, { selected: true });
       if (result === 'missing') return adminJson(404, { error: 'Save the product setup before selecting it' });

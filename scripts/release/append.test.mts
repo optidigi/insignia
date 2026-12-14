@@ -182,6 +182,8 @@ const invalid: Record<string, (x: ReturnType<typeof fixture>) => unknown> = {
   'wrong Function app': (x) => (x.readiness.functions.observation.appClientId = '0'.repeat(32)),
   'wrong Function shop': (x) => (x.readiness.functions.observation.shopId = 'other-shop'),
   'wrong Function API version': (x) => (x.readiness.functions.observation.transform.apiVersion = '2025-01'),
+  'Function at 2026-10 under a profile whose build is 2026-07': (x) =>
+    (x.readiness.functions.observation.validation.apiVersion = '2026-10'),
   'wrong Function API type': (x) => (x.readiness.functions.observation.validation.apiType = 'cart_transform'),
   'wrong readiness version': (x) => (x.readiness.version = 'm5-admin-technical-readiness-v0'),
   'invalid shop domain': (x) => (x.readiness.shop = 'example.com'),

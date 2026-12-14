@@ -19,7 +19,7 @@ const queues = Object.freeze([WEBHOOK_QUEUE, REFRESH_QUEUE]);
 
 async function upgradeQueueFrom43(client: PoolClient, schema: string) {
   const metadata = workerRequire('pg-boss/package.json');
-  if (metadata.version !== '12.40.0' || metadata.pgboss.schema !== 48 || QUEUE_SCHEMA_VERSION !== 48)
+  if (metadata.version !== '12.41.0' || metadata.pgboss.schema !== 48 || QUEUE_SCHEMA_VERSION !== 48)
     throw new Error('Unreviewed pg-boss migration plan');
   const [ddl, indexes, ...extra] = getMigrationPlans(schema, 43)
     .trim()

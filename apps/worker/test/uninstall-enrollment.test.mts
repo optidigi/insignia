@@ -93,7 +93,7 @@ test(
     const client = createUninstallSubscriptionClient({
       expectedOrigin: origin,
       fetchImpl: async (url, init) => {
-        assert.equal(url, `https://${shop.grant.shop}/admin/api/2026-07/graphql.json`);
+        assert.equal(url, `https://${shop.grant.shop}/admin/api/2026-10/graphql.json`);
         assert(typeof init?.body === 'string');
         const raw: unknown = JSON.parse(init.body);
         const { query, variables: rawVariables } = record(raw);

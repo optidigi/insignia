@@ -661,6 +661,22 @@ describe('verified purchase reconciliation', () => {
       expect.objectContaining({ exception: 'INVALID_ORDER_TIME', bindings: [] }),
     );
   });
+  it.each(['2026-07', '2026-10'] as const)('binds an order Shopify read at Admin API %s', async (version) => {
+    const { order, ports } = fixture();
+    order.sourceApiVersion = version;
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
+    expect(ports.store.reconcile).toHaveBeenCalledWith(
+      expect.objectContaining({ exception: null, bindings: [expect.anything()], order }),
+    );
+  });
+  it('keeps an observation exception for an order read at an unsupported Admin API version', async () => {
+    const { order, ports } = fixture();
+    (order as { sourceApiVersion: string }).sourceApiVersion = '2027-01';
+    await reconcilePurchase({ shopId: 'shop', installationGeneration: '1', orderId: order.orderId }, ports);
+    expect(ports.store.reconcile).toHaveBeenCalledWith(
+      expect.objectContaining({ exception: 'UNSUPPORTED_ORDER_BOUNDARY', bindings: [] }),
+    );
+  });
   it('rejects a forged signature even if all copied economics and carriers agree', async () => {
     const { order, ports, offer } = fixture();
     const bytes = Buffer.from(offer.authorization.envelopeCarrier, 'base64url');

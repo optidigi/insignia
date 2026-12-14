@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   type ExpiringOfflineTokenPair,
   OfflineAcquisitionRejectedError,
+  SHOPIFY_ADMIN_API_VERSION,
   validateExpiringOfflineTokenPair,
 } from '@insignia/application';
 import {
@@ -186,7 +187,8 @@ export function createAdminOnlineIdentity(input: {
     apiSecretKey: input.apiSecret,
     scopes: ['read_products', 'write_products'],
     hostName: input.hostName,
-    apiVersion: ApiVersion.July26,
+    // Admin API version (spec §6.10); session-token decoding, token exchange and HMAC checks do not depend on it.
+    apiVersion: ApiVersion.October26,
     isEmbeddedApp: true,
     // Dedicated bounded diagnostics own logging; SDK messages/bodies are never logged.
     logger: { log: () => {} },
@@ -406,13 +408,16 @@ export function createAdminOnlineIdentity(input: {
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       return withAdminDeadline(
         async (signal) => {
-          const response = await (input.fetchImpl ?? fetch)(`https://${grant.shop}/admin/api/2026-07/graphql.json`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': grant.accessToken },
-            body: JSON.stringify({ query: ADMIN_STAFF_INSTALLATION_QUERY }),
-            redirect: 'error',
-            signal,
-          });
+          const response = await (input.fetchImpl ?? fetch)(
+            `https://${grant.shop}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': grant.accessToken },
+              body: JSON.stringify({ query: ADMIN_STAFF_INSTALLATION_QUERY }),
+              redirect: 'error',
+              signal,
+            },
+          );
           if (!response.ok) {
             await response.body?.cancel().catch(() => {});
             if (response.status === 429) {

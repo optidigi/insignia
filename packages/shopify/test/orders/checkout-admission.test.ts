@@ -5,12 +5,12 @@ import { graphqlRequest, required } from '../fixture-assertions.js';
 
 const now = new Date('2026-10-13T12:00:00.000Z');
 const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'owned-client' };
-function fixture() {
+function fixture(functionApiVersion = '2026-07') {
   const identity = (surface: 'transform' | 'validation') => ({
     functionId: `function-${surface}`,
     handle: `insignia-experimental-v2-${surface}`,
     apiType: surface === 'transform' ? ('cart_transform' as const) : ('cart_checkout_validation' as const),
-    apiVersion: '2026-07',
+    apiVersion: functionApiVersion,
     inputQuerySha256: (surface === 'transform' ? 'a' : 'b').repeat(64),
     wasmSha256: (surface === 'transform' ? 'c' : 'd').repeat(64),
   });
@@ -219,7 +219,7 @@ describe('current checkout purchase admission', () => {
     });
     expect(config.release.read).toHaveBeenCalledWith({ scope: { ...scope, shopId: 'another-tenant' }, now });
     expect(String(required(config.fetchImpl.mock.calls[0])[0])).toBe(
-      'https://another.myshopify.com/admin/api/2026-07/graphql.json',
+      'https://another.myshopify.com/admin/api/2026-10/graphql.json',
     );
   });
   it("rejects an order whose installation is not the store's active one", async () => {
@@ -256,8 +256,25 @@ describe('current checkout purchase admission', () => {
     });
     const [url, rawInit] = required(config.fetchImpl.mock.calls[0]);
     const init = required(rawInit);
-    expect(url).toBe('https://owned.myshopify.com/admin/api/2026-07/graphql.json');
+    expect(url).toBe('https://owned.myshopify.com/admin/api/2026-10/graphql.json');
     expect(graphqlRequest(String(init.body)).query).toMatch(/query InsigniaOwnedFunctions/);
     expect(config.release.read).toHaveBeenCalledWith({ scope, now });
+  });
+  it('admits Functions Shopify reports at 2026-10 when the release build names 2026-10', async () => {
+    const { config, order } = fixture('2026-10');
+    expect(await createShopifyCheckoutPurchaseAdmission(config).admit({ order })).toEqual({
+      creatorAppId: 'gid://shopify/App/77',
+      enforcementObservedAt: now.toISOString(),
+    });
+  });
+  it('rejects Functions Shopify reports at a version the release build does not name', async () => {
+    const { config, order, provider } = fixture('2026-07');
+    for (const item of provider.shopifyFunctions.nodes) item.apiVersion = '2026-10';
+    expect(await createShopifyCheckoutPurchaseAdmission(config).admit({ order })).toBeNull();
+  });
+  it('rejects a release build at an API version this server does not support, before any provider read', async () => {
+    const { config, order } = fixture('2027-01');
+    expect(await createShopifyCheckoutPurchaseAdmission(config).admit({ order })).toBeNull();
+    expect(config.fetchImpl).not.toHaveBeenCalled();
   });
 });

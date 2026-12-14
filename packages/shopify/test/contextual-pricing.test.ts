@@ -71,7 +71,7 @@ describe('resolveVariantContext', () => {
         context: { country: 'NL' },
         amount: '19.9900',
         currencyCode: 'EUR',
-        sourceApiVersion: '2026-07',
+        sourceApiVersion: '2026-10',
         observedAt: '2026-09-29T12:00:00.000Z',
         freshUntil: '2026-09-29T12:05:00.000Z',
         correlation: { requestId: 'safe-request-1' },
@@ -80,7 +80,7 @@ describe('resolveVariantContext', () => {
     expect(execute.mock.calls[0]?.[0]).toMatchObject({
       shopId: target.shopId,
       installationGeneration: target.installationGeneration,
-      apiVersion: '2026-07',
+      apiVersion: '2026-10',
       variables: { ids: target.variantIds, country: 'NL' },
     });
     expect(execute.mock.calls[0]?.[0]?.query).toContain('product { id }');
@@ -153,6 +153,25 @@ describe('resolveVariantContext', () => {
         snapshot,
         { ...identity, context: { country: 'US' } },
         new Date('2026-09-29T12:01:00Z'),
+      ),
+    ).toThrowError(expect.objectContaining({ kind: 'stale_snapshot' }));
+  });
+
+  test('a stored snapshot observed at 2026-07 stays valid at use; an unsupported version does not', async () => {
+    const [snapshot] = await resolveVariantContext(target, {
+      transport: { execute: async () => response() },
+      now: () => new Date('2026-09-29T12:00:00Z'),
+    });
+    if (!snapshot || !target.variantIds[0]) throw new Error('fixture failure');
+    expect(snapshot.sourceApiVersion).toBe('2026-10');
+    const identity = { ...target, variantId: target.variantIds[0] };
+    const use = new Date('2026-09-29T12:01:00Z');
+    expect(() => assertFreshVariantContext({ ...snapshot, sourceApiVersion: '2026-07' }, identity, use)).not.toThrow();
+    expect(() =>
+      assertFreshVariantContext(
+        { ...snapshot, sourceApiVersion: '2027-01' as unknown as typeof snapshot.sourceApiVersion },
+        identity,
+        use,
       ),
     ).toThrowError(expect.objectContaining({ kind: 'stale_snapshot' }));
   });
@@ -264,7 +283,7 @@ describe('resolveVariantContext', () => {
     expect(acquire).toHaveBeenCalledWith({ shopId: target.shopId, installationGeneration: '7' });
     const [url, rawInit] = required(fetchImpl.mock.calls[0]);
     const init = required(rawInit);
-    expect(url).toBe('https://synthetic-store.myshopify.com/admin/api/2026-07/graphql.json');
+    expect(url).toBe('https://synthetic-store.myshopify.com/admin/api/2026-10/graphql.json');
     expect(init.method).toBe('POST');
     expect(init.redirect).toBe('error');
     expect(init.headers).toMatchObject({ 'x-shopify-access-token': 'synthetic-token' });

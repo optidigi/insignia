@@ -386,6 +386,13 @@
       "publicationIncomplete": "Deze instelling is nog niet klaar om te publiceren: {{reason}}",
       "planFeatureRequired": "Je Insignia-abonnement bevat niet alles wat deze instelling gebruikt. Controleer je abonnement bij Facturering en publiceer daarna opnieuw.",
       "logoLaterPlanRequired": "Bestellen zonder ontwerp vereist Insignia Pro. Zet ‘Bestellen zonder ontwerp toestaan’ uit voor dit product of stap bij Facturering over op Insignia Pro en publiceer daarna opnieuw.",
+      "freeProductTaken": "Free bevat één live product met personalisatie, en die plek wordt nu gebruikt door “{{productName}}”. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
+      "freeProductTakenUnnamed": "Free bevat één live product met personalisatie, en die plek wordt nu gebruikt door een ander product. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
+      "chooseFreeProduct": "Dit product voor Free kiezen",
+      "chooseFreeProductConsequence": "“{{productName}}” accepteert dan geen nieuwe personalisaties meer.",
+      "chooseFreeProductConsequenceUnnamed": "Het product dat nu Free heeft, accepteert dan geen nieuwe personalisaties meer.",
+      "freeProductChanged": "Intussen is een ander product voor Free gekozen, dus er is niets gewijzigd. Controleer de huidige keuze en probeer het opnieuw.",
+      "freeProductChosen": "Dit product is nu je Free-product. Je kunt het publiceren.",
       "publicationUnavailable": "Publiceren is op dit moment niet mogelijk voor deze winkel, dus er is niets gepubliceerd. Probeer het over een paar minuten opnieuw. Blijft dit gebeuren, neem dan contact op met support.",
       "storePreparing": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Dit duurt tot 30 minuten. Publiceer daarna opnieuw.",
       "storePreparingAt_one": "Je winkel wordt nog klaargemaakt voor personalisatie, dus er is niets gepubliceerd. Je kunt vanaf {{time}} opnieuw publiceren.",
@@ -397,7 +404,9 @@
       "productIdentityChanged": "Dit concept hoort bij een ander product. Laad de pagina opnieuw om het juiste concept te openen. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
       "mediaUrlNotCanonical": "Een productafbeelding in dit concept is verouderd. Laad de pagina opnieuw om de afbeeldingen te vernieuwen. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
       "reloadAndDiscard": "Wijzigingen verwerpen en opnieuw laden"
-    }
+    },
+    "storePreparingNotice_one": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} publiceren.",
+    "storePreparingNotice_other": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} publiceren."
   },
   "placementValidation": {
     "errors": {

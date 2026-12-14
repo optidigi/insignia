@@ -23,6 +23,7 @@ import type { ConfigRejectionCode } from '../shared/config-rejection.ts';
 import { projectActivationPublicationState } from './admin/activation-state.ts';
 import { configStage } from './admin/config-timing.ts';
 import type { AdminActor as Actor, CatalogProduct } from './admin/contracts.js';
+import { FREE_PRODUCT_TAKEN_REASON } from './admin/publication-features.ts';
 import { publicationStage } from './admin/publication-timing.ts';
 import {
   reconcileIncomingSelectedSetup,
@@ -70,7 +71,9 @@ export type Eligibility = {
   /** Free only: the chosen product number Shopify no longer has, which this publish may replace (#945). */
   staleFreeProduct?: string;
   /** The refusal's code; omitted means the generic plan refusal. */
-  code?: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED';
+  code?: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED' | 'FREE_PRODUCT_TAKEN';
+  /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when its read gave one. */
+  freeProductTitle?: string;
 };
 /** #656 O3: preview sources of one exact publish command (each image's bytes and inspection), read with no
  * effect while the publish's gates are still being checked: at most capture's first group of images. An image
@@ -399,8 +402,12 @@ export function createMerchantConfigService(input: {
   eligibility(actor: Actor, draft: MerchantDraft, productId: string): Promise<Eligibility>;
   /** The editor read's first half of `eligibility` (#713): the actor-only reads (the Partner subscription),
    * started alongside the read's other reads. The returned decision makes the same choice `eligibility`
-   * would for that draft. */
-  readEligibility(actor: Actor): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>>;
+   * would for that draft. `ahead` names the product of its first decision, whose Free reads may then start
+   * alongside the subscription read; every later decision reads them itself. */
+  readEligibility(
+    actor: Actor,
+    ahead?: { productId: string },
+  ): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>>;
   /** Internal preparation on an eligible new publish command only. Reads, saves
    * and durable-request replay must never initialize technical resources.
    * `resend`: preparation needs the session token itself (first signing key) and the request's token
@@ -409,6 +416,8 @@ export function createMerchantConfigService(input: {
    * wait before checkout Functions can block overlaps setup (spec §6.2). Runs in the background; its failure or
    * delay never changes the draft write's outcome. Reads never call it. */
   prepareDraft?(actor: Actor): Promise<void> | void;
+  /** Until when a new store is preparing (spec §6.2), from checks already made; no I/O. Null when not known. */
+  storePreparingUntil?(actor: Actor): string | null;
   preparePublication?(actor: Actor): Promise<{
     ready: boolean;
     reason: string | null;
@@ -582,7 +591,9 @@ export function createMerchantConfigService(input: {
       await found();
       throw error;
     }
-    if (!config) return { product: await found(), config: null };
+    const preparing = input.storePreparingUntil?.(actor);
+    const storePreparing = preparing ? { storePreparingUntil: preparing } : {};
+    if (!config) return { product: await found(), ...storePreparing, config: null };
     // The draft checks are synchronous; their outcome is applied below, after the currency read, as before.
     const checked = ((): { draft: MerchantDraft } | { error: unknown } => {
       try {
@@ -602,7 +613,7 @@ export function createMerchantConfigService(input: {
     // leave it unused; every other draft never reads the subscription, as before #713.
     const decideEligibility =
       'draft' in checked && checked.draft.mode === 'required'
-        ? settle(configStage('partner-read', () => input.readEligibility(actor)))
+        ? settle(configStage('partner-read', () => input.readEligibility(actor, { productId })))
         : null;
     const selectedRead = MerchantDraftSchema.safeParse(config.draftValue);
     const databaseReads = settle(
@@ -630,7 +641,7 @@ export function createMerchantConfigService(input: {
       recovery !== null &&
       (recovery.operationId !== progress?.operationId ||
         recovery.installationGeneration !== actor.installationGeneration);
-    let eligibility: { allowed: boolean; reason: string | null };
+    let eligibility: Pick<Eligibility, 'allowed' | 'reason' | 'code' | 'freeProductTitle'>;
     let currentShopCurrency: string | null = null;
     try {
       currentShopCurrency = await shopCurrency();
@@ -670,6 +681,7 @@ export function createMerchantConfigService(input: {
     const abandonedView = publicationState === 'ABANDONED_RESTORED' ? abandonment : null;
     return {
       product: item,
+      ...storePreparing,
       config: {
         configId: config.configId,
         installationGeneration: actor.installationGeneration,
@@ -703,10 +715,20 @@ export function createMerchantConfigService(input: {
                 : 'ACTIVATION_PENDING'
             : null,
         },
-        // Only the answer leaves the server: the decision's Free internals (#945) stay here.
+        // Only the answer leaves the server: the decision's Free internals (#945) stay here. A Free refusal names
+        // its code and the holding product's title, so the editor can offer to choose this product instead.
         publishEligibility: otherRecovery
           ? { allowed: false, reason: 'Availability recovery is required before another publication.' }
-          : { allowed: eligibility.allowed, reason: eligibility.reason },
+          : {
+              allowed: eligibility.allowed,
+              reason: eligibility.reason,
+              ...(eligibility.code === 'FREE_PRODUCT_TAKEN'
+                ? {
+                    code: eligibility.code,
+                    ...(eligibility.freeProductTitle ? { freeProductTitle: eligibility.freeProductTitle } : {}),
+                  }
+                : {}),
+            },
       },
     };
   }
@@ -1376,9 +1398,9 @@ export function createMerchantConfigService(input: {
       if (resultRef === 'free-product')
         return {
           kind: 'invalid',
-          code: 'PLAN_FEATURE_REQUIRED',
+          code: 'FREE_PRODUCT_TAKEN',
           noEffect: true,
-          message: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
+          message: FREE_PRODUCT_TAKEN_REASON,
         };
       if (resultRef === 'invalid')
         return {

@@ -131,7 +131,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
       appClientId: client,
     }));
     globalThis.fetch = async (url, init) => {
-      assert.equal(String(url), `https://${shop}/admin/api/2026-07/graphql.json`);
+      assert.equal(String(url), `https://${shop}/admin/api/2026-10/graphql.json`);
       const { query, variables } = JSON.parse(String(init?.body));
       model.graphqlCalls.push(/^(?:query|mutation) (\w+)/.exec(query)?.[1] ?? 'unknown');
       await model.beforeGraphql?.(query);

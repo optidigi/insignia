@@ -104,6 +104,18 @@ export type ReauthTransition = {
   providerStatus?: number;
 };
 
+/**
+ * Shopify accepted a refresh, so it retired the claimed refresh token, but its new pair was not stored (#936):
+ * `claim_stale`, the claim was no longer this refresh's (another holder or an exchange took it over, or the
+ * credential moved on); `store_failed`, storing it failed twice. The credential may then look like #790 (its
+ * stored refresh token refused). Reported once, never with a token.
+ */
+export type CredentialUnpersistedEvent = {
+  shopId: string;
+  installationGeneration: string;
+  stage: 'claim_stale' | 'store_failed';
+};
+
 export type RefreshWorkflowResult =
   | { kind: 'usable' | 'refreshed'; accessToken: string; accessExpiresAt: Date; credentialVersion?: string }
   /** `transition` is present only when this call moved the credential to `reauth-required`. */
@@ -208,6 +220,7 @@ export async function refreshExpiringOfflineCredentials(
     claimLeaseMs: number;
   },
   now: () => Date = () => new Date(),
+  hooks: { onUnpersisted?: (event: CredentialUnpersistedEvent) => void } = {},
 ): Promise<RefreshWorkflowResult> {
   if (
     !input.shopId ||
@@ -287,7 +300,29 @@ export async function refreshExpiringOfflineCredentials(
     await credentials.releaseClaim({ ...claim, retryAfterMs: REFRESH_BLOCKED_BACKOFF_MS });
     return { kind: 'blocked', failure: blocked };
   }
-  const replacement = await credentials.replaceClaim({ ...claim, pair });
+  // Shopify has retired the claimed refresh token, so the new pair is the credential's only future: retry a failed
+  // store once (a transient database error). The claim and version fence it, not the lease, so a slow store still
+  // lands unless another holder took the claim over. A first attempt that committed before failing makes the retry
+  // `stale`, reported like a lost claim.
+  const unpersisted = (stage: CredentialUnpersistedEvent['stage']) => {
+    try {
+      hooks.onUnpersisted?.({ shopId: input.shopId, installationGeneration: input.installationGeneration, stage });
+    } catch {
+      // Reporting cannot change the refresh outcome.
+    }
+  };
+  let replacement: Awaited<ReturnType<OfflineCredentialLifecyclePort['replaceClaim']>>;
+  try {
+    replacement = await credentials.replaceClaim({ ...claim, pair });
+  } catch {
+    try {
+      replacement = await credentials.replaceClaim({ ...claim, pair });
+    } catch (error) {
+      unpersisted('store_failed');
+      throw error;
+    }
+  }
+  if (replacement === 'stale') unpersisted('claim_stale');
   if (replacement !== 'replaced') return { kind: 'stale' };
   return {
     kind: 'refreshed',

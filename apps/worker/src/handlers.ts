@@ -1,6 +1,7 @@
 import {
   type CredentialReauthEvent,
   type CredentialRefusalHeldEvent,
+  type CredentialUnpersistedEvent,
   type OfflineCredentialLifecyclePort,
   refreshExpiringOfflineCredentials,
 } from '@insignia/application';
@@ -66,11 +67,26 @@ export function credentialRefusalHeldReporter(observability: Pick<Observability,
   };
 }
 
+/**
+ * One error line each time Shopify accepted a shop's refresh but its new pair was not stored (#936): Shopify has
+ * retired the stored refresh token, so the credential may next look refused (#790). The internal shop id and the
+ * stage only, never a token.
+ */
+export function credentialUnpersistedReporter(observability: Pick<Observability, 'logger'>) {
+  return (event: CredentialUnpersistedEvent): void => {
+    observability.logger.error('offline_credential_refresh_unpersisted', {
+      shopId: event.shopId,
+      unpersistedStage: event.stage,
+    });
+  };
+}
+
 /** Known order topics use the explicitly supplied independent reader; uninstall authority and credential refresh retain their existing contracts. */
 export function createDurableWorkerHandlers(
   core: DurableCore,
   transport: ShopifyOfflineRefreshTransport,
   purchaseRunner?: { processInbox(inboxId: string): Promise<'deferred' | undefined> },
+  onRefreshUnpersisted?: (event: CredentialUnpersistedEvent) => void,
 ): WorkerHandlers {
   const credentials = credentialLifecycle(core);
   return {
@@ -103,12 +119,18 @@ export function createDurableWorkerHandlers(
       if (result === 'exhausted') return 'exhausted';
     },
     async refreshCredential(shopId, installationGeneration) {
-      const result = await refreshExpiringOfflineCredentials(credentials, transport, {
-        shopId,
-        installationGeneration: String(installationGeneration),
-        minimumRemainingMs: 60_000,
-        claimLeaseMs: 30_000,
-      });
+      const result = await refreshExpiringOfflineCredentials(
+        credentials,
+        transport,
+        {
+          shopId,
+          installationGeneration: String(installationGeneration),
+          minimumRemainingMs: 60_000,
+          claimLeaseMs: 30_000,
+        },
+        undefined,
+        { onUnpersisted: onRefreshUnpersisted },
+      );
       if (result.kind === 'busy' || result.kind === 'retryable') return 'contention';
       if (result.kind === 'blocked') throw new Error(`Credential refresh blocked: ${result.failure}`);
       if (result.kind === 'reauth_required') return 'reauth_required';

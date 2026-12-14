@@ -28,7 +28,7 @@ const productRead = (field: unknown) => ({
   body: { data: { node: { __typename: 'Product', id: productId, field } } },
 });
 
-describe('2026-07 app-owned publication Admin adapter', () => {
+describe('2026-10 app-owned publication Admin adapter', () => {
   test('reads a fixed product anchor and binds owner, namespace, type and digest', async () => {
     const execute = vi.fn(async (_request: PublicationAdminRequest) =>
       productRead(metafield('insignia_registration_v2')),
@@ -223,7 +223,7 @@ describe('2026-07 app-owned publication Admin adapter', () => {
       shopId: tenant.shopId,
       installationGeneration: tenant.installationGeneration,
     });
-    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://test-store.myshopify.com/admin/api/2026-07/graphql.json');
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://test-store.myshopify.com/admin/api/2026-10/graphql.json');
     const init = fetchImpl.mock.calls[0]?.[1] as RequestInit | undefined;
     expect(init?.headers).toMatchObject({ 'x-shopify-access-token': 'synthetic-token' });
     expect(graphqlRequest(String(init?.body))).toMatchObject({ variables: { productId } });

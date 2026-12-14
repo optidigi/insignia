@@ -1,3 +1,5 @@
+import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
+
 /** Application-facing catalog pricing authority, independent of provider transport. */
 export type CatalogCountryContext = { country: string };
 
@@ -89,7 +91,7 @@ export async function resolveFreshCatalogContext(
       !DECIMAL.test(snapshot.amount) ||
       snapshot.amount.length > 64 ||
       !/^[A-Z]{3}$/.test(snapshot.currencyCode) ||
-      snapshot.sourceApiVersion !== '2026-07'
+      !isAcceptedShopifyApiVersion(snapshot.sourceApiVersion)
     )
       throw new CatalogContextUnavailable('invalid');
     const observed = instant(snapshot.observedAt);

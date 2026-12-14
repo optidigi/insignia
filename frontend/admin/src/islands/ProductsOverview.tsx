@@ -15,6 +15,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
 import type { CatalogProduct } from '../shared/admin-view';
+import { chooseFreeProduct as chooseFreeProductFor } from '../shared/free-product-choice';
 import { productConfigurationCsv } from '../shared/product-configuration-export';
 import { isProductCursorStack, productConfigHref, productCursorTrail } from '../shared/products-return-path';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
@@ -45,7 +46,7 @@ const productNumber = (id: string) => /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$
 
 function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);
-  const [freeChoiceStatus, setFreeChoiceStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [freeChoiceStatus, setFreeChoiceStatus] = useState<'idle' | 'saving' | 'saved' | 'owner' | 'error'>('idle');
   const freeChoiceBusy = useRef(false);
   const productionTools = useRef(billing.productionTools);
   productionTools.current = billing.productionTools;
@@ -265,15 +266,12 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     freeChoiceBusy.current = true;
     setFreeChoiceStatus('saving');
     try {
-      await authenticatedJson(
-        `/api/admin/products/${id}/config`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
-          body: JSON.stringify({ action: 'choose-free-product', expectedProductId }),
-        },
-        true,
-      );
+      const result = await chooseFreeProductFor(id, expectedProductId);
+      if (result === 'owner-required') {
+        setFreeChoiceStatus('owner');
+        return;
+      }
+      if (result === 'changed') throw new Error('Free product changed');
       document
         .getElementById('choose-free-product-modal')
         ?.dispatchEvent(Object.assign(new Event('command'), { command: '--hide' }));
@@ -402,6 +400,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       <s-modal id="choose-free-product-modal" heading={t('products:freeProduct.choose')}>
         <s-paragraph>{t('products:freeProduct.explanation')}</s-paragraph>
         {freeChoiceStatus === 'error' && <s-banner tone="critical">{t('products:freeProduct.failed')}</s-banner>}
+        {freeChoiceStatus === 'owner' && <s-banner tone="critical">{t('products:freeProduct.ownerRequired')}</s-banner>}
         <s-button slot="secondary-actions" commandFor="choose-free-product-modal" command="--hide">
           {t('common:actions.cancel')}
         </s-button>

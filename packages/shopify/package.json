@@ -18,7 +18,7 @@
     "@shopify/shopify-api": "15.1.4"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }

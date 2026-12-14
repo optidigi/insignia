@@ -19,7 +19,7 @@ function fixture(responses: unknown[]) {
   const client = createUninstallSubscriptionClient({
     expectedOrigin: 'https://app.example',
     fetchImpl: async (url, init) => {
-      expect(url).toBe('https://fixture.myshopify.com/admin/api/2026-07/graphql.json');
+      expect(url).toBe('https://fixture.myshopify.com/admin/api/2026-10/graphql.json');
       const body = graphqlRequest(String(init?.body));
       calls.push(body);
       const next = responses.shift();

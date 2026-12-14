@@ -17,6 +17,7 @@ import {
   credentialLifecycle,
   credentialReauthReporter,
   credentialRefusalHeldReporter,
+  credentialUnpersistedReporter,
 } from './handlers.js';
 import { createWorkerResources, exitAfterFailedStart, startWorkerProcess } from './process.js';
 import { createWorkerPublicationAbandonment } from './publication-abandonment.js';
@@ -59,6 +60,7 @@ if (process.argv.includes('--diagnostic')) {
     refresh: transport,
     onReauthRequired: credentialReauthReporter(queue.observability),
     onRefusalHeld: credentialRefusalHeldReporter(queue.observability),
+    onRefreshUnpersisted: credentialUnpersistedReporter(queue.observability),
   });
   // #466 B. Validated before the worker starts: a bound outside its range is a startup error.
   const publicationAbandonment = createWorkerPublicationAbandonment({
@@ -122,7 +124,12 @@ if (process.argv.includes('--diagnostic')) {
   const resources = createWorkerResources({ closePool: () => core.close() });
   const running = await startWorkerProcess({
     queue,
-    handlers: createDurableWorkerHandlers(core, transport, purchaseRunner),
+    handlers: createDurableWorkerHandlers(
+      core,
+      transport,
+      purchaseRunner,
+      credentialUnpersistedReporter(queue.observability),
+    ),
     port,
     host: healthHost,
     queueFault: { cleanup: resources.release },

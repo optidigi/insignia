@@ -28,7 +28,7 @@ describe('read-only Shopify shop context', () => {
     expect(acquire).toHaveBeenCalledWith({ shopId: target.shopId, installationGeneration: '7' });
     expect(fetchImpl).toHaveBeenCalledOnce();
     const [url, options] = fetchImpl.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://synthetic.myshopify.com/admin/api/2026-07/graphql.json');
+    expect(url).toBe('https://synthetic.myshopify.com/admin/api/2026-10/graphql.json');
     expect(options.redirect).toBe('error');
     expect(jsonRecord(String(options.body))).toEqual({
       query: 'query InsigniaShopContext { shop { id currencyCode ianaTimezone } }',

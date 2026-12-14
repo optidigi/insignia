@@ -4,6 +4,8 @@ import { transientStatus } from './admin-deadline.js';
 import { PARTNER_HISTORY_QUERY, partnerHistoryVariables } from './partner-history-query.js';
 import { partnerInstant } from './partner-instant.js';
 import { PARTNER_RELATIONSHIP_QUERY } from './partner-relationship-query.js';
+/** Stays on 2026-07 while Admin requests use 2026-10 (spec §6.10): the §6.9 trial-to-cycle compatibility and
+ * the `partner-2026-07:` usage-history cycle IDs are qualified at this version. Change only with requalification. */
 export const PARTNER_API_VERSION = '2026-07' as const;
 export const ACTIVE_SUBSCRIPTION_SCHEMA_VERSION = 'm4-active-subscription-v1' as const;
 

@@ -106,6 +106,8 @@ async function openMerchantPage(
     preferencesUnavailable?: number;
     /** The billing read's answer; `fail` is a 503. Defaults to an allowed plan. */
     billing?: Record<string, unknown> | 'fail';
+    /** The setup-status read names a new store's Function wait (spec §6.2). */
+    storePreparingUntil?: string;
   },
 ): Promise<Page> {
   const { source, server, browser } = await browserFixture(t);
@@ -168,7 +170,12 @@ async function openMerchantPage(
   await page.route(/\/api\/admin\/setup-status$/, (route) =>
     scenario.setupStatusFails
       ? route.fulfill({ status: 503, json: { error: 'Setup status unavailable' } })
-      : route.fulfill({ json: { hasPublishedProduct: scenario.product === 'published' } }),
+      : route.fulfill({
+          json: {
+            hasPublishedProduct: scenario.product === 'published',
+            ...(scenario.storePreparingUntil ? { storePreparingUntil: scenario.storePreparingUntil } : {}),
+          },
+        }),
   );
   await page.route(/\/api\/admin\/billing$/, (route) =>
     scenario.billing === 'fail'
@@ -543,3 +550,31 @@ for (const [name, billing] of [
     await page.waitForTimeout(500);
     assert.deepEqual(await opened(page), []);
   });
+
+test('Home says when a new store can publish while its checkout setup is still preparing, and nothing otherwise', {
+  timeout: 30000,
+}, async (t) => {
+  const readyAt = new Date(Date.now() + 20 * 60_000);
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(readyAt);
+  const notice = `Your store is still being set up for product customization. You can publish products from ${time}.`;
+  const preparing = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'draft',
+    storePreparingUntil: readyAt.toISOString(),
+  });
+  await preparing.getByText(notice, { exact: true }).waitFor();
+  assert.equal(await preparing.locator('s-banner[tone="info"][data-home-section="store-preparing"]').count(), 1);
+  await preparing.close();
+
+  for (const storePreparingUntil of [new Date(Date.now() - 60_000).toISOString(), undefined]) {
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      product: 'draft',
+      ...(storePreparingUntil ? { storePreparingUntil } : {}),
+    });
+    await page.getByText('1 of 3 complete', { exact: true }).waitFor();
+    assert.equal(await page.locator('[data-home-section="store-preparing"]').count(), 0, String(storePreparingUntil));
+    assert.equal(await page.getByText(/still being set up/).count(), 0);
+    await page.close();
+  }
+});

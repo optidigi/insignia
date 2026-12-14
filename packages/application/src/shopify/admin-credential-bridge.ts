@@ -1,4 +1,5 @@
 import {
+  type CredentialUnpersistedEvent,
   type OfflineCredentialLifecyclePort,
   type OfflineRefreshTransport,
   type ReauthTransition,
@@ -64,6 +65,8 @@ export function createAdminReadCredentialSource(config: {
   onReauthRequired?: (event: CredentialReauthEvent) => void;
   /** Called once by each refresh the fleet guard held. Never throws. */
   onRefusalHeld?: (event: CredentialRefusalHeldEvent) => void;
+  /** Called once by each refresh Shopify accepted whose new pair was not stored (#936). Never throws. */
+  onRefreshUnpersisted?: (event: CredentialUnpersistedEvent) => void;
 }) {
   const claimLeaseMs = config.claimLeaseMs ?? 30_000;
   if (!Number.isSafeInteger(claimLeaseMs) || claimLeaseMs < 30_000 || claimLeaseMs > 300_000)
@@ -85,6 +88,7 @@ export function createAdminReadCredentialSource(config: {
       config.refresh,
       { ...input, minimumRemainingMs, claimLeaseMs },
       config.now,
+      { onUnpersisted: config.onRefreshUnpersisted },
     );
     report(() => {
       if (result.kind === 'reauth_required' && result.transition)

@@ -1,7 +1,7 @@
-# pg-boss 12.40.0 upgrade and recovery
+# pg-boss schema 48 upgrade and recovery
 
 Issue [#670](https://github.com/Optidigi/insignia/issues/670) tracks the owner-approved queue migration.
-The candidate upgrades schema 43 (pg-boss 12.35.1) directly to schema 48 (12.40.0). The application
+The candidate upgrades schema 43 (pg-boss 12.35.1) directly to schema 48 (first 12.40.0, now pinned at 12.41.0). The application
 migration ledger is independent.
 Web and worker require the exact queue schema for their image and start with `migrate: false`
 and `createSchema: false`. Use paired images during the transition.

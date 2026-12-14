@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "packageManager": "pnpm@12.28.0",
+  "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": "26.15.0"
   },
@@ -39,16 +39,16 @@
   "devDependencies": {
     "@astrojs/compiler-rs": "0.6.0",
     "@biomejs/biome": "2.6.10",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@types/tar-stream": "3.1.5",
     "aws4fetch": "1.0.20",
-    "dbmate": "2.38.2",
+    "dbmate": "2.39.0",
     "dependency-cruiser": "18.9.1",
     "esbuild": "0.28.2",
     "graphql": "17.1.0",
     "pg": "8.23.1",
-    "pg-boss": "12.40.0",
+    "pg-boss": "12.41.0",
     "tar-stream": "3.3.0",
     "@typescript/typescript6": "6.0.2",
     "typescript": "7.0.2"

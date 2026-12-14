@@ -1228,6 +1228,13 @@
       "publicationIncomplete": "Esta configuración aún no está lista para publicarse: {{reason}}",
       "planFeatureRequired": "Tu plan de Insignia no incluye todo lo que usa esta configuración. Revisa tu plan en Facturación y vuelve a publicar.",
       "logoLaterPlanRequired": "Los pedidos sin diseño requieren Insignia Pro. Desactiva «Permitir pedidos sin diseño» para este producto o cámbiate a Insignia Pro en Facturación y vuelve a publicar.",
+      "freeProductTaken": "Free incluye un solo producto personalizable publicado, y ese lugar lo ocupa ahora «{{productName}}». Para publicar este producto, elígelo para Free o mejora tu plan en Facturación.",
+      "freeProductTakenUnnamed": "Free incluye un solo producto personalizable publicado, y ese lugar lo ocupa ahora otro producto. Para publicar este producto, elígelo para Free o mejora tu plan en Facturación.",
+      "chooseFreeProduct": "Elegir este producto para Free",
+      "chooseFreeProductConsequence": "«{{productName}}» dejará de admitir nuevas personalizaciones.",
+      "chooseFreeProductConsequenceUnnamed": "El producto que ahora usa Free dejará de admitir nuevas personalizaciones.",
+      "freeProductChanged": "Mientras tanto se eligió otro producto para Free, así que no se cambió nada. Comprueba la elección actual e inténtalo de nuevo.",
+      "freeProductChosen": "Este producto es ahora tu producto de Free. Ya puedes publicarlo.",
       "publicationUnavailable": "Ahora mismo no se puede publicar en esta tienda, así que no se ha publicado nada. Vuelve a intentarlo en unos minutos. Si sigue ocurriendo, contacta con soporte.",
       "storePreparing": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Esto tarda hasta 30 minutos. Después, vuelve a publicar.",
       "storePreparingAt_one": "Tu tienda aún se está preparando para la personalización, así que no se ha publicado nada. Podrás volver a publicar a partir de la {{time}}.",
@@ -1240,6 +1247,9 @@
       "productIdentityChanged": "Este borrador pertenece a otro producto. Recarga la página para abrir el borrador correcto. Al recargar se descartan los cambios que no hayas guardado.",
       "mediaUrlNotCanonical": "Una imagen de producto de este borrador está desactualizada. Recarga la página para actualizar las imágenes. Al recargar se descartan los cambios que no hayas guardado.",
       "reloadAndDiscard": "Descartar cambios y recargar"
-    }
+    },
+    "storePreparingNotice_one": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de la {{time}}.",
+    "storePreparingNotice_many": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}.",
+    "storePreparingNotice_other": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}."
   }
 }

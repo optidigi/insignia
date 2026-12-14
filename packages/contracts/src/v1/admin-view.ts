@@ -78,6 +78,8 @@ export const AdminPublicationStateSchema = z.enum([
 ]);
 export const AdminConfigViewSchema = z.object({
   product: AdminCatalogProductSchema,
+  /** While a new store's checkout Functions are in their wait (spec §6.2): when a publish can succeed. */
+  storePreparingUntil: z.iso.datetime().optional(),
   config: z
     .object({
       configId: z.string(),
@@ -99,7 +101,14 @@ export const AdminConfigViewSchema = z.object({
         requiresAllChannelHold: z.boolean().nullable(),
         functionReadiness: nullableText,
       }),
-      publishEligibility: z.object({ allowed: z.boolean(), reason: nullableText }),
+      publishEligibility: z.object({
+        allowed: z.boolean(),
+        reason: nullableText,
+        /** Present only on Free's refusal of a second product. */
+        code: z.literal('FREE_PRODUCT_TAKEN').optional(),
+        /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when the server could read it. */
+        freeProductTitle: z.string().min(1).optional(),
+      }),
     })
     .nullable(),
 });

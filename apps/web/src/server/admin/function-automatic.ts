@@ -15,8 +15,9 @@ export type AutomaticFunctionResult =
   /** Deployments exist without blocking (fail open until ready, spec §6.2); blocking can be turned on at `readyAt`. */
   | { state: 'CREATED' | 'WAITING'; readyAt: string }
   | { state: 'STOPPED' | 'OWNER_ACTION_REQUIRED' | 'UNREAD' }
-  /** Draft mode only: the store already has deployments; anything further is left to the next publish. */
-  | { state: 'DEFERRED' };
+  /** Draft mode only: the store already has deployments; anything further is left to the next publish.
+   * `readyAt`: while non-blocking deployments are younger than the wait, when a publish can turn blocking on. */
+  | { state: 'DEFERRED'; readyAt?: string };
 
 /** One run's in-memory journal; the store's own Function deployments are the durable truth. */
 function memoryJournal(): FunctionSetupJournal {
@@ -53,6 +54,8 @@ export async function ensureStoreFunctions(input: {
   /** Called once, only when a creation write is needed, before it: confirms the staff member with a fresh
    * online exchange (a draft write's own authority may be reused). False or a throw creates nothing. */
   confirmCreation?: () => Promise<boolean>;
+  /** Called once, only when creation is about to write (after any confirmation): the wait starts about now. */
+  onCreating?: () => void;
 }): Promise<AutomaticFunctionResult> {
   let owned: Awaited<ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['readDeployments']>>;
   try {
@@ -72,7 +75,16 @@ export async function ensureStoreFunctions(input: {
     half(owned.transform, owned.validation) ||
     half(owned.validation, owned.transform);
   if (!create) {
-    if (input.mode === 'draft') return { state: 'DEFERRED' };
+    if (input.mode === 'draft') {
+      // The wait the next publish would find, from the deployments just read (spec §6.2); no further read.
+      const pending = [owned.deployments?.transform, owned.deployments?.validation].flatMap((item) =>
+        item && !item.blockOnFailure ? [Date.parse(item.createdAt) + FUNCTION_BLOCKING_WAIT_MS] : [],
+      );
+      const readyAt = pending.length ? Math.max(...pending) : Number.NaN;
+      return Number.isFinite(readyAt) && input.clock().getTime() < readyAt
+        ? { state: 'DEFERRED', readyAt: new Date(readyAt).toISOString() }
+        : { state: 'DEFERRED' };
+    }
     // Deployed without blocking, or a promotion that stopped part-way: re-read and continue from the store.
     const promoted = await promoteOwnedFunctionBlocking({
       tenant: input.tenant,
@@ -105,6 +117,11 @@ export async function ensureStoreFunctions(input: {
   )
     return { state: 'OWNER_ACTION_REQUIRED' };
   if (input.confirmCreation && !(await input.confirmCreation().catch(() => false))) return { state: 'UNREAD' };
+  try {
+    input.onCreating?.();
+  } catch {
+    /* Announcing never changes creation. */
+  }
   const result = await provisionOwnedFunctions({
     tenant: input.tenant,
     expected: input.expected,

@@ -40,7 +40,7 @@ import { collectFreshTrustedRelease, recordPhaseName } from './collector.mts';
 import { createOwnerHttps } from './owner-https.mts';
 import { VERIFIER_STATE } from './paths.mts';
 import { readPrivatePacket } from './private-pipe.mts';
-import { releaseProfile } from './profiles.mts';
+import { functionApiVersion, releaseProfile } from './profiles.mts';
 import { currentTenantBinding } from './tenant-binding.mts';
 
 const NATIVE_PARENT = VERIFIER_STATE;
@@ -169,10 +169,11 @@ async function main() {
     });
     // The store's own offline token, through the same claim-fenced refresh lifecycle as the
     // worker, so a client store outside the app's organization verifies the same way.
-    // No onReauthRequired/onRefusalHeld reporter (#790): this process seals stdout, stderr and the
-    // console above, and its only output is the verification record, so a log line has nowhere to
-    // go. A credential it moves to `reauth-required` fails this collection as `reauth_required`,
-    // which the owner sees; the fleet guard and the next admin session's exchange apply as usual.
+    // No onReauthRequired/onRefusalHeld/onRefreshUnpersisted reporter (#790, #936): this process
+    // seals stdout, stderr and the console above, and its only output is the verification record,
+    // so a log line has nowhere to go. A credential it moves to `reauth-required` fails this
+    // collection as `reauth_required`, which the owner sees; the fleet guard and the next admin
+    // session's exchange apply as usual.
     const offline = createAdminReadCredentialSource({
       tenants: database.tenants,
       // The token must outlive the whole collection, so it is refreshed up front when it would not.
@@ -257,6 +258,10 @@ async function main() {
             observationVersion: 2,
             transformInputQuerySha256: profile.functions.transform.inputQuerySha256,
             validationInputQuerySha256: profile.functions.validation.inputQuerySha256,
+            apiVersions: {
+              transform: functionApiVersion(profile.functions),
+              validation: functionApiVersion(profile.functions),
+            },
           });
         },
         append: (input: unknown) =>

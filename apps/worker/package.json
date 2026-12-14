@@ -26,12 +26,12 @@
     "@insignia/shopify": "workspace:*",
     "@insignia/storage": "workspace:*",
     "pg": "8.23.1",
-    "pg-boss": "12.40.0",
+    "pg-boss": "12.41.0",
     "saxes": "6.0.0",
     "sharp": "0.35.6"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "typescript": "7.0.2"
   }

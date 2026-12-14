@@ -184,7 +184,10 @@
       "heading": "Controlla il tuo piano",
       "description": "Controlla la fatturazione prima di iniziare a configurare un nuovo prodotto.",
       "action": "Visualizza la fatturazione"
-    }
+    },
+    "storePreparing_one": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare i prodotti dall'{{time}}.",
+    "storePreparing_many": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare i prodotti dalle {{time}}.",
+    "storePreparing_other": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare i prodotti dalle {{time}}."
   },
   "homePreview": {}
 }

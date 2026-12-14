@@ -1,3 +1,4 @@
+import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { withAdminDeadline } from './admin-deadline.js';
 import type { AdminProviderCode } from './admin-online-identity.js';
 
@@ -80,13 +81,16 @@ export function createUninstallSubscriptionClient(input: { expectedOrigin: strin
     try {
       return await withAdminDeadline(
         async (signal) => {
-          const response = await (input.fetchImpl ?? fetch)(`https://${grant.shop}/admin/api/2026-07/graphql.json`, {
-            method: 'POST',
-            redirect: 'error',
-            headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': grant.accessToken },
-            body: JSON.stringify({ query: queryText, variables }),
-            signal,
-          });
+          const response = await (input.fetchImpl ?? fetch)(
+            `https://${grant.shop}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
+            {
+              method: 'POST',
+              redirect: 'error',
+              headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': grant.accessToken },
+              body: JSON.stringify({ query: queryText, variables }),
+              signal,
+            },
+          );
           if (!response.ok) {
             await response.body?.cancel().catch(() => {});
             const status = response.status;

@@ -4,6 +4,8 @@ import {
   type ConfigRejectionCode,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
 
+import { storeReadyTime } from './store-preparing.ts';
+
 export { EDIT_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
 
 type Translate = AdminLocaleSnapshot['t'];
@@ -68,6 +70,14 @@ export const configRejectionNeedsReload = (rejection: ConfigRejection): boolean 
 export const configRejectionTone = (rejection: ConfigRejection): 'info' | 'critical' =>
   rejection.code === 'STORE_PREPARING' ? 'info' : 'critical';
 
+/** Free's one live product is held by another product (from a refused publish, or the editor's publish eligibility).
+ * `freeProductTitle` names that product when the server read it. */
+export function freeProductTakenText(t: Translate, freeProductTitle?: string): string {
+  return freeProductTitle
+    ? t('editor:placementWorkflowPreview.configRejection.freeProductTaken', { productName: freeProductTitle })
+    : t('editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed');
+}
+
 /** Merchant-readable wording for a rejection, rendered in the current language. `formatLocale` formats a
  * time the rejection names, in the merchant's own time zone. */
 export function configRejectionText(rejection: ConfigRejection, t: Translate, formatLocale?: string): string {
@@ -101,19 +111,15 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
       return t('editor:placementWorkflowPreview.configRejection.planFeatureRequired');
     case 'LOGO_LATER_PLAN_REQUIRED':
       return t('editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired');
+    case 'FREE_PRODUCT_TAKEN':
+      return freeProductTakenText(t);
     case 'PUBLICATION_UNAVAILABLE':
       return t('editor:placementWorkflowPreview.configRejection.publicationUnavailable');
     case 'STORE_PREPARING': {
       const readyAt = Date.parse(rejection.readyAt ?? '');
       if (!Number.isFinite(readyAt) || !formatLocale)
         return t('editor:placementWorkflowPreview.configRejection.storePreparing');
-      const time = new Intl.DateTimeFormat(formatLocale, { hour: 'numeric', minute: '2-digit' });
-      // The hour as shown picks the grammar some languages need before it (Spanish "la 1:05", "las 13:05").
-      const hour = Number.parseInt(time.formatToParts(readyAt).find((part) => part.type === 'hour')?.value ?? '', 10);
-      return t('editor:placementWorkflowPreview.configRejection.storePreparingAt', {
-        time: time.format(readyAt),
-        count: Number.isFinite(hour) ? hour : 0,
-      });
+      return t('editor:placementWorkflowPreview.configRejection.storePreparingAt', storeReadyTime(readyAt, formatLocale));
     }
     case 'STORE_SETUP_INTERRUPTED':
       return t('editor:placementWorkflowPreview.configRejection.storeSetupInterrupted');

@@ -1,24 +1,25 @@
 import { createHash } from 'node:crypto';
-import type {
-  AvailabilityHold,
-  AvailabilityHoldObservation,
-  AvailabilityRestoreResult,
-  AvailabilityScope,
-  ProductAvailabilityHoldPort,
-  ProductAvailabilitySnapshot,
+import {
+  type AvailabilityHold,
+  type AvailabilityHoldObservation,
+  type AvailabilityRestoreResult,
+  type AvailabilityScope,
+  type ProductAvailabilityHoldPort,
+  type ProductAvailabilitySnapshot,
+  SHOPIFY_ADMIN_API_VERSION,
 } from '@insignia/application';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 
 /**
- * Admin GraphQL 2026-07 contract references (documentation, not store evidence):
- * https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Product
- * https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ResourcePublication
- * https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/productUpdate
- * https://shopify.dev/docs/api/admin-graphql/2026-07/enums/ProductStatus
+ * Admin GraphQL 2026-10 contract references (documentation, not store evidence):
+ * https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Product
+ * https://shopify.dev/docs/api/admin-graphql/2026-10/objects/ResourcePublication
+ * https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/productUpdate
+ * https://shopify.dev/docs/api/admin-graphql/2026-10/enums/ProductStatus
  * resourcePublications(onlyPublished:false) includes scheduled publications; both
  * connections must be complete. The digest retains every selected visibility field.
  */
-export const AVAILABILITY_ADMIN_API_VERSION = '2026-07' as const;
+export const AVAILABILITY_ADMIN_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 const PRODUCT_FIELDS = `__typename id status updatedAt publishedAt onlineStoreUrl
   resourcePublications(first: 250, onlyPublished: false) {
     nodes { isPublished publishDate publication { id } }
