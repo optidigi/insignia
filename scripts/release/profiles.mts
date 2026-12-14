@@ -116,6 +116,7 @@ import previewThemeCandidate from '../../deployment/m8-journey/preview-theme-rel
 };
 import candidate from '../../deployment/m8-journey/release-binding.json' with { type: 'json' };
 import themeCandidate from '../../deployment/m8-journey/theme-release-binding.json' with { type: 'json' };
+import type { AcceptedShopifyApiVersion } from '../../packages/application/src/shopify/api-version.ts';
 
 const grants = [
   'write_products',
@@ -132,6 +133,8 @@ const grants = [
  * Profiles before the functions-renew transition preserve the original 9b94149 build. */
 const originalFunctions = {
   sourceCommit: '9b94149272d1b62c34f44dda3bde209e80b4ae22',
+  /** Its extensions' `api_version`. */
+  apiVersion: '2026-07' as const,
   transform: {
     inputQuerySha256: '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
     wasmSha256: '49248769ae4ce578af7c5e7fa77f8c230c8fd4f45b2d673c22cfed87ff946576',
@@ -156,6 +159,8 @@ const originalFunctions = {
  * with scripts/functions/build-wasm.mts; owner authorized the byte change. */
 const renewedFunctions = {
   sourceCommit: '8fffc9debc2bad4914aaa22dca82d8fdf272de5d',
+  /** Its extensions' `api_version`. */
+  apiVersion: '2026-07' as const,
   transform: {
     inputQuerySha256: '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
     wasmSha256: 'f5979b61ba46c9ca315324500b1bedf806949ebf8fb8979494e0bdaf68e392f6',
@@ -181,6 +186,8 @@ const renewedFunctions = {
  * Owner authorized the byte/behavior change and the single v3 cutover. */
 const cartLineV3Functions = {
   sourceCommit: 'aa3b6166eb2b4679f27e1b7f128d914137ba8412',
+  /** Its extensions' `api_version`. */
+  apiVersion: '2026-07' as const,
   transform: {
     inputQuerySha256: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
     wasmSha256: '5c8708b578383d54f78b79534a3141515296f7b3864bce9852af0c678dbed677',
@@ -204,6 +211,8 @@ const cartLineV3Functions = {
 }; /** Both Function binaries are from the reviewed dependency refresh and foundation run 45805199245. */
 const dependencyRefreshFunctions = {
   sourceCommit: '4991bcf9043764aabf28b0c040d5b71609c7a8c0',
+  /** Its extensions' `api_version`. */
+  apiVersion: '2026-07' as const,
   transform: {
     inputQuerySha256: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
     wasmSha256: '98f240a894be1860c8491f01c1004d673ebf7ddda52c86ecb8ca716834680b1a',
@@ -247,6 +256,8 @@ const PRODUCTION_APP = SHOPIFY_APPS.production;
  * read back from App Management (`config.module_id`). */
 const rustRefreshFunctions = {
   sourceCommit: '47527babe77a8db745a7f0cb03ad9e0cea787a07',
+  /** Its extensions' `api_version`. */
+  apiVersion: '2026-07' as const,
   transform: {
     inputQuerySha256: dependencyRefreshFunctions.transform.inputQuerySha256,
     wasmSha256: '1a37de24d11693ad8e4a9a1b45d1218be757709fd914384977f8f05704490b12',
@@ -282,11 +293,19 @@ const productionStaging5Functions = {
     },
   },
 };
-/** The Shopify Functions API version a build was made for (its extensions' `api_version`). Builds that do not
- * name one were all built at 2026-07, before the move to 2026-10 (spec §6.10); a later build names its version.
- * The release record and Function ownership compare what Shopify reports against this value. */
-export function functionApiVersion(build: { readonly sourceCommit: string; readonly apiVersion?: string }): string {
-  return build.apiVersion ?? '2026-07';
+/** Function API versions a build may name: ACCEPTED_SHOPIFY_API_VERSIONS in @insignia/application (spec §6.10).
+ * Kept here so the packaged verifier needs no runtime import from the packages; profiles.test.mts keeps them equal. */
+export const FUNCTION_API_VERSIONS: readonly AcceptedShopifyApiVersion[] = Object.freeze(['2026-07', '2026-10']);
+/** The Shopify Functions API version a build was made for (its extensions' `api_version`). Every build names it, so
+ * a new build cannot silently inherit an older version. The release record and Function ownership compare what
+ * Shopify reports against this value. */
+export function functionApiVersion(build: {
+  readonly sourceCommit: string;
+  readonly apiVersion: string;
+}): AcceptedShopifyApiVersion {
+  const version = build.apiVersion;
+  assert.ok((FUNCTION_API_VERSIONS as readonly string[]).includes(version), 'unsupported_function_api_version');
+  return version as AcceptedShopifyApiVersion;
 }
 /** Every reviewed Function build a profile can name. */
 export const FUNCTION_BUILDS = {

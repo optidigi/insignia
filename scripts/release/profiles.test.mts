@@ -20,6 +20,7 @@ import productionStaging6Binding from '../../deployment/m5-runtime/prod-staging6
 import productionStaging7Binding from '../../deployment/m5-runtime/prod-staging7-b9374691-20261213-release-binding.json' with {
   type: 'json',
 };
+import { ACCEPTED_SHOPIFY_API_VERSIONS } from '../../packages/application/src/shopify/api-version.ts';
 import {
   SHOPIFY_APPS as RUNTIME_SHOPIFY_APPS,
   resolveRuntimeReleaseProfile,
@@ -31,6 +32,7 @@ import { fixture } from './collector-fixture.mts';
 import {
   assertProfileAppIdentity,
   CURRENT_FUNCTION_BUILD,
+  FUNCTION_API_VERSIONS,
   FUNCTION_BUILDS,
   functionApiVersion,
   releaseProfile,
@@ -40,9 +42,31 @@ import {
 import { createReleaseVerificationServer } from './server.mts';
 import { object, required, text } from './validation.mts';
 
-test('every existing Function build was built at 2026-07; a build that names its API version keeps it', () => {
+test('every existing Function build names 2026-07; a build must name an accepted version', () => {
   for (const [name, build] of Object.entries(FUNCTION_BUILDS)) assert.equal(functionApiVersion(build), '2026-07', name);
   assert.equal(functionApiVersion({ ...FUNCTION_BUILDS.rustRefreshFunctions, apiVersion: '2026-10' }), '2026-10');
+  assert.throws(() => functionApiVersion({ ...FUNCTION_BUILDS.rustRefreshFunctions, apiVersion: '2027-01' }));
+  const { apiVersion: _, ...unnamed } = FUNCTION_BUILDS.rustRefreshFunctions;
+  assert.throws(() => functionApiVersion(unnamed as typeof FUNCTION_BUILDS.rustRefreshFunctions));
+  assert.deepEqual([...FUNCTION_API_VERSIONS], [...ACCEPTED_SHOPIFY_API_VERSIONS]);
+});
+test('the current Function build names the api_version its extensions and schemas are built at', () => {
+  const version = functionApiVersion(CURRENT_FUNCTION_BUILD);
+  const root = new URL('../../', import.meta.url);
+  const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
+  for (const kind of ['transform', 'validation']) {
+    assert.match(
+      read(`extensions/insignia-cart-${kind}/shopify.extension.toml`),
+      new RegExp(`^api_version = "${version}"$`, 'm'),
+      kind,
+    );
+    assert.match(
+      read(`extensions/insignia-cart-${kind}/schema.graphql`),
+      new RegExp(`^# api_version: ${version}$`, 'm'),
+      kind,
+    );
+    assert.match(read(`crates/cart-${kind}/schema.graphql`), new RegExp(`^# api_version: ${version}$`, 'm'), kind);
+  }
 });
 test('a profile holds only what the per-shop verifier compares a store against', () => {
   for (const name of releaseProfileNames()) {
@@ -163,6 +187,7 @@ const runtimeProfileNames = [
 test('each profile names the Function artifacts its runtime profile admits', () => {
   const original = {
     sourceCommit: '9b94149272d1b62c34f44dda3bde209e80b4ae22',
+    apiVersion: '2026-07',
     transform: {
       inputQuerySha256: '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
       wasmSha256: '49248769ae4ce578af7c5e7fa77f8c230c8fd4f45b2d673c22cfed87ff946576',
@@ -178,6 +203,7 @@ test('each profile names the Function artifacts its runtime profile admits', () 
   };
   assert.deepEqual(withoutTargets('native-cart-line-v3-aa3b6166'), {
     sourceCommit: 'aa3b6166eb2b4679f27e1b7f128d914137ba8412',
+    apiVersion: '2026-07',
     transform: {
       inputQuerySha256: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
       wasmSha256: '5c8708b578383d54f78b79534a3141515296f7b3864bce9852af0c678dbed677',
@@ -189,6 +215,7 @@ test('each profile names the Function artifacts its runtime profile admits', () 
   });
   assert.deepEqual(withoutTargets('native-functions-renew-8fffc9de'), {
     sourceCommit: '8fffc9debc2bad4914aaa22dca82d8fdf272de5d',
+    apiVersion: '2026-07',
     transform: {
       inputQuerySha256: '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
       wasmSha256: 'f5979b61ba46c9ca315324500b1bedf806949ebf8fb8979494e0bdaf68e392f6',
