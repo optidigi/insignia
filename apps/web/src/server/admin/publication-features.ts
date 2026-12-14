@@ -95,28 +95,36 @@ export async function publicationEligibility(
 }
 
 /**
- * The Free reads for one decision about `productId`, started now, before the plan is known, so they overlap the
- * subscription read instead of following it. Each read is the one the decision would make, in the same order of
- * dependence: the holder's catalog read starts only for a chosen product other than this one, and the publication
- * read only without a choice. A decision that does not reach a read leaves it unused. A failed read is observed
- * only by the decision that reaches it.
+ * The Free reads' database part, started now, before the plan is known, so it overlaps the subscription read instead
+ * of following it: the chosen product, then, only without a choice, the publication read. The Shopify read of the
+ * holding product stays lazy: it runs only when the decision reaches it, after the plan is confirmed Free, so a paid
+ * store never spends a catalog call on it. A failed read is observed only by the decision that reaches it.
  */
-export function freeReadsAhead(reads: FreeReads, productId: string): FreeReads {
+export function freeReadsAhead(reads: FreeReads): FreeReads {
   const selected = reads.freeProduct();
-  const holder = selected.then((chosen) =>
-    chosen !== null && productId !== `gid://shopify/Product/${chosen}`
-      ? { chosen, read: reads.freeProductHolder(chosen) }
-      : null,
-  );
   const published = selected.then((chosen) => (chosen === null ? reads.hasPublished() : null));
-  for (const read of [selected, published, holder.then((started) => started?.read)]) read.catch(() => undefined);
+  for (const read of [selected, published]) read.catch(() => undefined);
   return {
     freeProduct: () => selected,
     hasPublished: async () => (await published) ?? reads.hasPublished(),
-    freeProductHolder: async (productNumber) => {
-      const started = await holder;
-      return started?.chosen === productNumber ? started.read : reads.freeProductHolder(productNumber);
-    },
+    freeProductHolder: reads.freeProductHolder,
+  };
+}
+
+/**
+ * One actor's publish decisions (`readEligibility`). With `ahead`, the Free reads' database part for that product
+ * starts now (`freeReadsAhead`); only the first decision, for that product, uses it, so a later decision (a publish
+ * command's) reads current state. Every decision is `publicationEligibility`'s.
+ */
+export function eligibilityDecisions(
+  reads: FreeReads,
+  ahead?: { productId: string },
+): (input: Omit<Parameters<typeof publicationEligibility>[0], keyof FreeReads>) => Promise<Eligibility> {
+  let early = ahead ? { productId: ahead.productId, reads: freeReadsAhead(reads) } : null;
+  return (input) => {
+    const first = early;
+    early = null;
+    return publicationEligibility({ ...input, ...(first?.productId === input.productId ? first.reads : reads) });
   };
 }
 

@@ -69,13 +69,7 @@ import { createMerchantPublicationPreviews } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
 import { createMerchantPreferences } from './preferences.js';
 import { productSummary } from './product-summary.js';
-import {
-  type FeatureRules,
-  type FreeReads,
-  freeProductHolderRead,
-  freeReadsAhead,
-  publicationEligibility,
-} from './publication-features.ts';
+import { eligibilityDecisions, type FeatureRules, freeProductHolderRead } from './publication-features.ts';
 import {
   createPublicationReleaseRefresh,
   lastingReleaseRecords,
@@ -765,14 +759,15 @@ export function createProductionAdminServices(
       return async () => ({ allowed: false, reason: 'Publication policy is not configured' });
     const configured = { partner, policy, appGid };
     await active(actor);
-    const reads: FreeReads = {
-      freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
-      hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
-      freeProductHolder: freeProductHolderRead((productId) => catalog.identity(actor, productId)),
-    };
-    // The editor's Free reads overlap the subscription read below; only the first decision, for that product, uses
-    // them, so a later decision (a publish command's) still reads current state.
-    let early = ahead ? { productId: ahead.productId, reads: freeReadsAhead(reads, ahead.productId) } : null;
+    // The editor's Free database reads overlap the subscription read below (`eligibilityDecisions`).
+    const decide = eligibilityDecisions(
+      {
+        freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
+        hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
+        freeProductHolder: freeProductHolderRead((productId) => catalog.identity(actor, productId)),
+      },
+      ahead,
+    );
     const raw = await configured.partner.read({ appId: configured.appGid, shopId: actor.shopId });
     const bound = await bindProviderSubscription(
       raw,
@@ -785,8 +780,6 @@ export function createProductionAdminServices(
       core.tenants,
     );
     return async (draft, productId) => {
-      const first = early;
-      early = null;
       const entitlement = projectEntitlement(bound, configured.policy.catalog, {
         appId: configured.appGid,
         shopId: actor.shopId,
@@ -794,13 +787,7 @@ export function createProductionAdminServices(
         installationGeneration: actor.installationGeneration,
         now: entitlementClock(),
       });
-      return publicationEligibility({
-        entitlement,
-        rules: configured.policy.features,
-        draft,
-        productId,
-        ...(first?.productId === productId ? first.reads : reads),
-      });
+      return decide({ entitlement, rules: configured.policy.features, draft, productId });
     };
   }
   // Enable only after native schema, scoped role, inspector and cleanup composition qualify.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Page, Route } from 'playwright';
+import type { Locator, Page, Route } from 'playwright';
 import type { ConfigView } from '../../src/shared/admin-view.ts';
 import type { ConfigRejectionCode } from '../../src/shared/config-rejection.ts';
 import { editName, fixture, hostSave, storedIntent } from './support/selected-browser.mts';
@@ -360,72 +360,91 @@ test('a publish the saved view makes ineligible leaves the saved draft clean', {
   await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'detached' });
 });
 
-const freeTaken = {
-  allowed: false,
-  reason:
-    'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.',
-  code: 'FREE_PRODUCT_TAKEN',
-  freeProductTitle: 'Team hoodie',
-} as const;
-const freeTakenText =
-  'Free includes one live customizable product, and Team hoodie uses it now. To publish this product, choose it for Free or upgrade in Billing.';
+declare global {
+  interface Window {
+    freeRefusalLeft: boolean;
+  }
+}
+const freeTaken = (freeProductTitle = 'Team hoodie') =>
+  ({
+    allowed: false,
+    reason:
+      'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.',
+    code: 'FREE_PRODUCT_TAKEN',
+    freeProductTitle,
+  }) as const;
+const takenText = (name: string) =>
+  `Free includes one live customizable product, and “${name}” is using that place. To publish this product, choose it for Free or upgrade in Billing.`;
+const freeTakenText = takenText('Team hoodie');
+const unnamedTakenText =
+  'Free includes one live customizable product, and another product is using that place. To publish this product, choose it for Free or upgrade in Billing.';
+const chosenText = 'This product is now your Free product. You can publish it.';
 const chooseForFree = (page: Page) => page.getByRole('button', { name: 'Choose this product for Free', exact: true });
-/** Free on a store whose one live product is Team hoodie (999): the save's view and status reads refuse this product
- * until a choice request succeeds. `choose` answers each choice request with its status. */
-async function freeSlotTaken(f: SelectedFixture, choose: (expectedProductId: unknown) => number) {
+const freeDialog = (page: Page) => page.locator('s-modal').filter({ hasText: 'Only the selected product can accept' });
+/** Opens the confirmation and checks what it says will stop. */
+async function confirmChoice(page: Page, consequence: string, confirm: (button: Locator) => Promise<void>) {
+  await chooseForFree(page).click();
+  const dialog = freeDialog(page);
+  await dialog.getByText(consequence, { exact: true }).waitFor();
+  await confirm(dialog.getByRole('button', { name: 'Use this product', exact: true }));
+}
+const click = (button: Locator) => button.click();
+const chooseRequest = (route: Route) =>
+  route.request().method() === 'POST' && route.request().postDataJSON().action === 'choose-free-product';
+/** Free on a store whose one live product is `holder()`: the save's view and status reads refuse this product until
+ * a choice request succeeds. `choose` answers each choice request with its status and body. */
+async function freeSlotTaken(
+  f: SelectedFixture,
+  choose: (expectedProductId: unknown) => { status: number; json?: object },
+  options: { holder?: () => string } = {},
+) {
   const state = { chosen: false, choices: [] as unknown[] };
+  const holder = options.holder ?? (() => 'Team hoodie');
   let saved: ConfigView | null = null;
   await storedFormSave(f, {
-    eligibility: () => (state.chosen ? undefined : freeTaken),
+    eligibility: () => (state.chosen ? undefined : freeTaken(holder())),
     saved: (view) => {
       saved = view;
     },
   });
   await f.page.route('**/api/admin/products/111/config', (route) => {
     const request = route.request();
-    if (request.method() === 'POST' && request.postDataJSON().action === 'choose-free-product') {
+    if (chooseRequest(route)) {
       const body = request.postDataJSON();
       assert.deepEqual(Object.keys(body).sort(), ['action', 'expectedProductId']);
       state.choices.push(body.expectedProductId);
-      const status = choose(body.expectedProductId);
-      if (status === 200) state.chosen = true;
-      return route.fulfill(
-        status === 200
-          ? { json: { selected: true } }
-          : { status, json: { error: 'Free product changed. Reload and try again.' } },
-      );
+      const answer = choose(body.expectedProductId);
+      if (answer.status === 200) state.chosen = true;
+      return route.fulfill({ status: answer.status, json: answer.json ?? { selected: true } });
     }
     // Status reads see the saved draft (this stand-in answers the save itself), refused until the choice.
     const view = saved ?? f.view();
     if (request.method() !== 'GET' || !view.config) return route.fallback();
-    const publishEligibility = state.chosen ? { allowed: true, reason: null } : freeTaken;
+    const publishEligibility = state.chosen ? { allowed: true, reason: null } : freeTaken(holder());
     return route.fulfill({ json: { ...view, config: { ...view.config, publishEligibility } } });
   });
   return state;
 }
-
-test('Free: a second product says which product holds Free, and choosing this one lets it publish', {
-  timeout: 45000,
-}, async (t) => {
-  const f = await fixture(t, {
-    shopifyModal: true,
-    billing: { productionTools: false, logoLater: false, freeProductId: '999' },
-  });
-  const free = await freeSlotTaken(f, () => 200);
+async function refusedOnFree(f: SelectedFixture, name: string) {
   await f.open();
-  await editName(f.page, 'Second product on Free');
+  await editName(f.page, name);
   await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
   const modal = await confirmPublish(f.page);
-  await f.page.getByText(freeTakenText, { exact: false }).first().waitFor();
   await modal.waitFor({ state: 'hidden' });
-  // Not the generic plan refusal, and the consequence of choosing is stated before the action.
+}
+const onFree = { shopifyModal: true, billing: { productionTools: false, logoLater: false, freeProductId: '999' } };
+
+test('Free: a second product says which product holds Free, and choosing this one, confirmed, lets it publish', {
+  timeout: 45000,
+}, async (t) => {
+  const f = await fixture(t, onFree);
+  const free = await freeSlotTaken(f, () => ({ status: 200 }));
+  await refusedOnFree(f, 'Second product on Free');
+  // The refusal is announced like the other refusals, and it is not the generic plan refusal.
+  await f.page.locator('s-banner[tone="critical"]').filter({ hasText: freeTakenText }).waitFor();
   assert.equal(await f.page.getByText('Your Insignia plan doesn’t include', { exact: false }).count(), 0);
   assert.equal(await f.page.getByText('Publication requires review.', { exact: true }).count(), 0);
   assert.equal(await f.page.getByText('Publication failed.', { exact: false }).count(), 0);
-  await f.page
-    .getByText('Only the selected product can accept new customizations on Free.', { exact: false })
-    .first()
-    .waitFor();
   const plans = f.page
     .locator('s-banner')
     .filter({ hasText: freeTakenText })
@@ -434,10 +453,21 @@ test('Free: a second product says which product holds Free, and choosing this on
   assert.equal(await plans.count(), 1);
   assert.equal(f.mutations.filter((mutation) => JSON.parse(mutation.body).action === 'publish').length, 0);
 
+  // Opening the confirmation changes nothing; cancelling keeps the refusal.
   await chooseForFree(f.page).click();
-  await f.page.getByText('This product is now your Free product. You can publish it.', { exact: true }).waitFor();
+  await freeDialog(f.page)
+    .getByText('“Team hoodie” will stop accepting new customizations.', { exact: true })
+    .waitFor();
+  await freeDialog(f.page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await freeDialog(f.page).waitFor({ state: 'hidden' });
+  assert.deepEqual(free.choices, []);
+
+  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', click);
+  await f.page.getByText(chosenText, { exact: true }).waitFor();
   assert.deepEqual(free.choices, ['999'], 'The choice expects the product the page read as holding Free');
   await f.page.getByText(freeTakenText, { exact: false }).waitFor({ state: 'detached' });
+  // Focus moves to the outcome, not the page body.
+  await f.page.waitForFunction((text) => document.activeElement?.textContent?.includes(text) ?? false, chosenText);
 
   // The status read after the choice allows Publish, and the publish goes through.
   const published = f.page.waitForResponse(
@@ -451,71 +481,119 @@ test('Free: a second product says which product holds Free, and choosing this on
 test('Free: a publish request refused for the Free product shows the same refusal without a product name', {
   timeout: 30000,
 }, async (t) => {
-  const f = await fixture(t, { billing: { productionTools: false, logoLater: false, freeProductId: null } });
-  await f.page.route('**/api/admin/products/111/config', (route) =>
-    publishRequest(route)
-      ? route.fulfill({
-          status: 422,
-          json: { kind: 'invalid', code: 'FREE_PRODUCT_TAKEN', noEffect: true, message: freeTaken.reason },
-        })
-      : route.fallback(),
-  );
+  const f = await fixture(t, {
+    shopifyModal: true,
+    billing: { productionTools: false, logoLater: false, freeProductId: null },
+  });
+  const chosen: unknown[] = [];
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    if (publishRequest(route))
+      return route.fulfill({
+        status: 422,
+        json: { kind: 'invalid', code: 'FREE_PRODUCT_TAKEN', noEffect: true, message: freeTaken().reason },
+      });
+    if (chooseRequest(route)) {
+      chosen.push(route.request().postDataJSON().expectedProductId);
+      return route.fulfill({ json: { selected: true } });
+    }
+    return route.fallback();
+  });
   await f.open();
   await editName(f.page, 'Refused by the publish request');
   await confirmPublish(f.page);
-  await f.page
-    .getByText(
-      'Free includes one live customizable product, and another product uses it now. To publish this product, choose it for Free or upgrade in Billing.',
-      { exact: false },
-    )
-    .first()
-    .waitFor();
+  await f.page.getByText(unnamedTakenText, { exact: false }).first().waitFor();
   assert.equal(await f.page.getByText('Your Insignia plan doesn’t include', { exact: false }).count(), 0);
-  // A store already live before any choice expects no current choice (null).
-  const chosen = f.page.waitForRequest(
-    (request) => request.method() === 'POST' && request.postDataJSON().action === 'choose-free-product',
-  );
-  await f.page.route('**/api/admin/products/111/config', (route) =>
-    route.request().method() === 'POST' && route.request().postDataJSON().action === 'choose-free-product'
-      ? route.fulfill({ json: { selected: true } })
-      : route.fallback(),
-  );
-  await chooseForFree(f.page).click();
-  assert.equal((await chosen).postDataJSON().expectedProductId, null);
-  await f.page.getByText('This product is now your Free product. You can publish it.', { exact: true }).waitFor();
+  // Without a known holder, the confirmation says so generically; a store live before any choice expects none (null).
+  await confirmChoice(f.page, 'The product that has Free now will stop accepting new customizations.', click);
+  await f.page.getByText(chosenText, { exact: true }).waitFor();
+  assert.deepEqual(chosen, [null]);
 });
 
-test('Free: when another product was chosen meanwhile, choosing says so and changes nothing', {
+test('Free: a fast double click on the confirmation sends one choice', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t, onFree);
+  const free = await freeSlotTaken(f, () => ({ status: 200 }));
+  await refusedOnFree(f, 'Double click');
+  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', (button) =>
+    button.evaluate((element: HTMLElement) => {
+      element.click();
+      element.click();
+    }),
+  );
+  await f.page.getByText(chosenText, { exact: true }).waitFor();
+  assert.deepEqual(free.choices, ['999']);
+});
+
+test('Free: staff without owner access are told only the store owner can choose', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t, onFree);
+  const free = await freeSlotTaken(f, () => ({
+    status: 403,
+    json: { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' },
+  }));
+  await refusedOnFree(f, 'Staff member');
+  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', click);
+  await f.page.getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
+  assert.equal(await f.page.getByText('Could not select the Free product.', { exact: false }).count(), 0);
+  assert.equal(await f.page.getByText(chosenText, { exact: true }).count(), 0);
+  await f.page.getByText(freeTakenText, { exact: false }).first().waitFor();
+  assert.equal(free.chosen, false);
+});
+
+test('Free: any other failure to choose says so and keeps the refusal', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t, onFree);
+  await freeSlotTaken(f, () => ({ status: 403, json: { error: 'Current Free plan and store owner access required' } }));
+  await refusedOnFree(f, 'Plan changed');
+  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', click);
+  await f.page
+    .getByText('Could not select the Free product. Check the current plan and try again.', { exact: true })
+    .waitFor();
+  await f.page.getByText(freeTakenText, { exact: false }).first().waitFor();
+});
+
+test('Free: when another product was chosen meanwhile, nothing changes; the next choice expects and names the new holder', {
   timeout: 45000,
 }, async (t) => {
-  const f = await fixture(t, {
-    shopifyModal: true,
-    billing: { productionTools: false, logoLater: false, freeProductId: '999' },
-  });
-  const free = await freeSlotTaken(f, () => 409);
-  let billingReads = 0;
-  f.page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/admin/billing') billingReads++;
-  });
-  await f.open();
-  await editName(f.page, 'Chosen elsewhere');
-  await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
-  await confirmPublish(f.page);
+  let current = { id: '999', title: 'Team hoodie' };
+  const f = await fixture(t, { ...onFree, freeProductId: () => current.id });
+  const free = await freeSlotTaken(
+    f,
+    (expected) =>
+      expected === current.id ? { status: 200 } : { status: 409, json: { error: 'Free product changed.' } },
+    { holder: () => current.title },
+  );
+  await refusedOnFree(f, 'Chosen elsewhere');
   await f.page.getByText(freeTakenText, { exact: false }).first().waitFor();
-  const before = billingReads;
-  await chooseForFree(f.page).click();
+  // Someone chooses Cap (888) while this page still expects Team hoodie (999).
+  current = { id: '888', title: 'Cap' };
+  // While Billing and the status are read again, the refusal and its Choose action never leave the page.
+  const watching = await f.page.evaluate(() => {
+    const present = () =>
+      [...document.querySelectorAll('s-banner')].some((banner) => banner.textContent?.includes('Free includes')) &&
+      [...document.querySelectorAll('s-button')].some(
+        (button) => button.textContent === 'Choose this product for Free',
+      );
+    window.freeRefusalLeft = false;
+    new MutationObserver(() => {
+      if (!present()) window.freeRefusalLeft = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    return present();
+  });
+  assert.equal(watching, true, 'The watcher sees the refusal and its action');
+  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', click);
   await f.page
     .getByText(
       'Another product was chosen for Free in the meantime, so nothing was changed. Check the current choice, then try again.',
       { exact: true },
     )
     .waitFor();
-  assert.deepEqual(free.choices, ['999']);
   assert.equal(free.chosen, false);
-  assert.equal(await f.page.getByText('This product is now your Free product.', { exact: false }).count(), 0);
-  // The refusal stays, and the current choice is read again for the next attempt.
-  await f.page.getByText(freeTakenText, { exact: false }).first().waitFor();
-  assert.ok(billingReads > before, 'Billing is read again after the conflict');
+  assert.equal(await f.page.getByText(chosenText, { exact: false }).count(), 0);
+  assert.equal(await f.page.getByText('Your Insignia plan', { exact: false }).count(), 0);
+  // The refusal stays and is read again: it now names Cap, and the next choice expects 888.
+  await f.page.getByText(takenText('Cap'), { exact: false }).first().waitFor();
+  assert.equal(await f.page.evaluate(() => window.freeRefusalLeft), false, 'No flicker while Billing is read again');
+  await confirmChoice(f.page, '“Cap” will stop accepting new customizations.', click);
+  await f.page.getByText(chosenText, { exact: true }).waitFor();
+  assert.deepEqual(free.choices, ['999', '888']);
   assert.equal(f.mutations.filter((mutation) => JSON.parse(mutation.body).action === 'publish').length, 0);
 });
 

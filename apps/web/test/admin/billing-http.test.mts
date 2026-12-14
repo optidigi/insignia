@@ -112,7 +112,10 @@ test('the Free product choice requires a fresh owner session and an explicit pre
       body: JSON.stringify({ action: 'choose-free-product', ...body }),
     });
   assert.equal((await handleAdminRequest(choose({}), services, route)).status, 422);
-  assert.equal((await handleAdminRequest(choose({ expectedProductId: '2' }), services, route)).status, 403);
+  const staff = await handleAdminRequest(choose({ expectedProductId: '2' }), services, route);
+  assert.equal(staff.status, 403);
+  // Staff without owner access get a stable reason the page can name.
+  assert.equal((await staff.json()).code, 'STORE_OWNER_REQUIRED');
   owner = true;
   assert.equal((await handleAdminRequest(choose({ expectedProductId: '2' }), services, route)).status, 409);
   assert.equal(calls, 1);

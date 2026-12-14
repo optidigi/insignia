@@ -4,7 +4,8 @@
     "explanation": "Avec Free, seul le produit sélectionné accepte de nouvelles personnalisations. Les commandes existantes et les paniers valides conservent leurs conditions.",
     "confirm": "Utiliser ce produit",
     "saved": "Produit Free sélectionné.",
-    "failed": "Impossible de sélectionner le produit Free. Vérifiez votre forfait et réessayez."
+    "failed": "Impossible de sélectionner le produit Free. Vérifiez votre forfait et réessayez.",
+    "ownerRequired": "Seul le propriétaire de la boutique peut choisir le produit Free."
   },
   "pageTitle": "Produits",
   "actions": {

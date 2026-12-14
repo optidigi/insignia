@@ -5,8 +5,8 @@ import type { MerchantDraft } from '@insignia/contracts';
 import type { ConfigTimingDiagnostic } from '@insignia/observability';
 import { timeConfigRequest } from '../../src/server/admin/config-timing.ts';
 import {
+  eligibilityDecisions,
   freeProductHolderRead,
-  freeReadsAhead,
   publicationEligibility,
   publicationFeatures,
 } from '../../src/server/admin/publication-features.ts';
@@ -234,12 +234,11 @@ test('#945: the Free product check reads the product identity, timed, and only a
   );
 });
 
-test('the editor starts the Free reads with the subscription read; the decision is unchanged', async () => {
+test('the editor starts the Free database reads with the subscription read; Shopify is read only on Free', async () => {
   const free = entitlement([...standard, 'm5.one-product'], { recognizedPolicyId: 'free' });
   const productId = 'gid://shopify/Product/222';
   const started: string[] = [];
-  let finishHolder: (holder: { title: string } | null) => void = () => {};
-  const reads = (chosen: string | null, holder?: Promise<{ title: string | null } | null>) => ({
+  const reads = (chosen: string | null, holder: () => Promise<{ title: string | null } | null>) => ({
     freeProduct: async () => {
       started.push('free-product');
       return chosen;
@@ -249,57 +248,86 @@ test('the editor starts the Free reads with the subscription read; the decision 
       return true;
     },
     freeProductHolder: (number: string) => {
-      started.push(`holder:${number}`);
-      return (
-        holder ??
-        new Promise<{ title: string } | null>((resolve) => {
-          finishHolder = resolve;
-        })
-      );
+      started.push(`catalog:${number}`);
+      return holder();
     },
   });
-  // Started before any decision: the chosen product read, then the holder's catalog read, both still pending.
-  const ahead = freeReadsAhead(reads('111'), productId);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(started, ['free-product', 'holder:111']);
-  const deciding = publicationEligibility({
-    entitlement: free,
+  const decision = (input: { entitlement: EntitlementProjection; productId?: string }) => ({
+    entitlement: input.entitlement,
     rules,
     draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
-    productId,
-    ...ahead,
+    productId: input.productId ?? productId,
   });
-  finishHolder({ title: 'Team hoodie' });
-  assert.deepEqual(await deciding, {
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+  // Created before the plan is known: only the database read starts.
+  const decide = eligibilityDecisions(
+    reads('111', async () => ({ title: 'Team hoodie' })),
+    { productId },
+  );
+  await tick();
+  assert.deepEqual(started, ['free-product']);
+  // A paid plan reaches no Free read, and makes no catalog read.
+  assert.deepEqual(await decide(decision({ entitlement: entitlement(standard) })), { allowed: true, reason: null });
+  await tick();
+  assert.deepEqual(started, ['free-product']);
+
+  // On Free the decision uses the early database read and only then reads the holding product from Shopify.
+  started.length = 0;
+  const onFree = eligibilityDecisions(
+    reads('111', async () => ({ title: 'Team hoodie' })),
+    { productId },
+  );
+  assert.deepEqual(await onFree(decision({ entitlement: free })), {
     allowed: false,
     code: 'FREE_PRODUCT_TAKEN',
     reason:
       'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.',
     freeProductTitle: 'Team hoodie',
   });
-  // Nothing was read twice.
-  assert.deepEqual(started, ['free-product', 'holder:111']);
-
-  // A failed early read keeps the slot and is never an unhandled rejection.
+  assert.deepEqual(started, ['free-product', 'catalog:111']);
+  // A later decision (a publish command's) reads current state again.
   started.length = 0;
-  const failing = freeReadsAhead(reads('111', Promise.reject(new Error('Shopify throttled'))), productId);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(
-    (
-      await publicationEligibility({
-        entitlement: free,
-        rules,
-        draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
-        productId,
-        ...failing,
-      })
-    ).code,
-    'FREE_PRODUCT_TAKEN',
+  await onFree(decision({ entitlement: free }));
+  assert.deepEqual(started, ['free-product', 'catalog:111']);
+  // A decision about another product than the one read ahead reads for itself.
+  started.length = 0;
+  const other = eligibilityDecisions(
+    reads('111', async () => null),
+    { productId: 'gid://shopify/Product/333' },
   );
-  // The product chosen for Free reads no catalog; without a choice only the publication record is read.
+  await tick();
+  assert.equal((await other(decision({ entitlement: free }))).allowed, true);
+  assert.deepEqual(started, ['free-product', 'free-product', 'catalog:111']);
+
+  // Without a choice, the publication read starts early too.
   started.length = 0;
-  freeReadsAhead(reads('222'), productId);
-  freeReadsAhead(reads(null), productId);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(started, ['free-product', 'free-product', 'published']);
+  eligibilityDecisions(
+    reads(null, async () => null),
+    { productId },
+  );
+  await tick();
+  assert.deepEqual(started, ['free-product', 'published']);
+
+  // A failed early read is never unhandled; the decision that reaches it fails as before.
+  const failing = eligibilityDecisions(
+    {
+      freeProduct: async () => {
+        throw new Error('database unavailable');
+      },
+      hasPublished: async () => true,
+      freeProductHolder: async () => null,
+    },
+    { productId },
+  );
+  await tick();
+  await assert.rejects(failing(decision({ entitlement: free })), /database unavailable/);
+  // A failed catalog read keeps the slot.
+  const throttled = eligibilityDecisions(
+    reads('111', async () => {
+      throw new Error('Shopify throttled');
+    }),
+    { productId },
+  );
+  assert.equal((await throttled(decision({ entitlement: free }))).code, 'FREE_PRODUCT_TAKEN');
 });

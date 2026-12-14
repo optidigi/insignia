@@ -452,8 +452,9 @@ product takes it over ([#945](https://github.com/Optidigi/insignia/issues/945)).
 read keeps the reservation, and the stored setup and its history are kept. Publishing another
 product while the reservation is held is refused with its own reason (`FREE_PRODUCT_TAKEN`), not the
 generic plan refusal. The editor names the product holding it when Shopify returns its title, and
-offers to choose this product for Free (the store owner's compare-and-set choice; a choice made
-meanwhile changes nothing) or to see plans in Billing. The current plan
+offers to choose this product for Free or to see plans in Billing. Choosing asks for confirmation
+first, saying the holding product stops accepting new customizations. Only the store owner can choose,
+and the choice is a compare-and-set: a choice made meanwhile changes nothing. The current plan
 controls new checkout authorization. Previously accepted signed carts, fulfilled or pending
 orders, and retained order artwork keep their original access and terms. See the
 [monthly plan rollout](../../deployment/m8-journey/monthly-plan-rollout.md).

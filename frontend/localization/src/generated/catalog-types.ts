@@ -830,6 +830,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.collapseOtherViews': object;
   'editor:placementWorkflowPreview.collapseView': { viewName: string };
   'editor:placementWorkflowPreview.configRejection.chooseFreeProduct': object;
+  'editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence': { productName: string };
+  'editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequenceUnnamed': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.method': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.other': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.placement': object;
@@ -2057,6 +2059,7 @@ export interface AdminMessageTable {
   'products:freeProduct.confirm': object;
   'products:freeProduct.explanation': object;
   'products:freeProduct.failed': object;
+  'products:freeProduct.ownerRequired': object;
   'products:freeProduct.saved': object;
   'products:pageTitle': object;
   'products:results.shown': { count: number; formattedCount: string };
