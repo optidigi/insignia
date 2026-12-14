@@ -191,10 +191,12 @@ isolatedTest('valid images at the pixel limit pass inspection within the per-job
     assert.equal((await sharp(result.preview).metadata()).width, 512, name);
   }
 });
-isolatedTest('under the former 256 MiB budget those valid images are killed, and say so honestly', async () => {
+isolatedTest('valid images killed by a too-small memory budget are rejected as too large to process', async () => {
+  // They peak at 328-488 MiB and were all killed under the former 256 MiB (spec §12.2); 128 MiB stays far below
+  // that, so a decoder upgrade that shifts peaks a little cannot make this flaky.
   for (const [name, source] of Object.entries((await nearLimitFixtures()).heavy))
     await assert.rejects(
-      runArtworkSandbox('child.js', source, undefined, { memoryMaxMiB: 256 }),
+      runArtworkSandbox('child.js', source, undefined, { memoryMaxMiB: 128 }),
       { code: 'REJECTED', reason: 'TOO_LARGE_TO_PROCESS' },
       name,
     );

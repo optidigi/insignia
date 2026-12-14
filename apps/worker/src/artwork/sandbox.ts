@@ -166,13 +166,25 @@ export async function runArtworkSandbox(
         if (!failure && started) {
           const { stdout } = await promisify(execFile)(
             '/usr/bin/systemctl',
-            ['--user', 'show', `${unit}.service`, '--property=Result', '--property=ExecMainStatus'],
+            [
+              '--user',
+              'show',
+              `${unit}.service`,
+              '--property=Result',
+              '--property=ExecMainStatus',
+              '--property=ManagedOOMKills',
+            ],
             { env, timeout: 1000 },
           );
-          // Inside the pixel limits a valid image fits the budget with margin, so an out-of-memory kill says the
-          // file is too heavy to decode here, not that it is broken: the buyer is told to make it smaller.
+          // Result=oom-kill comes from the unit's memory.events, so it also counts a host-wide or ancestor-slice OOM.
+          // Valid images inside the pixel limits fit this budget with margin, so it is almost always this file at
+          // this budget (host memory pressure is rare on the inspector host): tell the buyer to make it smaller,
+          // not that it is broken. A systemd-oomd kill is counted separately and is host pressure, so it is
+          // retryable; an unset counter reads 2^64-1 (20 digits) and is ignored.
           if (/^Result=oom-kill$/m.test(stdout))
-            failure = new ArtworkInspectionError('REJECTED', 'Artwork inspection memory limit', 'TOO_LARGE_TO_PROCESS');
+            failure = /^ManagedOOMKills=[1-9]\d{0,18}$/m.test(stdout)
+              ? new ArtworkInspectionError('UNAVAILABLE', 'Artwork inspection host memory pressure')
+              : new ArtworkInspectionError('REJECTED', 'Artwork inspection memory limit', 'TOO_LARGE_TO_PROCESS');
           else if (
             /^Result=timeout$/m.test(stdout) ||
             (/^Result=signal$/m.test(stdout) && /^ExecMainStatus=24$/m.test(stdout)) ||
