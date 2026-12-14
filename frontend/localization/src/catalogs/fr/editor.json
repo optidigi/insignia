@@ -1136,7 +1136,7 @@
       "freeProductTakenUnnamed": "Free inclut un seul produit personnalisable en ligne, et cette place est actuellement occupée par un autre produit. Pour publier ce produit, choisissez-le pour Free ou passez à un forfait supérieur dans Facturation.",
       "chooseFreeProduct": "Choisir ce produit pour Free",
       "chooseFreeProductConsequence": "« {{productName}} » n’acceptera plus de nouvelles personnalisations.",
-      "chooseFreeProductConsequenceUnnamed": "Le produit qui utilise actuellement Free n’acceptera plus de nouvelles personnalisations.",
+      "chooseFreeProductConsequenceUnnamed": "Le produit Free actuel n’acceptera plus de nouvelles personnalisations.",
       "freeProductChanged": "Un autre produit a été choisi pour Free entre-temps, donc rien n’a été modifié. Vérifiez le choix actuel, puis réessayez.",
       "freeProductChosen": "Ce produit est désormais votre produit Free. Vous pouvez le publier.",
       "publicationUnavailable": "La publication n’est pas disponible pour cette boutique pour le moment, donc rien n’a été publié. Réessayez dans quelques minutes. Si le problème persiste, contactez le support.",

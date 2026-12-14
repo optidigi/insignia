@@ -374,10 +374,10 @@ const freeTaken = (freeProductTitle = 'Team hoodie') =>
     freeProductTitle,
   }) as const;
 const takenText = (name: string) =>
-  `Free includes one live customizable product, and “${name}” is using that place. To publish this product, choose it for Free or upgrade in Billing.`;
+  `Free includes one live customizable product, and “${name}” is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.`;
 const freeTakenText = takenText('Team hoodie');
 const unnamedTakenText =
-  'Free includes one live customizable product, and another product is using that place. To publish this product, choose it for Free or upgrade in Billing.';
+  'Free includes one live customizable product, and another product is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.';
 const chosenText = 'This product is now your Free product. You can publish it.';
 const chooseForFree = (page: Page) => page.getByRole('button', { name: 'Choose this product for Free', exact: true });
 const freeDialog = (page: Page) => page.locator('s-modal').filter({ hasText: 'Only the selected product can accept' });
@@ -504,7 +504,7 @@ test('Free: a publish request refused for the Free product shows the same refusa
   await f.page.getByText(unnamedTakenText, { exact: false }).first().waitFor();
   assert.equal(await f.page.getByText('Your Insignia plan doesn’t include', { exact: false }).count(), 0);
   // Without a known holder, the confirmation says so generically; a store live before any choice expects none (null).
-  await confirmChoice(f.page, 'The product that has Free now will stop accepting new customizations.', click);
+  await confirmChoice(f.page, 'The product currently on Free will stop accepting new customizations.', click);
   await f.page.getByText(chosenText, { exact: true }).waitFor();
   assert.deepEqual(chosen, [null]);
 });

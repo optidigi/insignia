@@ -221,11 +221,11 @@ test('Free\'s one-product refusal says another product holds Free, names it when
   const { t } = createAdminTranslator('en');
   assert.equal(
     configRejectionText({ code: 'FREE_PRODUCT_TAKEN', reason: 'The server reason', path: null }, t),
-    'Free includes one live customizable product, and another product is using that place. To publish this product, choose it for Free or upgrade in Billing.',
+    'Free includes one live customizable product, and another product is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.',
   );
   assert.equal(
     freeProductTakenText(t, 'Team hoodie'),
-    'Free includes one live customizable product, and “Team hoodie” is using that place. To publish this product, choose it for Free or upgrade in Billing.',
+    'Free includes one live customizable product, and “Team hoodie” is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.',
   );
   // Each language quotes the product name its own way.
   const quoted = { en: '“X”', nl: '“X”', de: '„X“', fr: '«\u00a0X\u00a0»', es: '«X»', it: '«X»' } as const;
