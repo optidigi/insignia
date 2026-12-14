@@ -25,6 +25,11 @@ api_version = "2026-10"
 
   [[webhooks.subscriptions]]
   uri = "https://app.insigniacustomizer.com/api/webhooks/shopify"
+  topics = [ "products/delete" ]
+  include_fields = [ "id" ]
+
+  [[webhooks.subscriptions]]
+  uri = "https://app.insigniacustomizer.com/api/webhooks/shopify"
   compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
 
 [access_scopes]
