@@ -675,7 +675,8 @@ export function createSelectedProductClient(input: {
           } catch {
             // A rejected duplicate cannot prove a concurrent original did not commit. Keep custody until the barrier settles.
             const rejection = configRejectionFrom(error);
-            // A preflight refusal is final for a new publication key with no recorded acceptance.
+            // A preflight refusal is final for a new publication key with no recorded acceptance. Free's taken
+            // product slot is one too: refused before the command or inside its transaction, it publishes nothing.
             // A resumed key or known revision still needs the durable barrier.
             if (
               !resumed &&
@@ -684,7 +685,8 @@ export function createSelectedProductClient(input: {
                 (!original.acceptedRevisionId &&
                   (rejection.code === 'PUBLICATION_UNAVAILABLE' ||
                     rejection.code === 'STORE_PREPARING' ||
-                    rejection.code === 'STORE_SETUP_INTERRUPTED') &&
+                    rejection.code === 'STORE_SETUP_INTERRUPTED' ||
+                    rejection.code === 'FREE_PRODUCT_TAKEN') &&
                   'noEffect' in error &&
                   error.noEffect === true))
             )

@@ -53,3 +53,62 @@ test('the Products list asks a Free merchant to choose again after the chosen pr
     .filter({ hasText: 'Het product dat je voor Free hebt gekozen, is verwijderd in Shopify. Kies een ander product.' })
     .waitFor();
 });
+
+// Staging (insignia-free958-1214): a product that is still published, but lost the Free slot to a product that was
+// later deleted, must be choosable again from the Products list without editing and republishing it.
+test('a published product can be chosen for Free again after the chosen product was deleted in Shopify', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { billing: {} });
+  const free = {
+    status: 'active',
+    observedAt: '2026-12-14T10:00:00.000Z',
+    trialEndsAt: null,
+    currentCycle: null,
+    scheduledCancellation: false,
+    pendingChange: false,
+    newActionsAllowed: true,
+    plan: { name: 'Insignia Free', monthlyAmount: '0.00' },
+    freeProductId: '945',
+    freeProductDeleted: true,
+    standardPrice: null,
+    recurringPrice: null,
+    developmentTerms: false,
+    managementUrl: null,
+  };
+  await f.page.route('**/api/admin/billing', (route) => route.fulfill({ json: free }));
+  const liquid = {
+    ...product,
+    id: 'gid://shopify/Product/300',
+    title: 'Liquid',
+    configurationSummary: { state: 'published', methods: ['Printing'], locations: ['Right chest'] },
+  };
+  await f.page.route('**/api/admin/products?*', (route) =>
+    route.fulfill({ json: { products: [liquid], nextCursor: null } }),
+  );
+  const choices: unknown[] = [];
+  await f.page.route('**/api/admin/products/*/config', async (route) => {
+    const body = route.request().postDataJSON() as { action?: string } | null;
+    if (route.request().method() !== 'POST' || body?.action !== 'choose-free-product') return route.fallback();
+    choices.push(body);
+    free.freeProductId = '300';
+    free.freeProductDeleted = false;
+    await route.fulfill({ json: { selected: true } });
+  });
+
+  await f.page.setViewportSize({ width: 1280, height: 800 });
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await f.page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
+  await f.page.getByRole('link', { name: 'Liquid' }).waitFor();
+  await f.page
+    .locator('s-banner[tone="info"]')
+    .filter({ hasText: 'The product you chose for Free was deleted in Shopify.' })
+    .waitFor();
+  await f.page.getByRole('checkbox', { name: 'Select Liquid', exact: true }).check();
+  const choose = f.page.getByRole('button', { name: 'Choose product for Free', exact: true });
+  await choose.waitFor({ timeout: 5000 });
+  await choose.click();
+  await f.page.getByRole('button', { name: 'Use this product', exact: true }).click();
+  await f.page.locator('s-banner[tone="success"]').filter({ hasText: 'Free product selected.' }).waitFor();
+  assert.deepEqual(choices, [{ action: 'choose-free-product', expectedProductId: '945' }]);
+});
