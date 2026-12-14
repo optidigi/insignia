@@ -6,7 +6,7 @@ migration ledger is independent.
 Web and worker require the exact queue schema for their image and start with `migrate: false`
 and `createSchema: false`. Since 12.41, pg-boss's own `start()` accepts a newer schema with a
 warning, so our `checkContract` in [the queue runtime](../../apps/worker/src/runtime.ts) enforces
-exactly schema 48 in both web and worker: at start, on every readiness check and before recovering from a queue fault.
+exactly schema 48 in web and worker at start; the worker also checks it on every readiness check and before recovering from a queue fault.
 Use paired images during the transition.
 
 ## Migration review
