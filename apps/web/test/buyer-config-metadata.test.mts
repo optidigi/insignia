@@ -212,7 +212,12 @@ test('a published Lean configuration without selected authoring state exports ac
 });
 
 test('storefront eligibility reads only effective publication authority without catalogue, preview or wording work', async () => {
-  const f = fixture();
+  let now = Date.parse('2026-12-14T12:00:00Z');
+  const f = fixture(true, {}, () => new Date(now));
+  // Each answer is reused for 5 s (buyer-eligibility-cache.test.mts); step past it between changes.
+  const later = () => {
+    now += 5_000;
+  };
   f.catalog.variants = [];
   f.core.preferences.readWording = async () => {
     throw new Error('Eligibility must not load customer wording');
@@ -226,12 +231,14 @@ test('storefront eligibility reads only effective publication authority without 
   f.core.configs.getRevisionGeometry = async (_shop, revisionId) =>
     revisionId === 'optional-revision' ? { ...geometry, mode: 'optional' } : geometry;
   f.config.revisionId = 'optional-revision';
+  later();
   // An ordinary product is an expected answer, not a 404 the browser logs.
   assert.deepEqual(await f.service.eligibility(new Request('https://app.example/eligibility')), {
     productId: '123',
     configured: false,
   });
   f.core.acceptedQuotes.getEffective = async () => null;
+  later();
   assert.deepEqual(await f.service.eligibility(new Request('https://app.example/eligibility')), {
     productId: '123',
     configured: false,
