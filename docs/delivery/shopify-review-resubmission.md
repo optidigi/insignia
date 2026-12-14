@@ -7,7 +7,8 @@ says when to resubmit. See the [deployed identities](state.md#deployed-identitie
 
 Shopify reported the behavior below. The Market switch and Browse files fixes are active on staging and production.
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
-The independent reviewer walkthrough and exact reviewer localization path remain open.
+The [14 December rehearsal](#14-december-production-usd-reviewer-path) passed the Belgium, Spain and United States switches on production.
+The independent reviewer walkthrough remains open.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
 | Requirement | Reviewer finding and resubmission check |
@@ -304,6 +305,37 @@ Staging 7 in this order:
   Spain), for the same reason as for Staging 6: no USD production store was reachable. USD passed on
   staging with Staging 7. Screenshots are in private operator custody at
   `~/tmp/insignia-staging7-evidence/` on the operator host.
+
+### 14 December production USD reviewer path
+
+Passed on the production app (Shopify version `1295160803329`) on `insignia-produsd-1214`, a new US/USD
+development store installed with the owner's go. In the United States, Customise opened Designer in
+place; $704.95 per item and $1,409.90 for two reached checkout. Belgium and Spain showed the localized
+refusal with the cart unchanged, and switching back opened Designer. One paid test order (#1001, Test
+Payment Gateway) reached Insignia Orders with its artwork and production sheet. Setup also showed the
+new-store wait and refusal. The first US try was refused (`MARKET_NOT_PRIMARY`) until the test store's
+primary Market was changed from the Netherlands to the United States. A Philippines start was not
+run. Evidence: `~/tmp/insignia-produsd-1214/REPORT.md` in private operator custody.
+
+### 14 December production Lighthouse
+
+Mobile Lighthouse 13.6.0 on production app version `1295160803329`, with Insignia's live CDN prefix
+(`…/prod-staging8-959c9972-20261214/assets/`, all 17 files matching the build) loaded or blocked. It ran three
+pairs per page in an admin theme-preview session on the `myshopify.com` domain, because both development
+storefronts are password protected; the preview bar is in both arms, so this isn't directly comparable
+with the 27 November visitor-session series. Accepted runs had a one-minute host load below 4. Scores are
+medians.
+
+| Store | Home (17%) | Product (40%) | Collection (43%) | Weighted, loaded minus blocked |
+| --- | ---: | ---: | ---: | ---: |
+| USD `insignia-produsd-1214` | 88 vs 83 | 90 vs 88 | 92 vs 88 | +3.4 |
+| EUR `insignia-hardening-eu-1125` | 75 vs 92 | 46 vs 52 | 94 vs 92 | −4.4 |
+
+Both are within Shopify's 10-point benchmark. The median of paired differences is −0.8 (USD) and −4.7 (EUR).
+Runs are noisy: single runs varied by up to 29 points. EUR Home loaded had an LCP above 6 s in 2 of 3 runs
+and no blocked run did. That isn't explained yet; it is tracked in
+[#999](https://github.com/Optidigi/insignia/issues/999). Evidence: `~/tmp/insignia-lighthouse-1214/` on the
+operator host.
 
 ## 2.1.1 Customized product unavailable
 
