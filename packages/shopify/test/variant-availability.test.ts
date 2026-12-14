@@ -52,7 +52,7 @@ describe('owned Admin variant availability', () => {
     });
     const [url, rawInit] = required(dependencies.fetchImpl.mock.calls[0]);
     const options = required(rawInit);
-    expect(url).toBe('https://owned.myshopify.com/admin/api/2026-07/graphql.json');
+    expect(url).toBe('https://owned.myshopify.com/admin/api/2026-10/graphql.json');
     expect(options.redirect).toBe('error');
     expect(graphqlRequest(String(options.body)).variables).toEqual({ ids: target.variantIds });
   });

@@ -17,7 +17,7 @@ it('reads only exact owned order email through the scoped credential and omits n
       }),
     },
     fetchImpl: async (url, init) => {
-      expect(String(url)).toBe('https://fixture.myshopify.com/admin/api/2026-07/graphql.json');
+      expect(String(url)).toBe('https://fixture.myshopify.com/admin/api/2026-10/graphql.json');
       body = JSON.parse(String(init?.body));
       return Response.json({ data: { order: { id: target.orderId, email: 'buyer@example.test', cancelledAt: null } } });
     },

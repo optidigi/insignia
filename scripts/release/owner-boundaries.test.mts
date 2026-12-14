@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import type { RequestOptions } from 'node:https';
 import test from 'node:test';
+import { SHOPIFY_ADMIN_API_VERSION } from '../../packages/application/src/shopify/api-version.ts';
 import { SyntheticOwnerRequest, SyntheticOwnerResponse } from './boundary-fixture.mts';
 import * as nativeEntry from './collector-native.mts';
-import { createOwnerHttps, INSTALLATION_BOUNDARY } from './owner-https.mts';
+import { createOwnerHttps, INSTALLATION_BOUNDARY, OWNER_ADMIN_API_VERSION } from './owner-https.mts';
 import { object, required } from './validation.mts';
 
+test('the owner Admin capability uses the application Admin API version', () => {
+  assert.equal(OWNER_ADMIN_API_VERSION, SHOPIFY_ADMIN_API_VERSION);
+});
 test('fixed Admin TLS capability talks only to the named store and refreshes its offline token once', async () => {
   assert.throws(() =>
     createOwnerHttps({

@@ -462,6 +462,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     topic = 'orders/paid',
     resource = 'Order',
     numericId = false,
+    apiVersion = '2026-07',
   ) {
     const domain = `${randomUUID()}.myshopify.com`,
       orderNumber = input.order.orderId.split('/').at(-1)!;
@@ -469,7 +470,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     const receipt = await core.webhooks.receive({
       shopDomain: domain,
       topic,
-      apiVersion: '2026-07',
+      apiVersion,
       deliveryId: randomUUID(),
       triggeredAt: new Date(),
       eventId: null,
@@ -587,6 +588,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
         }),
       ).toBe('exhausted');
       expect(calls).toBe(0);
+    } finally {
+      await core.close();
+    }
+  });
+  it('order webhooks delivered at 2026-07 and at 2026-10 both become recovery hints, another version does not', async () => {
+    const repo = createPurchaseRepository(db),
+      core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+    try {
+      const stored = await orderReceipt(core, await observation(), 'orders/paid', 'Order', false, '2026-07');
+      const current = await orderReceipt(core, await observation(), 'orders/create', 'Order', false, '2026-10');
+      const unsupported = await orderReceipt(core, await observation(), 'orders/paid', 'Order', false, '2027-01');
+      expect(await selected(repo, stored)).toBe(true);
+      expect(await selected(repo, current)).toBe(true);
+      expect(await selected(repo, unsupported)).toBe(false);
+      expect(await repo.claimPurchaseReconciliationHint(current)).not.toBeNull();
+      expect(await repo.claimPurchaseReconciliationHint(unsupported)).toBeNull();
     } finally {
       await core.close();
     }

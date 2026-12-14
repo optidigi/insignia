@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  ACCEPTED_SHOPIFY_API_VERSIONS,
   type AcceptedQuote,
   type HistoricalPurchaseOffer,
   orderedGroups,
@@ -41,7 +42,9 @@ export const PURCHASE_RECEIPT_RETRY_BASE_SECONDS = 5;
 /** The longest wait between two attempts, in seconds. */
 export const PURCHASE_RECEIPT_RETRY_CAP_SECONDS = 900;
 const due = sql`(m.next_attempt_at IS NULL OR m.next_attempt_at<=clock_timestamp())`;
-const ORDER_TOPICS = sql`d.api_version='2026-07' AND d.topic IN ('orders/create','orders/paid','orders/updated','refunds/create')`;
+/** Order webhooks delivered at any accepted API version (spec §6.10). */
+const ORDER_API_VERSIONS = sql.join(ACCEPTED_SHOPIFY_API_VERSIONS.map((version) => sql.lit(version)));
+const ORDER_TOPICS = sql`d.api_version IN (${ORDER_API_VERSIONS}) AND d.topic IN ('orders/create','orders/paid','orders/updated','refunds/create')`;
 /** Receipts a reconciliation hint may come from: retained order receipts of an active, current installation. */
 const RECOVERY_PAGES = 5;
 const hintable = sql`inbox_messages m JOIN shopify_webhook_deliveries d ON d.inbox_id=m.id JOIN shops s ON s.shop_id=m.shop_id AND s.current_generation=m.installation_generation JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE m.source='shopify' AND m.retention_class='shopify-webhook' AND m.erasure_state='retained' AND m.purge_after>clock_timestamp() AND isfinite(m.purge_after) AND i.deactivated_at IS NULL AND m.state<>'processed' AND d.queue_handoff_state<>'exhausted' AND m.last_error_class IS DISTINCT FROM 'RECEIPT_BODY_UNUSABLE' AND ${ORDER_TOPICS}`;

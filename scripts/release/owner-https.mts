@@ -15,6 +15,10 @@ import assert from 'node:assert/strict';
 import { releaseProfile } from './profiles.mts';
 import { SHOP_DOMAIN } from './tenant-binding.mts';
 
+/** SHOPIFY_ADMIN_API_VERSION in @insignia/application (spec §6.10). Kept here so the packaged verifier needs no
+ * runtime import from the packages; owner-boundaries.test.mts keeps them equal. */
+export const OWNER_ADMIN_API_VERSION = '2026-10';
+
 /** Time a token refresh leaves before the collection deadline to store the rotated pair. */
 export const REFRESH_SETTLE_MS = 15000;
 
@@ -43,7 +47,7 @@ export function createOwnerHttps({
 }) {
   releaseProfile(profileName);
   assert.ok(typeof shop === 'string' && SHOP_DOMAIN.test(shop));
-  const ADMIN = `https://${shop}/admin/api/2026-07/graphql.json`;
+  const ADMIN = `https://${shop}/admin/api/${OWNER_ADMIN_API_VERSION}/graphql.json`;
   const OAUTH = `https://${shop}/admin/oauth/access_token`;
   let oauthCalls = 0,
     adminCalls = 0;

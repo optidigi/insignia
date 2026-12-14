@@ -2,6 +2,7 @@ import {
   assertProductionFunctionArtifactReady,
   type ExpectedFunctionBuild,
   type FunctionArtifactScope,
+  isAcceptedShopifyApiVersion,
   type ProviderTenantScopePort,
   parseExpectedFunctionBuild,
   type SupportedCheckoutPurchasePort,
@@ -75,7 +76,12 @@ export function createShopifyCheckoutPurchaseAdmission(config: CheckoutAdmission
         const release = await config.release.read({ scope, now: started });
         if (!release) return null;
         const expected = parseExpectedFunctionBuild(release.expectedBuild);
-        if (expected.transform.apiVersion !== '2026-07' || expected.validation.apiVersion !== '2026-07') return null;
+        // The release build names each Function's version; ownership then requires Shopify to report exactly it.
+        if (
+          !isAcceptedShopifyApiVersion(expected.transform.apiVersion) ||
+          !isAcceptedShopifyApiVersion(expected.validation.apiVersion)
+        )
+          return null;
         const functions = createFunctionOwnershipReconciler({
           transport: createPublicationAdminHttpTransport({
             credentials: {

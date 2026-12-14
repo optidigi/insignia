@@ -21,7 +21,7 @@ const credentials = {
     accessExpiresAt: new Date('2026-10-15T12:10:00Z'),
   }),
 };
-const version = { 'x-shopify-api-version': '2026-07' };
+const version = { 'x-shopify-api-version': '2026-10' };
 const status = (code: number) => async () => new Response('{}', { status: code, headers: version });
 const graphqlError = (code: string) => async () =>
   Response.json({ errors: [{ message: 'synthetic', extensions: { code } }] }, { headers: version });

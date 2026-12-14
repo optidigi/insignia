@@ -566,7 +566,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           ],
         };
       else assert.fail(`Unexpected boundary query: ${query}`);
-      return new Response(JSON.stringify({ data }), { headers: { 'x-shopify-api-version': '2026-07' } });
+      return new Response(JSON.stringify({ data }), { headers: { 'x-shopify-api-version': '2026-10' } });
     };
     const services = createProductionBuyerServices(input);
     const acceptNow = services.accept;
@@ -1032,7 +1032,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
                   },
                 })),
               };
-          return Response.json({ data }, { headers: { 'x-shopify-api-version': '2026-07' } });
+          return Response.json({ data }, { headers: { 'x-shopify-api-version': '2026-10' } });
         }
         return originalFetch(url, options);
       };
@@ -1290,7 +1290,7 @@ function catalogFixture(
     };
   };
   input.fetchImpl = async (url, options) => {
-    assert.equal(url, 'https://buyer.myshopify.com/admin/api/2026-07/graphql.json');
+    assert.equal(url, 'https://buyer.myshopify.com/admin/api/2026-10/graphql.json');
     assert.equal(new Headers(required(options).headers).get('X-Shopify-Access-Token'), 'synthetic-offline-token');
     assert.equal(required(options).redirect, 'error');
     const body = record(JSON.parse(text(required(options).body)));
@@ -1445,7 +1445,7 @@ test('production defaults read Admin availability instead of requiring an inject
     const body = record(JSON.parse(text(required(options).body)));
     if (text(body.query).includes('InsigniaVariantAvailability')) {
       availabilityReads++;
-      assert.equal(url, 'https://buyer.myshopify.com/admin/api/2026-07/graphql.json');
+      assert.equal(url, 'https://buyer.myshopify.com/admin/api/2026-10/graphql.json');
       assert.deepEqual(body.variables, { ids: ['gid://shopify/ProductVariant/222'] });
       assert.equal(required(options).redirect, 'error');
       return new Response(
@@ -2000,7 +2000,7 @@ test('production buyer reads actual primary context before Lean pricing on propo
               },
             },
           }),
-          { headers: { 'x-shopify-api-version': '2026-07' } },
+          { headers: { 'x-shopify-api-version': '2026-10' } },
         );
       }
       catalogReads++;
@@ -2162,7 +2162,7 @@ test('storefront config rejects unsupported Markets and currencies before openin
           },
         },
       },
-      { headers: { 'x-shopify-api-version': '2026-07' } },
+      { headers: { 'x-shopify-api-version': '2026-10' } },
     );
   };
   const services = createProductionBuyerServices(input);

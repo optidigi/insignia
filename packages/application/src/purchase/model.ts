@@ -1,4 +1,5 @@
 import type { AcceptedQuote, QuoteAuthorizationSet, QuoteIssuanceWindow } from '../quote/accept-quote.js';
+import type { AcceptedShopifyApiVersion } from '../shopify/api-version.js';
 
 /** Supplied only by an independently authenticated, fully paginated provider read. */
 export type VerifiedOrder = {
@@ -23,7 +24,8 @@ export type VerifiedOrder = {
   totalPriceMinor: string;
   test: boolean;
   edited: boolean;
-  sourceApiVersion: '2026-07';
+  /** The Admin API version the order was read at; an earlier accepted version stays valid (spec §6.10). */
+  sourceApiVersion: AcceptedShopifyApiVersion;
   complete: boolean;
   financialStatus: string;
   cancelledAt: string | null;

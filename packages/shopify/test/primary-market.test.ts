@@ -30,7 +30,7 @@ function page(countries: string[], next: string | null = null) {
   };
 }
 function fixture(body: unknown) {
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'x-shopify-api-version': '2026-07' } });
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'x-shopify-api-version': '2026-10' } });
 }
 
 describe('primary-Market context read', () => {
@@ -46,14 +46,14 @@ describe('primary-Market context read', () => {
       shopCurrency: 'USD',
       primaryMarketId: 'gid://shopify/Market/123',
       countryCodes: ['US', 'CA'],
-      sourceApiVersion: '2026-07',
+      sourceApiVersion: '2026-10',
       observedAt: '2026-10-15T12:00:00.000Z',
       freshUntil: '2026-10-15T12:05:00.000Z',
     });
     expect(acquire).toHaveBeenCalledWith({ shopId: 'tenant-1', installationGeneration: '7' });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     const [url, options] = fetchImpl.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://synthetic.myshopify.com/admin/api/2026-07/graphql.json');
+    expect(url).toBe('https://synthetic.myshopify.com/admin/api/2026-10/graphql.json');
     expect(options.redirect).toBe('error');
     const query = graphqlRequest(String(options.body));
     expect(query.variables).toEqual({ after: null });
@@ -329,7 +329,7 @@ describe('primary-Market context read', () => {
     },
   );
 
-  it.each([null, '2026-10'])(
+  it.each([null, '2026-07', '2027-01'])(
     'rejects missing or substituted API version %s rather than claiming the pinned response',
     async (version) => {
       const response = fixture(page(['US']));

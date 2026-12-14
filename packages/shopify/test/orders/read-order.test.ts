@@ -471,7 +471,7 @@ describe('independent Shopify order reconciliation', () => {
     expect(d.credentials.acquire).toHaveBeenCalledWith({ shopId: 'tenant', installationGeneration: '1' });
     const [url, rawInit] = required(d.fetchImpl.mock.calls[0]);
     const init = required(rawInit);
-    expect(url).toBe('https://owned.myshopify.com/admin/api/2026-07/graphql.json');
+    expect(url).toBe('https://owned.myshopify.com/admin/api/2026-10/graphql.json');
     expect(init.redirect).toBe('error');
     expect(graphqlRequest(String(init.body)).query).not.toMatch(/email|customer|shippingAddress|billingAddress/);
   });
@@ -668,7 +668,7 @@ describe('independent Shopify order reconciliation', () => {
     let reads = 0;
     const server = createServer(async (req, res) => {
       expect(req.method).toBe('POST');
-      expect(req.url).toBe('/admin/api/2026-07/graphql.json');
+      expect(req.url).toBe('/admin/api/2026-10/graphql.json');
       expect(req.headers['x-shopify-access-token']).toBe('synthetic-private-token');
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
@@ -685,7 +685,7 @@ describe('independent Shopify order reconciliation', () => {
     if (!address || typeof address === 'string') throw new Error('local server missing');
     const d = fixture();
     d.fetchImpl.mockImplementation(async (_url?: unknown, init?: RequestInit) =>
-      fetch(`http://127.0.0.1:${address.port}/admin/api/2026-07/graphql.json`, init),
+      fetch(`http://127.0.0.1:${address.port}/admin/api/2026-10/graphql.json`, init),
     );
     try {
       expect((await readShopifyOrder(target, d)).totalPriceMinor).toBe('9100');

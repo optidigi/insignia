@@ -1,3 +1,4 @@
+import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 
@@ -51,9 +52,9 @@ function hasControlCharacters(value: string): boolean {
   return false;
 }
 
-/** Fixed Admin 2026-07 read_products query. This observation is selection availability, not a
+/** Fixed Admin 2026-10 read_products query. This observation is selection availability, not a
  * Market/quantity/order promise; native cart mutation and checkout remain authoritative.
- * Source: https://shopify.dev/docs/api/admin-graphql/2026-07/objects/ProductVariant#field-ProductVariant.fields.availableForSale */
+ * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/objects/ProductVariant#field-ProductVariant.fields.availableForSale */
 export async function readVariantAvailability(
   target: VariantAvailabilityTarget,
   dependencies: {
@@ -98,7 +99,7 @@ export async function readVariantAvailability(
           throw new VariantAvailabilityError('credential_unavailable');
         if (signal.aborted) throw new VariantAvailabilityError('provider_unavailable');
         const response = await (dependencies.fetchImpl ?? fetch)(
-          `https://${credential.shopDomain}/admin/api/2026-07/graphql.json`,
+          `https://${credential.shopDomain}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': credential.accessToken },

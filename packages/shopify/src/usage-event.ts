@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { partnerInstant } from './partner-instant.js';
 
+/** Stays on 2026-07 (spec §6.10): no 2026-10 app events endpoint has been verified. */
 export const SHOPIFY_USAGE_EVENT_URL = 'https://api.shopify.com/app/2026-07/events' as const;
 /** A structural view of an immutable financial intent. This is not meter or credential authority. */
 export interface ShopifyUsageEventInput {

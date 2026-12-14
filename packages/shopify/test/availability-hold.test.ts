@@ -847,7 +847,7 @@ test('HTTP uses only the fenced synthetic credential at the pinned endpoint', as
   });
   expect(f.isCurrent).toHaveBeenCalledWith(scope);
   const [url, init] = f.fetchImpl.mock.calls[0] ?? [];
-  expect(url).toBe('https://synthetic.myshopify.com/admin/api/2026-07/graphql.json');
+  expect(url).toBe('https://synthetic.myshopify.com/admin/api/2026-10/graphql.json');
   expect(init).toMatchObject({
     method: 'POST',
     redirect: 'error',

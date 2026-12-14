@@ -15,7 +15,7 @@ import type {
   TrustedReleaseRecord,
 } from '../../packages/application/dist/index.js';
 import type { DurableCore } from '../../packages/database/dist/index.js';
-import { releaseProfile } from './profiles.mts';
+import { functionApiVersion, releaseProfile } from './profiles.mts';
 import { SHOP_DOMAIN } from './tenant-binding.mts';
 
 type Kind = 'transform' | 'validation';
@@ -102,12 +102,10 @@ const functionIdentity = {
   transform: {
     handle: 'insignia-experimental-v2-transform',
     apiType: 'cart_transform',
-    apiVersion: '2026-07',
   },
   validation: {
     handle: 'insignia-experimental-v2-validation',
     apiType: 'cart_checkout_validation',
-    apiVersion: '2026-07',
   },
 } as const;
 function keys(value: object, expected: readonly string[]) {
@@ -157,10 +155,11 @@ export function qualifyReleaseAppendInput(input: unknown, now: number, profileNa
   const profile = releaseProfile(profileName);
   const APP = profile.app.appClientId;
   const VERSION = profile.versionId;
-  // The selected profile names the Function artifacts its version runs.
+  // The selected profile names the Function artifacts its version runs, and the API version they were built at.
+  const apiVersion = functionApiVersion(profile.functions);
   const artifacts = {
-    transform: { ...functionIdentity.transform, ...profile.functions.transform },
-    validation: { ...functionIdentity.validation, ...profile.functions.validation },
+    transform: { ...functionIdentity.transform, apiVersion, ...profile.functions.transform },
+    validation: { ...functionIdentity.validation, apiVersion, ...profile.functions.validation },
   };
   assert.ok(Number.isFinite(now));
   keys(input, ['recordId', 'operator', 'readiness']);

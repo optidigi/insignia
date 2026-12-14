@@ -13,12 +13,12 @@ test('a provider request started inside a signing fence is refused before dispat
   await assert.rejects(
     runSigningFence(async () => {
       await Promise.resolve();
-      return guarded('https://buyer.myshopify.com/admin/api/2026-07/graphql.json');
+      return guarded('https://buyer.myshopify.com/admin/api/2026-10/graphql.json');
     }),
     /Provider request is not allowed inside the signing fence/,
   );
   assert.equal(dispatched, 0);
-  assert.equal(await (await guarded('https://buyer.myshopify.com/admin/api/2026-07/graphql.json')).text(), 'ok');
+  assert.equal(await (await guarded('https://buyer.myshopify.com/admin/api/2026-10/graphql.json')).text(), 'ok');
   assert.equal(dispatched, 1);
 });
 

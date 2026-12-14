@@ -13,6 +13,7 @@ import {
   wholeQuoteSignBytes,
 } from '@insignia/cart-authorization';
 import { localDay } from '../quote/accept-quote.js';
+import { isAcceptedShopifyApiVersion } from '../shopify/api-version.js';
 import type {
   HistoricalPurchaseOffer,
   PurchaseBinding,
@@ -406,7 +407,7 @@ export async function reconcilePurchase(
       observed = validTime(order.observedAt);
     if (created > updated || updated > observed) fail('INVALID_ORDER_TIME');
     if (
-      order.sourceApiVersion !== '2026-07' ||
+      !isAcceptedShopifyApiVersion(order.sourceApiVersion) ||
       order.lines.length > 1000 ||
       order.transactions.length > 1000 ||
       order.refunds.length > 1000

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { type AcceptedShopifyApiVersion, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { withAdminDeadline } from '../admin-deadline.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 
@@ -22,7 +23,7 @@ export type ShopifyOrderFacts = {
   createdAt: string;
   updatedAt: string;
   observedAt: string;
-  sourceApiVersion: '2026-07';
+  sourceApiVersion: AcceptedShopifyApiVersion;
   currency: string;
   country: null;
   marketId: null;
@@ -179,7 +180,7 @@ async function createOrderReadClient(
   async function query(queryText: string, variables: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (++requests > 100 || signal.aborted) return fail('incomplete_order');
     const response = await (dependencies.fetchImpl ?? fetch)(
-      `https://${credential.kind === 'usable' ? credential.shopDomain : ''}/admin/api/2026-07/graphql.json`,
+      `https://${credential.kind === 'usable' ? credential.shopDomain : ''}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
       {
         method: 'POST',
         headers: {
@@ -237,7 +238,7 @@ async function createOrderReadClient(
   return query;
 }
 
-/** Read-only Admin 2026-07 order observation; no webhook body, cart confirmation, PII or current product prices are authority. */
+/** Read-only Admin 2026-10 order observation; no webhook body, cart confirmation, PII or current product prices are authority. */
 export async function readShopifyOrder(
   target: ShopifyOrderTarget,
   dependencies: {
@@ -478,7 +479,7 @@ export async function readShopifyOrder(
           createdAt: date(initial.createdAt),
           updatedAt,
           observedAt: observedAt.toISOString(),
-          sourceApiVersion: '2026-07',
+          sourceApiVersion: SHOPIFY_ADMIN_API_VERSION,
           currency,
           country: null,
           marketId: null,
