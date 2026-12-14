@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PurchaseListViewSchema } from '@insignia/contracts';
 import type { Page } from 'playwright';
+import { assertAccessible } from './support/accessibility.mts';
 import { fixture, product } from './support/selected-browser.mts';
 
 // Scope: the built merchant UI with synthetic provider HTTP in an isolated Chromium (#444).
@@ -263,4 +264,33 @@ test('the editor header exports no unlabelled button group to the host', {
     .locator('s-page > s-button-group[slot="secondary-actions"]')
     .evaluateAll((groups) => groups.filter((group) => !group.getAttribute('label')).length);
   assert.equal(unlabelled, 0);
+});
+
+/** Free, with another product holding the slot: selecting a published product offers to choose it instead. */
+async function selectProductOnFree(f: Fixture) {
+  await openProducts(f, 1280, 800);
+  await f.page.getByRole('checkbox', { name: 'Select Plain tee', exact: true }).check();
+  await f.page.getByRole('button', { name: 'Choose product for Free', exact: true }).waitFor();
+}
+const onFree = { billing: { productionTools: false, logoLater: false, freeProductId: '999' } };
+
+test('axe: the Products list with a selected product has no serious or critical violations', {
+  timeout: 60000,
+}, async (t) => {
+  const f = await fixture(t, onFree);
+  await selectProductOnFree(f);
+  await assertAccessible(f.page);
+});
+
+// Without the Shopify modal stand-in Polaris draws a real dialog, so axe sees its role, name and controls. It cannot
+// compute text contrast inside Polaris' shadow-DOM dialog, so that is not covered.
+test('axe: the Choose-for-Free confirmation dialog has no serious or critical violations', {
+  timeout: 60000,
+}, async (t) => {
+  const f = await fixture(t, onFree);
+  await selectProductOnFree(f);
+  await f.page.getByRole('button', { name: 'Choose product for Free', exact: true }).click();
+  await f.page.getByRole('dialog').waitFor();
+  await f.page.getByRole('button', { name: 'Use this product', exact: true }).waitFor();
+  await assertAccessible(f.page);
 });

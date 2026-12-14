@@ -82,7 +82,8 @@ export default function AdminIndexToolbar({
         {filter && (
           <div class="admin-index-filter-trigger">
             <div class="admin-index-filter-desktop">
-              <s-button icon="filter" variant="tertiary" commandFor={`${id}-filters`} accessibilityLabel={filter.label}>
+              {/* No accessibilityLabel: the visible text is the name (WCAG 2.5.3) and it includes the active count. */}
+              <s-button icon="filter" variant="tertiary" commandFor={`${id}-filters`}>
                 <s-text>
                   {filter.text ?? t('admin-shell:shared.filters.defaultLabel')}
                   {filter.count

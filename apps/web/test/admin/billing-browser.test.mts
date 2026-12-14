@@ -1,6 +1,7 @@
 import './support/browser-state.mts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { assertAccessible } from './support/accessibility.mts';
 import { browserFixture, routePolaris } from './support/selected-browser.mts';
 
 test('merchant billing shows current monthly and annual terms, links Shopify management and recovers a failed observation', {
@@ -245,4 +246,34 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   await notice.and(page.getByText('Current access lasts until Dec 31, 2026.', { exact: true })).waitFor();
   assert.equal(await page.getByText('won’t renew', { exact: false }).count(), 0);
   await page.getByText('Change pending', { exact: true }).waitFor();
+});
+
+test('axe: Billing has no serious or critical violations', { timeout: 60000 }, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-billing-actor' };
+  });
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/static/fonts/**', (r) => r.fulfill({ body: '' }));
+  const view: import('../../src/shared/billing-view.js').BillingView = {
+    status: 'trial',
+    observedAt: '2026-10-17T10:00:00.000Z',
+    trialEndsAt: '2026-10-31T08:54:46.000Z',
+    currentCycle: null,
+    scheduledCancellation: false,
+    pendingChange: false,
+    newActionsAllowed: true,
+    standardPrice: { amount: '49.99', currency: 'USD', intervalDays: 30 },
+    recurringPrice: { amount: '0.0', currency: 'USD', billingPeriod: 'EVERY_30_DAYS' },
+    developmentTerms: true,
+    managementUrl: 'https://admin.shopify.com/store/example/charges/insignia-staging-2/pricing_plans',
+  };
+  await page.route('**/api/admin/billing', (route) => route.fulfill({ json: view }));
+  await page.goto(`${server.base}/admin/settings/billing?locale=en`);
+  await page.getByText('Trial active').waitFor();
+  await page.getByRole('link', { name: 'Manage plan in Shopify' }).waitFor();
+  await assertAccessible(page);
 });

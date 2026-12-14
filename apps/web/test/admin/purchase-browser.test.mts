@@ -1140,7 +1140,7 @@ test('orders table queries every matching record for artwork triage and opens th
   const destination = new URL(required(await first.getAttribute('href')), base);
   assert.equal(destination.origin, base);
   assert.equal(destination.pathname, `/admin/orders/${id}`);
-  await page.getByRole('button', { name: 'Filter orders', exact: true }).click();
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page
     .locator('s-choice-list[name="orders-artwork-status"]')
     .locator('label.choice')

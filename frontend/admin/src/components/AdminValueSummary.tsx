@@ -25,6 +25,8 @@ export default function AdminValueSummary({
   if (values === null) return <s-text color="subdued">{t('common:summary.unavailable')}</s-text>;
   if (!first) return <s-text color="subdued">{emptyLabel ?? t('admin-shell:shared.summary.empty')}</s-text>;
   const showDetails = values.length > 1 || overflowing;
+  const more = values.length > 1 ? `+${new Intl.NumberFormat(formatLocale).format(values.length - 1)}` : null;
+  const viewAll = viewAllLabel ?? t('admin-shell:shared.summary.viewAllValues');
   return (
     <s-grid
       data-admin-value-summary
@@ -43,11 +45,10 @@ export default function AdminValueSummary({
           <s-button
             variant="tertiary"
             commandFor={id}
-            accessibilityLabel={viewAllLabel ?? t('admin-shell:shared.summary.viewAllValues')}
+            // The accessible name has to contain the visible "+N" (WCAG 2.5.3).
+            accessibilityLabel={more ? `${viewAll}, ${more}` : viewAll}
           >
-            {values.length > 1
-              ? `+${new Intl.NumberFormat(formatLocale).format(values.length - 1)}`
-              : t('admin-shell:shared.summary.view')}
+            {more ?? t('admin-shell:shared.summary.view')}
           </s-button>
           <s-popover id={id} inlineSize="280px">
             <div class="admin-value-summary-scroll">

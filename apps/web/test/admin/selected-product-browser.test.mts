@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
+import { assertAccessible } from './support/accessibility.mts';
 import { required } from './support/fixtures.mts';
 import {
   artifacts,
@@ -729,4 +730,11 @@ test('the placement settings explain when an assigned method has no offered pric
   await f.open();
   await f.page.getByText('Add a price for at least one available method and size.', { exact: true }).waitFor();
   assert.equal(f.mutations.length, 0);
+});
+
+test('axe: the editor with a selected product has no serious or critical violations', { timeout: 60000 }, async (t) => {
+  const f = await fixture(t);
+  await f.open();
+  await f.page.getByRole('textbox', { name: /^Placement name/ }).waitFor();
+  await assertAccessible(f.page);
 });
