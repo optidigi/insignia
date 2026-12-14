@@ -905,3 +905,197 @@ test('a sold-out check asks only a valid app proxy and never follows a redirect'
   assert.deepEqual(await disabled(page, '111'), { disabled: 'true', reason: 'Sold out' });
   assert.deepEqual(await disabled(page, '112'), { disabled: 'true', reason: 'Sold out' }, 'a redirect is no answer');
 });
+
+/** Counts integration scans: each one starts by listing the page's forms, and nothing else asks the document that. */
+async function countScans(page: Page) {
+  await page.evaluate(() => {
+    const counter = { scans: 0 };
+    Reflect.set(window, 'insigniaScanCounter', counter);
+    const query = Document.prototype.querySelectorAll;
+    Document.prototype.querySelectorAll = function (this: Document, selector: string) {
+      if (selector === 'form[action]') counter.scans++;
+      return query.call(this, selector);
+    } as typeof query;
+  });
+  return () => page.evaluate(() => (Reflect.get(window, 'insigniaScanCounter') as { scans: number }).scans);
+}
+const nextFrames = (page: Page) =>
+  page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+test('an animated theme does not rescan the page, and a burst of relevant changes scans at most once per frame', async (t) => {
+  const page = await fixture(t);
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
+    route.fulfill({
+      json: { productId: new URL(route.request().url()).searchParams.get('productId'), configured: true },
+    }),
+  );
+  const scans = await countScans(page);
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<div id="announcements">${'<p class="announcement">News</p>'.repeat(4)}</div><p id="ticker">0</p>
+      <div id="carousel"><div id="track" style="display:flex">
+        <div class="slide"><quick-add-component data-product-id="111"><button name="add" class="button" id="native">Choose</button></quick-add-component></div>
+        ${'<div class="slide"><img alt=""></div>'.repeat(5)}
+      </div></div>
+      <insignia-theme-integration proxy-base="/apps/insignia" trigger-label="Customise"></insignia-theme-integration>`,
+    ),
+  );
+  const trigger = page.locator('quick-add-component').getByRole('button', { name: 'Customise', exact: true });
+  await trigger.waitFor();
+  await nextFrames(page);
+
+  // A carousel moving its track (around the card) every frame and from extra tasks, an announcement bar rotating
+  // classes and a ticker rewriting text: none of it can change placement or the trigger's presentation.
+  const settled = await scans();
+  const animatedFrames = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const track = document.querySelector<HTMLElement>('#track');
+        const ticker = document.querySelector('#ticker');
+        const announcements = [...document.querySelectorAll('.announcement')];
+        if (!track || !ticker) throw new Error('Missing animation fixture');
+        let frame = 0;
+        const tick = () => {
+          frame++;
+          track.style.transform = `translateX(-${frame}px)`;
+          for (let task = 0; task < 3; task++)
+            setTimeout(() => {
+              track.style.opacity = String(0.9 + task / 100);
+            }, 0);
+          announcements.forEach((item, index) => {
+            item.classList.toggle('is-active', index === frame % announcements.length);
+          });
+          ticker.textContent = String(frame);
+          if (frame < 30) requestAnimationFrame(tick);
+          else setTimeout(() => resolve(frame), 50);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+  assert.equal(animatedFrames, 30);
+  assert.equal((await scans()) - settled, 0, 'churn away from product forms and Customise blocks causes no scan');
+
+  // A theme re-showing the native control from 40 separate tasks: hidden again, with at most one scan per frame.
+  const beforeBurst = await scans();
+  const burstFrames = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const native = document.querySelector<HTMLElement>('#native');
+        if (!native) throw new Error('Missing native control');
+        let frames = 0;
+        let counting = true;
+        const count = () => {
+          if (!counting) return;
+          frames++;
+          requestAnimationFrame(count);
+        };
+        requestAnimationFrame(count);
+        let tasks = 0;
+        const task = () => {
+          native.style.setProperty('display', 'inline-block');
+          if (++tasks < 40) setTimeout(task, 0);
+          else
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                counting = false;
+                resolve(frames);
+              }),
+            );
+        };
+        setTimeout(task, 0);
+      }),
+  );
+  const burst = (await scans()) - beforeBurst;
+  assert.ok(burst >= 1 && burst <= burstFrames + 1, `${burst} scans for 40 changing tasks over ${burstFrames} frames`);
+  assert.equal(burst < 40, true, 'separate tasks no longer cost a scan each');
+  assert.equal(await page.locator('#native').isVisible(), false, 'the re-shown purchase control is hidden again');
+  assert.equal(await trigger.isVisible(), true);
+
+  // A theme re-rendering inside its own animation frame callback (after a quiet frame): the control is hidden again
+  // before that callback's microtasks finish, so before the frame paints.
+  await nextFrames(page);
+  assert.equal(
+    await page.evaluate(
+      () =>
+        new Promise<string>((resolve) =>
+          requestAnimationFrame(() => {
+            const native = document.querySelector<HTMLElement>('#native');
+            native?.style.setProperty('display', 'inline-block');
+            queueMicrotask(() => queueMicrotask(() => resolve(native ? getComputedStyle(native).display : 'missing')));
+          }),
+        ),
+    ),
+    'none',
+  );
+
+  // Pointer presses restyle only the trigger, once per frame: no page scan.
+  const beforePresses = await scans();
+  await page.evaluate(async () => {
+    const button = document.querySelector('quick-add-component insignia-buyer button');
+    if (!button) throw new Error('Missing trigger');
+    for (let press = 0; press < 10; press++) {
+      button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  });
+  await nextFrames(page);
+  assert.equal((await scans()) - beforePresses, 0);
+
+  // Resizing (here 30 resize events, 10 ms apart) re-scans at most every 100 ms and once after the last one.
+  const beforeResize = await scans();
+  await page.evaluate(async () => {
+    for (let event = 0; event < 30; event++) {
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  });
+  await page.waitForTimeout(200);
+  await nextFrames(page);
+  const resized = (await scans()) - beforeResize;
+  assert.ok(resized >= 1 && resized <= 6, `${resized} scans for 30 resize events`);
+});
+
+test('a theme colour-scheme class around a form and an inline style hiding a manual block still update Customise', async (t) => {
+  const page = await fixture(t);
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
+    route.fulfill({
+      json: { productId: new URL(route.request().url()).searchParams.get('productId'), configured: true },
+    }),
+  );
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<style>
+        .scheme-1 form > button.native{background:rgb(1,2,3)} .scheme-2 form > button.native{background:rgb(4,5,6)}
+      </style>
+      <section id="schemed" class="scheme-1"><form action="/cart/add" data-product-id="111"><button name="add" class="button native">Buy</button></form></section>
+      <section id="manual-section"><div id="manual-wrapper"><insignia-buyer product-id="222"><button slot="trigger" class="button">Manual Customise</button></insignia-buyer></div>
+        <form id="manual-form" action="/cart/add" data-product-id="222"><button name="add" class="button">Buy 222</button></form></section>
+      <insignia-theme-integration proxy-base="/apps/insignia" trigger-label="Customise"></insignia-theme-integration>`,
+    ),
+  );
+  const trigger = page.locator('#schemed insignia-buyer button');
+  await trigger.waitFor();
+  const background = () => trigger.evaluate((button) => getComputedStyle(button).backgroundColor);
+  assert.equal(await background(), 'rgb(1, 2, 3)', 'the section-scoped theme colour is inherited');
+  await page.evaluate(() => {
+    const section = document.querySelector('#schemed');
+    section?.classList.replace('scheme-1', 'scheme-2');
+  });
+  await page.waitForFunction(
+    () =>
+      getComputedStyle(document.querySelector('#schemed insignia-buyer button') as Element).backgroundColor ===
+      'rgb(4, 5, 6)',
+  );
+
+  // The visible manual block wins; once the theme hides its wrapper with an inline style, automatic placement returns.
+  await page.waitForFunction(() => !document.querySelector('#manual-form insignia-buyer'));
+  assert.equal(await page.locator('#manual-form button[name=add]').isVisible(), false);
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('#manual-wrapper')?.style.setProperty('display', 'none'),
+  );
+  await page.locator('#manual-form insignia-buyer[data-insignia-auto]').waitFor();
+  await page.evaluate(() => document.querySelector<HTMLElement>('#manual-wrapper')?.style.removeProperty('display'));
+  await page.locator('#manual-form insignia-buyer[data-insignia-auto]').waitFor({ state: 'detached' });
+});

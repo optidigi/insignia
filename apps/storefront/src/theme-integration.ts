@@ -154,11 +154,13 @@ function inheritThemePresentation(button: HTMLButtonElement, native: HTMLButtonE
     );
     copied.add(property);
   }
+  // Read every value before the first write: a write between reads would force a style recalculation per property.
   const source = getComputedStyle(native),
     target = getComputedStyle(button);
-  for (const property of presentationProperties) {
-    const value = source.getPropertyValue(property);
-    const current = target.getPropertyValue(property);
+  const sampled = presentationProperties.map(
+    (property) => [property, source.getPropertyValue(property), target.getPropertyValue(property)] as const,
+  );
+  for (const [property, value, current] of sampled) {
     // Keep lost ancestor styling only where the theme has no state-specific value.
     // Inline fallbacks must yield to real hover/focus rules on the retained classes.
     if (interacting && idle.has(property) && current !== idle.get(property)) continue;
@@ -196,7 +198,18 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
       if (target instanceof HTMLButtonElement) target.tabIndex = isIntersecting ? 0 : -1;
     }
   });
+  /** What a hover, press or focus restyles: the trigger's native purchase button and its style host. */
+  const triggerPresentation = new WeakMap<HTMLButtonElement, { primary: HTMLButtonElement; host: HTMLElement }>();
+  const interacted = new Set<HTMLButtonElement>();
+  // As of the last scan: roots of eligible products, and the manual Customise blocks whose visibility decides
+  // whether automatic placement steps aside. Only changes around these can change what a scan does.
+  let eligibleRoots: HTMLElement[] = [];
+  let manualBuyers: HTMLElement[] = [];
   let interactionFrame: number | undefined;
+  let scanFrame: number | undefined;
+  /** A scan ran since the current animation frame began. */
+  let scannedThisFrame = false;
+  let resizeTimer: ReturnType<typeof setTimeout> | undefined;
   let queued = false;
   let disposed = false;
 
@@ -242,20 +255,86 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
     }
     placements.delete(root);
   }
+  /** Discrete events (an eligibility answer, a variant change, a section reload): scan before this task ends. */
   function schedule() {
     if (queued || disposed) return;
     queued = true;
     queueMicrotask(() => {
-      queued = false;
+      if (queued) scan();
+    });
+  }
+  /**
+   * Relevant page mutations scan at once, as discrete events do, unless a scan already ran in this animation frame;
+   * then they share one scan in the next frame, which still runs before that frame paints. A theme re-rendering its
+   * form therefore never paints its purchase controls, and a theme changing it from many tasks costs at most one
+   * scan per frame. A submit in between is still diverted to Customise by `preventPlainSubmission`.
+   */
+  function mutated(records: MutationRecord[]) {
+    if (!records.some(relevant)) return;
+    if (scannedThisFrame) scheduleFrame();
+    else schedule();
+  }
+  function scheduleFrame() {
+    if (disposed || scanFrame !== undefined) return;
+    scanFrame = requestAnimationFrame(() => {
+      scanFrame = undefined;
       scan();
     });
   }
-  function scheduleInteraction() {
-    if (disposed || interactionFrame !== undefined) return;
+  // Theme interaction states (hover, press, focus) change only the trigger's own presentation: restyle that trigger
+  // once per frame, before it paints, instead of scanning the page.
+  function scheduleInteraction(event: Event) {
+    if (disposed || !(event.currentTarget instanceof HTMLButtonElement)) return;
+    interacted.add(event.currentTarget);
+    if (interactionFrame !== undefined) return;
     interactionFrame = requestAnimationFrame(() => {
       interactionFrame = undefined;
-      schedule();
+      // Theme changes still pending are handled as usual; this restyle's own style writes are not theme changes.
+      mutated(observer.takeRecords());
+      for (const trigger of interacted) {
+        const presentation = triggerPresentation.get(trigger);
+        if (!presentation || !trigger.isConnected || !presentation.primary.isConnected) {
+          scheduleFrame();
+          continue;
+        }
+        inheritThemePresentation(trigger, presentation.primary, presentation.host);
+        styleThemeTrigger(trigger, presentation.host);
+      }
+      interacted.clear();
+      observer.takeRecords();
     });
+  }
+  const structure =
+    'form,quick-add-component,sticky-add-to-cart,insignia-buyer,[data-product-id],input[name="id"],input[name="product-id"],dialog,[role="dialog"],style,link';
+  /**
+   * Whether a mutation can change placement or the trigger's inherited presentation. Animated themes (carousels,
+   * marquees, announcement rotators, tickers, lazy images) change styles, classes and text many times a second far
+   * from any product form; those changes are ignored:
+   * - added or removed markup matters when it is, or holds, a form, card, surface, Customise block, product
+   *   identity, variant input or stylesheet; any markup change inside an eligible root or a manual block matters;
+   * - `class` matters on an eligible root or manual block, inside one, or on an ancestor of one (theme states and
+   *   colour schemes are classes, often on a section or the body);
+   * - `style` matters inside an eligible root or manual block (a theme re-showing a purchase control), or on an
+   *   ancestor of a manual block (hiding it); a carousel's per-frame transform around a card does not;
+   * - product identity, values, `hidden`, `inert` and `open` always matter.
+   */
+  function relevant(record: MutationRecord): boolean {
+    const target = record.target;
+    const within = (elements: HTMLElement[]) => elements.some((element) => element.contains(target));
+    if (record.type === 'childList') {
+      if (within(eligibleRoots) || within(manualBuyers)) return true;
+      for (const nodes of [record.addedNodes, record.removedNodes])
+        for (const node of nodes)
+          if (node instanceof Element && (node.matches(structure) || node.querySelector(structure))) return true;
+      return false;
+    }
+    if (record.attributeName === 'class')
+      return [...eligibleRoots, ...manualBuyers].some(
+        (element) => element.contains(target) || target.contains(element),
+      );
+    if (record.attributeName === 'style')
+      return within(eligibleRoots) || manualBuyers.some((buyer) => buyer.contains(target) || target.contains(buyer));
+    return true;
   }
   function lookup(id: string) {
     if (eligibility.has(id)) return;
@@ -292,8 +371,18 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
   }
   function scan() {
     if (disposed) return;
+    queued = false;
+    if (scanFrame !== undefined) cancelAnimationFrame(scanFrame);
+    scanFrame = undefined;
+    if (!scannedThisFrame) {
+      scannedThisFrame = true;
+      requestAnimationFrame(() => {
+        scannedThisFrame = false;
+      });
+    }
     observer.disconnect();
     const roots = new Set<HTMLElement>();
+    const eligible: HTMLElement[] = [];
     for (const form of document.querySelectorAll<HTMLFormElement>('form[action]')) {
       let url: URL;
       try {
@@ -317,6 +406,7 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
       if (!id) continue;
       lookup(id);
       if (eligibility.get(id) !== true) continue;
+      eligible.push(root);
       const manual = manualPlacement(root, id);
       if (host.getAttribute('auto-placement') === 'false' && !manual) continue;
       const controls = [
@@ -391,10 +481,15 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
             trigger.addEventListener(event, scheduleInteraction, { signal: abort.signal });
           interactionTriggers.add(trigger);
         }
+        triggerPresentation.set(trigger, { primary, host: styleHost });
         inheritThemePresentation(trigger, primary, styleHost);
         styleThemeTrigger(trigger, styleHost);
       }
     }
+    eligibleRoots = eligible;
+    manualBuyers = [
+      ...document.querySelectorAll<HTMLElement>('insignia-buyer:not([data-insignia-auto]):not([repair])'),
+    ];
     observer.observe(document.body, {
       childList: true,
       subtree: true,
@@ -402,7 +497,15 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
       attributeFilter: ['data-product-id', 'value', 'style', 'class', 'hidden', 'inert', 'open'],
     });
   }
-  const observer = new MutationObserver(schedule);
+  const observer = new MutationObserver(mutated);
+  // A theme's breakpoint changes the native button's presentation; follow it at most every 100 ms while resizing.
+  const resize = () => {
+    if (disposed || resizeTimer !== undefined) return;
+    resizeTimer = setTimeout(() => {
+      resizeTimer = undefined;
+      scheduleFrame();
+    }, 100);
+  };
   const retryFailedLookups = () => {
     for (const [id, state] of eligibility) if (state === 'failed') eligibility.delete(id);
     schedule();
@@ -422,11 +525,13 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
   document.addEventListener('shopify:section:load', retryFailedLookups);
   document.addEventListener('change', schedule);
   window.addEventListener('online', retryFailedLookups);
-  window.addEventListener('resize', schedule);
+  window.addEventListener('resize', resize);
   scan();
   return () => {
     disposed = true;
     if (interactionFrame !== undefined) cancelAnimationFrame(interactionFrame);
+    if (scanFrame !== undefined) cancelAnimationFrame(scanFrame);
+    clearTimeout(resizeTimer);
     abort.abort();
     observer.disconnect();
     stickyVisibility.disconnect();
@@ -434,7 +539,7 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
     document.removeEventListener('shopify:section:load', retryFailedLookups);
     document.removeEventListener('change', schedule);
     window.removeEventListener('online', retryFailedLookups);
-    window.removeEventListener('resize', schedule);
+    window.removeEventListener('resize', resize);
     for (const [root, placement] of placements) restore(root, placement);
   };
 }
