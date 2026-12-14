@@ -426,6 +426,37 @@ The [13 October owner-delegated M8 decision](https://github.com/Optidigi/insigni
 
 Record orders at creation, bind approved customizations, and maintain first-full-payment facts. An order created before the shop's first installation was never seen at creation: unless it binds to an offer this database holds, it is not recorded, even when its markers name an unknown quote (first discovery looks back 60 days). An unbound order created between two installations is still recorded for review. A checkout payment Shopify processed shortly before it created the order (up to one hour) counts, and its first-full-payment time is the order's creation time; refunds and payments outside that window never count as this order's settlement. Refund processing appends Shopify economic facts without recalculating historical customization pricing; Lean V1 has no per-order app charge. Unsupported merchant order edits are recorded as discrepancies for review, not treated as newly authorized customization changes. Per the 10 November 2026 owner decision, ordered quantities are the truth: binding records each order line's quantity, a subset of a v3 quote is admitted and each line verifies on its own; historical v2 orders keep whole-set verification permanently. Merchant purchase views and production sheets take each design's variant quantities from the bound order lines, not the accepted quote; a design with no ordered line is not shown, and shown designs keep their signed position for artwork. Artwork readiness, merchant attachment and the customer artwork page consider only ordered designs. Accepted economics remain offer evidence.
 
+#### 6.5.1 Product presence marking
+
+A setup whose product was deleted in Shopify is marked, not erased
+([#945](https://github.com/Optidigi/insignia/issues/945)). `product_configs.shopify_deleted_at` records
+the first time Insignia learned of the deletion; a mark is never cleared, because Shopify does not
+reuse product IDs. Marking changes neither the draft, its version and `updated_at`, nor any revision
+or publication pointer, and it is allowed on a deactivated installation. The setup, its history and
+any order that used it stay as they are; privacy erasure removes marked setups like any other.
+
+Live reads skip marked setups: the published-catalog fact (onboarding and Free publication) and the
+selected setups a global Method change rewrites. Three sources mark:
+
+- **`products/delete` webhook.** The worker takes the receipt from the shared inbox, checks its
+  payload hash and reads the top-level `id` exactly (no float rounding). Only a receipt resolved to the
+  current active installation, on a supported API version, has an effect. Every receipt then ends
+  processed, including stale, unresolved, malformed, unsupported-version and unknown-product receipts,
+  so none is retried or holds back privacy erasure.
+- **Worker sweep.** Each pass takes up to 5 shops with an active installation and usable offline
+  credentials, and per shop up to 100 unmarked setups that were never checked or were checked more
+  than 7 days ago, never-checked first. One Admin GraphQL `nodes(ids:)` read per shop also returns
+  `shop { id }`. The answer is applied only when it has no errors, the shop ID equals the tenant's and
+  the installation is still current: a null node marks the setup, a product sets
+  `shopify_checked_at`. Any failure writes nothing and rests that shop for an hour.
+  `INSIGNIA_PRODUCT_PRESENCE_SWEEP=off` turns the sweep off; it defaults on.
+- **Publish.** A marked chosen Free product answers "deleted" without a Shopify read, and a publish
+  that takes over a stale Free choice marks that product inside its transaction (§6.6). Reads before
+  the command stay read-only.
+
+The `products/delete` subscription ships in the Shopify app configuration only after worker images
+that process it are live (see [deployment](../../deployment/m5-runtime/README.md)).
+
 ### 6.6 Recurring-only commercial contract
 
 Use Shopify App Pricing authoritative subscription state through the isolated adapter, rather than older Admin Billing webhook assumptions. Insignia offers three monthly plans, each a distinct Shopify App Pricing handle (owner-approved monthly catalog, released 27–28 November 2026 in [#700](https://github.com/Optidigi/insignia/pull/700); it replaced the 23 November single Standard plan, offered monthly or at USD $449.99 per year; new subscriptions can no longer choose the annual option):
@@ -447,9 +478,14 @@ Qualify actual recurring-only provider configuration and its supported billing-m
 A Free product reservation is scoped to the installation and recorded under its existing
 authorization lock. A store with an existing published catalog selects the product explicitly.
 The store owner can choose it before a scheduled change to Free takes effect. A chosen product
-that Shopify says no longer exists stops holding the reservation: the next publish of another
-product takes it over ([#945](https://github.com/Optidigi/insignia/issues/945)). A failed product
-read keeps the reservation, and the stored setup and its history are kept. Publishing another
+that Shopify says no longer exists, or that is already marked deleted in Shopify (§6.5.1), stops
+holding the reservation: the next publish of another product takes it over and marks the stale
+product in the same transaction ([#945](https://github.com/Optidigi/insignia/issues/945)). A failed
+product read keeps the reservation, and the stored setup and its history are kept. Published setups
+of products marked deleted do not count as a published catalog, so a Free store whose only
+published products were deleted publishes without choosing first. While the chosen product is
+marked deleted, the Products list asks the merchant to choose another; that notice reads only the
+stored mark, never Shopify. Publishing another
 product while the reservation is held is refused with its own reason (`FREE_PRODUCT_TAKEN`), not the
 generic plan refusal. The editor names the product holding it when Shopify returns its title, and
 offers to choose this product for Free or to see plans in Billing. Choosing asks for confirmation

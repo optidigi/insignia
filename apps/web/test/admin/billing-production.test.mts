@@ -162,6 +162,34 @@ test('billing identifies the effective Pro plan while a downgrade to Free is pen
   assert.equal(result.newActionsAllowed, true);
 });
 
+test('#945: billing says the chosen Free product was deleted in Shopify, from stored facts only', async () => {
+  const free = snapshot({ items: [{ ...snapshot().items[0]!, handle: 'insignia-free' }] });
+  const asked: string[] = [];
+  const view = (chosen: string | null, deleted: boolean) =>
+    createMerchantBillingReader({
+      appId: 'gid://shopify/App/2',
+      appHandle: 'insignia-staging-2',
+      policy: { ...policy, plans: [{ ...policy.plans[0]!, planHandle: 'insignia-free', policyId: 'free' }] },
+      now: () => at,
+      current: async () => {},
+      read: async () => free,
+      readFreeProduct: async () => chosen,
+      readFreeProductDeleted: async (_actor, productNumber) => {
+        asked.push(productNumber);
+        return deleted;
+      },
+    })(actor);
+  const marked = await view('945', true);
+  assert.equal(marked.freeProductId, '945');
+  assert.equal(marked.freeProductDeleted, true);
+  assert.deepEqual(BillingViewSchema.parse(marked), marked);
+  assert.equal((await view('946', false)).freeProductDeleted, false);
+  const unchosen = await view(null, true);
+  assert.equal(unchosen.freeProductId, null);
+  assert.equal('freeProductDeleted' in unchosen, false);
+  assert.deepEqual(asked, ['945', '946']);
+});
+
 test('installation change during provider observation rejects the entire display', async () => {
   let calls = 0;
   await assert.rejects(

@@ -284,6 +284,75 @@ test('a global Method save updates durable inherited drafts once, ignores legacy
   }
 });
 
+test('#945: a Method save leaves the draft of a product deleted in Shopify untouched', {
+  skip: !process.env.DATABASE_URL,
+}, async () => {
+  const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }));
+  const tenant = randomUUID();
+  const actor = adminActor({
+    tenantShopId: tenant,
+    shop: `orphan-${tenant}.myshopify.com`,
+    shopId: `gid://shopify/Shop/${BigInt(`0x${tenant.replaceAll('-', '').slice(0, 12)}`)}`,
+    installationGeneration: '1',
+    canRead: true,
+    canEdit: true,
+  });
+  const methodId = randomUUID();
+  const value = {
+    id: methodId,
+    name: 'Print',
+    explanation: 'Global',
+    pricing: 'fixed' as const,
+    amount: '3.50',
+    assignment: 'manual' as const,
+    productIds: [],
+    tags: [],
+    tagMatch: 'any' as const,
+  };
+  try {
+    await core.transactions.run((tx) =>
+      core.tenants.createShop(tx, {
+        shopId: tenant,
+        shopDomain: actor.shop,
+        shopifyShopId: actor.shopId.split('/').at(-1),
+      }),
+    );
+    const methods = createMethodLibrary(core, { currency: async () => 'USD' });
+    assert.ok(methods.saveConfiguration);
+    assert.equal((await methods.saveConfiguration(actor, value, null, 'orphan-create')).kind, 'created');
+    const live = randomUUID();
+    const orphan = randomUUID();
+    const base = setup(methodId);
+    await core.transactions.run(async (tx) => {
+      for (const [configId, productId] of [
+        [live, '111'],
+        [orphan, '112'],
+      ] as const)
+        await core.configs.createConfig(tx, {
+          shopId: tenant,
+          configId,
+          externalProductId: productId,
+          draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+          draftValue: selectedProductDraft(
+            { ...base, product: { ...base.product, id: `gid://shopify/Product/${productId}` } },
+            source,
+          ),
+        });
+      await core.configs.markShopifyDeleted(tx, tenant, '112');
+    });
+    const before = await core.configs.getConfig(tenant, orphan);
+    assert.equal(
+      (await methods.saveConfiguration(actor, { ...value, name: 'Printing' }, '1', 'orphan-update')).kind,
+      'saved',
+    );
+    assert.equal((await core.configs.getConfig(tenant, live))?.draftVersion, '2');
+    assert.deepEqual(await core.configs.getConfig(tenant, orphan), before);
+    assert.equal(before?.draftVersion, '1');
+  } finally {
+    await core.close();
+  }
+});
+
 test('catalogue prices in a different currency never reinterpret existing draft amounts', () => {
   const id = randomUUID();
   const original = setup(id);

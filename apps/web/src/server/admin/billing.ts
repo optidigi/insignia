@@ -20,6 +20,16 @@ const monthlyPlans: ReadonlyMap<string, NonNullable<BillingView['plan']>> = new 
   ['insignia-pro', { name: 'Insignia Pro', monthlyAmount: '69.99' }],
 ]);
 
+async function freeProduct(
+  actor: AdminActor,
+  read: (actor: AdminActor) => Promise<string | null>,
+  deleted?: (actor: AdminActor, productNumber: string) => Promise<boolean>,
+): Promise<Pick<BillingView, 'freeProductId' | 'freeProductDeleted'>> {
+  const freeProductId = await read(actor);
+  if (freeProductId === null || !deleted) return { freeProductId };
+  return { freeProductId, freeProductDeleted: await deleted(actor, freeProductId) };
+}
+
 export function createMerchantBillingReader(ports: {
   appId: string;
   /** Shopify app handle of the running release profile (production and staging differ). */
@@ -30,6 +40,8 @@ export function createMerchantBillingReader(ports: {
   current(actor: AdminActor): Promise<void>;
   read(actor: AdminActor): Promise<BoundSubscription>;
   readFreeProduct?(actor: AdminActor): Promise<string | null>;
+  /** Stored #945 presence fact for the chosen Free product; never a Shopify read. */
+  readFreeProductDeleted?(actor: AdminActor, productNumber: string): Promise<boolean>;
 }): (actor: AdminActor) => Promise<BillingView> {
   return async (actor) => {
     await ports.current(actor);
@@ -97,9 +109,8 @@ export function createMerchantBillingReader(ports: {
         ...(recognized && { logoLater: projection.features.includes('m5.logo-later') }),
       }),
       ...((plan?.monthlyAmount === '0.00' || pendingPlan?.monthlyAmount === '0.00') &&
-        ports.readFreeProduct && {
-          freeProductId: await ports.readFreeProduct(actor),
-        }),
+        ports.readFreeProduct &&
+        (await freeProduct(actor, ports.readFreeProduct, ports.readFreeProductDeleted))),
       // The nominal Standard rate is known for the 30-day option.
       standardPrice:
         !snapshot || billingPeriod === 'ANNUAL' || (plan && plan.monthlyAmount !== '49.99')

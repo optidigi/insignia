@@ -20,6 +20,8 @@ export const BillingViewSchema = z.strictObject({
   /** Collecting artwork after checkout; absent when the store has no monthly plans. */
   logoLater: z.boolean().optional(),
   freeProductId: z.string().nullable().optional(),
+  /** The chosen Free product is marked deleted in Shopify (#945); a stored fact, not a live read. */
+  freeProductDeleted: z.boolean().optional(),
   standardPrice: z
     .strictObject({ amount: z.literal('49.99'), currency: z.literal('USD'), intervalDays: z.literal(30) })
     .nullable(),

@@ -396,6 +396,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       <s-button slot="secondary-actions" href="shopify://admin/products" target="_top">
         {t('products:actions.viewInShopify')}
       </s-button>
+      {billing.view?.freeProductDeleted === true && (
+        <s-banner tone="info">{t('products:freeProduct.deleted')}</s-banner>
+      )}
       {freeChoiceStatus === 'saved' && <s-banner tone="success">{t('products:freeProduct.saved')}</s-banner>}
       <s-modal id="choose-free-product-modal" heading={t('products:freeProduct.choose')}>
         <s-paragraph>{t('products:freeProduct.explanation')}</s-paragraph>

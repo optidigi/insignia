@@ -26,6 +26,8 @@ export function createWorkerReconciliation(input: {
   signingKeys?: { destroyExpired?(maximumRows?: number): Promise<number> };
   /** #466 B, absent when INSIGNIA_PUBLICATION_ABANDONMENT=off. */
   publicationAbandonment?: { runOnce(): Promise<unknown> };
+  /** #945, absent when INSIGNIA_PRODUCT_PRESENCE_SWEEP=off. */
+  productPresence?: { runOnce(): Promise<unknown> };
   clock?: () => Date;
 }) {
   let stopped = false;
@@ -126,17 +128,22 @@ export function createWorkerReconciliation(input: {
     { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.discoverChanges() },
     { errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE', run: () => input.purchases?.retryDiscoverySkips?.() },
   ]);
+  // #945: Shopify presence reads (up to 5 shops) get their own pass, so they never delay the maintenance above.
+  const presence = pass([{ errorClass: 'PRODUCT_PRESENCE_UNAVAILABLE', run: () => input.productPresence?.runOnce() }]);
   const runOnce = () => {
     if (stopped) return Promise.resolve();
     const currentMaintenance = maintenance();
-    if (!input.purchases) return currentMaintenance;
-    return Promise.all([currentMaintenance, purchases()]).then(() => {});
+    if (!input.purchases && !input.productPresence) return currentMaintenance;
+    const passes = [currentMaintenance];
+    if (input.purchases) passes.push(purchases());
+    if (input.productPresence) passes.push(presence());
+    return Promise.all(passes).then(() => {});
   };
   return {
     runOnce,
     async stop() {
       stopped = true;
-      await Promise.all([maintenance(), purchases()]);
+      await Promise.all([maintenance(), purchases(), presence()]);
     },
   };
 }

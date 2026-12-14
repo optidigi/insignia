@@ -10,10 +10,12 @@ const publishedProjection = sql`(p.operation_id IS NOT NULL AND p.status='activa
 const configsWithPublication = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id
     LEFT JOIN publication_operations p ON p.shop_id=c.shop_id AND p.config_id=c.config_id AND p.operation_id=c.effective_operation_id`;
 
-/** Database-only: whether any product of the tenant is published. No provider call, no catalog read. */
+/** Database-only: whether any product of the tenant is published. No provider call, no catalog read. A product
+ * marked as deleted in Shopify (#945) does not count. */
 export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): Promise<boolean> {
   const result = await sql<{ published: boolean }>`
-    SELECT EXISTS (SELECT 1 ${configsWithPublication} WHERE c.shop_id=${shopId} AND ${publishedProjection}) AS published
+    SELECT EXISTS (SELECT 1 ${configsWithPublication}
+      WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL AND ${publishedProjection}) AS published
   `.execute(db);
   return result.rows[0]?.published === true;
 }

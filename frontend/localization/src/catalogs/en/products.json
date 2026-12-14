@@ -5,7 +5,8 @@
     "confirm": "Use this product",
     "saved": "Free product selected.",
     "failed": "Could not select the Free product. Check the current plan and try again.",
-    "ownerRequired": "Only the store owner can choose the Free product."
+    "ownerRequired": "Only the store owner can choose the Free product.",
+    "deleted": "The product you chose for Free was deleted in Shopify. Choose another product."
   },
   "pageTitle": "Products",
   "actions": {

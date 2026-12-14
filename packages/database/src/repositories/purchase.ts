@@ -15,6 +15,7 @@ import type { Database } from '../client/database.js';
 import { sha256CanonicalJson } from '../hash/canonical.js';
 import { createPurchaseCursorRepository } from './purchase-cursors.js';
 import { createPurchaseListRepository } from './purchase-list.js';
+import { canonicalWebhookId, parseWebhookBody, WEBHOOK_ID_SOURCE_UNAVAILABLE } from './webhook-id.js';
 
 export type PurchaseReconciliationHint = {
   inboxId: string;
@@ -199,23 +200,6 @@ export function purchaseDesigns(record: Pick<PurchaseRecord, 'bindings'>) {
       group: item.group,
       ordered: ordered[position] ?? true,
     }));
-  });
-}
-function canonicalWebhookId(value: unknown): value is string {
-  return typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value) && BigInt(value) <= 18446744073709551615n;
-}
-const WEBHOOK_ID_SOURCE_UNAVAILABLE = 'WEBHOOK_ID_SOURCE_UNAVAILABLE';
-function parseWebhookBody(text: string) {
-  return JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) => {
-    // Node 24 preserves the numeric lexeme here, before any rounded Number is consumed.
-    // Object-valued/string identifiers bypass this primitive-only extraction and are checked by the caller.
-    if ((key === 'id' || key === 'order_id') && typeof value === 'number') {
-      const source = context?.source;
-      if (source === undefined) throw new Error(WEBHOOK_ID_SOURCE_UNAVAILABLE);
-      if (!canonicalWebhookId(source)) throw new Error('INVALID_WEBHOOK_ID_LITERAL');
-      return source;
-    }
-    return value;
   });
 }
 /**

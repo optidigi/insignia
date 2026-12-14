@@ -129,13 +129,18 @@ export function eligibilityDecisions(
 }
 
 /** `freeProductHolder` from the shop's product identity read (#945), timed as its own editor-read span. Only
- * Shopify's answer of no such product is null; a failed read rejects, which the decision treats as held. */
+ * Shopify's answer of no such product is null; a failed read rejects, which the decision treats as held.
+ * A product whose setup is already marked as deleted in Shopify (`markedDeleted`, database-only) is answered
+ * null without the identity read; a failed mark read rejects like a failed identity read. Both stay lazy. */
 export function freeProductHolderRead(
   identity: (productId: string) => Promise<CatalogProductIdentity>,
+  markedDeleted?: (productNumber: string) => Promise<boolean>,
 ): (productNumber: string) => Promise<FreeProductHolder> {
-  return (productNumber) =>
-    configStage('free-product-read', async () => {
+  return async (productNumber) => {
+    if (markedDeleted && (await markedDeleted(productNumber))) return null;
+    return configStage('free-product-read', async () => {
       const { product } = await identity(`gid://shopify/Product/${productNumber}`);
       return product === null ? null : { title: product.title?.trim() || null };
     });
+  };
 }

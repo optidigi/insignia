@@ -140,7 +140,7 @@ async function snapshotGenericScope(tx: Transaction<Database>, id: string) {
   if (available) await sql`SELECT public.snapshot_generic_uninstall_scope(${id}::uuid)`.execute(tx);
 }
 
-type Locked = {
+export type LockedShopifyReceipt = {
   inbox: {
     id: string;
     payload: Buffer;
@@ -162,7 +162,8 @@ type Locked = {
   };
 };
 
-async function lockById(tx: Transaction<Database>, id: string): Promise<Locked | null> {
+/** Locks the receipt's inbox row, then reads its routing. */
+export async function lockById(tx: Transaction<Database>, id: string): Promise<LockedShopifyReceipt | null> {
   const inbox = await tx
     .selectFrom('inbox_messages')
     .select(['id', 'payload', 'payload_sha256', 'erasure_state', 'shop_id', 'installation_generation', 'state'])
@@ -203,7 +204,7 @@ async function lockQueueById(
   return null;
 }
 
-async function payloadUsable(tx: Transaction<Database>, id: string): Promise<boolean> {
+export async function payloadUsable(tx: Transaction<Database>, id: string): Promise<boolean> {
   // Re-evaluate database wall time AFTER obtaining any row lock. Transaction
   // start time and a value projected before a lock wait are insufficient.
   const result = await tx
@@ -218,9 +219,10 @@ async function payloadUsable(tx: Transaction<Database>, id: string): Promise<boo
   return result?.usable === true;
 }
 
-async function resolveLocked(
+/** The receipt's tenant and installation, under the inbox lock; may bind a first-install receipt. */
+export async function resolveLocked(
   tx: Transaction<Database>,
-  locked: Locked,
+  locked: LockedShopifyReceipt,
 ): Promise<{
   shopId: string | null;
   generation: string | null;
@@ -318,7 +320,7 @@ async function resolveLocked(
   return { shopId: current.shop_id, generation: current.current_generation, resolution: 'resolved' };
 }
 
-function assertSame(locked: Locked, input: VerifiedShopifyDelivery, hash: string, body: Buffer): void {
+function assertSame(locked: LockedShopifyReceipt, input: VerifiedShopifyDelivery, hash: string, body: Buffer): void {
   if (
     locked.routing.shop_domain !== input.shopDomain ||
     locked.routing.delivery_id !== input.deliveryId ||

@@ -2093,6 +2093,7 @@ export const adminParameterContracts = {
   'products:filter.products': {},
   'products:freeProduct.choose': {},
   'products:freeProduct.confirm': {},
+  'products:freeProduct.deleted': {},
   'products:freeProduct.explanation': {},
   'products:freeProduct.failed': {},
   'products:freeProduct.ownerRequired': {},
