@@ -104,17 +104,26 @@ test('Free: no notice while a live product holds Free, nor when this product is 
   assert.equal(await notice(f.page).count(), 0);
 });
 
-test('a paid plan shows no Free notice', { timeout: 30000 }, async (t) => {
+test('a paid plan shows no Free notice, even with a pending change to Free', { timeout: 30000 }, async (t) => {
   const { freeProductId: _id, freeProductDeleted: _deleted, ...rest } = freePlan({ freeProductId: null });
-  const { f, billingReads } = await openPublished(t, () => ({
-    ...rest,
-    plan: { name: 'Insignia Standard', monthlyAmount: '49.99' },
-    productionTools: false,
-    logoLater: false,
-  }));
+  const standard = { ...rest, plan: { name: 'Insignia Standard', monthlyAmount: '49.99' } };
+  let billing: BillingView = standard;
+  const { f, billingReads } = await openPublished(t, () => billing);
   await settled(f.page, billingReads);
   assert.equal(await notice(f.page).count(), 0);
   assert.equal(await f.page.getByRole('button', { name: 'Choose this product for Free' }).count(), 0);
+  // Billing carries the Free choice for a pending move to Free, but checkout follows the current plan, which still
+  // lets every published product be ordered with a customization.
+  billing = {
+    ...standard,
+    pendingChange: true,
+    pendingPlan: { name: 'Insignia Free', monthlyAmount: '0.00' },
+    freeProductId: null,
+  };
+  billingReads.count = 0;
+  await f.page.reload();
+  await settled(f.page, billingReads);
+  assert.equal(await notice(f.page).count(), 0);
 });
 
 test('Free: choosing from the notice, confirmed once, makes this the Free product', { timeout: 30000 }, async (t) => {

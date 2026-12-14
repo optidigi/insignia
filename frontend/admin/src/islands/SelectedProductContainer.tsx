@@ -89,6 +89,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   const knownFreeProduct = useRef<string | null | undefined>(undefined);
   /** Whether the Free choice the page last read is marked deleted in Shopify (#945). */
   const knownFreeProductDeleted = useRef(false);
+  /** The current plan, not a pending one, is Free (the same test the Billing reader uses). */
+  const currentPlanFree = useRef(false);
   /** The last choice came from the not-chosen notice of a published product, not from a publish refusal. */
   const chosenFromNotice = useRef(false);
   const [followUntil, setFollowUntil] = useState(0);
@@ -437,6 +439,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   if (billing.view) {
     knownFreeProduct.current = billing.view.freeProductId;
     knownFreeProductDeleted.current = billing.view.freeProductDeleted === true;
+    currentPlanFree.current = billing.view.plan?.monthlyAmount === '0.00';
   }
   /** The Free choice the page last read (Billing, store owner on Free), sent as the compare-and-set expectation. */
   const expectedFreeProduct = knownFreeProduct.current;
@@ -450,10 +453,13 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
     typeof expectedFreeProduct === 'string' && expectedFreeProduct !== productNumber && !knownFreeProductDeleted.current;
   /** Free, and this published product isn't the Free product while the slot is free or held by a product marked
    * deleted in Shopify (§6.6): nothing to publish, so the editor offers the choice itself. A live holder is the
-   * publish refusal's case, except right after a choice found one chosen meanwhile. Paid plans read no Free fields. */
+   * publish refusal's case, except right after a choice found one chosen meanwhile. Only the current plan decides
+   * checkout, so a paid plan with a pending move to Free (whose Billing view also carries the Free choice) shows none;
+   * it can choose ahead from the Products list. Paid plans read no Free fields. */
   const freeNotChosen =
     !freeProductTaken &&
     freeChoice !== 'chosen' &&
+    currentPlanFree.current &&
     expectedFreeProduct !== undefined &&
     expectedFreeProduct !== productNumber &&
     !!view?.config?.publication.activeRevisionId &&
