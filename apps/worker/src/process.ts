@@ -124,9 +124,9 @@ const HEALTH_CLOSE_TIMEOUT_MS = 5_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
 
 /** pg-boss 12.41 emits `error` for failures it heals itself: a worker's failed fetch (it polls again), a failed
- * maintenance or supervise pass (its timer runs it again), an idle pool client the server dropped (the pool opens a
- * new one) and a lost LISTEN connection (it reconnects after 1-30 s). Exiting on each would churn the worker, so a
- * fault is probed instead. The first probe waits 5 s, long enough for the pool to replace a dropped connection and a
+ * maintenance or supervise pass (its timer runs it again) and an idle pool client the server dropped (the pool opens
+ * a new one). `useListenNotify` stays off, so there is no LISTEN connection to lose. Exiting on each would churn the
+ * worker, so a fault is probed instead. The first probe waits 5 s, long enough for the pool to replace a dropped connection and a
  * worker to poll again; later probes follow at the same interval. A fault still failing its probe after 45 s has
  * outlasted a Postgres restart or failover and is taken as lasting: the worker exits 1 so Docker restarts it. */
 const QUEUE_FAULT_PROBE_INTERVAL_MS = 5_000;
