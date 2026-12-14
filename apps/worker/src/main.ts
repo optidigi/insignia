@@ -100,8 +100,8 @@ if (process.argv.includes('--diagnostic')) {
         })
       : undefined;
   const reportFailure = createWorkerFailureReporter({ core, logger: queue.observability.logger });
-  // #945: on unless INSIGNIA_PRODUCT_PRESENCE_SWEEP=off; an unknown value is a startup error. One read-only
-  // presence query per shop with the offline token (spec §6.1 offline-token exception).
+  // #945: on unless INSIGNIA_PRODUCT_PRESENCE_SWEEP=off; an unknown value is a startup error. One ordinary
+  // read-only presence query per shop with the shop's offline token (spec §6.5.1).
   const productPresence = createWorkerProductPresence({
     core,
     env: process.env,
