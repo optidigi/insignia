@@ -190,3 +190,26 @@ test('Home and the editor learn until when a new store is preparing from the che
   preparation.clear('shop:1');
   assert.equal(preparation.readyAt('shop:1'), null, 'A fresh release record means the Functions block');
 });
+
+test('creation starting records a provisional ready time, never earlier than the real one, until it reads back', () => {
+  const started = Date.parse('2026-12-13T16:44:00Z');
+  let now = started;
+  const preparation = createStorePreparation(() => now);
+  preparation.creating('shop:1');
+  const provisional = Date.parse(preparation.readyAt('shop:1') ?? '');
+  // Shopify's createdAt comes after creation starts; the provisional time errs later by a margin.
+  assert.equal(provisional, started + 30 * 60_000 + 5 * 60_000);
+  now += 20_000;
+  preparation.record('shop:1', { state: 'CREATED', readyAt: '2026-12-13T17:14:27.000Z' });
+  assert.equal(preparation.readyAt('shop:1'), '2026-12-13T17:14:27.000Z', 'The read-back time replaces it');
+
+  // A creation that stops or cannot be read leaves no provisional promise behind; a known time stays.
+  for (const state of ['STOPPED', 'UNREAD', 'OWNER_ACTION_REQUIRED'] as const) {
+    preparation.clear('shop:2');
+    preparation.creating('shop:2');
+    preparation.record('shop:2', { state });
+    assert.equal(preparation.readyAt('shop:2'), null, state);
+  }
+  preparation.record('shop:1', { state: 'STOPPED' });
+  assert.equal(preparation.readyAt('shop:1'), '2026-12-13T17:14:27.000Z');
+});

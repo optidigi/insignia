@@ -197,3 +197,39 @@ test('a draft write that finds the store still waiting says until when, from the
   s.clock.now += 20 * 60_000;
   assert.deepEqual(await run(s, 'draft'), { state: 'DEFERRED' });
 });
+
+test('only an actual creation announces itself, after confirmation and before its first write', async () => {
+  const s = store();
+  const events: string[] = [];
+  const draft = () =>
+    ensureStoreFunctions({
+      tenant,
+      expected,
+      transport: s.transport,
+      clock: () => new Date(s.clock.now),
+      verifyAuthority: async () => new Date(s.clock.now + 25_000),
+      mode: 'draft',
+      confirmCreation: async () => {
+        events.push('confirmed');
+        return true;
+      },
+      onCreating: () => events.push(`creating after ${s.writes.length} writes`),
+    });
+  await draft();
+  assert.deepEqual(events, ['confirmed', 'creating after 0 writes']);
+  await draft();
+  assert.equal(events.length, 2, 'Existing deployments are not a creation');
+  const blocking = store({ transform: true, validation: true });
+  let announced = false;
+  await ensureStoreFunctions({
+    tenant,
+    expected,
+    transport: blocking.transport,
+    clock: () => new Date(blocking.clock.now),
+    verifyAuthority: async () => new Date(blocking.clock.now + 25_000),
+    onCreating: () => {
+      announced = true;
+    },
+  });
+  assert.equal(announced, false);
+});

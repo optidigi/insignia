@@ -451,6 +451,7 @@ export function createProductionAdminServices(
         },
         active,
         grant,
+        onCreating: () => storePreparation.creating(key),
         async authenticateFresh() {
           const request = authenticatedRequests.get(actor);
           return request ? services.authenticate(request, { fresh: true }) : null;

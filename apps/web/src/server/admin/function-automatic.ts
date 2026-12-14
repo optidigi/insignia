@@ -54,6 +54,8 @@ export async function ensureStoreFunctions(input: {
   /** Called once, only when a creation write is needed, before it: confirms the staff member with a fresh
    * online exchange (a draft write's own authority may be reused). False or a throw creates nothing. */
   confirmCreation?: () => Promise<boolean>;
+  /** Called once, only when creation is about to write (after any confirmation): the wait starts about now. */
+  onCreating?: () => void;
 }): Promise<AutomaticFunctionResult> {
   let owned: Awaited<ReturnType<ReturnType<typeof createFunctionOwnershipReconciler>['readDeployments']>>;
   try {
@@ -115,6 +117,11 @@ export async function ensureStoreFunctions(input: {
   )
     return { state: 'OWNER_ACTION_REQUIRED' };
   if (input.confirmCreation && !(await input.confirmCreation().catch(() => false))) return { state: 'UNREAD' };
+  try {
+    input.onCreating?.();
+  } catch {
+    /* Announcing never changes creation. */
+  }
   const result = await provisionOwnedFunctions({
     tenant: input.tenant,
     expected: input.expected,

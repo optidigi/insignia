@@ -1,6 +1,7 @@
 import {
   createPublicationAdminHttpTransport,
   type ExpectedFunctionOwnership,
+  FUNCTION_BLOCKING_WAIT_MS,
   type PublicationAdminTransport,
   type PublicationTenant,
 } from '@insignia/shopify';
@@ -51,6 +52,8 @@ export async function runStoreFunctions(input: {
   grant(actor: AdminActor): Grant;
   /** A fresh online exchange and installation read for the actor's own request. */
   authenticateFresh(): Promise<AdminActor | null>;
+  /** Creation is about to write: see `ensureStoreFunctions`. */
+  onCreating?(): void;
   transportFor?(credentials: Credentials): PublicationAdminTransport;
   now?: () => number;
 }): Promise<AutomaticFunctionResult> {
@@ -91,6 +94,7 @@ export async function runStoreFunctions(input: {
       return new Date(Math.min(now() + 25_000, current.expiresAtMs - 30_000, authority.expiresAtMs));
     },
     mode: input.mode,
+    ...(input.onCreating ? { onCreating: input.onCreating } : {}),
     ...(input.mode === 'draft'
       ? {
           async confirmCreation() {
@@ -128,24 +132,34 @@ export function storeFunctionsStatus(result: AutomaticFunctionResult): StoreFunc
 export const draftCheckSettled = (result: AutomaticFunctionResult): boolean =>
   result.state !== 'STOPPED' && result.state !== 'UNREAD';
 
+/** How much later than creation start + the wait a provisional time is: Shopify's `createdAt` comes after creation
+ * starts, and creation's writes each run within a 30-second authority window, so this errs later, never earlier. */
+export const PROVISIONAL_READY_MARGIN_MS = 5 * 60_000;
+
 /**
  * Until when a new store is preparing (spec §6.2), as this process last learned it from the Function checks
  * that draft writes and publishes already make, so Home and the editor can say so before a publish without
- * any Shopify read. A check that learns nothing (unreadable, stopped) keeps what is known; blocking
- * Functions, a fresh release record or a store only the owner can fix show nothing. A restart forgets it
- * until the next draft write or publish checks the store again. Keyed by shop and installation generation.
+ * any Shopify read. When creation starts, a provisional time (start + wait + margin) stands in until creation
+ * reads back Shopify's `createdAt`; a creation that stops or cannot be read leaves none behind. Otherwise a
+ * check that learns nothing (unreadable, stopped) keeps what is known; blocking Functions, a fresh release
+ * record or a store only the owner can fix show nothing. A restart forgets it until the next draft write or
+ * publish checks the store again. Keyed by shop and installation generation.
  */
 export function createStorePreparation(now: () => number = Date.now) {
-  const until = new Map<string, number>();
+  const until = new Map<string, { at: number; provisional: boolean }>();
   return {
+    /** Creation is about to write for this store. */
+    creating(key: string) {
+      until.set(key, { at: now() + FUNCTION_BLOCKING_WAIT_MS + PROVISIONAL_READY_MARGIN_MS, provisional: true });
+    },
     record(key: string, result: AutomaticFunctionResult) {
       switch (result.state) {
         case 'CREATED':
         case 'WAITING':
         case 'DEFERRED': {
           const at = Date.parse(result.readyAt ?? '');
-          if (Number.isFinite(at)) until.set(key, at);
-          else if (result.state !== 'DEFERRED') until.delete(key);
+          if (Number.isFinite(at)) until.set(key, { at, provisional: false });
+          else if (result.state !== 'DEFERRED' || until.get(key)?.provisional) until.delete(key);
           return;
         }
         case 'PRESENT':
@@ -155,6 +169,7 @@ export function createStorePreparation(now: () => number = Date.now) {
           return;
         case 'UNREAD':
         case 'STOPPED':
+          if (until.get(key)?.provisional) until.delete(key);
           return;
       }
     },
@@ -163,13 +178,13 @@ export function createStorePreparation(now: () => number = Date.now) {
     },
     /** The ISO time a publish can turn blocking on, or null once it has passed or nothing is known. */
     readyAt(key: string): string | null {
-      const at = until.get(key);
-      if (at === undefined) return null;
-      if (now() >= at) {
+      const known = until.get(key);
+      if (known === undefined) return null;
+      if (now() >= known.at) {
         until.delete(key);
         return null;
       }
-      return new Date(at).toISOString();
+      return new Date(known.at).toISOString();
     },
   };
 }

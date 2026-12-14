@@ -399,9 +399,10 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   const saveReceived = new Promise<void>((resolve) => {
     announceSave = resolve;
   });
+  let storePreparingUntil = scenario.storePreparingUntil;
   function view() {
     const read = selectedConfigView(currentDraft, version, exists, state, published);
-    return scenario.storePreparingUntil ? { ...read, storePreparingUntil: scenario.storePreparingUntil } : read;
+    return storePreparingUntil ? { ...read, storePreparingUntil } : read;
   }
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
@@ -535,6 +536,10 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
   return {
     page,
     open,
+    /** Later reads name a new store's Function wait, as once background creation has started. */
+    setStorePreparingUntil(value: string | undefined) {
+      storePreparingUntil = value;
+    },
     mutations,
     reconciliations,
     read: () => currentDraft,
