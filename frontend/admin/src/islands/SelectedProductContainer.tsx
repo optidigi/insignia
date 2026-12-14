@@ -443,6 +443,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   /** Free's one live product is held by another product: the refused publish (422), or the publish the saved view
    * made ineligible (adapter.publish turns that into the same rejection). It has its own banner, with its ways out. */
   const freeProductTaken = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
+  /** The refusal a banner is explaining: a review state in the write-state banner says something else instead. */
+  const refusalShown = reviewInBanner ? null : rejected;
   const productNumber = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
   // A publish accepted on Free records this product as the Free choice in its own transaction (§6.6), whatever the
   // slot held before (a live holder refuses the publish). Its answer says nothing about Free, so the editor takes this
@@ -530,8 +532,9 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   }, [freeChoice]);
   useEffect(() => {
     // A refused write changes nothing on the canvas, so show its explanation where the merchant is: bring the banner
-    // into view and move focus to it, after the closing review has returned focus to its trigger.
-    if (!rejected) return;
+    // into view, then move focus to it. Focus is best effort: it waits two frames for an in-page review to close, but a
+    // review the Shopify host owns closes outside this frame on its own schedule.
+    if (!refusalShown) return;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         refusalNotice.current?.scrollIntoView({ block: 'start' });
@@ -539,7 +542,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [rejected]);
+  }, [refusalShown]);
   async function retry() {
     if (!client.current) return;
     const owned = client.current;
@@ -908,7 +911,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
         </s-banner>
       )}
       {freeProductTaken && rejected && (
-        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice="">
+        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
           <s-banner tone={configRejectionTone(rejected)}>
             <s-stack gap="small-200">
               <s-paragraph>{freeProductTakenText(t, freeProductTitle)}</s-paragraph>
@@ -964,11 +967,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
         </s-modal>
       )}
       {(remote !== 'idle' || reviewInBanner) && !freeProductTaken && (
-        <div
-          ref={rejected ? refusalNotice : undefined}
-          tabIndex={rejected ? -1 : undefined}
-          data-refusal-notice={rejected ? '' : undefined}
-        >
+        <div ref={refusalNotice} tabIndex={-1} data-refusal-notice={refusalShown ? '' : undefined}>
           <s-banner
             tone={
               publicationProgressing && !reviewInBanner
