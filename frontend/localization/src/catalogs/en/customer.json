@@ -85,6 +85,7 @@
     "processingTimeout": "Checking artwork is taking longer than expected. Try again.",
     "inspectionRejected": "This image was rejected. Choose a supported static image.",
     "dimensionsTooLarge": "This image is too large (max {{maxEdgePx}} px per side and {{maxMegapixels}} megapixels). Resize it and try again.",
+    "tooLargeToProcess": "This image is too large to check. Resize it and try again.",
     "artworkExpired": "This artwork has expired. Upload it again.",
     "sessionLimited_one": "Too many new customization sessions from your network. Try again in {{count}} minute.",
     "sessionLimited_other": "Too many new customization sessions from your network. Try again in {{count}} minutes.",

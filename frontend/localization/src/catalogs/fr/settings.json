@@ -566,6 +566,7 @@
       "customer_artwork_processingTimeout": "La vérification prend plus de temps que prévu. Réessayez.",
       "customer_artwork_inspectionRejected": "Cette image a été refusée. Choisissez une image statique prise en charge.",
       "customer_artwork_dimensionsTooLarge": "Image trop grande",
+      "customer_artwork_tooLargeToProcess": "Image trop grande pour être vérifiée",
       "customer_artwork_artworkExpired": "Ce fichier a expiré. Envoyez-le à nouveau.",
       "customer_artwork_sessionLimited": "Message en cas de trop nombreuses sessions",
       "customer_artwork_uploadRateLimited": "Message de limite d’envoi atteinte",

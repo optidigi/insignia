@@ -31,8 +31,9 @@ export type DesignerModal =
 /**
  * `session-limited`: the per-visitor session limit refused the session the upload needs (#348).
  * `rate-limited`: the owner's artwork upload quota is used up until its Retry-After (#337).
+ * `too-large-to-process`: within the pixel limits, but the server ran out of memory checking it; a smaller file helps.
  */
-export type UploadFailureReason = 'file-too-large' | 'unsupported-file-type' | 'read-failed' | 'upload-failed' | 'processing-failed' | 'processing-timeout' | 'inspection-rejected' | 'dimensions-too-large' | 'artwork-expired' | 'session-limited' | 'rate-limited';
+export type UploadFailureReason = 'file-too-large' | 'unsupported-file-type' | 'read-failed' | 'upload-failed' | 'processing-failed' | 'processing-timeout' | 'inspection-rejected' | 'dimensions-too-large' | 'too-large-to-process' | 'artwork-expired' | 'session-limited' | 'rate-limited';
 
 export type UploadState =
   | { kind: 'idle' }

@@ -2386,6 +2386,7 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_artwork_samples': {},
   'settings:translations.fields.customer_artwork_selectedPreviewFailed': {},
   'settings:translations.fields.customer_artwork_sessionLimited': {},
+  'settings:translations.fields.customer_artwork_tooLargeToProcess': {},
   'settings:translations.fields.customer_artwork_unavailable': {},
   'settings:translations.fields.customer_artwork_uploadArtworkFile': {},
   'settings:translations.fields.customer_artwork_uploadErrorTitle': {},

@@ -1009,13 +1009,15 @@ for (const [phase, status, reason] of [
   assert.equal(app.state.modal.kind, 'artwork');
 });
 
-test('an upload rejected for its pixel size reports its own reason only for that 422 (#445)', async () => {
+test('an upload rejected for its pixel size or decode memory reports its own reason only for that 422 (#445)', async () => {
   for (const [error, reason] of [
     [{ status: 422, reason: 'DIMENSIONS_TOO_LARGE' }, 'dimensions-too-large'],
+    [{ status: 422, reason: 'TOO_LARGE_TO_PROCESS' }, 'too-large-to-process'],
     [{ status: 422, reason: 'SOMETHING_ELSE' }, 'inspection-rejected'],
     [{ status: 422 }, 'inspection-rejected'],
     // Only a processing rejection is about the image; a 503 never says it is too large.
     [{ status: 503, reason: 'DIMENSIONS_TOO_LARGE' }, 'processing-failed'],
+    [{ status: 503, reason: 'TOO_LARGE_TO_PROCESS' }, 'processing-failed'],
   ] as const) {
     const app = harness({ artwork: { upload: async (_file, request) => { request.onProgress?.('processing'); throw Object.assign(Error('private provider detail'), error); } }, cart: { commit: async () => { throw Error('unused'); } } });
     app.dispatch({ type: 'step-selected', step: 0 });

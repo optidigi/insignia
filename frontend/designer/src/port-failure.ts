@@ -37,9 +37,10 @@ export interface PortFailure {
   /**
    * `CART_LINES`: `CAPACITY_EXCEEDED` over 200 cart lines rather than the signed set (#335). `SESSION_QUOTA`:
    * `RATE_LIMITED` because a lifetime quota of the buyer session is exhausted (#371). `DIMENSIONS_TOO_LARGE`: a 422
-   * upload whose image is over the pixel limit (#445).
+   * upload whose image is over the pixel limit (#445). `TOO_LARGE_TO_PROCESS`: a 422 upload within the pixel limits
+   * that needed more memory to check than the inspector allows.
    */
-  reason?: 'CART_LINES' | 'SESSION_QUOTA' | 'DIMENSIONS_TOO_LARGE';
+  reason?: 'CART_LINES' | 'SESSION_QUOTA' | 'DIMENSIONS_TOO_LARGE' | 'TOO_LARGE_TO_PROCESS';
   /** `CART_REJECTED`: Shopify's 422 (stock or limit), and its own explanation as plain text. */
   stock?: true;
   /** `CART_REJECTED` after compensation removed the added lines: the cart is unchanged and Shopify's `detail` is withheld. */
@@ -78,6 +79,7 @@ export function portFailure(error: unknown): PortFailure {
     ...(known === 'CAPACITY_EXCEEDED' && cartLines ? { reason: 'CART_LINES' as const } : {}),
     ...(known === 'RATE_LIMITED' && reason('SESSION_QUOTA') ? { reason: 'SESSION_QUOTA' as const } : {}),
     ...(status === 422 && reason('DIMENSIONS_TOO_LARGE') ? { reason: 'DIMENSIONS_TOO_LARGE' as const } : {}),
+    ...(status === 422 && reason('TOO_LARGE_TO_PROCESS') ? { reason: 'TOO_LARGE_TO_PROCESS' as const } : {}),
     ...(rejected && field(error, 'stock') === true ? { stock: true as const } : {}),
     ...(rejected && (field(error, 'undone') === 'stock' || field(error, 'undone') === 'unconfirmed')
       ? { undone: field(error, 'undone') as 'stock' | 'unconfirmed' }

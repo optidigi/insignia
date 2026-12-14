@@ -114,8 +114,10 @@ export function createArtworkUpload(input: {
       if (status.state === 'REJECTED')
         throw Object.assign(
           new Error('Artwork was rejected by inspection. Choose a supported, static image.'),
-          // Only the one reason the buyer can act on crosses; any other rejection stays the generic 422.
-          status.rejection === 'DIMENSIONS_TOO_LARGE' ? { status: 422, reason: status.rejection } : { status: 422 },
+          // Only the reasons the buyer can act on cross; any other rejection stays the generic 422.
+          status.rejection === 'DIMENSIONS_TOO_LARGE' || status.rejection === 'TOO_LARGE_TO_PROCESS'
+            ? { status: 422, reason: status.rejection }
+            : { status: 422 },
         );
       if (
         status.state === 'DELETED' ||

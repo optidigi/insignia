@@ -113,6 +113,7 @@ export const customerWordingLabels = {
   'customer:artwork.processingTimeout': 'settings:translations.fields.customer_artwork_processingTimeout',
   'customer:artwork.inspectionRejected': 'settings:translations.fields.customer_artwork_inspectionRejected',
   'customer:artwork.dimensionsTooLarge': 'settings:translations.fields.customer_artwork_dimensionsTooLarge',
+  'customer:artwork.tooLargeToProcess': 'settings:translations.fields.customer_artwork_tooLargeToProcess',
   'customer:artwork.artworkExpired': 'settings:translations.fields.customer_artwork_artworkExpired',
   'customer:artwork.sessionLimited': 'settings:translations.fields.customer_artwork_sessionLimited',
   'customer:artwork.uploadRateLimited': 'settings:translations.fields.customer_artwork_uploadRateLimited',

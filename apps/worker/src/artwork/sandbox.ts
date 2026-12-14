@@ -8,13 +8,23 @@ import { ArtworkInspectionError } from './errors.js';
 import { inspectionRuntimeMounts } from './runtime-mounts.js';
 
 const directory = dirname(fileURLToPath(import.meta.url));
+/**
+ * Per-job cgroup memory, tuned from valid fixtures at the 40 MP limit (spec §12.2). The worst measured
+ * valid input, a 16-bit RGBA interlaced PNG, peaks at about 488 MiB; progressive CMYK JPEG at about 465 MiB.
+ */
+export const ARTWORK_JOB_MEMORY_MAX_MIB = 768;
 /** Linux-only: no unisolated fallback. Each job gets a cgroup and fresh network/mount/PID namespaces. */
 export async function runArtworkSandbox(
   entry: 'child.js' | 'isolation-probe.js',
   input: Uint8Array,
   signal?: AbortSignal,
+  /** Tests only: a smaller memory budget. It can never raise the production one. */
+  limits: { memoryMaxMiB?: number } = {},
 ): Promise<Buffer> {
   if (signal?.aborted) throw new ArtworkInspectionError('ABORTED', 'Artwork inspection aborted');
+  const memoryMaxMiB = limits.memoryMaxMiB ?? ARTWORK_JOB_MEMORY_MAX_MIB;
+  if (!Number.isSafeInteger(memoryMaxMiB) || memoryMaxMiB < 64 || memoryMaxMiB > ARTWORK_JOB_MEMORY_MAX_MIB)
+    throw new ArtworkInspectionError('UNAVAILABLE', 'Invalid artwork sandbox memory budget');
   const packageRoot = resolve(directory, '../..');
   const unit = `insignia-artwork-${randomUUID()}`;
   let mounts: string[];
@@ -34,7 +44,7 @@ export async function runArtworkSandbox(
     '--wait',
     '--pipe',
     `--unit=${unit}`,
-    '--property=MemoryMax=256M',
+    `--property=MemoryMax=${memoryMaxMiB}M`,
     '--property=MemorySwapMax=0',
     '--property=OOMPolicy=kill',
     '--property=CPUQuota=100%',
@@ -156,11 +166,27 @@ export async function runArtworkSandbox(
         if (!failure && started) {
           const { stdout } = await promisify(execFile)(
             '/usr/bin/systemctl',
-            ['--user', 'show', `${unit}.service`, '--property=Result', '--property=ExecMainStatus'],
+            [
+              '--user',
+              'show',
+              `${unit}.service`,
+              '--property=Result',
+              '--property=ExecMainStatus',
+              '--property=ManagedOOMKills',
+            ],
             { env, timeout: 1000 },
           );
-          if (
-            /^Result=(oom-kill|timeout)$/m.test(stdout) ||
+          // Result=oom-kill comes from the unit's memory.events, so it also counts a host-wide or ancestor-slice OOM.
+          // Valid images inside the pixel limits fit this budget with margin, so it is almost always this file at
+          // this budget (host memory pressure is rare on the inspector host): tell the buyer to make it smaller,
+          // not that it is broken. A systemd-oomd kill is counted separately and is host pressure, so it is
+          // retryable; an unset counter reads 2^64-1 (20 digits) and is ignored.
+          if (/^Result=oom-kill$/m.test(stdout))
+            failure = /^ManagedOOMKills=[1-9]\d{0,18}$/m.test(stdout)
+              ? new ArtworkInspectionError('UNAVAILABLE', 'Artwork inspection host memory pressure')
+              : new ArtworkInspectionError('REJECTED', 'Artwork inspection memory limit', 'TOO_LARGE_TO_PROCESS');
+          else if (
+            /^Result=timeout$/m.test(stdout) ||
             (/^Result=signal$/m.test(stdout) && /^ExecMainStatus=24$/m.test(stdout)) ||
             (/^Result=exit-code$/m.test(stdout) && /^ExecMainStatus=152$/m.test(stdout))
           ) {

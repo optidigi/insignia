@@ -341,6 +341,11 @@ describe('private artwork lifecycle at the application seam', () => {
       { reason: 'DIMENSIONS_TOO_LARGE' },
       'DIMENSIONS_TOO_LARGE',
     ],
+    [
+      'an image too heavy to decode within the memory budget keeps its own reason',
+      { reason: 'TOO_LARGE_TO_PROCESS' },
+      'TOO_LARGE_TO_PROCESS',
+    ],
     ['any other policy failure keeps the generic reason', {}, 'INSPECTION_REJECTED'],
     ['an unknown reason is never stored as given', { reason: 'SOMETHING_ELSE' }, 'INSPECTION_REJECTED'],
   ] as const)('%s', async (_label, extra, expected) => {

@@ -565,6 +565,7 @@
       "customer_artwork_processingTimeout": "Die Prüfung dauert länger als erwartet. Versuchen Sie es erneut.",
       "customer_artwork_inspectionRejected": "Dieses Bild wurde abgelehnt. Wählen Sie ein unterstütztes statisches Bild.",
       "customer_artwork_dimensionsTooLarge": "Bild zu groß",
+      "customer_artwork_tooLargeToProcess": "Bild zu groß für die Prüfung",
       "customer_artwork_artworkExpired": "Diese Datei ist abgelaufen. Laden Sie sie erneut hoch.",
       "customer_artwork_sessionLimited": "Meldung bei zu vielen Sitzungen",
       "customer_artwork_uploadRateLimited": "Meldung bei erreichtem Upload-Limit",

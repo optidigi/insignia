@@ -105,7 +105,7 @@ test('oversize, inspection rejection and cancelled uploads never expose a previe
   assert.equal(calls, prior);
 });
 
-test('a pixel-limit rejection carries its reason to the caller; other rejections do not (#445)', async () => {
+test('a pixel-limit or memory-limit rejection carries its reason to the caller; other rejections do not', async () => {
   const flow = (status: Record<string, unknown>) =>
     createArtworkUpload({
       api: async (path) =>
@@ -120,13 +120,11 @@ test('a pixel-limit rejection carries its reason to the caller; other rejections
       pause: async () => {},
     });
   const file = () => new File(['abc'], 'image.png', { type: 'image/png' });
-  await assert.rejects(
-    flow({ rejection: 'DIMENSIONS_TOO_LARGE' }).upload(file(), () => {}),
-    {
-      status: 422,
-      reason: 'DIMENSIONS_TOO_LARGE',
-    },
-  );
+  for (const reason of ['DIMENSIONS_TOO_LARGE', 'TOO_LARGE_TO_PROCESS'])
+    await assert.rejects(
+      flow({ rejection: reason }).upload(file(), () => {}),
+      { status: 422, reason },
+    );
   for (const rejection of ['INSPECTION_REJECTED', 'UPLOAD_MISSING', null, 7, undefined])
     await assert.rejects(
       flow({ rejection }).upload(file(), () => {}),
