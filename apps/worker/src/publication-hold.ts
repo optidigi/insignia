@@ -1,7 +1,7 @@
 import { type DurableCore, OperatorCommandError } from '@insignia/database';
 
 type Operator = Pick<ReturnType<DurableCore['publicationHoldOperator']['create']>, 'inspect' | 'restore' | 'resolve'>;
-export const PUBLICATION_HOLD_USAGE = `usage:
+const PUBLICATION_HOLD_USAGE = `usage:
   insignia-publication-hold inspect --shop <shopId> --config <configId>
   insignia-publication-hold restore --shop <shopId> --config <configId> --operation <id> --inspect-digest <digest> --command-key <key> --confirm
   insignia-publication-hold resolve --shop <shopId> --config <configId> --operation <id> --command-key <key> --confirm`;
@@ -19,7 +19,7 @@ type Flag = (typeof FLAGS)[number];
 type Parsed = { command: 'inspect' | 'restore' | 'resolve'; values: Partial<Record<Flag, string>>; confirm: boolean };
 
 /** Strict parse: one subcommand, each flag once, no unknown or positional arguments. */
-export function parsePublicationHoldArguments(argv: readonly string[]): Parsed | { error: string } {
+function parsePublicationHoldArguments(argv: readonly string[]): Parsed | { error: string } {
   const [command, ...rest] = argv;
   if (command !== 'inspect' && command !== 'restore' && command !== 'resolve') return { error: 'unknown_command' };
   const values: Partial<Record<Flag, string>> = {};

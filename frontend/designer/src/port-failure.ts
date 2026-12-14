@@ -3,7 +3,7 @@
  * or the repair view holds this browser's cart lock) and `CART_REJECTED` (Shopify definitely refused the cart
  * write). Any other code is a generic failure. The server's English `message` is never shown.
  */
-export const PORT_FAILURE_CODES = [
+const PORT_FAILURE_CODES = [
   'REVIEW_REQUIRED',
   'ARTWORK_EXPIRED',
   'UNSUPPORTED_MARKET',
@@ -19,7 +19,7 @@ export const PORT_FAILURE_CODES = [
   'CART_BUSY',
   'CART_REJECTED',
 ] as const;
-export type PortFailureCode = (typeof PORT_FAILURE_CODES)[number];
+type PortFailureCode = (typeof PORT_FAILURE_CODES)[number];
 
 /** The longest wait the Designer names: the per-visitor session window is one hour. */
 const MAX_RETRY_AFTER_SECONDS = 3600;

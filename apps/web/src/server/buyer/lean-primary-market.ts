@@ -42,7 +42,7 @@ export type EurNetherlandsQualification = {
  * currency is EUR, to buyers in the listed countries, once the exact release (theme/app version and
  * Function source) has been qualified natively. No per-merchant operator step.
  */
-export type EurReleaseQualification = {
+type EurReleaseQualification = {
   version: 'eur-qualification-v2';
   activeVersionRef: string;
   functionsSourceCommit: string;

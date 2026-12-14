@@ -81,7 +81,7 @@ export type PurchaseDesignPayload = {
   collectedAt: string;
   revisions: readonly { revisionId: string; published: unknown; geometry: unknown; presentation: unknown }[];
 };
-export type PurchaseArtworkEvent = {
+type PurchaseArtworkEvent = {
   eventId: string;
   version: number;
   kind: 'ATTACH' | 'LOCK';

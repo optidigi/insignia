@@ -1,14 +1,14 @@
 /** The local Methods explorer owns saved method observations, its active draft, and staged dialogs. */
 import type { MethodConfiguration, MethodErrors } from './method-configuration.mts';
 
-export type MethodDuplicateFailureReason = 'invalid-name' | 'storage-failure' | 'busy';
+type MethodDuplicateFailureReason = 'invalid-name' | 'storage-failure' | 'busy';
 
 export type MethodWorkflowNavigationTarget =
   | { kind: 'method-route'; path: string }
   | { kind: 'external'; href: string }
   | { kind: 'history'; delta: number };
 
-export type MethodWorkflowSubDialog =
+type MethodWorkflowSubDialog =
   | { kind: 'closed' }
   | { kind: 'remove'; id: string; targets: MethodConfiguration[] }
   | {
@@ -18,7 +18,7 @@ export type MethodWorkflowSubDialog =
       name: string;
       error: MethodDuplicateFailureReason | null;
     };
-export type MethodWorkflowDialog =
+type MethodWorkflowDialog =
   | MethodWorkflowSubDialog
   | { kind: 'leave'; id: string; target: MethodWorkflowNavigationTarget; resume: MethodWorkflowSubDialog };
 

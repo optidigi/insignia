@@ -100,7 +100,7 @@ export async function publicationEligibility(
  * holding product stays lazy: it runs only when the decision reaches it, after the plan is confirmed Free, so a paid
  * store never spends a catalog call on it. A failed read is observed only by the decision that reaches it.
  */
-export function freeReadsAhead(reads: FreeReads): FreeReads {
+function freeReadsAhead(reads: FreeReads): FreeReads {
   const selected = reads.freeProduct();
   const published = selected.then((chosen) => (chosen === null ? reads.hasPublished() : null));
   for (const read of [selected, published]) read.catch(() => undefined);

@@ -25,7 +25,7 @@ export function applyPlacementSetupExample(
 }
 
 /** Isolated method-scale example; no extra views or production catalog changes. */
-export function manyMethodsPlacementExample(product: PlacementProduct): PlacementProduct {
+function manyMethodsPlacementExample(product: PlacementProduct): PlacementProduct {
   const names = [
     'Heat transfer',
     'Direct to garment',
@@ -75,7 +75,7 @@ export function manyMethodsPlacementExample(product: PlacementProduct): Placemen
   };
 }
 
-export function largePlacementExample(product: PlacementProduct): PlacementProduct {
+function largePlacementExample(product: PlacementProduct): PlacementProduct {
   const source = product.views[0]?.placements[0];
   if (!source || !product.images.length) return product;
   const viewNames = [

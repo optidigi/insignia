@@ -46,7 +46,7 @@ function csvCell(value: string): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 /** Readable audit summary, not a restorable backup of product configurations. */
-export function methodSummaryCsv(methods: readonly MethodConfiguration[], products: readonly MethodProduct[], currency = 'EUR', methodCurrencies: Record<string, string> = {}): string {
+function methodSummaryCsv(methods: readonly MethodConfiguration[], products: readonly MethodProduct[], currency = 'EUR', methodCurrencies: Record<string, string> = {}): string {
   const rows = [
     [
       'Method',

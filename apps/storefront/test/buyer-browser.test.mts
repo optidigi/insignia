@@ -1324,7 +1324,7 @@ async function ajaxQuantity(page: Page, editCart: RetainedScenario['editCart'], 
     quantity,
   );
 }
-async function reopenSamePage(page: Page, trigger: Locator, host: FrameLocator) {
+async function reopenSamePage(page: Page, trigger: Locator) {
   await trigger.getByRole('button', { name: 'Review customized cart', exact: true }).click();
   await page.locator('dialog:modal').waitFor();
 }
@@ -1360,7 +1360,7 @@ test('reopening on the same cart page follows a native Ajax quantity change (#39
       await host.getByRole('button', { name: 'Close customizer', exact: true }).click();
       await page.locator('dialog:modal').waitFor({ state: 'detached' });
       await ajaxQuantity(page, editCart, 5);
-      await reopenSamePage(page, trigger, host);
+      await reopenSamePage(page, trigger);
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       assert.equal(
         await host.locator('input[inputmode=numeric]:enabled').first().inputValue(),
@@ -1389,7 +1389,7 @@ test('reopening on the same cart page keeps a Designer quantity edit over a nati
       await host.getByRole('button', { name: 'Close customization', exact: true }).click();
       await page.locator('dialog:modal').waitFor({ state: 'detached' });
       await ajaxQuantity(page, editCart, 5);
-      await reopenSamePage(page, trigger, host);
+      await reopenSamePage(page, trigger);
       // The Designer reopens where it was closed: on Quantities.
       assert.equal(await host.locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
@@ -3055,7 +3055,7 @@ test("design totals name the garments of this product's designs so same-product 
 
 test('switching a dirty cart design offers the baseline cancel/discard decision and never mutates the cart', async () => {
   await withRetainedBuyer(
-    async ({ page, trigger, host, mutations, accepts }) => {
+    async ({ page, host, mutations, accepts }) => {
       await host.getByRole('button', { name: 'Choose quantities', exact: true }).click();
       await host.locator('input[inputmode=numeric]:enabled').first().fill('4');
       await host.getByRole('button', { name: 'Review', exact: true }).last().click();
@@ -3136,7 +3136,7 @@ test('an owned selection made during pending review remains editable after the f
 
 test('switching an unchanged cart design skips discard confirmation and disconnect aborts its loading modal', async () => {
   await withRetainedBuyer(
-    async ({ page, host, trigger, proposals, mutations }) => {
+    async ({ page, host, mutations }) => {
       await reviewRetained(host);
       await host.getByRole('region', { name: 'Design totals', exact: true }).waitFor();
       await page.route('**/apps/insignia/v1/config*', (route) =>

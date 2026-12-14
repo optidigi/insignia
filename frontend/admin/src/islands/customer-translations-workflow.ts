@@ -16,7 +16,7 @@ import {
 } from './customer-translations-state.ts';
 import { isShopifyBusy } from '../shared/admin-request.ts';
 
-export type CustomerTranslationsStoredRecord = {
+type CustomerTranslationsStoredRecord = {
   version: 1;
   shop: string;
   overlays: Record<string, CustomerWordingOverlay>;
@@ -28,15 +28,15 @@ export interface CustomerTranslationsStoragePort {
   remove(): void | Promise<void>;
 }
 
-export interface CustomerTranslationsStorageLike {
+interface CustomerTranslationsStorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
 }
 
-export type CustomerTranslationsOverlayValidator = (value: unknown) => CustomerWordingValidation;
+type CustomerTranslationsOverlayValidator = (value: unknown) => CustomerWordingValidation;
 
-export type CustomerTranslationsSnapshot = CustomerTranslationsState & {
+type CustomerTranslationsSnapshot = CustomerTranslationsState & {
   currentOverlay: CustomerWordingOverlay;
   locales: string[];
   dirty: boolean;
@@ -68,12 +68,12 @@ export type CustomerTranslationsWorkflow = {
   dispose(): void;
 };
 
-export const customerTranslationsStorageKey = (shop: unknown): string | null => {
+const customerTranslationsStorageKey = (shop: unknown): string | null => {
   const domain = customerTranslationShopDomain(shop);
   return domain ? `insignia:customer-translations:v1:${domain}` : null;
 };
 
-export class CustomerTranslationsMalformedStorageError extends Error {
+class CustomerTranslationsMalformedStorageError extends Error {
   constructor() {
     super('Stored customer translations are not valid JSON.');
     this.name = 'CustomerTranslationsMalformedStorageError';
@@ -81,7 +81,7 @@ export class CustomerTranslationsMalformedStorageError extends Error {
 }
 
 /** Binds browser Storage to one validated shop and stores only versioned JSON records. */
-export function createCustomerTranslationsStoragePort(
+function createCustomerTranslationsStoragePort(
   shop: unknown,
   storage: CustomerTranslationsStorageLike,
 ): CustomerTranslationsStoragePort | null {

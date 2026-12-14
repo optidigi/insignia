@@ -3,9 +3,7 @@ import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import type { PlacementPublicationIssue } from '../islands/selected-product-publication.ts';
 import type { EditorPlacement, PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
 
-export type PlacementWorkspaceError = 'movement-must-contain-artwork' | 'measurement-invalid';
-
-export type PlacementWorkspaceMode =
+type PlacementWorkspaceMode =
   | { kind: 'idle' }
   | { kind: 'drawing-placement'; viewId: string; placementId: string | null }
   | {

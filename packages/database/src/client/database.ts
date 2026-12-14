@@ -9,7 +9,7 @@ type GeneratedTimestamp = ColumnType<Date, Date | string | undefined, Date | str
 type GeneratedBigint = ColumnType<string, string | undefined, string>;
 type Json = ColumnType<unknown, unknown, unknown>;
 
-export interface ShopsTable {
+interface ShopsTable {
   shop_id: string;
   shop_domain: string;
   shopify_shop_id: string | null;
@@ -18,7 +18,7 @@ export interface ShopsTable {
   updated_at: GeneratedTimestamp;
 }
 
-export interface InstallationGenerationsTable {
+interface InstallationGenerationsTable {
   shop_id: string;
   generation: Bigint;
   authorization_generation: Generated<string>;
@@ -29,7 +29,7 @@ export interface InstallationGenerationsTable {
   deactivated_at: NullableTimestamp;
 }
 
-export interface ProductConfigsTable {
+interface ProductConfigsTable {
   shop_id: string;
   config_id: string;
   external_product_id: string;
@@ -47,7 +47,7 @@ export interface ProductConfigsTable {
   shopify_checked_at: Generated<Date | null>;
 }
 
-export interface ConfigRevisionsTable {
+interface ConfigRevisionsTable {
   shop_id: string;
   config_id: string;
   revision_id: string;
@@ -60,7 +60,7 @@ export interface ConfigRevisionsTable {
 
 export type PublicationStatus = 'requested' | 'acknowledged' | 'observed' | 'activated' | 'failed' | 'superseded';
 
-export interface PublicationOperationsTable {
+interface PublicationOperationsTable {
   shop_id: string;
   config_id: string;
   operation_id: string;
@@ -82,7 +82,7 @@ export interface PublicationOperationsTable {
   availability_resolved_at: NullableTimestamp;
 }
 
-export interface IdempotencyRecordsTable {
+interface IdempotencyRecordsTable {
   shop_id: string;
   namespace: string;
   idempotency_key: string;
@@ -94,7 +94,7 @@ export interface IdempotencyRecordsTable {
   completed_at: NullableTimestamp;
 }
 
-export interface InboxMessagesTable {
+interface InboxMessagesTable {
   id: string;
   source: string;
   external_delivery_id: Generated<string | null>;
@@ -114,7 +114,7 @@ export interface InboxMessagesTable {
   erasure_state: Generated<'retained' | 'pending' | 'erased'>;
 }
 
-export interface ShopifyWebhookDeliveriesTable {
+interface ShopifyWebhookDeliveriesTable {
   inbox_id: string;
   shop_domain: string;
   delivery_id: string;
@@ -128,9 +128,9 @@ export interface ShopifyWebhookDeliveriesTable {
   queue_recovery_selected_at: NullableTimestamp;
 }
 
-export type CredentialState = 'active' | 'refresh-in-progress' | 'reauth-required' | 'revoked';
+type CredentialState = 'active' | 'refresh-in-progress' | 'reauth-required' | 'revoked';
 
-export interface ShopCredentialsTable {
+interface ShopCredentialsTable {
   shop_id: string;
   installation_generation: Bigint;
   schema_version: Generated<number>;
@@ -150,7 +150,7 @@ export interface ShopCredentialsTable {
   updated_at: GeneratedTimestamp;
 }
 
-export interface OutboxEventsTable {
+interface OutboxEventsTable {
   id: string;
   shop_id: string;
   installation_generation: NullableBigint;
@@ -173,7 +173,7 @@ export interface OutboxEventsTable {
   created_at: GeneratedTimestamp;
 }
 
-export interface ShopCredentialAcquisitionsTable {
+interface ShopCredentialAcquisitionsTable {
   attempt_id: string;
   shop_id: string;
   installation_generation: Bigint;

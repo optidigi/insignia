@@ -4,7 +4,10 @@ Issue [#670](https://github.com/Optidigi/insignia/issues/670) tracks the owner-a
 The candidate upgrades schema 43 (pg-boss 12.35.1) directly to schema 48 (first 12.40.0, now pinned at 12.41.0). The application
 migration ledger is independent.
 Web and worker require the exact queue schema for their image and start with `migrate: false`
-and `createSchema: false`. Use paired images during the transition.
+and `createSchema: false`. Since 12.41, pg-boss's own `start()` accepts a newer schema with a
+warning, so our `checkContract` in [the queue runtime](../../apps/worker/src/runtime.ts) enforces
+exactly schema 48 in web and worker at start; the worker also checks it on every readiness check and before recovering from a queue fault.
+Use paired images during the transition.
 
 ## Migration review
 

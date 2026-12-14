@@ -15,7 +15,7 @@ import type { PercentPoint } from './position-geometry';
 import { resolvePrintCenter } from './position-geometry';
 import type { CartReceipt } from './runtime';
 
-export type DesignerStep = 0 | 1 | 2;
+type DesignerStep = 0 | 1 | 2;
 
 export type DesignerModal =
   | { kind: 'closed' }
@@ -66,7 +66,7 @@ export type RecoveryState =
       reason: 'artwork-restored' | 'items-restored' | 'draft-unavailable';
     };
 
-export interface DesignerRules {
+interface DesignerRules {
   positions: readonly Position[];
   colorIds: readonly ColorId[];
   sizeIds: readonly string[];

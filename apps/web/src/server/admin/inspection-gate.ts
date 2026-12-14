@@ -47,4 +47,3 @@ export function createInspectionGate(inspect: (bytes: Uint8Array) => Promise<Art
     },
   };
 }
-export type InspectionGate = ReturnType<typeof createInspectionGate>;

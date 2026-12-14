@@ -39,7 +39,7 @@ function keysResult(value: unknown): asserts value is Record<string, unknown> {
 
 /** Grants the app requests as optional (`optional_scopes`) that its features do not depend on. */
 // read_all_orders: a store keeps verifying until its staff accepts the newly required scope.
-export const OPTIONAL_GRANTS: readonly string[] = ['read_product_listings', 'read_all_orders'];
+const OPTIONAL_GRANTS: readonly string[] = ['read_product_listings', 'read_all_orders'];
 const bindingFields = [
   'shop',
   'tenantShopId',

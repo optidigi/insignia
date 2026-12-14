@@ -1,7 +1,7 @@
-export const customerTranslationDefaultLocale = 'en' as const;
+const customerTranslationDefaultLocale = 'en' as const;
 
 export type CustomerWordingForm = 'message' | 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
-export type CustomerWordingMessages = Partial<Record<string, Partial<Record<CustomerWordingForm, string>>>>;
+type CustomerWordingMessages = Partial<Record<string, Partial<Record<CustomerWordingForm, string>>>>;
 export type CustomerWordingOverlay = { locale: string; messages: CustomerWordingMessages };
 export type CustomerWordingValidationIssue = { code: string; key?: string; form?: string };
 export type CustomerWordingValidation =
@@ -16,9 +16,9 @@ export type CustomerTranslationsLoadError =
   | 'storage-clear-failed'
   /** Shopify was throttling: nothing was read or changed, and the same request can be tried again. */
   | 'busy';
-export type CustomerTranslationsSaveError = 'storage-write-failed' | 'busy';
-export type CustomerTranslationsIssue = CustomerWordingValidationIssue & { locale: string };
-export type CustomerTranslationsPhase = 'loading' | 'ready' | 'error';
+type CustomerTranslationsSaveError = 'storage-write-failed' | 'busy';
+type CustomerTranslationsIssue = CustomerWordingValidationIssue & { locale: string };
+type CustomerTranslationsPhase = 'loading' | 'ready' | 'error';
 
 export type CustomerTranslationsState = {
   phase: CustomerTranslationsPhase;

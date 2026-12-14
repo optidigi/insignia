@@ -1,4 +1,4 @@
-export type AttachmentErrorCode = 'accessFailed' | 'artworkChanged' | 'attachmentFailed';
+type AttachmentErrorCode = 'accessFailed' | 'artworkChanged' | 'attachmentFailed';
 
 export type AttachmentState = {
   identity: string;

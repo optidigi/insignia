@@ -13,7 +13,7 @@ import {
 import { type ProductionSheetResult, productionSheetPdf, renderProductionSheet } from './production-sheet-render';
 
 type Reference = Pick<PurchaseView, 'purchaseId' | 'orderName' | 'orderId'>;
-export type ProductionBatchEntry =
+type ProductionBatchEntry =
   | {
       name: string;
       label: ExportMessage;
@@ -33,7 +33,7 @@ export interface ProductionBatch {
 
 const english = createAdminTranslator('en');
 
-export function authorizationFailure(error: unknown): boolean {
+function authorizationFailure(error: unknown): boolean {
   return error instanceof Error && 'status' in error && [401, 403].includes(Number(error.status));
 }
 

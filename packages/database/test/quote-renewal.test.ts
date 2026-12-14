@@ -441,8 +441,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('immutable owned quote renewal
       issuance,
       result,
       renewedSetId,
-      signedHeader,
-      signedMembers,
       effectiveRevisions,
       quoteId,
       acceptedDay,

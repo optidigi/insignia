@@ -9,7 +9,7 @@ import { InvalidShopifyWebhookError, MAX_SHOPIFY_WEBHOOK_BODY_BYTES, verifyShopi
 import { recordSystemFailure, type SystemFailureRecorder } from './observability.ts';
 import { withRequestBodyReader } from './request-body.ts';
 
-export class WebhookBodyTooLargeError extends Error {
+class WebhookBodyTooLargeError extends Error {
   constructor() {
     super('Shopify webhook body exceeds the configured limit');
     this.name = 'WebhookBodyTooLargeError';
@@ -17,7 +17,7 @@ export class WebhookBodyTooLargeError extends Error {
 }
 
 /** Enforce the limit as the body streams; Content-Length is only a fast rejection. */
-export async function readBoundedWebhookBody(request: Request): Promise<Uint8Array> {
+async function readBoundedWebhookBody(request: Request): Promise<Uint8Array> {
   const declared = request.headers.get('content-length');
   if (declared && Number(declared) > MAX_SHOPIFY_WEBHOOK_BODY_BYTES) throw new WebhookBodyTooLargeError();
   if (!request.body) return new Uint8Array();

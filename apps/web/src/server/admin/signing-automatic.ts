@@ -19,7 +19,7 @@ export type AutomaticSigningState = 'READY' | 'PROVISIONED' | 'STOPPED' | 'OWNER
 
 /** One run's in-memory journal. The durable truth is the key row and the published config: a stopped
  * run leaves at most a pending key, which the next run resumes with the same plan (#334). */
-export function memorySigningJournal(plan: SigningProvisionPlan): SigningProvisionJournal & {
+function memorySigningJournal(plan: SigningProvisionPlan): SigningProvisionJournal & {
   entries: readonly string[];
   result(): SigningProvisionResult | null;
 } {

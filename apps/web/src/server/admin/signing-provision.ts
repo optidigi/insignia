@@ -27,7 +27,7 @@ type Operation =
   | 'ACTIVATE_KEY';
 type AmbiguousOperation = 'CREATE_PENDING' | 'PUBLISH_CONFIG' | 'ACTIVATE_KEY' | null;
 /** A run's current step: the operation it started last, or a check between operations. Nonsecret. */
-export type SigningProvisionStep = 'PLAN' | Operation | 'PRIOR_CONFIG' | 'RELEASE_READINESS';
+type SigningProvisionStep = 'PLAN' | Operation | 'PRIOR_CONFIG' | 'RELEASE_READINESS';
 export type SigningProvisionResult = {
   classification: 'SIGNING_KEY_CONFIG_PROVISIONED' | 'SIGNING_KEY_CONFIG_STOPPED';
   keyId: number | null;

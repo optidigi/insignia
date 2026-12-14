@@ -22,7 +22,7 @@ export const IMAGES = ['web', 'worker', 'verifier', 'heartbeat', 'inspector-host
 type ImageName = (typeof IMAGES)[number];
 const REPOSITORY = 'ghcr.io/optidigi/insignia';
 /** What the infra tracker's DERIVE_VERIFIER_MANIFEST_SHA256 hashes inside VERIFIER_IMAGE. */
-export const VERIFIER_MANIFEST_PATH = '/srv/insignia/verifier/manifest.json';
+const VERIFIER_MANIFEST_PATH = '/srv/insignia/verifier/manifest.json';
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 export type Check = { label: string; ok: boolean; details: string[] };

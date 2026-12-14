@@ -6,7 +6,7 @@
  * navigation therefore carries these three values forward. Tokens and signatures (`id_token`, `hmac`,
  * `session`, `timestamp`) are never copied.
  */
-export const EMBEDDED_CONTEXT_PARAMS = ['shop', 'host', 'embedded'] as const;
+const EMBEDDED_CONTEXT_PARAMS = ['shop', 'host', 'embedded'] as const;
 
 export function withEmbeddedContext(href: string, currentUrl: string): string {
   try {

@@ -364,7 +364,7 @@ export function placementSetupIssue(product: PlacementProduct, area: EditorPlace
   return null;
 }
 
-export function addProductView(product: PlacementProduct, imageId: string, name: string, id: string): PlacementProduct {
+function addProductView(product: PlacementProduct, imageId: string, name: string, id: string): PlacementProduct {
   const image = product.images.find((candidate) => candidate.id === imageId);
   if (!image) throw new Error('Choose an image from the product image library.');
   if (!nonblank(name)) throw new Error('view-name-required');
@@ -387,7 +387,7 @@ export function addProductView(product: PlacementProduct, imageId: string, name:
   };
 }
 
-export function defaultViewName(product: PlacementProduct): string {
+function defaultViewName(product: PlacementProduct): string {
   const existingNames = new Set(product.views.map((view) => view.name.trim().toLowerCase()));
   let number = product.views.length + 1;
   while (existingNames.has(`view ${number}`)) number += 1;

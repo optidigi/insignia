@@ -1142,7 +1142,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(await repo.list({ shopId: ordinary.order.shopId, installationGeneration: '1', kind: 'merchant' })).toEqual(
       [],
     );
-    const { input, fixture } = await bound();
+    const { input } = await bound();
     input.firstPaidAt = '2026-10-13T10:00:00.000Z';
     const original = requirePurchase(await repo.reconcile(input));
     const result = requirePurchase(

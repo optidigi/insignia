@@ -132,7 +132,7 @@ function settle<T>(read: Promise<T>): () => Promise<T> {
 type Publication = Pick<ReturnType<DurableCore['productionPublications']['create']>, 'prepare' | 'advance'>;
 /** Within one publish request, an allowed subscription check for the same draft is reused for this
  * long instead of being read again before every publication step (#436). */
-export const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
+const PUBLICATION_ELIGIBILITY_REUSE_MS = 30_000;
 /** #468, as changed by the owner decision of 25 Nov 2026: a publish starts a step (preview capture,
  * preparation plus the durable command, or one publication or activation advance) only while the
  * request's authority has at least this long left; otherwise it stops between persisted steps and

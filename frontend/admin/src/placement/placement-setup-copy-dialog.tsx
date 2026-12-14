@@ -38,7 +38,7 @@ interface CopyPreflightBlocker {
   reason: CopyResultReason;
 }
 
-export interface PlacementSetupCopyTargetResult {
+interface PlacementSetupCopyTargetResult {
   targetId: string;
   title: string;
   status: CopyStatus;
@@ -60,13 +60,13 @@ export interface PlacementSetupCopyReport {
   results: PlacementSetupCopyTargetResult[];
 }
 
-export interface PlacementSetupCopyIntent {
+interface PlacementSetupCopyIntent {
   sourceSignature: string;
   selectedViewIds: string[];
   includeMethods: boolean;
   includePrices: boolean;
 }
-export type PlacementSetupCopyReadiness = 'ready' | 'configured' | 'unavailable';
+type PlacementSetupCopyReadiness = 'ready' | 'configured' | 'unavailable';
 export type PlacementSetupCopyDiscovery = Pick<PlacementProduct, 'id' | 'title' | 'images'> & {
   configured: boolean | null;
 };

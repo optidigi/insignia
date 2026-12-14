@@ -31,7 +31,7 @@ export function productCursorTrail(values: string[], cursor: string | null): str
 }
 
 /** Keep catalog view state without forwarding credentials or another destination. */
-export function productsReturnPath(value: string | null): string {
+function productsReturnPath(value: string | null): string {
   if (!value || value.length > maxReturnPathLength || (value !== productsPath && !value.startsWith(`${productsPath}?`)))
     return productsPath;
   const input = new URLSearchParams(value.slice(productsPath.length + 1));

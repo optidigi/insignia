@@ -133,7 +133,10 @@ async function fixture(t: TestContext) {
     route.fulfill({ body: '<html><body></body></html>', contentType: 'text/html' }),
   );
   await page.goto('http://artwork.test/');
-  const polaris = await readFile(new URL('../fixtures/polaris-1.1.snapshot', import.meta.url), 'utf8');
+  const polaris = await readFile(
+    new URL('../../../../frontend/admin/examples/fixtures/polaris-2.0.snapshot', import.meta.url),
+    'utf8',
+  );
   await page.addScriptTag({ content: polaris });
   await page.clock.install();
   return { page, outputFiles };

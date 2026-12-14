@@ -26,7 +26,7 @@ type MonitorState = {
   duplicates: number;
   lastSubmission?: { messageId: string; submittedAt: number };
 };
-export interface StorageTransaction {
+interface StorageTransaction {
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
   delete(keys: string | string[]): Promise<unknown>;
@@ -114,7 +114,7 @@ function decodeState(value: unknown): MonitorState | undefined {
   return value;
 }
 
-export function validSignals(signals: unknown): signals is Signals {
+function validSignals(signals: unknown): signals is Signals {
   return (
     keys(signals, COMPONENTS) &&
     COMPONENTS.every(

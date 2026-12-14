@@ -21,7 +21,7 @@ export function nextUnassignedPhotoGroup(
     );
 }
 
-export type PlacementPhotoPickerIntent = 'add-views' | 'replace-view' | 'assign-variant-groups';
+type PlacementPhotoPickerIntent = 'add-views' | 'replace-view' | 'assign-variant-groups';
 
 export interface PlacementPhotoPickerSession {
   status: 'closed' | 'editing' | 'stale';

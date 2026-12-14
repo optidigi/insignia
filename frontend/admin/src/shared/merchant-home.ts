@@ -1,5 +1,5 @@
 /** Home presents current facts; owning product/order pages perform the work. */
-export interface HomeLink {
+interface HomeLink {
   label: string;
   href: string;
 }
@@ -14,7 +14,7 @@ export interface HomeProduct {
 }
 
 /** `busy`: Shopify was throttling, so nothing was read; the same read can be tried again. */
-export type HomeReadState = { state: 'loading' } | { state: 'failed'; reason?: 'busy' } | { state: 'restricted' };
+type HomeReadState = { state: 'loading' } | { state: 'failed'; reason?: 'busy' } | { state: 'restricted' };
 
 export type HomeProductsPanel =
   | HomeReadState
@@ -42,12 +42,12 @@ export interface HomeOrder {
 }
 
 /** Only supported merchant interventions belong here, never waiting or historic expiry. */
-export type HomeOrderTaskReason =
+type HomeOrderTaskReason =
   | 'artwork-missing'
   | 'artwork-supplied'
   | 'replacement-artwork-review'
   | 'artwork-confirmation';
-export type HomeOrderTaskAction = 'review-order';
+type HomeOrderTaskAction = 'review-order';
 export interface HomeOrderTask {
   id: string;
   orderName?: string;

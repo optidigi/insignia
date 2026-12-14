@@ -52,7 +52,7 @@ export type PublicationAbandonmentOptions = {
   onRowError?(error: unknown): void;
   now?: () => number;
 };
-export const ABANDONMENT_PASS_LIMITS = { claims: 2, finalizes: 10, flags: 10, budgetMs: 20_000, scan: 50 } as const;
+const ABANDONMENT_PASS_LIMITS = { claims: 2, finalizes: 10, flags: 10, budgetMs: 20_000, scan: 50 } as const;
 
 type Identity = { shopId: string; configId: string; operationId: string };
 type Locked = Identity & {
@@ -71,7 +71,6 @@ type Locked = Identity & {
   quietSince: Date;
   now: Date;
 };
-const ABANDON_KINDS = ['ABANDON_CLAIMED', 'ABANDON_RESTORED'];
 
 /**
  * Locks shops, the current installation, the config, the operation, its progress and its

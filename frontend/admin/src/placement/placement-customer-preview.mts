@@ -22,7 +22,7 @@ export type CustomerPreviewFailure =
   | 'preview-send-failed';
 export type CustomerPreviewReadiness = { ready: true } | { ready: false; reason: CustomerPreviewFailure };
 
-export class CustomerPreviewError extends Error {
+class CustomerPreviewError extends Error {
   readonly reason: CustomerPreviewFailure;
 
   constructor(reason: CustomerPreviewFailure) {
@@ -37,9 +37,9 @@ export interface CustomerPreviewOptions {
 }
 
 /** Artwork geometry and images only. Variant catalogue data is not a buyer configuration. */
-export type ArtworkPreviewProduct = Omit<PlacementProduct, 'variantPhotos'>;
+type ArtworkPreviewProduct = Omit<PlacementProduct, 'variantPhotos'>;
 
-export function buildArtworkPreviewSnapshot(
+function buildArtworkPreviewSnapshot(
   input: PlacementProduct,
   options: CustomerPreviewOptions = {},
 ): ArtworkPreviewProduct {

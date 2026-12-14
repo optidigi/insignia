@@ -20,7 +20,7 @@ export interface FixedLocaleResource {
 
 type TranslationNode = string | { readonly [key: string]: TranslationNode };
 export type TranslationCatalog = Readonly<Record<string, TranslationNode>>;
-export type RuntimeParameterContract = Readonly<Record<string, 'number' | 'string'>>;
+type RuntimeParameterContract = Readonly<Record<string, 'number' | 'string'>>;
 export type RuntimeParameterContracts = Readonly<Record<string, RuntimeParameterContract>>;
 
 interface I18nextStringRuntime {

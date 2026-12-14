@@ -42,7 +42,6 @@ export type CommitFailure =
   | { cause: 'cart-undone-stock'; preparation: false }
   /** Shopify accepted the add but it could not be confirmed, so it was undone. */
   | { cause: 'cart-unconfirmed'; preparation: false };
-export type CommitFailureCause = CommitFailure['cause'];
 
 /**
  * The primary action after a failure. Only the two retries repeat a request: `retry-review` prepares the quote

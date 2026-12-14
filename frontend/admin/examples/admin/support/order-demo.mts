@@ -6,7 +6,7 @@ import { PurchaseAttachmentSchema, PurchaseLockSchema, PurchaseViewSchema } from
 import { validateGeometry } from '@insignia/ui-visualizer/geometry';
 import { legacyDemoOrders, loadLegacyDemoCatalog } from './legacy-demo-catalog.mts';
 
-export const demoPurchaseId = '10000000-0000-4000-8000-000000000101';
+const demoPurchaseId = '10000000-0000-4000-8000-000000000101';
 export const demoStartPurchaseId = '10000000-0000-4000-8000-000000000104';
 export const demoAssetOrigin = 'https://insignia-order-demo.invalid';
 const chest = '30000000-0000-4000-8000-000000000001';

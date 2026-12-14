@@ -64,7 +64,10 @@ test('private Polaris preview omits credentials and referrer and cannot reveal a
   });
   await page.goto('http://preview.test/');
   await page.addScriptTag({
-    content: await readFile(new URL('../fixtures/polaris-1.1.snapshot', import.meta.url), 'utf8'),
+    content: await readFile(
+      new URL('../../../../frontend/admin/examples/fixtures/polaris-2.0.snapshot', import.meta.url),
+      'utf8',
+    ),
   });
   await page.addScriptTag({ content: required(outputFiles?.[0]).text });
   await page.evaluate(() => {

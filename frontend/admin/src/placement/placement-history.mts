@@ -38,7 +38,7 @@ function pushBounded<T>(items: PlacementSnapshot<T>[], state: T, limit: number):
 }
 
 /** Record a new immutable state; calls with the same group share one undo step. */
-export function commitPlacementHistory<T>(history: PlacementHistory<T>, current: T, next: T, group?: string): void {
+function commitPlacementHistory<T>(history: PlacementHistory<T>, current: T, next: T, group?: string): void {
   if (Object.is(current, next)) return;
 
   if (!group || history.group !== group) pushBounded(history.past, current, history.limit);

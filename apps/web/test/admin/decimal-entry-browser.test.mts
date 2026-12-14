@@ -24,7 +24,7 @@ async function acknowledgedSave(page: Page) {
   return saved;
 }
 
-async function typeInto(page: Page, locator: ReturnType<Page['getByRole']>, text: string) {
+async function typeInto(locator: ReturnType<Page['getByRole']>, text: string) {
   await locator.click();
   await locator.press('Control+A');
   await locator.press('Delete');
@@ -85,7 +85,7 @@ test('a typed comma fixed price in the placement Method dialog is saved as 7.50'
   await f.page.getByRole('button', { name: 'Edit Printing price', exact: true }).click();
   const modal = f.page.locator('s-modal').filter({ has: f.page.locator('[data-method-price-field]') });
   const price = modal.getByRole('textbox', { name: 'Price per placement per item', exact: true });
-  await typeInto(f.page, price, '7,5');
+  await typeInto(price, '7,5');
   assert.equal(await price.inputValue(), '7,5');
   await price.blur();
   assert.equal(await price.inputValue(), '7.50');
@@ -104,7 +104,7 @@ for (const text of ambiguous)
     await f.page.getByRole('button', { name: 'Edit Printing price', exact: true }).click();
     const modal = f.page.locator('s-modal').filter({ has: f.page.locator('[data-method-price-field]') });
     const price = modal.getByRole('textbox', { name: 'Price per placement per item', exact: true });
-    await typeInto(f.page, price, text);
+    await typeInto(price, text);
     await price.blur();
     assert.equal(await price.inputValue(), text);
     await modal.getByRole('button', { name: 'Done', exact: true }).click();
@@ -168,7 +168,7 @@ test('a typed comma geometry value is read as a decimal and saved exactly', { ti
   const f = await fixture(t);
   await f.open();
   const horizontal = f.page.getByRole('textbox', { name: 'Center X', exact: true });
-  await typeInto(f.page, horizontal, '40,5');
+  await typeInto(horizontal, '40,5');
   assert.equal(await horizontal.inputValue(), '40,5');
   assert.equal((await acknowledgedSave(f.page)).status(), 200);
   assert.equal(f.read().selectedSetup?.product.views[0]?.placements[0]?.rect.centerX, 0.405);
@@ -178,7 +178,7 @@ test('geometry typed as 1.234,5 shows an error and cannot be saved', { timeout: 
   const f = await fixture(t);
   await f.open();
   const horizontal = f.page.getByRole('textbox', { name: 'Center X', exact: true });
-  await typeInto(f.page, horizontal, '1.234,5');
+  await typeInto(horizontal, '1.234,5');
   await hostSave(f.page);
   await f.page.getByText('Enter a position or size.', { exact: true }).first().waitFor();
   assert.equal(f.mutations.length, 0);
@@ -188,7 +188,7 @@ test('a typed comma size scale is saved as the exact dot decimal', { timeout: 30
   const f = await fixture(t);
   await f.open();
   const scale = f.page.getByRole('textbox', { name: 'Area scale (%)', exact: true }).first();
-  await typeInto(f.page, scale, '62,5');
+  await typeInto(scale, '62,5');
   assert.equal(await scale.inputValue(), '62,5');
   assert.equal((await acknowledgedSave(f.page)).status(), 200);
   assert.equal(f.read().selectedSetup?.product.views[0]?.placements[0]?.sizes[0]?.widthPercent, '62.5');
@@ -198,7 +198,7 @@ test('a size scale typed as 1.234,5 shows an error and cannot be saved', { timeo
   const f = await fixture(t);
   await f.open();
   const scale = f.page.getByRole('textbox', { name: 'Area scale (%)', exact: true }).first();
-  await typeInto(f.page, scale, '1.234,5');
+  await typeInto(scale, '1.234,5');
   await hostSave(f.page);
   await f.page.getByText('Enter a size factor greater than 0 and at most 100%.', { exact: true }).first().waitFor();
   assert.equal(f.mutations.length, 0);
@@ -218,7 +218,7 @@ test('a typed comma known length calibrates the image with the exact decimal dis
   await f.open();
   const length = await startMeasuring(f.page);
   assert.equal(await length.inputValue(), '50');
-  await typeInto(f.page, length, '62,5');
+  await typeInto(length, '62,5');
   assert.equal(await length.inputValue(), '62,5');
   await f.page.getByRole('button', { name: 'Apply', exact: true }).click();
   await length.waitFor({ state: 'detached' });
@@ -232,7 +232,7 @@ test('a known length typed as 1.234,5 shows the measurement error and is not app
   const f = await fixture(t);
   await f.open();
   const length = await startMeasuring(f.page);
-  await typeInto(f.page, length, '1.234,5');
+  await typeInto(length, '1.234,5');
   await f.page.getByRole('button', { name: 'Apply', exact: true }).click();
   await f.page
     .getByText('Choose two different points inside the image and enter a positive distance.', { exact: true })
@@ -247,7 +247,7 @@ test('a typed comma point coordinate is read as a decimal percentage', { timeout
   const length = await startMeasuring(f.page);
   await f.page.getByText('Enter point coordinates', { exact: true }).click();
   const x = f.page.getByRole('textbox', { name: 'Point A X', exact: true });
-  await typeInto(f.page, x, '12,5');
+  await typeInto(x, '12,5');
   await length.waitFor();
   await f.page.getByRole('button', { name: 'Apply', exact: true }).click();
   await length.waitFor({ state: 'detached' });

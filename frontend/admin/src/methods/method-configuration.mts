@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { parsePrice } from './method-workflow-prices.mts';
 
-export const methodConfigurationSchema = z.object({
+const methodConfigurationSchema = z.object({
   id: z.string(),
   name: z.string(),
   explanation: z.string(),
@@ -36,7 +36,7 @@ export const methodPreviewSchema = z.object({
 });
 export type MethodConfiguration = z.infer<typeof methodConfigurationSchema>;
 export type MethodProduct = z.infer<typeof methodProductSchema>;
-export type MethodValidationReason = 'invalid-name' | 'invalid-price';
+type MethodValidationReason = 'invalid-name' | 'invalid-price';
 export type MethodErrors = Partial<Record<'name' | 'amount', MethodValidationReason>>;
 
 export function newMethod(): MethodConfiguration {

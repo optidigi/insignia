@@ -362,7 +362,7 @@ export async function download({
   return { id, readiness: 'HOLD_ERASURE_REPLAY_BEFORE_SERVICE_EXPOSURE' };
 }
 
-export async function pruneReplica({ transport, now = Date.now(), maxBytes = 1024 ** 3 }: ReplicaOptions) {
+export async function pruneReplica({ transport, now = Date.now() }: ReplicaOptions) {
   const keys = await transport.list();
   const inventory = new Map<string, Set<string>>();
   let held = false,

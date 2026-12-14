@@ -20,7 +20,7 @@ type Grant = Readonly<{ shop: string; accessToken: string; expiresAtMs: number }
 
 /** A fresh authentication confirms the original actor only as the same staff member, session, shop and
  * installation, still able to edit. */
-export function sameStaffAuthority(original: AdminActor, confirmed: AdminActor | null, now: number) {
+function sameStaffAuthority(original: AdminActor, confirmed: AdminActor | null, now: number) {
   return (
     !!confirmed &&
     confirmed.canEdit &&
@@ -134,7 +134,7 @@ export const draftCheckSettled = (result: AutomaticFunctionResult): boolean =>
 
 /** How much later than creation start + the wait a provisional time is: Shopify's `createdAt` comes after creation
  * starts, and creation's writes each run within a 30-second authority window, so this errs later, never earlier. */
-export const PROVISIONAL_READY_MARGIN_MS = 5 * 60_000;
+const PROVISIONAL_READY_MARGIN_MS = 5 * 60_000;
 
 /**
  * Until when a new store is preparing (spec §6.2), as this process last learned it from the Function checks
