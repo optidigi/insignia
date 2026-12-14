@@ -6,9 +6,9 @@
     },
     "cart_repair": {
       "name": "Insignia storefront",
-      "intro": "Schakel dit één keer in en sla daarna je thema op. Gepubliceerde Insignia-producten tonen dan automatisch Personaliseren in plaats van de aankoopknoppen. Gewone producten houden de knoppen van het thema.",
+      "intro": "Schakel dit één keer in en sla daarna je thema op. Gepubliceerde Insignia-producten tonen dan automatisch “Personaliseren” in plaats van de aankoopknoppen. Gewone producten houden de knoppen van het thema.",
       "auto_placement": {
-        "label": "Personaliseren automatisch plaatsen",
+        "label": "“Personaliseren” automatisch plaatsen",
         "info": "Zet dit alleen uit als je het Insignia-personalisatieblok gebruikt voor de plaatsing."
       }
     }

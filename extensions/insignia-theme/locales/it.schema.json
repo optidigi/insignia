@@ -9,7 +9,7 @@
       "intro": "Attivalo una volta, poi salva il tema. I prodotti Insignia pubblicati mostrano automaticamente “Personalizza” al posto dei pulsanti di acquisto. Gli altri prodotti mantengono i pulsanti del tema.",
       "auto_placement": {
         "label": "Posiziona “Personalizza” automaticamente",
-        "info": "Disattivalo solo se usi il blocco Personalizzazione Insignia per il posizionamento."
+        "info": "Disattivalo solo se usi il blocco “Personalizza con Insignia” per il posizionamento."
       }
     }
   },
