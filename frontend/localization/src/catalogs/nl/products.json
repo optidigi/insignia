@@ -4,7 +4,8 @@
     "explanation": "Met Free kan alleen het geselecteerde product nieuwe personalisaties ontvangen. Bestaande bestellingen en geldige winkelwagens behouden hun voorwaarden.",
     "confirm": "Dit product gebruiken",
     "saved": "Free-product geselecteerd.",
-    "failed": "Het Free-product kon niet worden geselecteerd. Controleer je abonnement en probeer het opnieuw."
+    "failed": "Het Free-product kon niet worden geselecteerd. Controleer je abonnement en probeer het opnieuw.",
+    "ownerRequired": "Alleen de winkeleigenaar kan het Free-product kiezen."
   },
   "pageTitle": "Producten",
   "actions": {

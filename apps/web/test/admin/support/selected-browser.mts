@@ -271,9 +271,11 @@ type Scenario = {
   holdSave?: boolean;
   publicationPending?: boolean;
   /** Serve the page with monthly billing on and answer `/api/admin/billing` with these plan features. */
-  billing?: Pick<BillingView, 'productionTools' | 'logoLater'>;
+  billing?: Pick<BillingView, 'productionTools' | 'logoLater'> & Pick<Partial<BillingView>, 'freeProductId'>;
   /** The editor read names a new store's Function wait (spec §6.2). */
   storePreparingUntil?: string;
+  /** The current Free choice each Billing read answers, when it changes during the test. */
+  freeProductId?: () => string | null;
 };
 async function fixture(t: TestContext, scenario: Scenario = {}) {
   await ensureBrowser();
@@ -429,7 +431,13 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
       return route.fulfill({ json: { ...preferences, canEdit: !scenario.readOnly } });
     if (url.pathname === '/api/admin/methods') return route.fulfill({ json: catalog });
     if (url.pathname === '/api/admin/billing' && scenario.billing)
-      return route.fulfill({ json: { ...billingView, ...scenario.billing } });
+      return route.fulfill({
+        json: {
+          ...billingView,
+          ...scenario.billing,
+          ...(scenario.freeProductId ? { freeProductId: scenario.freeProductId() } : {}),
+        },
+      });
     if (url.pathname !== '/api/admin/products/111/config')
       return route.fulfill({ status: 404, json: { error: 'No synthetic endpoint' } });
     if (route.request().method() === 'GET') return route.fulfill({ json: view() });

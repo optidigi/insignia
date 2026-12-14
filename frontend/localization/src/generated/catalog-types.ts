@@ -829,12 +829,19 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.clearSearch': object;
   'editor:placementWorkflowPreview.collapseOtherViews': object;
   'editor:placementWorkflowPreview.collapseView': { viewName: string };
+  'editor:placementWorkflowPreview.configRejection.chooseFreeProduct': object;
+  'editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence': { productName: string };
+  'editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequenceUnnamed': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.method': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.other': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.placement': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.price': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.size': object;
   'editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.view': object;
+  'editor:placementWorkflowPreview.configRejection.freeProductChanged': object;
+  'editor:placementWorkflowPreview.configRejection.freeProductChosen': object;
+  'editor:placementWorkflowPreview.configRejection.freeProductTaken': { productName: string };
+  'editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed': object;
   'editor:placementWorkflowPreview.configRejection.generic': { reason: string };
   'editor:placementWorkflowPreview.configRejection.geometryInvalid': object;
   'editor:placementWorkflowPreview.configRejection.installationChanged': object;
@@ -2052,6 +2059,7 @@ export interface AdminMessageTable {
   'products:freeProduct.confirm': object;
   'products:freeProduct.explanation': object;
   'products:freeProduct.failed': object;
+  'products:freeProduct.ownerRequired': object;
   'products:freeProduct.saved': object;
   'products:pageTitle': object;
   'products:results.shown': { count: number; formattedCount: string };

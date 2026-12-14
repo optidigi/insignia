@@ -449,7 +449,12 @@ authorization lock. A store with an existing published catalog selects the produ
 The store owner can choose it before a scheduled change to Free takes effect. A chosen product
 that Shopify says no longer exists stops holding the reservation: the next publish of another
 product takes it over ([#945](https://github.com/Optidigi/insignia/issues/945)). A failed product
-read keeps the reservation, and the stored setup and its history are kept. The current plan
+read keeps the reservation, and the stored setup and its history are kept. Publishing another
+product while the reservation is held is refused with its own reason (`FREE_PRODUCT_TAKEN`), not the
+generic plan refusal. The editor names the product holding it when Shopify returns its title, and
+offers to choose this product for Free or to see plans in Billing. Choosing asks for confirmation
+first, saying the holding product stops accepting new customizations. Only the store owner can choose,
+and the choice is a compare-and-set: a choice made meanwhile changes nothing. The current plan
 controls new checkout authorization. Previously accepted signed carts, fulfilled or pending
 orders, and retained order artwork keep their original access and terms. See the
 [monthly plan rollout](../../deployment/m8-journey/monthly-plan-rollout.md).

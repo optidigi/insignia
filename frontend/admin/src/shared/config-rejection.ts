@@ -70,6 +70,14 @@ export const configRejectionNeedsReload = (rejection: ConfigRejection): boolean 
 export const configRejectionTone = (rejection: ConfigRejection): 'info' | 'critical' =>
   rejection.code === 'STORE_PREPARING' ? 'info' : 'critical';
 
+/** Free's one live product is held by another product (from a refused publish, or the editor's publish eligibility).
+ * `freeProductTitle` names that product when the server read it. */
+export function freeProductTakenText(t: Translate, freeProductTitle?: string): string {
+  return freeProductTitle
+    ? t('editor:placementWorkflowPreview.configRejection.freeProductTaken', { productName: freeProductTitle })
+    : t('editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed');
+}
+
 /** Merchant-readable wording for a rejection, rendered in the current language. `formatLocale` formats a
  * time the rejection names, in the merchant's own time zone. */
 export function configRejectionText(rejection: ConfigRejection, t: Translate, formatLocale?: string): string {
@@ -103,6 +111,8 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
       return t('editor:placementWorkflowPreview.configRejection.planFeatureRequired');
     case 'LOGO_LATER_PLAN_REQUIRED':
       return t('editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired');
+    case 'FREE_PRODUCT_TAKEN':
+      return freeProductTakenText(t);
     case 'PUBLICATION_UNAVAILABLE':
       return t('editor:placementWorkflowPreview.configRejection.publicationUnavailable');
     case 'STORE_PREPARING': {

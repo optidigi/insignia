@@ -4,7 +4,8 @@
     "explanation": "Mit Free kann nur das ausgewählte Produkt neue Personalisierungen annehmen. Bestehende Bestellungen und gültige Warenkörbe behalten ihre Bedingungen.",
     "confirm": "Dieses Produkt verwenden",
     "saved": "Free-Produkt ausgewählt.",
-    "failed": "Das Free-Produkt konnte nicht ausgewählt werden. Prüfen Sie Ihren Tarif und versuchen Sie es erneut."
+    "failed": "Das Free-Produkt konnte nicht ausgewählt werden. Prüfen Sie Ihren Tarif und versuchen Sie es erneut.",
+    "ownerRequired": "Nur die Shop-Inhaberin oder der Shop-Inhaber kann das Free-Produkt auswählen."
   },
   "pageTitle": "Produkte",
   "actions": {

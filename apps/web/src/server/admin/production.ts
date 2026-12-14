@@ -69,7 +69,7 @@ import { createMerchantPublicationPreviews } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
 import { createMerchantPreferences } from './preferences.js';
 import { productSummary } from './product-summary.js';
-import { type FeatureRules, freeProductExistence, publicationEligibility } from './publication-features.ts';
+import { eligibilityDecisions, type FeatureRules, freeProductHolderRead } from './publication-features.ts';
 import {
   createPublicationReleaseRefresh,
   lastingReleaseRecords,
@@ -753,11 +753,21 @@ export function createProductionAdminServices(
    * the subscription read alongside its other reads). */
   async function readEligibility(
     actor: AdminActor,
+    ahead?: { productId: string },
   ): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>> {
     if (!partner || !policy || !appGid)
       return async () => ({ allowed: false, reason: 'Publication policy is not configured' });
     const configured = { partner, policy, appGid };
     await active(actor);
+    // The editor's Free database reads overlap the subscription read below (`eligibilityDecisions`).
+    const decide = eligibilityDecisions(
+      {
+        freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
+        hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
+        freeProductHolder: freeProductHolderRead((productId) => catalog.identity(actor, productId)),
+      },
+      ahead,
+    );
     const raw = await configured.partner.read({ appId: configured.appGid, shopId: actor.shopId });
     const bound = await bindProviderSubscription(
       raw,
@@ -777,15 +787,7 @@ export function createProductionAdminServices(
         installationGeneration: actor.installationGeneration,
         now: entitlementClock(),
       });
-      return publicationEligibility({
-        entitlement,
-        rules: configured.policy.features,
-        draft,
-        productId,
-        freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
-        hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
-        freeProductExists: freeProductExistence((productId) => catalog.identity(actor, productId)),
-      });
+      return decide({ entitlement, rules: configured.policy.features, draft, productId });
     };
   }
   // Enable only after native schema, scoped role, inspector and cleanup composition qualify.

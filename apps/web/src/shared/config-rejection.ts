@@ -36,6 +36,8 @@ export const CONFIG_REJECTION_CODES = [
   'PLAN_FEATURE_REQUIRED',
   // The only feature missing is collecting artwork after checkout; turning it off also allows publishing.
   'LOGO_LATER_PLAN_REQUIRED',
+  // Free's one live customizable product is held by another product; choosing this one for Free, or upgrading, allows it.
+  'FREE_PRODUCT_TAKEN',
   'PUBLICATION_UNAVAILABLE',
   // A new store's checkout Functions are not blocking yet (spec §6.2); nothing was published, publish again later.
   'STORE_PREPARING',

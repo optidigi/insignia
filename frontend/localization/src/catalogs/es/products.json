@@ -4,7 +4,8 @@
     "explanation": "En Free, solo el producto seleccionado admite nuevas personalizaciones. Los pedidos existentes y los carritos válidos conservan sus condiciones.",
     "confirm": "Usar este producto",
     "saved": "Producto de Free seleccionado.",
-    "failed": "No se pudo seleccionar el producto de Free. Comprueba el plan e inténtalo de nuevo."
+    "failed": "No se pudo seleccionar el producto de Free. Comprueba el plan e inténtalo de nuevo.",
+    "ownerRequired": "Solo el propietario de la tienda puede elegir el producto de Free."
   },
   "pageTitle": "Productos",
   "actions": {
