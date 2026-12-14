@@ -366,6 +366,80 @@ test('the Staging 8 rebind moves the version and Function source together and ad
   await assert.rejects(() => admit({ ...staging7V2, activeVersionRef: staging8.activeVersionRef }, staging8), outage);
 });
 
+test('the Staging 9 rebind keeps the Staging 8 record except its version and admits EUR only under Staging 9', async () => {
+  const staging8 = resolveRuntimeReleaseProfile('staging-insignia-staging-8-959c9972');
+  const staging9 = resolveRuntimeReleaseProfile('staging-insignia-staging-9-3b5f199e');
+  // The Staging 8 record as deployed on 14 December 2026 (infra #65), and its planned rebind to Staging 9. Staging 9
+  // changes only the theme extension, so only activeVersionRef moves.
+  const staging8V2 = {
+    ...staging5V2,
+    activeVersionRef: staging8.activeVersionRef,
+    functionsSourceCommit: staging8.functionsSourceCommit,
+  };
+  const rebind = { ...staging8V2, activeVersionRef: staging9.activeVersionRef };
+  assert.equal(staging9.functionsSourceCommit, staging8V2.functionsSourceCommit);
+  assert.deepEqual(parseEurQualification(JSON.stringify(rebind)), rebind);
+  const digest = (record: typeof staging8V2) =>
+    createHash('sha256')
+      .update(JSON.stringify(parseEurQualification(JSON.stringify(record))))
+      .digest('hex');
+  assert.equal(digest(staging8V2), '0887e8268f1f6f2535d7169619883d430ef1b14660f6e9270b165f0546177a37');
+  assert.equal(digest(rebind), '09b10513edfdc5eeed8ef3d03ae2b419b8147a5ec762ee53f7ac3434ccef7a7c');
+  const fresh = { ...stagingSnapshot, observedAt: '2026-12-15T09:59:00Z', freshUntil: '2026-12-15T10:04:00Z' };
+  const admit = (record: typeof staging8V2, expectedRelease: typeof staging9 | typeof staging8) =>
+    createLeanPrimaryMarketAdmission({
+      scope: stagingTenant,
+      active: async () => ({ ...authority, ...stagingTenant, shopifyShopId: fresh.shopifyShopId }),
+      observe: async () => fresh,
+      clock: () => new Date('2026-12-15T10:00:00Z'),
+      eurQualification: parseEurQualification(JSON.stringify(record)),
+      expectedRelease,
+    }).assertSupported(stagingTarget);
+  await admit(rebind, staging9);
+  await admit(staging8V2, staging8);
+  // A lagging record or profile is an outage.
+  await assert.rejects(() => admit(staging8V2, staging9), outage);
+  await assert.rejects(() => admit(rebind, staging8), outage);
+});
+
+test('the production Staging 9 rebind keeps the production record except its version and admits EUR only under it', async () => {
+  const previous = resolveRuntimeReleaseProfile('prod-staging8-959c9972-20261214');
+  const next = resolveRuntimeReleaseProfile('prod-staging9-3b5f199e-20261214');
+  // The production record as deployed on 14 December 2026 (infra #66), and its planned rebind to the Staging 9
+  // version. Only the theme extension changes, so only activeVersionRef moves; qualifiedAt and evidenceRef stay.
+  const productionV2 = {
+    ...staging5V2,
+    activeVersionRef: previous.activeVersionRef,
+    functionsSourceCommit: previous.functionsSourceCommit,
+    qualifiedAt: '2026-12-11T11:24:52Z',
+    evidenceRef: 'production-1291182505985-nl-checkout-20261211',
+  };
+  const rebind = { ...productionV2, activeVersionRef: next.activeVersionRef };
+  assert.equal(next.functionsSourceCommit, productionV2.functionsSourceCommit);
+  assert.deepEqual(parseEurQualification(JSON.stringify(rebind)), rebind);
+  const digest = (record: typeof productionV2) =>
+    createHash('sha256')
+      .update(JSON.stringify(parseEurQualification(JSON.stringify(record))))
+      .digest('hex');
+  assert.equal(digest(productionV2), '7038087bf83f772dedab90a2380b9a5fa57badfe43bc333e13e79fe293c4bebb');
+  assert.equal(digest(rebind), 'a25fee8c8270af58fc2202cd4eb03712442ffe417177f598e5e708d6f0d3abe5');
+  const fresh = { ...snapshot, observedAt: '2026-12-15T09:59:00Z', freshUntil: '2026-12-15T10:04:00Z' };
+  const admit = (record: typeof productionV2, release: typeof next | typeof previous) =>
+    createLeanPrimaryMarketAdmission({
+      scope: { shopId: 'tenant', installationGeneration: '1' },
+      active: async () => authority,
+      observe: async () => fresh,
+      clock: () => new Date('2026-12-15T10:00:00Z'),
+      eurQualification: parseEurQualification(JSON.stringify(record)),
+      expectedRelease: release,
+    }).assertSupported(target);
+  await admit(rebind, next);
+  await admit(productionV2, previous);
+  // A lagging record or profile is an outage, not a refusal.
+  await assert.rejects(() => admit(productionV2, next), outage);
+  await assert.rejects(() => admit(rebind, previous), outage);
+});
+
 test('the production Staging 8 rebind moves the version and Function source together and admits EUR only under it', async () => {
   const previous = resolveRuntimeReleaseProfile('prod-staging7-b9374691-20261213');
   const next = resolveRuntimeReleaseProfile('prod-staging8-959c9972-20261214');
