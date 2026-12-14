@@ -190,8 +190,8 @@ Production, with the [migrator](#apply-a-migration-through-the-guarded-schema-ow
      docker exec insignia-prod-db-1 pg_dump -U insignia -d insignia -Fc > "$d/pre-20261213000100.dump"
      sha256sum "$d/pre-20261213000100.dump"; docker exec -i insignia-prod-db-1 pg_restore -l < "$d/pre-20261213000100.dump" | grep -c "TABLE DATA"'
    ```
-4. Dry run, rolled back: `migrate 82 20261211000100 --dry-run`. The last line must still show `82|20261211000100`.
-5. Apply: `migrate 82 20261211000100`. The last line must show `83|20261213000100`. Note the UTC time.
+4. Dry run, rolled back: `migrate 82 20261211000100 --dry-run`. The row above `(1 row)` must still show `82 | 20261211000100`.
+5. Apply: `migrate 82 20261211000100`. The row above `(1 row)` must show `83 | 20261213000100`. Note the UTC time.
 6. Read back (no token columns). Expect `timestamp with time zone|YES|`, `1`, `0`, `0` and no role rows:
    ```sh
    ro <<'SQL'
@@ -214,6 +214,12 @@ After the change, an Admin 401 on a version that a forced refresh stored less th
 ```sql
 SELECT shop_id,installation_generation,credential_version,state,forced_refresh_at,access_expires_at,updated_at
 FROM shop_credentials WHERE forced_refresh_at>clock_timestamp()-interval '1 hour' ORDER BY forced_refresh_at;
+```
+
+**Triage `offline_credential_refresh_unpersisted` (#936).** One level-50 line with `shopId` and `unpersistedStage` means Shopify accepted a refresh (and retired the stored refresh token) but this process did not store the new pair, so the credential may next look refused, as in #790. `store_failed`: storing failed twice (a database fault). `claim_stale`: the claim was no longer this refresh's. It is harmless when the credential is `active` at the claimed version + 1, because another holder stored a pair, an exchange took over, or the first store committed before failing and the retry found it stored. Otherwise expect `reauth-required` after the next refusal, which the merchant's next admin session recovers. Read the credential as the schema owner (no token columns):
+```sql
+SELECT shop_id,installation_generation,credential_version,state,access_expires_at,refresh_claim_until,updated_at
+FROM shop_credentials WHERE shop_id='<shopId>';
 ```
 
 **Migration 82: purchase discovery skips (#865).** Deployed: staging 11 December 2026 18:23:56Z, production 19:00:58Z (owner's go), each after a checkpoint and a rolled-back dry run. Only the worker image runs this code.
@@ -612,8 +618,8 @@ migrate() { ssh -o BatchMode=yes prod "sql=\$(docker run --rm --network none --r
      sha256sum "$d/pre-<version>.dump"; docker exec -i <db container> pg_restore -l < "$d/pre-<version>.dump" | grep -c "TABLE DATA"'
    ```
    Delete it once the readback passes. Keep it if anything is off.
-3. **Dry run** on the live database, rolled back: `migrate <rows> <last> --dry-run`. The last line must still show the old count.
-4. **Apply**, one migration per run, in order: `migrate <rows> <last>`. The last line must show `<rows>+1` and the new version. Note the UTC time. For the next migration, run it again with the new count and version.
+3. **Dry run** on the live database, rolled back: `migrate <rows> <last> --dry-run`. The row above `(1 row)` must still show the old count.
+4. **Apply**, one migration per run, in order: `migrate <rows> <last>`. The row above `(1 row)` must show `<rows>+1` and the new version. Note the UTC time. For the next migration, run it again with the new count and version.
 5. **Read back:** the new objects exist and are owned by `insignia`; runtime privileges match `packages/database/test/web-runtime-grants.test.ts` (check with `has_table_privilege` and `has_function_privilege` for each `insignia_*` role); column, membership and schema digests are unchanged unless the migration's section says otherwise; `docker logs --since <apply time> insignia-<env>-worker-1` shows no level 40/50 lines through at least two reconciliation passes (one every 30 s).
 
 **Images without the migrator** (before this command shipped, such as the frozen production images) and the [December 2026 production apply](privacy-apply-2026-12/README.md) use the same guards from a checkout of the commit that adds the migration. `guarded <file> <rows> <last>` replaces `migrate <rows> <last>` in steps 3 and 4; pipe a dry run through `sed 's/^COMMIT;$/ROLLBACK;/'`:

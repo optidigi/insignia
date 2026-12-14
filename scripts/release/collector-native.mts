@@ -171,8 +171,9 @@ async function main() {
     // worker, so a client store outside the app's organization verifies the same way.
     // No onReauthRequired/onRefusalHeld/onRefreshUnpersisted reporter (#790, #936): this process
     // seals stdout, stderr and the console above, and its only output is the verification record,
-    // so a log line has nowhere to go. A credential it moves to `reauth-required` fails this collection as `reauth_required`,
-    // which the owner sees; the fleet guard and the next admin session's exchange apply as usual.
+    // so a log line has nowhere to go. A credential it moves to `reauth-required` fails this
+    // collection as `reauth_required`, which the owner sees; the fleet guard and the next admin
+    // session's exchange apply as usual.
     const offline = createAdminReadCredentialSource({
       tenants: database.tenants,
       // The token must outlive the whole collection, so it is refreshed up front when it would not.

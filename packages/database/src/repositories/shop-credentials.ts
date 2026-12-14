@@ -76,9 +76,12 @@ const REFUSAL_FLEET_LOCK = 790_000_790;
  */
 export const FORCED_REFRESH_BOUND_MS = 60 * 60_000;
 /**
- * #936: a 401 on a version with at most this much access lifetime left is forced like any other, never bounded.
- * Near the end of the token's hour the app's clock and the database's may disagree on whether it has expired,
- * so the 401 may be an ordinary expiry rather than Shopify rejecting a pair it just issued.
+ * #936: a 401 in the last this-much of a bounded version's hour is forced like any other, not bounded: its access
+ * token has at most this long left and was stored at least FORCED_REFRESH_BOUND_MS minus this long ago. Near the
+ * end of the token's hour the app's clock and the database's may disagree on whether it has expired, so the 401
+ * may be an ordinary expiry rather than Shopify rejecting a pair it just issued. Requiring the age too keeps a pair
+ * Shopify issues with a lifetime this short (no lifetime is enforced) bounded, so it cannot force a refresh on
+ * every 401; each version gets the exception at most once, and the version its refresh stores is bounded anew.
  */
 export const FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS = 5 * 60_000;
 
@@ -855,7 +858,7 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
      * version is forced at most once, and a concurrent report for the same version is `stale`.
      *
      * #912: a version that a forced refresh stored less than FORCED_REFRESH_BOUND_MS ago is not forced again,
-     * unless its access token has at most FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS left (#936: clock skew).
+     * unless the 401 falls in the last FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS of its hour (#936: clock skew).
      * Shopify accepts the refresh token but rejects each new access token, so the credential is cleared like a
      * refused refresh (`reauth_required`), through the same fleet guard: when the refusal looks app-wide it is
      * `held` instead (access token expired, claimed for REFUSAL_HOLD_MS, exchangeable), and the refresh after
@@ -892,7 +895,9 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
           if (
             row.forced_refresh_at === null ||
             now.getTime() - row.forced_refresh_at.getTime() >= FORCED_REFRESH_BOUND_MS ||
-            row.access_expires_at.getTime() - now.getTime() <= FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS
+            (now.getTime() - row.forced_refresh_at.getTime() >=
+              FORCED_REFRESH_BOUND_MS - FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS &&
+              row.access_expires_at.getTime() - now.getTime() <= FORCED_REFRESH_BOUND_MINIMUM_REMAINING_MS)
           ) {
             await credential
               .set({ access_expires_at: now, forced_refresh_at: now, updated_at: now })

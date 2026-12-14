@@ -1256,11 +1256,16 @@ describe('#912 bound on forced refreshes after Admin 401s', () => {
     return input;
   }
   /** One refresh through the claim, as the workflow runs it after `acquire` claims. */
-  async function refresh(c: ReturnType<typeof core>, input: Awaited<ReturnType<typeof fixture>>, label: string) {
+  async function refresh(
+    c: ReturnType<typeof core>,
+    input: Awaited<ReturnType<typeof fixture>>,
+    label: string,
+    accessMs?: number,
+  ) {
     const claim = await c.credentials.acquire({ ...input, ...lease });
     if (claim.kind !== 'claimed') throw new Error(`Expected a claim, got ${claim.kind}`);
     const identity = { ...input, claimId: claim.claimId, credentialVersion: claim.credentialVersion };
-    expect(await c.credentials.replaceClaim({ ...identity, pair: pair(label) })).toBe('replaced');
+    expect(await c.credentials.replaceClaim({ ...identity, pair: pair(label, accessMs) })).toBe('replaced');
   }
   /** An Admin 401 on `version` and the one refresh it forces. */
   async function forced(c: ReturnType<typeof core>, input: Awaited<ReturnType<typeof fixture>>, version: string) {
@@ -1732,7 +1737,73 @@ describe('#912 bound on forced refreshes after Admin 401s', () => {
     }
   });
 
-  it('a 401 in the last five minutes of a forced-refresh version forces a refresh instead of tripping the bound', async () => {
+  it('#936: a late store from one process after another stored, or after an exchange re-keyed, keeps their pair', async () => {
+    const a = core(),
+      b = core(),
+      db = await openTestDatabase();
+    const shops: string[] = [];
+    const access = async (input: Awaited<ReturnType<typeof fixture>>) => {
+      const usable = await b.credentials.readUsable({ ...input, minimumRemainingMs: 0 });
+      return usable?.accessToken;
+    };
+    try {
+      await quietFleet(db);
+      // Process A claims and calls Shopify; its lease lapses, process B claims and stores first.
+      const raced = await installed(a, 10_000);
+      shops.push(raced.shopId);
+      const first = await a.credentials.acquire({ ...raced, ...lease });
+      if (first.kind !== 'claimed') throw new Error(`Expected a claim, got ${first.kind}`);
+      await travel(db, [raced.shopId], lease.claimLeaseMs + 1000);
+      const second = await b.credentials.acquire({ ...raced, ...lease });
+      if (second.kind !== 'claimed') throw new Error(`Expected a claim, got ${second.kind}`);
+      expect(
+        await b.credentials.replaceClaim({
+          ...raced,
+          claimId: second.claimId,
+          credentialVersion: '1',
+          pair: pair('b'),
+        }),
+      ).toBe('replaced');
+      expect(
+        await a.credentials.replaceClaim({ ...raced, claimId: first.claimId, credentialVersion: '1', pair: pair('a') }),
+      ).toBe('stale');
+      expect(await a.credentials.metadata(raced)).toMatchObject({ state: 'active', credential_version: '2' });
+      expect(await access(raced)).toBe('synthetic-access-b');
+
+      // A held shop: process A claims its lapsed hold, then the merchant's exchange (process B) re-keys and installs.
+      expect([await refusedShop(a, shops), await refusedShop(a, shops)]).toEqual(['marked', 'marked']);
+      const heldInput = await installed(a, 60_000);
+      shops.push(heldInput.shopId);
+      const refused = await a.credentials.acquire({ ...heldInput, minimumRemainingMs: 300_000, claimLeaseMs: 10_000 });
+      if (refused.kind !== 'claimed') throw new Error(`Expected a claim, got ${refused.kind}`);
+      expect(
+        await a.credentials.markRefusedReauthRequired({
+          ...heldInput,
+          claimId: refused.claimId,
+          credentialVersion: '1',
+        }),
+      ).toBe('held');
+      await travel(db, [heldInput.shopId], REFUSAL_HOLD_MS + 1000);
+      const late = await a.credentials.acquire({ ...heldInput, ...lease });
+      if (late.kind !== 'claimed') throw new Error(`Expected a claim, got ${late.kind}`);
+      await exchange(b, heldInput, 'exchanged');
+      expect(
+        await a.credentials.replaceClaim({
+          ...heldInput,
+          claimId: late.claimId,
+          credentialVersion: late.credentialVersion,
+          pair: pair('late'),
+        }),
+      ).toBe('stale');
+      expect(await a.credentials.metadata(heldInput)).toMatchObject({ state: 'active', credential_version: '2' });
+      expect(await access(heldInput)).toBe('synthetic-access-exchanged');
+    } finally {
+      await quietFleet(db, shops).catch(() => {});
+      await Promise.all([a.close(), b.close(), db.destroy()]);
+    }
+  });
+
+  it('a 401 in the last five minutes of a forced-refresh version forces one refresh; short-lived tokens never loop', async () => {
     const c = core(),
       db = await openTestDatabase();
     const shops: string[] = [];
@@ -1741,13 +1812,27 @@ describe('#912 bound on forced refreshes after Admin 401s', () => {
       const input = await installed(c);
       shops.push(input.shopId);
       await forced(c, input, '1');
-      // Version 2 is within the bound but its access token has under five minutes left (app and DB clocks may
-      // disagree near the end of its hour), so its 401 is an ordinary expiry, not Shopify rejecting the pair.
+      // Version 2 was stored 56 minutes ago, within the bound, and its access token has 4 minutes left: app and
+      // DB clocks may disagree near the end of its hour, so its 401 is an ordinary expiry, not Shopify rejecting
+      // the pair.
+      await ageStamp(db, input.shopId, FORCED_REFRESH_BOUND_MS - 4 * 60_000);
       await sql`UPDATE shop_credentials SET access_expires_at=clock_timestamp()+interval '4 minutes'
         WHERE shop_id=${input.shopId}`.execute(db);
       expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '2' })).toBe('marked');
       expect(await c.credentials.metadata(input)).toMatchObject({ state: 'active', credential_version: '2' });
-      // With more than five minutes left it trips the bound as before.
+      // The version that forced refresh stores is bounded as usual: its 401 trips the bound.
+      await refresh(c, input, 'skew-v3');
+      expect(await c.credentials.markAccessRejected({ ...input, credentialVersion: '3' })).toBe('reauth_required');
+      // A pair Shopify issues with five minutes of life or less is not near the end of an hour: its 401 trips the
+      // bound at once, so short-lived tokens cannot force a refresh on every 401.
+      const short = await installed(c);
+      shops.push(short.shopId);
+      expect(await c.credentials.markAccessRejected({ ...short, credentialVersion: '1' })).toBe('marked');
+      await refresh(c, short, 'short-v2', 4 * 60_000);
+      expect(await c.credentials.markAccessRejected({ ...short, credentialVersion: '2' })).toBe('reauth_required');
+      // With more than five minutes left it trips the bound as before (the two trips above aged out of the guard's
+      // window, so it is not held).
+      await quietFleet(db, shops);
       const other = await installed(c);
       shops.push(other.shopId);
       await forced(c, other, '1');
