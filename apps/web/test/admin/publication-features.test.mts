@@ -5,7 +5,8 @@ import type { MerchantDraft } from '@insignia/contracts';
 import type { ConfigTimingDiagnostic } from '@insignia/observability';
 import { timeConfigRequest } from '../../src/server/admin/config-timing.ts';
 import {
-  freeProductExistence,
+  freeProductHolderRead,
+  freeReadsAhead,
   publicationEligibility,
   publicationFeatures,
 } from '../../src/server/admin/publication-features.ts';
@@ -85,10 +86,9 @@ test('anything else stays the generic plan refusal', () => {
 
 test('Free publishes one product: the first, or the chosen one, and refuses a second', async () => {
   const free = entitlement([...standard, 'm5.one-product'], { recognizedPolicyId: 'free' });
-  const refused = {
-    allowed: false,
-    reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
-  };
+  const reason =
+    'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.';
+  const refused = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason, freeProductTitle: 'Team hoodie' };
   const decide = (productId: string, state: { chosen: string | null; published: boolean }) =>
     publicationEligibility({
       entitlement: free,
@@ -97,7 +97,7 @@ test('Free publishes one product: the first, or the chosen one, and refuses a se
       productId,
       freeProduct: async () => state.chosen,
       hasPublished: async () => state.published,
-      freeProductExists: async () => true,
+      freeProductHolder: async () => ({ title: 'Team hoodie' }),
     });
   const first = 'gid://shopify/Product/111';
   const second = 'gid://shopify/Product/222';
@@ -113,9 +113,14 @@ test('Free publishes one product: the first, or the chosen one, and refuses a se
     reason: null,
     singleProduct: true,
   });
+  // The refusal has its own code and names the product holding Free.
   assert.deepEqual(await decide(second, { chosen: '111', published: true }), refused);
-  // A product already live without a recorded choice also refuses another one.
-  assert.deepEqual(await decide(second, { chosen: null, published: true }), refused);
+  // A product already live without a recorded choice also refuses another one; no product is named.
+  assert.deepEqual(await decide(second, { chosen: null, published: true }), {
+    allowed: false,
+    code: 'FREE_PRODUCT_TAKEN',
+    reason,
+  });
   // Paid plans have no one-product limit.
   assert.deepEqual(
     await publicationEligibility({
@@ -125,7 +130,7 @@ test('Free publishes one product: the first, or the chosen one, and refuses a se
       productId: second,
       freeProduct: () => assert.fail('a paid plan reads no Free product'),
       hasPublished: () => assert.fail('a paid plan reads no publication'),
-      freeProductExists: () => assert.fail('a paid plan reads no catalog'),
+      freeProductHolder: () => assert.fail('a paid plan reads no catalog'),
     }),
     { allowed: true, reason: null },
   );
@@ -133,14 +138,13 @@ test('Free publishes one product: the first, or the chosen one, and refuses a se
 
 test('#945: a Free product deleted in Shopify no longer holds the slot', async () => {
   const free = entitlement([...standard, 'm5.one-product'], { recognizedPolicyId: 'free' });
-  const refused = {
-    allowed: false,
-    reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
-  };
+  const reason =
+    'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.';
+  const refused = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason };
   const checked: string[] = [];
   const decide = (
     productId: string,
-    state: { chosen: string | null; published: boolean; exists: () => Promise<boolean> },
+    state: { chosen: string | null; published: boolean; exists: () => Promise<{ title: string | null } | null> },
   ) =>
     publicationEligibility({
       entitlement: free,
@@ -149,14 +153,14 @@ test('#945: a Free product deleted in Shopify no longer holds the slot', async (
       productId,
       freeProduct: async () => state.chosen,
       hasPublished: async () => state.published,
-      freeProductExists: async (product) => {
+      freeProductHolder: async (product) => {
         checked.push(product);
         return state.exists();
       },
     });
   const replacement = 'gid://shopify/Product/222';
   // The chosen product was deleted: the publish may proceed and names the stale choice for publication to replace.
-  assert.deepEqual(await decide(replacement, { chosen: '111', published: true, exists: async () => false }), {
+  assert.deepEqual(await decide(replacement, { chosen: '111', published: true, exists: async () => null }), {
     allowed: true,
     reason: null,
     singleProduct: true,
@@ -164,8 +168,11 @@ test('#945: a Free product deleted in Shopify no longer holds the slot', async (
   });
   assert.deepEqual(checked, ['111']);
   // A chosen product that still exists, in any status, keeps the slot.
-  assert.deepEqual(await decide(replacement, { chosen: '111', published: true, exists: async () => true }), refused);
-  // A failed read is no proof of deletion: the slot stays held.
+  assert.deepEqual(
+    await decide(replacement, { chosen: '111', published: true, exists: async () => ({ title: 'Cap' }) }),
+    { ...refused, freeProductTitle: 'Cap' },
+  );
+  // A failed read is no proof of deletion: the slot stays held, and no product is named.
   assert.deepEqual(
     await decide(replacement, {
       chosen: '111',
@@ -179,26 +186,33 @@ test('#945: a Free product deleted in Shopify no longer holds the slot', async (
   checked.length = 0;
   // Publishing the chosen product, or deciding without a choice, reads no catalog.
   assert.deepEqual(
-    await decide('gid://shopify/Product/111', { chosen: '111', published: true, exists: async () => false }),
+    await decide('gid://shopify/Product/111', { chosen: '111', published: true, exists: async () => null }),
     { allowed: true, reason: null, singleProduct: true },
   );
-  assert.deepEqual(await decide(replacement, { chosen: null, published: true, exists: async () => false }), refused);
+  assert.deepEqual(await decide(replacement, { chosen: null, published: true, exists: async () => null }), refused);
   assert.deepEqual(checked, []);
 });
 
 test('#945: the Free product check reads the product identity, timed, and only a null product is missing', async () => {
   const asked: string[] = [];
-  const exists = (answer: () => Promise<{ product: { id: string } | null; shopCurrency: string }>) =>
-    freeProductExistence(async (productId) => {
+  const exists = (answer: () => Promise<{ product: { id: string; title?: string } | null; shopCurrency: string }>) =>
+    freeProductHolderRead(async (productId) => {
       asked.push(productId);
       return answer();
     });
-  assert.equal(await exists(async () => ({ product: null, shopCurrency: 'EUR' }))('111'), false);
-  assert.equal(
-    await exists(async () => ({ product: { id: 'gid://shopify/Product/111' }, shopCurrency: 'EUR' }))('111'),
-    true,
+  assert.equal(await exists(async () => ({ product: null, shopCurrency: 'EUR' }))('111'), null);
+  assert.deepEqual(
+    await exists(async () => ({ product: { id: 'gid://shopify/Product/111', title: 'Cap' }, shopCurrency: 'EUR' }))(
+      '111',
+    ),
+    { title: 'Cap' },
   );
-  assert.deepEqual(asked, ['gid://shopify/Product/111', 'gid://shopify/Product/111']);
+  // A product read without its title is still held, unnamed.
+  assert.deepEqual(
+    await exists(async () => ({ product: { id: 'gid://shopify/Product/111' }, shopCurrency: 'EUR' }))('111'),
+    { title: null },
+  );
+  assert.deepEqual(asked, ['gid://shopify/Product/111', 'gid://shopify/Product/111', 'gid://shopify/Product/111']);
   // A failed read rejects; the decision treats that as the product still existing.
   await assert.rejects(
     exists(async () => {
@@ -218,4 +232,74 @@ test('#945: the Free product check reads the product identity, timed, and only a
     reported.flatMap((timing) => timing.spans.map((span) => span.stage)),
     ['free-product-read'],
   );
+});
+
+test('the editor starts the Free reads with the subscription read; the decision is unchanged', async () => {
+  const free = entitlement([...standard, 'm5.one-product'], { recognizedPolicyId: 'free' });
+  const productId = 'gid://shopify/Product/222';
+  const started: string[] = [];
+  let finishHolder: (holder: { title: string } | null) => void = () => {};
+  const reads = (chosen: string | null, holder?: Promise<{ title: string | null } | null>) => ({
+    freeProduct: async () => {
+      started.push('free-product');
+      return chosen;
+    },
+    hasPublished: async () => {
+      started.push('published');
+      return true;
+    },
+    freeProductHolder: (number: string) => {
+      started.push(`holder:${number}`);
+      return (
+        holder ??
+        new Promise<{ title: string } | null>((resolve) => {
+          finishHolder = resolve;
+        })
+      );
+    },
+  });
+  // Started before any decision: the chosen product read, then the holder's catalog read, both still pending.
+  const ahead = freeReadsAhead(reads('111'), productId);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, ['free-product', 'holder:111']);
+  const deciding = publicationEligibility({
+    entitlement: free,
+    rules,
+    draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
+    productId,
+    ...ahead,
+  });
+  finishHolder({ title: 'Team hoodie' });
+  assert.deepEqual(await deciding, {
+    allowed: false,
+    code: 'FREE_PRODUCT_TAKEN',
+    reason:
+      'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.',
+    freeProductTitle: 'Team hoodie',
+  });
+  // Nothing was read twice.
+  assert.deepEqual(started, ['free-product', 'holder:111']);
+
+  // A failed early read keeps the slot and is never an unhandled rejection.
+  started.length = 0;
+  const failing = freeReadsAhead(reads('111', Promise.reject(new Error('Shopify throttled'))), productId);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    (
+      await publicationEligibility({
+        entitlement: free,
+        rules,
+        draft: draft(false, { mode: 'required' }) as unknown as MerchantDraft,
+        productId,
+        ...failing,
+      })
+    ).code,
+    'FREE_PRODUCT_TAKEN',
+  );
+  // The product chosen for Free reads no catalog; without a choice only the publication record is read.
+  started.length = 0;
+  freeReadsAhead(reads('222'), productId);
+  freeReadsAhead(reads(null), productId);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(started, ['free-product', 'free-product', 'published']);
 });

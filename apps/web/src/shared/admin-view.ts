@@ -73,7 +73,14 @@ export interface ConfigView {
       requiresAllChannelHold: boolean | null;
       functionReadiness: string | null;
     };
-    publishEligibility: { allowed: boolean; reason: string | null };
+    publishEligibility: {
+      allowed: boolean;
+      reason: string | null;
+      /** Present only on Free's refusal of a second product. */
+      code?: 'FREE_PRODUCT_TAKEN';
+      /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when the server could read it. */
+      freeProductTitle?: string;
+    };
   };
 }
 

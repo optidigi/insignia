@@ -271,7 +271,7 @@ type Scenario = {
   holdSave?: boolean;
   publicationPending?: boolean;
   /** Serve the page with monthly billing on and answer `/api/admin/billing` with these plan features. */
-  billing?: Pick<BillingView, 'productionTools' | 'logoLater'>;
+  billing?: Pick<BillingView, 'productionTools' | 'logoLater'> & Pick<Partial<BillingView>, 'freeProductId'>;
   /** The editor read names a new store's Function wait (spec §6.2). */
   storePreparingUntil?: string;
 };

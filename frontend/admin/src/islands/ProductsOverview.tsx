@@ -15,6 +15,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
 import type { CatalogProduct } from '../shared/admin-view';
+import { chooseFreeProduct as chooseFreeProductFor } from '../shared/free-product-choice';
 import { productConfigurationCsv } from '../shared/product-configuration-export';
 import { isProductCursorStack, productConfigHref, productCursorTrail } from '../shared/products-return-path';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
@@ -265,15 +266,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     freeChoiceBusy.current = true;
     setFreeChoiceStatus('saving');
     try {
-      await authenticatedJson(
-        `/api/admin/products/${id}/config`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
-          body: JSON.stringify({ action: 'choose-free-product', expectedProductId }),
-        },
-        true,
-      );
+      if ((await chooseFreeProductFor(id, expectedProductId)) === 'changed') throw new Error('Free product changed');
       document
         .getElementById('choose-free-product-modal')
         ?.dispatchEvent(Object.assign(new Event('command'), { command: '--hide' }));

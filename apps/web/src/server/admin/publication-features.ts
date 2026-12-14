@@ -46,47 +46,88 @@ export function publicationFeatures(
   };
 }
 
+/** The Free product as Shopify has it: null only on Shopify's authoritative answer of no such product. */
+export type FreeProductHolder = { title: string | null } | null;
+/** The reads behind the Free decision. */
+export type FreeReads = {
+  /** The product number chosen for Free, if any. */
+  freeProduct(): Promise<string | null>;
+  hasPublished(): Promise<boolean>;
+  /** The chosen product in this shop. Rejects when the read fails, which the decision treats as still held. */
+  freeProductHolder(productNumber: string): Promise<FreeProductHolder>;
+};
+
+/** Free's refusal of a second product: its own code, so the editor can offer to choose this product for Free. */
+export const FREE_PRODUCT_TAKEN_REASON =
+  'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.';
+
 /**
  * The publish decision for one draft of one product. Free (`m5.one-product`) allows one live customizable
  * product: the one chosen for Free, or, before a choice, the first product published. A chosen product that
  * Shopify says no longer exists holds no slot (#945): the decision allows the publish and names that stale
- * choice, which the publish command replaces under the authorization lock.
+ * choice, which the publish command replaces under the authorization lock. A refusal names the product that
+ * holds the slot when its read gave a title.
  */
-export async function publicationEligibility(input: {
-  entitlement: EntitlementProjection;
-  rules: FeatureRules;
-  draft: MerchantDraft;
-  productId: string;
-  /** The product number chosen for Free, if any. */
-  freeProduct(): Promise<string | null>;
-  hasPublished(): Promise<boolean>;
-  /** Whether this shop still has the product number. False only on Shopify's authoritative answer of no product. */
-  freeProductExists(productNumber: string): Promise<boolean>;
-}): Promise<Eligibility> {
+export async function publicationEligibility(
+  input: {
+    entitlement: EntitlementProjection;
+    rules: FeatureRules;
+    draft: MerchantDraft;
+    productId: string;
+  } & FreeReads,
+): Promise<Eligibility> {
   const features = publicationFeatures(input.entitlement, input.rules, input.draft);
   if (!features.allowed) return features;
   if (!input.entitlement.features.includes('m5.one-product')) return { allowed: true, reason: null };
-  const refused = {
+  const refused = (title: string | null): Eligibility => ({
     allowed: false,
-    reason: 'Free supports one live customizable product. Choose this product for Free or upgrade.',
-  };
+    code: 'FREE_PRODUCT_TAKEN',
+    reason: FREE_PRODUCT_TAKEN_REASON,
+    ...(title ? { freeProductTitle: title } : {}),
+  });
   const allowed = { allowed: true, reason: null, singleProduct: true };
   const selected = await input.freeProduct();
-  if (selected === null) return (await input.hasPublished()) ? refused : allowed;
+  if (selected === null) return (await input.hasPublished()) ? refused(null) : allowed;
   if (input.productId === `gid://shopify/Product/${selected}`) return allowed;
   // A failed read is no proof of deletion, so the slot stays held.
-  const exists = await input.freeProductExists(selected).catch(() => true);
-  return exists ? refused : { ...allowed, staleFreeProduct: selected };
+  const holder = await input.freeProductHolder(selected).catch(() => ({ title: null }));
+  return holder ? refused(holder.title) : { ...allowed, staleFreeProduct: selected };
 }
 
-/** `freeProductExists` from the shop's product identity read (#945), timed as its own editor-read span. Only
- * Shopify's answer of no such product is false; a failed read rejects, which the decision treats as existing. */
-export function freeProductExistence(
+/**
+ * The Free reads for one decision about `productId`, started now, before the plan is known, so they overlap the
+ * subscription read instead of following it. Each read is the one the decision would make, in the same order of
+ * dependence: the holder's catalog read starts only for a chosen product other than this one, and the publication
+ * read only without a choice. A decision that does not reach a read leaves it unused. A failed read is observed
+ * only by the decision that reaches it.
+ */
+export function freeReadsAhead(reads: FreeReads, productId: string): FreeReads {
+  const selected = reads.freeProduct();
+  const holder = selected.then((chosen) =>
+    chosen !== null && productId !== `gid://shopify/Product/${chosen}`
+      ? { chosen, read: reads.freeProductHolder(chosen) }
+      : null,
+  );
+  const published = selected.then((chosen) => (chosen === null ? reads.hasPublished() : null));
+  for (const read of [selected, published, holder.then((started) => started?.read)]) read.catch(() => undefined);
+  return {
+    freeProduct: () => selected,
+    hasPublished: async () => (await published) ?? reads.hasPublished(),
+    freeProductHolder: async (productNumber) => {
+      const started = await holder;
+      return started?.chosen === productNumber ? started.read : reads.freeProductHolder(productNumber);
+    },
+  };
+}
+
+/** `freeProductHolder` from the shop's product identity read (#945), timed as its own editor-read span. Only
+ * Shopify's answer of no such product is null; a failed read rejects, which the decision treats as held. */
+export function freeProductHolderRead(
   identity: (productId: string) => Promise<CatalogProductIdentity>,
-): (productNumber: string) => Promise<boolean> {
+): (productNumber: string) => Promise<FreeProductHolder> {
   return (productNumber) =>
-    configStage(
-      'free-product-read',
-      async () => (await identity(`gid://shopify/Product/${productNumber}`)).product !== null,
-    );
+    configStage('free-product-read', async () => {
+      const { product } = await identity(`gid://shopify/Product/${productNumber}`);
+      return product === null ? null : { title: product.title?.trim() || null };
+    });
 }

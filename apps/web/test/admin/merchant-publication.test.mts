@@ -269,7 +269,7 @@ async function run(mode: string) {
     if (mode === 'free-rechosen') {
       // The decision named 999 as stale, but the choice is now a live product: the slot stays held.
       assert.equal(published.kind, 'invalid');
-      assert.equal(published.kind === 'invalid' && published.code, 'PLAN_FEATURE_REQUIRED');
+      assert.equal(published.kind === 'invalid' && published.code, 'FREE_PRODUCT_TAKEN');
       assert.equal(published.kind === 'invalid' && published.noEffect, true);
       assert.equal(await core.preferences.readFreeProduct(shopId, actor.installationGeneration), '888');
       assert.equal(await core.configs.getCurrentPublication(shopId, created.configId), null);

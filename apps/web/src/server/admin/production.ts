@@ -69,7 +69,13 @@ import { createMerchantPublicationPreviews } from './merchant-previews.js';
 import { createMethodLibrary } from './methods.js';
 import { createMerchantPreferences } from './preferences.js';
 import { productSummary } from './product-summary.js';
-import { type FeatureRules, freeProductExistence, publicationEligibility } from './publication-features.ts';
+import {
+  type FeatureRules,
+  type FreeReads,
+  freeProductHolderRead,
+  freeReadsAhead,
+  publicationEligibility,
+} from './publication-features.ts';
 import {
   createPublicationReleaseRefresh,
   lastingReleaseRecords,
@@ -753,11 +759,20 @@ export function createProductionAdminServices(
    * the subscription read alongside its other reads). */
   async function readEligibility(
     actor: AdminActor,
+    ahead?: { productId: string },
   ): Promise<(draft: MerchantDraft, productId: string) => Promise<Eligibility>> {
     if (!partner || !policy || !appGid)
       return async () => ({ allowed: false, reason: 'Publication policy is not configured' });
     const configured = { partner, policy, appGid };
     await active(actor);
+    const reads: FreeReads = {
+      freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
+      hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
+      freeProductHolder: freeProductHolderRead((productId) => catalog.identity(actor, productId)),
+    };
+    // The editor's Free reads overlap the subscription read below; only the first decision, for that product, uses
+    // them, so a later decision (a publish command's) still reads current state.
+    let early = ahead ? { productId: ahead.productId, reads: freeReadsAhead(reads, ahead.productId) } : null;
     const raw = await configured.partner.read({ appId: configured.appGid, shopId: actor.shopId });
     const bound = await bindProviderSubscription(
       raw,
@@ -770,6 +785,8 @@ export function createProductionAdminServices(
       core.tenants,
     );
     return async (draft, productId) => {
+      const first = early;
+      early = null;
       const entitlement = projectEntitlement(bound, configured.policy.catalog, {
         appId: configured.appGid,
         shopId: actor.shopId,
@@ -782,9 +799,7 @@ export function createProductionAdminServices(
         rules: configured.policy.features,
         draft,
         productId,
-        freeProduct: () => core.preferences.readFreeProduct(actor.tenantShopId, actor.installationGeneration),
-        hasPublished: () => core.configs.hasPublished(actor.tenantShopId),
-        freeProductExists: freeProductExistence((productId) => catalog.identity(actor, productId)),
+        ...(first?.productId === productId ? first.reads : reads),
       });
     };
   }

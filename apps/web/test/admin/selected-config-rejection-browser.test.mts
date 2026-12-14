@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page, Route } from 'playwright';
+import type { ConfigView } from '../../src/shared/admin-view.ts';
 import type { ConfigRejectionCode } from '../../src/shared/config-rejection.ts';
 import { editName, fixture, hostSave, storedIntent } from './support/selected-browser.mts';
 
@@ -287,7 +288,17 @@ test('a rejection of the publish request itself closes the review with the speci
 type SelectedFixture = Awaited<ReturnType<typeof fixture>>;
 /** Answer the save with its view (#931), in the server's stored form: #914 fills Method fields the editor's copy may
  * leave out. `refusePublish` then refuses the publish request itself. */
-function storedFormSave(f: SelectedFixture, options: { ineligible?: string; refusePublish?: boolean }) {
+function storedFormSave(
+  f: SelectedFixture,
+  options: {
+    ineligible?: string;
+    refusePublish?: boolean;
+    /** The view's publish eligibility for this save, when it is not the fixture's own. */
+    eligibility?: () => NonNullable<ConfigView['config']>['publishEligibility'] | undefined;
+    /** Receives the saved view the answer carries. */
+    saved?: (view: ConfigView) => void;
+  },
+) {
   return f.page.route('**/api/admin/products/111/config', (route) => {
     const request = route.request();
     if (options.refusePublish && publishRequest(route))
@@ -306,14 +317,10 @@ function storedFormSave(f: SelectedFixture, options: { ineligible?: string; refu
     }
     const publishEligibility = options.ineligible
       ? { allowed: false, reason: options.ineligible }
-      : view.config.publishEligibility;
-    return route.fulfill({
-      json: {
-        kind: 'saved',
-        draftVersion: '2',
-        view: { ...view, config: { ...view.config, draft, draftVersion: '2', publishEligibility } },
-      },
-    });
+      : (options.eligibility?.() ?? view.config.publishEligibility);
+    const saved = { ...view, config: { ...view.config, draft, draftVersion: '2', publishEligibility } };
+    options.saved?.(saved);
+    return route.fulfill({ json: { kind: 'saved', draftVersion: '2', view: saved } });
   });
 }
 
@@ -351,6 +358,165 @@ test('a publish the saved view makes ineligible leaves the saved draft clean', {
   assert.equal(await storedIntent(f.page), null);
   assert.equal(await nameField(f.page).inputValue(), 'Saved, then not eligible');
   await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'detached' });
+});
+
+const freeTaken = {
+  allowed: false,
+  reason:
+    'Free includes one live customizable product, and another product holds it. Choose this product for Free or upgrade.',
+  code: 'FREE_PRODUCT_TAKEN',
+  freeProductTitle: 'Team hoodie',
+} as const;
+const freeTakenText =
+  'Free includes one live customizable product, and Team hoodie uses it now. To publish this product, choose it for Free or upgrade in Billing.';
+const chooseForFree = (page: Page) => page.getByRole('button', { name: 'Choose this product for Free', exact: true });
+/** Free on a store whose one live product is Team hoodie (999): the save's view and status reads refuse this product
+ * until a choice request succeeds. `choose` answers each choice request with its status. */
+async function freeSlotTaken(f: SelectedFixture, choose: (expectedProductId: unknown) => number) {
+  const state = { chosen: false, choices: [] as unknown[] };
+  let saved: ConfigView | null = null;
+  await storedFormSave(f, {
+    eligibility: () => (state.chosen ? undefined : freeTaken),
+    saved: (view) => {
+      saved = view;
+    },
+  });
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.postDataJSON().action === 'choose-free-product') {
+      const body = request.postDataJSON();
+      assert.deepEqual(Object.keys(body).sort(), ['action', 'expectedProductId']);
+      state.choices.push(body.expectedProductId);
+      const status = choose(body.expectedProductId);
+      if (status === 200) state.chosen = true;
+      return route.fulfill(
+        status === 200
+          ? { json: { selected: true } }
+          : { status, json: { error: 'Free product changed. Reload and try again.' } },
+      );
+    }
+    // Status reads see the saved draft (this stand-in answers the save itself), refused until the choice.
+    const view = saved ?? f.view();
+    if (request.method() !== 'GET' || !view.config) return route.fallback();
+    const publishEligibility = state.chosen ? { allowed: true, reason: null } : freeTaken;
+    return route.fulfill({ json: { ...view, config: { ...view.config, publishEligibility } } });
+  });
+  return state;
+}
+
+test('Free: a second product says which product holds Free, and choosing this one lets it publish', {
+  timeout: 45000,
+}, async (t) => {
+  const f = await fixture(t, {
+    shopifyModal: true,
+    billing: { productionTools: false, logoLater: false, freeProductId: '999' },
+  });
+  const free = await freeSlotTaken(f, () => 200);
+  await f.open();
+  await editName(f.page, 'Second product on Free');
+  await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
+  const modal = await confirmPublish(f.page);
+  await f.page.getByText(freeTakenText, { exact: false }).first().waitFor();
+  await modal.waitFor({ state: 'hidden' });
+  // Not the generic plan refusal, and the consequence of choosing is stated before the action.
+  assert.equal(await f.page.getByText('Your Insignia plan doesn’t include', { exact: false }).count(), 0);
+  assert.equal(await f.page.getByText('Publication requires review.', { exact: true }).count(), 0);
+  assert.equal(await f.page.getByText('Publication failed.', { exact: false }).count(), 0);
+  await f.page
+    .getByText('Only the selected product can accept new customizations on Free.', { exact: false })
+    .first()
+    .waitFor();
+  const plans = f.page
+    .locator('s-banner')
+    .filter({ hasText: freeTakenText })
+    .locator('s-button[href="/admin/settings/billing"]')
+    .filter({ hasText: 'See plans in Billing' });
+  assert.equal(await plans.count(), 1);
+  assert.equal(f.mutations.filter((mutation) => JSON.parse(mutation.body).action === 'publish').length, 0);
+
+  await chooseForFree(f.page).click();
+  await f.page.getByText('This product is now your Free product. You can publish it.', { exact: true }).waitFor();
+  assert.deepEqual(free.choices, ['999'], 'The choice expects the product the page read as holding Free');
+  await f.page.getByText(freeTakenText, { exact: false }).waitFor({ state: 'detached' });
+
+  // The status read after the choice allows Publish, and the publish goes through.
+  const published = f.page.waitForResponse(
+    (entry) => entry.request().method() === 'POST' && entry.request().postDataJSON().action === 'publish',
+  );
+  await confirmPublish(f.page);
+  assert.equal((await published).status(), 202);
+  assert.equal(await f.page.getByText(freeTakenText, { exact: false }).count(), 0);
+});
+
+test('Free: a publish request refused for the Free product shows the same refusal without a product name', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { billing: { productionTools: false, logoLater: false, freeProductId: null } });
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    publishRequest(route)
+      ? route.fulfill({
+          status: 422,
+          json: { kind: 'invalid', code: 'FREE_PRODUCT_TAKEN', noEffect: true, message: freeTaken.reason },
+        })
+      : route.fallback(),
+  );
+  await f.open();
+  await editName(f.page, 'Refused by the publish request');
+  await confirmPublish(f.page);
+  await f.page
+    .getByText(
+      'Free includes one live customizable product, and another product uses it now. To publish this product, choose it for Free or upgrade in Billing.',
+      { exact: false },
+    )
+    .first()
+    .waitFor();
+  assert.equal(await f.page.getByText('Your Insignia plan doesn’t include', { exact: false }).count(), 0);
+  // A store already live before any choice expects no current choice (null).
+  const chosen = f.page.waitForRequest(
+    (request) => request.method() === 'POST' && request.postDataJSON().action === 'choose-free-product',
+  );
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'POST' && route.request().postDataJSON().action === 'choose-free-product'
+      ? route.fulfill({ json: { selected: true } })
+      : route.fallback(),
+  );
+  await chooseForFree(f.page).click();
+  assert.equal((await chosen).postDataJSON().expectedProductId, null);
+  await f.page.getByText('This product is now your Free product. You can publish it.', { exact: true }).waitFor();
+});
+
+test('Free: when another product was chosen meanwhile, choosing says so and changes nothing', {
+  timeout: 45000,
+}, async (t) => {
+  const f = await fixture(t, {
+    shopifyModal: true,
+    billing: { productionTools: false, logoLater: false, freeProductId: '999' },
+  });
+  const free = await freeSlotTaken(f, () => 409);
+  let billingReads = 0;
+  f.page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/admin/billing') billingReads++;
+  });
+  await f.open();
+  await editName(f.page, 'Chosen elsewhere');
+  await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
+  await confirmPublish(f.page);
+  await f.page.getByText(freeTakenText, { exact: false }).first().waitFor();
+  const before = billingReads;
+  await chooseForFree(f.page).click();
+  await f.page
+    .getByText(
+      'Another product was chosen for Free in the meantime, so nothing was changed. Check the current choice, then try again.',
+      { exact: true },
+    )
+    .waitFor();
+  assert.deepEqual(free.choices, ['999']);
+  assert.equal(free.chosen, false);
+  assert.equal(await f.page.getByText('This product is now your Free product.', { exact: false }).count(), 0);
+  // The refusal stays, and the current choice is read again for the next attempt.
+  await f.page.getByText(freeTakenText, { exact: false }).first().waitFor();
+  assert.ok(billingReads > before, 'Billing is read again after the conflict');
+  assert.equal(f.mutations.filter((mutation) => JSON.parse(mutation.body).action === 'publish').length, 0);
 });
 
 test('a rejection after the publication was recorded keeps the review open on its pending state', {

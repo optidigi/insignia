@@ -7,6 +7,7 @@ import {
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
+  freeProductTakenText,
 } from '../../src/shared/config-rejection.ts';
 
 const languages = ['en', 'nl', 'de', 'fr', 'es', 'it'] as const;
@@ -214,4 +215,27 @@ test('an interrupted store setup asks the merchant to publish again, not to cont
     assert.doesNotMatch(text, /support|Support|assistenza|soporte|ondersteuning/, language);
   }
   assert.equal(configRejectionNeedsReload(interrupted), false);
+});
+
+test('Free\'s one-product refusal says another product holds Free, names it when known, and is not the plan refusal', () => {
+  const { t } = createAdminTranslator('en');
+  assert.equal(
+    configRejectionText({ code: 'FREE_PRODUCT_TAKEN', reason: 'The server reason', path: null }, t),
+    'Free includes one live customizable product, and another product uses it now. To publish this product, choose it for Free or upgrade in Billing.',
+  );
+  assert.equal(
+    freeProductTakenText(t, 'Team hoodie'),
+    'Free includes one live customizable product, and Team hoodie uses it now. To publish this product, choose it for Free or upgrade in Billing.',
+  );
+  for (const language of languages) {
+    const translated = createAdminTranslator(language).t;
+    const plan = configRejectionText({ code: 'PLAN_FEATURE_REQUIRED', reason: '', path: null }, translated);
+    const unnamed = configRejectionText({ code: 'FREE_PRODUCT_TAKEN', reason: '', path: null }, translated);
+    const named = freeProductTakenText(translated, 'Team <hoodie> & cap');
+    assert.notEqual(unnamed, plan, language);
+    assert.match(unnamed, /Free/, language);
+    assert.ok(named.includes('Team <hoodie> & cap'), `${language}: the title is shown as written: ${named}`);
+    assert.doesNotMatch(named + unnamed, /\{\{|\}\}/, language);
+    assert.equal(freeProductTakenText(translated), unnamed, language);
+  }
 });
