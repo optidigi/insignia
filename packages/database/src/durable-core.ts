@@ -444,6 +444,11 @@ export interface DurableCore {
     replaceStorefrontToken(
       input: CredentialIdentity & { token: string | null; expected: unknown },
     ): Promise<'stored' | 'changed' | 'inactive'>;
+    /** #962: leases one token creation for this installation (10 minutes apart, at most 5 a UTC day), if the
+     * stored envelope still equals `expected`. */
+    claimStorefrontCreation(
+      input: CredentialIdentity & { expected: unknown; now: Date },
+    ): Promise<'claimed' | 'blocked' | 'changed' | 'inactive'>;
     metadata(input: CredentialIdentity): Promise<
       | {
           shop_id: string;

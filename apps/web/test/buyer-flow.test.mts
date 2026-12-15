@@ -413,6 +413,38 @@ test('unavailable variants deny new proposals, serialized acceptance and renewal
   assert.equal(f.signings(), 1);
 });
 
+test("proposal, acceptance and renewal each check stock in the buyer's country (#962)", {
+  skip: !connectionString,
+}, async (t) => {
+  const reads: { phase?: 'final'; country?: string }[] = [];
+  const f = await fixture(t, {
+    narrowAvailability: async (_productId, selectedIds, phase, context) => {
+      reads.push({ ...(phase ? { phase } : {}), ...(context ? { country: context.country } : {}) });
+      return { variants: selectedIds.map((id) => ({ id, available: true })) };
+    },
+  });
+  const proposal = await (await f.http('quote-proposals', f.body)).json();
+  assert.ok(reads.length > 0, 'the proposal checked stock');
+  const proposed = reads.length;
+  const accepted = await f.http(`quote-proposals/${proposal.proposalId}/accept`, {
+    capability: f.session.capability,
+    hash: proposal.hash,
+    idempotencyKey: randomUUID(),
+  });
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  assert.ok(reads.length > proposed, 'the acceptance checked stock again');
+  const acceptedReads = reads.length;
+  const { quoteId } = await accepted.json();
+  const renewed = await f.http(`quotes/${quoteId}/renew`, { ...f.body, idempotencyKey: randomUUID() });
+  assert.equal(renewed.status, 200, await renewed.clone().text());
+  assert.ok(reads.length > acceptedReads, 'the renewal checked stock again');
+  assert.deepEqual(
+    reads.filter((read) => read.country !== f.body.country),
+    [],
+    "every stock check carried the buyer's country",
+  );
+});
+
 test('buyer HTTP qualifies real durable proposal, acceptance replay, owned restore, renewal and confirmation', {
   skip: !connectionString,
 }, async (t) => {

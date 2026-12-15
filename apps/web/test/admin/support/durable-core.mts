@@ -325,6 +325,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       markAccessRejected: unexpected,
       readStorefrontToken: unexpected,
       replaceStorefrontToken: unexpected,
+      claimStorefrontCreation: unexpected,
       metadata: unexpected,
       ...overrides.credentials,
     },

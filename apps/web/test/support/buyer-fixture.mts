@@ -24,6 +24,7 @@ export async function fixture(
       productId: string,
       selectedIds: readonly string[],
       phase?: 'final',
+      context?: { country: string },
     ) => Promise<{ variants: { id: string; available: boolean }[] }>;
     diagnostic?: (value: BuyerFailureDiagnostic) => void;
     isolated?: boolean; // Required when a case exercises database-wide cleanup.
@@ -270,7 +271,8 @@ export async function fixture(
       releaseRefresh: options.releaseRefresh,
       clock: () => now,
       availability: options.narrowAvailability
-        ? async (_scope, productId, selectedIds, phase) => options.narrowAvailability!(productId, selectedIds, phase)
+        ? async (_scope, productId, selectedIds, phase, context) =>
+            options.narrowAvailability!(productId, selectedIds, phase, context)
         : undefined,
       catalog: async (_scope, _productId, phase) => ({
         variants: [

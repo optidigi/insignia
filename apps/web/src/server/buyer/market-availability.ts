@@ -1,4 +1,6 @@
+import type { BuyerMarketDiagnostic } from '@insignia/observability';
 import type {
+  ListedStorefrontToken,
   MarketAvailabilityRead,
   StorefrontAccess,
   VariantAvailabilitySnapshot,
@@ -10,92 +12,205 @@ type Scope = { shopId: string; installationGeneration: string };
 export type StorefrontTokenStore = {
   read(scope: Scope): Promise<{ granted: boolean; token: string | null; expected: unknown } | null>;
   replace(scope: Scope, input: { token: string | null; expected: unknown }): Promise<'stored' | 'changed' | 'inactive'>;
+  /** The cross-process creation lease: 10 minutes apart, at most 5 a UTC day per installation. */
+  claim(scope: Scope, input: { expected: unknown; now: Date }): Promise<'claimed' | 'blocked' | 'changed' | 'inactive'>;
+};
+/** The installation's own Storefront tokens at Shopify, through its offline Admin credential. */
+export type StorefrontTokenAdmin = {
+  list(): Promise<ListedStorefrontToken[] | null>;
+  create(): Promise<{ id: string; accessToken: string } | null>;
+  remove(id: string): Promise<boolean>;
 };
 
-/** After a failed creation or a fresh token Shopify rejected, this process creates none for the shop this long. */
-const CREATE_RETRY_MS = 10 * 60_000;
+export type MarketDiagnostic = BuyerMarketDiagnostic;
+type TokenResult = { token: string | null; outcome: NonNullable<MarketDiagnostic['token']> };
+
+/** The whole Market branch (store reads, token work, Storefront reads) waits at most this long. */
+const MARKET_BUDGET_MS = 3000;
 
 /**
- * Market availability before quoting (#962): one Storefront read of the selected variants in the buyer's
- * country. Null means "no Market answer": the caller keeps today's shop-wide Admin check unchanged. That is the
- * answer when the shop has not granted `unauthenticated_read_product_listings` (or its credential row says
- * nothing yet), when the stored token cannot be read or none can be created, when Shopify rejects a freshly created token, and when Shopify
- * gives no Market answer (a password-protected Online Store, a variant the token cannot see, throttling).
- * Every other Storefront failure throws and keeps the Admin read's refusal semantics.
+ * Market availability before quoting (#962): a Storefront read of the selected variants in the buyer's country.
+ * Null means "no Market answer": the caller keeps today's shop-wide Admin check unchanged. That is the answer
+ * when the shop has not granted `unauthenticated_read_product_listings` (or its credential row says nothing yet),
+ * when the token store cannot be read, when no token can be had, when Shopify rejects a token created for this
+ * request, when Shopify gives no Market answer (a password-protected Online Store, a variant the token cannot
+ * see, throttling), and when the branch outlasts its 3 s budget. Every other Storefront failure throws and keeps
+ * the Admin read's refusal semantics.
  *
- * The token is created lazily, at most once at a time per shop in this process, and stored with
- * compare-and-set; a process that loses the race uses the stored one. A stored token Shopify rejects is
- * replaced once for that request.
+ * A token is created only under the store's cross-process lease, and Shopify's list of the app's tokens is read
+ * first: a listed one with the product scope is reused, and the others are deleted after the token is stored,
+ * so a shop never nears Shopify's 100-token limit. A stored token Shopify rejects is replaced once for that
+ * request and deleted. Token work is shared by concurrent requests in this process and finishes after the
+ * budget, so the next request can use its token.
  */
 export function createMarketAvailability(deps: {
   store: StorefrontTokenStore;
   read(
     target: VariantAvailabilityTarget & { country: string },
     storefront: StorefrontAccess,
+    signal: AbortSignal,
   ): Promise<MarketAvailabilityRead>;
   clock?: () => Date;
+  budgetMs?: number;
+  /** Records the outcome for the request's diagnostics. */
+  note?(diagnostic: MarketDiagnostic): void;
+  /** Runs token deletions off the purchase path. */
+  background?(task: Promise<unknown>): void;
 }) {
   const clock = deps.clock ?? (() => new Date());
-  const creating = new Map<string, Promise<string | null>>();
-  const blockedUntil = new Map<string, number>();
+  const budgetMs = deps.budgetMs ?? MARKET_BUDGET_MS;
+  const background = deps.background ?? ((task: Promise<unknown>) => void task.catch(() => {}));
+  const acquiring = new Map<string, Promise<TokenResult>>();
   const key = (scope: Scope) => `${scope.shopId}\u0000${scope.installationGeneration}`;
-  function block(scope: Scope) {
-    const now = +clock();
-    for (const [shop, until] of blockedUntil) if (until <= now) blockedUntil.delete(shop);
-    blockedUntil.set(key(scope), now + CREATE_RETRY_MS);
+
+  /** Deletes the listed tokens that are not `keep`, off the purchase path. */
+  function cleanUp(
+    admin: StorefrontTokenAdmin,
+    tokens: readonly { id: string; accessToken: string }[],
+    keep: string | null,
+  ) {
+    const stale = tokens.filter((token) => token.accessToken !== keep);
+    if (stale.length) background(Promise.allSettled(stale.map((token) => admin.remove(token.id).catch(() => false))));
   }
-  function tokenFor(scope: Scope, expected: unknown, createToken: () => Promise<string | null>) {
+
+  async function acquire(
+    scope: Scope,
+    expected: unknown,
+    rejected: string | null,
+    admin: StorefrontTokenAdmin,
+  ): Promise<TokenResult> {
+    const lease = await deps.store.claim(scope, { expected, now: clock() });
+    if (lease === 'inactive') return { token: null, outcome: 'inactive' };
+    if (lease === 'blocked') return { token: null, outcome: 'blocked' };
+    if (lease === 'changed') {
+      const current = (await deps.store.read(scope))?.token ?? null;
+      return current && current !== rejected
+        ? { token: current, outcome: 'lost_race' }
+        : { token: null, outcome: 'blocked' };
+    }
+    const listed = (await admin.list().catch(() => null)) ?? [];
+    const reusable = listed
+      .filter((token) => token.productScope && token.accessToken !== rejected)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    const chosen = reusable ?? (await admin.create().catch(() => null));
+    if (!chosen) {
+      // Listed tokens without the scope, or the rejected one, are no use to anyone.
+      cleanUp(admin, listed, null);
+      return { token: null, outcome: 'create_failed' };
+    }
+    const outcome = reusable ? 'reused' : 'created';
+    const stored = await deps.store.replace(scope, { token: chosen.accessToken, expected });
+    if (stored === 'stored') {
+      cleanUp(admin, listed, chosen.accessToken);
+      return { token: chosen.accessToken, outcome };
+    }
+    // Another writer stored a token since this lease was taken (or the installation ended): keep only that one.
+    const current = stored === 'changed' ? ((await deps.store.read(scope))?.token ?? null) : null;
+    cleanUp(admin, [...listed, ...(reusable ? [] : [chosen])], current);
+    if (stored === 'inactive' || !current || current === rejected)
+      return { token: null, outcome: stored === 'inactive' ? 'inactive' : 'blocked' };
+    return { token: current, outcome: 'lost_race' };
+  }
+
+  function tokenFor(scope: Scope, expected: unknown, rejected: string | null, admin: StorefrontTokenAdmin) {
     const id = key(scope);
-    if ((blockedUntil.get(id) ?? 0) > +clock()) return Promise.resolve(null);
-    const pending = creating.get(id);
+    const pending = acquiring.get(id);
     if (pending) return pending;
-    const next = (async () => {
-      const created = await createToken().catch(() => null);
-      if (!created) {
-        block(scope);
-        return null;
-      }
-      const stored = await deps.store.replace(scope, { token: created, expected });
-      if (stored === 'stored') return created;
-      if (stored === 'inactive') return null;
-      // Another writer stored a token since this one was read: use that one.
-      return (await deps.store.read(scope))?.token ?? null;
-    })()
-      .catch(() => null)
+    const next = acquire(scope, expected, rejected, admin)
+      .catch((): TokenResult => ({ token: null, outcome: 'create_failed' }))
       .finally(() => {
-        if (creating.get(id) === next) creating.delete(id);
+        if (acquiring.get(id) === next) acquiring.delete(id);
       });
-    creating.set(id, next);
+    acquiring.set(id, next);
     return next;
   }
+
+  async function run(
+    input: { target: VariantAvailabilityTarget & { country: string }; shopDomain: string; admin: StorefrontTokenAdmin },
+    signal: AbortSignal,
+    diagnostic: MarketDiagnostic,
+  ): Promise<VariantAvailabilitySnapshot | null> {
+    const scope = { shopId: input.target.shopId, installationGeneration: input.target.installationGeneration };
+    let stored: Awaited<ReturnType<StorefrontTokenStore['read']>>;
+    try {
+      stored = await deps.store.read(scope);
+    } catch {
+      diagnostic.market = 'store_unavailable';
+      return null;
+    }
+    if (!stored?.granted) {
+      diagnostic.market = 'no_scope';
+      return null;
+    }
+    let token = stored.token;
+    let fresh = false;
+    if (token) diagnostic.token = 'stored';
+    else {
+      const acquired = await tokenFor(scope, stored.expected, null, input.admin);
+      diagnostic.token = acquired.outcome;
+      token = acquired.token;
+      fresh = acquired.outcome !== 'lost_race';
+    }
+    for (;;) {
+      // Past the budget the request has moved on; token work above still finished for the next request.
+      if (signal.aborted) return null;
+      if (!token) {
+        diagnostic.market = 'no_token';
+        return null;
+      }
+      const result = await deps.read(input.target, { shopDomain: input.shopDomain, accessToken: token }, signal);
+      if (result.kind === 'observed') {
+        diagnostic.market = result.outsideMarket ? 'outside_market' : 'answered';
+        return result.snapshot;
+      }
+      if (result.kind === 'unanswered') {
+        diagnostic.market = result.reason;
+        return null;
+      }
+      if (fresh) {
+        diagnostic.market = 'token_rejected';
+        return null;
+      }
+      // The stored token was revoked: replace it once, then read again.
+      const acquired = await tokenFor(scope, stored.expected, token, input.admin);
+      diagnostic.token = acquired.outcome;
+      token = acquired.token;
+      fresh = true;
+    }
+  }
+
   return {
     async observe(input: {
       target: VariantAvailabilityTarget & { country: string };
       shopDomain: string;
-      createToken: () => Promise<string | null>;
+      admin: StorefrontTokenAdmin;
     }): Promise<VariantAvailabilitySnapshot | null> {
-      const scope = { shopId: input.target.shopId, installationGeneration: input.target.installationGeneration };
-      // A token that cannot be read is no token: the Admin check still decides.
-      const stored = await deps.store.read(scope).catch(() => null);
-      if (!stored?.granted) return null;
-      let token = stored.token;
-      let fresh = false;
-      if (!token) {
-        token = await tokenFor(scope, stored.expected, input.createToken);
-        fresh = true;
-      }
-      for (;;) {
-        if (!token) return null;
-        const result = await deps.read(input.target, { shopDomain: input.shopDomain, accessToken: token });
-        if (result.kind === 'observed') return result.snapshot;
-        if (result.kind === 'unanswered') return null;
-        if (fresh) {
-          block(scope);
+      const diagnostic: MarketDiagnostic = { market: 'failed' };
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const budget = new Promise<'budget'>((resolve) => {
+        timer = setTimeout(() => {
+          resolve('budget');
+          controller.abort();
+        }, budgetMs);
+      });
+      try {
+        const result = await Promise.race([run(input, controller.signal, diagnostic), budget]);
+        if (result === 'budget') {
+          diagnostic.market = 'budget';
           return null;
         }
-        // The stored token was revoked: replace it once, then read again.
-        token = await tokenFor(scope, stored.expected, input.createToken);
-        fresh = true;
+        return result;
+      } catch (error) {
+        diagnostic.market = 'failed';
+        throw error;
+      } finally {
+        if (timer) clearTimeout(timer);
+        try {
+          deps.note?.({ ...diagnostic });
+        } catch {
+          /* Diagnostics cannot change the answer. */
+        }
       }
     },
   };

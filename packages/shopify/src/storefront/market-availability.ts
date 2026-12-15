@@ -1,5 +1,5 @@
 import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
-import { graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
+import { graphqlThrottled, graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 import {
   VariantAvailabilityError,
@@ -14,15 +14,22 @@ import {
  * `VariantAvailabilityError` with the Admin read's kinds, so they keep its refusal semantics.
  */
 export type MarketAvailabilityRead =
-  | { kind: 'observed'; snapshot: VariantAvailabilitySnapshot }
+  | {
+      kind: 'observed';
+      snapshot: VariantAvailabilitySnapshot;
+      /** A variant had no node in the buyer's country but has one without a country: the buyer's Market does not
+       * sell it, and the snapshot reports it unavailable. */
+      outsideMarket: boolean;
+    }
   | {
       kind: 'unanswered';
       /** `channel_locked`: a password-protected Online Store (development and review stores). `not_visible`: the
-       * token's channel or the Market's catalog returns no node for a variant. `throttled`: 429/430, which a
-       * public token used from one server address can meet for every shop at once. */
+       * token sees no node for a variant even without a country (its channel does not list the product).
+       * `throttled`: a THROTTLED error or HTTP 429/430, which a public token used from one server address can
+       * meet for every shop at once. */
       reason: 'channel_locked' | 'not_visible' | 'throttled';
     }
-  /** 401/403 or ACCESS_DENIED: the stored token is revoked or lacks the scope. */
+  /** 401 or ACCESS_DENIED: the stored token is revoked or lacks the scope. */
   | { kind: 'token_rejected' };
 
 export type StorefrontAccess = { shopDomain: string; accessToken: string };
@@ -34,14 +41,28 @@ export const STOREFRONT_PRODUCT_SCOPE = 'unauthenticated_read_product_listings';
 const QUERY = `query InsigniaMarketVariantAvailability($ids: [ID!]!, $country: CountryCode!) @inContext(country: $country) {
   nodes(ids: $ids) { ... on ProductVariant { id availableForSale product { id } } }
 }`;
+/** The same read without a country: Shopify then answers for the shop's primary Market. */
+const VISIBLE = `query InsigniaVariantVisibility($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on ProductVariant { id availableForSale product { id } } }
+}`;
+/** Every token Insignia creates carries this title, so the app's own tokens can be found and cleaned up. */
+export const STOREFRONT_TOKEN_TITLE = 'Insignia Market availability';
 const CREATE = `mutation InsigniaStorefrontToken($input: StorefrontAccessTokenInput!) {
   storefrontAccessTokenCreate(input: $input) {
-    storefrontAccessToken { accessToken accessScopes { handle } }
+    storefrontAccessToken { id accessToken accessScopes { handle } }
     userErrors { field message }
   }
 }`;
-/** Shopify's answer for Storefront requests to a password-protected Online Store (observed 15 Dec 2026). */
-const CHANNEL_LOCKED = 'Online Store channel is locked.';
+const LIST = `query InsigniaStorefrontTokens {
+  shop { storefrontAccessTokens(first: 100) { nodes { id title accessToken createdAt accessScopes { handle } } } }
+}`;
+const DELETE = `mutation InsigniaStorefrontTokenDelete($input: StorefrontAccessTokenDeleteInput!) {
+  storefrontAccessTokenDelete(input: $input) { deletedStorefrontAccessTokenId userErrors { field message } }
+}`;
+/** Shopify's answer for Storefront requests to a password-protected Online Store: observed on 15 Dec 2026 as
+ * "Online Store channel is locked." in `errors[].message`; the other shapes and letter cases are accepted too. */
+const CHANNEL_LOCKED = /\blocked\b/i;
+const tokenGid = /^gid:\/\/shopify\/StorefrontAccessToken\/[1-9][0-9]{0,19}$/;
 const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]{0,19}$/;
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]{0,19}$/;
 const shopDomain = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
@@ -62,7 +83,10 @@ function errorCodes(errors: unknown): unknown[] {
   return Array.isArray(errors) ? errors.map((error) => record(record(error)?.extensions)?.code) : [];
 }
 function channelLocked(payload: Record<string, unknown> | null): boolean {
-  return Array.isArray(payload?.errors) && payload.errors.some((error) => record(error)?.message === CHANNEL_LOCKED);
+  const messages = [payload?.error, payload?.errors].flatMap((value) =>
+    Array.isArray(value) ? value.map((error) => record(error)?.message) : [value],
+  );
+  return messages.some((message) => typeof message === 'string' && CHANNEL_LOCKED.test(message));
 }
 
 /** Reads a JSON body of at most 128 KiB; anything else is `invalid_provider_shape`. */
@@ -94,17 +118,22 @@ async function boundedJson(response: Response, track: (reader: ReadableStreamDef
 }
 
 /**
- * One Storefront API read of the selected variants' `availableForSale` with `@inContext(country:)`: Shopify's
- * own answer for that country's Market, which accounts for the Market's catalog and the locations that can
- * fulfil there. It is not a quantity check, and with a country it can be true when only local pickup can
- * fulfil. Native cart mutation and checkout remain authoritative.
- * Source: https://shopify.dev/docs/api/storefront/2026-10/objects/ProductVariant#field-ProductVariant.fields.availableForSale
+ * The selected variants' `availableForSale` in the buyer's country (`@inContext(country:)`): Shopify's own answer
+ * for that country's Market, which accounts for the Market's catalog and the locations that can fulfil there.
+ * It is not a quantity check, and with a country it can be true when only local pickup can fulfil. Native cart
+ * mutation and checkout remain authoritative.
+ * `@inContext(country:)` filters out products not published for the country, so a variant without a node is
+ * read once more without a country. A node there means the buyer's Market does not sell it (unavailable); no
+ * node there either means the token cannot see it at all, and the caller keeps the Admin check.
+ * Sources: https://shopify.dev/docs/api/storefront/2026-10/objects/ProductVariant#field-ProductVariant.fields.availableForSale
+ * and https://shopify.dev/docs/storefronts/headless/building-with-the-storefront-api/markets/international-pricing
  * The token is a public Storefront token (`storefrontAccessTokenCreate`); Shopify documents the
- * `Shopify-Storefront-Buyer-IP` header only for private tokens, so it is not sent.
+ * `Shopify-Storefront-Buyer-IP` header only for private tokens, so it is not sent. `signal` is the caller's
+ * budget: aborting it stops the read.
  */
 export async function readMarketVariantAvailability(
   target: VariantAvailabilityTarget & { country: string },
-  dependencies: { storefront: StorefrontAccess; fetchImpl?: typeof fetch; clock?: () => Date },
+  dependencies: { storefront: StorefrontAccess; fetchImpl?: typeof fetch; clock?: () => Date; signal?: AbortSignal },
 ): Promise<MarketAvailabilityRead> {
   const storefront = dependencies?.storefront;
   if (
@@ -125,54 +154,79 @@ export async function readMarketVariantAvailability(
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     return await withAdminDeadline(
-      async (signal): Promise<MarketAvailabilityRead> => {
-        const response = await (dependencies.fetchImpl ?? fetch)(
-          `https://${storefront.shopDomain}/api/${STOREFRONT_API_VERSION}/graphql.json`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Shopify-Storefront-Access-Token': storefront.accessToken,
+      async (deadline): Promise<MarketAvailabilityRead> => {
+        const signal = dependencies.signal ? AbortSignal.any([deadline, dependencies.signal]) : deadline;
+        type Nodes = { kind: 'nodes'; nodes: Map<string, boolean | null> };
+        const read = async (
+          query: string,
+          variables: Record<string, unknown>,
+        ): Promise<Nodes | MarketAvailabilityRead> => {
+          const response = await (dependencies.fetchImpl ?? fetch)(
+            `https://${storefront.shopDomain}/api/${STOREFRONT_API_VERSION}/graphql.json`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Shopify-Storefront-Access-Token': storefront.accessToken,
+              },
+              body: JSON.stringify({ query, variables }),
+              redirect: 'error',
+              signal,
             },
-            body: JSON.stringify({ query: QUERY, variables: { ids: target.variantIds, country: target.country } }),
-            redirect: 'error',
-            signal,
-          },
-        );
-        // Only 200 and 400 bodies are read (a 400 may be the locked-channel answer); any other body is cancelled.
-        if (response.status !== 200 && response.status !== 400) await response.body?.cancel().catch(() => {});
-        if (response.status === 429 || response.status === 430) return { kind: 'unanswered', reason: 'throttled' };
-        if (response.status === 401 || response.status === 403) return { kind: 'token_rejected' };
-        if (transientStatus(response.status)) throw new VariantAvailabilityError('provider_unavailable');
-        if (response.status !== 200 && response.status !== 400) throw new VariantAvailabilityError('provider_error');
-        const payload = await boundedJson(response, (value) => {
-          reader = value;
-        }).catch((error: unknown) => {
-          // A 400 that is not the locked-channel answer is a provider refusal whatever its body.
-          throw response.status === 400 ? new VariantAvailabilityError('provider_error') : error;
-        });
-        if (channelLocked(payload)) return { kind: 'unanswered', reason: 'channel_locked' };
-        if (response.status !== 200) throw new VariantAvailabilityError('provider_error');
-        if (graphqlTransient(payload?.errors)) throw new VariantAvailabilityError('provider_unavailable');
-        if (errorCodes(payload?.errors).includes('ACCESS_DENIED')) return { kind: 'token_rejected' };
-        if (payload?.errors !== undefined) throw new VariantAvailabilityError('provider_error');
-        const nodes = record(payload?.data)?.nodes;
-        if (!Array.isArray(nodes) || nodes.length !== target.variantIds.length)
-          throw new VariantAvailabilityError('invalid_provider_shape');
-        if (nodes.some((node) => node === null)) return { kind: 'unanswered', reason: 'not_visible' };
-        const byId = new Map<string, boolean>();
-        for (const raw of nodes) {
-          const node = record(raw);
-          if (
-            !node ||
-            typeof node.id !== 'string' ||
-            !target.variantIds.includes(node.id) ||
-            byId.has(node.id) ||
-            record(node.product)?.id !== target.productId
-          )
-            throw new VariantAvailabilityError('wrong_identity');
-          if (typeof node.availableForSale !== 'boolean') throw new VariantAvailabilityError('invalid_provider_shape');
-          byId.set(node.id, node.availableForSale);
+          );
+          // 200 is the answer; 400, 401 and 403 may be the locked-channel answer. Any other body is cancelled.
+          const readable = [200, 400, 401, 403].includes(response.status);
+          if (!readable) await response.body?.cancel().catch(() => {});
+          if (response.status === 429 || response.status === 430) return { kind: 'unanswered', reason: 'throttled' };
+          if (transientStatus(response.status)) throw new VariantAvailabilityError('provider_unavailable');
+          if (!readable) throw new VariantAvailabilityError('provider_error');
+          const payload = await boundedJson(response, (value) => {
+            reader = value;
+          }).catch((error: unknown) => {
+            if (response.status === 200) throw error;
+            return null;
+          });
+          if (channelLocked(payload)) return { kind: 'unanswered', reason: 'channel_locked' };
+          if (response.status === 401) return { kind: 'token_rejected' };
+          if (response.status !== 200) throw new VariantAvailabilityError('provider_error');
+          if (graphqlThrottled(payload?.errors)) return { kind: 'unanswered', reason: 'throttled' };
+          if (graphqlTransient(payload?.errors)) throw new VariantAvailabilityError('provider_unavailable');
+          if (errorCodes(payload?.errors).includes('ACCESS_DENIED')) return { kind: 'token_rejected' };
+          if (payload?.errors !== undefined) throw new VariantAvailabilityError('provider_error');
+          const ids = variables.ids as readonly string[];
+          const nodes = record(payload?.data)?.nodes;
+          if (!Array.isArray(nodes) || nodes.length !== ids.length)
+            throw new VariantAvailabilityError('invalid_provider_shape');
+          const byId = new Map<string, boolean | null>();
+          nodes.forEach((raw, index) => {
+            if (raw === null) {
+              byId.set(ids[index] as string, null);
+              return;
+            }
+            const node = record(raw);
+            if (
+              !node ||
+              typeof node.id !== 'string' ||
+              !ids.includes(node.id) ||
+              byId.has(node.id) ||
+              record(node.product)?.id !== target.productId
+            )
+              throw new VariantAvailabilityError('wrong_identity');
+            if (typeof node.availableForSale !== 'boolean')
+              throw new VariantAvailabilityError('invalid_provider_shape');
+            byId.set(node.id, node.availableForSale);
+          });
+          if (byId.size !== ids.length) throw new VariantAvailabilityError('wrong_identity');
+          return { kind: 'nodes', nodes: byId };
+        };
+        const inMarket = await read(QUERY, { ids: target.variantIds, country: target.country });
+        if (inMarket.kind !== 'nodes') return inMarket;
+        const hidden = target.variantIds.filter((id) => inMarket.nodes.get(id) === null);
+        if (hidden.length) {
+          const anywhere = await read(VISIBLE, { ids: hidden });
+          if (anywhere.kind !== 'nodes') return anywhere;
+          if (hidden.some((id) => anywhere.nodes.get(id) === null))
+            return { kind: 'unanswered', reason: 'not_visible' };
         }
         const observed = clock();
         if (!Number.isFinite(+observed)) throw new VariantAvailabilityError('invalid_request');
@@ -184,8 +238,9 @@ export async function readMarketVariantAvailability(
             productId: target.productId,
             observedAt: observed.toISOString(),
             freshUntil: new Date(+observed + 30000).toISOString(),
-            variants: target.variantIds.map((id) => ({ id, available: byId.get(id) === true })),
+            variants: target.variantIds.map((id) => ({ id, available: inMarket.nodes.get(id) === true })),
           },
+          outsideMarket: hidden.length > 0,
         };
       },
       'Market variant availability',
@@ -199,18 +254,16 @@ export async function readMarketVariantAvailability(
   }
 }
 
-/**
- * Creates one public Storefront access token with the installation's offline Admin credential
- * (`storefrontAccessTokenCreate`, which needs the app's `unauthenticated_read_product_listings` grant).
- * Returns the token only when it carries that scope; every failure returns null and the caller keeps the
- * Admin check. Shopify allows 100 active tokens per app and shop, so callers create one only when none is
- * stored or the stored one was rejected.
- * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/storefrontAccessTokenCreate
- */
-export async function createStorefrontAccessToken(
+type AdminDependencies = { credentials: AdminCredentialSource; fetchImpl?: typeof fetch; clock?: () => Date };
+
+/** One Admin GraphQL request with the installation's offline credential; null on any failure. */
+async function adminRequest(
   target: { shopId: string; installationGeneration: string },
-  dependencies: { credentials: AdminCredentialSource; fetchImpl?: typeof fetch; clock?: () => Date },
-): Promise<string | null> {
+  dependencies: AdminDependencies,
+  label: string,
+  query: string,
+  variables?: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
   const clock = dependencies.clock ?? (() => new Date());
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
@@ -233,7 +286,7 @@ export async function createStorefrontAccessToken(
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': credential.accessToken },
-            body: JSON.stringify({ query: CREATE, variables: { input: { title: 'Insignia Market availability' } } }),
+            body: JSON.stringify({ query, variables: variables ?? {} }),
             redirect: 'error',
             signal,
           },
@@ -245,21 +298,9 @@ export async function createStorefrontAccessToken(
         const payload = await boundedJson(response, (value) => {
           reader = value;
         });
-        if (payload?.errors !== undefined) return null;
-        const result = record(record(payload?.data)?.storefrontAccessTokenCreate);
-        const token = record(result?.storefrontAccessToken);
-        const scopes = token?.accessScopes;
-        if (
-          !Array.isArray(result?.userErrors) ||
-          result.userErrors.length > 0 ||
-          !usableToken(token?.accessToken) ||
-          !Array.isArray(scopes) ||
-          !scopes.some((scope) => record(scope)?.handle === STOREFRONT_PRODUCT_SCOPE)
-        )
-          return null;
-        return token.accessToken;
+        return payload?.errors === undefined ? record(payload?.data) : null;
       },
-      'Storefront token creation',
+      label,
       () => {
         void reader?.cancel().catch(() => {});
       },
@@ -267,4 +308,91 @@ export async function createStorefrontAccessToken(
   } catch {
     return null;
   }
+}
+
+function hasProductScope(scopes: unknown): boolean {
+  return Array.isArray(scopes) && scopes.some((scope) => record(scope)?.handle === STOREFRONT_PRODUCT_SCOPE);
+}
+
+/**
+ * Creates one public Storefront access token with the installation's offline Admin credential
+ * (`storefrontAccessTokenCreate`, which needs the app's `unauthenticated_read_product_listings` grant).
+ * Returns the token only when it carries that scope; every failure returns null and the caller keeps the
+ * Admin check. Shopify allows 100 active tokens per shop, so callers reuse a listed token first.
+ * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/storefrontAccessTokenCreate
+ */
+export async function createStorefrontAccessToken(
+  target: { shopId: string; installationGeneration: string },
+  dependencies: AdminDependencies,
+): Promise<{ id: string; accessToken: string } | null> {
+  const data = await adminRequest(target, dependencies, 'Storefront token creation', CREATE, {
+    input: { title: STOREFRONT_TOKEN_TITLE },
+  });
+  const result = record(data?.storefrontAccessTokenCreate);
+  const token = record(result?.storefrontAccessToken);
+  if (
+    !Array.isArray(result?.userErrors) ||
+    result.userErrors.length > 0 ||
+    typeof token?.id !== 'string' ||
+    !tokenGid.test(token.id) ||
+    !usableToken(token.accessToken) ||
+    !hasProductScope(token.accessScopes)
+  )
+    return null;
+  return { id: token.id, accessToken: token.accessToken };
+}
+
+/** One of the app's Storefront tokens titled `STOREFRONT_TOKEN_TITLE`. */
+export type ListedStorefrontToken = { id: string; accessToken: string; createdAt: string; productScope: boolean };
+
+/**
+ * The app's own Storefront tokens titled `STOREFRONT_TOKEN_TITLE` (Shopify scopes the list per app), or null
+ * when they cannot be read. Insignia never creates more than a few, so the first 100 are all of them.
+ * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/objects/Shop#field-Shop.fields.storefrontAccessTokens
+ */
+export async function listStorefrontAccessTokens(
+  target: { shopId: string; installationGeneration: string },
+  dependencies: AdminDependencies,
+): Promise<ListedStorefrontToken[] | null> {
+  const data = await adminRequest(target, dependencies, 'Storefront token list', LIST);
+  const nodes = record(record(data?.shop)?.storefrontAccessTokens)?.nodes;
+  if (!Array.isArray(nodes)) return null;
+  const listed: ListedStorefrontToken[] = [];
+  for (const raw of nodes) {
+    const node = record(raw);
+    if (
+      typeof node?.id !== 'string' ||
+      !tokenGid.test(node.id) ||
+      typeof node.title !== 'string' ||
+      !usableToken(node.accessToken) ||
+      typeof node.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(node.createdAt))
+    )
+      return null;
+    if (node.title === STOREFRONT_TOKEN_TITLE)
+      listed.push({
+        id: node.id,
+        accessToken: node.accessToken,
+        createdAt: node.createdAt,
+        productScope: hasProductScope(node.accessScopes),
+      });
+  }
+  return listed;
+}
+
+/**
+ * Deletes one of the app's Storefront tokens. True when it is gone, including when it no longer existed.
+ * Source: https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/storefrontAccessTokenDelete
+ */
+export async function deleteStorefrontAccessToken(
+  target: { shopId: string; installationGeneration: string },
+  id: string,
+  dependencies: AdminDependencies,
+): Promise<boolean> {
+  if (!tokenGid.test(id)) return false;
+  const data = await adminRequest(target, dependencies, 'Storefront token deletion', DELETE, { input: { id } });
+  const result = record(data?.storefrontAccessTokenDelete);
+  if (!result || !Array.isArray(result.userErrors)) return false;
+  if (result.deletedStorefrontAccessTokenId === id && result.userErrors.length === 0) return true;
+  return result.userErrors.some((error) => /does not exist/i.test(String(record(error)?.message ?? '')));
 }

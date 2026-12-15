@@ -24,6 +24,8 @@ import {
   createPublicationAdminHttpTransport,
   createShopifyAdminGraphqlReadTransport,
   createStorefrontAccessToken,
+  deleteStorefrontAccessToken,
+  listStorefrontAccessTokens,
   readVariantAvailability as readAvailability,
   readMarketVariantAvailability,
   readPrimaryMarketContext,
@@ -36,7 +38,7 @@ import { createFrozenPreviewReader } from '../merchant-preview/read.ts';
 import { createProductionQuoteReadiness } from '../production-readiness.ts';
 import { createQuoteAuthorityPorts } from '../quote-composition.ts';
 import type { SignerClient } from '../signer-client.ts';
-import { proposalStage } from './diagnostics.ts';
+import { noteMarket, proposalStage } from './diagnostics.ts';
 import {
   assertStagingEurWindow,
   createLeanPrimaryMarketAdmission,
@@ -448,9 +450,12 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     store: {
       read: (scope) => input.core.credentials.readStorefrontToken(scope),
       replace: (scope, value) => input.core.credentials.replaceStorefrontToken({ ...scope, ...value }),
+      claim: (scope, value) => input.core.credentials.claimStorefrontCreation({ ...scope, ...value }),
     },
-    read: (target, storefront) => readMarketVariantAvailability(target, { storefront, fetchImpl, clock }),
+    read: (target, storefront, signal) =>
+      readMarketVariantAvailability(target, { storefront, fetchImpl, clock, signal }),
     clock,
+    note: noteMarket,
   });
   const readMarketAvailability: NonNullable<ProductionBuyerInputs['readMarketAvailability']> =
     input.readMarketAvailability ??
@@ -458,7 +463,12 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       market.observe({
         target,
         shopDomain: access.shopDomain,
-        createToken: () => createStorefrontAccessToken(target, { credentials: access.credentials, fetchImpl, clock }),
+        admin: {
+          list: () => listStorefrontAccessTokens(target, { credentials: access.credentials, fetchImpl, clock }),
+          create: () => createStorefrontAccessToken(target, { credentials: access.credentials, fetchImpl, clock }),
+          remove: (id) =>
+            deleteStorefrontAccessToken(target, id, { credentials: access.credentials, fetchImpl, clock }),
+        },
       }));
 
   /** Shop-wide Admin availability, or with a buyer country the Market answer when Shopify gives one (#962).

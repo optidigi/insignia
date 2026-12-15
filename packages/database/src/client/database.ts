@@ -148,6 +148,9 @@ interface ShopCredentialsTable {
   forced_refresh_at: NullableTimestamp;
   /** #962: the sealed Storefront API access token, or null (the buyer path then keeps the Admin check). */
   storefront_envelope: Generated<Json | null>;
+  /** #962: the last Storefront token creation lease, and how many were taken in that UTC day. */
+  storefront_attempted_at: Generated<Date | null>;
+  storefront_attempts: Generated<number>;
   created_at: GeneratedTimestamp;
   updated_at: GeneratedTimestamp;
 }

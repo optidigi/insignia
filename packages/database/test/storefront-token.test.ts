@@ -156,4 +156,46 @@ describe('#962 Storefront access token storage', () => {
       await Promise.all([core.close(), database.destroy()]);
     }
   });
+
+  it('leases token creation across processes: 10 minutes apart and at most 5 a UTC day', async () => {
+    const database = await openTestDatabase();
+    const core = createDurableCore(new Pool({ connectionString }), { credentialKeys: keys });
+    try {
+      const scope = await installed(core, GRANTED);
+      const at = (iso: string) => new Date(iso);
+      const claim = (now: Date, expected: unknown = null) =>
+        core.credentials.claimStorefrontCreation({ ...scope, expected, now });
+      const before = await database
+        .selectFrom('shop_credentials')
+        .select(['updated_at', 'credential_version'])
+        .where('shop_id', '=', scope.shopId)
+        .executeTakeFirstOrThrow();
+      expect(await claim(at('2026-12-15T08:00:00Z'))).toBe('claimed');
+      // Another process within the lease waits: it keeps the Admin check meanwhile.
+      expect(await claim(at('2026-12-15T08:09:59Z'))).toBe('blocked');
+      for (const time of ['08:10:00', '08:20:00', '08:30:00', '08:40:00'])
+        expect(await claim(at(`2026-12-15T${time}Z`))).toBe('claimed');
+      // The sixth attempt of the UTC day is refused, however long after the last.
+      expect(await claim(at('2026-12-15T23:59:00Z'))).toBe('blocked');
+      expect(await claim(at('2026-12-16T00:00:00Z'))).toBe('claimed');
+      const row = await database
+        .selectFrom('shop_credentials')
+        .select(['storefront_attempted_at', 'storefront_attempts', 'updated_at', 'credential_version'])
+        .where('shop_id', '=', scope.shopId)
+        .executeTakeFirstOrThrow();
+      expect(row).toMatchObject({ storefront_attempts: 1, ...before });
+      expect(row.storefront_attempted_at).toEqual(at('2026-12-16T00:00:00Z'));
+
+      // A token stored since the caller read the row: use that one instead of creating another.
+      await core.credentials.replaceStorefrontToken({ ...scope, token: 'synthetic-stored', expected: null });
+      expect(await claim(at('2026-12-16T01:00:00Z'))).toBe('changed');
+      const stored = await core.credentials.readStorefrontToken(scope);
+      expect(await claim(at('2026-12-16T01:00:00Z'), stored?.expected)).toBe('claimed');
+
+      await core.transactions.run((tx) => core.tenants.deactivateCurrent(tx, scope.shopId, '1'));
+      expect(await claim(at('2026-12-17T01:00:00Z'))).toBe('inactive');
+    } finally {
+      await Promise.all([core.close(), database.destroy()]);
+    }
+  });
 });

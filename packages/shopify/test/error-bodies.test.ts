@@ -10,7 +10,12 @@ import { readPrimaryMarketContext } from '../src/primary-market.js';
 import { createPublicationAdminAdapter, createPublicationAdminHttpTransport } from '../src/publication-admin.js';
 import { createShopifyOfflineRefreshTransport } from '../src/refresh.js';
 import { readShopContext } from '../src/shop-context.js';
-import { createStorefrontAccessToken, readMarketVariantAvailability } from '../src/storefront/market-availability.js';
+import {
+  createStorefrontAccessToken,
+  deleteStorefrontAccessToken,
+  listStorefrontAccessTokens,
+  readMarketVariantAvailability,
+} from '../src/storefront/market-availability.js';
 import { readVariantAvailability } from '../src/storefront/variant-availability.js';
 
 /**
@@ -163,6 +168,17 @@ const transports: Record<string, (fetchImpl: typeof fetch) => Promise<unknown>> 
   'Storefront token creation': (fetchImpl) =>
     createStorefrontAccessToken(
       { shopId: 'tenant-1', installationGeneration: '7' },
+      { credentials, fetchImpl, clock: now },
+    ),
+  'Storefront token list': (fetchImpl) =>
+    listStorefrontAccessTokens(
+      { shopId: 'tenant-1', installationGeneration: '7' },
+      { credentials, fetchImpl, clock: now },
+    ),
+  'Storefront token deletion': (fetchImpl) =>
+    deleteStorefrontAccessToken(
+      { shopId: 'tenant-1', installationGeneration: '7' },
+      'gid://shopify/StorefrontAccessToken/1',
       { credentials, fetchImpl, clock: now },
     ),
 };

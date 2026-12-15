@@ -2392,7 +2392,7 @@ test("a proposal reads the variant's availability in the buyer's country before 
 
 test('production reads Market availability with the stored Storefront token and falls back on a locked store (#962)', async () => {
   const storefrontCalls: { country: unknown; token: string | null }[] = [];
-  let answer: () => Response = () =>
+  let answer: (query: string) => Response = () =>
     Response.json({
       data: {
         nodes: [
@@ -2411,7 +2411,7 @@ test('production reads Market availability with the stored Storefront token and 
         country: record(body.variables).country,
         token: new Headers(init.headers).get('X-Shopify-Storefront-Access-Token'),
       });
-      return answer();
+      return answer(text(body.query));
     },
   });
   input.core.credentials = {
@@ -2441,6 +2441,36 @@ test('production reads Market availability with the stored Storefront token and 
     return true;
   });
   assert.deepEqual(adminStock, [['gid://shopify/ProductVariant/222']], 'a locked store keeps the Admin check');
+
+  // Storefront throttling is a THROTTLED error on HTTP 200: the Admin check decides, it is not BUSY.
+  answer = () => Response.json({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
+    assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
+    assert.notEqual((error as { code?: string }).code, 'BUSY');
+    return true;
+  });
+  assert.equal(adminStock.length, 2, 'throttling keeps the Admin check');
+
+  // No node in NL, but one without a country: the buyer's Market does not sell the product.
+  const visible = {
+    id: 'gid://shopify/ProductVariant/222',
+    availableForSale: true,
+    product: { id: 'gid://shopify/Product/111' },
+  };
+  answer = (query) => Response.json({ data: { nodes: [query.includes('@inContext') ? null : visible] } });
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), {
+    name: 'BuyerRejectedError',
+    code: 'REVIEW_REQUIRED',
+  });
+  assert.equal(adminStock.length, 2, 'a product outside the Market is denied without the Admin read');
+
+  // No node either way: the token cannot see the product, so the Admin check decides.
+  answer = () => Response.json({ data: { nodes: [null] } });
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
+    assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
+    return true;
+  });
+  assert.equal(adminStock.length, 3, 'a product the token cannot see keeps the Admin check');
 });
 
 test('an unsupported country keeps its explanation when the Market also has no stock (#962, 5.1.2)', async () => {

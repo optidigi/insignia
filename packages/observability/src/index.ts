@@ -605,6 +605,37 @@ export type BuyerTimingSpan = {
   durationMs: number;
   outcome: 'success' | 'failure' | 'unfinished';
 };
+/**
+ * #962: why the Market availability branch answered or fell back. `answered` and `outside_market` are Market
+ * answers, `failed` kept the refusal, and every other value means the shop-wide Admin check decided.
+ */
+export const BUYER_MARKET_AVAILABILITY_OUTCOMES = [
+  'answered',
+  'outside_market',
+  'no_scope',
+  'store_unavailable',
+  'no_token',
+  'token_rejected',
+  'channel_locked',
+  'not_visible',
+  'throttled',
+  'budget',
+  'failed',
+] as const;
+/** #962: where the Storefront token came from: stored, reused from Shopify's list, created, or why none. */
+export const STOREFRONT_TOKEN_OUTCOMES = [
+  'stored',
+  'reused',
+  'created',
+  'lost_race',
+  'create_failed',
+  'blocked',
+  'inactive',
+] as const;
+export type BuyerMarketDiagnostic = {
+  market: (typeof BUYER_MARKET_AVAILABILITY_OUTCOMES)[number];
+  token?: (typeof STOREFRONT_TOKEN_OUTCOMES)[number];
+};
 export type BuyerTimingDiagnostic = {
   correlationId: string;
   operation: 'proposal' | 'acceptance' | 'config';
@@ -613,6 +644,8 @@ export type BuyerTimingDiagnostic = {
   totalMs: number;
   truncated: boolean;
   spans: BuyerTimingSpan[];
+  /** #962: the request's last Market availability outcome, when it ran one. */
+  market?: BuyerMarketDiagnostic;
 };
 
 /** The steps of one publish request (`POST .../config` action publish), in rough order. */
@@ -1115,6 +1148,16 @@ function configTimingDetails(t: ConfigTimingDiagnostic | undefined) {
   };
 }
 
+function marketDetails(market: BuyerMarketDiagnostic): BuyerMarketDiagnostic {
+  if (
+    !market ||
+    !BUYER_MARKET_AVAILABILITY_OUTCOMES.includes(market.market) ||
+    (market.token !== undefined && !STOREFRONT_TOKEN_OUTCOMES.includes(market.token))
+  )
+    throw new Error('Invalid buyer timing market outcome');
+  return market.token === undefined ? { market: market.market } : { market: market.market, token: market.token };
+}
+
 function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (event === 'artwork_request_timing') return artworkTimingDetails(input.artworkTiming);
   if (event === 'publication_request_timing') return publicationTimingDetails(input.publicationTiming);
@@ -1164,6 +1207,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       totalMs: t.totalMs,
       truncated: t.truncated,
       spans,
+      ...(t.market === undefined ? {} : { market: marketDetails(t.market) }),
     };
   }
   if (event === 'buyer_request_failed' || event === 'buyer_request_rejected') {
