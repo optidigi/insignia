@@ -1227,12 +1227,18 @@ function refreshSetup(options: { syncThrow?: boolean; throwingLogger?: boolean }
     useSession(id: string) {
       session = id;
     },
+    /** Holds exchanges until the returned function releases them, or fails them with `error`. */
     holdExchanges() {
       let release!: () => void;
-      exchangeGate = new Promise<void>((resolve) => (release = resolve));
-      return () => {
+      let fail!: (error: unknown) => void;
+      exchangeGate = new Promise<void>((resolve, reject) => {
+        release = resolve;
+        fail = reject;
+      });
+      return (error?: unknown) => {
         exchangeGate = undefined;
-        release();
+        if (error === undefined) release();
+        else fail(error);
       };
     },
     async auth(options = {}) {
@@ -1459,6 +1465,89 @@ test('#480: a refused refresh stays a warned failure unless a 401 has a newer to
   assert.deepEqual(other.events.at(-1), failed('HTTP_429'));
   await other.answer(installation);
   assert.ok(await fresh);
+});
+
+const refreshAheadEvents = (events: { stage: string }[]) =>
+  events.filter((event) => event.stage.startsWith('INSTALLATION_REFRESH_AHEAD_'));
+
+test('#993: a refresh refused while a newer exchange of the session is still in flight is logged at info as superseded', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  // A fresh request of the same staff session is exchanging: Shopify has already revoked the
+  // refresh's token, but the newer one has not been answered yet when the refresh is refused.
+  const release = h.holdExchanges();
+  const fresh = h.auth({ fresh: true });
+  await h.settle();
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 600);
+  await h.answer(new AdminInstallationReconciliationError('UNINSTALL_ENROLLMENT_FAILED', { providerCode: 'HTTP_401' }));
+  assert.deepEqual(refreshAheadEvents(h.events), [], 'nothing is logged before the newer exchange settles');
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS + 607);
+  release();
+  await h.settle();
+  // The read's own duration, as for any other outcome.
+  assert.deepEqual(refreshAheadEvents(h.events), [
+    { stage: 'INSTALLATION_REFRESH_AHEAD_SUPERSEDED', failureStage: 'UNINSTALL_ENROLLMENT_FAILED', durationMs: 600 },
+  ]);
+  // The refresh neither exchanged nor dropped anything.
+  assert.equal(h.counts.exchange, 2);
+  assert.deepEqual(h.cache.size(), { grants: 1, installations: 1 });
+  await h.answer(installation);
+  assert.ok(await fresh);
+});
+
+test('#993: a refresh refused while an exchange is in flight that then fails stays a warned failure, and the session recovers as before', async () => {
+  const h = refreshSetup();
+  assert.ok(await h.authReading());
+  h.at(ADMIN_INSTALLATION_REFRESH_AHEAD_MS);
+  assert.ok(await h.cached());
+  const release = h.holdExchanges();
+  const fresh = h.auth({ fresh: true });
+  await h.settle();
+  await h.answer(new AdminInstallationReconciliationError('UNINSTALL_ENROLLMENT_FAILED', { providerCode: 'HTTP_401' }));
+  assert.deepEqual(refreshAheadEvents(h.events), [], 'nothing is logged before the in-flight exchange settles');
+  release(new Error('exchange failed'));
+  await assert.rejects(fresh);
+  await h.settle();
+  // No newer token explains the 401: the session's current token was refused.
+  assert.deepEqual(refreshAheadEvents(h.events), [
+    {
+      stage: 'INSTALLATION_REFRESH_AHEAD_FAILED',
+      failureStage: 'UNINSTALL_ENROLLMENT_FAILED',
+      providerCode: 'HTTP_401',
+      durationMs: 0,
+    },
+  ]);
+  assert.equal(
+    adminAuthenticationLogRecord('INSTALLATION_REFRESH_AHEAD_FAILED', '01234567-89ab-4cde-8123-456789abcdef', {
+      failureStage: 'UNINSTALL_ENROLLMENT_FAILED',
+      providerCode: 'HTTP_401',
+    }).level,
+    'warn',
+  );
+  // As before #993: the failure keeps the observation until its limit and starts no second refresh.
+  h.at(ADMIN_INSTALLATION_REUSE_MS - 1);
+  assert.ok(await h.cached());
+  assert.equal(h.reads.length, 2);
+  assert.equal(h.counts.exchange, 1);
+  // Past it, the request reads for itself; Shopify refuses the token again, so the request
+  // exchanges once and reads with the new token.
+  h.at(ADMIN_INSTALLATION_REUSE_MS);
+  const next = h.auth();
+  for (let turn = 0; h.open() === 0; turn++) {
+    assert.ok(turn < 50, 'the request reads the installation');
+    await h.settle();
+  }
+  await h.answer(new AdminInstallationReconciliationError('UNINSTALL_ENROLLMENT_FAILED', { providerCode: 'HTTP_401' }));
+  for (let turn = 0; h.open() === 0; turn++) {
+    assert.ok(turn < 50, 'the request reads again with its new token');
+    await h.settle();
+  }
+  assert.equal(h.counts.exchange, 2);
+  assert.notEqual(h.reads.at(-1)?.grant, h.reads.at(-2)?.grant);
+  await h.answer(installation);
+  assert.ok(await next);
 });
 
 test('#913: concurrent requests start one refresh; idle sessions start none', async () => {

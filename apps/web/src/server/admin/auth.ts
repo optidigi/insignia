@@ -330,9 +330,9 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
    * while the observation it refreshes is still the shop's entry: a valid result replaces it,
    * observed when the read started; an invalid one forgets the shop at once. A failed read leaves
    * the observation to expire on its own; the read never exchanges a grant (#480). A 401 on a
-   * token that a newer exchange has since replaced under `grantKey` is reported as superseded, not
-   * as a failure. Requests never join it: once the observation expires a request reads for itself,
-   * as without the refresh. */
+   * token that a newer exchange has since replaced under `grantKey`, or replaces once the exchange
+   * still in flight for it settles (#993), is reported as superseded, not as a failure. Requests
+   * never join it: once the observation expires a request reads for itself, as without the refresh. */
   function refreshAhead(
     cache: AdminAuthenticationCache<G>,
     observation: InstallationObservation,
@@ -361,24 +361,32 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
           cache.rememberInstallation(shop, refreshed, startedAt, observation.installation);
           diagnostic('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', { durationMs: durationMs() });
         },
-        (error: unknown) => {
+        async (error: unknown) => {
           // The observation stays until its limit: an online token can be refused for reasons other
           // than an uninstall, which the durable fence and the 30 s bound still catch.
           const known =
             error instanceof AdminOnlineIdentityError || error instanceof AdminInstallationReconciliationError;
           const failureStage = known ? error.stage : 'INSTALLATION_PROVIDER_READ_FAILED';
+          const readMs = durationMs();
           // Shopify has been seen to refuse a session's older online token once it issues the next one
           // (#480; not documented), so a refusal of a replaced token is expected: the next read uses the
           // newer one. A refusal of the current token stays a failure (logout, uninstall, #790).
-          const newer = cache.grants.get(grantKey);
-          if (known && error.providerCode === 'HTTP_401' && newer && newer.grant !== online) {
-            diagnostic('INSTALLATION_REFRESH_AHEAD_SUPERSEDED', { failureStage, durationMs: durationMs() });
-            return;
+          if (known && error.providerCode === 'HTTP_401') {
+            // Shopify has been seen to revoke the token when it issues the next one, before that exchange
+            // has answered, so a newer exchange may still be in flight (#993). Exchanges of a session run one at a
+            // time, so the pending one is the last; this waits for it in the background only.
+            await cache.pendingGrants.get(grantKey)?.promise.catch(() => {});
+            const newer = cache.grants.get(grantKey);
+            // SUPERSEDED means a newer token for this session was stored at or after the refusal, not that it caused it.
+            if (newer && newer.grant !== online) {
+              diagnostic('INSTALLATION_REFRESH_AHEAD_SUPERSEDED', { failureStage, durationMs: readMs });
+              return;
+            }
           }
           diagnostic('INSTALLATION_REFRESH_AHEAD_FAILED', {
             failureStage,
             ...(known && error.providerCode ? { providerCode: error.providerCode } : {}),
-            durationMs: durationMs(),
+            durationMs: readMs,
           });
         },
       )
