@@ -1091,6 +1091,7 @@
     "realPublishQuestion": "Publier cette configuration ? Une fois en ligne, les clients pourront personnaliser ce produit dans votre boutique. Les modifications suivantes resteront dans un brouillon jusqu’à leur publication.",
     "realReplacePublishedQuestion": "Remplacer la configuration en ligne par celle-ci ? Une fois en ligne, les clients pourront personnaliser ce produit avec la nouvelle configuration. Les modifications suivantes resteront dans un brouillon jusqu’à leur publication.",
     "realSaveFailed": "Vos modifications n’ont pas pu être confirmées. Réessayez la demande initiale avant d’enregistrer d’autres modifications.",
+    "realSaveFailedNothingToRetry": "Vos modifications n’ont pas pu être confirmées et il n’y a rien à réessayer. Recharger le brouillon actuel affiche la version enregistrée et supprime les modifications non enregistrées de cette page.",
     "realDraftConflict": "Ce brouillon a été enregistré ailleurs, par exemple dans un autre onglet. Vos modifications sur cette page ne sont pas enregistrées. Recharger le brouillon actuel affiche la version enregistrée et supprime vos modifications.",
     "realPublished": "Publié",
     "realDraftChanged": "Les valeurs héritées ont changé. Vérifiez les modifications enregistrées avant de publier à nouveau.",

@@ -31,6 +31,9 @@ async function openPublication(page: Page) {
 }
 const draftConflictText =
   'This draft was saved elsewhere, for example in another tab. Your changes on this page are not saved. Reloading the current draft shows the saved version and discards them.';
+/** #965: a failed write with nothing pending has no Retry, so it is not told to retry the original request. */
+const nothingToRetryText =
+  'Your changes could not be confirmed, and there is nothing to retry. Reloading the current draft shows the saved version and discards any changes on this page that aren’t saved.';
 async function settleFrame(page: Page) {
   await page.evaluate(
     () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
@@ -508,8 +511,9 @@ test('#713: a save refused for lost edit permission keeps the editor and its dra
   await editName(f.page, 'Kept after permission loss');
   await settleFrame(f.page);
   await acknowledgedSave(f.page);
-  await f.page.getByText(/Your changes could not be confirmed/).waitFor();
+  await f.page.getByText(nothingToRetryText).waitFor();
   await settleFrame(f.page);
+  assert.equal((await f.page.locator('body').innerText()).includes('Retry the original request'), false);
   assert.equal(await f.page.locator('.placement-editor').count(), 1, 'the editor is not disposed');
   assert.equal(
     await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
@@ -880,6 +884,14 @@ for (const readback of ['failed', 'stale'] as const)
     await acknowledgedSave(f.page);
     await f.page.getByRole('button', { name: 'Reload current draft', exact: true }).waitFor();
     assert.equal(await storedIntent(f.page), null, 'Known committed save is not another pending mutation');
+    if (readback === 'failed') {
+      // #965: the save may have committed, so the banner claims neither outcome; it offers the reload, not a retry.
+      await settleFrame(f.page);
+      const body = await f.page.locator('body').innerText();
+      assert.equal(body.split(nothingToRetryText).length - 1, 1, body);
+      assert.equal(body.includes('Retry the original request'), false);
+      assert.equal(await f.page.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+    }
     assert.equal(
       await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(),
       'Save is acknowledged, read is unverified',
