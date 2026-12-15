@@ -796,7 +796,7 @@ Webhook: verify body → insert durable inbox → acknowledge. Processing reconc
 
 Use an explicit PostgreSQL outbox rather than assuming that an arbitrary Kysely transaction and pg-boss send are atomic together. Dispatcher enqueues stable job IDs and marks delivery; a crash may dispatch twice, so consumers still deduplicate by business identity. Do not claim queue delivery equals exactly-once Shopify side effects.
 
-Current state: no outbox dispatcher exists. The only outbox rows written today, `publication.requested` and `m5.publication.intent`, are durable intent/audit records of a publication that is driven by the request and resumed by a retry, recovering from its publication operation and progress rows. Nothing claims them; they stay `pending` and backup-expiry erases their payload at `purge_after`. Operational monitoring counts outbox rows as stalled only for event types a dispatcher claims.
+Current state: no outbox dispatcher exists. The only outbox rows written today, `publication.requested` and `m5.publication.intent`, are durable intent/audit records of a publication that is driven by the request and resumed by a retry, recovering from its publication operation and progress rows. Nothing claims them; they stay `pending`. Their payload should be erased at `purge_after`, but no live job does that yet (backup-expiry only erases it in an offline restored copy; tracked in [#963](https://github.com/Optidigi/insignia/issues/963)). Operational monitoring counts outbox rows as stalled only for event types a dispatcher claims.
 
 ### 10.4 Retention and erasure
 
