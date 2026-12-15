@@ -190,7 +190,10 @@ export function createShopifyAdminGraphqlReadTransport(config: {
           },
         );
         const requestId = safeRequestId(response.headers.get('x-request-id'));
-        if (response.status !== 200) return { status: response.status, body: null, requestId };
+        if (response.status !== 200) {
+          await response.body?.cancel().catch(() => {});
+          return { status: response.status, body: null, requestId };
+        }
         if (!response.body) throw new ContextualPricingError('invalid_provider_shape', requestId);
         const reader = response.body.getReader();
         const chunks: Uint8Array[] = [];

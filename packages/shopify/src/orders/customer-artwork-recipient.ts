@@ -44,7 +44,11 @@ export function createCustomerArtworkRecipientReader(input: {
             signal: AbortSignal.timeout(10000),
           },
         );
-        if (!response.ok || !response.body) return null;
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => {});
+          return null;
+        }
+        if (!response.body) return null;
         const reader = response.body.getReader();
         const chunks: Uint8Array[] = [];
         let size = 0;
