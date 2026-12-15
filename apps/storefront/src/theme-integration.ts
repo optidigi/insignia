@@ -1,6 +1,8 @@
 import { proxyBasePattern } from './buyer-session';
 
 const idPattern = /^[1-9][0-9]{0,19}$/;
+/** Most products one eligibility request names; BUYER_ELIGIBILITY_BATCH_MAX in the buyer contract. */
+const eligibilityBatch = 50;
 const contextAttributes = [
   'proxy-base',
   'cart-root',
@@ -186,6 +188,8 @@ function inheritThemePresentation(button: HTMLButtonElement, native: HTMLButtonE
 export function connectThemeIntegration(host: HTMLElement): () => void {
   const placements = new Map<HTMLElement, Placement>();
   const eligibility = new Map<string, boolean | 'pending' | 'failed'>();
+  /** Products a scan found without an answer; the scan then asks about all of them together. */
+  let unasked: string[] = [];
   const abort = new AbortController();
   const interactionTriggers = new WeakSet<HTMLButtonElement>();
   const proxy = host.getAttribute('proxy-base') ?? '/apps/insignia';
@@ -340,35 +344,36 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
   function lookup(id: string) {
     if (eligibility.has(id)) return;
     eligibility.set(id, 'pending');
-    void fetch(`${proxy}/v1/eligibility?productId=${encodeURIComponent(id)}`, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      signal: abort.signal,
-    })
-      .then(async (response) => {
-        if (disposed) return;
-        // An ordinary product is a 200 with `configured: false`; 404 is an unknown
-        // shop or proxy route, which no retry fixes either.
-        if (response.status === 404) eligibility.set(id, false);
-        else if (response.ok) {
-          const value: unknown = await response.json();
-          if (
-            value &&
-            typeof value === 'object' &&
-            'productId' in value &&
-            value.productId === id &&
-            'configured' in value &&
-            typeof value.configured === 'boolean'
-          )
-            eligibility.set(id, value.configured);
-          else eligibility.set(id, 'failed');
-        } else eligibility.set(id, 'failed');
-        // Unknown/outage never downgrades a known required product to ordinary.
-        schedule();
+    unasked.push(id);
+  }
+  /** One request for the products a scan found (a collection page's cards), at most `eligibilityBatch` each. */
+  function askUnasked() {
+    for (let start = 0; start < unasked.length; start += eligibilityBatch) {
+      const ids = unasked.slice(start, start + eligibilityBatch);
+      void fetch(`${proxy}/v1/eligibility?productIds=${ids.join(',')}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: abort.signal,
       })
-      .catch(() => {
-        if (!disposed) eligibility.set(id, 'failed');
-      });
+        .then(async (response) => {
+          if (disposed) return;
+          // Ordinary products are answered `configured: false`; 404 is an unknown shop or proxy route, which no
+          // retry fixes either. Unknown/outage never downgrades a known required product to ordinary.
+          const answers: unknown = response.ok ? ((await response.json()) as { products?: unknown })?.products : [];
+          for (const id of ids) {
+            const answer = Array.isArray(answers) ? answers.find((value) => value?.productId === id) : undefined;
+            eligibility.set(
+              id,
+              response.status === 404 ? false : typeof answer?.configured === 'boolean' ? answer.configured : 'failed',
+            );
+          }
+          schedule();
+        })
+        .catch(() => {
+          if (!disposed) for (const id of ids) eligibility.set(id, 'failed');
+        });
+    }
+    unasked = [];
   }
   function scan() {
     if (disposed) return;
@@ -487,6 +492,7 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
         styleThemeTrigger(trigger, styleHost);
       }
     }
+    askUnasked();
     eligibleRoots = eligible;
     manualBuyers = [
       ...document.querySelectorAll<HTMLElement>('insignia-buyer:not([data-insignia-auto]):not([repair])'),

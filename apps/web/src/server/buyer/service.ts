@@ -57,6 +57,21 @@ const PROPOSAL_TTL_MS = 300000;
 /** Buyers count as active (release evidence kept warm) for five minutes after a proposal (owner, 11 Nov 2026). */
 const RELEASE_ACTIVITY_MS = 300_000;
 type Bucket = { variantId: string; quantity: number; properties: Record<string, string> };
+/** Uncached products of one batched eligibility request read in parallel; the buyer pool has ten connections. */
+const ELIGIBILITY_BATCH_READS = 4;
+/** `map` with at most `limit` calls in flight; results keep the order of `items`. */
+async function mapBounded<T, R>(items: readonly T[], limit: number, map: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await map(items[index] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 const notFound = (): never => {
   throw new BuyerStateError('NOT_FOUND');
 };
@@ -356,15 +371,27 @@ export function createBuyerServices(input: {
       // Presentation hints never grant purchase authority. The shop read and the answer are reused for
       // at most 5 s (eligibility-cache.ts); nothing else reads this cache, and proposal and acceptance
       // re-read the effective publication.
+      const configured = (scope: { shopId: string; installationGeneration: string; productId: string }) =>
+        eligibilityCache.configured(scope, async () => {
+          const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
+          if (!revision) return false;
+          const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
+          return geometry?.mode === 'required';
+        });
+      // One page's products in one request (`productIds`): the same checks and cached answers, read at most
+      // ELIGIBILITY_BATCH_READS at a time so one page never holds the whole pool.
+      if (new URL(request.url).searchParams.has('productIds')) {
+        const scope = await input.guest.resolveShopProducts(request, eligibilityCache.shop);
+        if (!scope) return notFound();
+        const products = await mapBounded(scope.productIds, ELIGIBILITY_BATCH_READS, async (productId) => ({
+          productId,
+          configured: await configured({ ...scope, productId }),
+        }));
+        return { products };
+      }
       const scope = await input.guest.resolveShop(request, eligibilityCache.shop);
       if (!scope) return notFound();
-      const configured = await eligibilityCache.configured(scope, async () => {
-        const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
-        if (!revision) return false;
-        const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
-        return geometry?.mode === 'required';
-      });
-      return { productId: scope.productId, configured };
+      return { productId: scope.productId, configured: await configured(scope) };
     },
     async config(request: Request) {
       const scope = await proposalStage('tenant', () => input.guest.resolve(request));

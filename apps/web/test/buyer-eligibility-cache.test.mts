@@ -19,6 +19,8 @@ function storefront() {
     required: new Set<string>(),
   };
   const reads = { proxy: 0, shop: 0, installation: 0, effective: 0, geometry: 0 };
+  /** Effective publication reads in flight, and the most at once; `slow` makes each take a few tasks. */
+  const flight = { open: 0, peak: 0, slow: false };
   const core = coreFixture({
     tenants: {
       getShopByDomain: async (shopDomain: string) => {
@@ -35,6 +37,12 @@ function storefront() {
     acceptedQuotes: {
       getEffective: async (shopId: string, productId: string) => {
         reads.effective++;
+        flight.peak = Math.max(flight.peak, ++flight.open);
+        try {
+          if (flight.slow) await new Promise((resolve) => setTimeout(resolve, 2));
+        } finally {
+          flight.open--;
+        }
         assert.equal(shopId, 'tenant');
         const revisionId = state.active ? state.published.get(productId) : undefined;
         if (!revisionId) return null;
@@ -80,11 +88,22 @@ function storefront() {
         `https://app.invalid/v1/eligibility?productId=${productId}&shop=${shop}&signature=${signature}${extra}`,
       ),
     );
+  /** One batched request for a page's products (`productIds`, comma-separated); `query` replaces the list. */
+  const batch = async (productIds: string[], extra = '', shop = 'alpha.myshopify.com', signature = 'valid') =>
+    (await service.eligibility(
+      new Request(
+        `https://app.invalid/v1/eligibility?productIds=${productIds.join(',')}&shop=${shop}&signature=${signature}${extra}`,
+      ),
+    )) as { products: { productId: string; configured: boolean }[] };
+  const query = (search: string) =>
+    service.eligibility(
+      new Request(`https://app.invalid/v1/eligibility?${search}&shop=alpha.myshopify.com&signature=valid`),
+    );
   const publish = (productId: string, revisionId: string) => {
     state.published.set(productId, revisionId);
     state.required.add(revisionId);
   };
-  return { state, reads, eligibility, publish };
+  return { state, reads, flight, service, eligibility, batch, query, publish };
 }
 
 const dbReads = (reads: ReturnType<typeof storefront>['reads']) =>
@@ -110,6 +129,79 @@ test('a 24-card collection page reads the shop once and each product once; a rep
   s.state.now += ELIGIBILITY_CACHE_MS - 1;
   assert.deepEqual(await page(), first);
   assert.deepEqual(s.reads, { proxy: 48, shop: 1, installation: 1, effective: 24, geometry: 3 });
+});
+
+test('a 24-card collection page asks once: one request, the shop read once and each product once', async () => {
+  const s = storefront();
+  const products = Array.from({ length: 24 }, (_, i) => String(1001 + i));
+  s.publish('1001', 'rev-a');
+  s.publish('1005', 'rev-b');
+  s.publish('1010', 'rev-c');
+  const first = await s.batch(products);
+  assert.deepEqual(
+    first,
+    {
+      products: products.map((productId) => ({
+        productId,
+        configured: ['1001', '1005', '1010'].includes(productId),
+      })),
+    },
+    'every product, in the order asked',
+  );
+  assert.deepEqual(s.reads, { proxy: 1, shop: 1, installation: 1, effective: 24, geometry: 3 });
+  // Another visitor within 5 s: one signature check, no database read.
+  s.state.now += ELIGIBILITY_CACHE_MS - 1;
+  assert.deepEqual(await s.batch(products), first);
+  assert.deepEqual(s.reads, { proxy: 2, shop: 1, installation: 1, effective: 24, geometry: 3 });
+  // A single-product request (an older theme entry) shares the same answers.
+  assert.deepEqual(await s.eligibility('1005'), { productId: '1005', configured: true });
+  assert.equal(s.reads.effective, 24);
+  // After 5 s a batch reads again, so a publish or unpublish reaches it as it reaches a single request.
+  s.state.published.delete('1001');
+  s.state.now += 1;
+  assert.equal((await s.batch(['1001'])).products[0]?.configured, false);
+});
+
+test('a batch is answered only as a whole, under the same checks as one product', async () => {
+  const s = storefront();
+  s.publish('123', 'rev-1');
+  const fifty = Array.from({ length: 50 }, (_, i) => String(i + 1));
+  assert.equal((await s.batch(fifty)).products.length, 50, '50 products is the bound');
+  const shopReads = s.reads.shop;
+  for (const search of [
+    `productIds=${[...fifty, '51'].join(',')}`,
+    'productIds=',
+    'productIds=123,',
+    'productIds=123,abc',
+    'productIds=0',
+    'productIds=123,123',
+    'productIds=123&productIds=456',
+    'productIds=123&productId=123',
+    'productIds=123%2B1',
+  ])
+    await assert.rejects(s.query(search), /NOT_FOUND/, search);
+  assert.equal(s.reads.shop, shopReads, 'a malformed list costs no shop read');
+  await assert.rejects(s.batch(['123'], '', 'alpha.myshopify.com', 'forged'), /NOT_FOUND/, 'unsigned');
+  await assert.rejects(s.batch(['123'], '', 'beta.myshopify.com'), /NOT_FOUND/, 'unknown shop');
+  s.state.active = false;
+  s.state.now += ELIGIBILITY_CACHE_MS;
+  await assert.rejects(s.batch(['123']), /NOT_FOUND/, 'inactive installation');
+  await assert.rejects(
+    s.service.eligibility(
+      new Request('https://app.invalid/v1/eligibility?productIds=123&shop=alpha.myshopify.com&signature=valid', {
+        method: 'POST',
+      }),
+    ),
+    /NOT_FOUND/,
+  );
+});
+
+test('a batch reads at most four uncached products at a time, so one page cannot hold the pool', async () => {
+  const s = storefront();
+  s.flight.slow = true;
+  const answer = await s.batch(Array.from({ length: 12 }, (_, i) => String(i + 1)));
+  assert.equal(answer.products.length, 12);
+  assert.equal(s.flight.peak, 4);
 });
 
 test('a publish clears a cached "not configured" within 5 s, and an unpublish a cached "configured"', async () => {

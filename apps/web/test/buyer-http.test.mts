@@ -68,6 +68,33 @@ test('eligibility is a no-store public presentation hint with no session or quot
   assert.equal(unknown.status, 404);
   assert.equal(record(await unknown.json()).code, 'NOT_FOUND');
 });
+test('a batched eligibility answer is one no-store hint per product asked, and only the contract shape is sent', async () => {
+  const products = [
+    { productId: '123', configured: true },
+    { productId: '456', configured: false },
+  ];
+  const result = await handleBuyerRequest(
+    new Request('https://app.invalid/v1/eligibility?productIds=123,456'),
+    buyerFixture({ eligibility: async () => ({ products }) }),
+    'eligibility',
+  );
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { products });
+  assert.equal(result.headers.get('Cache-Control'), 'private, no-store');
+  for (const invalid of [
+    { products: [] },
+    { products: [{ productId: '0', configured: true }] },
+    { products, extra: 1 },
+  ]) {
+    const refused = await handleBuyerRequest(
+      new Request('https://app.invalid/v1/eligibility?productIds=123,456'),
+      buyerFixture({ eligibility: async () => invalid as never }),
+      'eligibility',
+      () => {},
+    );
+    assert.ok(refused.status >= 500, JSON.stringify(invalid));
+  }
+});
 test('buyer rejects oversized bodies before authentication and never copies an unlimited stream', async () => {
   let verified = 0;
   const result = await handleBuyerRequest(

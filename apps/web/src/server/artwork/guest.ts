@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { ArtworkScope } from '@insignia/application';
+import { BUYER_ELIGIBILITY_BATCH_MAX } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import { artworkJsonBody } from './body.ts';
 
@@ -12,6 +13,21 @@ type Guest = {
   nonce: string;
   expiresAt: number;
 };
+const productIdPattern = /^[1-9][0-9]{0,19}$/;
+/**
+ * The products of a batched storefront eligibility read: one `productIds` parameter (and no `productId`) holding
+ * 1 to BUYER_ELIGIBILITY_BATCH_MAX distinct, comma-separated product IDs. Anything else names no products.
+ */
+function eligibilityProductIds(url: URL): string[] | null {
+  const lists = url.searchParams.getAll('productIds');
+  if (lists.length !== 1 || url.searchParams.has('productId')) return null;
+  const ids = (lists[0] ?? '').split(',');
+  return ids.length <= BUYER_ELIGIBILITY_BATCH_MAX &&
+    new Set(ids).size === ids.length &&
+    ids.every((id) => productIdPattern.test(id))
+    ? ids
+    : null;
+}
 type ActiveShop = NonNullable<Awaited<ReturnType<DurableCore['tenants']['getShopByDomain']>>>;
 /** Reads (or reuses) the active shop of a signed proxy domain; `read` is the uncached read. */
 export type ActiveShopLookup = (
@@ -41,6 +57,8 @@ export function createArtworkGuestAuthority(input: {
     const active = await input.core.tenants.getCurrentAdminInstallation(shop.shopId);
     return active?.active && active.generation === shop.currentGeneration ? shop : null;
   }
+  const lookupShop = (shopDomain: string, lookup?: ActiveShopLookup) =>
+    lookup ? lookup(shopDomain, () => activeShop(shopDomain)) : activeShop(shopDomain);
   /** A signed proxy shop with an active installation and one well-formed product ID; publication is not checked. */
   async function shopResource(request: Request, expected?: Guest, lookup?: ActiveShopLookup) {
     const url = new URL(request.url);
@@ -50,7 +68,7 @@ export function createArtworkGuestAuthority(input: {
     // Storefront custom domains are supported. Guest mutation authority is a private
     // body capability (no ambient cookies); JSON responses expose no cross-origin grant.
     // A caller with that bearer capability has the same authority when Origin is absent.
-    const shop = await (lookup ? lookup(proxy.shop, () => activeShop(proxy.shop)) : activeShop(proxy.shop));
+    const shop = await lookupShop(proxy.shop, lookup);
     if (!shop || (expected && (shop.shopId !== expected.shopId || shop.currentGeneration !== expected.generation)))
       return null;
     const productId = expected?.productId ?? url.searchParams.get('productId');
@@ -88,6 +106,21 @@ export function createArtworkGuestAuthority(input: {
     async resolveShop(request: Request, lookup?: ActiveShopLookup) {
       if (request.method !== 'GET') return null;
       return scopeOf(await shopResource(request, undefined, lookup));
+    },
+    /**
+     * The signed shop of a GET and the products of its `productIds` list (one storefront page's products), whether
+     * or not they have an effective publication. The checks are `resolveShop`'s, for every product at once: a
+     * malformed or oversized list, an unsigned request or an inactive shop names nothing. The list is checked
+     * before any shop read.
+     */
+    async resolveShopProducts(request: Request, lookup?: ActiveShopLookup) {
+      if (request.method !== 'GET') return null;
+      const url = new URL(request.url);
+      const proxy = await input.verifyProxy(url);
+      const productIds = proxy ? eligibilityProductIds(url) : null;
+      if (!proxy || !productIds) return null;
+      const shop = await lookupShop(proxy.shop, lookup);
+      return shop ? { shopId: shop.shopId, installationGeneration: shop.currentGeneration, productIds } : null;
     },
     async issue(request: Request) {
       if (request.method !== 'GET') return null;
