@@ -3,6 +3,7 @@ import {
   createStorefrontAccessToken,
   deleteStorefrontAccessToken,
   listStorefrontAccessTokens,
+  probeStorefrontProducts,
   readMarketVariantAvailability,
 } from '../src/storefront/market-availability.js';
 import { graphqlRequest, required } from './fixture-assertions.js';
@@ -113,6 +114,9 @@ describe('Storefront Market variant availability', () => {
   it('reports a rejected token so the caller can replace it', async () => {
     for (const response of [
       () => new Response('', { status: 401 }),
+      // A 403 that is not the locked store: the token is refused, so the caller replaces it, then falls back.
+      () => new Response('', { status: 403 }),
+      () => answer({ errors: 'Forbidden' }, 403),
       () => answer({ errors: [{ message: 'denied', extensions: { code: 'ACCESS_DENIED' } }] }),
     ])
       expect(await reader(response).read()).toEqual({ kind: 'token_rejected' });
@@ -127,8 +131,6 @@ describe('Storefront Market variant availability', () => {
       ],
       [() => answer({ errors: [{ message: 'x', extensions: { code: 'MAX_COMPLEXITY_EXCEEDED' } }] }), 'provider_error'],
       [() => new Response('', { status: 400 }), 'provider_error'],
-      // Shopify uses 403 for a token it does not recognise as a private one, not for a revoked public token.
-      [() => new Response('', { status: 403 }), 'provider_error'],
       [() => new Response('x'.repeat(128 * 1024 + 1)), 'invalid_provider_shape'],
       [() => answer({ data: { nodes: [node(target.variantIds[0], true)] } }), 'invalid_provider_shape'],
       [
@@ -288,6 +290,34 @@ describe('Storefront access token creation', () => {
       await createStorefrontAccessToken(scope, { credentials: credentials(20000), fetchImpl, clock: () => now }),
     ).toBe(null);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('Storefront product visibility probe', () => {
+  const probe = (response: () => Response) =>
+    probeStorefrontProducts(storefront, { fetchImpl: vi.fn<typeof fetch>(async () => response()) });
+
+  it('reports whether the token sees any product, and nothing on failure', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      answer({ data: { products: { nodes: [{ id: 'gid://shopify/Product/1' }] } } }),
+    );
+    expect(await probeStorefrontProducts(storefront, { fetchImpl })).toBe(true);
+    const request = graphqlRequest(String(required(required(fetchImpl.mock.calls[0])[1]).body));
+    expect(request.query).toContain('products(first: 1)');
+    expect(request.query).not.toContain('@inContext');
+    expect(
+      new Headers(required(required(fetchImpl.mock.calls[0])[1]).headers).get('X-Shopify-Storefront-Access-Token'),
+    ).toBe(storefront.accessToken);
+    expect(await probe(() => answer({ data: { products: { nodes: [] } } }))).toBe(false);
+    for (const failure of [
+      () => new Response('', { status: 503 }),
+      () => answer({ errors: [{ message: 'x', extensions: { code: 'THROTTLED' } }] }),
+      () => answer({ data: { products: null } }),
+      () => {
+        throw new Error('network');
+      },
+    ])
+      expect(await probe(failure)).toBe(null);
   });
 });
 

@@ -14,6 +14,7 @@ import {
   createStorefrontAccessToken,
   deleteStorefrontAccessToken,
   listStorefrontAccessTokens,
+  probeStorefrontProducts,
   readMarketVariantAvailability,
 } from '../src/storefront/market-availability.js';
 import { readVariantAvailability } from '../src/storefront/variant-availability.js';
@@ -169,6 +170,11 @@ const transports: Record<string, (fetchImpl: typeof fetch) => Promise<unknown>> 
     createStorefrontAccessToken(
       { shopId: 'tenant-1', installationGeneration: '7' },
       { credentials, fetchImpl, clock: now },
+    ),
+  'Storefront product probe': (fetchImpl) =>
+    probeStorefrontProducts(
+      { shopDomain: 'synthetic.myshopify.com', accessToken: 'synthetic-storefront' },
+      { fetchImpl },
     ),
   'Storefront token list': (fetchImpl) =>
     listStorefrontAccessTokens(

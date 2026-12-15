@@ -619,6 +619,7 @@ export const BUYER_MARKET_AVAILABILITY_OUTCOMES = [
   'channel_locked',
   'not_visible',
   'throttled',
+  'provider_unavailable',
   'budget',
   'failed',
 ] as const;
@@ -635,10 +636,12 @@ export const STOREFRONT_TOKEN_OUTCOMES = [
 export type BuyerMarketDiagnostic = {
   market: (typeof BUYER_MARKET_AVAILABILITY_OUTCOMES)[number];
   token?: (typeof STOREFRONT_TOKEN_OUTCOMES)[number];
+  /** Whether a token this request created or reused sees any product (one id probe; no shop data). */
+  seesProducts?: boolean;
 };
 export type BuyerTimingDiagnostic = {
   correlationId: string;
-  operation: 'proposal' | 'acceptance' | 'config';
+  operation: 'proposal' | 'acceptance' | 'renewal' | 'config';
   /** Transport cancellation at snapshot time does not prove a write did not commit. */
   outcome: 'success' | 'failure' | 'cancelled';
   totalMs: number;
@@ -1152,10 +1155,15 @@ function marketDetails(market: BuyerMarketDiagnostic): BuyerMarketDiagnostic {
   if (
     !market ||
     !BUYER_MARKET_AVAILABILITY_OUTCOMES.includes(market.market) ||
-    (market.token !== undefined && !STOREFRONT_TOKEN_OUTCOMES.includes(market.token))
+    (market.token !== undefined && !STOREFRONT_TOKEN_OUTCOMES.includes(market.token)) ||
+    (market.seesProducts !== undefined && typeof market.seesProducts !== 'boolean')
   )
     throw new Error('Invalid buyer timing market outcome');
-  return market.token === undefined ? { market: market.market } : { market: market.market, token: market.token };
+  return {
+    market: market.market,
+    ...(market.token === undefined ? {} : { token: market.token }),
+    ...(market.seesProducts === undefined ? {} : { seesProducts: market.seesProducts }),
+  };
 }
 
 function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
@@ -1168,7 +1176,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     if (
       !t ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.correlationId) ||
-      !['proposal', 'acceptance', 'config'].includes(t.operation) ||
+      !['proposal', 'acceptance', 'renewal', 'config'].includes(t.operation) ||
       !['success', 'failure', 'cancelled'].includes(t.outcome) ||
       !ms(t.totalMs) ||
       typeof t.truncated !== 'boolean' ||

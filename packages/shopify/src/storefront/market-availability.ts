@@ -29,7 +29,7 @@ export type MarketAvailabilityRead =
        * meet for every shop at once. */
       reason: 'channel_locked' | 'not_visible' | 'throttled';
     }
-  /** 401 or ACCESS_DENIED: the stored token is revoked or lacks the scope. */
+  /** 401, a 403 that is not the locked store, or ACCESS_DENIED: the token is revoked or refused. */
   | { kind: 'token_rejected' };
 
 export type StorefrontAccess = { shopDomain: string; accessToken: string };
@@ -187,7 +187,7 @@ export async function readMarketVariantAvailability(
             return null;
           });
           if (channelLocked(payload)) return { kind: 'unanswered', reason: 'channel_locked' };
-          if (response.status === 401) return { kind: 'token_rejected' };
+          if (response.status === 401 || response.status === 403) return { kind: 'token_rejected' };
           if (response.status !== 200) throw new VariantAvailabilityError('provider_error');
           if (graphqlThrottled(payload?.errors)) return { kind: 'unanswered', reason: 'throttled' };
           if (graphqlTransient(payload?.errors)) throw new VariantAvailabilityError('provider_unavailable');
@@ -251,6 +251,57 @@ export async function readMarketVariantAvailability(
   } catch (error) {
     if (error instanceof VariantAvailabilityError) throw error;
     throw new VariantAvailabilityError('provider_unavailable');
+  }
+}
+
+const PROBE = `query InsigniaStorefrontProbe { products(first: 1) { nodes { id } } }`;
+
+/**
+ * Whether the token sees any product at all (#962 diagnostics): true or false, or null when Shopify gave no
+ * usable answer. It reads one product id without a country and returns nothing about it. A token from an app
+ * that owns no sales channel may see none; this records which, without reading any shop data.
+ */
+export async function probeStorefrontProducts(
+  storefront: StorefrontAccess,
+  dependencies: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {},
+): Promise<boolean | null> {
+  if (!shopDomain.test(storefront?.shopDomain ?? '') || !usableToken(storefront?.accessToken)) return null;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  try {
+    return await withAdminDeadline(
+      async (deadline) => {
+        const signal = dependencies.signal ? AbortSignal.any([deadline, dependencies.signal]) : deadline;
+        const response = await (dependencies.fetchImpl ?? fetch)(
+          `https://${storefront.shopDomain}/api/${STOREFRONT_API_VERSION}/graphql.json`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Shopify-Storefront-Access-Token': storefront.accessToken,
+            },
+            body: JSON.stringify({ query: PROBE, variables: {} }),
+            redirect: 'error',
+            signal,
+          },
+        );
+        if (response.status !== 200) {
+          await response.body?.cancel().catch(() => {});
+          return null;
+        }
+        const payload = await boundedJson(response, (value) => {
+          reader = value;
+        });
+        if (payload?.errors !== undefined) return null;
+        const nodes = record(record(payload?.data)?.products)?.nodes;
+        return Array.isArray(nodes) ? nodes.length > 0 : null;
+      },
+      'Storefront product probe',
+      () => {
+        void reader?.cancel().catch(() => {});
+      },
+    );
+  } catch {
+    return null;
   }
 }
 

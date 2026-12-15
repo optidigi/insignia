@@ -1,10 +1,11 @@
 import type { BuyerMarketDiagnostic } from '@insignia/observability';
-import type {
-  ListedStorefrontToken,
-  MarketAvailabilityRead,
-  StorefrontAccess,
-  VariantAvailabilitySnapshot,
-  VariantAvailabilityTarget,
+import {
+  type ListedStorefrontToken,
+  type MarketAvailabilityRead,
+  type StorefrontAccess,
+  VariantAvailabilityError,
+  type VariantAvailabilitySnapshot,
+  type VariantAvailabilityTarget,
 } from '@insignia/shopify';
 
 type Scope = { shopId: string; installationGeneration: string };
@@ -23,7 +24,12 @@ export type StorefrontTokenAdmin = {
 };
 
 export type MarketDiagnostic = BuyerMarketDiagnostic;
-type TokenResult = { token: string | null; outcome: NonNullable<MarketDiagnostic['token']> };
+type TokenResult = {
+  token: string | null;
+  outcome: NonNullable<MarketDiagnostic['token']>;
+  /** For a token this process just created or reused: whether it sees any product (null: no answer). */
+  probe?: Promise<boolean | null>;
+};
 
 /** The whole Market branch (store reads, token work, Storefront reads) waits at most this long. */
 const MARKET_BUDGET_MS = 3000;
@@ -32,10 +38,11 @@ const MARKET_BUDGET_MS = 3000;
  * Market availability before quoting (#962): a Storefront read of the selected variants in the buyer's country.
  * Null means "no Market answer": the caller keeps today's shop-wide Admin check unchanged. That is the answer
  * when the shop has not granted `unauthenticated_read_product_listings` (or its credential row says nothing yet),
- * when the token store cannot be read, when no token can be had, when Shopify rejects a token created for this
+ * when the token store cannot be read, when no token can be had, when Shopify rejects a token obtained for this
  * request, when Shopify gives no Market answer (a password-protected Online Store, a variant the token cannot
- * see, throttling), and when the branch outlasts its 3 s budget. Every other Storefront failure throws and keeps
- * the Admin read's refusal semantics.
+ * see, throttling), when the Storefront API is unavailable (5xx, network, timeout, a GraphQL internal error),
+ * and when the branch outlasts its 3 s budget. Any other Storefront failure (a malformed or foreign answer, an
+ * unexplained 400) throws and keeps the Admin read's refusal semantics.
  *
  * A token is created only under the store's cross-process lease, and Shopify's list of the app's tokens is read
  * first: a listed one with the product scope is reused, and the others are deleted after the token is stored,
@@ -56,6 +63,8 @@ export function createMarketAvailability(deps: {
   note?(diagnostic: MarketDiagnostic): void;
   /** Runs token deletions off the purchase path. */
   background?(task: Promise<unknown>): void;
+  /** Whether a token sees any product, read once for each token this process creates or reuses. */
+  probe?(storefront: StorefrontAccess): Promise<boolean | null>;
 }) {
   const clock = deps.clock ?? (() => new Date());
   const budgetMs = deps.budgetMs ?? MARKET_BUDGET_MS;
@@ -78,6 +87,7 @@ export function createMarketAvailability(deps: {
     expected: unknown,
     rejected: string | null,
     admin: StorefrontTokenAdmin,
+    shopDomain: string,
   ): Promise<TokenResult> {
     const lease = await deps.store.claim(scope, { expected, now: clock() });
     if (lease === 'inactive') return { token: null, outcome: 'inactive' };
@@ -102,21 +112,29 @@ export function createMarketAvailability(deps: {
     const stored = await deps.store.replace(scope, { token: chosen.accessToken, expected });
     if (stored === 'stored') {
       cleanUp(admin, listed, chosen.accessToken);
-      return { token: chosen.accessToken, outcome };
+      const probe = deps.probe?.({ shopDomain, accessToken: chosen.accessToken }).catch(() => null);
+      return { token: chosen.accessToken, outcome, ...(probe ? { probe } : {}) };
     }
     // Another writer stored a token since this lease was taken (or the installation ended): keep only that one.
+    // With none stored now, delete nothing: the next writer may store one of the listed tokens.
     const current = stored === 'changed' ? ((await deps.store.read(scope))?.token ?? null) : null;
-    cleanUp(admin, [...listed, ...(reusable ? [] : [chosen])], current);
+    if (current) cleanUp(admin, [...listed, ...(reusable ? [] : [chosen])], current);
     if (stored === 'inactive' || !current || current === rejected)
       return { token: null, outcome: stored === 'inactive' ? 'inactive' : 'blocked' };
     return { token: current, outcome: 'lost_race' };
   }
 
-  function tokenFor(scope: Scope, expected: unknown, rejected: string | null, admin: StorefrontTokenAdmin) {
+  function tokenFor(
+    scope: Scope,
+    expected: unknown,
+    rejected: string | null,
+    admin: StorefrontTokenAdmin,
+    shopDomain: string,
+  ) {
     const id = key(scope);
     const pending = acquiring.get(id);
     if (pending) return pending;
-    const next = acquire(scope, expected, rejected, admin)
+    const next = acquire(scope, expected, rejected, admin, shopDomain)
       .catch((): TokenResult => ({ token: null, outcome: 'create_failed' }))
       .finally(() => {
         if (acquiring.get(id) === next) acquiring.delete(id);
@@ -144,11 +162,13 @@ export function createMarketAvailability(deps: {
     }
     let token = stored.token;
     let fresh = false;
+    let probe: Promise<boolean | null> | undefined;
     if (token) diagnostic.token = 'stored';
     else {
-      const acquired = await tokenFor(scope, stored.expected, null, input.admin);
+      const acquired = await tokenFor(scope, stored.expected, null, input.admin, input.shopDomain);
       diagnostic.token = acquired.outcome;
       token = acquired.token;
+      probe = acquired.probe;
       fresh = acquired.outcome !== 'lost_race';
     }
     for (;;) {
@@ -158,7 +178,22 @@ export function createMarketAvailability(deps: {
         diagnostic.market = 'no_token';
         return null;
       }
-      const result = await deps.read(input.target, { shopDomain: input.shopDomain, accessToken: token }, signal);
+      let result: MarketAvailabilityRead;
+      try {
+        const [read, seen] = await Promise.all([
+          deps.read(input.target, { shopDomain: input.shopDomain, accessToken: token }, signal),
+          probe,
+        ]);
+        result = read;
+        if (typeof seen === 'boolean') diagnostic.seesProducts = seen;
+      } catch (error) {
+        // The Storefront API is down or unreachable: the Admin check, which still runs, decides as before.
+        if (error instanceof VariantAvailabilityError && error.kind === 'provider_unavailable') {
+          diagnostic.market = 'provider_unavailable';
+          return null;
+        }
+        throw error;
+      }
       if (result.kind === 'observed') {
         diagnostic.market = result.outsideMarket ? 'outside_market' : 'answered';
         return result.snapshot;
@@ -172,9 +207,10 @@ export function createMarketAvailability(deps: {
         return null;
       }
       // The stored token was revoked: replace it once, then read again.
-      const acquired = await tokenFor(scope, stored.expected, token, input.admin);
+      const acquired = await tokenFor(scope, stored.expected, token, input.admin, input.shopDomain);
       diagnostic.token = acquired.outcome;
       token = acquired.token;
+      probe = acquired.probe;
       fresh = true;
     }
   }

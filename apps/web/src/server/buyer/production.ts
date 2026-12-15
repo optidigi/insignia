@@ -26,6 +26,7 @@ import {
   createStorefrontAccessToken,
   deleteStorefrontAccessToken,
   listStorefrontAccessTokens,
+  probeStorefrontProducts,
   readVariantAvailability as readAvailability,
   readMarketVariantAvailability,
   readPrimaryMarketContext,
@@ -456,6 +457,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       readMarketVariantAvailability(target, { storefront, fetchImpl, clock, signal }),
     clock,
     note: noteMarket,
+    probe: (storefront) => probeStorefrontProducts(storefront, { fetchImpl }),
   });
   const readMarketAvailability: NonNullable<ProductionBuyerInputs['readMarketAvailability']> =
     input.readMarketAvailability ??

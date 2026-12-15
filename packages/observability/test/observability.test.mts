@@ -651,7 +651,20 @@ test('buyer timing summaries whitelist every nested span and reject unbounded pa
   output = '';
   logger.info('buyer_request_timing', { timing: { ...timing, market: { market: 'no_scope' } } });
   assert.deepEqual(parseRecord(output.trim()).market, { market: 'no_scope' });
-  for (const market of [{ market: 'SECRET' }, { market: 'answered', token: 'SECRET' }])
+  output = '';
+  logger.info('buyer_request_timing', {
+    timing: { ...timing, market: { market: 'provider_unavailable', token: 'created', seesProducts: false } },
+  });
+  assert.deepEqual(parseRecord(output.trim()).market, {
+    market: 'provider_unavailable',
+    token: 'created',
+    seesProducts: false,
+  });
+  for (const market of [
+    { market: 'SECRET' },
+    { market: 'answered', token: 'SECRET' },
+    { market: 'answered', seesProducts: 'SECRET' },
+  ])
     assert.throws(
       () => logger.info('buyer_request_timing', { timing: { ...timing, market: market as never } }),
       /timing/,

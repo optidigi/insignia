@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ListedStorefrontToken, MarketAvailabilityRead, VariantAvailabilitySnapshot } from '@insignia/shopify';
+import {
+  type ListedStorefrontToken,
+  type MarketAvailabilityRead,
+  VariantAvailabilityError,
+  type VariantAvailabilitySnapshot,
+} from '@insignia/shopify';
 import {
   createMarketAvailability,
   type MarketDiagnostic,
@@ -59,7 +64,13 @@ function harness(initial: Stored | null, options: { budgetMs?: number } = {}) {
   let createGate: Promise<void> = Promise.resolve();
   const notes: MarketDiagnostic[] = [];
   const background: Promise<unknown>[] = [];
+  const probes: string[] = [];
+  let seesProducts: boolean | null = true;
   const market = createMarketAvailability({
+    probe: async (storefront) => {
+      probes.push(storefront.accessToken);
+      return seesProducts;
+    },
     store,
     read: async (_target, storefront, signal) => {
       reads.push(storefront.accessToken);
@@ -112,6 +123,10 @@ function harness(initial: Stored | null, options: { budgetMs?: number } = {}) {
       return () => open();
     },
     settle: () => Promise.all(background),
+    setSeesProducts: (value: boolean | null) => {
+      seesProducts = value;
+    },
+    probes,
     claims,
     reads,
     signals,
@@ -166,9 +181,12 @@ test('creates and stores a token on first need under the creation lease, then re
   assert.deepEqual(h.claims, [null]);
   assert.deepEqual(h.writes, ['first-token']);
   assert.deepEqual(h.reads, ['first-token']);
-  assert.deepEqual(h.notes, [{ market: 'answered', token: 'created' }]);
+  // One visibility probe for the new token, recorded without shop data; a stored token is not probed again.
+  assert.deepEqual(h.probes, ['first-token']);
+  assert.deepEqual(h.notes, [{ market: 'answered', token: 'created', seesProducts: true }]);
   assert.deepEqual(await h.observe(), snapshot);
   assert.deepEqual(h.created, ['first-token']);
+  assert.deepEqual(h.probes, ['first-token']);
 });
 
 test("reuses the newest of the app's listed tokens and deletes the others instead of creating one", async () => {
@@ -183,7 +201,7 @@ test("reuses the newest of the app's listed tokens and deletes the others instea
   assert.deepEqual(h.writes, ['newest']);
   assert.deepEqual(h.reads, ['newest']);
   assert.deepEqual(h.removed.sort(), [listed(1, '').id, listed(2, '').id]);
-  assert.deepEqual(h.notes, [{ market: 'answered', token: 'reused' }]);
+  assert.deepEqual(h.notes, [{ market: 'answered', token: 'reused', seesProducts: true }]);
 });
 
 test('concurrent first needs in one process take one lease and create one token', async () => {
@@ -227,6 +245,21 @@ test("uses another process's token when it stored one first", async () => {
   await during.settle();
   assert.deepEqual(during.reads, ['theirs']);
   assert.deepEqual(during.removed, ['gid://shopify/StorefrontAccessToken/101']);
+
+  // Lost the save but no token is stored now (cleared meanwhile): delete nothing, since a token another
+  // process stores next may be one of the listed ones.
+  const cleared = harness({ granted: true, token: null, expected: null });
+  cleared.setListed([listed(1, 'scope-less', false)]);
+  cleared.setNext('mine');
+  const reopen = cleared.gateCreation();
+  const pending2 = cleared.observe();
+  await new Promise((resolve) => setImmediate(resolve));
+  cleared.setStored({ granted: true, token: null, expected: 'sealed:cleared' });
+  reopen();
+  assert.equal(await pending2, null);
+  await cleared.settle();
+  assert.deepEqual(cleared.removed, []);
+  assert.deepEqual(cleared.notes, [{ market: 'no_token', token: 'blocked' }]);
 });
 
 test('replaces a rejected stored token once, deleting it, and reads again', async () => {
@@ -240,7 +273,7 @@ test('replaces a rejected stored token once, deleting it, and reads again', asyn
   assert.deepEqual(h.claims, ['sealed:revoked']);
   assert.deepEqual(h.writes, ['replacement']);
   assert.deepEqual(h.removed, [listed(1, '').id]);
-  assert.deepEqual(h.notes, [{ market: 'answered', token: 'created' }]);
+  assert.deepEqual(h.notes, [{ market: 'answered', token: 'created', seesProducts: true }]);
 });
 
 test('a token rejected right after it was created keeps the Admin check, with no second creation', async () => {
@@ -250,7 +283,7 @@ test('a token rejected right after it was created keeps the Admin check, with no
   assert.equal(await h.observe(), null);
   assert.deepEqual(h.reads, ['revoked', 'fresh']);
   assert.deepEqual(h.created, ['fresh']);
-  assert.deepEqual(h.notes, [{ market: 'token_rejected', token: 'created' }]);
+  assert.deepEqual(h.notes, [{ market: 'token_rejected', token: 'created', seesProducts: true }]);
 });
 
 test('a failed creation keeps the Admin check', async () => {
@@ -295,6 +328,31 @@ test('a creation that outlasts the budget still stores its token for the next re
   assert.deepEqual(h.writes, ['slow-token']);
   assert.deepEqual(await h.observe(), snapshot);
   assert.deepEqual(h.reads, ['slow-token']);
+});
+
+test('records when a new token sees no products, or leaves it out when the probe has no answer', async () => {
+  for (const [value, expected] of [
+    [false, { market: 'not_visible', token: 'created', seesProducts: false }],
+    [null, { market: 'not_visible', token: 'created' }],
+  ] as const) {
+    const h = harness({ granted: true, token: null, expected: null });
+    h.setNext('new-token');
+    h.setSeesProducts(value);
+    h.setAnswers({ 'new-token': { kind: 'unanswered', reason: 'not_visible' } });
+    assert.equal(await h.observe(), null);
+    assert.deepEqual(h.notes, [expected]);
+  }
+});
+
+test('a Storefront outage keeps the Admin check, as before the Market read existed', async () => {
+  const h = harness({ granted: true, token: 'token', expected: 'sealed' });
+  h.setAnswers({
+    token: async () => {
+      throw new VariantAvailabilityError('provider_unavailable');
+    },
+  });
+  assert.equal(await h.observe(), null);
+  assert.deepEqual(h.notes, [{ market: 'provider_unavailable', token: 'stored' }]);
 });
 
 test('other Storefront failures keep their refusal', async () => {

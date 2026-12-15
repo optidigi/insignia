@@ -928,10 +928,12 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
                 assert.equal(response.headers.get('Strict-Transport-Security'), 'max-age=31536000');
                 assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
                 assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
-                if (path === acceptPath) assert.equal(response.headers.get('X-Insignia-Request-Id'), failure.requestId);
+                // Acceptance and, since #962, renewal both carry the timing line's request id.
+                assert.equal(response.headers.get('X-Insignia-Request-Id'), failure.requestId);
               });
             }
-            assert.deepEqual(timingOutcomes, ['success', 'failure', 'failure']);
+            // The open acceptance, then the four refused requests: renewals log timing too (#962).
+            assert.deepEqual(timingOutcomes, ['success', 'failure', 'failure', 'failure', 'failure']);
           },
         );
 
@@ -2451,6 +2453,19 @@ test('production reads Market availability with the stored Storefront token and 
   });
   assert.equal(adminStock.length, 2, 'throttling keeps the Admin check');
 
+  // A 403 that is not the locked store is a refused token: replacing it fails here (no creation lease), so the
+  // Admin check decides; and a Storefront outage changes nothing either. Neither refuses the quote by itself.
+  for (const refused of [() => new Response('', { status: 403 }), () => new Response('', { status: 503 })]) {
+    const before: number = adminStock.length;
+    answer = refused;
+    await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
+      assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
+      return true;
+    });
+    assert.equal(adminStock.length, before + 1, 'the Admin check decided');
+  }
+  answer = () => Response.json({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
+
   // No node in NL, but one without a country: the buyer's Market does not sell the product.
   const visible = {
     id: 'gid://shopify/ProductVariant/222',
@@ -2462,7 +2477,7 @@ test('production reads Market availability with the stored Storefront token and 
     name: 'BuyerRejectedError',
     code: 'REVIEW_REQUIRED',
   });
-  assert.equal(adminStock.length, 2, 'a product outside the Market is denied without the Admin read');
+  assert.equal(adminStock.length, 4, 'a product outside the Market is denied without the Admin read');
 
   // No node either way: the token cannot see the product, so the Admin check decides.
   answer = () => Response.json({ data: { nodes: [null] } });
@@ -2470,7 +2485,7 @@ test('production reads Market availability with the stored Storefront token and 
     assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
     return true;
   });
-  assert.equal(adminStock.length, 3, 'a product the token cannot see keeps the Admin check');
+  assert.equal(adminStock.length, 5, 'a product the token cannot see keeps the Admin check');
 });
 
 test('an unsupported country keeps its explanation when the Market also has no stock (#962, 5.1.2)', async () => {
