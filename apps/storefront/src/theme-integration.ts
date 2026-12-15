@@ -458,7 +458,7 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
         button.className = primary.className;
         button.classList.remove('loading');
         styleThemeTrigger(button, host);
-        button.textContent = host.getAttribute('trigger-label') || 'Customise';
+        button.textContent = host.getAttribute('trigger-label') || 'Customize';
         const icon = decorativeThemeIcon(primary);
         if (icon) button.prepend(icon);
         else if (root.matches('quick-add-component,sticky-add-to-cart')) {

@@ -404,7 +404,7 @@ test('icon card keeps the native collapsed and hover presentation with a safe de
   assert.equal(await trigger.getAttribute('name'), null);
   assert.equal(await trigger.getAttribute('type'), 'button');
   assert.equal(await trigger.getAttribute('aria-label'), null);
-  assert.equal(await trigger.innerText(), 'Customise');
+  assert.equal(await trigger.innerText(), 'Customize');
   await trigger.hover();
   await page.evaluate(() => document.body.append(document.createElement('div')));
   assert.equal(await trigger.evaluate((b) => getComputedStyle(b).backgroundColor), 'rgb(210, 211, 212)');

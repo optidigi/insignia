@@ -2275,7 +2275,7 @@ test('reopening resumes the selected Designer without a developer host page', as
     await trigger.click();
     await ui.locator('.app').waitFor();
     assert.equal(await ui.locator('input[inputmode=numeric]:enabled').first().inputValue(), '3');
-    assert.equal(await ui.getByRole('button', { name: 'Personalise', exact: true }).count(), 0);
+    assert.equal(await ui.getByRole('button', { name: 'Personalize', exact: true }).count(), 0);
     assert.equal(await ui.getByRole('button', { name: 'Start a new design', exact: true }).count(), 0);
   });
 });

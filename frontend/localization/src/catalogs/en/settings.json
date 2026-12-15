@@ -571,7 +571,7 @@
       "customer_artwork_uploadRateLimited": "Upload limit message",
       "customer_artwork_uploadRateLimitedWait": "Upload limit message (with wait)",
       "customer_artwork_closeUploadError": "Close upload error button",
-      "customer_host_personalise": "Personalise button",
+      "customer_host_personalise": "Personalize button",
       "customer_host_savedDesigns": "Saved designs label",
       "customer_host_openSaved": "Open design button",
       "customer_host_startNew": "New design button",

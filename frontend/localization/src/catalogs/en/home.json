@@ -74,7 +74,7 @@
       "artwork-needed": "Artwork needed",
       "waiting": "Awaiting artwork",
       "expired": "Artwork unavailable",
-      "cancelled": "Cancelled"
+      "cancelled": "Canceled"
     },
     "tasks": {
       "artwork-missing": "Add artwork to this order.",
@@ -95,9 +95,9 @@
     },
     "metrics": {
       "customizedOrders": "Orders with customizations",
-      "customizedOrdersDefinition": "Orders containing at least one Insignia design. Test orders are counted; cancelled orders are not.",
+      "customizedOrdersDefinition": "Orders containing at least one Insignia design. Test orders are counted; canceled orders are not.",
       "customizedItems": "Customized items ordered",
-      "customizedItemsDefinition": "Total quantity of customized items ordered. Test orders are counted; cancelled orders are not."
+      "customizedItemsDefinition": "Total quantity of customized items ordered. Test orders are counted; canceled orders are not."
     },
     "orders": "View orders",
     "unavailable": "Statistics are unavailable right now.",
