@@ -635,22 +635,22 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
 
 ### Activate a production Shopify version
 
-Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. The last activation was the theme-only Staging 9 version, on 14 December 2026 ([delivery state](../../docs/delivery/state.md#active-assignment)); use its values as the pattern for the next one. The next candidate is Staging 10 (theme and the new required scope `unauthenticated_read_product_listings`, #962; Functions unchanged); when it is activated, its column becomes Activated and the current Activated column becomes the rollback target:
+Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing the candidate in Shopify, switch the profile and EUR record together in one infra commit. Staging 10 is Active in production, and Staging 9 is its rollback target. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [Rollout history](../../docs/history/delivery-2026-12-15.md#version-10-rollout).
 
-| | Before (rollback target) | Activated | Candidate (inactive, not yet released) |
+| | Staging 8 (historical) | Staging 9 (rollback target) | Staging 10 (Active) |
 | --- | --- | --- | --- |
-| Released (UTC) | 14 December 2026, 17:08:56–17:09:03 | 14 December 2026, 23:35:36–23:35:41 | Not released; created 15 December 2026 at 13:15Z |
-| Infra PR | [#66](https://github.com/optidigi/infra/pull/66) | [#69](https://github.com/optidigi/infra/pull/69), merged as `73109744` at 23:35:51 | Not opened yet |
+| Released (UTC) | 14 December 2026, 17:08:56–17:09:03 | 14 December 2026, 23:35:36–23:35:41 | 15 December 2026, 13:52:05–13:52:11 |
+| Infra PR | [#66](https://github.com/optidigi/infra/pull/66) | [#69](https://github.com/optidigi/infra/pull/69), merged as `73109744` | [#72](https://github.com/optidigi/infra/pull/72), merged as `4f5e05ed` at 13:52:25 |
 | Version | `1295160803329` | `1295624372225` | `1296795500545` |
 | Tag and profile | `prod-staging8-959c9972-20261214` | `prod-staging9-3b5f199e-20261214` | `prod-staging10-bc27d511-20261215` |
-| EUR record SHA-256 | `7038087b…c4bebb` (rebind by owner decision: `activeVersionRef` and `functionsSourceCommit` changed, [EUR admission](#eur-admission)) | `a25fee8c…d3abe5` (rebind approved by the owner on 14 December 2026 and recorded in the [delivery state](../../docs/delivery/state.md#active-assignment): only `activeVersionRef` changed) | `55d03aef…e8c9c5` (rebind approved by the owner on 15 December 2026: only `activeVersionRef` changes) |
+| EUR record SHA-256 | `7038087b…c4bebb` (owner-approved rebind of `activeVersionRef` and `functionsSourceCommit`) | `a25fee8c…d3abe5` (owner-approved rebind of `activeVersionRef` only) | `55d03aef…d8e9c5` (owner-approved rebind of `activeVersionRef` only) |
 | `moduleHash` | `c91d31d2…` | `88e63dfa…` | `2eda3f07…` |
-| Theme asset version | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`: #995, #1003, #1005) | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`: #1022) |
-| Functions | `959c9972` (API 2026-10): transform module `85a11ead…`, validation `a3e0f5a9…` | Unchanged: `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Unchanged: `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` |
+| Theme asset version | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`) | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`) |
+| Functions | `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Same as Staging 8 | Same as Staging 8 |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 
-**Values to use.** The commands and checks below show the Staging 8 activation (14 December). The Staging 9 activation used: release `--version prod-staging9-3b5f199e-20261214`; Active `moduleHash` `88e63dfa…`; web EUR record SHA-256 `a25fee8c…`; a fresh release record labelled `1295624372225` with modules `85a11ead…` / `a3e0f5a9…` (unchanged); theme asset version `01a276ab-8f08-72de-b16a-4bb433589b30`. Its rollback re-releases `prod-staging8-959c9972-20261214` (`1295160803329`, EUR record `7038087b…`, same modules). Never roll back from Staging 9 to `prod-staging7-b9374691-20261213`: its API 2026-07 Functions would not match the reverted `prod-staging8` profile. For the Staging 10 candidate use: release `--version prod-staging10-bc27d511-20261215`; Active `moduleHash` `2eda3f07…`; web EUR record SHA-256 `55d03aef…`; a fresh release record labelled `1296795500545` with the same modules; theme asset version `01a279d7-b0a8-7087-b777-29d2d88550be`. It needs migration 87 and a server release that contains it first. Its rollback re-releases `prod-staging9-3b5f199e-20261214` (`1295624372225`, EUR record `a25fee8c…`). Stores keep the Admin check (`market: no_scope`) until their staff accept the new scope.
+Use the candidate and currently Active identities for each new activation. For the Staging 10 activation, the operator applied migrations 85–87 and released `e6feb531` under the v9 profile first. Then the operator ran the promote check with the v10 profile and rebound EUR record, released the Shopify candidate and switched the profile and record. Version 10 added `unauthenticated_read_product_listings`. Stores use the Admin check (`market: no_scope`) until a staff member accepts that scope and the stored credential records it on refresh.
 
 **Before asking for the go:**
 1. Release the images that carry the binding to `:stable` under the current profile and current EUR record ([Promote to production](#promote-to-production)), and read production back.
@@ -661,12 +661,12 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 **Owner go.** Activation is one of the actions the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) asks the owner for one at a time. The rollback re-release of the current Active version is part of that single activation ask, so a rollback does not wait on a second one.
 
 **Activate:**
-1. Release exactly once, by version name:
+1. Set `CANDIDATE_VERSION_TAG` to the checked candidate tag and release it exactly once:
    ```sh
-   shopify app release --config shopify.app.prod.toml --version prod-staging8-959c9972-20261214 --allow-updates
+   shopify app release --config shopify.app.prod.toml --version "$CANDIDATE_VERSION_TAG" --allow-updates
    ```
    Always pass `--allow-updates`: without it, Shopify CLI 5.2.2 refuses a non-interactive release that changes extensions, and releases nothing.
-2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config equals the candidate readback (`moduleHash` `c91d31d2…`).
+2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config matches the candidate `moduleHash` recorded before activation.
 3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile and EUR record.
 4. Expect signing to pause for both currencies for about a minute, until all three services run the new profile and the verifier has collected a fresh record.
 
@@ -676,9 +676,9 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 - Blank EUR record: EUR buyers get the polite `422 UNSUPPORTED_MARKET` refusal. USD is unaffected.
 
 **Verify:**
-- Web, worker and verifier (its command) run the candidate profile. The web process holds the EUR record with SHA-256 `7038087b…`; compare hashes, never print the value.
-- A fresh release record is labelled `1295160803329` with transform module `85a11ead…` and validation module `a3e0f5a9…`.
-- The storefront serves theme asset version `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, and the 17 asset hashes equal the candidate's served-asset list.
+- Web, worker and verifier (its command) run the candidate profile. The web process holds the checked EUR record. Compare hashes without printing the value.
+- A fresh release record names the released version and its Function modules.
+- The storefront serves the candidate's theme asset version and every served asset hash matches the candidate package.
 - On the production development fixtures an NL/EUR test order may be paid with the test payment method ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); its order webhooks must be processed and the purchase recorded.
 - A sold-out product shows the #901 sold-out Customise state.
 - On the production development fixtures, a USD and an NL/EUR test cart reach checkout at the quoted total. Stop before payment and empty both carts.
@@ -687,9 +687,9 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 
 **Rollback:**
 - Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- Anything else: re-release the previous version (`shopify app release --config shopify.app.prod.toml --version prod-staging7-b9374691-20261213 --allow-updates`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the current values together. Expect the same short signing pause.
+- Anything else: re-release the previous version (for a v10 rollback, `shopify app release --config shopify.app.prod.toml --version prod-staging9-3b5f199e-20261214 --allow-updates`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the previous values together. Expect the same short signing pause.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
-- Read the rollback back: `1293466009601` is the sole Active version and the count is unchanged; web, worker and verifier run `prod-staging7-b9374691-20261213` and the web process holds the EUR record with SHA-256 `03815631…`; a fresh release record is labelled `1293466009601` with modules `197e3925…` / `3474848a…`; all services are healthy.
+- Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify the EUR record digest, a fresh release record for that version and its Function modules, and service health.
 
 ## Apply a migration through the guarded schema owner
 
