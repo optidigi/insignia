@@ -52,8 +52,8 @@ function receiptValue(value: unknown) {
 /**
  * Outbox event types that a dispatcher claims, so an old pending, failed or expired-lease row is stalled work.
  * Empty: no outbox dispatcher exists. `publication.requested` and `m5.publication.intent` are durable intent
- * records of a publication that completes in the request; nothing claims them and backup-expiry erases their
- * payload at purge_after. Counting them would grow the stalled count by two per publish.
+ * records of a publication that completes in the request; nothing claims them, and the worker's maintenance
+ * pass erases their payload at purge_after (#963). Counting them would grow the stalled count by two per publish.
  * Adding a type here requires granting `event_type` on outbox_events in monitor-grants.sql.
  */
 export const DISPATCHED_OUTBOX_EVENT_TYPES: readonly string[] = [];

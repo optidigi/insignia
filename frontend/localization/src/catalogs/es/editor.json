@@ -1187,6 +1187,7 @@
     "realPublishQuestion": "¿Publicar esta configuración? Cuando esté activa, los clientes podrán personalizar este producto en tu tienda. Los cambios posteriores permanecerán en un borrador hasta que los publiques.",
     "realReplacePublishedQuestion": "¿Reemplazar la configuración activa por esta? Cuando la nueva esté activa, los clientes podrán personalizar este producto con ella. Los cambios posteriores permanecerán en un borrador hasta que los publiques.",
     "realSaveFailed": "No se pudieron confirmar los cambios. Reintenta la solicitud original antes de guardar otros cambios.",
+    "realSaveFailedNothingToRetry": "No se pudieron confirmar los cambios y no hay nada que reintentar. Al recargar el borrador actual se muestra la versión guardada y se descartan los cambios no guardados de esta página.",
     "realDraftConflict": "Este borrador se guardó en otro lugar, por ejemplo en otra pestaña. Tus cambios en esta página no están guardados. Al recargar el borrador actual se muestra la versión guardada y se descartan tus cambios.",
     "realPublished": "Publicado",
     "realDraftChanged": "Los valores heredados han cambiado. Revisa los cambios guardados antes de volver a publicar.",

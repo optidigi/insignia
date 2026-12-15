@@ -1085,6 +1085,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.realReviewCurrency': object;
   'editor:placementWorkflowPreview.realReviewMethods': object;
   'editor:placementWorkflowPreview.realSaveFailed': object;
+  'editor:placementWorkflowPreview.realSaveFailedNothingToRetry': object;
   'editor:placementWorkflowPreview.redo': object;
   'editor:placementWorkflowPreview.redrawLine': object;
   'editor:placementWorkflowPreview.redrawMovementArea': object;

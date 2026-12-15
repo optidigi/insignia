@@ -158,6 +158,7 @@ test('running cleanup failures retain actionable categories without arbitrary er
     'ARTWORK_CLEANUP_UNAVAILABLE',
     'MERCHANT_PREVIEW_CLEANUP_UNAVAILABLE',
     'BUYER_PAYLOAD_CLEANUP_UNAVAILABLE',
+    'OUTBOX_PAYLOAD_EXPIRY_UNAVAILABLE',
   ]) {
     // @ts-expect-error Deliberately inject an arbitrary Error to verify omission.
     logger.error('queue_job_rejected', { errorClass, error: new Error('SECRET'), rawBody: 'SECRET' });

@@ -103,7 +103,14 @@ test("the editor's Add method creates one library method with the Methods page's
     }
     return { kind: 'created', method: { configuration: created, version: '1' } };
   };
-  const input = { id, key: 'b7e4ad31-6f0b-4a43-9a4b-8d1f5f3c2e10', name: 'Flock', authority: scope.authority, currency: scope.currency, request };
+  const input = {
+    id,
+    key: 'b7e4ad31-6f0b-4a43-9a4b-8d1f5f3c2e10',
+    name: 'Flock',
+    authority: scope.authority,
+    currency: scope.currency,
+    request,
+  };
   await assert.rejects(createLibraryMethod(input), /Lost reply/);
   const method = await createLibraryMethod(input);
   assert.deepEqual(method, { configuration: created, version: '1' });
@@ -130,7 +137,13 @@ test("the editor's Add method creates one library method with the Methods page's
     });
   }
   await assert.rejects(
-    createLibraryMethod({ ...input, request: async () => ({ kind: 'created', method: { configuration: { ...created, id: 'cc756ade-f50a-4f5c-94b7-fd320a7a75e7' }, version: '1' } }) }),
+    createLibraryMethod({
+      ...input,
+      request: async () => ({
+        kind: 'created',
+        method: { configuration: { ...created, id: 'cc756ade-f50a-4f5c-94b7-fd320a7a75e7' }, version: '1' },
+      }),
+    }),
     /identity mismatch/,
   );
 });

@@ -1055,6 +1055,7 @@
     "realPublishQuestion": "Publish this setup? Shoppers will be able to customize this product on your store once it is live. Later edits stay in a draft until published.",
     "realReplacePublishedQuestion": "Replace the live setup with this one? Shoppers can customize this product with the new setup once it is live. Later edits stay in a draft until published.",
     "realSaveFailed": "Your changes could not be confirmed. Retry the original request before saving different changes.",
+    "realSaveFailedNothingToRetry": "Your changes could not be confirmed, and there is nothing to retry. Reloading the current draft shows the saved version and discards any changes on this page that aren’t saved.",
     "realDraftConflict": "This draft was saved elsewhere, for example in another tab. Your changes on this page are not saved. Reloading the current draft shows the saved version and discards them.",
     "realPublished": "Published",
     "realDraftChanged": "Inherited defaults changed. Review the saved changes before publishing again.",

@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import type { Page } from 'playwright';
+import { IDLE_POLL_MS } from '../../../../frontend/admin/src/islands/selected-product-polling.ts';
 import { required } from './support/fixtures.mts';
 import { fixture } from './support/selected-browser.mts';
 
 // Scope: real built merchant UI in an isolated browser with synthetic provider HTTP and a controlled page clock.
-// The editor reads product status on a timer: every 5 s while a write or publication is unresolved, every 30 s
-// otherwise (to notice another session's changes or a lost session), and never in a hidden tab.
+// The editor reads product status on a timer: every 5 s while a write or publication is unresolved, every 25 s
+// otherwise (to notice another session's changes or a lost session; #964), and never in a hidden tab.
 
 const FOLLOWING_MS = 5000;
-const IDLE_MS = 30000;
+const IDLE_MS = IDLE_POLL_MS;
 
 /** Reads of the product configuration or merchant preferences: what the status read requests. */
 function countStatusReads(page: Page) {
@@ -43,7 +44,7 @@ test('an idle editor with the Add views picker open reads only on the slow idle 
   assert.equal(reads(), 0, 'nothing is pending, so nothing is re-requested at the following rate');
   await f.page.clock.runFor(IDLE_MS - 11500 + 500);
   await settle();
-  assert.ok(reads() >= 2, `the idle read happens by 30 s (reads: ${reads()})`);
+  assert.ok(reads() >= 2, `the idle read happens by the idle interval (reads: ${reads()})`);
   await f.page.clock.runFor(IDLE_MS);
   await settle();
   assert.ok(reads() >= 4, `and repeats on the idle interval (reads: ${reads()})`);

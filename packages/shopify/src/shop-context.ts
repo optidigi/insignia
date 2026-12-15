@@ -102,6 +102,7 @@ export async function readShopContext(
         redirect: 'error',
       },
     );
+    if (response.status !== 200) await response.body?.cancel().catch(() => {});
     if (transientStatus(response.status)) throw new ShopContextError('provider_unavailable');
     if (response.status !== 200) throw new ShopContextError('provider_error');
     if (!response.body) throw new ShopContextError('invalid_shape');

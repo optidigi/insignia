@@ -83,6 +83,13 @@ DO $$ BEGIN
   GRANT EXECUTE ON FUNCTION public.expire_shopify_webhook_bytes(uuid), public.expire_shopify_webhook_facts(integer), public.pending_shopify_webhook_obligations(integer) TO insignia_queue_consume;
  END IF;
 END $$;
+-- #963 (schema 85): outbox payloads past purge_after are erased through the same kind of fixed-expiry
+-- executor; the role gets no access to outbox_events itself.
+DO $$ BEGIN
+ IF to_regprocedure('public.expire_outbox_payloads(integer)') IS NOT NULL THEN
+  GRANT EXECUTE ON FUNCTION public.expire_outbox_payloads(integer) TO insignia_queue_consume;
+ END IF;
+END $$;
 -- #466 B (schema 65): the abandoned-hold pass locks the six publication rows, claims and settles the
 -- activation row, finalizes progress and operation and clears that request's current pointer.
 -- Triggers guard every transition; the audit and the operator claim function stay owner-only.

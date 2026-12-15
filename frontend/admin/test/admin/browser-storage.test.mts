@@ -10,7 +10,10 @@ function denyingWindow() {
   for (const name of ['sessionStorage', 'localStorage'])
     Object.defineProperty(target, name, {
       get() {
-        throw new DOMException(`Failed to read the '${name}' property from 'Window': Access is denied`, 'SecurityError');
+        throw new DOMException(
+          `Failed to read the '${name}' property from 'Window': Access is denied`,
+          'SecurityError',
+        );
       },
     });
   return target;

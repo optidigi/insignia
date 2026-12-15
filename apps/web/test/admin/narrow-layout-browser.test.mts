@@ -24,10 +24,10 @@ const products = [
       : { state: 'not_configured', methods: [], locations: [] },
 }));
 
-async function openProducts(f: Awaited<ReturnType<typeof fixture>>, width: number, height: number) {
+async function openProducts(f: Awaited<ReturnType<typeof fixture>>, width: number, height: number, locale = 'en') {
   await f.page.setViewportSize({ width, height });
   await f.page.route('**/api/admin/products?*', (route) => route.fulfill({ json: { products, nextCursor: null } }));
-  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await f.page.goto(`${f.base}/admin/products?locale=${locale}`);
   await f.page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
   await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
 }
@@ -274,7 +274,7 @@ async function selectProductOnFree(f: Fixture) {
 }
 const onFree = { billing: { productionTools: false, logoLater: false, freeProductId: '999' } };
 
-test('axe: the Products list with a selected product has no serious or critical violations', {
+test('axe: the Products list with a selected product has no violations', {
   timeout: 60000,
 }, async (t) => {
   const f = await fixture(t, onFree);
@@ -282,9 +282,19 @@ test('axe: the Products list with a selected product has no serious or critical 
   await assertAccessible(f.page);
 });
 
+// The selection hides the column titles; each header keeps its name as text (#978).
+test('axe: the Products list at phone width in Dutch, with a selected product, has no violations', {
+  timeout: 60000,
+}, async (t) => {
+  const f = await fixture(t, onFree);
+  await openProducts(f, 390, 844, 'nl');
+  await f.page.getByRole('checkbox', { name: 'Plain tee selecteren', exact: true }).check();
+  await assertAccessible(f.page);
+});
+
 // Without the Shopify modal stand-in Polaris draws a real dialog, so axe sees its role, name and controls. It cannot
 // compute text contrast inside Polaris' shadow-DOM dialog, so that is not covered.
-test('axe: the Choose-for-Free confirmation dialog has no serious or critical violations', {
+test('axe: the Choose-for-Free confirmation dialog has no violations', {
   timeout: 60000,
 }, async (t) => {
   const f = await fixture(t, onFree);

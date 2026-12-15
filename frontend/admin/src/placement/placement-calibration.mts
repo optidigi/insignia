@@ -1,6 +1,12 @@
+import { type CalibrationImage, type PlacementCalibration, placementCalibrationSchema } from '@insignia/contracts';
 import { calibratedDimensions } from '@insignia/visualizer/geometry';
-import { placementCalibrationSchema, type PlacementCalibration, type CalibrationPoint, type CalibrationImage } from '@insignia/contracts';
-export { placementCalibrationSchema, type PlacementCalibration, type CalibrationPoint, type CalibrationImage } from '@insignia/contracts';
+
+export {
+  type CalibrationImage,
+  type CalibrationPoint,
+  type PlacementCalibration,
+  placementCalibrationSchema,
+} from '@insignia/contracts';
 
 export type ApproximatePlacementDimensions = {
   widthCm: number;

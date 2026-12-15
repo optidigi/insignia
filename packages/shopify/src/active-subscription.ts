@@ -488,6 +488,7 @@ export function createPartnerGraphqlTransport(config: {
             redirect: 'error',
           },
         );
+        if (!response.ok) await response.body?.cancel().catch(() => {});
         if (response.status === 401 || response.status === 403)
           throw new PartnerSubscriptionError('auth_or_permission');
         if (response.status === 429) throw new PartnerSubscriptionError('rate_limited');

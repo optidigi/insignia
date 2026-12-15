@@ -23,6 +23,31 @@ test('buyer payload expiry runs independently when artwork erasure fails', async
   assert.equal(erased, 1);
 });
 
+test('outbox payload expiry runs every pass in batches of 100 and a failure is reported without blocking later work (#963)', async () => {
+  const input = fixture();
+  input.queue.removeExpiredWebhookJob = async () => true;
+  const limits: number[] = [];
+  input.core.outbox.eraseExpiredPayloads = async (limit) => {
+    limits.push(limit);
+    return 3;
+  };
+  const maintenance = createWorkerReconciliation(input);
+  await maintenance.runOnce();
+  await maintenance.runOnce();
+  assert.deepEqual(limits, [100, 100]);
+  input.core.outbox.eraseExpiredPayloads = async () => {
+    throw new Error('synthetic failure');
+  };
+  input.seen.length = 0;
+  await maintenance.runOnce();
+  assert.ok(input.seen.includes('shop-privacy-finalization'));
+  assert.deepEqual(
+    input.errors.map((entry) => entry.metadata?.errorClass),
+    ['OUTBOX_PAYLOAD_EXPIRY_UNAVAILABLE'],
+  );
+  await maintenance.stop();
+});
+
 type Input = Parameters<typeof createWorkerReconciliation>[0];
 function fixture(): Omit<Input, 'queue'> & {
   queue: { -readonly [K in keyof PgBossRuntime]: PgBossRuntime[K] };
@@ -45,6 +70,11 @@ function fixture(): Omit<Input, 'queue'> & {
     },
     purchases: {
       async cleanupDue() {
+        return 0;
+      },
+    },
+    outbox: {
+      async eraseExpiredPayloads() {
         return 0;
       },
     },
@@ -518,6 +548,7 @@ test('every class reconciliation reports reaches the operator through the real l
   input.core.webhooks.selectUninstallRecoveryIds = fail;
   input.core.purchases.cleanupDue = fail;
   input.core.buyers.cleanupDue = fail;
+  input.core.outbox.eraseExpiredPayloads = fail;
   input.artwork.cleanup = fail;
   input.purchases = { recover: fail, discoverChanges: fail };
   input.lifecycle = { runOnce: fail };
@@ -553,7 +584,7 @@ test('every class reconciliation reports reaches the operator through the real l
   await maintenance.runOnce();
   await maintenance.stop();
 
-  assert.equal(emitted.length, 19);
+  assert.equal(emitted.length, 20);
   assert.ok(emitted.every((errorClass) => typeof errorClass === 'string'));
   assert.deepEqual(
     lines.filter((line) => line.level === 50).map((line) => [line.event, line.errorClass]),

@@ -134,9 +134,10 @@ export async function readPrimaryMarketContext(
             },
           );
           if (signal.aborted) fail('network');
-          if (transientStatus(response.status)) fail('provider_unavailable');
-          if (response.status !== 200 || response.headers.get('x-shopify-api-version') !== PRIMARY_MARKET_API_VERSION)
-            fail('provider_error');
+          if (response.status !== 200 || response.headers.get('x-shopify-api-version') !== PRIMARY_MARKET_API_VERSION) {
+            await response.body?.cancel().catch(() => {});
+            fail(transientStatus(response.status) ? 'provider_unavailable' : 'provider_error');
+          }
           reader = response.body?.getReader();
           if (!reader) fail('invalid_shape');
           const chunks: Uint8Array[] = [];

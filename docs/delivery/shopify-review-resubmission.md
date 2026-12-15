@@ -20,6 +20,17 @@ The independent reviewer walkthrough remains open.
 Earlier December feedback covered embedded launch under browser restrictions, order scopes and artwork
 selection. A fresh dev-store install passed. Observe the next fresh review-store install for the
 credential rejection tracked in [#790](https://github.com/Optidigi/insignia/issues/790).
+
+**What to watch for after resubmission** (review store, onset 22 to 28 minutes after install; read the
+production worker and web logs). These are all log lines or error classes; none carries a token.
+
+- `offline_credential_reauth_required`: the credential became `reauth-required` (`failureKind` says why). This is the recovery path running. The merchant's next admin open exchanges a new credential. Open the review store's admin once and check that orders appear.
+- `PURCHASE_DISCOVERY_UNAVAILABLE`: purchase discovery failed for that shop. Expected between a refusal and the next admin open. If it continues after the admin open, the recovery did not work: record it on #790.
+- `offline_credential_refresh_refused_fleet`: several shops were refused at once, so the refusal was held and the credential kept. Failure kinds `refresh_refused_fleet` and `forced_refresh_rejected_fleet`. The refresh retries later. A single review store should not trigger it; if it does, check for a wider Shopify problem.
+- `offline_credential_refresh_unpersisted`: Shopify accepted a refresh but the new pair was not stored (`unpersistedStage` `claim_stale` or `store_failed`). The stored refresh token may now look refused. Expect a `reauth_required` line next; if not, record it on #790.
+- `UNINSTALL_ENROLLMENT_FAILED`: the install did not enroll the uninstall subscription. Not part of #790, but it can look alike on a fresh install: check the `providerCode`.
+
+Record the status code, token type and time of any refusal on #790. Do not change the app version for it.
 The 1 December Products/Billing fix is deployed in production and was verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
 
 ### 10 December staging verification

@@ -4,18 +4,41 @@ import { validateCustomerWordingOverlay } from '@insignia/ui-localization/custom
 import { createCustomerTranslationsWorkflow } from '../../src/islands/customer-translations-workflow.ts';
 
 test('customer wording resolves the authenticated shop before loading without App Bridge shop metadata', async () => {
-  const workflow = createCustomerTranslationsWorkflow({ shop: null, resolveShop: async () => 'verified.myshopify.com', validateOverlay: validateCustomerWordingOverlay, storage: {
-    read: () => ({ version: 1, shop: 'verified.myshopify.com', overlays: { en: { locale: 'en', messages: {} } } }), write: () => {}, remove: () => {},
-  } });
+  const workflow = createCustomerTranslationsWorkflow({
+    shop: null,
+    resolveShop: async () => 'verified.myshopify.com',
+    validateOverlay: validateCustomerWordingOverlay,
+    storage: {
+      read: () => ({ version: 1, shop: 'verified.myshopify.com', overlays: { en: { locale: 'en', messages: {} } } }),
+      write: () => {},
+      remove: () => {},
+    },
+  });
   assert.equal(await workflow.load(), true);
   assert.equal(workflow.getSnapshot().shop, 'verified.myshopify.com');
   workflow.dispose();
 });
 test('failed shop discovery uses existing load failure/retry and never reads another shop or replaces dirty edits', async () => {
-  let fail = true, calls = 0, reads = 0;
-  const workflow = createCustomerTranslationsWorkflow({ shop: null, resolveShop: async () => { calls++; if (fail) throw new Error('Unavailable'); return 'verified.myshopify.com'; }, validateOverlay: validateCustomerWordingOverlay, storage: {
-    read: () => { reads++; return { version: 1, shop: 'verified.myshopify.com', overlays: { en: { locale: 'en', messages: {} } } }; }, write: () => {}, remove: () => {},
-  } });
+  let fail = true,
+    calls = 0,
+    reads = 0;
+  const workflow = createCustomerTranslationsWorkflow({
+    shop: null,
+    resolveShop: async () => {
+      calls++;
+      if (fail) throw new Error('Unavailable');
+      return 'verified.myshopify.com';
+    },
+    validateOverlay: validateCustomerWordingOverlay,
+    storage: {
+      read: () => {
+        reads++;
+        return { version: 1, shop: 'verified.myshopify.com', overlays: { en: { locale: 'en', messages: {} } } };
+      },
+      write: () => {},
+      remove: () => {},
+    },
+  });
   assert.equal(await workflow.load(), false);
   assert.equal(workflow.getSnapshot().error, 'storage-read-failed');
   assert.equal(reads, 0);
@@ -28,8 +51,13 @@ test('failed shop discovery uses existing load failure/retry and never reads ano
   workflow.dispose();
 });
 
-const busy = () => Object.assign(new Error('Shopify is busy. Try again in a few seconds.'), { status: 409, code: 'BUSY' });
-const english = { version: 1, shop: 'verified.myshopify.com', overlays: { en: { locale: 'en', messages: {} } } } as const;
+const busy = () =>
+  Object.assign(new Error('Shopify is busy. Try again in a few seconds.'), { status: 409, code: 'BUSY' });
+const english = {
+  version: 1,
+  shop: 'verified.myshopify.com',
+  overlays: { en: { locale: 'en', messages: {} } },
+} as const;
 test('Shopify throttling while loading is reported as busy, not as an unreadable store, and a retry loads', async () => {
   for (const resolve of [true, false]) {
     let throttled = true;

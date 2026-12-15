@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  canonicalDecimalText,
-  parseDecimalNumber,
-} from '../../src/shared/decimal-input.mts';
 import { canonicalPriceText, parsePrice } from '../../src/methods/method-workflow-prices.mts';
+import { canonicalDecimalText, parseDecimalNumber } from '../../src/shared/decimal-input.mts';
 
 const minor = (text: string) => {
   const result = parsePrice(text);
@@ -21,7 +18,24 @@ test('a comma or a dot is the same decimal separator for prices, exactly in mino
 });
 
 test('ambiguous or unreadable prices are rejected instead of becoming another amount', () => {
-  for (const text of ['1.234,5', '1,234.50', '7,5,0', '7..5', '7,', ',5', '.5', '7a', 'abc', '1e3', '-1', '+1', '', ' ', '7,505', '100000'])
+  for (const text of [
+    '1.234,5',
+    '1,234.50',
+    '7,5,0',
+    '7..5',
+    '7,',
+    ',5',
+    '.5',
+    '7a',
+    'abc',
+    '1e3',
+    '-1',
+    '+1',
+    '',
+    ' ',
+    '7,505',
+    '100000',
+  ])
     assert.equal(minor(text), null, text);
 });
 

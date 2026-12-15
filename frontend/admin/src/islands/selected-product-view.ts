@@ -1,10 +1,10 @@
 import {
   MerchantDraftSchema,
+  type PlacementProduct,
   placementProductSchema,
   variantPhotoSetupSchema,
-  type PlacementProduct,
 } from '@insignia/contracts';
-import { validateGeometry, type GeometryV1 } from '@insignia/visualizer/geometry';
+import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { legacyVariantPhotos } from './legacy-variant-photos.ts';
 
@@ -106,8 +106,7 @@ function projectConfig(view: ConfigView): PlacementProduct {
     const actual = variantPhotos(catalog).variantPhotos;
     const groupingOptionIds =
       saved.variantPhotos?.groupingOptionIds.filter((id) => actual?.options.some((option) => option.id === id)) ?? [];
-    const remapped =
-      actual && saved.variantPhotos ? renamedValueAssignments(saved.variantPhotos, actual.variants) : [];
+    const remapped = actual && saved.variantPhotos ? renamedValueAssignments(saved.variantPhotos, actual.variants) : [];
     const retained =
       actual && saved.variantPhotos
         ? remapped.filter(

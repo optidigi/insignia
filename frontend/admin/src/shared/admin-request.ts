@@ -90,7 +90,9 @@ export function isShopifyBusy(error: unknown): boolean {
 /** A failure without an HTTP answer after the request was actually sent: its effect is unknown.
  * Failures before dispatch (token wait, deadline, missing host) are known to have had none. */
 export function isUnansweredRequest(error: unknown): boolean {
-  return !!error && typeof error === 'object' && !('status' in error) && 'dispatched' in error && error.dispatched === true;
+  return (
+    !!error && typeof error === 'object' && !('status' in error) && 'dispatched' in error && error.dispatched === true
+  );
 }
 /** `resendValidityMs`: a resent publish's required session-token validity (#468). */
 export async function authenticatedJson<T>(

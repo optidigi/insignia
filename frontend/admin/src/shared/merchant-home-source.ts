@@ -10,8 +10,8 @@ import {
   homeGuidanceStepIds,
 } from './merchant-home.ts';
 import { PurchaseListViewSchema } from './purchase-presentation.ts';
-import { type ThemeSetupStatus, themeConnected } from './storefront-setup.ts';
 import { offsetCalendarDay, orderCalendarDay, orderDayBoundary } from './purchase-view.ts';
+import { type ThemeSetupStatus, themeConnected } from './storefront-setup.ts';
 
 const productsSchema = z.object({
   products: z
@@ -258,7 +258,8 @@ export function homeStatisticsFromAggregate(input: unknown): HomeStatistics | un
   if (!parsed.success || !parsed.data.available) return undefined;
   const result = parsed.data;
   const today = orderCalendarDay(new Date(result.observedAt), result.timeZone);
-  const first = offsetCalendarDay(today, -29), previousFirst = offsetCalendarDay(first, -30);
+  const first = offsetCalendarDay(today, -29),
+    previousFirst = offsetCalendarDay(first, -30);
   const count = (value: string) => {
     const integer = BigInt(value);
     if (integer > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Count exceeds UI integer range');
@@ -268,9 +269,21 @@ export function homeStatisticsFromAggregate(input: unknown): HomeStatistics | un
     const period = (start: string) => {
       const days = Array.from({ length: 30 }, (_, index) => offsetCalendarDay(start, index));
       const source = days.map((day) => result.series.find((row) => row.day === day));
-      const series = days.map((date, index) => ({ date, customizedOrders: count(source[index]?.orders ?? '0'), customizedItems: BigInt(source[index]?.items ?? '0'), productsOrdered: new Set(source[index]?.productIds ?? []).size }));
-      return { customizedOrders: count(series.reduce((sum, row) => sum + BigInt(row.customizedOrders), 0n).toString()), customizedItems: series.reduce((sum, row) => sum + row.customizedItems, 0n), productsOrdered: new Set(source.flatMap((row) => row?.productIds ?? [])).size, series };
+      const series = days.map((date, index) => ({
+        date,
+        customizedOrders: count(source[index]?.orders ?? '0'),
+        customizedItems: BigInt(source[index]?.items ?? '0'),
+        productsOrdered: new Set(source[index]?.productIds ?? []).size,
+      }));
+      return {
+        customizedOrders: count(series.reduce((sum, row) => sum + BigInt(row.customizedOrders), 0n).toString()),
+        customizedItems: series.reduce((sum, row) => sum + row.customizedItems, 0n),
+        productsOrdered: new Set(source.flatMap((row) => row?.productIds ?? [])).size,
+        series,
+      };
     };
     return { state: 'ready', periodDays: 30, ...period(first), previousPeriod: period(previousFirst) };
-  } catch { return undefined; }
+  } catch {
+    return undefined;
+  }
 }
