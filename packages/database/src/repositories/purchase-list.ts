@@ -120,6 +120,8 @@ const availableArtwork = sql<boolean>`
     SELECT 1 FROM groups WHERE jsonb_array_length(placements)=0
   ) AND NOT EXISTS(
     SELECT 1 FROM groups g CROSS JOIN LATERAL jsonb_array_elements(g.placements) p(value) CROSS JOIN erased e
-    LEFT JOIN LATERAL (SELECT a.asset_id::text,a.version FROM purchase_artwork_events a WHERE a.purchase_id=o.purchase_id AND a.kind='ATTACH' AND a.group_index=g.group_index AND a.placement_id=p.value->>'placementId' AND a.version>e.version AND a.erased_at IS NULL AND a.expires_at>clock_timestamp() ORDER BY a.version DESC LIMIT 1) latest ON true
-    WHERE g.ordered AND NOT EXISTS(SELECT 1 FROM artwork_assets asset WHERE asset.shop_id=o.shop_id AND asset.state='USABLE' AND asset.expires_at>clock_timestamp() AND asset.asset_id::text=COALESCE(latest.asset_id,CASE WHEN e.version=0 AND p.value#>>'{artwork,kind}'='revision' THEN p.value#>>'{artwork,revisionId}' END))
+    LEFT JOIN LATERAL (SELECT a.asset_id,a.version FROM purchase_artwork_events a WHERE a.purchase_id=o.purchase_id AND a.kind='ATTACH' AND a.group_index=g.group_index AND a.placement_id=p.value->>'placementId' AND a.version>e.version AND a.erased_at IS NULL AND a.expires_at>clock_timestamp() ORDER BY a.version DESC LIMIT 1) latest ON true
+    -- Compared as uuid so the lookup uses the key. The design's revision ID is untrusted JSON text: only the
+    -- canonical lowercase form, the one a text comparison with asset_id::text matched, is cast.
+    WHERE g.ordered AND NOT EXISTS(SELECT 1 FROM artwork_assets asset WHERE asset.shop_id=o.shop_id AND asset.state='USABLE' AND asset.expires_at>clock_timestamp() AND asset.asset_id=COALESCE(latest.asset_id,CASE WHEN e.version=0 AND p.value#>>'{artwork,kind}'='revision' AND p.value#>>'{artwork,revisionId}' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN (p.value#>>'{artwork,revisionId}')::uuid END))
   ))`;
