@@ -508,7 +508,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
     if (state === 'ACTIVE') published = MerchantDraftSchema.parse(currentDraft).selectedSetup ?? null;
     return route.fulfill({ status: 202, json: { kind: 'accepted', state, revisionId: 'revision-selected-111' } });
   });
-  async function open() {
+  async function open(locale = 'en') {
     if (process.env.INSIGNIA_STRESS_BLOCK_VISUALIZER === '1') {
       const directory = new URL('../../../dist/client/_astro/', import.meta.url);
       const modules = [];
@@ -519,7 +519,7 @@ async function fixture(t: TestContext, scenario: Scenario = {}) {
       await page.route(`**/_astro/${modules[0]}`, (route) => route.abort('failed'));
       t.diagnostic('STRESS_RENDERER_BLOCKED: actual built createVisualizer module');
     }
-    await page.goto(`${app.base}/admin/products/111/config?locale=en&view=front&placement=chest`);
+    await page.goto(`${app.base}/admin/products/111/config?locale=${locale}&view=front&placement=chest`);
     try {
       await page.locator('.placement-editor').waitFor({ state: 'visible' });
       await page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');

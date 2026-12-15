@@ -732,9 +732,21 @@ test('the placement settings explain when an assigned method has no offered pric
   assert.equal(f.mutations.length, 0);
 });
 
-test('axe: the editor with a selected product has no serious or critical violations', { timeout: 60000 }, async (t) => {
+// The editor hides s-page, so its panels need their own main landmark (#978).
+test('axe: the editor with a selected product has no violations', { timeout: 60000 }, async (t) => {
   const f = await fixture(t);
   await f.open();
   await f.page.getByRole('textbox', { name: /^Placement name/ }).waitFor();
+  const main = f.page.getByRole('main');
+  assert.equal(await main.count(), 1);
+  assert.equal(await main.locator('#placement-outline, #placement-properties').count(), 2);
+  await assertAccessible(f.page);
+});
+
+test('axe: the editor at phone width in Dutch has no violations', { timeout: 60000 }, async (t) => {
+  const f = await fixture(t);
+  await f.page.setViewportSize({ width: 390, height: 844 });
+  await f.open('nl');
+  await f.page.locator('#placement-outline.is-mobile-active').waitFor();
   await assertAccessible(f.page);
 });
