@@ -1,4 +1,5 @@
 import type { MerchantCustomerWordingView } from '@insignia/contracts';
+import { prepareCustomerLocale } from '@insignia/ui-localization/customer';
 import { render } from 'preact';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from '../../../../frontend/designer/src/config';
@@ -15,6 +16,10 @@ import { DesignerRepair } from './repair';
 import { parseRepairState, type RepairAction, type RepairState } from './repair-state';
 
 const channel = window.name;
+// Each Designer language but English is its own chunk. The srcdoc names the host's choice in its lang: start that
+// fetch now, beside the font; the first render waits for the buyer's language (or reads English if it fails).
+const language = (locale: string) => prepareCustomerLocale(locale).catch(() => {});
+void language(document.documentElement.lang);
 // This sandboxed srcdoc frame deliberately shares its host origin. Firefox can
 // leave document.referrer empty here; it is not a reliable handshake authority.
 const parentOrigin = window.parent.location.origin;
@@ -334,7 +339,10 @@ window.addEventListener('message', (event) => {
   if (event.data.type === 'insignia:designer:open') addOtherFaces();
   if (event.data.type === 'insignia:designer:init' && !mounted) {
     mounted = true;
-    render(<Frame initial={event.data.initial} />, document.body);
+    const initial: Initial = event.data.initial;
+    void language(
+      readCustomerLanguagePreference() ?? resolveCustomerHostLocale(initial.locale, navigator.languages),
+    ).then(() => render(<Frame initial={initial} />, document.body));
   }
 });
 /**

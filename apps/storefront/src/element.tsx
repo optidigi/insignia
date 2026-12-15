@@ -8,8 +8,13 @@ import type { createDesignerModal } from './designer/modal';
 import { connectThemeIntegration, styleThemeTrigger } from './theme-integration';
 
 // The modal brings Preact, localization and theme preference; product pages load it
-// only on buyer intent (hover, focus, first touch/press) or click, never with this entry (#653).
-const loadDesignerModal = () => import('./designer/modal');
+// only on buyer intent (hover, focus, first touch/press) or click, never with this entry (#653). It resolves once
+// the buyer's Designer language is loaded too (English otherwise), so the modal never opens in the wrong one.
+const loadDesignerModal = (locale: string) =>
+  import('./designer/modal').then(async (modal) => {
+    await modal.prepareDesignerLanguage(locale);
+    return modal;
+  });
 // Touch devices have no hover: the first press is the earliest intent, ahead of its click.
 const intentEvents = ['pointerenter', 'focus', 'pointerdown', 'touchstart'] as const;
 // The open Designer's context: a change discards a prepared or retained Designer.
@@ -33,21 +38,29 @@ const marketAttributes = ['sold-out', 'repair', 'product-id', 'proxy-base', 'cou
 // Every chunk the open path needs (modal, buyer, controller, frame host, frame entry and their imports), written
 // here by the build. Fetching them together replaces a chain of round trips; a source host has none.
 const openPathChunks: string = '__INSIGNIA_OPEN_PATH_CHUNKS__';
-let openPathPreloaded = false;
-function preloadOpenPath() {
-  if (openPathPreloaded || !openPathChunks.startsWith('[')) return;
-  openPathPreloaded = true;
-  for (const file of JSON.parse(openPathChunks) as string[]) {
-    const href = new URL(file, import.meta.url).href;
-    if (
-      [...document.head.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]')].some((link) => link.href === href)
-    )
-      continue;
-    const link = document.createElement('link');
-    link.rel = 'modulepreload';
-    link.href = href;
-    document.head.append(link);
-  }
+// Each Designer language but English is its own chunk ({language: file}, also written by the build): the buyer's
+// language is fetched with the open path, and no other.
+const localeChunks: string = '__INSIGNIA_LOCALE_CHUNKS__';
+function preloadModule(file: string) {
+  const href = new URL(file, import.meta.url).href;
+  if (
+    [...document.head.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]')].some((link) => link.href === href)
+  )
+    return;
+  const link = document.createElement('link');
+  link.rel = 'modulepreload';
+  link.href = href;
+  document.head.append(link);
+}
+/** `locale` is the page's language; a language the buyer chose in the Designer before takes precedence, as there. */
+function preloadOpenPath(locale: string) {
+  if (!openPathChunks.startsWith('[')) return;
+  let language = locale;
+  try {
+    language = localStorage.getItem('insignia.customer.language.v1') || locale || navigator.language;
+  } catch {}
+  const file = (JSON.parse(localeChunks) as Record<string, string>)[language.slice(0, 2).toLowerCase()];
+  for (const chunk of [...JSON.parse(openPathChunks), ...(file ? [file] : [])] as string[]) preloadModule(chunk);
 }
 
 /**
@@ -67,8 +80,9 @@ export class InsigniaBuyer extends HTMLElement {
   };
   private readonly triggerIntent = () => {
     if (this.soldOut()) return;
-    preloadOpenPath();
-    void loadDesignerModal().catch(() => {});
+    const locale = this.getAttribute('language') || document.documentElement.lang;
+    preloadOpenPath(locale);
+    void loadDesignerModal(locale).catch(() => {});
     this.prepare();
   };
   private preparation?: {
@@ -417,7 +431,8 @@ export class InsigniaBuyer extends HTMLElement {
   }
   private async mount() {
     if (this.mounting) return;
-    preloadOpenPath();
+    const locale = this.getAttribute('language') || document.documentElement.lang;
+    preloadOpenPath(locale);
     const generation = this.generation;
     if (this.liveFrame && (await this.reopen(this.liveFrame, generation))) return;
     const productId = this.getAttribute('product-id') ?? '';
@@ -444,7 +459,7 @@ export class InsigniaBuyer extends HTMLElement {
     const stopBusy = this.busy();
     let modal: Awaited<ReturnType<typeof loadDesignerModal>>;
     try {
-      modal = await loadDesignerModal();
+      modal = await loadDesignerModal(locale);
     } catch {
       stopBusy();
       if (generation !== this.generation) return;
@@ -459,7 +474,7 @@ export class InsigniaBuyer extends HTMLElement {
     const opening = new AbortController();
     opening.signal.addEventListener('abort', () => prepared?.controller.abort(), { once: true });
     const pending = modal.createDesignerModal({
-      locale: this.getAttribute('language') || document.documentElement.lang,
+      locale,
       onRetry: () => {
         opening.abort();
         this.generation++;

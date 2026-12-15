@@ -1,11 +1,6 @@
 import type { MerchantCustomerWordingView } from '@insignia/contracts';
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
 import type { ProductConfig } from '../../../../frontend/designer/src/config';
-import {
-  customerBrowserLanguages,
-  resolveCustomerHostLocale,
-} from '../../../../frontend/designer/src/customer-language-policy.ts';
-import { readCustomerLanguagePreference } from '../../../../frontend/designer/src/customer-language-preference.ts';
 import type { Artwork, Design, Print } from '../../../../frontend/designer/src/model';
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
@@ -16,7 +11,7 @@ import {
   matchesCartReceipt,
   type UploadRequest,
 } from '../../../../frontend/designer/src/runtime';
-import { createDesignerModal } from './modal';
+import { createDesignerModal, designerLocale } from './modal';
 import type { RepairAction, RepairState } from './repair-state';
 
 /**
@@ -115,8 +110,7 @@ export function createDesignerFrame(input: {
 }) {
   const channel = crypto.randomUUID();
   // Baseline document language (e.g. a repair-only frame); a mounted Designer then mirrors its active language.
-  const locale =
-    readCustomerLanguagePreference() ?? resolveCustomerHostLocale(input.locale, customerBrowserLanguages());
+  const locale = designerLocale(input.locale);
   const language = createCustomerTranslator(locale, { wordingOverlay: input.wording?.overlays[locale] ?? null });
   const productName = input.config?.productName ?? input.title;
   const frame = document.createElement('iframe');

@@ -1,7 +1,5 @@
-import { customerCatalogs } from './catalogs/customer.js';
 import common from './catalogs/en/common.json' with { type: 'json' };
 import customer from './catalogs/en/customer.json' with { type: 'json' };
-import { resolveLocale } from './core.js';
 import type { CustomerMessageTable } from './generated/catalog-types.js';
 import { customerParameterContracts } from './generated/customer-parameters.js';
 
@@ -229,21 +227,6 @@ export function customerWordingSourceText(entry: CustomerWordingManifestEntry, f
   return entry.sourceForms[form] ?? entry.sourceForms.other ?? entry.sourceForms.message ?? '';
 }
 
-/** Uninterpolated built-in wording for one form; unsupported authoring locales use English. */
-export function customerWordingDefaultText(
-  entry: CustomerWordingManifestEntry,
-  form: CustomerWordingForm,
-  requestedLocale: string,
-): string {
-  const resolved = resolveLocale(requestedLocale);
-  const language = resolved.activeLanguage === 'en-XA' ? 'en' : resolved.activeLanguage;
-  const path = entry.key.slice(entry.key.indexOf(':') + 1).split('.');
-  if (entry.kind === 'plural') path[path.length - 1] = `${path.at(-1)}_${form}`;
-  let node: unknown = customerCatalogs[language][entry.namespace];
-  for (const segment of path) node = isRecord(node) ? node[segment] : undefined;
-  return typeof node === 'string' ? node : customerWordingSourceText(entry, form);
-}
-
 function placeholderCounts(value: string): ReadonlyMap<string, number> | null {
   const counts = new Map<string, number>();
   for (const match of value.matchAll(placeholderPattern)) {
@@ -353,8 +336,14 @@ function assignPath(root: Record<string, unknown>, path: readonly string[], valu
   if (leaf) current[leaf] = value;
 }
 
-/** Fills exact-locale custom copy with its built-in language baseline, or English for unsupported locales. */
-export function customerWordingCatalog(overlay: CustomerWordingOverlay): Readonly<Record<string, CatalogNode>> {
+/**
+ * Fills exact-locale custom copy with its built-in language baseline (`defaultText`), or English for unsupported
+ * locales.
+ */
+export function customerWordingCatalog(
+  overlay: CustomerWordingOverlay,
+  defaultText: (entry: CustomerWordingManifestEntry, form: CustomerWordingForm, locale: string) => string,
+): Readonly<Record<string, CatalogNode>> {
   const catalog: { common: Record<string, unknown>; customer: Record<string, unknown> } = {
     common: {},
     customer: {},
@@ -364,12 +353,12 @@ export function customerWordingCatalog(overlay: CustomerWordingOverlay): Readonl
     const path = entry.key.slice(entry.key.indexOf(':') + 1).split('.');
     const customForms = overrides[entry.key];
     if (entry.kind === 'message') {
-      const value = customForms?.message ?? customerWordingDefaultText(entry, 'message', overlay.locale);
+      const value = customForms?.message ?? defaultText(entry, 'message', overlay.locale);
       assignPath(catalog[entry.namespace], path, value);
       continue;
     }
     for (const form of requiredCustomerWordingForms(entry, overlay.locale)) {
-      const value = customForms?.[form] ?? customerWordingDefaultText(entry, form, overlay.locale);
+      const value = customForms?.[form] ?? defaultText(entry, form, overlay.locale);
       assignPath(catalog[entry.namespace], [...path.slice(0, -1), `${path.at(-1)}_${form}`], value);
     }
   }

@@ -3,7 +3,7 @@ import { createBuyerApi, earlierSessionCart } from '../buyer';
 import { createDesignerFrame } from './frame-host';
 import { desiredGroupKey, restorableDesign } from './group-key';
 import { createLiveDesignerPorts } from './live-ports';
-import { createDesignerModal } from './modal';
+import { createDesignerModal, prepareDesignerLanguage } from './modal';
 import { buildBuyerDesigner } from './published';
 import { type RepairState, repairOffers } from './repair-state';
 
@@ -37,6 +37,7 @@ export async function mountLiveDesigner(input: {
   unavailableVariantIds?: ReadonlySet<string>;
 }) {
   if (input.initiallyHidden && input.repair) throw new Error('Background cart recovery is unavailable');
+  await prepareDesignerLanguage(input.locale);
   const api = createBuyerApi({
     proxyBase: input.proxyBase,
     productId: input.source.productId,
