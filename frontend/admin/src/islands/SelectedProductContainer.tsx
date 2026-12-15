@@ -54,6 +54,7 @@ import { sessionStore } from '../shared/browser-storage';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { AdminNotFound } from '../components/AdminNotFound';
+import { IDLE_POLL_MS } from './selected-product-polling';
 
 /** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
 type Remote = 'idle' | 'pending' | 'failed' | 'conflict' | { kind: 'rejected'; rejection: ConfigRejection };
@@ -64,9 +65,6 @@ type Media = ReturnType<typeof createSelectedProductMedia>;
  * offering to continue the original request (#436). */
 const PUBLICATION_FOLLOW_MS = 45_000;
 const PUBLICATION_POLL_MS = 5_000;
-/** Nothing is pending, but another session can still save, publish or change the product, shop or permissions; a
- * slow read notices that (and a lost session) without hammering the API. */
-const IDLE_POLL_MS = 30_000;
 /** #713: the Shopify save bar focuses the app frame and then relays its Save click as a separate event, so a
  * status check started at once on `focus` raced the save it preceded. The check waits this long and is
  * skipped when a write (or reload) began meanwhile: that write reads the product back itself. */
@@ -990,7 +988,12 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
                         ? 'editor:placementWorkflowPreview.realPublicationProgress'
                         : remote === 'conflict'
                           ? 'editor:placementWorkflowPreview.realDraftConflict'
-                          : 'editor:placementWorkflowPreview.realSaveFailed',
+                          : // #965: the same test as the Retry button below. With nothing pending (a refused or
+                            // no-effect write, or a save whose read-back failed) there is no request to retry; the
+                            // banner offers the reload instead, and the outcome is not claimed either way.
+                            client.current?.hasPending()
+                            ? 'editor:placementWorkflowPreview.realSaveFailed'
+                            : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry',
                 )}
             {!rejected && (view.config?.publication.reason || view.config?.publishEligibility.reason) && (
               <s-paragraph>{view.config.publication.reason ?? view.config.publishEligibility.reason}</s-paragraph>

@@ -345,6 +345,7 @@
     "realPublishQuestion": "Deze configuratie publiceren? Zodra die live staat, kunnen klanten dit product in je winkel aanpassen. Latere wijzigingen blijven een concept totdat je ze publiceert.",
     "realReplacePublishedQuestion": "De live configuratie vervangen door deze? Zodra de nieuwe live staat, kunnen klanten dit product ermee aanpassen. Latere wijzigingen blijven een concept totdat je ze publiceert.",
     "realSaveFailed": "Je wijzigingen konden niet worden bevestigd. Probeer het oorspronkelijke verzoek opnieuw voordat je andere wijzigingen opslaat.",
+    "realSaveFailedNothingToRetry": "Je wijzigingen konden niet worden bevestigd en er is niets om opnieuw te proberen. Als je het huidige concept opnieuw laadt, zie je de opgeslagen versie en worden niet-opgeslagen wijzigingen op deze pagina verwijderd.",
     "realDraftConflict": "Dit concept is ergens anders opgeslagen, bijvoorbeeld in een ander tabblad. Je wijzigingen op deze pagina zijn niet opgeslagen. Als je het huidige concept opnieuw laadt, zie je de opgeslagen versie en worden je wijzigingen verwijderd.",
     "realPublished": "Gepubliceerd",
     "realDraftChanged": "Overgenomen standaardwaarden zijn gewijzigd. Controleer de opgeslagen wijzigingen voordat je opnieuw publiceert.",
