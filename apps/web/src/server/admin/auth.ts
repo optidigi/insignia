@@ -372,11 +372,12 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
           // (#480; not documented), so a refusal of a replaced token is expected: the next read uses the
           // newer one. A refusal of the current token stays a failure (logout, uninstall, #790).
           if (known && error.providerCode === 'HTTP_401') {
-            // Shopify revokes the token when it issues the next one, before that exchange has answered,
-            // so a newer exchange may still be in flight (#993). Exchanges of a session run one at a
+            // Shopify has been seen to revoke the token when it issues the next one, before that exchange
+            // has answered, so a newer exchange may still be in flight (#993). Exchanges of a session run one at a
             // time, so the pending one is the last; this waits for it in the background only.
             await cache.pendingGrants.get(grantKey)?.promise.catch(() => {});
             const newer = cache.grants.get(grantKey);
+            // SUPERSEDED means a newer token for this session was stored at or after the refusal, not that it caused it.
             if (newer && newer.grant !== online) {
               diagnostic('INSTALLATION_REFRESH_AHEAD_SUPERSEDED', { failureStage, durationMs: readMs });
               return;

@@ -1506,6 +1506,7 @@ test('#993: a refresh refused while an exchange is in flight that then fails sta
   const fresh = h.auth({ fresh: true });
   await h.settle();
   await h.answer(new AdminInstallationReconciliationError('UNINSTALL_ENROLLMENT_FAILED', { providerCode: 'HTTP_401' }));
+  assert.deepEqual(refreshAheadEvents(h.events), [], 'nothing is logged before the in-flight exchange settles');
   release(new Error('exchange failed'));
   await assert.rejects(fresh);
   await h.settle();
