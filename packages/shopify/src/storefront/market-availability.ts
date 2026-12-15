@@ -139,14 +139,10 @@ export async function readMarketVariantAvailability(
             signal,
           },
         );
-        if (response.status === 429 || response.status === 430) {
-          void response.body?.cancel().catch(() => {});
-          return { kind: 'unanswered', reason: 'throttled' };
-        }
-        if (response.status === 401 || response.status === 403) {
-          void response.body?.cancel().catch(() => {});
-          return { kind: 'token_rejected' };
-        }
+        // Only 200 and 400 bodies are read (a 400 may be the locked-channel answer); any other body is cancelled.
+        if (response.status !== 200 && response.status !== 400) await response.body?.cancel().catch(() => {});
+        if (response.status === 429 || response.status === 430) return { kind: 'unanswered', reason: 'throttled' };
+        if (response.status === 401 || response.status === 403) return { kind: 'token_rejected' };
         if (transientStatus(response.status)) throw new VariantAvailabilityError('provider_unavailable');
         if (response.status !== 200 && response.status !== 400) throw new VariantAvailabilityError('provider_error');
         const payload = await boundedJson(response, (value) => {
@@ -243,7 +239,7 @@ export async function createStorefrontAccessToken(
           },
         );
         if (response.status !== 200) {
-          void response.body?.cancel().catch(() => {});
+          await response.body?.cancel().catch(() => {});
           return null;
         }
         const payload = await boundedJson(response, (value) => {
