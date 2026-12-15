@@ -1,12 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { DecimalField } from '../components/DecimalField.tsx';
-import {
-  availablePlacementMethods,
-  type PlacementMethodCatalog,
-} from '../islands/selected-method-choices.ts';
-import { useAdminLocale } from '../shared/admin-i18n.js';
+import { availablePlacementMethods, type PlacementMethodCatalog } from '../islands/selected-method-choices.ts';
 import Dialog from '../methods/method-dialog.tsx';
 import { currencyPrefix, formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
+import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
   createPlacementMethodManagerState,
   type PlacementMethodManagerError,

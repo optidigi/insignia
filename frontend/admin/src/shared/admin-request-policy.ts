@@ -21,10 +21,7 @@ export function adminRequestPolicy(path: string, init: RequestInit = {}, resendV
           ? publication
           : Object.freeze({
               timeoutMs: publication.timeoutMs,
-              minimumValidityMs: Math.min(
-                Math.max(resendValidityMs, publication.minimumValidityMs),
-                longestValidityMs,
-              ),
+              minimumValidityMs: Math.min(Math.max(resendValidityMs, publication.minimumValidityMs), longestValidityMs),
             });
     } catch {
       /* Malformed requests retain the ordinary budget and server validation. */

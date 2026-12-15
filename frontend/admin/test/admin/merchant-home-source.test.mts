@@ -56,7 +56,9 @@ test('theme guidance asks to enable the one storefront embed and never treats un
 
 test('retention loss stays recent history and never becomes an invented merchant task', async () => {
   const { homeOrdersFromResponse } = await import('../../src/shared/merchant-home-source.ts');
-  const { createRichPurchasePreviewFixtures } = await import('../../examples/admin/support/purchase-preview-fixtures.mts');
+  const { createRichPurchasePreviewFixtures } = await import(
+    '../../examples/admin/support/purchase-preview-fixtures.mts'
+  );
   const { PurchaseListViewSchema } = await import('../../src/shared/purchase-presentation.ts');
   const list = PurchaseListViewSchema.parse(createRichPurchasePreviewFixtures()['/api/purchases/v1']);
   const now = Date.parse('2031-01-01T00:00:00Z');
@@ -81,11 +83,18 @@ test('retention loss stays recent history and never becomes an invented merchant
 
 test('Home uses exact whole-store aggregates and cannot present unavailable evidence as zero', async () => {
   const { homeStatisticsFromAggregate } = await import('../../src/shared/merchant-home-source.ts');
-  const value = { version: 'purchase-statistics-v1', timeZone: 'Europe/Amsterdam', periodDays: 30, observedAt: '2026-11-05T12:00:00Z', available: true, series: [
-    { day: '2026-11-05', orders: '3', items: '9007199254740993', productIds: ['a', 'b'] },
-    { day: '2026-11-04', orders: '2', items: '7', productIds: ['a'] },
-    { day: '2026-10-01', orders: '1', items: '5', productIds: ['c'] },
-  ] };
+  const value = {
+    version: 'purchase-statistics-v1',
+    timeZone: 'Europe/Amsterdam',
+    periodDays: 30,
+    observedAt: '2026-11-05T12:00:00Z',
+    available: true,
+    series: [
+      { day: '2026-11-05', orders: '3', items: '9007199254740993', productIds: ['a', 'b'] },
+      { day: '2026-11-04', orders: '2', items: '7', productIds: ['a'] },
+      { day: '2026-10-01', orders: '1', items: '5', productIds: ['c'] },
+    ],
+  };
   const result = homeStatisticsFromAggregate(value);
   assert.equal(result?.state, 'ready');
   if (result?.state !== 'ready') throw new Error('Expected complete aggregate');
@@ -95,12 +104,17 @@ test('Home uses exact whole-store aggregates and cannot present unavailable evid
   assert.equal(result.previousPeriod?.customizedOrders, 1);
   assert.equal(result.series?.length, 30);
   assert.equal(homeStatisticsFromAggregate({ ...value, available: false }), undefined);
-  assert.equal(homeStatisticsFromAggregate({ ...value, series: [{ ...value.series[0], orders: '9007199254740993' }] }), undefined);
+  assert.equal(
+    homeStatisticsFromAggregate({ ...value, series: [{ ...value.series[0], orders: '9007199254740993' }] }),
+    undefined,
+  );
 });
 
 test('Home counts test orders and leaves out cancelled orders (owner, 18 November 2026)', async () => {
   const { homeStatisticsFromResponse } = await import('../../src/shared/merchant-home-source.ts');
-  const { createRichPurchasePreviewFixtures } = await import('../../examples/admin/support/purchase-preview-fixtures.mts');
+  const { createRichPurchasePreviewFixtures } = await import(
+    '../../examples/admin/support/purchase-preview-fixtures.mts'
+  );
   const { PurchaseListViewSchema } = await import('../../src/shared/purchase-presentation.ts');
   const list = PurchaseListViewSchema.parse(createRichPurchasePreviewFixtures()['/api/purchases/v1']);
   const now = Date.parse('2026-11-18T12:00:00Z');

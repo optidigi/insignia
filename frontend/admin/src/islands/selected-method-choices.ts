@@ -1,5 +1,5 @@
-import type { MethodConfiguration } from '../methods/method-configuration.mts';
 import type { EditorMethod, PlacementProduct } from '@insignia/contracts';
+import type { MethodConfiguration } from '../methods/method-configuration.mts';
 export type PlacementMethodCatalog = { methods: MethodConfiguration[] };
 
 const methodName = (name: string) => name.trim().toLocaleLowerCase();
@@ -14,7 +14,14 @@ export function availablePlacementMethods(product: PlacementProduct, catalog: Pl
   const names = new Set(product.methods.map((method) => methodName(method.name)));
   for (const method of catalog.methods) {
     if (methods.has(method.id) || names.has(methodName(method.name))) continue;
-    methods.set(method.id, { id: method.id, name: method.name, pricing: method.pricing, amount: method.amount, explanation: method.explanation, ...(method.translations ? { translations: method.translations } : {}) });
+    methods.set(method.id, {
+      id: method.id,
+      name: method.name,
+      pricing: method.pricing,
+      amount: method.amount,
+      explanation: method.explanation,
+      ...(method.translations ? { translations: method.translations } : {}),
+    });
   }
   return [...methods.values()];
 }

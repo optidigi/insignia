@@ -111,7 +111,8 @@ export function createMerchantPreferencesClient(
     }
     // Nothing was resumed: the first read is already the latest store state.
     if (!resumed) return view;
-    return (current = MerchantPreferencesViewSchema.parse(await request(endpoint)));
+    current = MerchantPreferencesViewSchema.parse(await request(endpoint));
+    return current;
   }
   async function save(
     section: Section,

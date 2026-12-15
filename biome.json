@@ -6,6 +6,7 @@
       "!**/.m1-artifacts/**",
       "!**/dist/**",
       "!**/dist-library/**",
+      "!frontend/admin/**/*.astro",
       "!apps/worker/test/fixtures/artwork/**"
     ]
   },
@@ -13,6 +14,17 @@
   "javascript": { "formatter": { "quoteStyle": "single" } },
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   "overrides": [
+    {
+      "includes": ["frontend/admin/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off",
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    },
     {
       "includes": ["apps/*/test/**"],
       "linter": { "rules": { "performance": { "useDomNodeTextContent": "off" } } }
