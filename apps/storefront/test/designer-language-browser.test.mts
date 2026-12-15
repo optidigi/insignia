@@ -118,9 +118,18 @@ for (const engine of [chromium, firefox])
     const frame = page.frameLocator('dialog > iframe');
     const documentLanguage = () =>
       page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang);
+    // axe's document-title rule runs inside the frame: its own document needs a translated <title>.
+    const documentTitle = () => page.evaluate(() => document.querySelector('iframe')?.contentDocument?.title);
     await frame.locator('.app[lang="de"]').waitFor();
     assert.equal(await documentLanguage(), 'de', 'screen readers read the srcdoc document in the Designer language');
     assert.equal(await page.evaluate(() => document.documentElement.lang), '', 'the host page keeps its own language');
+    assert.equal(await documentTitle(), 'Shirt personalisieren');
+    assert.equal(
+      await page.evaluate(() => document.querySelector('iframe')?.getAttribute('title')),
+      'Shirt personalisieren',
+      'the iframe has the same translated name as its document',
+    );
+    assert.equal(await page.title(), '', 'the host page keeps its own title');
 
     const closeDialog = async () => {
       await frame.locator('.header-actions > button.icon-button').click();
@@ -137,6 +146,7 @@ for (const engine of [chromium, firefox])
     await frame.locator('#customer-language').selectOption('it');
     await frame.locator('.app[lang="it"]').waitFor();
     assert.equal(await documentLanguage(), 'it');
+    assert.equal(await documentTitle(), 'Personalizza Shirt');
     const italian = await closeDialog();
     // The help names the same thing as its title, not the artwork ("Grafica") step.
     assert.match(italian.title, /personalizzazione/);
@@ -146,6 +156,7 @@ for (const engine of [chromium, firefox])
     await frame.locator('#customer-language').selectOption('es');
     await frame.locator('.app[lang="es"]').waitFor();
     assert.equal(await documentLanguage(), 'es');
+    assert.equal(await documentTitle(), 'Personalizar Shirt');
     const spanish = await closeDialog();
     assert.equal(spanish.title, '¿Cerrar la personalización?');
     // "diseño" is the artwork in Spanish; the help names the whole customization like its title.
@@ -155,9 +166,16 @@ for (const engine of [chromium, firefox])
     await frame.locator('#customer-language').selectOption('');
     await frame.locator('.app[lang="de"]').waitFor();
     assert.equal(await documentLanguage(), 'de');
+    assert.equal(await documentTitle(), 'Shirt personalisieren');
 
     // A repair-only frame has no Designer to mirror its language; the srcdoc carries a baseline.
     await page.goto(`http://127.0.0.1:${serverPort(server)}/products/repair`, { waitUntil: 'domcontentloaded' });
     await page.frameLocator('dialog > iframe').locator('body > *').first().waitFor();
     assert.equal(await documentLanguage(), 'de', 'repair-only frame language');
+    assert.equal(await documentTitle(), 'Shirt personalisieren', 'repair-only frame title');
+    assert.equal(
+      await page.evaluate(() => document.querySelector('iframe')?.getAttribute('title')),
+      'Shirt personalisieren',
+      'the iframe is named like the document it holds',
+    );
   });

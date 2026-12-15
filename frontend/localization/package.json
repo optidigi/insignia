@@ -20,6 +20,7 @@
     },
     "./customer": {
       "types": "./dist/customer.d.ts",
+      "insignia-lazy-customer-locales": "./dist/customer-browser.js",
       "import": "./dist/customer.js",
       "default": "./dist/customer.js"
     },

@@ -22,7 +22,9 @@
     "calculatingQuote": "Calculating quote…",
     "preparingQuote": "Preparing quote…",
     "openingCart": "Opening cart…",
-    "viewCart": "View cart"
+    "viewCart": "View cart",
+    "designerTitle": "Customize {{productName}}",
+    "designerTitleGeneric": "Customization"
   },
   "steps": {
     "designSteps": "Design steps",
@@ -297,7 +299,7 @@
     "discardHelp": "Discard your changes to edit another design. Items already in your cart won’t change.",
     "cancel": "Cancel",
     "discardEdit": "Discard and edit",
-    "personalise": "Personalise",
+    "personalise": "Personalize",
     "savedDesigns": "Saved designs",
     "openSaved": "Open saved design",
     "startNew": "Start a new design"

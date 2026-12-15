@@ -6,9 +6,9 @@
     },
     "cart_repair": {
       "name": "Insignia storefront",
-      "intro": "Enable once, then save your theme. Published Insignia products automatically use Customise in place of purchase buttons. Ordinary products keep their theme controls.",
+      "intro": "Enable once, then save your theme. Published Insignia products automatically use Customize in place of purchase buttons. Ordinary products keep their theme controls.",
       "auto_placement": {
-        "label": "Place Customise automatically",
+        "label": "Place Customize automatically",
         "info": "Turn off only when using the Insignia customization app block for placement."
       }
     }

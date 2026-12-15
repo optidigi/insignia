@@ -3,7 +3,7 @@ import { createBuyerApi, earlierSessionCart } from '../buyer';
 import { createDesignerFrame } from './frame-host';
 import { desiredGroupKey, restorableDesign } from './group-key';
 import { createLiveDesignerPorts } from './live-ports';
-import { createDesignerModal } from './modal';
+import { createDesignerModal, designerLanguageReady, prepareDesignerLanguage } from './modal';
 import { buildBuyerDesigner } from './published';
 import { type RepairState, repairOffers } from './repair-state';
 
@@ -37,6 +37,7 @@ export async function mountLiveDesigner(input: {
   unavailableVariantIds?: ReadonlySet<string>;
 }) {
   if (input.initiallyHidden && input.repair) throw new Error('Background cart recovery is unavailable');
+  await prepareDesignerLanguage(input.locale);
   const api = createBuyerApi({
     proxyBase: input.proxyBase,
     productId: input.source.productId,
@@ -73,6 +74,10 @@ export async function mountLiveDesigner(input: {
   ) {
     const generation = ++selectionGeneration;
     if (!current()) return;
+    // The buyer may have switched language inside an earlier frame (a stored choice): the host's own copy
+    // (loading, retry, the frame's title) needs that language too, which may not be loaded here yet.
+    await prepareDesignerLanguage(input.locale);
+    if (!current() || signal.aborted || generation !== selectionGeneration) return;
     let source = input.source;
     let configRead = true;
     // What the repair view was last asked to show. Its offered actions also decide what Start does.
@@ -387,21 +392,34 @@ export async function mountLiveDesigner(input: {
     const reading = new AbortController();
     pendingRead = reading;
     const signal = AbortSignal.any([reading.signal, lifetime.signal]);
-    const pending = createDesignerModal({
-      locale: input.locale,
-      onCancel: () => {
-        reading.abort();
-        selectionGeneration++;
-        pending.destroy();
-        close();
-      },
-      onRetry: () => {
-        pending.destroy();
-        void retryInitialization(work);
-      },
-    });
-    pendingModal = pending;
+    const open = () => {
+      const modal = createDesignerModal({
+        locale: input.locale,
+        onCancel: () => {
+          reading.abort();
+          selectionGeneration++;
+          modal.destroy();
+          close();
+        },
+        onRetry: () => {
+          modal.destroy();
+          void retryInitialization(work);
+        },
+      });
+      pendingModal = modal;
+      return modal;
+    };
+    let pending = open();
     if (active) discard(active);
+    // After a language switch inside an earlier frame the buyer's language may not be loaded here yet. The loader
+    // shows at once, so Retry never leaves a blank gap, and is handed to one in that language once it has loaded.
+    if (!designerLanguageReady(input.locale)) {
+      await prepareDesignerLanguage(input.locale);
+      if (signal.aborted || pendingModal !== pending) return;
+      const previous = pending;
+      pending = open();
+      previous.destroy();
+    }
     try {
       await work(signal);
       pending.destroy();

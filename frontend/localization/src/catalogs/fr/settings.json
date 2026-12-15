@@ -580,6 +580,8 @@
       "customer_chrome_preparingQuote": "Préparation du devis",
       "customer_chrome_openingCart": "Ouverture du panier",
       "customer_chrome_viewCart": "Voir le panier",
+      "customer_chrome_designerTitle": "Titre de la fenêtre de personnalisation",
+      "customer_chrome_designerTitleGeneric": "Titre de la fenêtre de personnalisation sans nom de produit",
       "customer_review_designTotals": "Titre des totaux par création",
       "customer_review_currentDesign": "Libellé de la création actuelle",
       "customer_artwork_addPositionArtwork": "Action pour ajouter un visuel à un emplacement",

@@ -11,10 +11,16 @@ import type { Artwork, Design, Print } from '../../../../frontend/designer/src/m
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts, UploadRequest } from '../../../../frontend/designer/src/runtime';
+import { prepareLanguageWithin } from './language-wait';
 import { DesignerRepair } from './repair';
 import { parseRepairState, type RepairAction, type RepairState } from './repair-state';
 
 const channel = window.name;
+// Each Designer language but English is its own chunk. The srcdoc names the host's choice in its lang: start that
+// fetch now, beside the font; the first render waits for the buyer's language (or reads English if it fails or
+// takes longer than LANGUAGE_WAIT_LIMIT_MS).
+const language = prepareLanguageWithin;
+void language(document.documentElement.lang);
 // This sandboxed srcdoc frame deliberately shares its host origin. Firefox can
 // leave document.referrer empty here; it is not a reliable handshake authority.
 const parentOrigin = window.parent.location.origin;
@@ -334,7 +340,10 @@ window.addEventListener('message', (event) => {
   if (event.data.type === 'insignia:designer:open') addOtherFaces();
   if (event.data.type === 'insignia:designer:init' && !mounted) {
     mounted = true;
-    render(<Frame initial={event.data.initial} />, document.body);
+    const initial: Initial = event.data.initial;
+    void language(
+      readCustomerLanguagePreference() ?? resolveCustomerHostLocale(initial.locale, navigator.languages),
+    ).then(() => render(<Frame initial={initial} />, document.body));
   }
 });
 /**

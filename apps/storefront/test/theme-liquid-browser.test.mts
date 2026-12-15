@@ -7,7 +7,14 @@ import { Liquid } from 'liquidjs';
 import { chromium } from 'playwright';
 import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
-import { createStorefrontTestServer, lineCarriers, required, selectedFrameAssets, serverPort } from './support.mts';
+import {
+  createStorefrontTestServer,
+  eligibilityAnswer,
+  lineCarriers,
+  required,
+  selectedFrameAssets,
+  serverPort,
+} from './support.mts';
 
 type StorefrontMarket = { root: string; country: string; marketId: string };
 /** The parts of Shopify's Liquid `cart` the embed reads. */
@@ -202,7 +209,7 @@ test('rendered draft-only and retained optional products keep ordinary purchase 
     const html = await renderTheme(t, mode, true);
     const page = await browserFixture(t);
     await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-      route.fulfill({ json: { productId: '111', configured: false } }),
+      route.fulfill(eligibilityAnswer(route.request().url(), () => false)),
     );
     const checked = page.waitForResponse((response) => response.url().includes('/eligibility?'));
     await page.evaluate(
@@ -352,7 +359,7 @@ test('Shopify localization redirect keeps required purchase controls hidden and 
       return route.fulfill({ json: { items: [], attributes: {}, currency: market.currency } });
     });
     await page.route(`${origin}${root}/apps/insignia/v1/eligibility?*`, (route) =>
-      route.fulfill({ json: { productId: '222', configured: false } }),
+      route.fulfill(eligibilityAnswer(route.request().url(), () => false)),
     );
     await page.route(`${origin}${root}/apps/insignia/v1/config?*`, (route) => {
       const { searchParams } = new URL(route.request().url());

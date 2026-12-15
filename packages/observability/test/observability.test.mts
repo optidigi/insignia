@@ -1461,3 +1461,44 @@ test('a lost pooled connection logs only its pool, error class and code, and nev
   assert.doesNotThrow(() => databasePoolErrorReporter(logger, 'unlisted' as never)(new Error('x')));
   assert.doesNotMatch(output, /SECRET/);
 });
+
+test('products left out of a batched eligibility answer log only the error class, site and counts', () => {
+  let output = '';
+  const { logger } = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk;
+        callback();
+      },
+    }),
+  });
+  logger.warn('buyer_eligibility_products_failed', {
+    eligibilityFailure: {
+      ...describeUnexpectedError(new TypeError('shop SECRET product 123')),
+      failedProducts: 2,
+      products: 24,
+    },
+  });
+  const entry = parseRecord(lastLine(output));
+  assert.deepEqual(entry, {
+    level: 40,
+    time: entry.time,
+    event: 'buyer_eligibility_products_failed',
+    errorClass: 'TypeError',
+    ...(entry.errorSite === undefined ? {} : { errorSite: entry.errorSite }),
+    failedProducts: 2,
+    products: 24,
+  });
+  for (const invalid of [
+    undefined,
+    { errorClass: 'Error', failedProducts: 0, products: 24 },
+    { errorClass: 'Error', failedProducts: 3, products: 2 },
+    { errorClass: 'Error', failedProducts: 1.5, products: 2 },
+    { errorClass: 'shop SECRET failed', failedProducts: 1, products: 2 },
+  ])
+    assert.throws(
+      () => logger.warn('buyer_eligibility_products_failed', { eligibilityFailure: invalid as never }),
+      /Invalid eligibility failure diagnostic/,
+    );
+  assert.doesNotMatch(output, /SECRET|product 123/);
+});

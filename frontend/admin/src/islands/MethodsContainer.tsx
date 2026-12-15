@@ -99,7 +99,7 @@ function MethodsContainer() {
         if (cursor) query.set('cursor', cursor);
         const page = productPage.parse(await read(`/api/admin/products?${query}`));
         for (const item of page.products) {
-          if (productIds.has(item.id)) throw new Error('Product catalogue changed during pagination');
+          if (productIds.has(item.id)) throw new Error('Product catalog changed during pagination');
           productIds.add(item.id);
           if (item.configurationSummary.state !== 'not_configured' && item.methodSetup === undefined)
             throw new Error('Product method setup unavailable');

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { Liquid } from 'liquidjs';
 import { type Browser, chromium, type Page } from 'playwright';
-import { createStorefrontTestServer, serverPort } from './support.mts';
+import { createStorefrontTestServer, eligibilityAnswer, serverPort } from './support.mts';
 
 /**
  * Manual Customise block + app embed: the native purchase controls the embed script hides are already hidden at
@@ -91,10 +91,9 @@ async function open(browser: Browser, origin: string, body: string): Promise<Pag
     }).observe({ type: 'layout-shift', buffered: true });
   });
   await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [] } }));
-  await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
-    const id = new URL(route.request().url()).searchParams.get('productId');
-    return route.fulfill({ json: { productId: id, configured: false } });
-  });
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
+    route.fulfill(eligibilityAnswer(route.request().url(), () => false)),
+  );
   // The theme page arrives without the Insignia script, as on a slow storefront; the test loads it later.
   await page.route(`${origin}/product`, (route) => route.fulfill({ contentType: 'text/html', body }));
   await page.goto(`${origin}/product`);

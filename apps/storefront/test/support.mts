@@ -73,6 +73,17 @@ async function dependencyOptimizerSettled(server: ViteDevServer): Promise<void> 
   }
 }
 
+/** The products one storefront eligibility request asks about: its `productIds` list, comma-separated. */
+export function eligibilityIds(url: string): string[] {
+  return new URL(url).searchParams.get('productIds')?.split(',') ?? [];
+}
+/** A batched eligibility answer (`route.fulfill` options) for every product the request at `url` asks about. */
+export function eligibilityAnswer(url: string, configured: (productId: string) => boolean) {
+  return {
+    json: { products: eligibilityIds(url).map((productId) => ({ productId, configured: configured(productId) })) },
+  };
+}
+
 export function required<T>(value: T | null | undefined): T {
   assert(value !== null && value !== undefined, 'Missing test fixture or observed value');
   return value;

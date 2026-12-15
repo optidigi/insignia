@@ -59,6 +59,8 @@ export const customerWordingLabels = {
   'customer:chrome.preparingQuote': 'settings:translations.fields.customer_chrome_preparingQuote',
   'customer:chrome.openingCart': 'settings:translations.fields.customer_chrome_openingCart',
   'customer:chrome.viewCart': 'settings:translations.fields.customer_chrome_viewCart',
+  'customer:chrome.designerTitle': 'settings:translations.fields.customer_chrome_designerTitle',
+  'customer:chrome.designerTitleGeneric': 'settings:translations.fields.customer_chrome_designerTitleGeneric',
   'customer:chrome.fromPrice': 'settings:translations.fields.customer_chrome_fromPrice',
   'customer:chrome.perItem': 'settings:translations.fields.customer_chrome_perItem',
   'customer:chrome.fullProduct': 'settings:translations.fields.customer_chrome_fullProduct',

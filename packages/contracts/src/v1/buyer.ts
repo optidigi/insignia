@@ -157,6 +157,15 @@ export const BuyerEligibilitySchema = z.strictObject({
   /** False: the product has no effective required publication and keeps its theme purchase controls. */
   configured: z.boolean(),
 });
+/** Most products one eligibility request may name (`productIds`); a page with more sends more requests. */
+export const BUYER_ELIGIBILITY_BATCH_MAX = 50;
+/**
+ * One page's products in one request, in the order asked. A product whose read failed is left out: a client treats a
+ * missing answer as unknown (never as ordinary). At least one product is answered; otherwise the request fails.
+ */
+export const BuyerEligibilityBatchSchema = z.strictObject({
+  products: z.array(BuyerEligibilitySchema).min(1).max(BUYER_ELIGIBILITY_BATCH_MAX),
+});
 export const BuyerConfigSchema = z.strictObject({
   version: z.literal('m7-config-v1'),
   productId: z.string().regex(/^[1-9][0-9]{0,19}$/),
@@ -294,7 +303,10 @@ export const BuyerDesignRestorationSchema = BuyerDesignResultSchema.extend({
 });
 /** The browser and HTTP composition share these versioned JSON boundaries. Geometry is validated by the visualizer. */
 export function parseBuyerResponse(route: string, value: unknown): unknown {
-  if (route === 'eligibility') return BuyerEligibilitySchema.parse(value);
+  if (route === 'eligibility')
+    return value !== null && typeof value === 'object' && 'products' in value
+      ? BuyerEligibilityBatchSchema.parse(value)
+      : BuyerEligibilitySchema.parse(value);
   if (route === 'config') return BuyerConfigSchema.parse(value);
   if (route === 'sessions') return BuyerSessionSchema.parse(value);
   if (route === 'quote-proposals') return BuyerProposalSchema.parse(value);

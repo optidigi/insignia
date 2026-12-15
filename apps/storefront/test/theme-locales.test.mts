@@ -27,6 +27,16 @@ test('every theme storefront locale has exactly the English keys', async () => {
   for (const file of files) assert.deepEqual([...(await catalog(file)).keys()].sort(), source, file);
 });
 
+test('English theme copy uses US spelling, and the default Customize label is the US one', async () => {
+  // The English UI catalogs say "Customize", "color" and "customization"; the theme copy must match them.
+  const british = /\b(customis|personalis|colour|catalogue|cancell(?!ation))/i;
+  for (const file of ['en.default.json', 'en.default.schema.json']) {
+    const offending = [...(await catalog(file))].filter(([, text]) => british.test(text));
+    assert.deepEqual(offending, [], file);
+  }
+  assert.equal((await catalog('en.default.json')).get('insignia.customise'), 'Customize');
+});
+
 test('German theme copy addresses the buyer and the merchant formally (Sie)', async () => {
   const informal = /\b(du|dich|dir|dein(e|en|em|er|es)?)\b/i;
   for (const file of ['de.json', 'de.schema.json']) {

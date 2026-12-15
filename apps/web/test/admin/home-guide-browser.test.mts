@@ -299,8 +299,8 @@ test('Home order tiles say that test orders count and cancelled orders do not, i
 }, async (t) => {
   const expected: Record<string, [string, string]> = {
     en: [
-      'Orders containing at least one Insignia design. Test orders are counted; cancelled orders are not.',
-      'Total quantity of customized items ordered. Test orders are counted; cancelled orders are not.',
+      'Orders containing at least one Insignia design. Test orders are counted; canceled orders are not.',
+      'Total quantity of customized items ordered. Test orders are counted; canceled orders are not.',
     ],
     nl: [
       'Bestellingen met ten minste één Insignia-ontwerp. Testbestellingen tellen mee; geannuleerde bestellingen niet.',

@@ -53,7 +53,7 @@
       "downloadUnavailable": "Download unavailable. Retry to prepare a fresh sheet."
     },
     "warnings": {
-      "orderCancelled": "Hold: order cancelled",
+      "orderCancelled": "Hold: order canceled",
       "paymentReview": "Hold: check payment and refund records in Shopify",
       "testOrder": "Test order: this sheet is for testing",
       "testStatusUnknown": "Hold: test status unknown",
@@ -180,7 +180,7 @@
     "orderErrorNotes": "{{warning}}.",
     "checkBeforeProduction": "Check before production: {{warning}}.",
     "warnings": {
-      "orderCancelled": "Check before production: order cancelled.",
+      "orderCancelled": "Check before production: order canceled.",
       "paymentReview": "Check before production: check payment and refund records in Shopify.",
       "testStatusUnknown": "Check before production: test status unknown.",
       "orderDetailsUnverified": "Check before production: order details need verification in Shopify.",
@@ -233,7 +233,7 @@
       "notProductionApproval": "This archive is not production approval. Check the production sheet and order holds.",
       "orderSummary": "{{orderName}} · {{financialStatus}}{{testTag}}{{cancelledTag}}",
       "testTag": " · TEST ORDER",
-      "cancelledTag": " · CANCELLED",
+      "cancelledTag": " · CANCELED",
       "orderException": "Order needs review: {{exceptionCode}}",
       "entry": "{{orderName}} | {{designName}} | {{placementName}}\n{{fileStatus}}"
     }
