@@ -5,7 +5,8 @@ export type CredentialKeyRing = {
   keys: Readonly<Record<string, Uint8Array>>;
 };
 
-export type TokenKind = 'access' | 'refresh';
+/** `storefront`: the installation's Storefront API token (#962), sealed with version '0' (it has no credential version). */
+export type TokenKind = 'access' | 'refresh' | 'storefront';
 
 export class MissingCredentialKeyError extends Error {
   constructor() {

@@ -303,6 +303,19 @@ async function otherRecentRefusals(tx: Transaction<Database>, shopId: string, no
   return Number(others.rows[0]?.shops ?? 0);
 }
 
+/** The grant `storefrontAccessTokenCreate` needs to delegate product reads to a Storefront token (#962). */
+const STOREFRONT_GRANT = 'unauthenticated_read_product_listings';
+/** The Storefront token is not versioned with the Admin pair; its envelope binds this fixed version. */
+const STOREFRONT_ENVELOPE_VERSION = '0';
+export type StorefrontTokenRecord = {
+  /** The stored scopes (from the last exchange or refresh) include STOREFRONT_GRANT. */
+  granted: boolean;
+  /** Null when none is stored or its envelope cannot be opened with the current key ring. */
+  token: string | null;
+  /** The stored envelope as read: pass it back to `replaceStorefrontToken` as its compare-and-set value. */
+  expected: unknown;
+};
+
 export function createShopCredentialRepository(database: Kysely<Database>, keys?: CredentialKeyRing) {
   async function readUsable(input: CredentialIdentity & { minimumRemainingMs: number }) {
     if (
@@ -347,6 +360,39 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
         credentialVersion: pair.credential_version,
       };
     return null;
+  }
+  /**
+   * #962: the installation's Storefront token and whether the shop has granted its scope, for the exact active
+   * installation generation (null otherwise, or when it has no credential row or a revoked one).
+   */
+  async function readStorefrontToken(input: CredentialIdentity): Promise<StorefrontTokenRecord | null> {
+    const result = await sql<{ scopes: string | null; storefront_envelope: unknown }>`
+      SELECT c.scopes, c.storefront_envelope
+      FROM shop_credentials c
+      JOIN shops s ON s.shop_id=c.shop_id AND s.current_generation=c.installation_generation
+      JOIN installation_generations i ON i.shop_id=c.shop_id AND i.generation=c.installation_generation
+      WHERE c.shop_id=${input.shopId} AND c.installation_generation=${input.installationGeneration}::bigint
+        AND i.deactivated_at IS NULL AND c.state<>'revoked'`.execute(database);
+    const row = result.rows[0];
+    if (!row) return null;
+    const expected = row.storefront_envelope ?? null;
+    let token: string | null = null;
+    if (expected !== null)
+      try {
+        token = openCredential(
+          keys,
+          input.shopId,
+          input.installationGeneration,
+          STOREFRONT_ENVELOPE_VERSION,
+          'storefront',
+          expected,
+        );
+      } catch {
+        // A retired key or a damaged envelope: the caller creates a new token and replaces this one.
+        token = null;
+      }
+    const granted = (row.scopes ?? '').split(',').some((scope) => scope.trim() === STOREFRONT_GRANT);
+    return { granted, token, expected };
   }
   return {
     readUsable,
@@ -936,6 +982,44 @@ export function createShopCredentialRepository(database: Kysely<Database>, keys?
             .executeTakeFirstOrThrow();
           return 'reauth_required';
         });
+    },
+
+    readStorefrontToken,
+
+    /**
+     * #962: stores (or with null clears) the Storefront token if the stored envelope still equals `expected` and
+     * the installation is active. It changes no other column: not `updated_at`, which the refresh claim and the
+     * #790/#912 markers read, and not `credential_version`.
+     */
+    async replaceStorefrontToken(
+      input: CredentialIdentity & { token: string | null; expected: unknown },
+    ): Promise<'stored' | 'changed' | 'inactive'> {
+      const envelope =
+        input.token === null
+          ? null
+          : JSON.stringify(
+              sealCredential(
+                keys,
+                input.shopId,
+                input.installationGeneration,
+                STOREFRONT_ENVELOPE_VERSION,
+                'storefront',
+                input.token,
+              ),
+            );
+      const expected = input.expected === null || input.expected === undefined ? null : JSON.stringify(input.expected);
+      // One statement: a concurrent revocation holds the row lock, and the re-checked row is then `revoked`.
+      const updated = await sql<{ shop_id: string }>`
+        UPDATE shop_credentials c SET storefront_envelope=${envelope}::jsonb
+        FROM shops s, installation_generations i
+        WHERE c.shop_id=${input.shopId} AND c.installation_generation=${input.installationGeneration}::bigint
+          AND s.shop_id=c.shop_id AND s.current_generation=c.installation_generation
+          AND i.shop_id=c.shop_id AND i.generation=c.installation_generation AND i.deactivated_at IS NULL
+          AND c.state<>'revoked'
+          AND c.storefront_envelope IS NOT DISTINCT FROM ${expected}::jsonb
+        RETURNING c.shop_id`.execute(database);
+      if (updated.rows.length === 1) return 'stored';
+      return (await readStorefrontToken(input)) ? 'changed' : 'inactive';
     },
 
     async metadata(input: CredentialIdentity) {

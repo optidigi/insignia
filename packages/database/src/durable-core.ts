@@ -70,6 +70,7 @@ import {
   type CredentialIdentity,
   createShopCredentialRepository,
   type ExpiringOfflinePair,
+  type StorefrontTokenRecord,
 } from './repositories/shop-credentials.js';
 import {
   createShopifyWebhookRepository,
@@ -437,6 +438,12 @@ export interface DurableCore {
     markAccessRejected(
       input: CredentialIdentity & { credentialVersion: string },
     ): Promise<'marked' | 'reauth_required' | 'held' | 'stale' | 'inactive'>;
+    /** #962: the Storefront token (sealed on the credential row) and whether its scope is granted. */
+    readStorefrontToken(input: CredentialIdentity): Promise<StorefrontTokenRecord | null>;
+    /** #962: compare-and-set on the stored envelope; changes no other credential column. */
+    replaceStorefrontToken(
+      input: CredentialIdentity & { token: string | null; expected: unknown },
+    ): Promise<'stored' | 'changed' | 'inactive'>;
     metadata(input: CredentialIdentity): Promise<
       | {
           shop_id: string;

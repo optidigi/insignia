@@ -48,6 +48,7 @@ export type {
   CredentialAcquire,
   CredentialIdentity,
   ExpiringOfflinePair,
+  StorefrontTokenRecord,
 } from './repositories/shop-credentials.js';
 export {
   ShopifyDeliveryConflictError,

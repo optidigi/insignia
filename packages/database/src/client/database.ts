@@ -146,6 +146,8 @@ interface ShopCredentialsTable {
   refresh_claim_until: NullableTimestamp;
   /** #912: when a 401 forced this version's refresh, or when a forced refresh stored this version. */
   forced_refresh_at: NullableTimestamp;
+  /** #962: the sealed Storefront API access token, or null (the buyer path then keeps the Admin check). */
+  storefront_envelope: Generated<Json | null>;
   created_at: GeneratedTimestamp;
   updated_at: GeneratedTimestamp;
 }
