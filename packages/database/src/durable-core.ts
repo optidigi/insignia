@@ -200,7 +200,10 @@ export interface DurableCore {
     } | null>;
   };
   readonly inbox: InboxRepository<DurableTransaction>;
-  readonly outbox: OutboxRepository<DurableTransaction>;
+  readonly outbox: OutboxRepository<DurableTransaction> & {
+    /** #963: erases up to `limit` (1-100) outbox payloads past purge_after; returns how many it erased. */
+    eraseExpiredPayloads(limit: number): Promise<number>;
+  };
   readonly configs: {
     listSelectedForMethod(
       transaction: DurableTransaction,
@@ -731,6 +734,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       add: async (handle, event) => outbox.add(resolve(handle), event),
       claim: (shopId, now, owner, until, limit) => outbox.claim(shopId, now, owner, until, limit),
       acknowledge: (shopId, id, owner, attempt) => outbox.acknowledge(shopId, id, owner, attempt),
+      eraseExpiredPayloads: (limit) => outbox.eraseExpiredPayloads(limit),
     },
     configs: {
       listSelectedForMethod: (tx, shopId, methodId, lock = false) =>
