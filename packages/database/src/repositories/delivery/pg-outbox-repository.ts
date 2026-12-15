@@ -250,4 +250,16 @@ export class PgOutboxRepository implements OutboxRepository<Transaction<Database
       return 'acknowledged';
     });
   }
+
+  /**
+   * Retention expiry through the database clock and an EXECUTE-only capability (#963): clears the payload
+   * of up to `limit` rows whose purge_after has passed and marks them erased. Rows, state and leases stay.
+   */
+  async eraseExpiredPayloads(limit: number): Promise<number> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError('Invalid outbox expiry limit');
+    const result = await sql<{ erased: number }>`SELECT public.expire_outbox_payloads(${limit}) AS erased`.execute(
+      this.database,
+    );
+    return result.rows[0]?.erased ?? 0;
+  }
 }

@@ -102,6 +102,11 @@ export function createWorkerReconciliation(input: {
       errorClass: 'BUYER_PAYLOAD_CLEANUP_UNAVAILABLE',
       run: () => input.core.buyers?.cleanupDue(100),
     },
+    // #963: outbox payloads past purge_after, 100 per pass through an EXECUTE-only database function.
+    {
+      errorClass: 'OUTBOX_PAYLOAD_EXPIRY_UNAVAILABLE',
+      run: () => input.core.outbox.eraseExpiredPayloads(100),
+    },
     {
       errorClass: 'SHOP_PRIVACY_FINALIZATION_UNAVAILABLE',
       run: async () => {
