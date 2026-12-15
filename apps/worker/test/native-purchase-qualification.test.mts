@@ -86,6 +86,7 @@ test('observed native origin binds only the closed release profile and validated
 });
 
 for (const [releaseProfile, expectedVersion] of [
+  ['prod-staging10-bc27d511-20261215', '1296795500545'],
   ['prod-staging9-3b5f199e-20261214', '1295624372225'],
   ['prod-staging8-959c9972-20261214', '1295160803329'],
   ['prod-staging7-b9374691-20261213', '1293466009601'],

@@ -26,6 +26,9 @@ import productionStaging8Binding from '../../deployment/m5-runtime/prod-staging8
 import productionStaging9Binding from '../../deployment/m5-runtime/prod-staging9-3b5f199e-20261214-release-binding.json' with {
   type: 'json',
 };
+import productionStaging10Binding from '../../deployment/m5-runtime/prod-staging10-bc27d511-20261215-release-binding.json' with {
+  type: 'json',
+};
 import { ACCEPTED_SHOPIFY_API_VERSIONS } from '../../packages/application/src/shopify/api-version.ts';
 import {
   SHOPIFY_APPS as RUNTIME_SHOPIFY_APPS,
@@ -852,6 +855,51 @@ test('the production Staging 5 candidate binds its own version and Function modu
       production.versionId,
     ),
   );
+});
+
+test('the production Staging 10 candidate keeps the production Staging 9 app, grants and Function modules', () => {
+  const name = 'prod-staging10-bc27d511-20261215';
+  const previous = releaseProfile('prod-staging9-3b5f199e-20261214');
+  const production = releaseProfile(name);
+  assert.deepEqual(production, { ...previous, versionId: '1296795500545' });
+  assert.equal(production.functions, previous.functions);
+  assert.equal(production.functions, FUNCTION_BUILDS.productionStaging8Functions);
+  // Shopify kept both Function modules: the binding records the same IDs and Function source as Staging 9's.
+  assert.deepEqual(productionStaging10Binding.functionModuleIds, productionStaging9Binding.functionModuleIds);
+  assert.equal(productionStaging10Binding.functionsSourceCommit, production.functions.sourceCommit);
+  assert.equal(productionStaging10Binding.versionId, production.versionId);
+  assert.equal(productionStaging10Binding.activeVersionIdAtObservation, previous.versionId);
+  assert.notEqual(productionStaging10Binding.moduleHash, productionStaging9Binding.moduleHash);
+  // #962: the new required scope is not a profile grant; the collector admits it as optional either way.
+  assert(!production.grants.includes('unauthenticated_read_product_listings'));
+  assert.deepEqual(resolveRuntimeReleaseProfile(name), {
+    ...resolveRuntimeReleaseProfile('prod-staging9-3b5f199e-20261214'),
+    name,
+    activeVersionRef: '1296795500545',
+  });
+  assertProfileAppIdentity(production, {
+    SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId,
+    INSIGNIA_SHOPIFY_APP_ID: '429028933633',
+  });
+  assert.throws(
+    () => assertProfileAppIdentity(production, { SHOPIFY_CLIENT_ID: SHOPIFY_APPS.staging.appClientId }),
+    /release_profile_app_mismatch/,
+  );
+  const request = {
+    requestId: randomUUID(),
+    binding: {
+      shopId: 'synthetic-tenant',
+      installationGeneration: '1',
+      appClientId: production.app.appClientId,
+      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+      authorizationEpoch: 0,
+      externalInstallationId: 'gid://shopify/AppInstallation/321',
+    },
+    expectedActiveAppVersionRef: production.versionId,
+    deadlineMs: Date.now() + 60_000,
+  };
+  assert.deepEqual(parseReleaseVerificationRequest(request, production.versionId), request);
+  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
 });
 
 test('the production Staging 9 candidate keeps the production Staging 8 app, grants and Function modules', () => {

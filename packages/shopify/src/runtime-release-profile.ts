@@ -1,6 +1,7 @@
 /** Deployment selects a closed reviewed target, never release authority.
  * Every consumer still independently reads and qualifies trusted release evidence. */
 export type RuntimeReleaseProfileName =
+  | 'prod-staging10-bc27d511-20261215'
   | 'prod-staging9-3b5f199e-20261214'
   | 'prod-staging8-959c9972-20261214'
   | 'prod-staging7-b9374691-20261213'
@@ -94,7 +95,16 @@ export const SHOPIFY_APPS = Object.freeze({
 } satisfies Record<string, ShopifyAppIdentity>);
 const PRODUCTION_APP = SHOPIFY_APPS.production;
 const profiles = Object.freeze({
-  /** Inactive production version `prod-staging9-3b5f199e-20261214`: the Staging 9 theme extension (main 3b5f199e,
+  /** Inactive production version `prod-staging10-bc27d511-20261215`: the Staging 10 theme extension (main bc27d511,
+   * #1022 US spelling, Designer frame title, batched eligibility, per-language Designer chunks) and the required scope
+   * `unauthenticated_read_product_listings` (#962) on the production app; Functions and their module IDs unchanged. */
+  'prod-staging10-bc27d511-20261215': Object.freeze({
+    name: 'prod-staging10-bc27d511-20261215' as const,
+    activeVersionRef: '1296795500545',
+    functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
+    app: PRODUCTION_APP,
+  }),
+  /** Production version `prod-staging9-3b5f199e-20261214`: the Staging 9 theme extension (main 3b5f199e,
    * #995 Designer wording, #1003 too-large-to-check copy, #1005 later embed start) on the production app; Functions,
    * their module IDs and app configuration unchanged. */
   'prod-staging9-3b5f199e-20261214': Object.freeze({
