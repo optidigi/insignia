@@ -128,12 +128,14 @@ export function createBuyerServices(input: {
     scope: { shopId: string; installationGeneration: string },
     context: { country: string; marketId: string; currency: string },
   ): Promise<void>;
-  /** Late readiness only; full catalog remains the presentation/restore contract. */
+  /** Late readiness only; full catalog remains the presentation/restore contract. With the buyer's country it
+   * answers for that country's Market when Shopify can (#962), otherwise shop-wide. */
   availability?(
     scope: { shopId: string; installationGeneration: string },
     productId: string,
     variantIds: readonly string[],
     phase?: 'final',
+    context?: { country: string },
   ): Promise<{ variants: readonly { id: string; available: boolean }[] }>;
   previewImages?: FrozenPreviewReader;
   /** Background release-evidence refresh hint; never awaited and never issuance authority. */
@@ -173,7 +175,7 @@ export function createBuyerServices(input: {
       now: clock,
     });
   }
-  async function assertAvailable(scope: BuyerScope, groups: BuyerDesiredGroup[]) {
+  async function assertAvailable(scope: BuyerScope, groups: BuyerDesiredGroup[], country: string) {
     for (const productId of new Set(groups.map((group) => group.productId))) {
       const selectedIds = [
         ...new Set(
@@ -183,7 +185,7 @@ export function createBuyerServices(input: {
         ),
       ];
       const current = input.availability
-        ? await input.availability(scope, productId, selectedIds)
+        ? await input.availability(scope, productId, selectedIds, undefined, { country })
         : await input.catalog(scope, productId);
       const available = new Map(current.variants.map((variant) => [variant.id, variant.available]));
       if (
@@ -212,7 +214,7 @@ export function createBuyerServices(input: {
     if (result.status === 'rejected') throw result.reason;
     return result.value;
   }
-  function checkedPorts(scope: BuyerScope, groups: BuyerDesiredGroup[]): BuyerQuotePorts {
+  function checkedPorts(scope: BuyerScope, groups: BuyerDesiredGroup[], country: string): BuyerQuotePorts {
     const ports = input.ports({ ...scope, kind: 'guest' });
     const observe = async (target: {
       quote: Parameters<QuoteAuthorityPorts['readiness']['assertReady']>[0]['quote'];
@@ -228,7 +230,7 @@ export function createBuyerServices(input: {
         // One complete check at once, serial after stock.
         async assertReady(target) {
           await proposalStage('positions', () => validatePositions(scope, groups));
-          await proposalStage('availability', () => assertAvailable(scope, groups));
+          await proposalStage('availability', () => assertAvailable(scope, groups, country));
           await proposalStage('current-readiness', () => ports.readiness.assertReady(target));
         },
         // Acceptance and renewal: stock and provider readiness are observed before the signing fence.
@@ -236,7 +238,7 @@ export function createBuyerServices(input: {
         // (renewal re-validates); the artwork usability read still re-checks artwork state and lifetime.
         observe: (target) =>
           stockFirst(
-            proposalStage('availability', () => assertAvailable(scope, groups)),
+            proposalStage('availability', () => assertAvailable(scope, groups, country)),
             proposalStage('readiness-observe', () => observe(target)),
           ),
       },
@@ -647,7 +649,7 @@ export function createBuyerServices(input: {
     },
     async propose(scope: BuyerScope, body: BuyerDesired) {
       const id = randomUUID(),
-        ports = checkedPorts(scope, body.groups),
+        ports = checkedPorts(scope, body.groups, body.country),
         request = requestFor(scope, body, id);
       // Buyer activity keeps release evidence warm for a later acceptance, off this request's path.
       try {
@@ -662,8 +664,16 @@ export function createBuyerServices(input: {
       await proposalStage('positions', () => validatePositions(scope, body.groups));
       const [prepared, stock] = await Promise.allSettled([
         proposalStage('prepare', () => proposeQuote(request, ports)),
-        proposalStage('availability', () => assertAvailable(scope, body.groups)),
+        proposalStage('availability', () => assertAvailable(scope, body.groups, body.country)),
       ]);
+      // An unsupported country or Market keeps its own explanation (5.1.2): a stock read in that country (#962)
+      // may also deny, and acceptance checks the context before stock too.
+      if (
+        prepared.status === 'rejected' &&
+        prepared.reason instanceof BuyerRejectedError &&
+        prepared.reason.code === 'UNSUPPORTED_MARKET'
+      )
+        throw prepared.reason;
       // Stock denial (sold out, deleted variant) takes precedence, as in acceptance.
       if (stock.status === 'rejected') throw stock.reason;
       if (prepared.status === 'rejected') throw prepared.reason;
@@ -756,7 +766,7 @@ export function createBuyerServices(input: {
       const proposal = await store.getProposal(scope, id, clock(), true);
       if (!proposal || proposal.materialHash !== body.hash) return review();
       const request = { ...(proposal.request as QuoteRequest), idempotencyKey: key },
-        ports = checkedPorts(scope, desired(request));
+        ports = checkedPorts(scope, desired(request), request.country);
       await store.reserveCommand(scope, { ...command, now: clock() });
       const unchanged = (quote: Parameters<QuoteAuthorityPorts['authorization']['issue']>[0]['quote']) => {
         if (+clock() >= +proposal.expiresAt || materialHash(quote) !== proposal.materialHash)
@@ -842,7 +852,7 @@ export function createBuyerServices(input: {
       const parsed = BuyerDesiredGroupsSchema.safeParse(desired(owned.request as QuoteRequest));
       if (!parsed.success) return review();
       const groups = parsed.data;
-      const ports = checkedPorts(scope, groups),
+      const ports = checkedPorts(scope, groups, body.country),
         request = requestFor(
           scope,
           { country: body.country, marketId: body.marketId, capacity: body.capacity, groups },

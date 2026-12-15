@@ -928,10 +928,12 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
                 assert.equal(response.headers.get('Strict-Transport-Security'), 'max-age=31536000');
                 assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
                 assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
-                if (path === acceptPath) assert.equal(response.headers.get('X-Insignia-Request-Id'), failure.requestId);
+                // Acceptance and, since #962, renewal both carry the timing line's request id.
+                assert.equal(response.headers.get('X-Insignia-Request-Id'), failure.requestId);
               });
             }
-            assert.deepEqual(timingOutcomes, ['success', 'failure', 'failure']);
+            // The open acceptance, then the four refused requests: renewals log timing too (#962).
+            assert.deepEqual(timingOutcomes, ['success', 'failure', 'failure', 'failure', 'failure']);
           },
         );
 
@@ -2267,4 +2269,312 @@ test('an archived or deleted product is unavailable and a throttled catalog read
       name: 'ShopifyAdminUnavailableError',
     });
   }
+});
+
+/** #962: a proposal whose only successful provider read is the stock read, which takes precedence (#336). */
+function marketProposalFixture(options: { storefront?: (url: string, init: RequestInit) => Response } = {}) {
+  const { input } = catalogFixture();
+  const scope = { shopId: 'tenant', installationGeneration: '1', ownerHash: 'f'.repeat(64) };
+  const hash = 'a'.repeat(64);
+  const config: PublishedConfig = {
+    version: 'm2-published-config-v1',
+    shopId: 'tenant',
+    productId: '111',
+    revisionId: 'revision',
+    revisionContentHash: hash,
+    shopCurrency: 'USD',
+    methods: [{ id: 'print' }],
+    placements: [{ id: 'front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: false }],
+    productionOptions: [],
+    pricingRules: [],
+  };
+  input.core.acceptedQuotes.getEffective = async () => ({ config, configId: 'config', operationId: 'publication' });
+  const adminStock: (readonly string[])[] = [];
+  input.readVariantAvailability = async (target) => {
+    adminStock.push(target.variantIds);
+    return {
+      ...target,
+      observedAt: input.clock().toISOString(),
+      freshUntil: new Date(+input.clock() + 30000).toISOString(),
+      variants: target.variantIds.map((id) => ({ id, available: true })),
+    };
+  };
+  input.fetchImpl = async (url, init) => {
+    if (String(url) === 'https://buyer.myshopify.com/api/2026-10/graphql.json')
+      return required(options.storefront)(String(url), required(init));
+    const body = record(JSON.parse(text(required(init).body)));
+    if (text(body.query).includes('InsigniaAvailabilityProduct'))
+      return Response.json({
+        data: {
+          product: {
+            id: 'gid://shopify/Product/111',
+            status: 'ACTIVE',
+            variants: { nodes: [{ id: 'gid://shopify/ProductVariant/222' }], pageInfo: { hasNextPage: false } },
+          },
+        },
+      });
+    // Pricing and Market reads fail: only stock decides these proposals.
+    return new Response('{}', { status: 503 });
+  };
+  const desired = {
+    country: 'NL',
+    marketId: '42',
+    capacity: { ordinaryLineCount: 0, inputBytes: 100 },
+    groups: [
+      {
+        productId: '111',
+        configRevisionId: 'revision',
+        revisionContentHash: hash,
+        design: {
+          placements: [
+            {
+              placementId: 'front',
+              methodId: 'print',
+              stepId: 'small',
+              artwork: { kind: 'revision' as const, revisionId: 'original-art' },
+            },
+          ],
+          options: [],
+        },
+        variants: [{ variantId: '222', quantity: 1 }],
+      },
+    ],
+  };
+  return { input, scope, desired, adminStock };
+}
+
+test("a proposal reads the variant's availability in the buyer's country before quoting (#962)", async () => {
+  const { input, scope, desired, adminStock } = marketProposalFixture();
+  const marketReads: unknown[] = [];
+  input.readMarketAvailability = async (target, access) => {
+    marketReads.push({ target, shopDomain: access.shopDomain });
+    return {
+      ...target,
+      observedAt: input.clock().toISOString(),
+      freshUntil: new Date(+input.clock() + 30000).toISOString(),
+      variants: target.variantIds.map((id) => ({ id, available: false })),
+    };
+  };
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), {
+    name: 'BuyerRejectedError',
+    code: 'REVIEW_REQUIRED',
+  });
+  assert.deepEqual(marketReads, [
+    {
+      target: {
+        shopId: 'tenant',
+        installationGeneration: '1',
+        productId: 'gid://shopify/Product/111',
+        variantIds: ['gid://shopify/ProductVariant/222'],
+        country: 'NL',
+      },
+      shopDomain: 'buyer.myshopify.com',
+    },
+  ]);
+  assert.deepEqual(adminStock, [], 'a Market answer replaces the shop-wide read: one stock read per proposal');
+
+  // No Market answer: the shop-wide Admin check decides exactly as before.
+  input.readMarketAvailability = async () => null;
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
+    assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
+    return true;
+  });
+  assert.deepEqual(adminStock, [['gid://shopify/ProductVariant/222']]);
+
+  // A Market answer is checked like the Admin one: a foreign or stale snapshot is no authority.
+  input.readMarketAvailability = async (target) => ({
+    ...target,
+    installationGeneration: '2',
+    observedAt: input.clock().toISOString(),
+    freshUntil: new Date(+input.clock() + 30000).toISOString(),
+    variants: target.variantIds.map((id) => ({ id, available: true })),
+  });
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), /inventory authority unavailable/);
+});
+
+test('production reads Market availability with the stored Storefront token and falls back on a locked store (#962)', async () => {
+  const storefrontCalls: { country: unknown; token: string | null }[] = [];
+  let answer: (query: string) => Response = () =>
+    Response.json({
+      data: {
+        nodes: [
+          {
+            id: 'gid://shopify/ProductVariant/222',
+            availableForSale: false,
+            product: { id: 'gid://shopify/Product/111' },
+          },
+        ],
+      },
+    });
+  const { input, scope, desired, adminStock } = marketProposalFixture({
+    storefront: (_url, init) => {
+      const body = record(JSON.parse(text(init.body)));
+      storefrontCalls.push({
+        country: record(body.variables).country,
+        token: new Headers(init.headers).get('X-Shopify-Storefront-Access-Token'),
+      });
+      return answer(text(body.query));
+    },
+  });
+  input.core.credentials = {
+    ...input.core.credentials,
+    readStorefrontToken: async (target) => {
+      assert.deepEqual(target, { shopId: 'tenant', installationGeneration: '1' });
+      return { granted: true, token: 'stored-storefront-token', expected: { sealed: true } };
+    },
+    replaceStorefrontToken: async () => {
+      throw new Error('a stored token is not replaced');
+    },
+  };
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), {
+    name: 'BuyerRejectedError',
+    code: 'REVIEW_REQUIRED',
+  });
+  assert.deepEqual(storefrontCalls, [{ country: 'NL', token: 'stored-storefront-token' }]);
+  assert.deepEqual(adminStock, []);
+
+  answer = () =>
+    Response.json(
+      { errors: [{ message: 'Online Store channel is locked.', extensions: { code: 'BAD_REQUEST' } }] },
+      { status: 400 },
+    );
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
+    assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
+    return true;
+  });
+  assert.deepEqual(adminStock, [['gid://shopify/ProductVariant/222']], 'a locked store keeps the Admin check');
+
+  // Storefront throttling is a THROTTLED error on HTTP 200: the Admin check decides, it is not BUSY.
+  answer = () => Response.json({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
+    assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
+    assert.notEqual((error as { code?: string }).code, 'BUSY');
+    return true;
+  });
+  assert.equal(adminStock.length, 2, 'throttling keeps the Admin check');
+
+  // A 403 that is not the locked store is a refused token: replacing it fails here (no creation lease), so the
+  // Admin check decides; and a Storefront outage changes nothing either. Neither refuses the quote by itself.
+  for (const refused of [() => new Response('', { status: 403 }), () => new Response('', { status: 503 })]) {
+    const before: number = adminStock.length;
+    answer = refused;
+    await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
+      assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
+      return true;
+    });
+    assert.equal(adminStock.length, before + 1, 'the Admin check decided');
+  }
+  answer = () => Response.json({ errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] });
+
+  // No node in NL, but one without a country: the buyer's Market does not sell the product.
+  const visible = {
+    id: 'gid://shopify/ProductVariant/222',
+    availableForSale: true,
+    product: { id: 'gid://shopify/Product/111' },
+  };
+  answer = (query) => Response.json({ data: { nodes: [query.includes('@inContext') ? null : visible] } });
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), {
+    name: 'BuyerRejectedError',
+    code: 'REVIEW_REQUIRED',
+  });
+  assert.equal(adminStock.length, 4, 'a product outside the Market is denied without the Admin read');
+
+  // No node either way: the token cannot see the product, so the Admin check decides.
+  answer = () => Response.json({ data: { nodes: [null] } });
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), (error) => {
+    assert.notEqual((error as { code?: string }).code, 'REVIEW_REQUIRED');
+    return true;
+  });
+  assert.equal(adminStock.length, 5, 'a product the token cannot see keeps the Admin check');
+});
+
+test('an unsupported country keeps its explanation when the Market also has no stock (#962, 5.1.2)', async () => {
+  const { input, scope, desired } = marketProposalFixture();
+  const now = input.clock();
+  input.entitlementPolicy = {
+    policyVersion: 'synthetic-flat',
+    maxAgeMs: 300000,
+    plans: [{ planHandle: 'flat', billing: 'recurring-only', policyId: 'lean', features: [] }],
+  };
+  input.readSubscription = async () => ({
+    schemaVersion: 'm4-active-subscription-v1',
+    sourceApiVersion: '2026-07',
+    appId: 'gid://shopify/App/7',
+    shopId: 'gid://shopify/Shop/9',
+    observedAt: now.toISOString(),
+    active: true,
+    billingPeriod: 'EVERY_30_DAYS',
+    cancelAtEndOfCycle: false,
+    trialEndsAt: new Date(+now + 86400000).toISOString(),
+    currentBillingCycle: null,
+    pendingUpdate: null,
+    items: [
+      {
+        handle: 'flat',
+        price: { kind: 'flat', providerTypename: 'FlatRatePrice', active: false, currency: 'USD', amount: '49.99' },
+        discount: null,
+        usage: null,
+      },
+    ],
+  });
+  input.core.tenants.getActiveProviderScope = async () => ({
+    shopId: 'tenant',
+    installationGeneration: '1',
+    shopifyShopId: '9',
+    shopDomain: 'buyer.myshopify.com',
+  });
+  const stockOnly = required(input.fetchImpl);
+  input.fetchImpl = async (url, init) => {
+    const query = text(record(JSON.parse(text(required(init).body))).query);
+    if (query.includes('InsigniaShopContext'))
+      return Response.json({
+        data: { shop: { id: 'gid://shopify/Shop/9', currencyCode: 'USD', ianaTimezone: 'UTC' } },
+      });
+    if (query.includes('LeanPrimaryMarket'))
+      return Response.json(
+        {
+          data: {
+            shop: { id: 'gid://shopify/Shop/9', currencyCode: 'USD' },
+            primaryMarket: {
+              id: 'gid://shopify/Market/42',
+              status: 'ACTIVE',
+              conditions: {
+                regionsCondition: {
+                  regions: {
+                    nodes: [{ __typename: 'MarketRegionCountry', code: 'US' }],
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  },
+                },
+              },
+            },
+          },
+        },
+        { headers: { 'x-shopify-api-version': '2026-10' } },
+      );
+    if (query.includes('contextualPricing'))
+      return Response.json({
+        data: {
+          nodes: [
+            {
+              __typename: 'ProductVariant',
+              id: 'gid://shopify/ProductVariant/222',
+              product: { id: 'gid://shopify/Product/111' },
+              contextualPricing: { price: { amount: '10.00', currencyCode: 'USD' } },
+            },
+          ],
+        },
+      });
+    return stockOnly(url, init);
+  };
+  // The buyer's country (NL) is outside the primary Market, and Shopify reports the variant unsellable there.
+  input.readMarketAvailability = async (target) => ({
+    ...target,
+    observedAt: input.clock().toISOString(),
+    freshUntil: new Date(+input.clock() + 30000).toISOString(),
+    variants: target.variantIds.map((id) => ({ id, available: false })),
+  });
+  await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), {
+    name: 'BuyerRejectedError',
+    code: 'UNSUPPORTED_MARKET',
+  });
 });

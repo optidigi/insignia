@@ -642,6 +642,33 @@ test('buyer timing summaries whitelist every nested span and reject unbounded pa
       }),
     /timing/,
   );
+  // #962: why the Market availability branch answered or fell back, and where its token came from.
+  output = '';
+  logger.info('buyer_request_timing', {
+    timing: { ...timing, market: { market: 'not_visible', token: 'created', secret: 'SECRET' } as never },
+  });
+  assert.deepEqual(parseRecord(output.trim()).market, { market: 'not_visible', token: 'created' });
+  output = '';
+  logger.info('buyer_request_timing', { timing: { ...timing, market: { market: 'no_scope' } } });
+  assert.deepEqual(parseRecord(output.trim()).market, { market: 'no_scope' });
+  output = '';
+  logger.info('buyer_request_timing', {
+    timing: { ...timing, market: { market: 'provider_unavailable', token: 'created', seesProducts: false } },
+  });
+  assert.deepEqual(parseRecord(output.trim()).market, {
+    market: 'provider_unavailable',
+    token: 'created',
+    seesProducts: false,
+  });
+  for (const market of [
+    { market: 'SECRET' },
+    { market: 'answered', token: 'SECRET' },
+    { market: 'answered', seesProducts: 'SECRET' },
+  ])
+    assert.throws(
+      () => logger.info('buyer_request_timing', { timing: { ...timing, market: market as never } }),
+      /timing/,
+    );
 });
 
 test('guest artwork timing lines whitelist a bounded vocabulary', () => {

@@ -430,6 +430,7 @@ for (const profile of [
     for (const state of [
       'active',
       'without_optional_grant',
+      'storefront_grant',
       'widened_grant',
       'missing_grant',
       ...(proxy ? ['missing_proxy_grant'] : []),
@@ -456,6 +457,9 @@ for (const profile of [
                     ...(proxy ? ['read_app_proxy', 'write_app_proxy'] : []),
                     ...(lean && state !== 'missing_markets_grant' ? ['read_markets'] : []),
                     ...(state === 'widened_grant' ? ['write_orders'] : []),
+                    // #962: a store whose staff accepted the Storefront scope keeps verifying, as does one that
+                    // has not yet (every other state).
+                    ...(state === 'storefront_grant' ? ['unauthenticated_read_product_listings'] : []),
                   ],
         };
       };
@@ -471,7 +475,7 @@ for (const profile of [
       };
       try {
         const result = await collectFreshTrustedRelease(f.config, f.ports, profile);
-        const ok = ['active', 'without_optional_grant'].includes(state);
+        const ok = ['active', 'without_optional_grant', 'storefront_grant'].includes(state);
         assert.equal(
           result.classification,
           ok ? 'TRUSTED_RELEASE_COLLECT_APPEND_ACK' : 'TRUSTED_RELEASE_COLLECT_STOPPED',

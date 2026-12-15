@@ -167,6 +167,37 @@ After handover, a failed cleanup attempt waits 5 s, doubling to 15 minutes. Each
 
 After the worker change, a failed `orders/create`, `orders/paid`, `orders/updated` or `refunds/create` attempt waits 5 s, doubling to a 15-minute cap (5, 10, 20, 40, 80, 160, 320, 640, 900, 900, 900 s; the 30-second recovery pass rounds the short ones up), for 12 attempts in all instead of 5 back-to-back ones. A pg-boss retry that arrives before the receipt is due completes as `deferred`. Since #794 each webhook job is sent with a 5-second `retryDelay` (the receipt's base), so pg-boss's own backoff (`retryDelay · 2^retryCount`, plus up to that again in jitter) never starts a retry before the receipt is due; the queue row keeps its reviewed 2-second policy, jobs queued before the change keep 2 seconds, and the 30-second recovery pass still takes any receipt a retry missed. When the job's sixth and last queue attempt fails while the receipt has attempts left, the job completes (a warning, not an error) and the recovery pass makes the remaining attempts; a failed job would have marked the receipt's handoff exhausted on the next duplicate delivery. After the 12th failure the receipt stays `failed` with its attempts and failure class and is not retried; recurring discovery reconciles the order and the migration-68 rule decides whether it alerts after payload erasure. Receipts already failed with 5 attempts and still retained get their remaining 7 attempts; on rewrite-dev the only such receipts are the three erased 7 November ones, which are never reselected (checked read-only, 15 Nov 2026). Rollback: the old worker ignores the column; migrate 69 down only after the old worker is back (dropping the column drops its grant).
 
+**Migration 87: Storefront access token (#962).** Staging applies it automatically on the first deploy after the merge. Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it, and only after migration 86 below (the guarded migrator applies the next file only). Follow the migration 83 steps below with these values:
+- Step 2 baseline: expect `86|20261215000200` and `0`.
+- Step 3 checkpoint file: `pre-20261215000300.dump`.
+- Step 4 dry run: `migrate 86 20261215000200 --dry-run`; the row above `(1 row)` must still show `86 | 20261215000200`.
+- Step 5 apply: `migrate 86 20261215000200`; the row above `(1 row)` must show `87 | 20261215000300`.
+- Step 6 read back: use the queries below. The expected `schema_ledger_drift` line names `20261215000300`.
+- Step 7: gate the release on the new ledger as described. Web and worker run this code (web stores and reads the token and takes the creation lease; both clear the token on uninstall and reinstall); the release verifier and inspector only need the columns to exist.
+
+The migration adds three columns to `shop_credentials`: nullable `jsonb` `storefront_envelope`, nullable `timestamptz` `storefront_attempted_at` and `smallint` `storefront_attempts NOT NULL DEFAULT 0`. A constant default is stored in the catalog, so there is no table rewrite, no backfill and no constraint, and no row is touched (a brief `ACCESS EXCLUSIVE` lock on that small table). `storefront_envelope` holds the installation's Storefront API token sealed like the Admin pair (AES-256-GCM envelope with the wrapping key id, bound to shop, generation and kind `storefront`); never plaintext. The other two lease token creation across web processes: one per installation at most every 10 minutes, at most 5 per UTC day. Grants are table-level as for migration 83, so there is no grant delta and the ACL digests stay unchanged. Running images never read or write them. New images need them: the uninstall and new-generation revocations write the envelope, so apply the migration before the new images start. Read back, as the schema owner (never select the envelope itself). Expect `storefront_attempted_at|timestamp with time zone|YES|`, `storefront_attempts|smallint|NO|0`, `storefront_envelope|jsonb|YES|`, then `0`, `0` and no role rows:
+```sql
+SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
+  WHERE table_schema='public' AND table_name='shop_credentials' AND column_name LIKE 'storefront\_%' ORDER BY 1;
+SELECT count(*) FROM shop_credentials WHERE storefront_envelope IS NOT NULL OR storefront_attempts<>0;
+SELECT count(*) FROM pg_attribute WHERE attrelid='public.shop_credentials'::regclass AND attacl IS NOT NULL;
+SELECT rolname FROM pg_roles WHERE has_table_privilege(oid,'public.shop_credentials','UPDATE')
+  AND NOT has_column_privilege(oid,'public.shop_credentials','storefront_envelope','UPDATE');
+```
+
+After the new web image starts, a shop stores a token only once its staff have approved app version 10's `unauthenticated_read_product_listings` and a credential exchange or refresh (at most an hour) has recorded the new scope; until then every proposal keeps the shop-wide Admin check, as before. Count shops with a stored token, granted shops still without one, and shops that used up the day's creation leases, as the schema owner:
+```sql
+SELECT count(*) FILTER (WHERE storefront_envelope IS NOT NULL) AS stored,
+  count(*) FILTER (WHERE storefront_envelope IS NULL
+    AND 'unauthenticated_read_product_listings'=ANY(string_to_array(replace(coalesce(scopes,''),' ',''),','))) AS granted_without,
+  count(*) FILTER (WHERE storefront_attempts>=5
+    AND storefront_attempted_at>=date_trunc('day', now(), 'UTC')) AS capped_today
+FROM shop_credentials WHERE state<>'revoked';
+```
+Whether reads answer or fall back is in the web logs: each proposal, acceptance and renewal `buyer_request_timing` line carries `market` (for example `answered`, `outside_market`, `not_visible`, `channel_locked`, `throttled`, `provider_unavailable`, `budget`) and `token` (`stored`, `reused`, `created`, `create_failed`, `blocked`, ...). The line of the request that created or reused a token also carries `seesProducts`: `false` on a store whose products are published means a token from this app sees no products, and every read then records `not_visible` while the shop-wide check keeps deciding (see #962 in the specification, §8.4).
+
+Rollback: release the previous commit; old images ignore the columns, so the migration can stay. Tokens stored meanwhile stay sealed on their rows and are used again when the new images return; an old image's uninstall leaves the envelope as it was, and the next reinstall or shop erasure removes it. Migrate 87 down through the guarded schema owner only after the old images are back; it drops the columns and with them the stored tokens. Shopify keeps those tokens until the app is uninstalled; when new images return they list them, reuse the newest and delete the rest.
+
 **Migration 86: list and upload-admission indexes (audit 3.4 and 3.5).** Staging applies it automatically on the first deploy after the merge (no manual-apply marker, no grants). Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it, and only after migration 85 below (the guarded migrator applies the next file only). Follow the migration 83 steps below with these values:
 - Step 2 baseline: expect `85|20261215000100` (skip the `attacl` count). Also note the two table sizes, which set how long the index builds hold their write locks: `SELECT 'purchase_orders|'||count(*) FROM purchase_orders; SELECT 'artwork_assets|'||count(*) FROM artwork_assets;`.
 - Step 3 checkpoint file: `pre-20261215000200.dump`.
