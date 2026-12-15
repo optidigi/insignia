@@ -279,6 +279,11 @@ test('operations package relocates with its complete module paths, executable No
     assert(goModules.some((module) => module.startsWith('github.com/lib/pq@')));
     const dbmateFiles = object(notices.map(object).find((value) => value.name === 'dbmate')).licenseFiles;
     assert(Array.isArray(dbmateFiles));
+    assert.match(String(dbmateFiles[2]), /GLIBC-LGPL\.txt$/);
+    assert.match(
+      await readFile(join(artifact, String(dbmateFiles[2])), 'utf8'),
+      /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1/,
+    );
     const goNotices = await readFile(join(artifact, String(dbmateFiles[1])), 'utf8');
     assert.deepEqual(
       goModules.filter((module) => !goNotices.includes(`\n${module} `)),
