@@ -26,9 +26,9 @@ const credential = {
 };
 const credentials = { acquire: async () => credential };
 
-/** An error response with a body that never ends, as a large one would look; records whether it was cancelled. */
+/** An error response with a body that never ends, as a large one would look; counts how many bodies were cancelled. */
 function unread(status: number) {
-  let cancelled = false;
+  let cancelled = 0;
   let calls = 0;
   const fetchImpl = (async () => {
     calls++;
@@ -38,7 +38,7 @@ function unread(status: number) {
           controller.enqueue(new TextEncoder().encode('{"errors":"synthetic"'));
         },
         cancel() {
-          cancelled = true;
+          cancelled++;
         },
       }),
       { status, headers: { 'x-shopify-api-version': '2026-10' } },
@@ -153,6 +153,7 @@ describe.each(Object.entries(transports))('%s', (_name, read) => {
     // A transport that answers a status with an error still does; one that answers null still does.
     expect('error' in outcome ? outcome.error : outcome.value).not.toBeUndefined();
     expect(response.calls()).toBeGreaterThan(0);
-    expect(response.cancelled()).toBe(true);
+    // Every response body, including each retry's, is cancelled.
+    expect(response.cancelled()).toBe(response.calls());
   });
 });
