@@ -380,9 +380,14 @@ async function handleRequest(
     throw new HttpError(404, 'NOT_FOUND');
   };
   const reject = (error: unknown, lateResponse?: Response) => {
-    outcome = 'failure';
+    // The buyer has gone and the request ended with its own abort reason (a batched eligibility request that had
+    // answered nothing): nothing failed and no one reads the response, so it is cancelled and not logged.
+    const cancelled = request.signal.aborted && error !== undefined && error === request.signal.reason;
+    outcome = cancelled ? 'cancelled' : 'failure';
     if (timing?.outcome === 'success') timing.outcome = outcome;
-    const failure = classifyFailure(error);
+    const failure: ReturnType<typeof classifyFailure> = cancelled
+      ? { status: 499, code: 'CANCELLED', message: FAILED }
+      : classifyFailure(error);
     if (failure.errorClass) {
       // Whitelisted classes/stages only: no exception message/stack, body, URL,
       // capability or signed carriers enter diagnostics or the public response.

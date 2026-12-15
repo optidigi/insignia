@@ -322,9 +322,9 @@ export const DATABASE_POOLS = [
   'web-purchase',
   'web-notification',
 ] as const;
-/** A pooled connection Postgres ended: the pool's name, the error's class and its SQLSTATE or socket code. */
 /** Some products of one batched eligibility request failed: the first error, how many failed, of how many. */
 export type EligibilityFailureDiagnostic = UnexpectedErrorDiagnostic & { failedProducts: number; products: number };
+/** A pooled connection Postgres ended: the pool's name, the error's class and its SQLSTATE or socket code. */
 export type DatabasePoolErrorDiagnostic = Pick<UnexpectedErrorDiagnostic, 'errorClass' | 'errorCode'> & {
   databasePool: (typeof DATABASE_POOLS)[number];
 };
@@ -1244,8 +1244,15 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   }
   if (event === 'buyer_eligibility_products_failed') {
     const f = input.eligibilityFailure;
-    const count = (value: unknown) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 50;
-    if (!f || !validUnexpectedError(f) || !count(f.failedProducts) || !count(f.products))
+    // Counts only; the batch cap (BUYER_ELIGIBILITY_BATCH_MAX in the contracts package) is the service's to enforce.
+    if (
+      !f ||
+      !validUnexpectedError(f) ||
+      !Number.isSafeInteger(f.failedProducts) ||
+      !Number.isSafeInteger(f.products) ||
+      f.failedProducts < 1 ||
+      f.failedProducts > f.products
+    )
       throw new Error('Invalid eligibility failure diagnostic');
     return { ...unexpectedErrorDetails(f), failedProducts: f.failedProducts, products: f.products };
   }

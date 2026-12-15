@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArtworkGuestAuthority } from '../src/server/artwork/guest.ts';
 import { createEligibilityCache, ELIGIBILITY_CACHE_MS } from '../src/server/buyer/eligibility-cache.ts';
+import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createBuyerServices } from '../src/server/buyer/service.ts';
 import { coreFixture, effectiveRevision } from './http-fixtures.mts';
 
@@ -275,6 +276,54 @@ test('a batch starts no further reads once the buyer has gone', async () => {
   gone.abort();
   assert.equal((await answer).products.length, 4, 'reads already under way still answer');
   assert.equal(s.reads.effective, 4);
+});
+
+test('a queued read is skipped once every request asking for it has gone, and kept while one still asks', async () => {
+  const s = storefront();
+  s.flight.slow = true;
+  const page = (from: number, signal?: AbortSignal) =>
+    s.batch(
+      Array.from({ length: 4 }, (_, i) => String(from + i)),
+      '',
+      'alpha.myshopify.com',
+      'valid',
+      signal,
+    );
+  // A first page holds all four read slots; a second page's four reads wait for them.
+  const first = page(100);
+  const gone = new AbortController();
+  const second = page(200, gone.signal);
+  // A third page shares one of the second page's products and stays.
+  const third = s.batch(['203'], '', 'alpha.myshopify.com', 'valid');
+  while (s.reads.effective === 0) await new Promise((resolve) => setImmediate(resolve));
+  for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setImmediate(resolve));
+  gone.abort();
+  assert.equal((await first).products.length, 4);
+  // The gone page answers only what a staying request still read for it.
+  assert.deepEqual((await second).products, [{ productId: '203', configured: false }]);
+  assert.deepEqual((await third).products, [{ productId: '203', configured: false }]);
+  // The first page's four reads and the shared 203; 200, 201 and 202 were skipped.
+  assert.equal(s.reads.effective, 5);
+  // An abandoned read is not reused: the next page reads 200 afresh.
+  assert.deepEqual((await page(200)).products.length, 4);
+});
+
+test('a batch whose buyer has gone before any answer ends as cancelled, and is not logged', async () => {
+  const s = storefront();
+  const logged: string[] = [];
+  const gone = new AbortController();
+  gone.abort();
+  const response = await handleBuyerRequest(
+    new Request('https://app.invalid/v1/eligibility?productIds=1,2&shop=alpha.myshopify.com&signature=valid', {
+      signal: gone.signal,
+    }),
+    s.service,
+    'eligibility',
+    (_value, level) => logged.push(level),
+  );
+  assert.equal(response.status, 499);
+  assert.deepEqual(logged, []);
+  assert.equal(s.reads.effective, 0, 'no product read starts');
 });
 
 test('a publish clears a cached "not configured" within 5 s, and an unpublish a cached "configured"', async () => {

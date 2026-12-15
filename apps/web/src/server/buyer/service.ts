@@ -63,14 +63,18 @@ type Bucket = { variantId: string; quantity: number; properties: Record<string, 
  * connections; concurrent batched requests queue here instead of taking all of them.
  */
 const ELIGIBILITY_READS = 4;
-/** At most `limit` calls of the returned function run at once; the others wait in call order. */
+/**
+ * At most `limit` calls of the returned function run at once; the others wait in call order. A call whose `signal`
+ * has aborted by its turn does not run (it rejects with the signal's reason) and frees its slot at once.
+ */
 function createLimit(limit: number) {
   let running = 0;
   const waiting: (() => void)[] = [];
-  return async <T>(run: () => Promise<T>): Promise<T> => {
+  return async <T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> => {
     if (running >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
     else running++;
     try {
+      signal.throwIfAborted();
       return await run();
     } finally {
       const next = waiting.shift();
@@ -407,19 +411,28 @@ export function createBuyerServices(input: {
       // Presentation hints never grant purchase authority. The shop read and the answer are reused for
       // at most 5 s (eligibility-cache.ts); nothing else reads this cache, and proposal and acceptance
       // re-read the effective publication.
-      const configured = (scope: { shopId: string; installationGeneration: string; productId: string }) =>
-        eligibilityCache.configured(scope, () =>
-          eligibilityReads(async () => {
-            const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
-            if (!revision) return false;
-            const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
-            return geometry?.mode === 'required';
-          }),
+      // A read may wait for one of the ELIGIBILITY_READS slots; that wait counts against its 5 s reuse. A batch
+      // passes its request's signal: a read every asking request has abandoned is skipped when its turn comes.
+      const configured = (
+        scope: { shopId: string; installationGeneration: string; productId: string },
+        signal?: AbortSignal,
+      ) =>
+        eligibilityCache.configured(
+          scope,
+          (abandoned) =>
+            eligibilityReads(abandoned, async () => {
+              const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
+              if (!revision) return false;
+              const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
+              return geometry?.mode === 'required';
+            }),
+          signal,
         );
       // One page's products in one request (`productIds`): the same checks and cached answers. A product whose read
       // fails is left out of `products` (the storefront treats a missing answer as unknown, never as ordinary), so
       // one bad product cannot hide Customize on the whole page; only when every product fails does the request.
-      // Nothing new starts once the buyer has gone (the request is aborted).
+      // Once the buyer has gone (the request is aborted) no further product starts, and a queued read no other
+      // request shares is skipped. A batch that has gone before any answer ends as cancelled, which is not logged.
       if (new URL(request.url).searchParams.has('productIds')) {
         const scope = await input.guest.resolveShopProducts(request, eligibilityCache.shop);
         if (!scope) return notFound();
@@ -427,9 +440,13 @@ export function createBuyerServices(input: {
           scope.productIds,
           ELIGIBILITY_READS,
           request.signal,
-          async (productId) => ({ productId, configured: await configured({ ...scope, productId }) }),
+          async (productId) => ({ productId, configured: await configured({ ...scope, productId }, request.signal) }),
         );
-        if (products.length === 0) throw failures[0] ?? request.signal.reason ?? new Error('Eligibility unanswered');
+        if (request.signal.aborted) {
+          if (products.length === 0) throw request.signal.reason;
+          return { products };
+        }
+        if (products.length === 0) throw failures[0] ?? new Error('Eligibility unanswered');
         if (failures.length > 0)
           try {
             input.recordEligibilityFailure?.({

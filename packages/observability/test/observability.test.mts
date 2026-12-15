@@ -1464,7 +1464,8 @@ test('products left out of a batched eligibility answer log only the error class
   for (const invalid of [
     undefined,
     { errorClass: 'Error', failedProducts: 0, products: 24 },
-    { errorClass: 'Error', failedProducts: 1, products: 51 },
+    { errorClass: 'Error', failedProducts: 3, products: 2 },
+    { errorClass: 'Error', failedProducts: 1.5, products: 2 },
     { errorClass: 'shop SECRET failed', failedProducts: 1, products: 2 },
   ])
     assert.throws(
