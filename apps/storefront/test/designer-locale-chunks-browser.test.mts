@@ -114,4 +114,26 @@ test('a buyer fetches only their own Designer language, with the open path, and 
     }
     await page.close();
   }
+
+  // A language chunk that never arrives does not hold the Designer: after the wait limit it opens in English.
+  const page = await browser.newPage();
+  await page.route('**/apps/insignia/**', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [], attributes: {}, currency: 'USD' } }));
+  await page.route(`**/cdn/${chunks.get('nl')}`, () => {});
+  await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt?lang=nl`);
+  await page.waitForFunction(() => !!customElements.get('insignia-buyer'));
+  const clicked = Date.now();
+  await page.locator('insignia-buyer button').evaluate((button: HTMLButtonElement) => button.click());
+  const { t: english } = createCustomerTranslator('en');
+  await page
+    .frameLocator('dialog > iframe')
+    .getByRole('heading', { name: english('customer:chrome.unavailable'), exact: true })
+    .waitFor({ timeout: 20_000 });
+  assert.equal(
+    await page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang),
+    'en',
+  );
+  // The host and the frame each wait at most 3 s; the font wait overlaps the frame's.
+  assert.ok(Date.now() - clicked < 10_000, `opened after ${Date.now() - clicked} ms`);
+  await page.close();
 });

@@ -57,6 +57,9 @@ function preloadOpenPath(locale: string) {
   if (!openPathChunks.startsWith('[')) return;
   let language = locale;
   try {
+    // The key of readCustomerLanguagePreference (frontend/designer/src/customer-language-preference.ts), read here
+    // directly so the always-loaded bundle imports nothing from the localization package. Only a preload hint: a
+    // wrong guess costs one unused chunk, and the Designer still loads the language it resolves itself.
     language = localStorage.getItem('insignia.customer.language.v1') || locale || navigator.language;
   } catch {}
   const file = (JSON.parse(localeChunks) as Record<string, string>)[language.slice(0, 2).toLowerCase()];

@@ -1,5 +1,5 @@
 import type { MerchantCustomerWordingView } from '@insignia/contracts';
-import { createCustomerTranslator, prepareCustomerLocale } from '@insignia/ui-localization/customer';
+import { createCustomerTranslator } from '@insignia/ui-localization/customer';
 import {
   customerBrowserLanguages,
   resolveCustomerHostLocale,
@@ -8,6 +8,7 @@ import { readCustomerLanguagePreference } from '../../../../frontend/designer/sr
 import primitives from '../../../../frontend/designer/src/primitives.css?inline';
 import theme from '../../../../frontend/designer/src/theme.css?inline';
 import { readThemePreference, resolveThemePreference } from '../../../../frontend/designer/src/theme-preference.ts';
+import { prepareLanguageWithin } from './language-wait.ts';
 
 /** The Designer's language for a host page locale: the buyer's own choice first, then the page, then the browser. */
 export function designerLocale(hostLocale?: string): string {
@@ -15,10 +16,10 @@ export function designerLocale(hostLocale?: string): string {
 }
 /**
  * Loads the catalog of the buyer's Designer language (each language but English is its own chunk). Await it before
- * creating a modal or frame; if it cannot load, they read English.
+ * creating a modal or frame; if it cannot load within LANGUAGE_WAIT_LIMIT_MS, they read English.
  */
-export async function prepareDesignerLanguage(hostLocale?: string): Promise<void> {
-  await prepareCustomerLocale(designerLocale(hostLocale)).catch(() => {});
+export function prepareDesignerLanguage(hostLocale?: string): Promise<void> {
+  return prepareLanguageWithin(designerLocale(hostLocale));
 }
 
 // Modal handoff can briefly have two owners (opening loader, then the frame).

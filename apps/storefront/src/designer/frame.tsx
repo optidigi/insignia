@@ -1,5 +1,4 @@
 import type { MerchantCustomerWordingView } from '@insignia/contracts';
-import { prepareCustomerLocale } from '@insignia/ui-localization/customer';
 import { render } from 'preact';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from '../../../../frontend/designer/src/config';
@@ -12,13 +11,15 @@ import type { Artwork, Design, Print } from '../../../../frontend/designer/src/m
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts, UploadRequest } from '../../../../frontend/designer/src/runtime';
+import { prepareLanguageWithin } from './language-wait';
 import { DesignerRepair } from './repair';
 import { parseRepairState, type RepairAction, type RepairState } from './repair-state';
 
 const channel = window.name;
 // Each Designer language but English is its own chunk. The srcdoc names the host's choice in its lang: start that
-// fetch now, beside the font; the first render waits for the buyer's language (or reads English if it fails).
-const language = (locale: string) => prepareCustomerLocale(locale).catch(() => {});
+// fetch now, beside the font; the first render waits for the buyer's language (or reads English if it fails or
+// takes longer than LANGUAGE_WAIT_LIMIT_MS).
+const language = prepareLanguageWithin;
 void language(document.documentElement.lang);
 // This sandboxed srcdoc frame deliberately shares its host origin. Firefox can
 // leave document.referrer empty here; it is not a reliable handshake authority.

@@ -124,6 +124,11 @@ for (const engine of [chromium, firefox])
     assert.equal(await documentLanguage(), 'de', 'screen readers read the srcdoc document in the Designer language');
     assert.equal(await page.evaluate(() => document.documentElement.lang), '', 'the host page keeps its own language');
     assert.equal(await documentTitle(), 'Shirt personalisieren');
+    assert.equal(
+      await page.evaluate(() => document.querySelector('iframe')?.getAttribute('title')),
+      'Shirt personalisieren',
+      'the iframe has the same translated name as its document',
+    );
     assert.equal(await page.title(), '', 'the host page keeps its own title');
 
     const closeDialog = async () => {
@@ -170,7 +175,7 @@ for (const engine of [chromium, firefox])
     assert.equal(await documentTitle(), 'Shirt personalisieren', 'repair-only frame title');
     assert.equal(
       await page.evaluate(() => document.querySelector('iframe')?.getAttribute('title')),
-      'Shirt',
-      'the iframe keeps the product name as its accessible name',
+      'Shirt personalisieren',
+      'the iframe is named like the document it holds',
     );
   });

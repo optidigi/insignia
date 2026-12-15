@@ -114,16 +114,17 @@ export function createDesignerFrame(input: {
   const language = createCustomerTranslator(locale, { wordingOverlay: input.wording?.overlays[locale] ?? null });
   const productName = input.config?.productName ?? input.title;
   const frame = document.createElement('iframe');
-  frame.title = productName ?? language.t('customer:chrome.designerTitleGeneric');
+  // The frame's own document is announced by the same title (axe document-title); a mounted Designer keeps it in step.
+  frame.title = productName
+    ? language.t('customer:chrome.designerTitle', { productName })
+    : language.t('customer:chrome.designerTitleGeneric');
   frame.name = channel;
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
   frame.referrerPolicy = 'origin';
   frame.style.cssText =
     'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;';
   const { entry, css } = designerAssets();
-  // The frame's own document is announced by its title too (axe document-title); a mounted Designer keeps it in step.
-  const documentTitle = productName ? language.t('customer:chrome.designerTitle', { productName }) : frame.title;
-  frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><title>${escapeAttribute(documentTitle)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
+  frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><title>${escapeAttribute(frame.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
   const controllers = new Map<string, AbortController>();
   let committing: AbortController | undefined;
   let pendingRepair:
@@ -175,7 +176,7 @@ export function createDesignerFrame(input: {
       initiallyHidden: input.initiallyHidden,
       wording: input.wording,
       locale: input.locale,
-      title: frame.title,
+      title: productName ?? frame.title,
       onCancel: cancel,
       ...(input.onInitializationRetry
         ? {
@@ -187,7 +188,8 @@ export function createDesignerFrame(input: {
         : {}),
     });
   modal.setCancelHandler(cancel);
-  modal.setTitle(frame.title);
+  // The loading view's heading names the product; the frame is announced as customizing it.
+  modal.setTitle(productName ?? frame.title);
   frame.style.visibility = 'hidden';
   modal.dialog.append(frame);
   const initializationTimer = setTimeout(() => {

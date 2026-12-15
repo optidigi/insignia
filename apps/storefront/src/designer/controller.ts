@@ -74,6 +74,10 @@ export async function mountLiveDesigner(input: {
   ) {
     const generation = ++selectionGeneration;
     if (!current()) return;
+    // The buyer may have switched language inside an earlier frame (a stored choice): the host's own copy
+    // (loading, retry, the frame's title) needs that language too, which may not be loaded here yet.
+    await prepareDesignerLanguage(input.locale);
+    if (!current() || signal.aborted || generation !== selectionGeneration) return;
     let source = input.source;
     let configRead = true;
     // What the repair view was last asked to show. Its offered actions also decide what Start does.
@@ -383,6 +387,9 @@ export async function mountLiveDesigner(input: {
     editable = !repair;
   }
   async function retryInitialization(work: (signal: AbortSignal) => Promise<void>) {
+    // Its loading and retry copy reads the buyer's current choice, as show() does.
+    await prepareDesignerLanguage(input.locale);
+    if (!current()) return;
     pendingRead?.abort();
     pendingModal?.destroy();
     const reading = new AbortController();
