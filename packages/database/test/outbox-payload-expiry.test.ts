@@ -113,16 +113,48 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
     await drain();
     const shopId = await shop();
     const ids = [await event(shopId), await event(shopId)];
+    const overdue = async () =>
+      Number(
+        (
+          await owner.query<{ count: string }>(
+            "SELECT count(*) FROM outbox_events WHERE id=ANY($1::uuid[]) AND erasure_state<>'erased' AND purge_after<=clock_timestamp()",
+            [ids],
+          )
+        ).rows[0]?.count,
+      );
     const client: PoolClient = await owner.connect();
     try {
-      const before = (await collectDatabaseSnapshot(client)).deletion.overdueCount;
       await makeDue(ids);
-      expect((await collectDatabaseSnapshot(client)).deletion.overdueCount).toBe(before + 2);
+      expect(await overdue()).toBe(2);
       await core.outbox.eraseExpiredPayloads(100);
-      expect((await collectDatabaseSnapshot(client)).deletion.overdueCount).toBe(before);
+      expect(await overdue()).toBe(0);
+      const erased = (await collectDatabaseSnapshot(client)).deletion.overdueCount;
+      // Restoring the two rows' unerased state adds exactly them back. Other tables' overdue rows only
+      // grow with time while this file runs, so the whole-database count can rise but never fall.
+      await owner.query("UPDATE outbox_events SET erasure_state='retained' WHERE id=ANY($1::uuid[])", [ids]);
+      expect(await overdue()).toBe(2);
+      expect((await collectDatabaseSnapshot(client)).deletion.overdueCount).toBeGreaterThanOrEqual(erased + 2);
+      await core.outbox.eraseExpiredPayloads(100);
     } finally {
       client.release();
     }
+  });
+
+  test('a claim never selects an erased row, so a dispatcher cannot send an empty payload', async () => {
+    await drain();
+    const shopId = await shop();
+    const [erased, live] = [await event(shopId), await event(shopId)];
+    await makeDue([erased]);
+    expect(await core.outbox.eraseExpiredPayloads(100)).toBe(1);
+    const claimed = await core.outbox.claim(
+      shopId,
+      new Date(),
+      'synthetic-dispatcher',
+      new Date(Date.now() + 60_000),
+      10,
+    );
+    expect(claimed.map((item) => item.id)).toEqual([live]);
+    expect(await rows([erased])).toEqual([expect.objectContaining({ state: 'pending', erasure_state: 'erased' })]);
   });
 
   test('the worker role erases through its execute-only grant and cannot touch outbox rows itself', async () => {
@@ -161,8 +193,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
       await client.query('BEGIN');
       await client.query(down ?? '');
       expect(
-        (await client.query("SELECT to_regprocedure('public.expire_outbox_payloads(integer)') AS fn")).rows[0],
-      ).toEqual({ fn: null });
+        (
+          await client.query(
+            "SELECT to_regprocedure('public.expire_outbox_payloads(integer)') AS fn,to_regclass('public.outbox_events_erasure_due') AS index",
+          )
+        ).rows[0],
+      ).toEqual({ fn: null, index: null });
       const exists = (await client.query("SELECT 1 FROM pg_roles WHERE rolname='insignia_queue_consume'")).rowCount;
       if (!exists) await client.query('CREATE ROLE insignia_queue_consume NOLOGIN');
       await client.query((up ?? '').replace('-- migrate:up', ''));
@@ -174,6 +210,21 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
             has_column_privilege('insignia_queue_consume','public.outbox_events','payload','UPDATE') AS payload`)
         ).rows[0],
       ).toEqual({ worker: true, everyone: false, payload: false });
+      // The README read-back expects these exact stored values.
+      expect(
+        (
+          await client.query(`SELECT prosecdef,proconfig,pg_get_userbyid(proowner)=current_user AS schema_owner
+            FROM pg_proc WHERE oid='public.expire_outbox_payloads(integer)'::regprocedure`)
+        ).rows[0],
+      ).toEqual({ prosecdef: true, proconfig: ['search_path=pg_catalog, public, pg_temp'], schema_owner: true });
+      expect(
+        (await client.query("SELECT indexdef FROM pg_indexes WHERE indexname='outbox_events_erasure_due'")).rows,
+      ).toEqual([
+        {
+          indexdef:
+            "CREATE INDEX outbox_events_erasure_due ON public.outbox_events USING btree (purge_after, id) WHERE (erasure_state <> 'erased'::text)",
+        },
+      ]);
     } finally {
       await client.query('ROLLBACK');
       client.release();

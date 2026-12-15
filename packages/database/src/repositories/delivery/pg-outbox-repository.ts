@@ -146,6 +146,8 @@ export class PgOutboxRepository implements OutboxRepository<Transaction<Database
           ]),
         )
         .where('available_at', '<=', sql<Date>`clock_timestamp()`)
+        // #963: an expired row's payload is gone; dispatching it would send an empty event.
+        .where('erasure_state', '!=', 'erased')
         .where((expression) =>
           expression.or([
             expression('state', '=', 'pending'),

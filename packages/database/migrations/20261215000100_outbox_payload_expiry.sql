@@ -6,8 +6,11 @@
 -- a state change) never refuses it and uninstalled shops are erased too.
 -- SECURITY DEFINER with a bounded batch, like expire_shopify_webhook_facts: the worker role gets
 -- EXECUTE on this function only, never SELECT or UPDATE on outbox_events.
+-- The partial index keeps each pass's selection of due, unerased rows cheap as erased rows accumulate.
+-- The table is tiny, so a plain CREATE INDEX (a brief write lock) is fine inside the transaction.
+CREATE INDEX outbox_events_erasure_due ON public.outbox_events (purge_after, id) WHERE erasure_state <> 'erased';
 CREATE FUNCTION public.expire_outbox_payloads(maximum_rows integer) RETURNS integer
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog, public, pg_temp AS $$
 DECLARE affected integer;
 BEGIN
   IF maximum_rows IS NULL OR maximum_rows<1 OR maximum_rows>100 THEN RAISE EXCEPTION 'invalid outbox expiry limit'; END IF;
@@ -28,5 +31,6 @@ DO $$ BEGIN
 END $$;
 
 -- migrate:down
--- Erased payloads stay erased; down removes only the function and, with it, its grant.
+-- Erased payloads stay erased; down removes only the function (and, with it, its grant) and the index.
 DROP FUNCTION public.expire_outbox_payloads(integer);
+DROP INDEX public.outbox_events_erasure_due;
