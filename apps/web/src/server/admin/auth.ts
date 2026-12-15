@@ -89,7 +89,9 @@ const READ = ['read_products', 'write_products'];
 export const ADMIN_INSTALLATION_REUSE_MS = 30_000;
 /** Owner decision (13 Dec 2026, #913): a request that reuses an observation at least this old
  * still answers from it and starts one background re-read, so an active admin session rarely
- * pays the re-read inline. Every reuse remains bounded by ADMIN_INSTALLATION_REUSE_MS. */
+ * pays the re-read inline. Every reuse remains bounded by ADMIN_INSTALLATION_REUSE_MS.
+ * The admin editor's IDLE_POLL_MS (frontend/admin/src/islands/selected-product-polling.ts) is tuned to
+ * fall between this and the reuse limit; test/admin/editor-idle-poll-auth.test.mts pins that (#964). */
 export const ADMIN_INSTALLATION_REFRESH_AHEAD_MS = 20_000;
 /** Online grants are reused only while at least this much lifetime remains, the
  * same margin publication and Shopify reads already require of a grant. */
