@@ -17,7 +17,11 @@ function storefront() {
     published: new Map<string, string>(),
     /** Revision ids whose geometry is in required mode. */
     required: new Set<string>(),
+    /** Products whose effective publication read throws (a broken row, a lost connection). */
+    failing: new Set<string>(),
   };
+  /** What the service logged about products left out of a batch. */
+  const recorded: unknown[] = [];
   const reads = { proxy: 0, shop: 0, installation: 0, effective: 0, geometry: 0 };
   /** Effective publication reads in flight, and the most at once; `slow` makes each take a few tasks. */
   const flight = { open: 0, peak: 0, slow: false };
@@ -43,6 +47,7 @@ function storefront() {
         } finally {
           flight.open--;
         }
+        if (state.failing.has(productId)) throw new TypeError(`effective read failed for ${productId}`);
         assert.equal(shopId, 'tenant');
         const revisionId = state.active ? state.published.get(productId) : undefined;
         if (!revisionId) return null;
@@ -81,6 +86,7 @@ function storefront() {
       throw new Error('Eligibility makes no catalogue read');
     },
     clock: () => new Date(state.now),
+    recordEligibilityFailure: (failure) => recorded.push(failure),
   });
   const eligibility = (productId: string, extra = '', shop = 'alpha.myshopify.com', signature = 'valid') =>
     service.eligibility(
@@ -89,10 +95,17 @@ function storefront() {
       ),
     );
   /** One batched request for a page's products (`productIds`, comma-separated); `query` replaces the list. */
-  const batch = async (productIds: string[], extra = '', shop = 'alpha.myshopify.com', signature = 'valid') =>
+  const batch = async (
+    productIds: string[],
+    extra = '',
+    shop = 'alpha.myshopify.com',
+    signature = 'valid',
+    signal?: AbortSignal,
+  ) =>
     (await service.eligibility(
       new Request(
         `https://app.invalid/v1/eligibility?productIds=${productIds.join(',')}&shop=${shop}&signature=${signature}${extra}`,
+        signal ? { signal } : {},
       ),
     )) as { products: { productId: string; configured: boolean }[] };
   const query = (search: string) =>
@@ -103,7 +116,7 @@ function storefront() {
     state.published.set(productId, revisionId);
     state.required.add(revisionId);
   };
-  return { state, reads, flight, service, eligibility, batch, query, publish };
+  return { state, reads, flight, recorded, service, eligibility, batch, query, publish };
 }
 
 const dbReads = (reads: ReturnType<typeof storefront>['reads']) =>
@@ -196,12 +209,72 @@ test('a batch is answered only as a whole, under the same checks as one product'
   );
 });
 
-test('a batch reads at most four uncached products at a time, so one page cannot hold the pool', async () => {
+test('eligibility reads run at most four at a time across all requests, so pages cannot take the pool', async () => {
   const s = storefront();
   s.flight.slow = true;
   const answer = await s.batch(Array.from({ length: 12 }, (_, i) => String(i + 1)));
   assert.equal(answer.products.length, 12);
   assert.equal(s.flight.peak, 4);
+  // Three pages at once and a version 9 theme asking product by product share the same four reads.
+  s.flight.peak = 0;
+  const pages = await Promise.all([
+    ...[100, 200, 300].map((base) => s.batch(Array.from({ length: 12 }, (_, i) => String(base + i)))),
+    ...Array.from({ length: 8 }, (_, i) => s.eligibility(String(400 + i))),
+  ]);
+  assert.equal(pages.length, 11);
+  assert.equal(s.flight.peak, 4);
+});
+
+test('a product whose read fails is left out of the batch; the others still answer', async () => {
+  const s = storefront();
+  s.publish('1001', 'rev-a');
+  s.publish('1004', 'rev-b');
+  s.state.failing.add('1003');
+  const products = ['1001', '1002', '1003', '1004', '1005'];
+  assert.deepEqual((await s.batch(products)).products, [
+    { productId: '1001', configured: true },
+    { productId: '1002', configured: false },
+    { productId: '1004', configured: true },
+    { productId: '1005', configured: false },
+  ]);
+  // Logged once for the request, with the error class and counts only: no shop or product id.
+  assert.equal(s.recorded.length, 1);
+  const [failure] = s.recorded as Record<string, unknown>[];
+  assert.equal(failure?.errorClass, 'TypeError');
+  assert.equal(failure?.failedProducts, 1);
+  assert.equal(failure?.products, 5);
+  assert.doesNotMatch(JSON.stringify(s.recorded), /1003|tenant|alpha/);
+  // A failure is never cached: the next page view reads that product again, and only that product.
+  s.state.failing.clear();
+  const effective = s.reads.effective;
+  assert.equal((await s.batch(products)).products.length, 5);
+  assert.equal(s.reads.effective, effective + 1);
+  assert.equal(s.recorded.length, 1);
+});
+
+test('a batch fails only when every product fails', async () => {
+  const s = storefront();
+  for (const id of ['1', '2', '3']) s.state.failing.add(id);
+  await assert.rejects(s.batch(['1', '2', '3']), TypeError);
+  assert.equal(s.recorded.length, 0, 'the request failure is logged by the route, not as left-out products');
+});
+
+test('a batch starts no further reads once the buyer has gone', async () => {
+  const s = storefront();
+  s.flight.slow = true;
+  const gone = new AbortController();
+  const answer = s.batch(
+    Array.from({ length: 12 }, (_, i) => String(i + 1)),
+    '',
+    'alpha.myshopify.com',
+    'valid',
+    gone.signal,
+  );
+  // The shop is read first; abort as soon as the first product reads are under way.
+  while (s.reads.effective === 0) await new Promise((resolve) => setImmediate(resolve));
+  gone.abort();
+  assert.equal((await answer).products.length, 4, 'reads already under way still answer');
+  assert.equal(s.reads.effective, 4);
 });
 
 test('a publish clears a cached "not configured" within 5 s, and an unpublish a cached "configured"', async () => {

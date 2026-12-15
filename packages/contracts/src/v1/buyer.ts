@@ -159,7 +159,10 @@ export const BuyerEligibilitySchema = z.strictObject({
 });
 /** Most products one eligibility request may name (`productIds`); a page with more sends more requests. */
 export const BUYER_ELIGIBILITY_BATCH_MAX = 50;
-/** One page's products in one request: an answer for every product asked, in the order asked. */
+/**
+ * One page's products in one request, in the order asked. A product whose read failed is left out: a client treats a
+ * missing answer as unknown (never as ordinary). At least one product is answered; otherwise the request fails.
+ */
 export const BuyerEligibilityBatchSchema = z.strictObject({
   products: z.array(BuyerEligibilitySchema).min(1).max(BUYER_ELIGIBILITY_BATCH_MAX),
 });

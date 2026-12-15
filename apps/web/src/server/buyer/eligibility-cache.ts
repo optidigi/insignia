@@ -2,7 +2,7 @@
  * How long one storefront eligibility read is reused. Effective publication changes are written by the
  * web publish path, the worker, the operator hold command and the privacy finalizer, so no in-process
  * event sees all of them; this bound is the invalidation. A newly published product therefore shows
- * Customise on new page loads within 5 s, and an unpublished or uninstalled one stops within 5 s.
+ * Customize on new page loads within 5 s, and an unpublished or uninstalled one stops within 5 s.
  */
 export const ELIGIBILITY_CACHE_MS = 5_000;
 /** Per signed proxy shop domain: its shop row and active current installation. */

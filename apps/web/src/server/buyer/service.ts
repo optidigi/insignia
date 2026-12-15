@@ -33,6 +33,7 @@ import {
   validateCustomizationDraft,
   validateLeanConfig,
 } from '@insignia/domain';
+import { describeUnexpectedError, type EligibilityFailureDiagnostic } from '@insignia/observability';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import type { ActiveShopLookup, createArtworkGuestAuthority } from '../artwork/guest.ts';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
@@ -57,20 +58,52 @@ const PROPOSAL_TTL_MS = 300000;
 /** Buyers count as active (release evidence kept warm) for five minutes after a proposal (owner, 11 Nov 2026). */
 const RELEASE_ACTIVITY_MS = 300_000;
 type Bucket = { variantId: string; quantity: number; properties: Record<string, string> };
-/** Uncached products of one batched eligibility request read in parallel; the buyer pool has ten connections. */
-const ELIGIBILITY_BATCH_READS = 4;
-/** `map` with at most `limit` calls in flight; results keep the order of `items`. */
-async function mapBounded<T, R>(items: readonly T[], limit: number, map: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
+/**
+ * Eligibility reads (cache misses) in flight across all requests of this process. The buyer pool has ten
+ * connections; concurrent batched requests queue here instead of taking all of them.
+ */
+const ELIGIBILITY_READS = 4;
+/** At most `limit` calls of the returned function run at once; the others wait in call order. */
+function createLimit(limit: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(run: () => Promise<T>): Promise<T> => {
+    if (running >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    else running++;
+    try {
+      return await run();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}
+/**
+ * `map` over `items` with at most `limit` calls in flight, in order. A call that throws leaves its item out and is
+ * counted; no item starts once `signal` is aborted. Answers keep the order of `items`.
+ */
+async function mapSettled<T, R>(
+  items: readonly T[],
+  limit: number,
+  signal: AbortSignal,
+  map: (item: T) => Promise<R>,
+): Promise<{ values: R[]; failures: unknown[] }> {
+  const results: ({ value: R } | undefined)[] = new Array(items.length);
+  const failures: unknown[] = [];
   let next = 0;
   const worker = async () => {
-    while (next < items.length) {
+    while (next < items.length && !signal.aborted) {
       const index = next++;
-      results[index] = await map(items[index] as T);
+      try {
+        results[index] = { value: await map(items[index] as T) };
+      } catch (error) {
+        failures.push(error);
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
+  return { values: results.flatMap((result) => (result ? [result.value] : [])), failures };
 }
 const notFound = (): never => {
   throw new BuyerStateError('NOT_FOUND');
@@ -155,6 +188,8 @@ export function createBuyerServices(input: {
   releaseRefresh?(scope: { shopId: string; installationGeneration: string }, activeUntil: Date): void;
   /** Keyed hash of the trusted visitor address, or null when none is available (fail open). */
   visitorKey?(request: Request): Uint8Array | null;
+  /** Some products of a batched eligibility request could not be read; data-free (no shop or product ids). */
+  recordEligibilityFailure?(failure: EligibilityFailureDiagnostic): void;
   clock?: () => Date;
 }) {
   const clock = input.clock ?? (() => new Date()),
@@ -164,6 +199,7 @@ export function createBuyerServices(input: {
   const revisions = createRevisionReads(input.core.configs, () => +clock());
   const configCache = createConfigCache<{ catalog: CatalogView; wording: Wording | undefined }>(() => +clock());
   const eligibilityCache = createEligibilityCache<NonNullable<Awaited<ReturnType<ActiveShopLookup>>>>(() => +clock());
+  const eligibilityReads = createLimit(ELIGIBILITY_READS);
   const binding = (scope: BuyerScope, ports = input.ports({ ...scope, kind: 'guest' })) => {
     const value = ports.artwork.replayBinding?.(scope);
     if (!value || !/^[a-f0-9]{64}$/.test(value)) throw new Error('Resource authority missing');
@@ -372,21 +408,38 @@ export function createBuyerServices(input: {
       // at most 5 s (eligibility-cache.ts); nothing else reads this cache, and proposal and acceptance
       // re-read the effective publication.
       const configured = (scope: { shopId: string; installationGeneration: string; productId: string }) =>
-        eligibilityCache.configured(scope, async () => {
-          const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
-          if (!revision) return false;
-          const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
-          return geometry?.mode === 'required';
-        });
-      // One page's products in one request (`productIds`): the same checks and cached answers, read at most
-      // ELIGIBILITY_BATCH_READS at a time so one page never holds the whole pool.
+        eligibilityCache.configured(scope, () =>
+          eligibilityReads(async () => {
+            const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
+            if (!revision) return false;
+            const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
+            return geometry?.mode === 'required';
+          }),
+        );
+      // One page's products in one request (`productIds`): the same checks and cached answers. A product whose read
+      // fails is left out of `products` (the storefront treats a missing answer as unknown, never as ordinary), so
+      // one bad product cannot hide Customize on the whole page; only when every product fails does the request.
+      // Nothing new starts once the buyer has gone (the request is aborted).
       if (new URL(request.url).searchParams.has('productIds')) {
         const scope = await input.guest.resolveShopProducts(request, eligibilityCache.shop);
         if (!scope) return notFound();
-        const products = await mapBounded(scope.productIds, ELIGIBILITY_BATCH_READS, async (productId) => ({
-          productId,
-          configured: await configured({ ...scope, productId }),
-        }));
+        const { values: products, failures } = await mapSettled(
+          scope.productIds,
+          ELIGIBILITY_READS,
+          request.signal,
+          async (productId) => ({ productId, configured: await configured({ ...scope, productId }) }),
+        );
+        if (products.length === 0) throw failures[0] ?? request.signal.reason ?? new Error('Eligibility unanswered');
+        if (failures.length > 0)
+          try {
+            input.recordEligibilityFailure?.({
+              ...describeUnexpectedError(failures[0]),
+              failedProducts: failures.length,
+              products: scope.productIds.length,
+            });
+          } catch {
+            /* Diagnostics cannot change the answer. */
+          }
         return { products };
       }
       const scope = await input.guest.resolveShop(request, eligibilityCache.shop);

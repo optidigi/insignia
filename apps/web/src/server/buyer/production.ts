@@ -31,6 +31,7 @@ import {
 import { loadArtworkStorageProfile } from '@insignia/storage';
 import { createArtworkGuestAuthority } from '../artwork/guest.ts';
 import { createFrozenPreviewReader } from '../merchant-preview/read.ts';
+import { webObservability } from '../observability.ts';
 import { createProductionQuoteReadiness } from '../production-readiness.ts';
 import { createQuoteAuthorityPorts } from '../quote-composition.ts';
 import type { SignerClient } from '../signer-client.ts';
@@ -481,6 +482,8 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     guest,
     ports,
     releaseRefresh: input.releaseRefresh,
+    recordEligibilityFailure: (failure) =>
+      webObservability.logger.warn('buyer_eligibility_products_failed', { eligibilityFailure: failure }),
     ...(input.entitlementPolicy.plans.some((plan) => plan.planHandle === 'insignia-pro') && {
       async presentationAccess(scope) {
         const current = await active(scope);

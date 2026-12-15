@@ -11,6 +11,7 @@ const EVENTS = new Set([
   'buyer_request_failed',
   'buyer_request_rejected',
   'buyer_request_timing',
+  'buyer_eligibility_products_failed',
   'customer_artwork_notification',
   'worker_started',
   'worker_stopped',
@@ -69,6 +70,10 @@ export type RuntimeEvent =
   /** An expected 4xx outcome: buyer-actionable (info) or BUSY, transient and retryable (warn). */
   | 'buyer_request_rejected'
   | 'buyer_request_timing'
+  /** Warn: some products of one batched storefront eligibility request could not be read and were left out of its
+   * answer (the storefront treats them as unknown). Names the error class, own-code site and the two counts only;
+   * never the shop or product ids. When every product fails the request fails instead (buyer_request_failed). */
+  | 'buyer_eligibility_products_failed'
   | 'customer_artwork_notification'
   | 'worker_started'
   | 'worker_stopped'
@@ -318,6 +323,8 @@ export const DATABASE_POOLS = [
   'web-notification',
 ] as const;
 /** A pooled connection Postgres ended: the pool's name, the error's class and its SQLSTATE or socket code. */
+/** Some products of one batched eligibility request failed: the first error, how many failed, of how many. */
+export type EligibilityFailureDiagnostic = UnexpectedErrorDiagnostic & { failedProducts: number; products: number };
 export type DatabasePoolErrorDiagnostic = Pick<UnexpectedErrorDiagnostic, 'errorClass' | 'errorCode'> & {
   databasePool: (typeof DATABASE_POOLS)[number];
 };
@@ -902,6 +909,8 @@ export interface RuntimeLogDetails {
   systemFailure?: SystemFailureDiagnostic;
   /** database_pool_client_error only. */
   databasePoolError?: DatabasePoolErrorDiagnostic;
+  /** buyer_eligibility_products_failed only. */
+  eligibilityFailure?: EligibilityFailureDiagnostic;
   correlationId?: string;
   inboxId?: string;
   shopId?: string;
@@ -1232,6 +1241,13 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     if (!f || !SYSTEM_FAILURE_ROUTES.includes(f.systemRoute) || !validUnexpectedError(f))
       throw new Error('Invalid system failure diagnostic');
     return { systemRoute: f.systemRoute, ...unexpectedErrorDetails(f) };
+  }
+  if (event === 'buyer_eligibility_products_failed') {
+    const f = input.eligibilityFailure;
+    const count = (value: unknown) => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 50;
+    if (!f || !validUnexpectedError(f) || !count(f.failedProducts) || !count(f.products))
+      throw new Error('Invalid eligibility failure diagnostic');
+    return { ...unexpectedErrorDetails(f), failedProducts: f.failedProducts, products: f.products };
   }
   if (event === 'database_pool_client_error') {
     const f = input.databasePoolError;
