@@ -22,7 +22,9 @@
     "calculatingQuote": "Angebot wird berechnet…",
     "preparingQuote": "Angebot wird vorbereitet…",
     "openingCart": "Warenkorb wird geöffnet…",
-    "viewCart": "Warenkorb ansehen"
+    "viewCart": "Warenkorb ansehen",
+    "designerTitle": "{{productName}} personalisieren",
+    "designerTitleGeneric": "Personalisierung"
   },
   "steps": {
     "designSteps": "Gestaltungsschritte",

@@ -579,6 +579,8 @@
       "customer_chrome_preparingQuote": "Angebot wird vorbereitet",
       "customer_chrome_openingCart": "Warenkorb wird geöffnet",
       "customer_chrome_viewCart": "Warenkorb ansehen",
+      "customer_chrome_designerTitle": "Titel des Personalisierungsfensters",
+      "customer_chrome_designerTitleGeneric": "Titel des Personalisierungsfensters ohne Produktnamen",
       "customer_review_designTotals": "Überschrift für Designsummen",
       "customer_review_currentDesign": "Beschriftung des aktuellen Designs",
       "customer_artwork_addPositionArtwork": "Aktion zum Hinzufügen eines Motivs zur Position",

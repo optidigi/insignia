@@ -22,7 +22,9 @@
     "calculatingQuote": "Calculating quote…",
     "preparingQuote": "Preparing quote…",
     "openingCart": "Opening cart…",
-    "viewCart": "View cart"
+    "viewCart": "View cart",
+    "designerTitle": "Customize {{productName}}",
+    "designerTitleGeneric": "Customization"
   },
   "steps": {
     "designSteps": "Design steps",

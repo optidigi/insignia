@@ -22,7 +22,9 @@
     "calculatingQuote": "Offerte berekenen…",
     "preparingQuote": "Offerte voorbereiden…",
     "openingCart": "Winkelwagen openen…",
-    "viewCart": "Winkelwagen bekijken"
+    "viewCart": "Winkelwagen bekijken",
+    "designerTitle": "{{productName}} personaliseren",
+    "designerTitleGeneric": "Personalisatie"
   },
   "steps": {
     "designSteps": "Stappen voor personalisatie",

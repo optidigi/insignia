@@ -22,7 +22,9 @@
     "calculatingQuote": "Calcolo del preventivo…",
     "preparingQuote": "Preparazione del preventivo…",
     "openingCart": "Apertura del carrello…",
-    "viewCart": "Visualizza carrello"
+    "viewCart": "Visualizza carrello",
+    "designerTitle": "Personalizza {{productName}}",
+    "designerTitleGeneric": "Personalizzazione"
   },
   "steps": {
     "designSteps": "Fasi della personalizzazione",

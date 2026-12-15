@@ -114,19 +114,22 @@ export function createDesignerFrame(input: {
   onSelectGroup?: (id: string) => void;
 }) {
   const channel = crypto.randomUUID();
+  // Baseline document language (e.g. a repair-only frame); a mounted Designer then mirrors its active language.
+  const locale =
+    readCustomerLanguagePreference() ?? resolveCustomerHostLocale(input.locale, customerBrowserLanguages());
+  const language = createCustomerTranslator(locale, { wordingOverlay: input.wording?.overlays[locale] ?? null });
+  const productName = input.config?.productName ?? input.title;
   const frame = document.createElement('iframe');
-  frame.title = input.config?.productName ?? input.title ?? 'Customization';
+  frame.title = productName ?? language.t('customer:chrome.designerTitleGeneric');
   frame.name = channel;
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
   frame.referrerPolicy = 'origin';
   frame.style.cssText =
     'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;';
   const { entry, css } = designerAssets();
-  // Baseline document language (e.g. a repair-only frame); a mounted Designer then mirrors its active language.
-  const language = createCustomerTranslator(
-    readCustomerLanguagePreference() ?? resolveCustomerHostLocale(input.locale, customerBrowserLanguages()),
-  );
-  frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
+  // The frame's own document is announced by its title too (axe document-title); a mounted Designer keeps it in step.
+  const documentTitle = productName ? language.t('customer:chrome.designerTitle', { productName }) : frame.title;
+  frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><title>${escapeAttribute(documentTitle)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
   const controllers = new Map<string, AbortController>();
   let committing: AbortController | undefined;
   let pendingRepair:

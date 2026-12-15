@@ -124,7 +124,7 @@ export interface DesignerProps {
   renderClosed?: (props: ClosedDesignerProps) => ComponentChildren;
   /** Keep the selected view behind an external host confirmation, inert and paused. */
   retainViewForConfirmation?: boolean;
-  /** The Designer is its document's only content (the storefront srcdoc frame): mirror its language there. */
+  /** The Designer is its document's only content (the storefront srcdoc frame): mirror its language and title there. */
   ownsDocumentLanguage?: boolean;
 }
 /** The controls Tab visits inside `root`, in order. */
@@ -224,7 +224,8 @@ function DesignerSession({
     if (!ownsDocumentLanguage) return;
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;
-  }, [ownsDocumentLanguage, lang, dir]);
+    document.title = t('customer:chrome.designerTitle', { productName: sourceConfig.productName });
+  }, [ownsDocumentLanguage, lang, dir, t, sourceConfig.productName]);
   const config = useMemo(
     () =>
       sourceConfig.methods.some((method) => method.translations)

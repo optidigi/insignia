@@ -2365,6 +2365,8 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_chrome_closeArtworkPreview': object;
   'settings:translations.fields.customer_chrome_closeCustomizer': object;
   'settings:translations.fields.customer_chrome_designControls': object;
+  'settings:translations.fields.customer_chrome_designerTitle': object;
+  'settings:translations.fields.customer_chrome_designerTitleGeneric': object;
   'settings:translations.fields.customer_chrome_enlargePreview': object;
   'settings:translations.fields.customer_chrome_focusArtwork': object;
   'settings:translations.fields.customer_chrome_focusOnArtwork': object;
@@ -2748,6 +2750,8 @@ export interface CustomerMessageTable {
   'customer:chrome.closeArtworkPreview': object;
   'customer:chrome.closeCustomizer': object;
   'customer:chrome.designControls': object;
+  'customer:chrome.designerTitle': { productName: string };
+  'customer:chrome.designerTitleGeneric': object;
   'customer:chrome.enlargePreview': object;
   'customer:chrome.focusArtwork': object;
   'customer:chrome.focusOnArtwork': object;

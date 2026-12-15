@@ -78,6 +78,8 @@ export const customerParameterContracts = {
   'customer:chrome.closeArtworkPreview': {},
   'customer:chrome.closeCustomizer': {},
   'customer:chrome.designControls': {},
+  'customer:chrome.designerTitle': { productName: 'string' },
+  'customer:chrome.designerTitleGeneric': {},
   'customer:chrome.enlargePreview': {},
   'customer:chrome.focusArtwork': {},
   'customer:chrome.focusOnArtwork': {},

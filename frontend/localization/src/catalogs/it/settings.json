@@ -581,6 +581,8 @@
       "customer_chrome_preparingQuote": "Preparazione del preventivo",
       "customer_chrome_openingCart": "Apertura del carrello",
       "customer_chrome_viewCart": "Visualizza carrello",
+      "customer_chrome_designerTitle": "Titolo della finestra di personalizzazione",
+      "customer_chrome_designerTitleGeneric": "Titolo della finestra di personalizzazione senza nome del prodotto",
       "customer_review_designTotals": "Titolo dei totali per design",
       "customer_review_currentDesign": "Etichetta del design attuale",
       "customer_artwork_addPositionArtwork": "Azione per aggiungere la grafica a una posizione",
