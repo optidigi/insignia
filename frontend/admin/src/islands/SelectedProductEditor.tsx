@@ -686,8 +686,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [notice, setNotice] = useState<PlacementNotice>(
     invalidMethodReturn ? { kind: 'message', reason: 'invalid-method-return' } : null,
   );
+  // Short confirmations of the merchant's own action go to the toast, so nothing moves the form under the pointer (#1025).
   const feedback =
-    notice?.kind === 'message' && (notice.reason === 'draft-saved' || notice.reason === 'changes-discarded');
+    notice?.kind === 'message' &&
+    (notice.reason === 'draft-saved' || notice.reason === 'changes-discarded' || notice.reason === 'publish-succeeded');
   const noticeText = placementNoticeText(notice, product, translateUi, adapter.kind === 'production');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const addingView = photoPicker.status === 'editing';

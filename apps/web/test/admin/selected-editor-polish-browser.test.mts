@@ -56,6 +56,60 @@ test('#442 item 2: "Draft saved" goes to the Shopify toast, which stays long eno
   );
 });
 
+// The placement fields the merchant is about to click; the issue saw a click on Center Y land on Height.
+async function fieldBoxes(f: Fixture) {
+  const boxes: [string, number, number][] = [];
+  for (const name of ['Width', 'Height', 'Center X', 'Center Y']) {
+    const box = required(
+      await f.page.locator('.placement-fields-grid').getByRole('textbox', { name, exact: true }).boundingBox(),
+    );
+    boxes.push([name, Math.round(box.y), Math.round(box.x)]);
+  }
+  return boxes;
+}
+async function publishFromDialog(f: Fixture) {
+  await clickPublish(f);
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  await modal.waitFor({ state: 'hidden' });
+}
+
+test('#1025: "Published" without a host toast floats over the editor and leaves the placement fields in place', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  await f.open();
+  await f.page.locator('.placement-fields-grid').getByRole('textbox', { name: 'Center Y', exact: true }).waitFor();
+  const before = await fieldBoxes(f);
+  await publishFromDialog(f);
+  const notice = f.page.locator('.placement-notice', { hasText: 'Published' });
+  await notice.waitFor({ state: 'visible' });
+  assert.deepEqual(await fieldBoxes(f), before, 'the fields under the pointer do not move');
+  assert.equal(await notice.evaluate((node) => getComputedStyle(node).position), 'fixed');
+});
+
+test('#1025: with the host, "Published" goes to the Shopify toast like "Draft saved"', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  await f.page.addInitScript(() => {
+    const toasts: string[] = [];
+    (window as unknown as { toasts: typeof toasts }).toasts = toasts;
+    window.shopify = {
+      ...window.shopify,
+      toast: { show: (message: string) => toasts.push(message) },
+    } as Window['shopify'];
+  });
+  await f.open();
+  await f.page.locator('.placement-fields-grid').getByRole('textbox', { name: 'Center Y', exact: true }).waitFor();
+  const before = await fieldBoxes(f);
+  await publishFromDialog(f);
+  await f.page.waitForFunction(() => (window as unknown as { toasts: string[] }).toasts.length > 0);
+  assert.deepEqual(await f.page.evaluate(() => (window as unknown as { toasts: string[] }).toasts), ['Published']);
+  assert.equal(await f.page.locator('.placement-notice').count(), 0, 'no in-page banner above the fields');
+  assert.deepEqual(await fieldBoxes(f), before);
+});
+
 test('#442 item 4: the calibration hint says what to measure', { timeout: 20000 }, async (t) => {
   const value = structuredClone(draft);
   const front = required(required(value.selectedSetup).product.views[0]);
