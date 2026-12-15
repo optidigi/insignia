@@ -248,7 +248,7 @@ test('a scheduled cancellation is the one billing status, never shown as an unqu
   await page.getByText('Change pending', { exact: true }).waitFor();
 });
 
-test('axe: Billing has no serious or critical violations', { timeout: 60000 }, async (t) => {
+test('axe: Billing has no violations', { timeout: 60000 }, async (t) => {
   const { source, server, browser } = await browserFixture(t);
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);

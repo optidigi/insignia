@@ -118,11 +118,14 @@ export function ResourceTableHeader({
   label,
 }: Children & { format?: Format; label?: string }) {
   const selected = useContext(SelectionContext);
+  const name = label ?? (typeof children === 'string' ? children : undefined);
   return (
     <th scope="col" data-format={format} aria-label={label ?? (typeof children === 'string' ? children : undefined)}>
       <div class="resource-table-heading-content" inert={selected} aria-hidden={selected || undefined}>
         {typeof children === 'string' ? <s-text>{children}</s-text> : children}
       </div>
+      {/* The selection bar covers the hidden heading; the header keeps its text for assistive technology. */}
+      {selected && name && <s-text accessibilityVisibility="exclusive">{name}</s-text>}
     </th>
   );
 }

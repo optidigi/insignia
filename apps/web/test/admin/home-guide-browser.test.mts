@@ -582,7 +582,7 @@ test('Home says when a new store can publish while its checkout setup is still p
   }
 });
 
-test('axe: the Home setup guide has no serious or critical violations', { timeout: 60000 }, async (t) => {
+test('axe: the Home setup guide has no violations', { timeout: 60000 }, async (t) => {
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published' });
   await page.getByText('2 of 3 complete', { exact: true }).waitFor();
   await stepCheckbox(page, 'Mark customer test as complete').click({ trial: true }); // preferences loaded

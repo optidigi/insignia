@@ -3052,7 +3052,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             onClick={() => restoreHistory('redo')}
           />
         </div>
-        <div
+        {/* s-page is hidden here (App Bridge shows its title and actions), so the editor is the main landmark (#978). */}
+        <main
           class={`placement-editor ${!view ? 'is-empty' : ''} ${view && outlineHidden ? 'is-outline-hidden' : ''}`}
           data-placement-editor
         >
@@ -4485,7 +4486,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               </div>
             ) : null}
           </div>
-        </div>
+        </main>
       </div>
       {publishReview && (
         <Dialog
