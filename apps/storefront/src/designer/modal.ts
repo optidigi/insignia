@@ -21,6 +21,11 @@ export function designerLocale(hostLocale?: string): string {
 export function prepareDesignerLanguage(hostLocale?: string): Promise<void> {
   return prepareLanguageWithin(designerLocale(hostLocale));
 }
+/** Whether the buyer's Designer language is loaded here, so a modal created now reads it (English always is). */
+export function designerLanguageReady(hostLocale?: string): boolean {
+  const locale = designerLocale(hostLocale);
+  return createCustomerTranslator(locale).lang.split('-')[0] === locale.split('-')[0];
+}
 
 // Modal handoff can briefly have two owners (opening loader, then the frame).
 // Restore the theme's exact scroll style only when the last owner closes.

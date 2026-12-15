@@ -3,7 +3,7 @@ import { createBuyerApi, earlierSessionCart } from '../buyer';
 import { createDesignerFrame } from './frame-host';
 import { desiredGroupKey, restorableDesign } from './group-key';
 import { createLiveDesignerPorts } from './live-ports';
-import { createDesignerModal, prepareDesignerLanguage } from './modal';
+import { createDesignerModal, designerLanguageReady, prepareDesignerLanguage } from './modal';
 import { buildBuyerDesigner } from './published';
 import { type RepairState, repairOffers } from './repair-state';
 
@@ -387,29 +387,39 @@ export async function mountLiveDesigner(input: {
     editable = !repair;
   }
   async function retryInitialization(work: (signal: AbortSignal) => Promise<void>) {
-    // Its loading and retry copy reads the buyer's current choice, as show() does.
-    await prepareDesignerLanguage(input.locale);
-    if (!current()) return;
     pendingRead?.abort();
     pendingModal?.destroy();
     const reading = new AbortController();
     pendingRead = reading;
     const signal = AbortSignal.any([reading.signal, lifetime.signal]);
-    const pending = createDesignerModal({
-      locale: input.locale,
-      onCancel: () => {
-        reading.abort();
-        selectionGeneration++;
-        pending.destroy();
-        close();
-      },
-      onRetry: () => {
-        pending.destroy();
-        void retryInitialization(work);
-      },
-    });
-    pendingModal = pending;
+    const open = () => {
+      const modal = createDesignerModal({
+        locale: input.locale,
+        onCancel: () => {
+          reading.abort();
+          selectionGeneration++;
+          modal.destroy();
+          close();
+        },
+        onRetry: () => {
+          modal.destroy();
+          void retryInitialization(work);
+        },
+      });
+      pendingModal = modal;
+      return modal;
+    };
+    let pending = open();
     if (active) discard(active);
+    // After a language switch inside an earlier frame the buyer's language may not be loaded here yet. The loader
+    // shows at once, so Retry never leaves a blank gap, and is handed to one in that language once it has loaded.
+    if (!designerLanguageReady(input.locale)) {
+      await prepareDesignerLanguage(input.locale);
+      if (signal.aborted || pendingModal !== pending) return;
+      const previous = pending;
+      pending = open();
+      previous.destroy();
+    }
     try {
       await work(signal);
       pending.destroy();

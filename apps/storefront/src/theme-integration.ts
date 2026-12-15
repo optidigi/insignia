@@ -512,18 +512,19 @@ export function connectThemeIntegration(host: HTMLElement): () => void {
         }
       }
     } finally {
+      // Even after a throw (a theme quirk): the products found are asked about and the page is watched again.
       askUnasked();
+      eligibleRoots = eligible;
+      manualBuyers = [
+        ...document.querySelectorAll<HTMLElement>('insignia-buyer:not([data-insignia-auto]):not([repair])'),
+      ];
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-product-id', 'value', 'style', 'class', 'hidden', 'inert', 'open'],
+      });
     }
-    eligibleRoots = eligible;
-    manualBuyers = [
-      ...document.querySelectorAll<HTMLElement>('insignia-buyer:not([data-insignia-auto]):not([repair])'),
-    ];
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-product-id', 'value', 'style', 'class', 'hidden', 'inert', 'open'],
-    });
   }
   const observer = new MutationObserver(mutated);
   // A theme's breakpoint changes the native button's presentation; follow it at most every 100 ms while resizing.

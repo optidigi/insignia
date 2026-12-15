@@ -175,6 +175,54 @@ test('an app server before version 10 (productIds is 404) is asked one product a
   assert.deepEqual(requests.sort(), ['1013', '1014', '1015']);
 });
 
+test('a scan that throws on a theme quirk keeps watching the page: a later card is still asked about', async (t) => {
+  const page = await fixture(t);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const asked: string[] = [];
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
+    asked.push(...eligibilityIds(route.request().url()));
+    return route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '701'));
+  });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<div id="grid"><quick-add-component data-product-id="701"><button name="add">Add 701</button></quick-add-component></div>',
+    );
+    // The first time the eligible card is placed, the theme's element throws.
+    const card = document.querySelector<HTMLElement>('quick-add-component');
+    if (card)
+      Object.defineProperty(card, 'querySelectorAll', {
+        configurable: true,
+        value() {
+          Reflect.deleteProperty(card, 'querySelectorAll');
+          throw new Error('theme quirk');
+        },
+      });
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<insignia-theme-integration proxy-base="/apps/insignia" trigger-label="Customize"></insignia-theme-integration>',
+    );
+  });
+  await page.waitForFunction(() => {
+    const card = document.querySelector('quick-add-component');
+    return !!card && !Object.hasOwn(card, 'querySelectorAll');
+  });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.deepEqual(errors, ['theme quirk']);
+  await page.evaluate(() =>
+    document
+      .querySelector('#grid')
+      ?.insertAdjacentHTML(
+        'beforeend',
+        '<quick-add-component data-product-id="702"><button name="add">Add 702</button></quick-add-component>',
+      ),
+  );
+  await page.waitForFunction(() => document.querySelectorAll('insignia-buyer').length === 1);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  assert.deepEqual(asked.sort(), ['701', '702']);
+});
+
 test('the sticky Customise trigger joins the tab order only when the sticky bar is on screen', async (t) => {
   const page = await fixture(t);
   await page.evaluate(() => {
