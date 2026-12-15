@@ -1,3 +1,4 @@
+import { isShopifyBusy } from '../shared/admin-request.ts';
 import {
   type CustomerTranslationsLoadError,
   type CustomerTranslationsState,
@@ -14,7 +15,6 @@ import {
   isCustomerTranslationsDirty,
   isCustomerTranslationsSaving,
 } from './customer-translations-state.ts';
-import { isShopifyBusy } from '../shared/admin-request.ts';
 
 type CustomerTranslationsStoredRecord = {
   version: 1;
@@ -165,7 +165,8 @@ export function createCustomerTranslationsWorkflow(
     return overlays;
   }
 
-  const isCurrentLoad = (request: number): boolean => !disposed && state.phase === 'loading' && state.loadRequestId === request;
+  const isCurrentLoad = (request: number): boolean =>
+    !disposed && state.phase === 'loading' && state.loadRequestId === request;
 
   async function load(): Promise<boolean> {
     const request = ++nextRequestId;
@@ -175,7 +176,8 @@ export function createCustomerTranslationsWorkflow(
       try {
         const resolved = customerTranslationShopDomain(await options.resolveShop());
         if (!isCurrentLoad(request)) return false;
-        if (!resolved || (shop !== null && shop !== resolved)) throw new Error('Customer wording shop authority changed');
+        if (!resolved || (shop !== null && shop !== resolved))
+          throw new Error('Customer wording shop authority changed');
         shop = resolved;
       } catch (error) {
         dispatch({ type: 'load-failed', request, reason: isShopifyBusy(error) ? 'busy' : 'storage-read-failed' });

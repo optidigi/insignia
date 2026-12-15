@@ -11,7 +11,8 @@ import {
 } from '../../src/shared/config-rejection.ts';
 
 const languages = ['en', 'nl', 'de', 'fr', 'es', 'it'] as const;
-const rejected = (extra: object) => Object.assign(new Error('Review the configuration validation errors.'), { status: 422, ...extra });
+const rejected = (extra: object) =>
+  Object.assign(new Error('Review the configuration validation errors.'), { status: 422, ...extra });
 
 test('only a 422 is a rejection; lost, throttled, unavailable and conflicting writes are not', () => {
   for (const status of [400, 401, 403, 409, 429, 500, 503])
@@ -50,17 +51,16 @@ test('a code this page does not know is still a rejection, without a code', () =
 });
 
 test('only rejections caused by state that moved after the draft was made ask for a reload', () => {
-  const reloading = CONFIG_REJECTION_CODES.filter((code) => configRejectionNeedsReload({ code, reason: '', path: null }));
-  assert.deepEqual(
-    [...reloading].sort(),
-    [
-      'INSTALLATION_CHANGED',
-      'MEDIA_URL_NOT_CANONICAL',
-      'METHOD_LINKS_CHANGED',
-      'PRODUCT_IDENTITY_CHANGED',
-      'SHOP_CURRENCY_CHANGED',
-    ],
+  const reloading = CONFIG_REJECTION_CODES.filter((code) =>
+    configRejectionNeedsReload({ code, reason: '', path: null }),
   );
+  assert.deepEqual([...reloading].sort(), [
+    'INSTALLATION_CHANGED',
+    'MEDIA_URL_NOT_CANONICAL',
+    'METHOD_LINKS_CHANGED',
+    'PRODUCT_IDENTITY_CHANGED',
+    'SHOP_CURRENCY_CHANGED',
+  ]);
   assert.equal(configRejectionNeedsReload({ code: null, reason: '', path: null }), false);
 });
 
@@ -101,7 +101,12 @@ test('en: merchant-actionable codes name what to fix and the generic fallback sh
   assert.equal(say('PUBLICATION_INCOMPLETE'), 'This setup isn’t ready to publish: The server reason');
   assert.equal(say('CONFIG_POLICY_INVALID'), 'This change can’t be saved: The server reason');
   assert.equal(say(null), 'This change can’t be saved: The server reason');
-  for (const code of ['SHOP_CURRENCY_CHANGED', 'METHOD_LINKS_CHANGED', 'PRODUCT_IDENTITY_CHANGED', 'MEDIA_URL_NOT_CANONICAL'] as const)
+  for (const code of [
+    'SHOP_CURRENCY_CHANGED',
+    'METHOD_LINKS_CHANGED',
+    'PRODUCT_IDENTITY_CHANGED',
+    'MEDIA_URL_NOT_CANONICAL',
+  ] as const)
     assert.match(say(code), /Reloading discards the changes you have not saved\.$/);
   const specific = new Set(
     (
@@ -161,7 +166,9 @@ test('a new store getting ready reads as an expected wait with a time and next s
   // With the server's ready time the merchant sees when they can publish, in their own locale and time zone.
   const at = { ...preparing, readyAt: '2026-12-13T17:14:27.000Z' };
   const time = (locale: string) =>
-    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date('2026-12-13T17:15:00.000Z'));
+    new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(
+      new Date('2026-12-13T17:15:00.000Z'),
+    );
   assert.equal(
     configRejectionText(at, createAdminTranslator('en').t, 'en-US'),
     `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time('en-US')}.`,
@@ -217,7 +224,7 @@ test('an interrupted store setup asks the merchant to publish again, not to cont
   assert.equal(configRejectionNeedsReload(interrupted), false);
 });
 
-test('Free\'s one-product refusal says another product holds Free, names it when known, and is not the plan refusal', () => {
+test("Free's one-product refusal says another product holds Free, names it when known, and is not the plan refusal", () => {
   const { t } = createAdminTranslator('en');
   assert.equal(
     configRejectionText({ code: 'FREE_PRODUCT_TAKEN', reason: 'The server reason', path: null }, t),
@@ -233,9 +240,9 @@ test('Free\'s one-product refusal says another product holds Free, names it when
     const translated = createAdminTranslator(language).t;
     assert.ok(freeProductTakenText(translated, 'X').includes(quoted[language]), language);
     assert.ok(
-      translated('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', { productName: 'X' }).includes(
-        quoted[language],
-      ),
+      translated('editor:placementWorkflowPreview.configRejection.chooseFreeProductConsequence', {
+        productName: 'X',
+      }).includes(quoted[language]),
       language,
     );
   }

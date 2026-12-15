@@ -592,7 +592,7 @@ export default function MerchantHome({
     }
     const listFormatter = new Intl.ListFormat(formatLocale, { style: 'long', type: 'conjunction' });
     const orderName = (name: string | undefined, number: string) =>
-      name && name.trim() ? name : t('home:orders.reference', { number });
+      name?.trim() ? name : t('home:orders.reference', { number });
     return (
       <HomeSection
         heading={panel.items.length > 0 ? t('home:sections.recentOrders') : undefined}
@@ -702,7 +702,9 @@ export default function MerchantHome({
           >
             <EmptyState
               icon="store"
-              heading={t(model.reason === 'permission' ? 'home:unavailable.permissionHeading' : 'home:unavailable.heading')}
+              heading={t(
+                model.reason === 'permission' ? 'home:unavailable.permissionHeading' : 'home:unavailable.heading',
+              )}
               action={
                 model.reopenHref ? (
                   <s-button variant="primary" href={model.reopenHref}>

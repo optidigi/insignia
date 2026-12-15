@@ -44,6 +44,7 @@ html[data-admin-ready="true"] #admin-route-skeleton {
 #admin-route-failure[hidden],
 #admin-route-skeleton[hidden],
 [hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: `hidden` must win over component display rules. */
   display: none !important;
 }
 /* Loading decoration never upgrades with Polaris. Its geometry is identical on

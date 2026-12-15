@@ -145,7 +145,10 @@ function rememberQuery(cursors: (string | undefined)[], artwork: string, search 
 function OrdersOverview({
   supportsServerQueries = true,
   monthlyBilling = false,
-}: { supportsServerQueries?: boolean; monthlyBilling?: boolean }) {
+}: {
+  supportsServerQueries?: boolean;
+  monthlyBilling?: boolean;
+}) {
   const { productionTools, productionToolsUpgrade } = useMonthlyBilling(monthlyBilling);
   const productionToolsNoteId = productionToolsUpgrade ? PRODUCTION_TOOLS_NOTE_ID : undefined;
   // Production queries cover the whole retained matching dataset; local examples remain isolated.
@@ -210,7 +213,9 @@ function OrdersOverview({
         if (value) query.set(key, value);
       }
       if (before) query.set('before', before);
-      const result = PurchaseListViewSchema.parse(await authenticatedJson(`/api/purchases/v1?${query}`, { signal: controller.signal }));
+      const result = PurchaseListViewSchema.parse(
+        await authenticatedJson(`/api/purchases/v1?${query}`, { signal: controller.signal }),
+      );
       if (generation.current !== request) return;
       dispatch({ type: 'read-succeeded', request, page: { ...result, cursors } });
       rememberQuery(cursors, filter.current, searchValue.current, queryRef.current);
@@ -257,7 +262,12 @@ function OrdersOverview({
     clearSelection();
     filter.current = value;
     dispatch({ type: 'filter-changed', value });
-    rememberQuery(serverQueries ? [undefined] : page?.cursors ?? requestedCursors.current, value, searchValue.current, queryRef.current);
+    rememberQuery(
+      serverQueries ? [undefined] : (page?.cursors ?? requestedCursors.current),
+      value,
+      searchValue.current,
+      queryRef.current,
+    );
     if (serverQueries) void load();
   }
 
@@ -265,7 +275,12 @@ function OrdersOverview({
     clearSelection();
     searchValue.current = value;
     dispatch({ type: 'search-changed', value });
-    rememberQuery(serverQueries ? [undefined] : page?.cursors ?? requestedCursors.current, filter.current, value, queryRef.current);
+    rememberQuery(
+      serverQueries ? [undefined] : (page?.cursors ?? requestedCursors.current),
+      filter.current,
+      value,
+      queryRef.current,
+    );
     if (serverQueries) void load();
   }
   function changeServerQuery(value: ServerQuery) {
@@ -285,7 +300,7 @@ function OrdersOverview({
     filter.current = 'all';
     searchValue.current = '';
     dispatch({ type: 'query-restored', server, artwork: 'all', search: '' });
-    rememberQuery(serverQueries ? [undefined] : page?.cursors ?? requestedCursors.current, 'all', '', server);
+    rememberQuery(serverQueries ? [undefined] : (page?.cursors ?? requestedCursors.current), 'all', '', server);
     if (serverQueries) void load();
     document.getElementById('orders-index-query')?.focus({ preventScroll: true });
   }
@@ -369,10 +384,22 @@ function OrdersOverview({
       </div>
       <div class="resource-selection-actions orders-selection-actions">
         <div class="orders-export-action" ref={productionAction}>
-          <BatchProductionSheets purchases={selected} disabled={!productionTools || !exportable || busy || status !== 'ready'} deny={denyBulk} compact describedBy={productionToolsNoteId} />
+          <BatchProductionSheets
+            purchases={selected}
+            disabled={!productionTools || !exportable || busy || status !== 'ready'}
+            deny={denyBulk}
+            compact
+            describedBy={productionToolsNoteId}
+          />
         </div>
         <div class="orders-export-action" ref={archiveAction}>
-          <ArtworkArchiveDownload purchases={selected} disabled={!productionTools || !exportable || busy || status !== 'ready'} deny={denyBulk} compact describedBy={productionToolsNoteId} />
+          <ArtworkArchiveDownload
+            purchases={selected}
+            disabled={!productionTools || !exportable || busy || status !== 'ready'}
+            deny={denyBulk}
+            compact
+            describedBy={productionToolsNoteId}
+          />
         </div>
         <div class="orders-mobile-selection-actions">
           <AdminActionChip
@@ -463,331 +490,322 @@ function OrdersOverview({
           </s-empty-state>
         </s-section>
       )}
-      {hasLoaded &&
-        status !== 'denied' &&
-        !firstRun && (
-          <s-box padding="none" accessibilityRole="region" accessibilityLabel={t('orders:pageTitle')}>
-            <s-stack gap="none">
-              <s-box paddingBlock="small" background="base">
-                <AdminIndexToolbar
-                  id="orders-index"
-                  label={t('orders:search.label')}
-                  placeholder={t('orders:search.placeholder')}
-                  value={search}
-                  maxLength={128}
-                  loading={busy}
-                  onInput={changeSearch}
-                  resultStatus={
-                    page
-                      ? t('orders:search.results', {
-                          count: visible.length,
-                          formattedCount: new Intl.NumberFormat(locale).format(visible.length),
-                        })
-                      : undefined
-                  }
-                  filter={{
-                    label: t('orders:filters.filterOrders'),
-                    inlineSize: '360px',
-                    count: (artworkFilter !== 'all' ? 1 : 0) + (dateFiltered ? 1 : 0),
-                    content: (
-                      <>
-                        <s-choice-list
-                          label={t('orders:filters.artworkStatus')}
-                          name="orders-artwork-status"
-                          disabled={busy}
-                          onChange={(event) => {
-                            const value = event.currentTarget.values[0];
-                            if (!busy && value && isArtworkFilter(value)) {
-                              changeFilter(value);
-                              hidePopover('orders-index-filters');
-                            }
-                          }}
-                        >
-                          <s-choice value="all" selected={artworkFilter === 'all'}>
-                            {t('orders:artwork.all')}
+      {hasLoaded && status !== 'denied' && !firstRun && (
+        <s-box padding="none" accessibilityRole="region" accessibilityLabel={t('orders:pageTitle')}>
+          <s-stack gap="none">
+            <s-box paddingBlock="small" background="base">
+              <AdminIndexToolbar
+                id="orders-index"
+                label={t('orders:search.label')}
+                placeholder={t('orders:search.placeholder')}
+                value={search}
+                maxLength={128}
+                loading={busy}
+                onInput={changeSearch}
+                resultStatus={
+                  page
+                    ? t('orders:search.results', {
+                        count: visible.length,
+                        formattedCount: new Intl.NumberFormat(locale).format(visible.length),
+                      })
+                    : undefined
+                }
+                filter={{
+                  label: t('orders:filters.filterOrders'),
+                  inlineSize: '360px',
+                  count: (artworkFilter !== 'all' ? 1 : 0) + (dateFiltered ? 1 : 0),
+                  content: (
+                    <>
+                      <s-choice-list
+                        label={t('orders:filters.artworkStatus')}
+                        name="orders-artwork-status"
+                        disabled={busy}
+                        onChange={(event) => {
+                          const value = event.currentTarget.values[0];
+                          if (!busy && value && isArtworkFilter(value)) {
+                            changeFilter(value);
+                            hidePopover('orders-index-filters');
+                          }
+                        }}
+                      >
+                        <s-choice value="all" selected={artworkFilter === 'all'}>
+                          {t('orders:artwork.all')}
+                        </s-choice>
+                        {Object.entries(artworkLabels).map(([value, label]) => (
+                          <s-choice key={value} value={value} selected={artworkFilter === value}>
+                            {label}
                           </s-choice>
-                          {Object.entries(artworkLabels).map(([value, label]) => (
-                            <s-choice key={value} value={value} selected={artworkFilter === value}>
-                              {label}
-                            </s-choice>
-                          ))}
-                        </s-choice-list>
-                        {serverQueries && (
-                          <OrdersDateFilter
-                            timeZone={timeZone}
-                            busy={busy}
-                            {...serverQuery}
-                            onApply={(range) => changeServerQuery({ sort: queryRef.current.sort, ...range })}
-                          />
-                        )}
-                      </>
-                    ),
+                        ))}
+                      </s-choice-list>
+                      {serverQueries && (
+                        <OrdersDateFilter
+                          timeZone={timeZone}
+                          busy={busy}
+                          {...serverQuery}
+                          onApply={(range) => changeServerQuery({ sort: queryRef.current.sort, ...range })}
+                        />
+                      )}
+                    </>
+                  ),
+                }}
+                actions={
+                  <OrdersDisplayOptions
+                    canSort={serverQueries}
+                    columnOrder={columnOrder}
+                    shownColumns={shownColumns}
+                    sort={serverQuery.sort}
+                    busy={busy}
+                    onToggle={(key) =>
+                      setShownColumns((current) =>
+                        current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+                      )
+                    }
+                    onSort={(sort) => changeServerQuery({ ...queryRef.current, sort })}
+                  />
+                }
+                appliedFilters={
+                  (artworkFilter !== 'all' || dateFiltered) && (
+                    <s-stack direction="inline" gap="small" alignItems="center">
+                      {artworkFilter !== 'all' && (
+                        <AdminFilterChip
+                          toolbarId="orders-index"
+                          label={t('orders:filters.editArtworkStatus')}
+                          onRemove={() => changeFilter('all')}
+                        >
+                          {artworkLabels[artworkFilter]}
+                        </AdminFilterChip>
+                      )}
+                      {dateFiltered && (
+                        <AdminFilterChip
+                          toolbarId="orders-index"
+                          label={t('orders:filters.editOrderDate')}
+                          disabled={busy}
+                          onRemove={() => changeServerQuery({ sort: queryRef.current.sort })}
+                        >
+                          {t('orders:filters.orderDateRange', {
+                            from: serverQuery.createdFrom
+                              ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(
+                                  new Date(serverQuery.createdFrom),
+                                )
+                              : t('orders:date.any'),
+                            to: serverQuery.createdBefore
+                              ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(
+                                  new Date(Date.parse(serverQuery.createdBefore) - 1),
+                                )
+                              : t('orders:date.any'),
+                          })}
+                        </AdminFilterChip>
+                      )}
+                    </s-stack>
+                  )
+                }
+              />
+            </s-box>
+            {!page && busy && <OrdersTableSkeleton toolbar={false} columns={visibleColumns} />}
+            {page && (
+              <>
+                <AdminResourceTable
+                  pinPrimaryColumn
+                  label={t('orders:pageTitle')}
+                  selection={selectionBar}
+                  selectionActive={selectionActive}
+                  loading={busy}
+                  paginate={page.nextCursor !== null || page.cursors.length > 1}
+                  hasNextPage={page.nextCursor !== null}
+                  hasPreviousPage={page.cursors.length > 1}
+                  onNextPage={() => {
+                    if (page.nextCursor) void load([...page.cursors, page.nextCursor]);
                   }}
-                  actions={
-                    <OrdersDisplayOptions
-                      canSort={serverQueries}
-                      columnOrder={columnOrder}
-                      shownColumns={shownColumns}
-                      sort={serverQuery.sort}
-                      busy={busy}
-                      onToggle={(key) =>
-                        setShownColumns((current) =>
-                          current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
-                        )
-                      }
-                      onSort={(sort) => changeServerQuery({ ...queryRef.current, sort })}
-                    />
-                  }
-                  appliedFilters={
-                    (artworkFilter !== 'all' || dateFiltered) && (
-                      <s-stack direction="inline" gap="small" alignItems="center">
-                        {artworkFilter !== 'all' && (
-                          <AdminFilterChip
-                            toolbarId="orders-index"
-                            label={t('orders:filters.editArtworkStatus')}
-                            onRemove={() => changeFilter('all')}
-                          >
-                            {artworkLabels[artworkFilter]}
-                          </AdminFilterChip>
-                        )}
-                        {dateFiltered && (
-                          <AdminFilterChip
-                            toolbarId="orders-index"
-                            label={t('orders:filters.editOrderDate')}
-                            disabled={busy}
-                            onRemove={() => changeServerQuery({ sort: queryRef.current.sort })}
-                          >
-                            {t('orders:filters.orderDateRange', {
-                              from: serverQuery.createdFrom
-                                ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(
-                                    new Date(serverQuery.createdFrom),
-                                  )
-                                : t('orders:date.any'),
-                              to: serverQuery.createdBefore
-                                ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(
-                                    new Date(Date.parse(serverQuery.createdBefore) - 1),
-                                  )
-                                : t('orders:date.any'),
-                            })}
-                          </AdminFilterChip>
-                        )}
-                      </s-stack>
-                    )
-                  }
-                />
-              </s-box>
-              {!page && busy && <OrdersTableSkeleton toolbar={false} columns={visibleColumns} />}
-              {page && (
-                <>
-                  <AdminResourceTable
-                    pinPrimaryColumn
-                    label={t('orders:pageTitle')}
-                    selection={selectionBar}
-                    selectionActive={selectionActive}
-                    loading={busy}
-                    paginate={page.nextCursor !== null || page.cursors.length > 1}
-                    hasNextPage={page.nextCursor !== null}
-                    hasPreviousPage={page.cursors.length > 1}
-                    onNextPage={() => {
-                      if (page.nextCursor) void load([...page.cursors, page.nextCursor]);
-                    }}
-                    onPreviousPage={() => {
-                      if (page.cursors.length > 1) void load(page.cursors.slice(0, -1));
-                    }}
-                  >
-                    <ResourceTableHead>
-                      <ResourceTableHeader label={t('orders:table.columns.order')}>
-                        <s-grid
-                          gridTemplateColumns="20px minmax(0, 1fr)"
-                          minInlineSize="100px"
-                          gap="small"
-                          alignItems="center"
-                        >
-                          <s-checkbox
-                            ref={selectionControl}
-                            accessibilityLabel={t('orders:actions.selectAllShown')}
-                            checked={allSelected}
-                            indeterminate={someSelected}
-                            disabled={busy || status !== 'ready' || !visible.length}
-                            onChange={togglePageSelection}
-                          />
-                          <s-text>{t('orders:table.columns.order')}</s-text>
-                        </s-grid>
+                  onPreviousPage={() => {
+                    if (page.cursors.length > 1) void load(page.cursors.slice(0, -1));
+                  }}
+                >
+                  <ResourceTableHead>
+                    <ResourceTableHeader label={t('orders:table.columns.order')}>
+                      <s-grid
+                        gridTemplateColumns="20px minmax(0, 1fr)"
+                        minInlineSize="100px"
+                        gap="small"
+                        alignItems="center"
+                      >
+                        <s-checkbox
+                          ref={selectionControl}
+                          accessibilityLabel={t('orders:actions.selectAllShown')}
+                          checked={allSelected}
+                          indeterminate={someSelected}
+                          disabled={busy || status !== 'ready' || !visible.length}
+                          onChange={togglePageSelection}
+                        />
+                        <s-text>{t('orders:table.columns.order')}</s-text>
+                      </s-grid>
+                    </ResourceTableHeader>
+                    {visibleColumns.map((key) => (
+                      <ResourceTableHeader
+                        key={key}
+                        format={key === 'total' ? 'currency' : key === 'items' ? 'numeric' : 'base'}
+                      >
+                        {orderLabels[key]}
                       </ResourceTableHeader>
-                      {visibleColumns.map((key) => (
-                        <ResourceTableHeader
-                          key={key}
-                          format={key === 'total' ? 'currency' : key === 'items' ? 'numeric' : 'base'}
-                        >
-                          {orderLabels[key]}
-                        </ResourceTableHeader>
-                      ))}
-                    </ResourceTableHead>
-                    <ResourceTableBody>
-                      {visible.map((item) => (
-                        <ResourceTableRow
-                          key={item.purchaseId}
-                          clickDelegate={`order-${item.purchaseId}`}
-                          selected={selectedIds.includes(item.purchaseId)}
-                        >
-                          <ResourceTableCell>
-                            <div class="admin-record-id">
-                              <s-grid
-                                gridTemplateColumns="20px minmax(0, 1fr)"
-                                minInlineSize="100px"
-                                gap="small"
-                                alignItems="center"
-                              >
-                                <s-checkbox
-                                  id={`select-order-${item.purchaseId}`}
-                                  accessibilityLabel={t('orders:actions.selectOrder', {
+                    ))}
+                  </ResourceTableHead>
+                  <ResourceTableBody>
+                    {visible.map((item) => (
+                      <ResourceTableRow
+                        key={item.purchaseId}
+                        clickDelegate={`order-${item.purchaseId}`}
+                        selected={selectedIds.includes(item.purchaseId)}
+                      >
+                        <ResourceTableCell>
+                          <div class="admin-record-id">
+                            <s-grid
+                              gridTemplateColumns="20px minmax(0, 1fr)"
+                              minInlineSize="100px"
+                              gap="small"
+                              alignItems="center"
+                            >
+                              <s-checkbox
+                                id={`select-order-${item.purchaseId}`}
+                                accessibilityLabel={t('orders:actions.selectOrder', {
+                                  orderLabel: orderReference(item.orderName, item.orderId, t),
+                                })}
+                                checked={selectedIds.includes(item.purchaseId)}
+                                disabled={busy || status !== 'ready'}
+                                onChange={(event) => {
+                                  const checked = event.currentTarget.checked;
+                                  dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked });
+                                }}
+                              />
+                              <s-stack direction="inline" gap="small" alignItems="center">
+                                <AdminResourceName text={orderReference(item.orderName, item.orderId, t)}>
+                                  {({ textRef, interestFor, tooltip }) => (
+                                    <>
+                                      <s-link
+                                        id={`order-${item.purchaseId}`}
+                                        href={orderDetailHref(item.purchaseId)}
+                                        interestFor={interestFor}
+                                      >
+                                        <div class="order-record-name" ref={textRef}>
+                                          <s-text fontWeight="medium">
+                                            {orderReference(item.orderName, item.orderId, t)}
+                                          </s-text>
+                                        </div>
+                                      </s-link>
+                                      {tooltip}
+                                    </>
+                                  )}
+                                </AdminResourceName>
+                                {item.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
+                                {item.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
+                                {item.exceptions.length > 0 && (
+                                  <s-badge tone="warning">{t('orders:badges.needsReview')}</s-badge>
+                                )}
+                              </s-stack>
+                            </s-grid>
+                          </div>
+                        </ResourceTableCell>
+                        {visibleColumns.map((key) => {
+                          if (key === 'date')
+                            return (
+                              <ResourceTableCell column={key} key={key}>
+                                <s-text interestFor={`order-date-${item.purchaseId}`}>
+                                  {formatShopDateTime(locale, item.orderCreatedAt, page.timeZone, (date) =>
+                                    t('orders:artworkHistory.dateUtc', { date }),
+                                  )}
+                                </s-text>
+                                <s-tooltip id={`order-date-${item.purchaseId}`}>
+                                  {new Intl.DateTimeFormat(locale, {
+                                    dateStyle: 'full',
+                                    timeStyle: 'long',
+                                    timeZone,
+                                  }).format(new Date(item.orderCreatedAt))}{' '}
+                                  ({timeZone})
+                                </s-tooltip>
+                              </ResourceTableCell>
+                            );
+                          if (key === 'total')
+                            return (
+                              <ResourceTableCell column={key} key={key} format="currency">
+                                {localizedPurchaseMoney(item.originalTotalMinor, item.exponent, item.currency, locale)}
+                              </ResourceTableCell>
+                            );
+                          if (key === 'payment')
+                            return (
+                              <ResourceTableCell column={key} key={key}>
+                                <s-badge
+                                  icon={
+                                    ['PAID', 'REFUNDED', 'VOIDED'].includes(item.financialStatus)
+                                      ? 'enabled'
+                                      : 'incomplete'
+                                  }
+                                  tone={item.financialStatus === 'PENDING' ? 'caution' : 'neutral'}
+                                >
+                                  {paymentStatusLabel(item.financialStatus, t)}
+                                </s-badge>
+                              </ResourceTableCell>
+                            );
+                          if (key === 'artwork')
+                            return (
+                              <ResourceTableCell column={key} key={key}>
+                                <ArtworkStatusBadge status={artworkStatus(item, now.getTime())} />
+                              </ResourceTableCell>
+                            );
+                          if (key === 'methods')
+                            return (
+                              <ResourceTableCell column={key} key={key}>
+                                <AdminValueSummary
+                                  id={`order-methods-${item.purchaseId}`}
+                                  values={orderMethods(item, now.getTime(), t('orders:summary.methodUnavailable'))}
+                                  label={t('orders:summary.methods')}
+                                  viewAllLabel={t('orders:summary.viewAllMethods', {
                                     orderLabel: orderReference(item.orderName, item.orderId, t),
                                   })}
-                                  checked={selectedIds.includes(item.purchaseId)}
-                                  disabled={busy || status !== 'ready'}
-                                  onChange={(event) => {
-                                    const checked = event.currentTarget.checked;
-                                    dispatch({ type: 'row-selection-changed', id: item.purchaseId, checked });
-                                  }}
+                                  resourceName={orderReference(item.orderName, item.orderId, t)}
+                                  emptyLabel={t('orders:summary.noMethods')}
                                 />
-                                <s-stack direction="inline" gap="small" alignItems="center">
-                                  <AdminResourceName text={orderReference(item.orderName, item.orderId, t)}>
-                                    {({ textRef, interestFor, tooltip }) => (
-                                      <>
-                                        <s-link
-                                          id={`order-${item.purchaseId}`}
-                                          href={orderDetailHref(item.purchaseId)}
-                                          interestFor={interestFor}
-                                        >
-                                          <div class="order-record-name" ref={textRef}>
-                                            <s-text fontWeight="medium">
-                                              {orderReference(item.orderName, item.orderId, t)}
-                                            </s-text>
-                                          </div>
-                                        </s-link>
-                                        {tooltip}
-                                      </>
-                                    )}
-                                  </AdminResourceName>
-                                  {item.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
-                                  {item.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
-                                  {item.exceptions.length > 0 && (
-                                    <s-badge tone="warning">{t('orders:badges.needsReview')}</s-badge>
-                                  )}
-                                </s-stack>
-                              </s-grid>
-                            </div>
-                          </ResourceTableCell>
-                          {visibleColumns.map((key) => {
-                            if (key === 'date')
-                              return (
-                                <ResourceTableCell column={key} key={key}>
-                                  <s-text interestFor={`order-date-${item.purchaseId}`}>
-                                    {formatShopDateTime(locale, item.orderCreatedAt, page.timeZone, (date) =>
-                                      t('orders:artworkHistory.dateUtc', { date }),
-                                    )}
-                                  </s-text>
-                                  <s-tooltip id={`order-date-${item.purchaseId}`}>
-                                    {new Intl.DateTimeFormat(locale, {
-                                      dateStyle: 'full',
-                                      timeStyle: 'long',
-                                      timeZone,
-                                    }).format(new Date(item.orderCreatedAt))}{' '}
-                                    ({timeZone})
-                                  </s-tooltip>
-                                </ResourceTableCell>
-                              );
-                            if (key === 'total')
-                              return (
-                                <ResourceTableCell column={key} key={key} format="currency">
-                                  {localizedPurchaseMoney(
-                                    item.originalTotalMinor,
-                                    item.exponent,
-                                    item.currency,
-                                    locale,
-                                  )}
-                                </ResourceTableCell>
-                              );
-                            if (key === 'payment')
-                              return (
-                                <ResourceTableCell column={key} key={key}>
-                                  <s-badge
-                                    icon={
-                                      ['PAID', 'REFUNDED', 'VOIDED'].includes(item.financialStatus)
-                                        ? 'enabled'
-                                        : 'incomplete'
-                                    }
-                                    tone={item.financialStatus === 'PENDING' ? 'caution' : 'neutral'}
-                                  >
-                                    {paymentStatusLabel(item.financialStatus, t)}
-                                  </s-badge>
-                                </ResourceTableCell>
-                              );
-                            if (key === 'artwork')
-                              return (
-                                <ResourceTableCell column={key} key={key}>
-                                  <ArtworkStatusBadge status={artworkStatus(item, now.getTime())} />
-                                </ResourceTableCell>
-                              );
-                            if (key === 'methods')
-                              return (
-                                <ResourceTableCell column={key} key={key}>
-                                  <AdminValueSummary
-                                    id={`order-methods-${item.purchaseId}`}
-                                    values={orderMethods(item, now.getTime(), t('orders:summary.methodUnavailable'))}
-                                    label={t('orders:summary.methods')}
-                                    viewAllLabel={t('orders:summary.viewAllMethods', {
-                                      orderLabel: orderReference(item.orderName, item.orderId, t),
-                                    })}
-                                    resourceName={orderReference(item.orderName, item.orderId, t)}
-                                    emptyLabel={t('orders:summary.noMethods')}
-                                  />
-                                </ResourceTableCell>
-                              );
-                            if (key === 'items')
-                              return (
-                                <ResourceTableCell column={key} key={key} format="numeric">
-                                  {item.lines.length
-                                    ? formatOrderItemCount(
-                                        item.lines.reduce((sum, line) => sum + BigInt(line.quantity), 0n),
-                                        locale,
-                                        t,
-                                      )
-                                    : t('common:summary.unavailable')}
-                                </ResourceTableCell>
-                              );
-                            return null;
-                          })}
-                        </ResourceTableRow>
-                      ))}
-                    </ResourceTableBody>
-                  </AdminResourceTable>
-                  {status === 'ready' && visible.length === 0 && (
-                    <s-box padding="large">
-                      <s-stack gap="small" alignItems="center">
-                        <s-heading>
-                          {page.items.length === 0 && queryActive
-                            ? t('orders:empty.noOrders')
-                            : t('orders:empty.noOrdersOnPage')}
-                        </s-heading>
-                        <s-paragraph>
-                          {page.items.length === 0 && queryActive
-                            ? dateFiltered
-                              ? t('orders:empty.tryAnotherDateRange')
-                              : t('orders:empty.changeSearchOrClearFilters')
-                            : t('orders:empty.changeSearchFilterPage')}
-                        </s-paragraph>
-                        {queryActive && (
-                          <s-button onClick={clearQuery}>{t('orders:actions.clearFilters')}</s-button>
-                        )}
-                      </s-stack>
-                    </s-box>
-                  )}
-                </>
-              )}
-            </s-stack>
-          </s-box>
-        )}
+                              </ResourceTableCell>
+                            );
+                          if (key === 'items')
+                            return (
+                              <ResourceTableCell column={key} key={key} format="numeric">
+                                {item.lines.length
+                                  ? formatOrderItemCount(
+                                      item.lines.reduce((sum, line) => sum + BigInt(line.quantity), 0n),
+                                      locale,
+                                      t,
+                                    )
+                                  : t('common:summary.unavailable')}
+                              </ResourceTableCell>
+                            );
+                          return null;
+                        })}
+                      </ResourceTableRow>
+                    ))}
+                  </ResourceTableBody>
+                </AdminResourceTable>
+                {status === 'ready' && visible.length === 0 && (
+                  <s-box padding="large">
+                    <s-stack gap="small" alignItems="center">
+                      <s-heading>
+                        {page.items.length === 0 && queryActive
+                          ? t('orders:empty.noOrders')
+                          : t('orders:empty.noOrdersOnPage')}
+                      </s-heading>
+                      <s-paragraph>
+                        {page.items.length === 0 && queryActive
+                          ? dateFiltered
+                            ? t('orders:empty.tryAnotherDateRange')
+                            : t('orders:empty.changeSearchOrClearFilters')
+                          : t('orders:empty.changeSearchFilterPage')}
+                      </s-paragraph>
+                      {queryActive && <s-button onClick={clearQuery}>{t('orders:actions.clearFilters')}</s-button>}
+                    </s-stack>
+                  </s-box>
+                )}
+              </>
+            )}
+          </s-stack>
+        </s-box>
+      )}
       {page && page.cursors[0] !== undefined && (
         <s-button disabled={busy} onClick={() => void load()}>
           {t('orders:actions.firstPage')}

@@ -1,8 +1,5 @@
 import type { AdminLocaleSnapshot } from '@insignia/ui-localization/admin';
-import {
-  CONFIG_REJECTION_CODES,
-  type ConfigRejectionCode,
-} from '../../../../apps/web/src/shared/config-rejection.ts';
+import { CONFIG_REJECTION_CODES, type ConfigRejectionCode } from '../../../../apps/web/src/shared/config-rejection.ts';
 
 import { storeReadyTime } from './store-preparing.ts';
 
@@ -44,7 +41,8 @@ export function configRejectionFrom(error: unknown): ConfigRejection | null {
   const issueObject = issue && typeof issue === 'object' ? issue : {};
   return {
     code: CONFIG_REJECTION_CODES.find((code) => code === sent) ?? null,
-    reason: ('message' in issueObject ? text(issueObject.message) : '') || ('message' in error ? text(error.message) : ''),
+    reason:
+      ('message' in issueObject ? text(issueObject.message) : '') || ('message' in error ? text(error.message) : ''),
     path: ('path' in issueObject ? text(issueObject.path) : '') || null,
     ...('readyAt' in error && typeof error.readyAt === 'string' ? { readyAt: error.readyAt } : {}),
   };
@@ -119,7 +117,10 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
       const readyAt = Date.parse(rejection.readyAt ?? '');
       if (!Number.isFinite(readyAt) || !formatLocale)
         return t('editor:placementWorkflowPreview.configRejection.storePreparing');
-      return t('editor:placementWorkflowPreview.configRejection.storePreparingAt', storeReadyTime(readyAt, formatLocale));
+      return t(
+        'editor:placementWorkflowPreview.configRejection.storePreparingAt',
+        storeReadyTime(readyAt, formatLocale),
+      );
     }
     case 'STORE_SETUP_INTERRUPTED':
       return t('editor:placementWorkflowPreview.configRejection.storeSetupInterrupted');

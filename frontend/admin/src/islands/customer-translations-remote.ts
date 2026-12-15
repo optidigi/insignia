@@ -3,7 +3,10 @@ import { createMerchantPreferencesClient } from '../shared/merchant-preferences-
 import type { CustomerTranslationsStoragePort } from './customer-translations-workflow';
 
 /** Same workflow/state machine as the demo, backed by authorized store-wide preferences. */
-export function createRemoteCustomerTranslationsStorage(shop: unknown, client = createMerchantPreferencesClient()): CustomerTranslationsStoragePort {
+export function createRemoteCustomerTranslationsStorage(
+  shop: unknown,
+  client = createMerchantPreferencesClient(),
+): CustomerTranslationsStoragePort {
   let boundShop: string | null = typeof shop === 'string' ? shop : null;
   const matchesShop = (actual: string) => {
     if (boundShop === null || actual !== boundShop) throw new Error('Customer wording shop mismatch');

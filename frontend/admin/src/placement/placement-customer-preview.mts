@@ -1,5 +1,5 @@
-import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import { parsePrice } from '../methods/method-workflow-prices.mts';
+import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import { getVariantPhotoGroups, resolveVariantPhotoView } from './placement-variant-photos.mts';
 import { type PlacementProduct, placementProductSchema, placementSetupIssue } from './placement-workflow-model.mts';
 

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema, placementProductSchema } from '@insignia/contracts';
-import { copyPlacementSetup } from '../../src/placement/placement-setup-copy.mts';
 import { createDemoPlacementSetupCopyPorts } from '../../examples/admin/support/placement-setup-copy-demo.mts';
 import { createSelectedProductCopyPorts } from '../../src/islands/selected-product-copy.ts';
+import { copyPlacementSetup } from '../../src/placement/placement-setup-copy.mts';
 
 const intent = {
   sourceSignature: 'a'.repeat(64),
