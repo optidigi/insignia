@@ -635,22 +635,22 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
 
 ### Activate a production Shopify version
 
-Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. The last activation was the theme-only Staging 9 version, on 14 December 2026 ([delivery state](../../docs/delivery/state.md#active-assignment)); use its values as the pattern for the next one:
+Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. The last activation was the theme-only Staging 9 version, on 14 December 2026 ([delivery state](../../docs/delivery/state.md#active-assignment)); use its values as the pattern for the next one. The next candidate is Staging 10 (theme and the new required scope `unauthenticated_read_product_listings`, #962; Functions unchanged); when it is activated, its column becomes Activated and the current Activated column becomes the rollback target:
 
-| | Before (rollback target) | Activated |
-| --- | --- | --- |
-| Released (UTC) | 14 December 2026, 17:08:56–17:09:03 | 14 December 2026, 23:35:36–23:35:41 |
-| Infra PR | [#66](https://github.com/optidigi/infra/pull/66) | [#69](https://github.com/optidigi/infra/pull/69), merged as `73109744` at 23:35:51 |
-| Version | `1295160803329` | `1295624372225` |
-| Tag and profile | `prod-staging8-959c9972-20261214` | `prod-staging9-3b5f199e-20261214` |
-| EUR record SHA-256 | `7038087b…c4bebb` (rebind by owner decision: `activeVersionRef` and `functionsSourceCommit` changed, [EUR admission](#eur-admission)) | `a25fee8c…d3abe5` (rebind approved by the owner on 14 December 2026 and recorded in the [delivery state](../../docs/delivery/state.md#active-assignment): only `activeVersionRef` changed) |
-| `moduleHash` | `c91d31d2…` | `88e63dfa…` |
-| Theme asset version | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`: #995, #1003, #1005) |
-| Functions | `959c9972` (API 2026-10): transform module `85a11ead…`, validation `a3e0f5a9…` | Unchanged: `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` |
+| | Before (rollback target) | Activated | Candidate (inactive, not yet released) |
+| --- | --- | --- | --- |
+| Released (UTC) | 14 December 2026, 17:08:56–17:09:03 | 14 December 2026, 23:35:36–23:35:41 | Not released; created 15 December 2026 at 13:15Z |
+| Infra PR | [#66](https://github.com/optidigi/infra/pull/66) | [#69](https://github.com/optidigi/infra/pull/69), merged as `73109744` at 23:35:51 | Not opened yet |
+| Version | `1295160803329` | `1295624372225` | `1296795500545` |
+| Tag and profile | `prod-staging8-959c9972-20261214` | `prod-staging9-3b5f199e-20261214` | `prod-staging10-bc27d511-20261215` |
+| EUR record SHA-256 | `7038087b…c4bebb` (rebind by owner decision: `activeVersionRef` and `functionsSourceCommit` changed, [EUR admission](#eur-admission)) | `a25fee8c…d3abe5` (rebind approved by the owner on 14 December 2026 and recorded in the [delivery state](../../docs/delivery/state.md#active-assignment): only `activeVersionRef` changed) | `55d03aef…e8c9c5` (rebind approved by the owner on 15 December 2026: only `activeVersionRef` changes) |
+| `moduleHash` | `c91d31d2…` | `88e63dfa…` | `2eda3f07…` |
+| Theme asset version | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`: #995, #1003, #1005) | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`: #1022) |
+| Functions | `959c9972` (API 2026-10): transform module `85a11ead…`, validation `a3e0f5a9…` | Unchanged: `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Unchanged: `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 
-**Values to use.** The commands and checks below show the Staging 8 activation (14 December). The Staging 9 activation used: release `--version prod-staging9-3b5f199e-20261214`; Active `moduleHash` `88e63dfa…`; web EUR record SHA-256 `a25fee8c…`; a fresh release record labelled `1295624372225` with modules `85a11ead…` / `a3e0f5a9…` (unchanged); theme asset version `01a276ab-8f08-72de-b16a-4bb433589b30`. Its rollback re-releases `prod-staging8-959c9972-20261214` (`1295160803329`, EUR record `7038087b…`, same modules). Never roll back from Staging 9 to `prod-staging7-b9374691-20261213`: its API 2026-07 Functions would not match the reverted `prod-staging8` profile.
+**Values to use.** The commands and checks below show the Staging 8 activation (14 December). The Staging 9 activation used: release `--version prod-staging9-3b5f199e-20261214`; Active `moduleHash` `88e63dfa…`; web EUR record SHA-256 `a25fee8c…`; a fresh release record labelled `1295624372225` with modules `85a11ead…` / `a3e0f5a9…` (unchanged); theme asset version `01a276ab-8f08-72de-b16a-4bb433589b30`. Its rollback re-releases `prod-staging8-959c9972-20261214` (`1295160803329`, EUR record `7038087b…`, same modules). Never roll back from Staging 9 to `prod-staging7-b9374691-20261213`: its API 2026-07 Functions would not match the reverted `prod-staging8` profile. For the Staging 10 candidate use: release `--version prod-staging10-bc27d511-20261215`; Active `moduleHash` `2eda3f07…`; web EUR record SHA-256 `55d03aef…`; a fresh release record labelled `1296795500545` with the same modules; theme asset version `01a279d7-b0a8-7087-b777-29d2d88550be`. It needs migration 87 and a server release that contains it first. Its rollback re-releases `prod-staging9-3b5f199e-20261214` (`1295624372225`, EUR record `a25fee8c…`). Stores keep the Admin check (`market: no_scope`) until their staff accept the new scope.
 
 **Before asking for the go:**
 1. Release the images that carry the binding to `:stable` under the current profile and current EUR record ([Promote to production](#promote-to-production)), and read production back.

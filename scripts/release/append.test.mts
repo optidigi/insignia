@@ -181,6 +181,7 @@ test('the Staging 9 and 10 profiles admit the Staging 8 Function modules at 2026
   for (const [next, previous, version] of [
     ['staging-insignia-staging-10-bc27d511', 'staging-insignia-staging-9-3b5f199e', '1296666296321'],
     ['staging-insignia-staging-9-3b5f199e', 'staging-insignia-staging-8-959c9972', '1295623684097'],
+    ['prod-staging10-bc27d511-20261215', 'prod-staging9-3b5f199e-20261214', '1296795500545'],
     ['prod-staging9-3b5f199e-20261214', 'prod-staging8-959c9972-20261214', '1295624372225'],
   ] as const) {
     const observed = (apiVersion: string) => {

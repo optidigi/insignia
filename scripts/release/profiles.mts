@@ -111,6 +111,9 @@ import productionStaging8Binding from '../../deployment/m5-runtime/prod-staging8
 import productionStaging9Binding from '../../deployment/m5-runtime/prod-staging9-3b5f199e-20261214-release-binding.json' with {
   type: 'json',
 };
+import productionStaging10Binding from '../../deployment/m5-runtime/prod-staging10-bc27d511-20261215-release-binding.json' with {
+  type: 'json',
+};
 import refreshCandidate from '../../deployment/m5-runtime/selected-refresh-release-binding.json' with { type: 'json' };
 import selectedCandidate from '../../deployment/m5-runtime/selected-ui-release-binding.json' with { type: 'json' };
 import proxyCandidate from '../../deployment/m8-journey/app-proxy-release-binding.json' with { type: 'json' };
@@ -370,7 +373,19 @@ export const FUNCTION_BUILDS = {
 export const CURRENT_FUNCTION_BUILD = apiVersion202610Functions;
 
 const profiles = {
-  /** Inactive production version `prod-staging9-3b5f199e-20261214`, created 14 December 2026 from the Staging 9
+  /** Inactive production version `prod-staging10-bc27d511-20261215`, created 15 December 2026 from the Staging 10
+   * theme build (main bc27d511: #1022 US spelling, Designer frame title, batched eligibility, per-language Designer
+   * chunks) with the required scope `unauthenticated_read_product_listings` (#962). App Management readback found the
+   * same 16 modules and registrations as prod-staging9-3b5f199e-20261214 with only the theme extension and the app
+   * access scopes changed; the Function modules keep their IDs and configuration, so the profile reuses that Function
+   * build. The grants are unchanged too: the new scope is in the collector's OPTIONAL_GRANTS. */
+  'prod-staging10-bc27d511-20261215': {
+    versionId: productionStaging10Binding.versionId,
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: productionStaging8Functions,
+    app: PRODUCTION_APP,
+  },
+  /** Production version `prod-staging9-3b5f199e-20261214`, created 14 December 2026 from the Staging 9
    * theme build (main 3b5f199e: #995 Designer review rows and stepper wording, #1003 too-large-to-check artwork copy,
    * #1005 later embed start and clean-cart skip). App Management readback found the same 16 modules and registrations
    * as prod-staging8-959c9972-20261214 with only the theme extension changed; the Function modules keep their IDs and
