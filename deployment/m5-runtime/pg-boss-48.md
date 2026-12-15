@@ -1,5 +1,7 @@
 # pg-boss schema 48 upgrade and recovery
 
+**Historical.** This is the record of the 26 November 2026 upgrade from schema 43 to 48. With pg-boss 12.42.1 (schema 49), `install-queue.mts` no longer has `--upgrade-from-43`. The current procedure is [Upgrade the queue schema from 48 to 49](README.md#upgrade-the-queue-schema-from-48-to-49).
+
 Issue [#670](https://github.com/Optidigi/insignia/issues/670) tracks the owner-approved queue migration.
 The candidate upgrades schema 43 (pg-boss 12.35.1) directly to schema 48 (first 12.40.0, now pinned at 12.41.0). The application
 migration ledger is independent.

@@ -26,13 +26,13 @@ The rest of this README was written for the layout below. When a procedure names
 
 - **Release binding.** For each release, read the asset URL from a live Shopify product page and compare the CDN bytes with the qualified build. Shopify's manifest declares the production R2 origin.
 - **Production database.** Started fresh on 16 November 2026 on the LUKS2 volume ([cutover record](../../docs/history/delivery-2026-11-12-to-2026-12-09.md#production-cutover-16-november-2026)). The database keeps `10.0.7.250` and the aliases `database` and `insignia-rewrite-m5-019-database`; the verifier uses the pinned old alias. Artwork bucket `insignia-production` (EU), prefix `artwork`.
-- **Queue.** See the [queue cutover](pg-boss-48.md) for the pg-boss schema 48 upgrade, privileges and restore procedure.
+- **Queue.** pg-boss 12.42.1 uses queue schema 49. [Upgrade the queue schema from 48 to 49](#upgrade-the-queue-schema-from-48-to-49) is the manual apply on each environment. The 26 November upgrade from 43 to 48 and its restore procedure are in [pg-boss-48.md](pg-boss-48.md).
 - **`INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON`** in web is `{"appKey":…}` only since 13 November 2026 ([Expected Function configuration](#expected-function-configuration)). Worker and verifier never carried it.
 - **Web grants on `buyer_visitor_admission`:** `SELECT, INSERT, DELETE` and `UPDATE(window_at,issued_at)`, as in [web-runtime-grants.sql](../m8-journey/web-runtime-grants.sql). The worker has no access.
 - **Rollback limits:**
   - Web images up to `bf512171` are not rollback targets (#374): they cannot start a session for a visitor with a trusted address on schema 61 and later.
   - Do not roll back the worker alone to an image from before #371 while sessions above the old quotas exist.
-  - Web and worker images pinned to pg-boss schema 43 cannot start on schema 48. Use the [queue recovery decision](pg-boss-48.md#recovery-decisions).
+  - Web and worker images accept exactly one queue schema: 49 with pg-boss 12.42.1, 48 with 12.41.0 and earlier (from 12.40.0), 43 before that. Change the schema with the images: [48 and 49](#upgrade-the-queue-schema-from-48-to-49), [43 and 48](pg-boss-48.md#recovery-decisions).
   - Database restores and down migrations are never an automatic rollback.
 - **Any installed store (#520):** nothing is pinned to rewrite-dev. The verifier verifies the store a request names, reading it with that store's own offline token (its startup file carries the credential wrapping key; see the [verifier README](../release-verifier/README.md)). The worker admits orders from any store with its own release record and Functions.
 - **`INSIGNIA_STORE_SETUP_ENABLED=1`** in web (#520, changed by #956): for a store with no cart transform or validation, web creates both without blocking at the first staff draft create or save (the first publish is the fallback) and turns blocking on at a later publish ([spec §6.2](../../docs/architecture/implementation-plan.md#62-function-installation-and-projections)). A first publish also creates the store's first non-expiring signing key, with the publishing staff member's verified session. Foreign or other partial Function deployments, revoked or retired keys and an owner's pending rotation are left to the owner. Unset (or any other value), web does none of this; remove it to stop automatic setup.
@@ -354,7 +354,7 @@ entries from both container IDs remain queryable by the stable name. The 48-hour
 available only after that observation window has elapsed and retention covers it. Preserve the
 application's existing redaction when aggregating latency and error classes.
 
-The worker runs on the private network plus its own outbound bridge (`insignia_worker-egress`); it adds no proxy network, capabilities or writable code mount, and publishes only its health port on host loopback `127.0.0.1:9464` for the heartbeat. The historical split-project files ([compose.yaml](compose.yaml) over [the canonical base](../m5-019r/compose.yaml), [scripts/worker/worker-compose.yaml](../../scripts/worker/worker-compose.yaml) with [worker-compose.yaml](worker-compose.yaml)) and their render controls describe the pre-AC layout only. The runtime guard checks independently rendered Compose against actual image/executable inventory and private same-database observations. The [pg-boss upgrade runbook](pg-boss-48.md) covers the owner migration, grants, and restore rehearsal for #670.
+The worker runs on the private network plus its own outbound bridge (`insignia_worker-egress`); it adds no proxy network, capabilities or writable code mount, and publishes only its health port on host loopback `127.0.0.1:9464` for the heartbeat. The historical split-project files ([compose.yaml](compose.yaml) over [the canonical base](../m5-019r/compose.yaml), [scripts/worker/worker-compose.yaml](../../scripts/worker/worker-compose.yaml) with [worker-compose.yaml](worker-compose.yaml)) and their render controls describe the pre-AC layout only. The runtime guard checks independently rendered Compose against actual image/executable inventory and private same-database observations. The current queue upgrade is [48 to 49](#upgrade-the-queue-schema-from-48-to-49); the [43 to 48 runbook](pg-boss-48.md) covers the owner migration, grants, and restore rehearsal for #670.
 
 For exported artifacts, distinguish the OCI manifest selector from its image-config digest: CI may report the config digest as `imageId`, while the native containerd image store reports the manifest as its loaded image ID. Verify the export hash, every referenced OCI blob, config and uncompressed layer digest; compare Docker’s loaded `Id`, `Descriptor.digest`, configuration and root filesystem against those independently qualified bytes. Bind `INSIGNIA_WORKER_IMAGE` and web to the verified native full lowercase `sha256:<64 hex>` selector and retain both manifest/config identities in the deployment receipt. A qualified registry `name@sha256:<64 hex>` is a separate supported identity; do not invent a RepoDigest for a local export or substitute a mutable tag. The worker’s real offline-refresh transport needs allocated-host outbound DNS/TLS and bounded provider readiness; rendered topology alone cannot prove egress or Shopify success.
 
@@ -708,6 +708,51 @@ Apply the staging quote renewal grant as a separate schema-owner operation after
 
 3. Read back the column ACL delta. Expect 13 new `INSERT` column privileges without grant option for `insignia_runtime` on `public.quote_authorization_renewals`, exactly the columns named in the file. Verify `created_at` still uses its default and explicit INSERT on it is denied. Table-level INSERT, UPDATE, DELETE and TRUNCATE must be denied. Compare the ledger, relation, function, membership, schema and policy readbacks with the baseline. Only the column ACL digest should change.
 4. In the approved no-payment USD fixture, accept a fresh signed quote and use the owning buyer session to renew over the normal Shopify app proxy with its observed groups. Retry the identical body and idempotency key over a fresh connection. Compare both successful responses for the same quote, replacement set, application and signed buckets. Read back one renewal and one additional authorization set for that quote, and compare the original accepted quote with its baseline. If the test applied a line, clear the fixture cart and verify it is empty. Finish at the cart.
+
+## Upgrade the queue schema from 48 to 49
+
+pg-boss 12.42.1 needs queue schema 49; 12.41.0 used 48. Web and worker never migrate the queue: they start pg-boss with `migrate: false` and `createSchema: false`, and their roles (`insignia_queue_enqueue`, `insignia_queue_consume`) have no DDL rights. Each accepts exactly one schema version, checked at start and, in the worker, on every readiness check. Images built with 12.41.0 need 48 and images built with 12.42.1 need 49. So the schema owner (`insignia`) applies the upgrade by hand on each environment, right before that environment starts the new images. The previous upgrade (43 to 48, 26 November 2026) is in [pg-boss-48.md](pg-boss-48.md).
+
+**What changes.** pg-boss migration 49 replaces the body of `pgboss.create_queue` (only the owner calls it, and its grants stay) and adds one partial index, `job_common_i18` on `pgboss.job_common`. The index covers waiting jobs that have a group; Insignia sets no group, so it stays empty. There are no new columns, no row rewrites, no data migration and no grant changes. [queue-roles.sql](../../scripts/worker/queue-roles.sql) only changes its version check to 49. Don't rerun it for this upgrade.
+
+**Print the SQL.** From a clean checkout of the merged commit, after `corepack pnpm install --frozen-lockfile && corepack pnpm --filter @insignia/worker build`. Printing needs no database:
+
+```sh
+node scripts/database/install-queue.mts --print-upgrade-from-48 > queue-49.sql
+node scripts/database/install-queue.mts --print-rollback-to-48 > queue-48.sql   # only for a rollback
+```
+
+`queue-49.sql` is one transaction with a 30-second lock timeout. It refuses unless it runs as the owner of schema `pgboss`, the schema is exactly 48, and the queues are exactly the two Insignia queues, on `job_common` and unpaused. Then it runs pg-boss's own migration and builds the index in the same transaction. The build is not concurrent, so it blocks new jobs for the few seconds it takes, and a failure leaves nothing behind. It reads back version 49 and a valid index before `COMMIT`. Any failure, including the lock timeout, commits nothing. `queue-48.sql` is pg-boss's own reverse with the same guards: it drops the index, restores the schema 48 `create_queue` and sets version 48. Neither touches jobs.
+
+```sh
+DB=insignia-staging-db-1   # set it for every run: production is insignia-prod-db-1
+queue_psql() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -U insignia -d insignia"; }
+sed 's/^COMMIT;$/ROLLBACK;/' queue-49.sql | queue_psql   # dry run: the last line shows 48
+queue_psql < queue-49.sql                               # apply: the last line shows 49
+```
+
+**Baseline** (read-only, `SET default_transaction_read_only=on`), on each environment before the dry run: `SELECT version FROM pgboss.version` (48); `SELECT name, paused_on FROM pgboss.queue`; `SELECT name, state, count(*) FROM pgboss.job GROUP BY 1, 2`; the ACL digests.
+
+**Staging.** Staging runs `:main`, about 12 minutes after a merge ([release channels](#release-channels)).
+1. Before merging: baseline and dry run.
+2. Merge. Apply `queue-49.sql` while CI runs on main, before `:main` moves. Until the new images start, the running web keeps serving (it checks the version only at start) and the old worker reports not ready but keeps working its jobs.
+3. Let the deploy run. If the new images started first, they exit at start with `pg-boss schema version differs`. Apply, then rerun the deploy with `infra-sync --only insignia staging` as root on the host.
+4. Read back (below).
+
+**Production.** With the owner's go, for the first release that contains pg-boss 12.42.1.
+1. Baseline, a database-only checkpoint ([step 2 of the guarded migration](#apply-a-migration-through-the-guarded-schema-owner)) and the dry run.
+2. Follow [Promote to production](#promote-to-production) steps 1–3. Open the infra PR with the printed pins, but don't merge it yet.
+3. Apply `queue-49.sql`, then merge the infra PR at once. Between the two, the old web keeps serving and the old worker reports not ready, so the heartbeat may report it. Expect a minute or two.
+4. Read back, then record queue schema 49 (pg-boss 12.42.1) in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Delete the checkpoint once the readback passes.
+
+**Read back.**
+- `pgboss.version` is one row at 49, and `job_common_i18` is valid and ready in `pg_index`.
+- Both queues are unpaused, and the job counts by queue and state match the baseline, allowing for work done since.
+- The ACL digests are unchanged. `insignia_queue_enqueue` and `insignia_queue_consume` still cannot execute `pgboss.create_queue` (`has_function_privilege`).
+- Web and worker run the new images and are healthy. The worker's `/ready` is true, and `docker logs --since <apply time>` shows no level 40 or 50 lines from either.
+- A webhook received after the switch is processed.
+
+**Rollback.** The new images fail on 49 and a fix forward is not possible: apply `queue-48.sql` the same way (dry run first), then deploy the previous images (staging: revert on main; production: revert the infra PR, or release an older commit). Images built with 12.42.1 refuse schema 48, and older images refuse 49, so change both together. The migration changed no data, so a checkpoint restore is only for an unexpected failure.
 
 ## Bounded deployment and recovery sequence
 
