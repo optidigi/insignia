@@ -632,6 +632,42 @@ test('Insignia Staging version 5 keeps the version 4 app, grants and Function bu
   assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
 });
 
+test('Insignia Staging version 10 keeps the version 9 app, grants and Function build', () => {
+  const name = 'staging-insignia-staging-10-bc27d511';
+  const previous = releaseProfile('staging-insignia-staging-9-3b5f199e');
+  const staging = releaseProfile(name);
+  assert.deepEqual(staging, { ...previous, versionId: '1296666296321' });
+  // The theme extension and the app access scopes changed; the Function modules did not, so the same Function build.
+  assert.equal(staging.functions, previous.functions);
+  assert.equal(staging.functions, FUNCTION_BUILDS.apiVersion202610Functions);
+  // #962: the new required scope is not a profile grant; the collector admits it as optional either way.
+  assert(!staging.grants.includes('unauthenticated_read_product_listings'));
+  assert.deepEqual(resolveRuntimeReleaseProfile(name), {
+    ...resolveRuntimeReleaseProfile('staging-insignia-staging-9-3b5f199e'),
+    name,
+    activeVersionRef: '1296666296321',
+  });
+  assertProfileAppIdentity(staging, {
+    SHOPIFY_CLIENT_ID: SHOPIFY_APPS.staging.appClientId,
+    INSIGNIA_SHOPIFY_APP_ID: '454004244481',
+  });
+  const request = {
+    requestId: randomUUID(),
+    binding: {
+      shopId: 'synthetic-tenant',
+      installationGeneration: '1',
+      appClientId: staging.app.appClientId,
+      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+      authorizationEpoch: 0,
+      externalInstallationId: 'gid://shopify/AppInstallation/321',
+    },
+    expectedActiveAppVersionRef: staging.versionId,
+    deadlineMs: Date.now() + 60_000,
+  };
+  assert.deepEqual(parseReleaseVerificationRequest(request, staging.versionId), request);
+  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
+});
+
 test('Insignia Staging version 9 keeps the version 8 app, grants and Function build', () => {
   const name = 'staging-insignia-staging-9-3b5f199e';
   const previous = releaseProfile('staging-insignia-staging-8-959c9972');
