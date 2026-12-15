@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createDurableCore } from '@insignia/database';
@@ -23,6 +24,8 @@ async function upgradeExistingQueue(connectionString: string) {
     )
       .replace(/\s+/g, ' ')
       .trim();
+  const aclSql = await readFile(new URL('../../../deployment/m5-runtime/queue-acl.sql', import.meta.url), 'utf8');
+  const acl = async () => (await owner.query(aclSql)).rows.map(({ line }) => line);
   const jobs = async () =>
     (await owner.query('select name,id,state,data,retry_count,created_on,start_after from pgboss.job order by id'))
       .rows;
@@ -43,6 +46,8 @@ async function upgradeExistingQueue(connectionString: string) {
     const expected = await jobs();
     assert.deepEqual(expected.map(({ state }) => state).sort(), ['created', 'retry']);
     const schema48CreateQueue = await createQueueSource();
+    const schema48Acl = await acl();
+    assert.ok(schema48Acl.includes('function|pgboss.create_queue(text,jsonb)|PUBLIC|EXECUTE'));
 
     // Fail at the index build, after the DDL. The version, function and jobs must roll back together.
     await owner.query('create table pgboss.job_common_i18 (id integer)');
@@ -71,6 +76,7 @@ async function upgradeExistingQueue(connectionString: string) {
         where i.indrelid='pgboss.job_common'::regclass and c.relname = 'job_common_i18'
       `);
       assert.deepEqual(indexes.rows, [{ relname: 'job_common_i18', indisready: true, indisvalid: true }]);
+      assert.deepEqual(await acl(), schema48Acl);
     };
     await upgraded();
     await assert.rejects(installQueue(connectionString, 'pgboss', 'upgrade-from-48'), /Expected queue schema 48/);
@@ -81,6 +87,7 @@ async function upgradeExistingQueue(connectionString: string) {
     assert.equal(await createQueueSource(), schema48CreateQueue);
     assert.equal((await owner.query("select to_regclass('pgboss.job_common_i18') as index")).rows[0]?.index, null);
     assert.deepEqual(await jobs(), expected);
+    assert.deepEqual(await acl(), schema48Acl);
     await assert.rejects(installQueue(connectionString, 'pgboss', 'rollback-to-48'), /Expected queue schema 49/);
     await upgraded();
 

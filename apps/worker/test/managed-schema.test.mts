@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
+import { WEBHOOK_QUEUE } from '../dist/queue-contract.js';
 import { createPgBossRuntime } from '../dist/runtime.js';
 import { queueBoundaryHandoff } from './queue-handoff-fixture.mts';
 
@@ -59,6 +60,59 @@ test('unknown schema upgrade fails closed and preserves an existing queued messa
     assert.equal((await pool.query(`select version from ${schema}.version`)).rows[0].version, 42);
   } finally {
     await producer.stop();
+    await pool.end();
+  }
+});
+
+test('the owner upgrade refuses another owner and any queue set but the two unpaused Insignia queues', {
+  skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
+}, async () => {
+  assert.ok(process.env.DATABASE_URL);
+  const schema = `m5024_${randomUUID().replaceAll('-', '')}`;
+  const otherOwner = `queue_owner_${randomUUID().replaceAll('-', '')}`;
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const url = process.env.DATABASE_URL;
+  const upgrade = () => installQueue(url, schema, 'upgrade-from-48');
+  try {
+    await installQueue(url, schema);
+    // A schema 48 queue as the upgrade expects it (a fresh install is 49, with the index); each case below
+    // breaks one precondition, then restores it.
+    await pool.query(`update ${schema}.version set version=48`);
+    await pool.query(`drop index ${schema}.job_common_i18`);
+    const state = async () =>
+      (
+        await pool.query(
+          `select (select version from ${schema}.version) as version, to_regclass('${schema}.job_common_i18') as index`,
+        )
+      ).rows[0];
+    const unchanged = { version: 48, index: null };
+
+    await pool.query(`create role ${otherOwner} nologin`);
+    await pool.query(`alter schema ${schema} owner to ${otherOwner}`);
+    await assert.rejects(upgrade(), /Queue schema owner required/);
+    await pool.query(`alter schema ${schema} owner to current_user`);
+    assert.deepEqual(await state(), unchanged);
+
+    await pool.query(`update ${schema}.queue set paused_on=now() where name=$1`, [WEBHOOK_QUEUE]);
+    await assert.rejects(upgrade(), /Unreviewed queue set/);
+    await pool.query(`update ${schema}.queue set paused_on=null`);
+    assert.deepEqual(await state(), unchanged);
+
+    await pool.query(`select ${schema}.create_queue('extra', '{"policy":"standard"}')`);
+    await assert.rejects(upgrade(), /Unreviewed queue set/);
+    await pool.query(`delete from ${schema}.queue where name='extra'`);
+    assert.deepEqual(await state(), unchanged);
+
+    await pool.query(`update ${schema}.queue set partition=true where name=$1`, [WEBHOOK_QUEUE]);
+    await assert.rejects(upgrade(), /Unreviewed queue set/);
+    await pool.query(`update ${schema}.queue set partition=false`);
+    assert.deepEqual(await state(), unchanged);
+
+    // With every precondition back, the same schema upgrades.
+    assert.equal((await upgrade()).version, 49);
+  } finally {
+    await pool.query(`drop schema if exists ${schema} cascade`);
+    await pool.query(`drop role if exists ${otherOwner}`);
     await pool.end();
   }
 });

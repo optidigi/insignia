@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import tar from 'tar-stream';
-import { checkPromotion, IMAGES, parseLedger, readRegistry } from './promote-check.mts';
+import {
+  checkPromotion,
+  commitQueueSchemaVersion,
+  IMAGES,
+  parseLedger,
+  parseQueueVersion,
+  readRegistry,
+} from './promote-check.mts';
 
 const commit = 'a'.repeat(40);
 const digest = (name: string) => `sha256:${createHash('sha256').update(name).digest('hex')}`;
@@ -24,6 +32,8 @@ const input = () => ({
   commit,
   migrations: ['20261208000100_a.sql', '20261208000200_b.sql'],
   ledger: ['20261208000100', '20261208000200'],
+  queueSchemaVersion: 49,
+  queueVersion: 49,
   releaseProfile: productionProfile,
   eurQualification: goodEur,
   images: allImages(),
@@ -56,6 +66,8 @@ test('every mismatch is listed and no pins are printed', () => {
     ...input(),
     // One migration not applied yet, one applied that this commit does not know.
     ledger: ['20261208000100', '20990101000000'],
+    // Production still on the previous queue schema.
+    queueVersion: 48,
     // A staging profile can never be promoted to production.
     releaseProfile: 'staging-insignia-staging-4',
     eurQualification: eur('1274776518657', '4991bcf9043764aabf28b0c040d5b71609c7a8c0'),
@@ -71,6 +83,10 @@ test('every mismatch is listed and no pins are printed', () => {
       [
         'production ledger',
         ['not applied (apply in this order): 20261208000200_b.sql', 'applied but not in this commit: 20990101000000'],
+      ],
+      [
+        'production queue schema',
+        ['production has 48, this commit needs 49: apply the queue schema first (runtime README)'],
       ],
       ['release profile', ['staging-insignia-staging-4 belongs to the staging app, not production']],
       [
@@ -182,5 +198,21 @@ test('the registry reader returns manifest digests and derives a file hash from 
   assert.deepEqual(
     requests.filter((request) => !request.startsWith('GET ')),
     [],
+  );
+});
+
+test('the queue schema gate reads production with psql -At and the commit from its queue contract', () => {
+  assert.equal(parseQueueVersion('49\n'), 49);
+  for (const bad of ['', '48\n49\n', ' version \n', '-1', '4.9'])
+    assert.throws(() => parseQueueVersion(bad), /one number/);
+  const contract = readFileSync(new URL('../../apps/worker/src/queue-contract.ts', import.meta.url), 'utf8');
+  assert.equal(commitQueueSchemaVersion(contract), 49);
+  assert.throws(() => commitQueueSchemaVersion('export const QUEUE_SCHEMA_VERSION = 4_9;'), /not found/);
+  // A newer production schema blocks too: an older commit's images refuse it.
+  const older = checkPromotion({ ...input(), queueSchemaVersion: 48 });
+  assert.equal(older.pins, undefined);
+  assert.deepEqual(
+    older.checks.filter((check) => !check.ok).map((check) => check.details),
+    [['production has 49, this commit needs 48: apply the queue schema first (runtime README)']],
   );
 });

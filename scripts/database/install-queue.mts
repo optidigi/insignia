@@ -20,6 +20,8 @@ const queues = Object.freeze([WEBHOOK_QUEUE, REFRESH_QUEUE]);
 // The one reviewed schema step this release can apply and reverse
 // (deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
 const STEP = Object.freeze({ release: '12.42.1', from: 48, to: 49, indexes: ['job_common_i18'] });
+/** As the guarded migrator: a lock wait longer than this fails the whole transaction, and the operator reruns it. */
+const LOCK_TIMEOUT = '5s';
 
 function reviewedSchema(schema: string) {
   if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema)) throw new Error('Invalid queue schema');
@@ -28,12 +30,16 @@ function reviewedSchema(schema: string) {
     throw new Error('Unreviewed pg-boss migration plan');
 }
 
-/** One owner transaction: guards, then pg-boss's own steps, then a readback, so a failure anywhere commits nothing. */
-function ownerTransaction(schema: string, from: number, steps: string, readback: string) {
+/** One owner transaction: guards, then pg-boss's own plan, then a readback, so a failure anywhere commits nothing. */
+function ownerTransaction(schema: string, from: number, plan: string, readback: string) {
+  // pg-boss sets a 30 s lock timeout; new jobs would queue behind it that long. Wait 5 s, then rerun.
+  const timeouts = plan.match(/^\s*SET LOCAL lock_timeout = \d+;$/gm) ?? [];
+  if (timeouts.length !== 1) throw new Error('Unreviewed pg-boss migration plan');
+  const steps = plan.replace(/^\s*SET LOCAL lock_timeout = \d+;$/m, `SET LOCAL lock_timeout = '${LOCK_TIMEOUT}';`);
   const names = [...queues].sort().map((name) => `'${name}'`);
   return `\\set ON_ERROR_STOP 1
 BEGIN;
-SET LOCAL lock_timeout = '30s';
+SET LOCAL lock_timeout = '${LOCK_TIMEOUT}';
 SELECT pg_advisory_xact_lock(hashtext('insignia.m5-024.queue-owner'));
 DO $guard$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '${schema}') THEN
