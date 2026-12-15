@@ -139,7 +139,7 @@ Staging 5 navigation and labels. It confirmed the listing declares that Insignia
 separate account. The revised reviewer instructions are prepared in private custody. The
 independent Shopify Admin and storefront walkthrough remains open for the current review setup.
 The [production installed-scope readback](#11-december-production-checkout-and-order-scopes) was completed after promotion. The Shopify submission remains open.
-App version 10 adds a required scope (#962). Stores installed earlier, the review stores included, show Shopify's prompt to approve it. Until their staff approve it they keep the previous stock check, and the release verifier keeps accepting them. The private reviewer instructions need a line on that prompt if version 10 is active at resubmission.
+App version 10 adds a required scope (#962). Stores installed earlier, the review stores included, show Shopify's prompt to approve it. Until their staff approve it they keep the previous stock check, and the release verifier keeps accepting them. The reviewed private v5 draft explains the permission prompt.
 
 ### 10 December production pricing and Terms
 
@@ -925,7 +925,7 @@ On 13 December, a v2 draft replaced the unfilled 10 December template after an i
 - On the reviewer product, the Designer labels match the draft, and Placement 1 adds USD 5.00 to the USD 10.00 base.
 - On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the [10 December result](#10-december-staging-verification). [#947](https://github.com/Optidigi/insignia/pull/947) fixes it on [Staging 7](#13-december-staging-7-unsupported-market-release); production keeps the Staging 6 behaviour until its prepared candidate is activated.
 
-On 15 December, the private v5 draft is the owner reference for the next submission. It is held
+On 15 December, the reviewed private v5 draft is the owner reference for the next submission. It is held
 outside Git. Pasting it into Shopify and checking the resulting reviewer path in an independent
 session are pending. Keep the saved November instructions and the private v5 draft distinct when
 recording which instructions a rehearsal used.

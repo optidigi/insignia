@@ -643,7 +643,7 @@ Activating a production Shopify version needs the owner's go ([operating model](
 | Infra PR | [#66](https://github.com/optidigi/infra/pull/66) | [#69](https://github.com/optidigi/infra/pull/69), merged as `73109744` | [#72](https://github.com/optidigi/infra/pull/72), merged as `4f5e05ed` at 13:52:25 |
 | Version | `1295160803329` | `1295624372225` | `1296795500545` |
 | Tag and profile | `prod-staging8-959c9972-20261214` | `prod-staging9-3b5f199e-20261214` | `prod-staging10-bc27d511-20261215` |
-| EUR record SHA-256 | `7038087b…c4bebb` (owner-approved rebind of `activeVersionRef` and `functionsSourceCommit`) | `a25fee8c…d3abe5` (owner-approved rebind of `activeVersionRef` only) | `55d03aef…e8c9c5` (owner-approved rebind of `activeVersionRef` only) |
+| EUR record SHA-256 | `7038087b…c4bebb` (owner-approved rebind of `activeVersionRef` and `functionsSourceCommit`) | `a25fee8c…d3abe5` (owner-approved rebind of `activeVersionRef` only) | `55d03aef…d8e9c5` (owner-approved rebind of `activeVersionRef` only) |
 | `moduleHash` | `c91d31d2…` | `88e63dfa…` | `2eda3f07…` |
 | Theme asset version | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`) | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`) |
 | Functions | `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Same as Staging 8 | Same as Staging 8 |
