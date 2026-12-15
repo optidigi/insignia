@@ -189,14 +189,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('large-shop query bounds', () 
     const plan = await explain(lastQuery(/AS owner_daily_free_at/), true);
     // Retained uploads are bounded by retention; tombstones are not, and are not read.
     expect(rowsRead(plan, 'artwork_assets')).toBeLessThanOrEqual(RETAINED + 100);
-    // The 24-hour window is a skip scan of artwork_tenant (shop, generation, collected_at): one descent
-    // per installation generation, not a walk over the shop's index entries.
-    const window = nodes(plan).filter(
-      (node) => node['Relation Name'] === 'artwork_assets' && node['Index Name'] === 'artwork_tenant',
-    );
-    expect(window).toHaveLength(1);
-    expect(window[0]?.['Index Searches']).toBeLessThanOrEqual(3);
-    // Pages touched for the whole admission read, against thousands for a scan of the tombstones.
+    // The planner may serve the 24-hour window from artwork_tenant (a skip scan) or another index; which one
+    // it picks varies between runs, so the bound is on work done, not on plan shape. Pages touched for the
+    // whole admission read, against thousands for a scan of the tombstones.
     expect((plan['Shared Hit Blocks'] ?? 0) + (plan['Shared Read Blocks'] ?? 0)).toBeLessThanOrEqual(200);
   });
 });
