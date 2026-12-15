@@ -43,6 +43,9 @@ const migrationsDirectory = 'packages/database/migrations';
 /** Licences of the Go code inside the dbmate binary, written by dbmate-notices.mts. */
 export const dbmateGoLicenses = join(root, 'deployment/alerts/dbmate-go-licenses.txt');
 
+/** The glibc (LGPL-2.1) notice for the C library the dbmate binary links statically. */
+const dbmateGlibcNotice = join(root, 'deployment/alerts/glibc-lgpl-notice.txt');
+
 /** The linux-x64 dbmate binary of the exact version the root package.json pins. */
 export async function pinnedDbmate() {
   const require = createRequire(import.meta.url);
@@ -202,11 +205,12 @@ export async function packageOperations({
     'Regenerate the dbmate Go licences: node scripts/ci/dbmate-notices.mts',
   );
   await copyFile(dbmateGoLicenses, join(output, dbmateNotices, 'GO-MODULES.txt'));
+  await copyFile(dbmateGlibcNotice, join(output, dbmateNotices, 'GLIBC-LGPL.txt'));
   notices.push({
     name: 'dbmate',
     version: dbmate.version,
     manifestSha256: dbmate.manifestSha256,
-    licenseFiles: [`${dbmateNotices}/LICENSE`, `${dbmateNotices}/GO-MODULES.txt`],
+    licenseFiles: [`${dbmateNotices}/LICENSE`, `${dbmateNotices}/GO-MODULES.txt`, `${dbmateNotices}/GLIBC-LGPL.txt`],
   });
   await writeFile(join(output, 'THIRD-PARTY-NOTICES.json'), JSON.stringify(notices, null, 2) + '\n', {
     mode: 0o600,
