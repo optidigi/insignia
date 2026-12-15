@@ -101,7 +101,10 @@ export function createOrderPresentationTransport(input: {
               signal,
             },
           );
-          if (!response.ok) throw new OrderPresentationReadError(response.status);
+          if (!response.ok) {
+            await response.body?.cancel().catch(() => {});
+            throw new OrderPresentationReadError(response.status);
+          }
           reader = response.body?.getReader();
           if (!reader) throw new Error('Order presentation response body missing');
           const chunks: Uint8Array[] = [];

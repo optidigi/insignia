@@ -192,6 +192,7 @@ async function createOrderReadClient(
         signal,
       },
     );
+    if (response.status !== 200 || response.redirected) await response.body?.cancel().catch(() => {});
     if (response.status === 401) throw new ShopifyOrderReadError('access_denied', 401);
     if (response.status === 403) return fail('access_denied');
     if (response.status === 429) return fail('throttled');

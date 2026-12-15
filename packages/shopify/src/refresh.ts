@@ -200,6 +200,9 @@ export function createShopifyOfflineRefreshTransport(config: {
           signal: controller.signal,
           redirect: 'error',
         });
+        // 400, 401 and 403 bodies carry the refusal reason and are read below; no other error body is used.
+        if (!response.ok && response.status !== 400 && response.status !== 401 && response.status !== 403)
+          await response.body?.cancel().catch(() => {});
         if (response.status === 429) throw new ShopifyRefreshError('rate_limited', response.status);
         if (response.status >= 500) throw new ShopifyRefreshError('server_failure', response.status);
         if (response.status === 400 || response.status === 401 || response.status === 403)

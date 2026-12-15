@@ -544,7 +544,10 @@ export function createPublicationAdminHttpTransport(config: {
             void response.body?.cancel().catch(() => {});
             return fail('network_or_timeout');
           }
-          if (response.status !== 200) return { status: response.status, body: null };
+          if (response.status !== 200) {
+            await response.body?.cancel().catch(() => {});
+            return { status: response.status, body: null };
+          }
           if (!response.body) return fail('provider_shape');
           reader = response.body.getReader();
           const chunks: Uint8Array[] = [];

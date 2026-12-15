@@ -108,6 +108,7 @@ export async function readVariantAvailability(
             signal,
           },
         );
+        if (response.status !== 200) await response.body?.cancel().catch(() => {});
         if (transientStatus(response.status)) throw new VariantAvailabilityError('provider_unavailable');
         if (response.status !== 200) throw new VariantAvailabilityError('provider_error');
         reader = response.body?.getReader();

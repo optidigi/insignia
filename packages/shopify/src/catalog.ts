@@ -514,6 +514,7 @@ export function createCatalogTransport(input: {
             if (signal.aborted) throw error;
             throw new ShopifyAdminUnavailableError('Catalog read failed', 'network');
           }
+          if (!response.ok) await response.body?.cancel().catch(() => {});
           if (transientStatus(response.status))
             throw new ShopifyAdminUnavailableError(
               'Catalog read failed',
