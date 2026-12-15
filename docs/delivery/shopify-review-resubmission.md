@@ -337,6 +337,25 @@ and no blocked run did. That isn't explained yet; it is tracked in
 [#999](https://github.com/Optidigi/insignia/issues/999). Evidence: `~/tmp/insignia-lighthouse-1214/` on the
 operator host.
 
+### 15 December production Lighthouse (version 9)
+
+The same method on production app version `1295624372225` (`…/prod-staging9-3b5f199e-20261214/assets/`),
+14 December 23:53Z to 15 December 00:21Z, with these changes: five pairs per page instead of three, full
+Lighthouse reports kept for every run, and Chrome 160 instead of 159. Scores are medians.
+
+| Store | Home (17%) | Product (40%) | Collection (43%) | Weighted, loaded minus blocked |
+| --- | ---: | ---: | ---: | ---: |
+| USD `insignia-produsd-1214` | 93 vs 91 | 95 vs 94 | 96 vs 95 | +1.2 (95.09 vs 93.92) |
+| EUR `insignia-hardening-eu-1125` | 95 vs 92 | 73 vs 73 | 96 vs 96 | +0.5 (86.63 vs 86.12) |
+
+Both are within Shopify's 10-point benchmark. The median of paired differences is +0.2 (USD) and +0.1 (EUR).
+
+[#999](https://github.com/Optidigi/insignia/issues/999) is not reproduced: none of the 10 EUR Home runs had an
+LCP above 6 s (median 2.72 s loaded, 3.16 s blocked). The LCP element is the theme's lazy-loaded hero image in
+both arms, its timing breakdown matches between them, and no Insignia asset is render-blocking, so Insignia
+does not delay it. Several things changed since 14 December, so the run can't say what removed the 6 s
+readings. Evidence: `~/tmp/insignia-lighthouse-v9/` on the operator host.
+
 ## 2.1.1 Customized product unavailable
 
 Shopify's earlier review pause ended on 25 November 2026. The release running during the
