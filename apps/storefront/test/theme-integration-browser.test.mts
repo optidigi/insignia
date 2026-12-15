@@ -133,6 +133,48 @@ test('a collection page asks about all its products in one eligibility request, 
   );
 });
 
+test('an app server before version 10 (productIds is 404) is asked one product at a time, as version 9 did', async (t) => {
+  const page = await fixture(t);
+  const requests: string[] = [];
+  // The version 9 server: `productIds` is an unknown request (no productId), so 404; `productId` is answered.
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const single = params.get('productId');
+    requests.push(single ? single : `batch:${params.get('productIds')?.split(',').length}`);
+    return single
+      ? route.fulfill({ json: { productId: single, configured: single === '1003' || single === '1013' } })
+      : route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+  const card = (id: number) =>
+    `<quick-add-component data-product-id="${id}"><button name="add">Add ${id}</button></quick-add-component>`;
+  const cards = (from: number, count: number) => Array.from({ length: count }, (_, i) => card(from + i)).join('');
+  await page.evaluate(
+    (html) => document.body.insertAdjacentHTML('beforeend', html),
+    `<div id="grid">${cards(1001, 12)}</div><insignia-theme-integration proxy-base="/apps/insignia" trigger-label="Customize"></insignia-theme-integration>`,
+  );
+  await page
+    .locator('quick-add-component[data-product-id="1003"]')
+    .getByRole('button', { name: 'Customize' })
+    .waitFor();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  assert.deepEqual(requests[0], 'batch:12');
+  assert.deepEqual(
+    requests.slice(1).sort(),
+    Array.from({ length: 12 }, (_, i) => String(1001 + i)),
+    'each product re-asked once on its own',
+  );
+  assert.equal(await page.getByRole('button', { name: 'Add 1004', exact: true }).isVisible(), true);
+  // The rest of the page asks one product at a time: no further batch request.
+  requests.length = 0;
+  await page.evaluate((html) => document.querySelector('#grid')?.insertAdjacentHTML('beforeend', html), cards(1013, 3));
+  await page
+    .locator('quick-add-component[data-product-id="1013"]')
+    .getByRole('button', { name: 'Customize' })
+    .waitFor();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  assert.deepEqual(requests.sort(), ['1013', '1014', '1015']);
+});
+
 test('the sticky Customise trigger joins the tab order only when the sticky bar is on screen', async (t) => {
   const page = await fixture(t);
   await page.evaluate(() => {
@@ -312,7 +354,8 @@ test('ordinary recommended products are a quiet not-eligible answer (a 404 too):
   page.on('pageerror', (error) => consoleMessages.push(`pageerror: ${error.message}`));
   const reads: string[][] = [];
   await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
-    const ids = eligibilityIds(route.request().url()).sort();
+    const single = new URL(route.request().url()).searchParams.get('productId');
+    const ids = single ? [single] : eligibilityIds(route.request().url()).sort();
     reads.push(ids);
     return ids.includes('555')
       ? route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } })
@@ -349,7 +392,8 @@ test('ordinary recommended products are a quiet not-eligible answer (a 404 too):
     window.dispatchEvent(new Event('online'));
   });
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
-  assert.deepEqual(reads, [['333', '444'], ['555']]);
+  // A batch 404 may come from an app server before version 10, so 555 is asked once more on its own.
+  assert.deepEqual(reads, [['333', '444'], ['555'], ['555']]);
   assert.deepEqual(consoleMessages, []);
 });
 
