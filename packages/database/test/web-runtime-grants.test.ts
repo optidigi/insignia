@@ -456,8 +456,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(87);
-      expect(names.slice(-30)).toEqual([
+      expect(names).toHaveLength(88);
+      expect(names.slice(-31)).toEqual([
         '20261112000200_signing_scope_function.sql',
         '20261112000300_buyer_visitor_sliding_window.sql',
         '20261112000400_buyer_visitor_issued_optional.sql',
@@ -488,6 +488,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261215000100_outbox_payload_expiry.sql',
         '20261215000200_shop_volume_indexes.sql',
         '20261215000300_shop_credential_storefront_token.sql',
+        '20261216000100_shop_erasure_operator.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -575,6 +576,15 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       await owner.query(script);
       await owner.query(script); // Reapplication must retain the same bounded authority.
       expect((await web.query('SELECT current_user')).rows[0].current_user).toBe(login);
+      await expect(web.query('SELECT * FROM shop_erasure_operator.decisions')).rejects.toMatchObject({
+        code: '42501',
+      });
+      await expect(web.query('SELECT shop_erasure_operator.request($1)', [randomUUID()])).rejects.toMatchObject({
+        code: '42501',
+      });
+      await expect(web.query('SELECT shop_erasure_operator.admit($1)', [randomUUID()])).rejects.toMatchObject({
+        code: '42501',
+      });
       // New store preferences/labels remain mutable projections, not owner-wide table powers.
       await web.query(
         'SELECT guidance,overlays,free_product_id,free_product_generation FROM merchant_preferences LIMIT 0',

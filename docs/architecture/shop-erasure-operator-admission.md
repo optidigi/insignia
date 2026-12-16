@@ -27,14 +27,32 @@ The database verifies the shape and the positive attestation. The owner
 verifies the facts behind it. The ceilings object covers every preflight
 category, each capped at 100. Approval expires within 15 minutes.
 
-Only the named PostgreSQL login calls `shop_erasure_operator.admit(approval_id)`.
-Use a dedicated connection with the approved lock, statement and transaction
-timeouts set before one autocommitted call at READ COMMITTED. The rehearsal
-caps are 100 ms, 3 s and 5 s. A successful call returns a stable approval ID,
-decision time and `GENERATION_ERASURE_STAGED`. An identical retry can read
-the result after expiry. This migration provisions zero operator or runtime
-grants. A fixture owner can grant schema USAGE and EXECUTE on `admit(uuid)`
-to the synthetic login. Its members still have to pass the login check.
+The named PostgreSQL login calls `shop_erasure_operator.request(approval_id)`.
+It can submit the immutable request or read its own committed result. Its SQL
+transaction cannot stage erasure, even if it defers its commit or changes
+session timeouts. Its members still have to pass the login check.
+
+Once the request commits, the detached fixture owner runs
+`node scripts/database/run-shop-erasure-rehearsal.mts APPROVAL_UUID` using the
+private fixture-owner URL. The runner reads the immutable budgets, opens a
+separate connection with those startup timeouts at READ COMMITTED, and sends
+one parameterized admission statement in an implicit transaction. The schema
+owner holds the mutation privilege. Neither the named login nor runtime roles
+can call `admit(uuid)` or write the authority tables. This migration provisions
+zero grants. A fixture owner can grant schema USAGE and EXECUTE on
+`request(uuid)` to the distinct synthetic login.
+
+The private fixture uses SCRAM for local connections with separate owner and
+operator credentials. Keep the fixture-owner credential in the trusted
+runner's custody. The caps are 100 ms for lock waits, 3 s for the statement
+and 5 s for the transaction. PostgreSQL applies those timers on the owner
+connection. Admission checks expiry before staging and again after the
+immediate fence effects inside the same statement. A timeout or an expiry
+detected there rolls back the transaction. The final check precedes the
+server's commit and does not guarantee the wall-clock time at which WAL
+becomes durable. After an ambiguous reply, the named login can read the
+stable approval ID, decision time and `GENERATION_ERASURE_STAGED` through
+`request(uuid)`, even after expiry.
 
 The admission locks the shop and exact current installation first and takes
 short NOWAIT relation locks on collection, routing, queue and staging tables.
@@ -70,9 +88,9 @@ quote/asset fan-out than the source had at admission. Prove the restored
 staging effects stay inside the approved shop and generation before invoking
 helpers that follow historical payload references. A duplicate replay must
 match the entire decision and fence. The decision's installation token stays
-identical across finalizer compaction. The live `approvals` table and the
-`approve` and `admit` procedures are outside the replay format. Copying an
-approval would recreate an execution capability.
+identical across finalizer compaction. The live `approvals` and `requests` tables
+and their entry points are outside the replay format. Copying an approval and
+its request would recreate an execution capability.
 
 Both version-2 restore directions put schema 88 on HOLD. Qualify the new
 reader with an actual pre-erasure backup on the detached target, including
@@ -84,8 +102,11 @@ boundary belong to a separate owner decision.
 
 Build the worker and its dependencies with
 `corepack pnpm --workspace-concurrency=1 --filter '@insignia/worker...' build`.
-Run the entire database exercise inside `node scripts/database/isolated.mts --`
-with the installed PostgreSQL 18 tools. Start with schema 87, install queue
+Hold the shared rehearsal lock `flock ~/tmp/insignia-1032-db.lock` across the
+database exercise. Launch an owned PostgreSQL 18 fixture with
+`node scripts/database/isolated.mts --password-auth --`. The launcher supplies
+the private schema-owner URL. The named login gets a different password from
+the rehearsal test. Start with schema 87, install queue
 48 using `INSIGNIA_QUEUE_OWNER_INSTALL=explicit-reviewed-owner-operation node
 scripts/database/install-queue.mts`, and run the existing
 `shop-privacy-successor` and `shop-privacy-finalizer` tests. The rehearsal can
@@ -100,3 +121,8 @@ default privileges to exercise the migration's revocation. Run
 against the launcher's socket. This suite provisions the named synthetic
 login and checks admission with real role sessions. After it commits a
 decision, the isolated down migration must refuse.
+
+The existing backup integration rehearsal pins the tested schema-87 ledger
+through `20261215000300` and verifies that the generated exclusions use v2.
+Operator admission remains a separate schema-88 exercise with v2 restore on
+HOLD.

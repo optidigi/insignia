@@ -21,6 +21,13 @@ CREATE TABLE shop_erasure_operator.approvals (
  expires_at timestamptz NOT NULL CHECK (expires_at > approved_at AND expires_at <= approved_at + interval '15 minutes')
 );
 
+-- A named login can submit its approval reference, but this row grants no
+-- erasure effects. The isolated owner runner sees only committed requests.
+CREATE TABLE shop_erasure_operator.requests (
+ approval_id uuid PRIMARY KEY REFERENCES shop_erasure_operator.approvals(approval_id),
+ requested_at timestamptz NOT NULL CHECK (isfinite(requested_at))
+);
+
 -- This is the committed authority and restore record. No FK to raw transport
 -- or to the execution approval: neither can be recreated by restore.
 CREATE TABLE shop_erasure_operator.decisions (
@@ -46,6 +53,8 @@ CREATE TABLE shop_erasure_operator.decisions (
 );
 CREATE TRIGGER approval_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON shop_erasure_operator.approvals
  FOR EACH STATEMENT EXECUTE FUNCTION public.reject_quote_mutation();
+CREATE TRIGGER request_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON shop_erasure_operator.requests
+ FOR EACH STATEMENT EXECUTE FUNCTION public.reject_quote_mutation();
 CREATE TRIGGER decision_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON shop_erasure_operator.decisions
  FOR EACH STATEMENT EXECUTE FUNCTION public.reject_quote_mutation();
 
@@ -55,6 +64,10 @@ BEGIN
  IF current_database()<>'insignia_local' OR current_setting('listen_addresses')<>'' OR inet_server_addr() IS NOT NULL
     OR (SELECT max(version) FROM public.schema_migrations)<>'20261216000100'
  THEN RAISE EXCEPTION 'isolated PostgreSQL rehearsal required'; END IF;
+ -- Named operator and owner must authenticate independently, even in a fixture.
+ IF NOT EXISTS (SELECT 1 FROM pg_hba_file_rules WHERE type='local' AND auth_method='scram-sha-256')
+    OR EXISTS (SELECT 1 FROM pg_hba_file_rules WHERE error IS NOT NULL OR (type='local' AND auth_method<>'scram-sha-256'))
+ THEN RAISE EXCEPTION 'SCRAM-authenticated rehearsal required'; END IF;
  IF to_regclass('pgboss.version') IS NULL OR (SELECT array_agg(version) FROM pgboss.version) IS DISTINCT FROM ARRAY[48]
  THEN RAISE EXCEPTION 'reviewed queue schema required'; END IF;
 END $$;
@@ -259,20 +272,32 @@ BEGIN
    p_lock_ms,p_statement_ms,p_transaction_ms,clock_timestamp(),p_expiry);
 END $$;
 
-CREATE FUNCTION shop_erasure_operator.commit_deadline() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+-- The named operator can submit a request or read back its own committed
+-- result. Even an operator who controls this transaction has no staging path.
+CREATE FUNCTION shop_erasure_operator.request(p_approval uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' AS $$
+DECLARE
+ a shop_erasure_operator.approvals%ROWTYPE;
+ result shop_erasure_operator.decisions%ROWTYPE;
+ requested_at timestamptz;
 BEGIN
- IF EXISTS (SELECT 1 FROM shop_erasure_operator.approvals a WHERE a.approval_id=NEW.approval_id
-   AND a.operator_name=session_user
-   AND (clock_timestamp()>=a.expires_at OR clock_timestamp()>=transaction_timestamp()+a.transaction_ms*interval '1 ms'))
- THEN RAISE EXCEPTION 'operator transaction deadline exceeded'; END IF;
- RETURN NULL;
+ PERFORM shop_erasure_operator.require_fixture();
+ SELECT * INTO a FROM shop_erasure_operator.approvals WHERE approval_id=p_approval AND operator_name=session_user;
+ IF NOT FOUND THEN RAISE EXCEPTION 'named operator approval required'; END IF;
+ SELECT * INTO result FROM shop_erasure_operator.decisions WHERE approval_id=p_approval;
+ IF FOUND THEN
+   RETURN jsonb_build_object('kind','GENERATION_ERASURE_STAGED','approvalId',result.approval_id,'decidedAt',result.decided_at);
+ END IF;
+ requested_at:=clock_timestamp();
+ IF requested_at>=a.expires_at THEN RAISE EXCEPTION 'operator approval expired'; END IF;
+ INSERT INTO shop_erasure_operator.requests VALUES(a.approval_id,requested_at) ON CONFLICT DO NOTHING;
+ RETURN jsonb_build_object('kind','APPROVAL_REQUESTED','approvalId',a.approval_id);
 END $$;
-CREATE CONSTRAINT TRIGGER decision_commit_deadline AFTER INSERT ON shop_erasure_operator.decisions
- DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shop_erasure_operator.commit_deadline();
 
+-- Invoker rights and owner ACL only. The reviewed fixture runner owns the
+-- connection and submits one parameterized statement in an implicit transaction.
 CREATE FUNCTION shop_erasure_operator.admit(p_approval uuid) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp SET timezone='UTC' AS $$
+LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp SET timezone='UTC' AS $$
 DECLARE
  a shop_erasure_operator.approvals%ROWTYPE;
  result shop_erasure_operator.decisions%ROWTYPE;
@@ -280,16 +305,22 @@ DECLARE
  installed public.installation_generations%ROWTYPE;
  item record;
 BEGIN
+ IF current_user<>session_user OR current_user<>pg_get_userbyid((
+    SELECT relowner FROM pg_class WHERE oid='shop_erasure_operator.decisions'::regclass))
+ THEN RAISE EXCEPTION 'schema-owner runner required' USING ERRCODE='insufficient_privilege'; END IF;
  PERFORM shop_erasure_operator.require_fixture();
- SELECT * INTO a FROM shop_erasure_operator.approvals WHERE approval_id=p_approval AND operator_name=session_user FOR UPDATE NOWAIT;
- IF NOT FOUND THEN RAISE EXCEPTION 'named operator approval required'; END IF;
+ SELECT approved.* INTO a FROM shop_erasure_operator.approvals approved
+ JOIN shop_erasure_operator.requests submitted USING(approval_id)
+ WHERE approved.approval_id=p_approval AND submitted.requested_at<approved.expires_at
+ FOR UPDATE OF approved NOWAIT;
+ IF NOT FOUND THEN RAISE EXCEPTION 'committed named operator request required'; END IF;
  SELECT * INTO result FROM shop_erasure_operator.decisions WHERE approval_id=p_approval;
  IF FOUND THEN
    RETURN jsonb_build_object('kind','GENERATION_ERASURE_STAGED','approvalId',result.approval_id,'decidedAt',result.decided_at);
  END IF;
  IF clock_timestamp()>=a.expires_at THEN RAISE EXCEPTION 'operator approval expired'; END IF;
- -- PostgreSQL arms these timers outside the statement. Validate the session's
- -- actual millisecond budgets, which must be set before the admission call.
+ -- The owner runner sets these before PostgreSQL starts the transaction.
+ -- Validate the actual server budgets against the locked immutable approval.
  IF current_setting('transaction_isolation')<>'read committed' OR EXISTS (
    SELECT 1 FROM pg_settings s JOIN (VALUES
       ('lock_timeout',a.lock_ms),('statement_timeout',a.statement_ms),('transaction_timeout',a.transaction_ms)
@@ -349,7 +380,7 @@ END $$;
 
 -- A private schema also protects helpers if a deployment has broad default
 -- privileges. Strip any object-level default grants before a named login may
--- separately receive USAGE and EXECUTE on admit alone.
+-- separately receive USAGE and EXECUTE on request alone.
 DO $$
 DECLARE grantee record;
 BEGIN

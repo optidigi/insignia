@@ -1,7 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runShopErasureRehearsal } from '../../../scripts/database/run-shop-erasure-rehearsal.mts';
 import { exportErasureExclusions, importErasureExclusions } from '../../../scripts/privacy/restore-exclusions.mts';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
@@ -19,6 +23,12 @@ type Evidence = { counts: Record<string, number>; digest: string };
 const operator = 'insignia_fixture_erasure_operator';
 const member = 'insignia_fixture_erasure_member';
 const webhookQueue = 'insignia.shopify-webhook.v1';
+const fixturePasswords = Object.fromEntries(
+  [operator, member, 'insignia_fixture_web', 'insignia_fixture_worker', 'insignia_fixture_public'].map((role) => [
+    role,
+    randomBytes(32).toString('hex'),
+  ]),
+);
 const defaultTimeouts = '-c lock_timeout=100ms -c statement_timeout=3s -c transaction_timeout=5s';
 
 describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 60_000 }, () => {
@@ -28,6 +38,11 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
   function connect(user = fixtureUrl.username, options = defaultTimeouts) {
     const url = new URL(fixtureUrl);
     url.username = user;
+    if (user !== fixtureUrl.username) {
+      const password = fixturePasswords[user];
+      if (!password) throw new Error('Named fixture role required');
+      url.password = password;
+    }
     return new Pool({ connectionString: url.href, max: 1, options });
   }
 
@@ -35,13 +50,13 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     db = await openTestDatabase();
     ownerPool = connect();
     await ownerPool.query(`
-      CREATE ROLE ${operator} LOGIN;
-      CREATE ROLE ${member} LOGIN;
-      CREATE ROLE insignia_fixture_web LOGIN IN ROLE insignia_runtime;
-      CREATE ROLE insignia_fixture_worker LOGIN IN ROLE insignia_queue_consume;
-      CREATE ROLE insignia_fixture_public LOGIN;
+      CREATE ROLE ${operator} LOGIN PASSWORD '${fixturePasswords[operator]}';
+      CREATE ROLE ${member} LOGIN PASSWORD '${fixturePasswords[member]}';
+      CREATE ROLE insignia_fixture_web LOGIN PASSWORD '${fixturePasswords.insignia_fixture_web}' IN ROLE insignia_runtime;
+      CREATE ROLE insignia_fixture_worker LOGIN PASSWORD '${fixturePasswords.insignia_fixture_worker}' IN ROLE insignia_queue_consume;
+      CREATE ROLE insignia_fixture_public LOGIN PASSWORD '${fixturePasswords.insignia_fixture_public}';
       GRANT USAGE ON SCHEMA shop_erasure_operator TO ${operator};
-      GRANT EXECUTE ON FUNCTION shop_erasure_operator.admit(uuid) TO ${operator};
+      GRANT EXECUTE ON FUNCTION shop_erasure_operator.request(uuid) TO ${operator};
       GRANT ${operator} TO ${member};
     `);
   });
@@ -101,8 +116,12 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
       expect(await webhooks.processUninstall(event.id)).toBe('deactivated');
       return event.id;
     };
-    const reinstall = (generation: number) =>
-      db.transaction().execute((tx) => tenant.startInstallation(tx, shopId, external(generation)));
+    const reinstall = (generation: number, beforeCommit?: () => Promise<void>) =>
+      db.transaction().execute(async (tx) => {
+        const started = await tenant.startInstallation(tx, shopId, external(generation));
+        await beforeCommit?.();
+        return started;
+      });
     const request = async () => {
       const inbox = await receive('shop/redact');
       if (options.missingScope) {
@@ -150,7 +169,13 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
   }
   async function approve(
     f: Fixture,
-    settings: { evidence?: Evidence; ttl?: number; statementMs?: number; restorePreflight?: string } = {},
+    settings: {
+      evidence?: Evidence;
+      ttl?: number;
+      statementMs?: number;
+      restorePreflight?: string;
+      submit?: boolean;
+    } = {},
   ) {
     const approvalId = randomUUID();
     const evidence = settings.evidence ?? (await preflight(f));
@@ -176,14 +201,55 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
         settings.statementMs ?? 3000,
       ],
     );
+    if (settings.submit !== false) await request(approvalId);
     return approvalId;
   }
-  async function admit(approval: string, user = operator, options = defaultTimeouts) {
-    const pool = connect(user, options);
+  async function request(approval: string, user = operator) {
+    const pool = connect(user);
     try {
-      return (await pool.query('SELECT shop_erasure_operator.admit($1) AS result', [approval])).rows[0]?.result;
+      return (await pool.query('SELECT shop_erasure_operator.request($1) AS result', [approval])).rows[0]?.result;
     } finally {
       await pool.end();
+    }
+  }
+  const admit = (approval: string) => runShopErasureRehearsal(fixtureUrl.href, approval);
+
+  async function waitForLock(predicate: string) {
+    const deadline = Date.now() + 1500;
+    do {
+      const result = await sql<{ waiting: boolean }>`SELECT EXISTS (
+        SELECT 1 FROM pg_locks WHERE NOT granted AND ${sql.raw(predicate)}
+      ) AS waiting`.execute(db);
+      if (result.rows[0]?.waiting) return;
+      await delay(10);
+    } while (Date.now() < deadline);
+    throw new Error('Expected fixture transaction to reach the lock');
+  }
+
+  async function withWriteGate(
+    table: 'public.shopify_webhook_deliveries' | 'public.shop_privacy_fences',
+    exercise: (release: () => Promise<void>) => Promise<void>,
+  ) {
+    const client = await ownerPool.connect();
+    const release = async () => {
+      await client.query('SELECT pg_advisory_unlock(1032,88)');
+    };
+    try {
+      await client.query(`
+        CREATE FUNCTION public.synthetic_erasure_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM pg_advisory_xact_lock(1032,88); RETURN NEW; END $$;
+        CREATE TRIGGER zzz_synthetic_erasure_gate AFTER INSERT ON ${table}
+          FOR EACH ROW EXECUTE FUNCTION public.synthetic_erasure_gate();
+        SELECT pg_advisory_lock(1032,88);
+      `);
+      await exercise(release);
+    } finally {
+      await release();
+      await client.query(`
+        DROP TRIGGER IF EXISTS zzz_synthetic_erasure_gate ON ${table};
+        DROP FUNCTION IF EXISTS public.synthetic_erasure_gate();
+      `);
+      client.release();
     }
   }
   async function snapshot(f: Fixture) {
@@ -196,6 +262,14 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
         (SELECT count(*)::int FROM shop_erasure_operator.decisions WHERE shop_id=$2) AS decisions`,
         [f.request, f.shopId],
       )
+    ).rows[0];
+  }
+  async function deliveryEvidence(shopId: string, inboxId: string) {
+    return (
+      await sql`SELECT e.collected_at>f.created_at AS collected_after_fence,e.state,
+       EXISTS (SELECT 1 FROM shop_privacy_transport_scope WHERE shop_id=f.shop_id AND inbox_id=e.id) AS scoped
+       FROM inbox_messages e CROSS JOIN shop_privacy_fences f
+       WHERE f.shop_id=${shopId} AND f.installation_generation=2 AND e.id=${inboxId}::uuid`.execute(db)
     ).rows[0];
   }
   const finalize = async (shopId: string, generation: number) =>
@@ -222,11 +296,22 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     ]);
     const evidence = await preflight(f);
     expect(evidence.counts).toMatchObject({ method_catalog: 1, queue_jobs: 1 });
-    const approval = await approve(f, { evidence });
+    const approval = await approve(f, { evidence, ttl: 1400 });
     const competingApproval = await approve(f, { evidence });
-    const result = await admit(approval);
+    // The real owner process commits, but the client discards its reply.
+    const runner = fileURLToPath(new URL('../../../scripts/database/run-shop-erasure-rehearsal.mts', import.meta.url));
+    execFileSync(process.execPath, [runner, approval], {
+      env: { ...process.env, DATABASE_URL: fixtureUrl.href },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    await ownerPool.query(
+      'SELECT pg_sleep_until(expires_at) FROM shop_erasure_operator.approvals WHERE approval_id=$1',
+      [approval],
+    );
+    const result = await request(approval);
     expect(result).toMatchObject({ kind: 'GENERATION_ERASURE_STAGED', approvalId: approval });
     expect(await admit(approval)).toEqual(result);
+    expect(await request(approval)).toEqual(result);
     await expect(admit(competingApproval)).rejects.toThrow('existing successor fence');
     expect(await snapshot(f)).toEqual({ ...before, targets: ['1', '2'], methods: 0, decisions: 1 });
     expect(await snapshot(other)).toEqual(beforeOther);
@@ -325,28 +410,62 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     expect(await snapshot(f)).toMatchObject({ targets: ['1'], methods: 1, decisions: 0 });
   });
 
-  it('refuses reinstall and collection races at the final locks', async () => {
+  it('refuses while a real reinstall is uncommitted and then observes the active generation', async () => {
     const f = await fixture();
     const approval = await approve(f);
-    const hold = await ownerPool.connect();
+    const paused = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const reinstall = f.reinstall(3, async () => {
+      paused.resolve();
+      await resume.promise;
+    });
     try {
-      await hold.query('BEGIN');
-      await hold.query('SELECT 1 FROM shops WHERE shop_id=$1 FOR UPDATE', [f.shopId]);
+      await Promise.race([paused.promise, reinstall]);
       await expect(admit(approval)).rejects.toMatchObject({ code: '55P03' });
-      await hold.query('ROLLBACK');
-
-      // Real ingress keeps this lock from collection until COMMIT.
-      await hold.query('BEGIN');
-      await hold.query('LOCK TABLE inbox_messages IN ROW EXCLUSIVE MODE');
-      await expect(admit(approval)).rejects.toMatchObject({ code: '55P03' });
-      await hold.query('ROLLBACK');
     } finally {
-      await hold.query('ROLLBACK');
-      hold.release();
+      resume.resolve();
+      await reinstall;
     }
-    await f.reinstall(3);
     await expect(admit(approval)).rejects.toThrow('exact inactive current successor required');
     expect(await snapshot(f)).toMatchObject({ targets: ['1'], methods: 1, decisions: 0 });
+  });
+
+  it('refuses while a real ingress transaction has inserted routing and then observes its committed delivery', async () => {
+    const f = await fixture();
+    const approval = await approve(f);
+    await withWriteGate('public.shopify_webhook_deliveries', async (release) => {
+      const delivery = f.receive('shop/redact');
+      try {
+        await waitForLock("locktype='advisory' AND classid=1032 AND objid=88");
+        await expect(admit(approval)).rejects.toMatchObject({ code: '55P03' });
+      } finally {
+        await release();
+        await delivery;
+      }
+    });
+    await expect(admit(approval)).rejects.toThrow('unresolved verified transport');
+    expect(await snapshot(f)).toMatchObject({ targets: ['1'], methods: 1, decisions: 0 });
+  });
+
+  it('serializes a real customer delivery behind admission without including it in the fence', async () => {
+    const f = await fixture();
+    const approval = await approve(f);
+    await withWriteGate('public.shop_privacy_fences', async (release) => {
+      const admitted = admit(approval);
+      let delivery: ReturnType<Fixture['receive']> | undefined;
+      try {
+        await waitForLock("locktype='advisory' AND classid=1032 AND objid=88");
+        delivery = f.receive('customers/data_request');
+        await waitForLock("relation='public.inbox_messages'::regclass AND mode='RowExclusiveLock'");
+      } finally {
+        await release();
+        await admitted;
+      }
+      const event = await delivery;
+      const afterFence = await deliveryEvidence(f.shopId, event.id);
+      expect(afterFence).toEqual({ collected_after_fence: true, state: 'pending', scoped: false });
+      expect(await f.stage(event.id)).toMatchObject({ kind: 'DATA_REQUEST_PENDING_EXPORT' });
+    });
   });
 
   it('refuses changed evidence, excess counts and expired approvals', async () => {
@@ -362,8 +481,8 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     );
     await expect(admit(limited)).rejects.toThrow('reviewed row budget exceeded');
 
-    const expired = await approve(f, { ttl: 30 });
-    await ownerPool.query('SELECT pg_sleep(0.05)');
+    const expired = await approve(f, { ttl: 250 });
+    await ownerPool.query('SELECT pg_sleep(0.3)');
     await expect(admit(expired)).rejects.toThrow('operator approval expired');
     expect(await snapshot(f)).toMatchObject({ targets: ['1'], methods: 2, decisions: 0 });
   });
@@ -372,8 +491,6 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     const f = await fixture();
     const approval = await approve(f, { statementMs: 200 });
     const before = await snapshot(f);
-    const options = '-c lock_timeout=100ms -c statement_timeout=200ms -c transaction_timeout=5s';
-    await expect(admit(approval)).rejects.toThrow('approved timeouts required');
     await ownerPool.query(`
       CREATE FUNCTION public.synthetic_operator_failure() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN RAISE EXCEPTION 'injected staging failure'; END $$;
@@ -381,37 +498,91 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
       FOR EACH ROW EXECUTE FUNCTION public.synthetic_operator_failure();
     `);
     try {
-      await expect(admit(approval, operator, options)).rejects.toThrow('injected staging failure');
+      await expect(admit(approval)).rejects.toThrow('injected staging failure');
       expect(await snapshot(f)).toEqual(before);
       await ownerPool.query(`
         CREATE OR REPLACE FUNCTION public.synthetic_operator_failure() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$;
       `);
-      await expect(admit(approval, operator, options)).rejects.toMatchObject({ code: '57014' });
+      await expect(admit(approval)).rejects.toMatchObject({ code: '57014' });
       expect(await snapshot(f)).toEqual(before);
     } finally {
       await ownerPool.query('DROP TRIGGER zzz_synthetic_operator_failure ON public.shop_privacy_fences');
       await ownerPool.query('DROP FUNCTION public.synthetic_operator_failure()');
     }
-    expect(await admit(approval, operator, options)).toMatchObject({ approvalId: approval });
+    expect(await admit(approval)).toMatchObject({ approvalId: approval });
   });
 
-  it('refuses to commit effects after the approval expires during a transaction', async () => {
+  it('denies the named login the mutation even with caller-owned transaction and timer settings', async () => {
     const f = await fixture();
-    const approval = await approve(f, { ttl: 500 });
+    const approval = await approve(f);
     const before = await snapshot(f);
+    const impersonation = new URL(fixtureUrl);
+    impersonation.password = fixturePasswords[operator] ?? '';
+    await expect(runShopErasureRehearsal(impersonation.href, approval)).rejects.toMatchObject({ code: '28P01' });
     const pool = connect(operator);
     const session = await pool.connect();
     try {
       await session.query('BEGIN');
-      expect((await session.query('SELECT shop_erasure_operator.admit($1)', [approval])).rowCount).toBe(1);
-      await session.query('SELECT pg_sleep(0.55)');
-      await expect(session.query('COMMIT')).rejects.toThrow('operator transaction deadline exceeded');
+      await session.query('SET CONSTRAINTS ALL IMMEDIATE');
+      await expect(session.query('SELECT shop_erasure_operator.admit($1)', [approval])).rejects.toMatchObject({
+        code: '42501',
+      });
     } finally {
+      await session.query('ROLLBACK');
       session.release();
       await pool.end();
     }
     expect(await snapshot(f)).toEqual(before);
+  });
+
+  it('keeps an uncommitted named request outside the owner transaction', async () => {
+    const f = await fixture();
+    const approval = await approve(f, { submit: false });
+    const pool = connect(operator);
+    const session = await pool.connect();
+    try {
+      await session.query('BEGIN');
+      const submitted = await session.query('SELECT shop_erasure_operator.request($1) AS result', [approval]);
+      expect(submitted.rows[0]?.result).toEqual({ kind: 'APPROVAL_REQUESTED', approvalId: approval });
+      await expect(admit(approval)).rejects.toThrow('committed named operator request required');
+      expect(await snapshot(f)).toMatchObject({ targets: ['1'], methods: 1, decisions: 0 });
+      await session.query('COMMIT');
+    } finally {
+      await session.query('ROLLBACK');
+      session.release();
+      await pool.end();
+    }
+    expect(await admit(approval)).toMatchObject({ approvalId: approval });
+  });
+
+  it('rolls back the immediate fence effects when the approval expires during staging', async () => {
+    const f = await fixture();
+    const before = await snapshot(f);
+    await ownerPool.query(`
+      CREATE FUNCTION public.synthetic_erasure_expiry() RETURNS trigger LANGUAGE plpgsql AS $$
+      DECLARE expires timestamptz;
+      BEGIN
+        IF EXISTS (SELECT 1 FROM method_catalog WHERE shop_id=NEW.shop_id) THEN
+          RAISE EXCEPTION 'fixture expected the catalog to be deleted by the earlier trigger';
+        END IF;
+        SELECT expires_at INTO STRICT expires FROM shop_erasure_operator.decisions
+          WHERE shop_id=NEW.shop_id AND installation_generation=NEW.installation_generation;
+        PERFORM pg_sleep_until(expires + interval '10 ms');
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER zzz_synthetic_erasure_expiry AFTER INSERT ON public.shop_privacy_fences
+        FOR EACH ROW EXECUTE FUNCTION public.synthetic_erasure_expiry();
+    `);
+    try {
+      const approval = await approve(f, { ttl: 850 });
+      await expect(admit(approval)).rejects.toThrow('operator transaction deadline exceeded');
+      expect(await snapshot(f)).toEqual(before);
+      await expect(request(approval)).rejects.toThrow('operator approval expired');
+    } finally {
+      await ownerPool.query('DROP TRIGGER zzz_synthetic_erasure_expiry ON public.shop_privacy_fences');
+      await ownerPool.query('DROP FUNCTION public.synthetic_erasure_expiry()');
+    }
   });
 
   it('keeps restore on HOLD and refuses an approval whose external preflight failed', async () => {
@@ -481,15 +652,16 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     const f = await fixture();
     const approval = await approve(f);
     for (const role of ['insignia_fixture_web', 'insignia_fixture_worker', 'insignia_fixture_public']) {
-      await expect(admit(approval, role)).rejects.toMatchObject({ code: '42501' });
+      await expect(request(approval, role)).rejects.toMatchObject({ code: '42501' });
       const permissions = await ownerPool.query(
         `SELECT has_table_privilege($1,'shop_erasure_operator.decisions','INSERT,UPDATE,DELETE,TRUNCATE') AS writes,
-           has_function_privilege($1,'shop_erasure_operator.admit(uuid)','EXECUTE') AS invokes`,
+           has_function_privilege($1,'shop_erasure_operator.admit(uuid)','EXECUTE') AS admits,
+           has_function_privilege($1,'shop_erasure_operator.request(uuid)','EXECUTE') AS requests`,
         [role],
       );
-      expect(permissions.rows).toEqual([{ writes: false, invokes: false }]);
+      expect(permissions.rows).toEqual([{ writes: false, admits: false, requests: false }]);
     }
-    await expect(admit(approval, member)).rejects.toThrow('named operator approval required');
+    await expect(request(approval, member)).rejects.toThrow('named operator approval required');
     const pool = connect(operator);
     try {
       await expect(
