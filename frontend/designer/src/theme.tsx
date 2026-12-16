@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
-import { IconMoon, IconSun } from './legacy-icons';
 import { useLocale } from './customer-locale';
-
+import { IconMoon, IconSun } from './legacy-icons';
 import {
   parseThemePreference as parsePreference,
   themePreferenceKey as preferenceKey,
@@ -26,7 +25,9 @@ function updateTheme() {
     ?.setAttribute('content', next === 'dark' ? '#212121' : '#ffffff');
   if (next === resolvedTheme) return;
   resolvedTheme = next;
-  listeners.forEach((listener) => listener());
+  listeners.forEach((listener) => {
+    listener();
+  });
 }
 function onStorage(event: StorageEvent) {
   if (event.key !== preferenceKey && event.key !== null) return;

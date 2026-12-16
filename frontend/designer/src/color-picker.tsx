@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { ProductConfig } from './config';
-import { IconCheck } from './legacy-icons';
-import { swatchInk } from './garment-preview';
 import { filterColors } from './color-search';
 import { FloatingSearch } from './compact-fields';
-import { resolveOptionPresentation } from './option-presentation';
+import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
+import { swatchInk } from './garment-preview';
+import { IconCheck } from './legacy-icons';
+import { resolveOptionPresentation } from './option-presentation';
 
 interface ColorPickerProps {
   colors: ProductConfig['colors'];

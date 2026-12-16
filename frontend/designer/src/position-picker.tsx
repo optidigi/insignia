@@ -1,12 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { matchesSearch } from './color-search';
+import { FloatingSearch, FloatingSelect } from './compact-fields';
 import type { ProductConfig } from './config';
-import type { Position } from './model';
-import { createProductModel } from './model';
+import { useLocale } from './customer-locale';
 import { GarmentIllustration } from './garment-preview';
 import { IconCheck } from './legacy-icons';
-import { FloatingSearch, FloatingSelect } from './compact-fields';
-import { matchesSearch } from './color-search';
-import { useLocale } from './customer-locale';
+import type { Position } from './model';
+import { createProductModel } from './model';
 
 interface PositionPickerProps {
   config: ProductConfig;

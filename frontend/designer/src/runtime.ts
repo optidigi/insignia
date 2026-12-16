@@ -1,5 +1,5 @@
 import { artworkUploadMime } from '@insignia/contracts';
-import type { Artwork, Design, PositionId } from './model';
+import { type CommitFailure, commitFailure } from './commit-failure';
 import {
   buildCommitDesign,
   buildDraftDesign,
@@ -10,7 +10,7 @@ import {
   hasDraftChanges,
   type UploadFailureReason,
 } from './designer-state';
-import { type CommitFailure, commitFailure } from './commit-failure';
+import type { Artwork, Design, PositionId } from './model';
 import { portFailure } from './port-failure';
 
 type UploadPhase = 'uploading' | 'processing';
