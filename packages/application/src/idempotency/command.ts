@@ -9,9 +9,7 @@ export type CommandIdentity = {
 };
 
 export type CommandReservation =
-  | { kind: 'reserved' }
-  | { kind: 'completed'; resultRef: string }
-  | { kind: 'digest_conflict' };
+  { kind: 'reserved' } | { kind: 'completed'; resultRef: string } | { kind: 'digest_conflict' };
 
 export interface CommandRepository<Tx> {
   reserve(transaction: Tx, identity: CommandIdentity): Promise<CommandReservation>;

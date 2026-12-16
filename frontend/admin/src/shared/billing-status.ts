@@ -31,9 +31,7 @@ export function billingStatus(
  * neutral instead of saying the subscription won't renew.
  */
 export type CancellationNotice =
-  | { kind: 'wont-renew'; endsAt: string }
-  | { kind: 'access-until'; endsAt: string }
-  | { kind: 'general' };
+  { kind: 'wont-renew'; endsAt: string } | { kind: 'access-until'; endsAt: string } | { kind: 'general' };
 
 export function cancellationNotice(status: BillingStatus, pendingChange: boolean): CancellationNotice | null {
   if (status.kind !== 'ending') return null;

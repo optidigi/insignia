@@ -43,10 +43,7 @@ export interface HomeOrder {
 
 /** Only supported merchant interventions belong here, never waiting or historic expiry. */
 type HomeOrderTaskReason =
-  | 'artwork-missing'
-  | 'artwork-supplied'
-  | 'replacement-artwork-review'
-  | 'artwork-confirmation';
+  'artwork-missing' | 'artwork-supplied' | 'replacement-artwork-review' | 'artwork-confirmation';
 type HomeOrderTaskAction = 'review-order';
 export interface HomeOrderTask {
   id: string;

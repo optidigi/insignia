@@ -4,9 +4,7 @@ import type { MethodConfiguration, MethodErrors } from './method-configuration.m
 type MethodDuplicateFailureReason = 'invalid-name' | 'storage-failure' | 'busy';
 
 export type MethodWorkflowNavigationTarget =
-  | { kind: 'method-route'; path: string }
-  | { kind: 'external'; href: string }
-  | { kind: 'history'; delta: number };
+  { kind: 'method-route'; path: string } | { kind: 'external'; href: string } | { kind: 'history'; delta: number };
 
 type MethodWorkflowSubDialog =
   | { kind: 'closed' }
@@ -210,8 +208,7 @@ export function methodWorkflowReducer(state: MethodWorkflowState, event: MethodW
 }
 
 export type MethodNavigationDecision =
-  | { kind: 'navigate'; target: MethodWorkflowNavigationTarget }
-  | { kind: 'confirm'; id: string };
+  { kind: 'navigate'; target: MethodWorkflowNavigationTarget } | { kind: 'confirm'; id: string };
 
 export function requestMethodNavigation(
   state: MethodWorkflowState,

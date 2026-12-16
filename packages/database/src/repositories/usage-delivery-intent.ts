@@ -21,8 +21,7 @@ export interface UsageDeliveryIntent extends UsageLedgerScope, UsageDeliveryBind
   readonly createdAt: string;
 }
 export type UsageDeliveryPreparation =
-  | { kind: 'STAGED'; intent: UsageDeliveryIntent }
-  | { kind: 'NOT_ELIGIBLE' | 'UNBOUND' };
+  { kind: 'STAGED'; intent: UsageDeliveryIntent } | { kind: 'NOT_ELIGIBLE' | 'UNBOUND' };
 export class UsageDeliveryIntentStateError extends Error {
   constructor(readonly code: 'INVALID' | 'NOT_FOUND' | 'CONFLICT') {
     super(code);

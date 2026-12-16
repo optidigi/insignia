@@ -55,9 +55,7 @@ export type AvailabilityRecoveryDecisionV2 = Omit<AvailabilityRecoveryDecisionV1
 export type AvailabilityRecoveryDecisionV3 = Omit<AvailabilityRecoveryDecisionV1, 'version'> &
   Readonly<{ version: 'm5-availability-recovery-decision-v3' }>;
 export type AvailabilityRecoveryDecision =
-  | AvailabilityRecoveryDecisionV1
-  | AvailabilityRecoveryDecisionV2
-  | AvailabilityRecoveryDecisionV3;
+  AvailabilityRecoveryDecisionV1 | AvailabilityRecoveryDecisionV2 | AvailabilityRecoveryDecisionV3;
 export type AvailabilityRecoveryResolutionV1 = AvailabilityRecoveryRequest &
   Readonly<{
     version: 'm5-availability-resolution-v1';
@@ -93,9 +91,7 @@ export type AvailabilityRecoveryResolutionV3 = Omit<
     decision: AvailabilityRecoveryDecisionV3;
   }>;
 export type AvailabilityRecoveryResolution =
-  | AvailabilityRecoveryResolutionV1
-  | AvailabilityRecoveryResolutionV2
-  | AvailabilityRecoveryResolutionV3;
+  AvailabilityRecoveryResolutionV1 | AvailabilityRecoveryResolutionV2 | AvailabilityRecoveryResolutionV3;
 
 /** Provider identity/version/state, deliberately excluding the fresh read timestamp. */
 export function availabilitySnapshotIdentityDigest(snapshot: ProductAvailabilitySnapshot): string {

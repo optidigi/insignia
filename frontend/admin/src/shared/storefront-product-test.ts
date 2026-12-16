@@ -16,9 +16,7 @@ const product = z.object({
 
 export type StorefrontTestProduct = z.infer<typeof product>;
 export type StorefrontTestSelection =
-  | { kind: 'cancelled' }
-  | { kind: 'invalid' }
-  | { kind: 'selected'; product: StorefrontTestProduct };
+  { kind: 'cancelled' } | { kind: 'invalid' } | { kind: 'selected'; product: StorefrontTestProduct };
 
 /** Carry an editor product to the existing test task without guessing its public handle. */
 export function storefrontProductTestSetupHref(input: unknown): string | null {
