@@ -17,8 +17,9 @@ if (args[0] === '--help') {
   const command = args.length ? args.slice(1) : ['corepack', 'pnpm', 'check:database'];
   const executable = command[0];
   if (!executable) throw new Error('Missing fixture command');
-  const binary = (name: string) =>
-    process.env.INSIGNIA_PG_BIN ? join(resolve(process.env.INSIGNIA_PG_BIN), name) : name;
+  // Child test runners may change working directory before starting restore tools.
+  const pgBin = process.env.INSIGNIA_PG_BIN ? resolve(process.env.INSIGNIA_PG_BIN) : undefined;
+  const binary = (name: string) => (pgBin ? join(pgBin, name) : name);
   const root = await mkdtemp(join(tmpdir(), 'insignia-isolated-pg-'));
   const socket = join(root, 'socket');
   const data = join(root, 'data');
@@ -41,6 +42,7 @@ if (args[0] === '--help') {
   const env: NodeJS.ProcessEnv = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith('PG') && !auxiliarySelectors.has(key)),
   );
+  if (pgBin) env.INSIGNIA_PG_BIN = pgBin;
   Object.assign(env, { PGHOST: socket, PGPORT: '5432', PGUSER: 'insignia_local', PGDATABASE: 'insignia_local' });
   let interrupted = false;
   let fixtureCommand: ChildProcess | undefined;
