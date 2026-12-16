@@ -14,6 +14,114 @@ function deferred() {
 }
 
 describe('private artwork lifecycle at the application seam', () => {
+  it('can include the same private raster preview in an opted-in guest status with one scoped read', async () => {
+    const now = new Date('2026-10-12T12:00:00Z');
+    const deadline = new Date('2026-10-12T12:01:00Z');
+    const scope = {
+      kind: 'guest' as const,
+      shopId: 'shop',
+      installationGeneration: '1',
+      ownerHash: 'a'.repeat(64),
+      authorityExpiresAt: deadline,
+    };
+    const row = artworkRow({ manifest: artworkManifest });
+    const url = 'https://objects.example.test/private.png';
+    let reads = 0;
+    const service = createArtworkService({
+      clock: () => now,
+      store: artworkStore({
+        get: async (requested, id) => {
+          reads++;
+          return requested.ownerHash === row.ownerHash && id === row.assetId ? row : null;
+        },
+      }),
+      storage: artworkStorage({
+        presignRead: async (request) => {
+          expect(request).toEqual({ key: row.previewKey, expiresAt: deadline });
+          return url;
+        },
+      }),
+      inspect: async () => {
+        throw new Error('Already inspected');
+      },
+    });
+
+    const status = await service.status(scope, row.assetId, { includePreview: true });
+    expect(reads).toBe(1);
+    expect(status).toMatchObject({
+      state: 'USABLE',
+      preview: { url, width: 1, height: 1, expiresAt: deadline.toISOString() },
+    });
+    expect(status).toEqual({
+      ...(await service.status(scope, row.assetId)),
+      preview: await service.preview(scope, row.assetId),
+    });
+  });
+
+  it('keeps status usable after preview signing fails and can sign through the preview route for the same asset', async () => {
+    const row = artworkRow({ manifest: artworkManifest });
+    const scope = { kind: 'guest' as const, shopId: row.shopId, installationGeneration: '1', ownerHash: row.ownerHash };
+    let attempts = 0;
+    const service = createArtworkService({
+      clock: () => new Date('2026-10-12T12:00:00Z'),
+      store: artworkStore({ get: async () => row }),
+      storage: artworkStorage({
+        presignRead: async () => {
+          if (++attempts === 1) throw new Error('Temporary signing failure');
+          return 'https://objects.example.test/private.png';
+        },
+      }),
+      inspect: async () => {
+        throw new Error('Already inspected');
+      },
+    });
+    const original = await service.status(scope, row.assetId);
+    expect(await service.status(scope, row.assetId, { includePreview: true })).toEqual(original);
+    expect(attempts).toBe(1);
+    await expect(service.preview(scope, row.assetId)).resolves.toMatchObject({
+      url: 'https://objects.example.test/private.png',
+      expiresAt: '2026-10-12T12:05:00.000Z',
+    });
+  });
+
+  it('never signs opted-in guest status without a live, owned and inspected asset', async () => {
+    const now = new Date('2026-10-12T12:00:00Z');
+    let row = artworkRow({ manifest: artworkManifest });
+    const scope = { kind: 'guest' as const, shopId: row.shopId, installationGeneration: '1', ownerHash: row.ownerHash };
+    const options = { includePreview: true } as const;
+    let signed = 0;
+    const service = createArtworkService({
+      clock: () => now,
+      store: artworkStore({ get: async (requested) => (requested.ownerHash === row.ownerHash ? row : null) }),
+      storage: artworkStorage({
+        presignRead: async () => {
+          signed++;
+          return 'https://objects.example.test/private.png';
+        },
+      }),
+      inspect: async () => {
+        throw new Error('Unexpected inspection');
+      },
+    });
+    await expect(service.status({ ...scope, ownerHash: 'b'.repeat(64) }, row.assetId, options)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(service.status({ ...scope, authorityExpiresAt: now }, row.assetId, options)).rejects.toMatchObject({
+      code: 'EXPIRED',
+    });
+    for (const overrides of [{ expiresAt: now }, { state: 'DELETING' }, { state: 'DELETED' }] as const) {
+      row = artworkRow({ manifest: artworkManifest, ...overrides });
+      await expect(service.status(scope, row.assetId, options)).rejects.toMatchObject({ code: 'EXPIRED' });
+    }
+    for (const state of ['UPLOADING', 'QUEUED', 'INSPECTING', 'PROMOTING', 'REJECTED'] as const) {
+      row = artworkRow({ state, manifest: artworkManifest });
+      expect(await service.status(scope, row.assetId, options)).not.toHaveProperty('preview');
+    }
+    row = artworkRow({ state: 'USABLE', manifest: null });
+    expect(await service.status(scope, row.assetId, options)).not.toHaveProperty('preview');
+    expect(signed).toBe(0);
+  });
+
   it('quote usability requires bound verified ownership even when another guest knows the UUID', async () => {
     const row = artworkRow({
       assetId: 'known-asset',

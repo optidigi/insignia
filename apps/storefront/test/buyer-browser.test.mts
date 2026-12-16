@@ -2241,7 +2241,10 @@ test('#349: an artwork check that never finishes ends with a retryable message',
     // host page's 10 s per-request timeout while a real status read is in flight, which ends the
     // check as "could not be checked" instead of reaching the Designer's 30 s check limit.
     for (let advanced = 0; ; ) {
-      const read = page.waitForRequest((request) => request.url().endsWith('/status'));
+      const read = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname.endsWith('/status') && url.searchParams.get('includePreview') === '1';
+      });
       await page.clock.runFor(2000);
       advanced += 2000;
       if (await Promise.race([shown, read.then(() => false)])) break;

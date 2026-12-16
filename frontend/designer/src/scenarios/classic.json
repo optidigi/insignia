@@ -48,14 +48,7 @@
         "back": "/shirt-white-back.jpg",
         "left": "/shirt-white-left.jpg"
       },
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl"]
     },
     {
       "id": "black",
@@ -66,14 +59,7 @@
         "back": "/shirt-black-back.jpg",
         "left": "/shirt-black-left.jpg"
       },
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl"]
     },
     {
       "id": "navy",
@@ -84,14 +70,7 @@
         "back": "/shirt-navy-back.jpg",
         "left": "/shirt-navy-left.jpg"
       },
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl"]
     },
     {
       "id": "grey",
@@ -102,14 +81,7 @@
         "back": "/shirt-grey-back.jpg",
         "left": "/shirt-grey-left.jpg"
       },
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl"]
     },
     {
       "id": "blue",
@@ -120,14 +92,7 @@
         "back": "/shirt-blue-back.jpg",
         "left": "/shirt-blue-left.jpg"
       },
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl"]
     },
     {
       "id": "red",
@@ -138,14 +103,7 @@
         "back": "/shirt-red-back.jpg",
         "left": "/shirt-red-left.jpg"
       },
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl"]
     }
   ],
   "views": [
@@ -180,25 +138,10 @@
         "height": 28
       },
       "price": 750,
-      "dimensions": [
-        10,
-        12,
-        15
-      ],
-      "sizeLabels": [
-        "Small",
-        "Medium",
-        "Large"
-      ],
-      "sizePrices": [
-        0,
-        250,
-        500
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [10, 12, 15],
+      "sizeLabels": ["Small", "Medium", "Large"],
+      "sizePrices": [0, 250, 500],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "right-chest",
@@ -208,20 +151,9 @@
       "y": 28,
       "width": 10,
       "price": 750,
-      "dimensions": [
-        10,
-        12,
-        15
-      ],
-      "sizePrices": [
-        0,
-        250,
-        500
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [10, 12, 15],
+      "sizePrices": [0, 250, 500],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "front",
@@ -231,19 +163,9 @@
       "y": 40,
       "width": 15,
       "price": 1250,
-      "dimensions": [
-        15,
-        21,
-        28
-      ],
-      "sizePrices": [
-        0,
-        250,
-        500
-      ],
-      "methodIds": [
-        "print"
-      ]
+      "dimensions": [15, 21, 28],
+      "sizePrices": [0, 250, 500],
+      "methodIds": ["print"]
     },
     {
       "id": "back",
@@ -253,19 +175,9 @@
       "y": 36,
       "width": 15,
       "price": 1500,
-      "dimensions": [
-        15,
-        21,
-        28
-      ],
-      "sizePrices": [
-        0,
-        250,
-        500
-      ],
-      "methodIds": [
-        "print"
-      ]
+      "dimensions": [15, 21, 28],
+      "sizePrices": [0, 250, 500],
+      "methodIds": ["print"]
     },
     {
       "id": "left-sleeve",
@@ -275,20 +187,9 @@
       "y": 32,
       "width": 6,
       "price": 650,
-      "dimensions": [
-        6,
-        8,
-        10
-      ],
-      "sizePrices": [
-        0,
-        250,
-        500
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8, 10],
+      "sizePrices": [0, 250, 500],
+      "methodIds": ["print", "embroidery"]
     }
   ],
   "methods": [

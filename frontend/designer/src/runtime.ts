@@ -1,31 +1,39 @@
-import { artworkUploadMime } from "@insignia/contracts";
-import type { Artwork, Design, PositionId } from "./model";
+import { artworkUploadMime } from '@insignia/contracts';
+import { type CommitFailure, commitFailure } from './commit-failure';
 import {
-  canCommitDesign,
   buildCommitDesign,
   buildDraftDesign,
-  hasDraftChanges,
-  designerReducer,
+  canCommitDesign,
   type DesignerEvent,
   type DesignerState,
+  designerReducer,
+  hasDraftChanges,
   type UploadFailureReason,
-} from "./designer-state";
-import { type CommitFailure, commitFailure } from "./commit-failure";
-import { portFailure } from "./port-failure";
+} from './designer-state';
+import type { Artwork, Design, PositionId } from './model';
+import { portFailure } from './port-failure';
 
 type UploadPhase = 'uploading' | 'processing';
-function uploadFailure(error: unknown, phase?: UploadPhase): { reason: Exclude<UploadFailureReason, 'file-too-large' | 'unsupported-file-type'>; retryAfterSeconds?: number } {
+function uploadFailure(
+  error: unknown,
+  phase?: UploadPhase,
+): { reason: Exclude<UploadFailureReason, 'file-too-large' | 'unsupported-file-type'>; retryAfterSeconds?: number } {
   const { status, code, retryAfter, reason } = portFailure(error);
   // Neither a retry nor another file helps until the visitor window admits a new session.
   if (code === 'SESSION_RATE_LIMITED' || code === 'RATE_LIMITED')
-    return { reason: code === 'RATE_LIMITED' ? 'rate-limited' : 'session-limited', ...(retryAfter ? { retryAfterSeconds: retryAfter } : {}) };
+    return {
+      reason: code === 'RATE_LIMITED' ? 'rate-limited' : 'session-limited',
+      ...(retryAfter ? { retryAfterSeconds: retryAfter } : {}),
+    };
   if (status === 410) return { reason: 'artwork-expired' };
   if (phase === 'processing' && status === 422)
     return {
       reason:
-        reason === 'DIMENSIONS_TOO_LARGE' ? 'dimensions-too-large'
-        : reason === 'TOO_LARGE_TO_PROCESS' ? 'too-large-to-process'
-        : 'inspection-rejected',
+        reason === 'DIMENSIONS_TOO_LARGE'
+          ? 'dimensions-too-large'
+          : reason === 'TOO_LARGE_TO_PROCESS'
+            ? 'too-large-to-process'
+            : 'inspection-rejected',
     };
   if (phase === 'processing') return { reason: 'processing-failed' };
   return { reason: phase === 'uploading' ? 'upload-failed' : 'read-failed' };
@@ -45,22 +53,26 @@ export interface CartRequest {
   idempotencyKey: string;
   design: Design;
   artworks: readonly Artwork[];
-  operation: "added" | "updated";
+  operation: 'added' | 'updated';
   signal: AbortSignal;
 }
 export interface CartReceipt {
-  kind: "applied";
+  kind: 'applied';
   requestId: string;
   designId: string;
-  operation: "added" | "updated";
-  authority: "local-preview" | "shopify";
+  operation: 'added' | 'updated';
+  authority: 'local-preview' | 'shopify';
 }
 /** Editing intent only; changing the viewed photo does not invalidate a quote. */
 export const designerIntentKey = (state: DesignerState) =>
   JSON.stringify([state.editing, state.prints, state.quantities, state.rules.variantMatrix, state.productionChoices]);
 export interface DesignerPorts {
   review?: { prepare(request: CartRequest): Promise<void | { expiresAt: string }> };
-  artwork: { upload(file: File, request: UploadRequest): Promise<Artwork>; apply?(artwork:Artwork,request:UploadRequest):Promise<Artwork>; renew?(artwork:Artwork,request:UploadRequest):Promise<Artwork> };
+  artwork: {
+    upload(file: File, request: UploadRequest): Promise<Artwork>;
+    apply?(artwork: Artwork, request: UploadRequest): Promise<Artwork>;
+    renew?(artwork: Artwork, request: UploadRequest): Promise<Artwork>;
+  };
   /** Resolve only after the requested cart application has been verified by the adapter. */
   cart: { commit(request: CartRequest): Promise<CartReceipt> };
   /**
@@ -79,21 +91,20 @@ export interface DesignerPorts {
 
 export function matchesCartReceipt(
   value: unknown,
-  request: Pick<CartRequest, "requestId" | "operation" | "design">,
+  request: Pick<CartRequest, 'requestId' | 'operation' | 'design'>,
 ): value is CartReceipt {
-  if (!value || typeof value !== "object") return false;
+  if (!value || typeof value !== 'object') return false;
   return (
-    "kind" in value &&
-    value.kind === "applied" &&
-    "requestId" in value &&
+    'kind' in value &&
+    value.kind === 'applied' &&
+    'requestId' in value &&
     value.requestId === request.requestId &&
-    "designId" in value &&
+    'designId' in value &&
     value.designId === request.design.id &&
-    "operation" in value &&
+    'operation' in value &&
     value.operation === request.operation &&
-    "authority" in value &&
-    (value.authority === "local-preview" ||
-      (value.authority === "shopify" && Boolean(request.design.variants?.length)))
+    'authority' in value &&
+    (value.authority === 'local-preview' || (value.authority === 'shopify' && Boolean(request.design.variants?.length)))
   );
 }
 
@@ -122,8 +133,7 @@ export function createDesignerRuntime(
   let uploadVersion = 0;
   let uploadController: AbortController | null = null;
   let commitController: AbortController | null = null;
-  let attempt: { signature: string; designId: string; idempotencyKey: string; dispatched?: boolean } | null =
-    null;
+  let attempt: { signature: string; designId: string; idempotencyKey: string; dispatched?: boolean } | null = null;
   /** One unfinished new design keeps one draft ID across edits and reviews (#366); an edited cart line uses its own. */
   let newDesignId = resumeDraftId ?? crypto.randomUUID();
   /** The last design reported to the host, and its ID; undefined while there is nothing saved to keep current. */
@@ -136,30 +146,33 @@ export function createDesignerRuntime(
     clearTimeout(retryTimer);
     retryTimer = undefined;
     retryNotBefore = 0;
-    dispatch({ type: "cart-commit-failed", requestId, failure });
-    if (!("waiting" in failure) || !failure.waiting || !failure.retryAfterSeconds) return;
+    dispatch({ type: 'cart-commit-failed', requestId, failure });
+    if (!('waiting' in failure) || !failure.waiting || !failure.retryAfterSeconds) return;
     retryNotBefore = Date.now() + failure.retryAfterSeconds * 1000;
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
       retryNotBefore = 0;
-      dispatch({ type: "cart-commit-retry-ready" });
+      dispatch({ type: 'cart-commit-retry-ready' });
     }, failure.retryAfterSeconds * 1000);
   }
   function cancelUpload() {
     uploadVersion += 1;
     uploadController?.abort();
     uploadController = null;
-    dispatch({ type: "upload-canceled" });
+    dispatch({ type: 'upload-canceled' });
   }
   function cancelCommit() {
     commitController?.abort();
     commitController = null;
     reviewing = false;
     refreshing = false;
-    dispatch({ type: "cart-commit-canceled" });
+    dispatch({ type: 'cart-commit-canceled' });
   }
   const preparedExpired = () =>
-    preparedSignature === designerIntentKey(getState()) && !attempt?.dispatched && !!preparedExpiresAt && Date.parse(preparedExpiresAt) <= Date.now();
+    preparedSignature === designerIntentKey(getState()) &&
+    !attempt?.dispatched &&
+    !!preparedExpiresAt &&
+    Date.parse(preparedExpiresAt) <= Date.now();
   async function commit(prepareOnly = false, refresh = false) {
     if (prepareOnly && !ports.review) return;
     // Add supersedes a silent refresh: the cart port re-proposes an expired quote itself.
@@ -170,11 +183,18 @@ export function createDesignerRuntime(
       refreshing = false;
     }
     const observed = getState();
-    const state = prepareOnly && observed.step === 1 ? {...observed,step:2 as const} : observed;
+    const state = prepareOnly && observed.step === 1 ? { ...observed, step: 2 as const } : observed;
     if (commitController || !canCommitDesign(state) || Date.now() < retryNotBefore) return;
     const signature = designerIntentKey(state);
-    const retryPreparation = prepareOnly && state.commit.kind === 'failed' && state.commit.preparation && !attempt?.dispatched;
-    if (prepareOnly && !retryPreparation && preparedSignature === signature && (attempt?.dispatched || !preparedExpiresAt || Date.parse(preparedExpiresAt) > Date.now())) return;
+    const retryPreparation =
+      prepareOnly && state.commit.kind === 'failed' && state.commit.preparation && !attempt?.dispatched;
+    if (
+      prepareOnly &&
+      !retryPreparation &&
+      preparedSignature === signature &&
+      (attempt?.dispatched || !preparedExpiresAt || Date.parse(preparedExpiresAt) > Date.now())
+    )
+      return;
     if (!attempt || attempt.signature !== signature) {
       preparedSignature = null;
       preparedExpiresAt = undefined;
@@ -207,35 +227,40 @@ export function createDesignerRuntime(
       idempotencyKey: attempt.idempotencyKey,
       design,
       artworks: state.artworks.map((artwork) => ({ ...artwork })),
-      operation: state.editing ? "updated" : "added",
+      operation: state.editing ? 'updated' : 'added',
       signal: controller.signal,
     };
     reviewing = prepareOnly;
     reviewController?.abort();
     reviewController = controller;
-    dispatch({ type: "cart-commit-requested", requestId, design: request.design, ...(prepareOnly ? {preparation:true} : {}), ...(refresh ? {refresh:true} : {}) });
+    dispatch({
+      type: 'cart-commit-requested',
+      requestId,
+      design: request.design,
+      ...(prepareOnly ? { preparation: true } : {}),
+      ...(refresh ? { refresh: true } : {}),
+    });
     try {
       if (prepareOnly) {
         const presentation = await ports.review?.prepare(request);
         if (!controller.signal.aborted && commitController === controller) {
           preparedExpiresAt = presentation?.expiresAt;
           if (designerIntentKey(getState()) === signature) preparedSignature = signature;
-          dispatch({type:"cart-commit-canceled"});
+          dispatch({ type: 'cart-commit-canceled' });
         }
         return;
       }
       if (attempt) attempt.dispatched = true;
       const receipt = await ports.cart.commit(request);
       if (controller.signal.aborted || commitController !== controller) return;
-      if (!matchesCartReceipt(receipt, request))
-        throw new Error("Missing cart application receipt");
+      if (!matchesCartReceipt(receipt, request)) throw new Error('Missing cart application receipt');
       attempt = null;
       // In the cart now, it is edited under this ID; another new design needs its own.
       if (design.id === newDesignId) newDesignId = crypto.randomUUID();
       // The cart line is now the starting state; only later edits are drafts.
       reported = undefined;
       resuming = false;
-      dispatch({ type: "cart-commit-succeeded", requestId, receipt });
+      dispatch({ type: 'cart-commit-succeeded', requestId, receipt });
     } catch (error) {
       if (!controller.signal.aborted && commitController === controller) {
         const failure = portFailure(error);
@@ -255,7 +280,8 @@ export function createDesignerRuntime(
         }
         // REVIEW_REQUIRED at Add to cart (a committed decline or a plain 409) committed nothing: retire the
         // acceptance key, so Retry reviews the current terms again instead of resending the same acceptance.
-        const reviewAgain = !prepareOnly && (failure.code === 'REVIEW_REQUIRED' || failure.acceptanceOutcome === 'declined');
+        const reviewAgain =
+          !prepareOnly && (failure.code === 'REVIEW_REQUIRED' || failure.acceptanceOutcome === 'declined');
         if (reviewAgain && attempt?.idempotencyKey === request.idempotencyKey) {
           attempt = null;
           preparedSignature = null;
@@ -263,7 +289,11 @@ export function createDesignerRuntime(
         fail(requestId, commitFailure(failure, prepareOnly || reviewing || reviewAgain));
       }
     } finally {
-      if (commitController === controller) { commitController = null; reviewing = false; refreshing = false; }
+      if (commitController === controller) {
+        commitController = null;
+        reviewing = false;
+        refreshing = false;
+      }
     }
   }
   return {
@@ -294,10 +324,21 @@ export function createDesignerRuntime(
       reported = undefined;
       resuming = false;
     },
-    get reviewIntentId() { return attempt?.signature === designerIntentKey(getState()) ? attempt.idempotencyKey : undefined; },
-    get reviewing() { return reviewing; },
-    get expired() { return preparedExpired(); },
-    get prepared() { return preparedSignature === designerIntentKey(getState()) && (attempt?.dispatched || !preparedExpiresAt || Date.parse(preparedExpiresAt) > Date.now()); },
+    get reviewIntentId() {
+      return attempt?.signature === designerIntentKey(getState()) ? attempt.idempotencyKey : undefined;
+    },
+    get reviewing() {
+      return reviewing;
+    },
+    get expired() {
+      return preparedExpired();
+    },
+    get prepared() {
+      return (
+        preparedSignature === designerIntentKey(getState()) &&
+        (attempt?.dispatched || !preparedExpiresAt || Date.parse(preparedExpiresAt) > Date.now())
+      );
+    },
     cancelUpload,
     cancelCommit,
     cancelPreparation() {
@@ -315,12 +356,29 @@ export function createDesignerRuntime(
     },
     async renew(artwork: Artwork) {
       if (!ports.artwork.renew || renewing.has(artwork.id)) return false;
-      const controller = new AbortController(); renewing.set(artwork.id, controller);
+      const controller = new AbortController();
+      renewing.set(artwork.id, controller);
       const expectedExpiry = artwork.previewExpiresAt;
       dispatch({ type: 'artwork-preview-expired', id: artwork.id, expectedExpiry });
       try {
-        const fresh = await ports.artwork.renew(artwork, { target: getState().active ?? getState().rules.positions[0]?.id ?? '', requestId: crypto.randomUUID(), signal: controller.signal });
-        if (controller.signal.aborted || fresh.id !== artwork.id || !fresh.url || !Number.isFinite(fresh.width) || !Number.isFinite(fresh.height) || fresh.width <= 0 || fresh.height <= 0 || !fresh.previewExpiresAt || !Number.isFinite(Date.parse(fresh.previewExpiresAt)) || Date.parse(fresh.previewExpiresAt) <= Date.now()) return false;
+        const fresh = await ports.artwork.renew(artwork, {
+          target: getState().active ?? getState().rules.positions[0]?.id ?? '',
+          requestId: crypto.randomUUID(),
+          signal: controller.signal,
+        });
+        if (
+          controller.signal.aborted ||
+          fresh.id !== artwork.id ||
+          !fresh.url ||
+          !Number.isFinite(fresh.width) ||
+          !Number.isFinite(fresh.height) ||
+          fresh.width <= 0 ||
+          fresh.height <= 0 ||
+          !fresh.previewExpiresAt ||
+          !Number.isFinite(Date.parse(fresh.previewExpiresAt)) ||
+          Date.parse(fresh.previewExpiresAt) <= Date.now()
+        )
+          return false;
         dispatch({ type: 'artwork-preview-refreshed', artwork: fresh, expectedExpiry });
         return true;
       } catch (error) {
@@ -328,49 +386,73 @@ export function createDesignerRuntime(
         if (!controller.signal.aborted && (status === 403 || status === 404 || status === 410))
           dispatch({ type: 'artwork-unavailable', id: artwork.id, expectedExpiry });
         return false;
-      } finally { if (renewing.get(artwork.id) === controller) renewing.delete(artwork.id); }
+      } finally {
+        if (renewing.get(artwork.id) === controller) renewing.delete(artwork.id);
+      }
     },
-    async apply(artworkId:string,target:PositionId) {
-      const artwork=getState().artworks.find((artwork)=>artwork.id===artworkId);
-      if(!artwork||!ports.artwork.apply)return;
-      if(getState().prints.find((print)=>print.id===target)?.artworkId===artworkId && artwork.url && (!artwork.previewExpiresAt || Date.parse(artwork.previewExpiresAt) > Date.now())){dispatch({type:'artwork-applied',positionId:target,artworkId});return;}
+    async apply(artworkId: string, target: PositionId) {
+      const artwork = getState().artworks.find((artwork) => artwork.id === artworkId);
+      if (!artwork || !ports.artwork.apply) return;
+      if (
+        getState().prints.find((print) => print.id === target)?.artworkId === artworkId &&
+        artwork.url &&
+        (!artwork.previewExpiresAt || Date.parse(artwork.previewExpiresAt) > Date.now())
+      ) {
+        dispatch({ type: 'artwork-applied', positionId: target, artworkId });
+        return;
+      }
       cancelUpload();
-      const token=Math.max(uploadVersion+1,getState().uploadVersion+1);uploadVersion=token;
-      const controller=new AbortController();uploadController=controller;
-      const started:DesignerEvent={type:'upload-started',token,target};
-      if(designerReducer(getState(),started)===getState()){uploadController=null;return;}
+      const token = Math.max(uploadVersion + 1, getState().uploadVersion + 1);
+      uploadVersion = token;
+      const controller = new AbortController();
+      uploadController = controller;
+      const started: DesignerEvent = { type: 'upload-started', token, target };
+      if (designerReducer(getState(), started) === getState()) {
+        uploadController = null;
+        return;
+      }
       dispatch(started);
-      try{
-        const applied=await ports.artwork.apply(artwork,{target,requestId:crypto.randomUUID(),signal:controller.signal});
-        if(controller.signal.aborted||token!==uploadVersion)return;
-        if(applied.id!==artwork.id||!applied.url||!Number.isFinite(applied.width)||!Number.isFinite(applied.height)||applied.width<=0||applied.height<=0)throw new Error('Invalid applied artwork');
-        dispatch({type:'upload-succeeded',token,target,artwork:applied});
-      }catch(error){if(!controller.signal.aborted&&token===uploadVersion)dispatch({type:'upload-failed',token,target,...uploadFailure(error)});}
-      finally{if(uploadController===controller)uploadController=null;}
+      try {
+        const applied = await ports.artwork.apply(artwork, {
+          target,
+          requestId: crypto.randomUUID(),
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || token !== uploadVersion) return;
+        if (
+          applied.id !== artwork.id ||
+          !applied.url ||
+          !Number.isFinite(applied.width) ||
+          !Number.isFinite(applied.height) ||
+          applied.width <= 0 ||
+          applied.height <= 0
+        )
+          throw new Error('Invalid applied artwork');
+        dispatch({ type: 'upload-succeeded', token, target, artwork: applied });
+      } catch (error) {
+        if (!controller.signal.aborted && token === uploadVersion)
+          dispatch({ type: 'upload-failed', token, target, ...uploadFailure(error) });
+      } finally {
+        if (uploadController === controller) uploadController = null;
+      }
     },
     async upload(file: File, target: PositionId) {
       cancelUpload();
       const token = Math.max(uploadVersion + 1, getState().uploadVersion + 1);
       uploadVersion = token;
-      if (
-        !artworkUploadMime(file) ||
-        file.size > 5 * 1024 * 1024
-      ) {
+      if (!artworkUploadMime(file) || file.size > 5 * 1024 * 1024) {
         dispatch({
-          type: "upload-rejected",
+          type: 'upload-rejected',
           token,
           target,
           fileName: file.name,
-          reason:
-            file.size > 5 * 1024 * 1024
-              ? "file-too-large"
-              : "unsupported-file-type",
+          reason: file.size > 5 * 1024 * 1024 ? 'file-too-large' : 'unsupported-file-type',
         });
         return;
       }
       const controller = new AbortController();
       uploadController = controller;
-      const started: DesignerEvent = { type: "upload-started", token, target, fileName: file.name };
+      const started: DesignerEvent = { type: 'upload-started', token, target, fileName: file.name };
       if (designerReducer(getState(), started) === getState()) {
         uploadController = null;
         controller.abort();
@@ -405,12 +487,12 @@ export function createDesignerRuntime(
           !(artwork.width > 0) ||
           !(artwork.height > 0)
         )
-          throw new Error("Invalid artwork result");
-        dispatch({ type: "upload-succeeded", token, target, artwork });
+          throw new Error('Invalid artwork result');
+        dispatch({ type: 'upload-succeeded', token, target, artwork });
       } catch (error) {
         if (!controller.signal.aborted && token === uploadVersion)
           dispatch({
-            type: "upload-failed",
+            type: 'upload-failed',
             token,
             target,
             ...uploadFailure(error, phase),
@@ -422,7 +504,14 @@ export function createDesignerRuntime(
     },
     /** Visible-tab return: re-propose an expired displayed quote once, without a busy state. */
     refreshExpired() {
-      if (!ports.review || commitController || getState().commit.kind !== 'idle' || !preparedExpired() || !canCommitDesign(getState())) return false;
+      if (
+        !ports.review ||
+        commitController ||
+        getState().commit.kind !== 'idle' ||
+        !preparedExpired() ||
+        !canCommitDesign(getState())
+      )
+        return false;
       void commit(true, true);
       return true;
     },

@@ -11,11 +11,11 @@ import type { ProductConfig } from './config';
 import { LocaleProvider, useLocale } from './customer-locale';
 import {
   type CreateDesignerStateInput,
+  canCommitDesign,
   createDesignerState,
   type DesignerEvent,
   type DesignerState,
   designerReducer,
-  canCommitDesign,
   hasDraftChanges,
   hasUnappliedDraft,
   isProductionChoicesValid,
@@ -53,7 +53,7 @@ import { QuantityEntry } from './quantity-entry';
 import { quantityLayout } from './quantity-layout';
 import { type DesignerQuoteReview, quoteReviewBreakdown, quoteReviewMoney } from './quote-review';
 import { ReviewPanel } from './review-panel';
-import { type CartReceipt, createDesignerRuntime, designerIntentKey, type DesignerPorts } from './runtime';
+import { type CartReceipt, createDesignerRuntime, type DesignerPorts, designerIntentKey } from './runtime';
 import { ThemeControl } from './theme';
 import { useCustomerLanguage } from './use-customer-language';
 import { type ValidationIssue, ValidationSummary } from './validation-summary';
@@ -337,7 +337,10 @@ function DesignerSession({
   const uploading = workflow.upload.kind === 'reading';
   const uploadFileName = workflow.upload.kind === 'idle' ? undefined : workflow.upload.fileName;
   const retryFile = useRef<File | null>(null);
-  const error = workflow.upload.kind === 'failed' ? uploadFailureMessage(workflow.upload.reason, workflow.upload.retryAfterSeconds) : '';
+  const error =
+    workflow.upload.kind === 'failed'
+      ? uploadFailureMessage(workflow.upload.reason, workflow.upload.retryAfterSeconds)
+      : '';
   useEffect(() => {
     if (workflow.upload.kind !== 'failed' || modal.kind !== 'artwork') return;
     // Recovery autofocus must yield to a newer keyboard or pointer focus choice.
@@ -385,7 +388,7 @@ function DesignerSession({
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [failedArtworks, setFailedArtworks] = useState<ReadonlySet<string>>(new Set());
   const [imageDimensions, setImageDimensions] = useState<Record<string, { width: number; height: number } | null>>({});
-  const summaryRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -425,7 +428,10 @@ function DesignerSession({
   const quoteExpired = !!quoteReview && runtime.expired;
   useEffect(() => {
     if (!quoteReview?.expiresAt || quoteExpired) return;
-    const timer = window.setTimeout(() => expirePresentation((n) => n + 1), Math.max(0, Date.parse(quoteReview.expiresAt) - Date.now()));
+    const timer = window.setTimeout(
+      () => expirePresentation((n) => n + 1),
+      Math.max(0, Date.parse(quoteReview.expiresAt) - Date.now()),
+    );
     return () => clearTimeout(timer);
   }, [quoteReview?.expiresAt, quoteExpired]);
   // Returning to the tab re-proposes an expired quote once. No periodic timer: an idle Designer must
@@ -476,14 +482,17 @@ function DesignerSession({
     // reuses this request; editing/closing cancels only preparation, never a cart write.
     const timer = window.setTimeout(() => {
       if (eagerReviewStarted.current) return;
-      const state = {...workflowRef.current, step:2 as const};
+      const state = { ...workflowRef.current, step: 2 as const };
       if (!canCommitDesign(state)) return;
       // A multi-size matrix can involve many edits. Speculate once per visit,
       // rather than consuming a draft/proposal slot on every typing pause.
       eagerReviewStarted.current = true;
       void runtime.commit(true);
     }, 350);
-    return () => { clearTimeout(timer); runtime.cancelPreparation(); };
+    return () => {
+      clearTimeout(timer);
+      runtime.cancelPreparation();
+    };
   }, [reviewIntent, beforeQuantities, designerOpen, suspended, runtime]);
   // Retire the old intent before starting an explicit review. A passive cleanup
   // here could otherwise abort the newer request after the layout phase.
@@ -497,25 +506,45 @@ function DesignerSession({
   const previewRenewals = useRef(new Set<string>());
   const artworkUrls = useRef(new Map<string, string>());
   useEffect(() => {
-    const changed = artworks.filter((artwork) => artwork.url && artworkUrls.current.has(artwork.id) && artworkUrls.current.get(artwork.id) !== artwork.url);
+    const changed = artworks.filter(
+      (artwork) =>
+        artwork.url && artworkUrls.current.has(artwork.id) && artworkUrls.current.get(artwork.id) !== artwork.url,
+    );
     artworkUrls.current = new Map(artworks.map((artwork) => [artwork.id, artwork.url]));
-    if (changed.length) setFailedArtworks((current) => new Set([...current].filter((id) => !changed.some((artwork) => artwork.id === id))));
+    if (changed.length)
+      setFailedArtworks(
+        (current) => new Set([...current].filter((id) => !changed.some((artwork) => artwork.id === id))),
+      );
   }, [artworks]);
   useEffect(() => {
-    if (!designerOpen || suspended) { previewRenewals.current.clear(); runtime.cancel(); return; }
+    if (!designerOpen || suspended) {
+      previewRenewals.current.clear();
+      runtime.cancel();
+      return;
+    }
     if (!ports.artwork.renew) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
     for (const artwork of artworks) {
       if (!artwork.previewExpiresAt || !Number.isFinite(Date.parse(artwork.previewExpiresAt))) continue;
-      const visible = modal.kind === 'artwork' || prints.some((print) => print.artworkId === artwork.id && positions.find((position) => position.id === print.id)?.view === view);
+      const visible =
+        modal.kind === 'artwork' ||
+        prints.some(
+          (print) =>
+            print.artworkId === artwork.id && positions.find((position) => position.id === print.id)?.view === view,
+        );
       const key = `${artwork.id}:${artwork.previewExpiresAt}`;
       if (!visible || previewRenewals.current.has(key)) continue;
-      timers.push(setTimeout(() => {
-        previewRenewals.current.add(key);
-        void runtime.renew(artwork).then((renewed) => {
-          if (renewed) setFailedArtworks((current) => new Set([...current].filter((id) => id !== artwork.id)));
-        });
-      }, Math.max(0, Math.min(2147483647, Date.parse(artwork.previewExpiresAt) - Date.now()))));
+      timers.push(
+        setTimeout(
+          () => {
+            previewRenewals.current.add(key);
+            void runtime.renew(artwork).then((renewed) => {
+              if (renewed) setFailedArtworks((current) => new Set([...current].filter((id) => id !== artwork.id)));
+            });
+          },
+          Math.max(0, Math.min(2147483647, Date.parse(artwork.previewExpiresAt) - Date.now())),
+        ),
+      );
     }
     return () => timers.forEach(clearTimeout);
   }, [artworks, designerOpen, suspended, modal.kind, prints, view, runtime, ports]);
@@ -526,15 +555,23 @@ function DesignerSession({
         return t('customer:artwork.uploadTooLarge', { maxSizeMb: 5 });
       case 'unsupported-file-type':
         return t('customer:artwork.uploadUnsupportedType');
-      case 'upload-failed': return t('customer:artwork.uploadFailed');
-      case 'processing-failed': return t('customer:artwork.processingFailed');
-      case 'processing-timeout': return t('customer:artwork.processingTimeout');
-      case 'inspection-rejected': return t('customer:artwork.inspectionRejected');
-      case 'dimensions-too-large': return t('customer:artwork.dimensionsTooLarge', { maxEdgePx: 12000, maxMegapixels: 40 });
-      case 'too-large-to-process': return t('customer:artwork.tooLargeToProcess');
-      case 'artwork-expired': return t('customer:artwork.artworkExpired');
+      case 'upload-failed':
+        return t('customer:artwork.uploadFailed');
+      case 'processing-failed':
+        return t('customer:artwork.processingFailed');
+      case 'processing-timeout':
+        return t('customer:artwork.processingTimeout');
+      case 'inspection-rejected':
+        return t('customer:artwork.inspectionRejected');
+      case 'dimensions-too-large':
+        return t('customer:artwork.dimensionsTooLarge', { maxEdgePx: 12000, maxMegapixels: 40 });
+      case 'too-large-to-process':
+        return t('customer:artwork.tooLargeToProcess');
+      case 'artwork-expired':
+        return t('customer:artwork.artworkExpired');
       // Whole minutes, rounded up; without Retry-After the one-hour window is the longest wait.
-      case 'session-limited': return t('customer:artwork.sessionLimited', { count: Math.ceil((retryAfterSeconds ?? 3600) / 60) });
+      case 'session-limited':
+        return t('customer:artwork.sessionLimited', { count: Math.ceil((retryAfterSeconds ?? 3600) / 60) });
       // The owner's upload quota: name its wait when the server sent one (#337).
       case 'rate-limited':
         return retryAfterSeconds
@@ -856,7 +893,8 @@ function DesignerSession({
     if (modal.kind === 'closed' || !designerOpen) return;
     const dialog = document.querySelector<HTMLDialogElement>('dialog');
     dialog?.showModal();
-    if (modal.kind === 'confirm-close' || modal.kind === 'confirm-upload-cancel' || modal.kind === 'resume-draft') dialog?.querySelector<HTMLButtonElement>('[data-keep-editing]')?.focus();
+    if (modal.kind === 'confirm-close' || modal.kind === 'confirm-upload-cancel' || modal.kind === 'resume-draft')
+      dialog?.querySelector<HTMLButtonElement>('[data-keep-editing]')?.focus();
     const listener = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -881,7 +919,12 @@ function DesignerSession({
   useEffect(() => {
     if (modal.kind !== 'closed' || !designerOpen || artworkOnly) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && workflowRef.current.open && workflowRef.current.modal.kind === 'closed') {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        workflowRef.current.open &&
+        workflowRef.current.modal.kind === 'closed'
+      ) {
         event.preventDefault();
         requestReturnToProduct();
       }
@@ -1125,26 +1168,40 @@ function DesignerSession({
     window.requestAnimationFrame(() => panelRef.current?.focus());
   }
   const unappliedDraft = hasUnappliedDraft(workflow);
-  const quoteStatus = ports.review && (!editing || unappliedDraft) &&
-    (!runtime.prepared || quoteReview?.totalMinor === undefined)
-    ? workflow.commit.kind === 'failed'
-      ? 'unavailable'
-      : quoteExpired
-        ? quoteReview?.totalMinor === undefined ? 'unavailable' : undefined
-        : 'loading'
-    : undefined;
+  const quoteStatus =
+    ports.review && (!editing || unappliedDraft) && (!runtime.prepared || quoteReview?.totalMinor === undefined)
+      ? workflow.commit.kind === 'failed'
+        ? 'unavailable'
+        : quoteExpired
+          ? quoteReview?.totalMinor === undefined
+            ? 'unavailable'
+            : undefined
+          : 'loading'
+      : undefined;
   const footerBusy = workflow.commit.kind === 'pending' || (step === 2 && workflow.commit.kind === 'preparing');
   const quoteBreakdown = step === 2 && !quoteStatus ? quoteReviewBreakdown(quoteReview) : undefined;
   // A failed review or Add to cart: its copy and the one action that helps come from its cause (#335, #337).
   const failureView = workflow.commit.kind === 'failed' ? commitFailureView(workflow.commit, formatLocale) : undefined;
   // The add/update action Review offers; after a failed add, Retry repeats it.
-  const addLabel = editing ? (unappliedDraft ? t('customer:steps.updateCart') : t('customer:steps.done')) : t('customer:steps.addToCart');
+  const addLabel = editing
+    ? unappliedDraft
+      ? t('customer:steps.updateCart')
+      : t('customer:steps.done')
+    : t('customer:steps.addToCart');
   const failureActions = {
     'retry-review': { label: t('common:actions.retry'), run: () => void runtime.commit(true), cart: true },
     'retry-add': { label: addLabel, run: editing && !unappliedDraft ? returnToProduct : addToCart, cart: true },
-    'edit-quantities': { label: t('customer:review.editQuantities'), run: () => dispatch({ type: 'step-selected', step: 1 }), cart: false },
+    'edit-quantities': {
+      label: t('customer:review.editQuantities'),
+      run: () => dispatch({ type: 'step-selected', step: 1 }),
+      cart: false,
+    },
     'replace-artwork': { label: t('customer:recovery.replaceArtwork'), run: replaceExpiredArtwork, cart: false },
-    'edit-design': { label: t('customer:recovery.editDesign'), run: () => dispatch({ type: 'step-selected', step: 0 }), cart: false },
+    'edit-design': {
+      label: t('customer:recovery.editDesign'),
+      run: () => dispatch({ type: 'step-selected', step: 0 }),
+      cart: false,
+    },
     close: { label: t('common:actions.close'), run: requestReturnToProduct, cart: false },
   } as const;
   // On Review, a failure's primary action comes only from its view (#337).
@@ -1184,7 +1241,8 @@ function DesignerSession({
     'dialog',
     modalKind === 'positions' && 'position-dialog',
     modalKind === 'artwork' && 'artwork-dialog',
-    (modalKind === 'confirm-close' || modalKind === 'confirm-upload-cancel' || modalKind === 'resume-draft') && 'close-dialog',
+    (modalKind === 'confirm-close' || modalKind === 'confirm-upload-cancel' || modalKind === 'resume-draft') &&
+      'close-dialog',
     modalKind === 'colors' && 'color-dialog',
     modalKind === 'colors' && pickerColors.length > 12 && 'many-colors',
   ]
@@ -1194,7 +1252,7 @@ function DesignerSession({
   if (!designerOpen) {
     const hostModal = workflow.modal;
     const target = hostModal.kind === 'switch-design' ? hostModal.design : undefined;
-    closedView = (
+    closedView =
       renderClosed?.({
         completion: workflow.completion,
         hasDraft: dirtyDraft,
@@ -1208,1145 +1266,1316 @@ function DesignerSession({
         onEdit: requestProductDesignEdit,
         onCancelSwitch: cancelProductDesignSwitch,
         onConfirmSwitch: confirmProductAction,
-      }) ?? null
-    );
+      }) ?? null;
     if (!retainViewForConfirmation) return closedView;
   }
 
   const visiblePrints = prints.filter((print) => positionFor(print.id).view === view);
   return (
     <>
-    <div
-      ref={appRef}
-      tabIndex={-1}
-      inert={!designerOpen}
-      className={`app ${artworkOnly ? 'admin-preview' : ''} ${previewExpanded && focusPolicy?.movementArea ? 'preview-expanded' : ''}`}
-      style={suspended ? { display: 'none' } : undefined}
-      data-step={step}
-      lang={lang}
-      dir={dir}
-    >
-      <a
-        ref={skipLinkRef}
-        className="skip-link"
-        href="#design-controls"
-        onClick={(event) => {
-          // A srcdoc frame resolves fragments against the host page URL, so a
-          // default fragment navigation would replace this document.
-          event.preventDefault();
-          panelRef.current?.focus();
-        }}
+      <div
+        ref={appRef}
+        tabIndex={-1}
+        inert={!designerOpen}
+        className={`app ${artworkOnly ? 'admin-preview' : ''} ${previewExpanded && focusPolicy?.movementArea ? 'preview-expanded' : ''}`}
+        style={suspended ? { display: 'none' } : undefined}
+        data-step={step}
+        lang={lang}
+        dir={dir}
       >
-        {t('customer:chrome.skipToDesignControls')}
-      </a>
-      <header className="app-header">
-        <div className="header-product">
-          {artworkOnly && previewContextLabel && <p className="admin-preview-context">{previewContextLabel}</p>}
-          <h1 title={config.productName}>{config.productName}</h1>
-          {artworkOnly && previewNotice && (
-            <p className="admin-preview-omitted" role="status">
-              {previewNotice}
-            </p>
-          )}
-        </div>
-        {!artworkOnly && (
-          <nav className="steps" aria-label={t('customer:steps.designSteps')}>
-            {[
-              { key: 'artwork', label: t('customer:steps.artwork') },
-              { key: 'quantities', label: quantityStepHeading },
-              { key: 'review', label: t('customer:steps.review') },
-            ].map(({ key, label }, i) => (
-              <button
-                key={key}
-                aria-current={step === i ? 'step' : undefined}
-                disabled={
-                  workflow.commit.kind === 'pending' || !!cartCompletion ||
-                  (i > step &&
-                    // Existing quantities must remain reachable to remove a row
-                    // whose image can no longer support the shared position.
-                    (i === 1 ? !ready && !qty : !ready || !qty || hasQuantityErrors || !productionReady))
-                }
-                onClick={() => {
-                  dispatch({ type: 'step-selected', step: i as 0 | 1 | 2 });
-                }}
-              >
-                <span className="step-number" aria-hidden="true">
-                  {step > i ? <IconCheck size={14} /> : <span className="step-count">{i + 1}</span>}
-                </span>
-                <span className="step-label">{label}</span>
-              </button>
-            ))}
-          </nav>
-        )}
-        <div className="header-actions">
-          {!artworkOnly && (
-            <CustomerLanguagePicker
-              preference={languagePreference}
-              failure={languageChangeFailed}
-              onPreferenceChange={onLanguagePreferenceSelect}
-            />
-          )}
-          {!artworkOnly && <ThemeControl />}
-          <button
-            className="icon-button"
-            aria-label={previewOnly ? t('customer:chrome.closeArtworkPreview') : t('customer:chrome.closeCustomizer')}
-            onClick={previewOnly ? () => window.close() : requestReturnToProduct}
-          >
-            <IconX size={22} />
-          </button>
-        </div>
-      </header>
-      <main className="workspace">
-        <section
-          className="preview-panel"
-          aria-label={t('customer:chrome.productPreview')}
-          inert={workflow.commit.kind === 'pending' || !!cartCompletion}
+        {/* biome-ignore lint/a11y/useValidAnchor: Keep the skip link semantics. Its handler focuses the fragment target safely in srcdoc. */}
+        <a
+          ref={skipLinkRef}
+          className="skip-link"
+          href="#design-controls"
+          onClick={(event) => {
+            // A srcdoc frame resolves fragments against the host page URL, so a
+            // default fragment navigation would replace this document.
+            event.preventDefault();
+            panelRef.current?.focus();
+          }}
         >
-          <div className="preview-toolbar">
-            {views.length > 1 && (
-              <>
-                <label className={`view-select${views.length <= 3 ? ' narrow-view-select' : ''}`}>
-                  <span className="sr-only">{t('customer:chrome.productView')}</span>
-                  <select
-                    name="garment-view"
-                    title={views.find((candidate) => candidate.id === view)?.label}
-                    value={view}
-                    onChange={(event) => {
-                      dispatch({
-                        type: 'view-selected',
-                        view: event.currentTarget.value,
-                      });
-                      setFocusPrint(false);
-                    }}
-                  >
-                    {views.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {views.length <= 3 && (
-                  <div
-                    className="view-tabs"
-                    role="group"
-                    aria-label={t('customer:chrome.productView')}
-                    style={{
-                      gridTemplateColumns: `repeat(${Math.min(3, views.length)}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {views.map((v) => (
-                      <button
-                        key={v.id}
-                        aria-pressed={view === v.id}
-                        onClick={() => {
-                          dispatch({ type: 'view-selected', view: v.id });
-                          setFocusPrint(false);
-                        }}
-                      >
-                        {v.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
+          {t('customer:chrome.skipToDesignControls')}
+        </a>
+        <header className="app-header">
+          <div className="header-product">
+            {artworkOnly && previewContextLabel && <p className="admin-preview-context">{previewContextLabel}</p>}
+            <h1 title={config.productName}>{config.productName}</h1>
+            {artworkOnly && previewNotice && (
+              <p className="admin-preview-omitted" role="status">
+                {previewNotice}
+              </p>
             )}
-            <div className="preview-options">
-              {focused && (
+          </div>
+          {!artworkOnly && (
+            <nav className="steps" aria-label={t('customer:steps.designSteps')}>
+              {[
+                { key: 'artwork', label: t('customer:steps.artwork') },
+                { key: 'quantities', label: quantityStepHeading },
+                { key: 'review', label: t('customer:steps.review') },
+              ].map(({ key, label }, i) => (
                 <button
-                  className={`preview-toggle ${focusPolicy?.movementArea ? 'inline-preview-toggle' : ''}`}
-                  aria-label={
-                    focusPolicy?.movementArea
-                      ? previewExpanded
-                        ? t('customer:chrome.reducePreview')
-                        : t('customer:chrome.enlargePreview')
-                      : focusPrint
-                        ? t('customer:chrome.showFullProduct')
-                        : t('customer:chrome.focusOnArtwork')
+                  type="button"
+                  key={key}
+                  aria-current={step === i ? 'step' : undefined}
+                  disabled={
+                    workflow.commit.kind === 'pending' ||
+                    !!cartCompletion ||
+                    (i > step &&
+                      // Existing quantities must remain reachable to remove a row
+                      // whose image can no longer support the shared position.
+                      (i === 1 ? !ready && !qty : !ready || !qty || hasQuantityErrors || !productionReady))
                   }
-                  title={
-                    focusPolicy?.movementArea
-                      ? previewExpanded
-                        ? t('customer:chrome.reducePreview')
-                        : t('customer:chrome.enlargePreview')
-                      : focusPrint
-                        ? t('customer:chrome.showFullProduct')
-                        : t('customer:chrome.focusOnArtwork')
-                  }
-                  aria-pressed={focusPolicy?.movementArea ? previewExpanded : focusPrint}
-                  onClick={() =>
-                    focusPolicy?.movementArea ? setPreviewExpanded(!previewExpanded) : setFocusPrint(!focusPrint)
-                  }
-                >
-                  <IconFrame size={18} />
-                  <span>
-                    {focusPolicy?.movementArea
-                      ? previewExpanded
-                        ? t('customer:chrome.reducePreview')
-                        : t('customer:chrome.enlargePreview')
-                      : focusPrint
-                        ? t('customer:chrome.fullProduct')
-                        : t('customer:chrome.focusArtwork')}
-                  </span>
-                </button>
-              )}
-              {step === 0 && colors.length > 1 && (
-                <button
-                  className={`mobile-color-trigger${isNamedChoice ? ' named-choice-trigger' : ''}`}
-                  aria-label={t('customer:options.mobileOptionSummary', {
-                    optionLabel: rowOptionLabel,
-                    optionValue: selectedColor ? colorName(selectedColor) : '',
-                    count: colors.length,
-                  })}
-                  title={t('customer:options.mobileOptionTitle', {
-                    optionLabel: rowOptionLabel,
-                    optionValue: selectedColor ? colorName(selectedColor) : '',
-                  })}
-                  aria-haspopup="dialog"
                   onClick={() => {
-                    openModal({ kind: 'colors', mode: 'choose' });
+                    dispatch({ type: 'step-selected', step: i as 0 | 1 | 2 });
                   }}
                 >
-                  {isNamedChoice ? (
-                    <span className="mobile-option-name">{selectedColor ? colorName(selectedColor) : ''}</span>
-                  ) : (
-                    <span className="color-dot" style={{ background: selectedColor?.hex }} />
-                  )}
-                  <IconChevronDown size={16} />
+                  <span className="step-number" aria-hidden="true">
+                    {step > i ? <IconCheck size={14} /> : <span className="step-count">{i + 1}</span>}
+                  </span>
+                  <span className="step-label">{label}</span>
                 </button>
-              )}
-            </div>
+              ))}
+            </nav>
+          )}
+          <div className="header-actions">
+            {!artworkOnly && (
+              <CustomerLanguagePicker
+                preference={languagePreference}
+                failure={languageChangeFailed}
+                onPreferenceChange={onLanguagePreferenceSelect}
+              />
+            )}
+            {!artworkOnly && <ThemeControl />}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={previewOnly ? t('customer:chrome.closeArtworkPreview') : t('customer:chrome.closeCustomizer')}
+              onClick={previewOnly ? () => window.close() : requestReturnToProduct}
+            >
+              <IconX size={22} />
+            </button>
           </div>
-          <div className="garment-stage">
-            <div className="garment-image-wrap" style={focusStyle}>
-              {config.preview === 'photo' &&
-              imageFor(color, view) &&
-              imageDimensions[imageFor(color, view) ?? ''] !== null ? (
-                <img
-                  className="garment-photo"
-                  src={imageFor(color, view)}
-                  width={1200}
-                  height={1200}
-                  alt={t('customer:chrome.productViewAlt', {
-                    colorName: selectedColor ? colorName(selectedColor) : '',
-                    productName: config.productName,
-                    viewName: views.find((v) => v.id === view)?.label ?? '',
-                  })}
-                  onError={() => {
-                    const src = imageFor(color, view);
-                    if (src) {
-                      setImageDimensions((current) => ({ ...current, [src]: null }));
-                      onPreviewFailure?.(src);
-                    }
-                  }}
-                  onLoad={(event) => {
-                    const image = event.currentTarget;
-                    const src = imageFor(color, view);
-                    if (src && image.naturalWidth && image.naturalHeight)
-                      setImageDimensions((current) => ({
-                        ...current,
-                        [src]: {
-                          width: image.naturalWidth,
-                          height: image.naturalHeight,
-                        },
-                      }));
-                  }}
-                />
-              ) : config.preview === 'photo' && imageFor(color, view) ? (
-                <div className="empty-state" role="status">
-                  {t('customer:artwork.selectedPreviewFailed')}
-                </div>
-              ) : (
-                <GarmentIllustration
-                  className="garment-photo"
-                  garment={config.preview === 'illustration' ? config.garment : undefined}
-                  color={isNamedChoice ? '#fafafa' : (selectedColor?.hex ?? '#fafafa')}
-                  view={views.find((entry) => entry.id === view)?.illustration ?? 'front'}
-                  label={t('customer:chrome.productViewAlt', {
-                    colorName: selectedColor ? colorName(selectedColor) : '',
-                    productName: config.productName,
-                    viewName: views.find((v) => v.id === view)?.label ?? '',
-                  })}
-                />
-              )}
-              {(config.preview === 'photo' &&
-              imageFor(color, view) && imageDimensions[imageFor(color, view) ?? ''] === null
-                ? []
-                : visiblePrints
-              ).map((p) => {
-                const pos = positionFor(p.id);
-                const art = artworks.find((a) => a.id === p.artworkId);
-                const imageAspect = imageAspectFor(pos) ?? 1;
-                const width = art
-                  ? printWidthPercentForArtwork(pos, p.size, art.width / art.height, imageAspect)
-                  : printWidthPercent(pos, p.size);
-                const contentWidth = Math.min(1, imageAspect);
-                const contentHeight = Math.min(1, 1 / imageAspect);
-                if (pos.movementArea && art) {
-                  const constraints = inlineConstraints(pos, art);
-                  return (
-                    <InlineArtwork
-                      key={`${p.id}:${art.id}`}
-                      config={artworkOnly ? { ...config, artworkOnly: true } : config}
-                      position={pos}
-                      print={p}
-                      artwork={art}
-                      imageAspectRatio={imageAspect}
-                      imageAspectRatios={constraints.aspects}
-                      constraintMessage={constraints.message}
-                      selected={step === 0 && expanded === p.id}
-                      onSelect={() => {
-                        selectPosition(p.id);
-                        dispatch({ type: 'step-selected', step: 0 });
+        </header>
+        <main className="workspace">
+          <section
+            className="preview-panel"
+            aria-label={t('customer:chrome.productPreview')}
+            inert={workflow.commit.kind === 'pending' || !!cartCompletion}
+          >
+            <div className="preview-toolbar">
+              {views.length > 1 && (
+                <>
+                  <label className={`view-select${views.length <= 3 ? ' narrow-view-select' : ''}`}>
+                    <span className="sr-only">{t('customer:chrome.productView')}</span>
+                    <select
+                      name="garment-view"
+                      title={views.find((candidate) => candidate.id === view)?.label}
+                      value={view}
+                      onChange={(event) => {
+                        dispatch({
+                          type: 'view-selected',
+                          view: event.currentTarget.value,
+                        });
+                        setFocusPrint(false);
                       }}
-                      onChange={commitPosition}
-                      onArtworkError={() => setFailedArtworks((current) => new Set([...current, art.id]))}
-                    />
-                  );
-                }
-                return (
-                  <button
-                    key={p.id}
-                    className={`print-overlay ${!art || p.artworkId === 'later' ? 'empty-print-target' : ''} ${step === 0 && expanded === p.id ? 'selected' : ''} ${step === 0 && expanded === p.id ? 'guides' : ''}`}
-                    style={{
-                      left: `${(100 - contentWidth * 100) / 2 + pos.x * contentWidth}%`,
-                      top: `${(100 - contentHeight * 100) / 2 + pos.y * contentHeight}%`,
-                      width: art ? `${width * contentWidth}%` : undefined,
-                    }}
-                    onClick={() => {
-                      selectPosition(p.id);
-                      dispatch({ type: 'step-selected', step: 0 });
-                      if (!art) openModal({ kind: 'artwork', positionId: p.id });
-                    }}
-                    aria-label={t(art ? 'customer:artwork.editPositionArtwork' : 'customer:artwork.addPositionArtwork', {
-                      positionName: pos.name,
-                    })}
-                  >
-                    {art ? (
-                      <img src={art.url} alt={artworkName(art.name)} />
-                    ) : (
-                      <span className="placeholder-print" aria-hidden="true">
-                        +
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-              {step === 0 &&
-                prints.length > 0 &&
-                visiblePrints.length === 0 &&
-                positions.some((position) => position.view === view && !prints.some((p) => p.id === position.id)) && (
-                  <button className="empty-hotspot" onClick={() => requestPosition(view)}>
-                    <span aria-hidden="true">+</span>
-                    {t('customer:artwork.addArtwork')}
-                  </button>
-                )}
-            </div>
-          </div>
-          {/* A one-option product has only a generic row ("Selection"): its option is chosen per quantity. */}
-          {step === 0 && !(colors.length === 1 && colors[0]?.nameSource === 'generic-selection') && (
-            <div className="color-section">
-              <div className="color-label">
-                {previewOnly ? (
-                  <strong>{colorName(colors.find((c) => c.id === color))}</strong>
-                ) : (
-                  <>
-                    {rowOptionLabel} <strong>{colorName(colors.find((c) => c.id === color))}</strong>
-                  </>
-                )}
-              </div>
-              <div className={`swatches${isNamedChoice ? ' named-choice-swatches' : ''}`}>
-                {colors.length > 1 &&
-                  visibleColors.map((c) => (
-                    <button
-                      key={c.id}
-                      aria-label={t('customer:options.chooseOption', {
-                        optionName: colorName(c),
-                      })}
-                      aria-pressed={color === c.id}
-                      className={
-                        isNamedChoice
-                          ? `named-choice-inline-option${color === c.id ? ' chosen' : ''}`
-                          : color === c.id
-                            ? 'chosen'
-                            : ''
-                      }
-                      onClick={() => chooseColor(c.id)}
                     >
-                      {isNamedChoice ? (
-                        <>
-                          <span className="named-choice-inline-label">{colorName(c)}</span>
-                          {color === c.id && <IconCheck size={14} aria-hidden="true" />}
-                        </>
-                      ) : (
-                        <>
-                          <span style={{ background: c.hex }} />
-                          {color === c.id && (
-                            <IconCheck
-                              size={14}
-                              style={{
-                                color: swatchInk(c.hex ?? '#ffffff'),
-                              }}
-                              aria-hidden="true"
-                            />
-                          )}
-                        </>
-                      )}
-                    </button>
-                  ))}
-                {colors.length > visibleColors.length && (
+                      {views.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {views.length <= 3 && (
+                    <fieldset
+                      className="view-tabs"
+                      aria-label={t('customer:chrome.productView')}
+                      style={{
+                        gridTemplateColumns: `repeat(${Math.min(3, views.length)}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {views.map((v) => (
+                        <button
+                          type="button"
+                          key={v.id}
+                          aria-pressed={view === v.id}
+                          onClick={() => {
+                            dispatch({ type: 'view-selected', view: v.id });
+                            setFocusPrint(false);
+                          }}
+                        >
+                          {v.label}
+                        </button>
+                      ))}
+                    </fieldset>
+                  )}
+                </>
+              )}
+              <div className="preview-options">
+                {focused && (
                   <button
-                    className="more-colors"
-                    // The name starts with the visible "+n" (label in name), then says what it opens.
-                    aria-label={`+${colors.length - visibleColors.length}, ${t('customer:options.allOptions', {
+                    type="button"
+                    className={`preview-toggle ${focusPolicy?.movementArea ? 'inline-preview-toggle' : ''}`}
+                    aria-label={
+                      focusPolicy?.movementArea
+                        ? previewExpanded
+                          ? t('customer:chrome.reducePreview')
+                          : t('customer:chrome.enlargePreview')
+                        : focusPrint
+                          ? t('customer:chrome.showFullProduct')
+                          : t('customer:chrome.focusOnArtwork')
+                    }
+                    title={
+                      focusPolicy?.movementArea
+                        ? previewExpanded
+                          ? t('customer:chrome.reducePreview')
+                          : t('customer:chrome.enlargePreview')
+                        : focusPrint
+                          ? t('customer:chrome.showFullProduct')
+                          : t('customer:chrome.focusOnArtwork')
+                    }
+                    aria-pressed={focusPolicy?.movementArea ? previewExpanded : focusPrint}
+                    onClick={() =>
+                      focusPolicy?.movementArea ? setPreviewExpanded(!previewExpanded) : setFocusPrint(!focusPrint)
+                    }
+                  >
+                    <IconFrame size={18} />
+                    <span>
+                      {focusPolicy?.movementArea
+                        ? previewExpanded
+                          ? t('customer:chrome.reducePreview')
+                          : t('customer:chrome.enlargePreview')
+                        : focusPrint
+                          ? t('customer:chrome.fullProduct')
+                          : t('customer:chrome.focusArtwork')}
+                    </span>
+                  </button>
+                )}
+                {step === 0 && colors.length > 1 && (
+                  <button
+                    type="button"
+                    className={`mobile-color-trigger${isNamedChoice ? ' named-choice-trigger' : ''}`}
+                    aria-label={t('customer:options.mobileOptionSummary', {
+                      optionLabel: rowOptionLabel,
+                      optionValue: selectedColor ? colorName(selectedColor) : '',
                       count: colors.length,
-                    })}`}
+                    })}
+                    title={t('customer:options.mobileOptionTitle', {
+                      optionLabel: rowOptionLabel,
+                      optionValue: selectedColor ? colorName(selectedColor) : '',
+                    })}
+                    aria-haspopup="dialog"
                     onClick={() => {
                       openModal({ kind: 'colors', mode: 'choose' });
                     }}
                   >
-                    +{colors.length - visibleColors.length}
+                    {isNamedChoice ? (
+                      <span className="mobile-option-name">{selectedColor ? colorName(selectedColor) : ''}</span>
+                    ) : (
+                      <span className="color-dot" style={{ background: selectedColor?.hex }} />
+                    )}
+                    <IconChevronDown size={16} />
                   </button>
                 )}
               </div>
             </div>
-          )}
-        </section>
-        <section className="control-panel" aria-label={t('customer:chrome.designControls')}>
-          <div
-            className="panel-content"
-            inert={workflow.commit.kind === 'pending' || !!cartCompletion}
-            ref={panelRef}
-            id="design-controls"
-            tabIndex={-1}
-          >
-            <ValidationSummary issues={validationIssues} summaryRef={summaryRef} onNavigate={navigateIssue} />
-            {step === 0 && (
-              <>
-                {!artworkOnly && productPageCell?.available === false && productPageCell.rowId === color && (
-                  <p className="quantity-no-results" role="status">
-                    {quantitiesLayout.cells.some((cell) => cell.available)
-                      ? t('customer:quantities.unavailableForSelection')
-                      : t('customer:quantities.noOptionsAvailable')}
-                  </p>
+            <div className="garment-stage">
+              <div className="garment-image-wrap" style={focusStyle}>
+                {config.preview === 'photo' &&
+                imageFor(color, view) &&
+                imageDimensions[imageFor(color, view) ?? ''] !== null ? (
+                  <img
+                    className="garment-photo"
+                    src={imageFor(color, view)}
+                    width={1200}
+                    height={1200}
+                    alt={t('customer:chrome.productViewAlt', {
+                      colorName: selectedColor ? colorName(selectedColor) : '',
+                      productName: config.productName,
+                      viewName: views.find((v) => v.id === view)?.label ?? '',
+                    })}
+                    onError={() => {
+                      const src = imageFor(color, view);
+                      if (src) {
+                        setImageDimensions((current) => ({ ...current, [src]: null }));
+                        onPreviewFailure?.(src);
+                      }
+                    }}
+                    onLoad={(event) => {
+                      const image = event.currentTarget;
+                      const src = imageFor(color, view);
+                      if (src && image.naturalWidth && image.naturalHeight)
+                        setImageDimensions((current) => ({
+                          ...current,
+                          [src]: {
+                            width: image.naturalWidth,
+                            height: image.naturalHeight,
+                          },
+                        }));
+                    }}
+                  />
+                ) : config.preview === 'photo' && imageFor(color, view) ? (
+                  <div className="empty-state" role="status">
+                    {t('customer:artwork.selectedPreviewFailed')}
+                  </div>
+                ) : (
+                  <GarmentIllustration
+                    className="garment-photo"
+                    garment={config.preview === 'illustration' ? config.garment : undefined}
+                    color={isNamedChoice ? '#fafafa' : (selectedColor?.hex ?? '#fafafa')}
+                    view={views.find((entry) => entry.id === view)?.illustration ?? 'front'}
+                    label={t('customer:chrome.productViewAlt', {
+                      colorName: selectedColor ? colorName(selectedColor) : '',
+                      productName: config.productName,
+                      viewName: views.find((v) => v.id === view)?.label ?? '',
+                    })}
+                  />
                 )}
-                {prints.length === 0 && (
-                  <div className="empty-state">
-                    <h2>{t('customer:artwork.emptyTitle')}</h2>
-                    <p>{t('customer:artwork.emptyDescription')}</p>
-                    <button className="primary-button" onClick={() => requestPosition()}>
+                {(config.preview === 'photo' &&
+                imageFor(color, view) &&
+                imageDimensions[imageFor(color, view) ?? ''] === null
+                  ? []
+                  : visiblePrints
+                ).map((p) => {
+                  const pos = positionFor(p.id);
+                  const art = artworks.find((a) => a.id === p.artworkId);
+                  const imageAspect = imageAspectFor(pos) ?? 1;
+                  const width = art
+                    ? printWidthPercentForArtwork(pos, p.size, art.width / art.height, imageAspect)
+                    : printWidthPercent(pos, p.size);
+                  const contentWidth = Math.min(1, imageAspect);
+                  const contentHeight = Math.min(1, 1 / imageAspect);
+                  if (pos.movementArea && art) {
+                    const constraints = inlineConstraints(pos, art);
+                    return (
+                      <InlineArtwork
+                        key={`${p.id}:${art.id}`}
+                        config={artworkOnly ? { ...config, artworkOnly: true } : config}
+                        position={pos}
+                        print={p}
+                        artwork={art}
+                        imageAspectRatio={imageAspect}
+                        imageAspectRatios={constraints.aspects}
+                        constraintMessage={constraints.message}
+                        selected={step === 0 && expanded === p.id}
+                        onSelect={() => {
+                          selectPosition(p.id);
+                          dispatch({ type: 'step-selected', step: 0 });
+                        }}
+                        onChange={commitPosition}
+                        onArtworkError={() => setFailedArtworks((current) => new Set([...current, art.id]))}
+                      />
+                    );
+                  }
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      className={`print-overlay ${!art || p.artworkId === 'later' ? 'empty-print-target' : ''} ${step === 0 && expanded === p.id ? 'selected' : ''} ${step === 0 && expanded === p.id ? 'guides' : ''}`}
+                      style={{
+                        left: `${(100 - contentWidth * 100) / 2 + pos.x * contentWidth}%`,
+                        top: `${(100 - contentHeight * 100) / 2 + pos.y * contentHeight}%`,
+                        width: art ? `${width * contentWidth}%` : undefined,
+                      }}
+                      onClick={() => {
+                        selectPosition(p.id);
+                        dispatch({ type: 'step-selected', step: 0 });
+                        if (!art) openModal({ kind: 'artwork', positionId: p.id });
+                      }}
+                      aria-label={t(
+                        art ? 'customer:artwork.editPositionArtwork' : 'customer:artwork.addPositionArtwork',
+                        {
+                          positionName: pos.name,
+                        },
+                      )}
+                    >
+                      {art ? (
+                        <img src={art.url} alt={artworkName(art.name)} />
+                      ) : (
+                        <span className="placeholder-print" aria-hidden="true">
+                          +
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {step === 0 &&
+                  prints.length > 0 &&
+                  visiblePrints.length === 0 &&
+                  positions.some((position) => position.view === view && !prints.some((p) => p.id === position.id)) && (
+                    <button type="button" className="empty-hotspot" onClick={() => requestPosition(view)}>
+                      <span aria-hidden="true">+</span>
                       {t('customer:artwork.addArtwork')}
                     </button>
-                  </div>
-                )}
-                <div className="print-list">
-                  {prints.map((p) => {
-                    const pos = positionFor(p.id);
-                    const art = artworks.find((a) => a.id === p.artworkId);
-                    const isExpanded = expanded === p.id;
-                    return (
-                      <article
-                        className={`print-card ${isExpanded ? 'active' : ''} ${validationIssues.some((issue) => issue.position === p.id) ? 'has-error' : ''}`}
-                        key={p.id}
+                  )}
+              </div>
+            </div>
+            {/* A one-option product has only a generic row ("Selection"): its option is chosen per quantity. */}
+            {step === 0 && !(colors.length === 1 && colors[0]?.nameSource === 'generic-selection') && (
+              <div className="color-section">
+                <div className="color-label">
+                  {previewOnly ? (
+                    <strong>{colorName(colors.find((c) => c.id === color))}</strong>
+                  ) : (
+                    <>
+                      {rowOptionLabel} <strong>{colorName(colors.find((c) => c.id === color))}</strong>
+                    </>
+                  )}
+                </div>
+                <div className={`swatches${isNamedChoice ? ' named-choice-swatches' : ''}`}>
+                  {colors.length > 1 &&
+                    visibleColors.map((c) => (
+                      <button
+                        type="button"
+                        key={c.id}
+                        aria-label={t('customer:options.chooseOption', {
+                          optionName: colorName(c),
+                        })}
+                        aria-pressed={color === c.id}
+                        className={
+                          isNamedChoice
+                            ? `named-choice-inline-option${color === c.id ? ' chosen' : ''}`
+                            : color === c.id
+                              ? 'chosen'
+                              : ''
+                        }
+                        onClick={() => chooseColor(c.id)}
                       >
-                        <h2 className="print-card-title">
-                          <button
-                            id={`print-heading-${p.id}`}
-                            type="button"
-                            className="print-card-heading"
-                            aria-expanded={isExpanded}
-                            aria-controls={`print-panel-${p.id}`}
-                            onClick={() =>
-                              isExpanded
-                                ? dispatch({
-                                    type: 'position-expanded',
-                                    positionId: null,
-                                  })
-                                : selectPosition(p.id)
-                            }
+                        {isNamedChoice ? (
+                          <>
+                            <span className="named-choice-inline-label">{colorName(c)}</span>
+                            {color === c.id && <IconCheck size={14} aria-hidden="true" />}
+                          </>
+                        ) : (
+                          <>
+                            <span style={{ background: c.hex }} />
+                            {color === c.id && (
+                              <IconCheck
+                                size={14}
+                                style={{
+                                  color: swatchInk(c.hex ?? '#ffffff'),
+                                }}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </>
+                        )}
+                      </button>
+                    ))}
+                  {colors.length > visibleColors.length && (
+                    <button
+                      type="button"
+                      className="more-colors"
+                      // The name starts with the visible "+n" (label in name), then says what it opens.
+                      aria-label={`+${colors.length - visibleColors.length}, ${t('customer:options.allOptions', {
+                        count: colors.length,
+                      })}`}
+                      onClick={() => {
+                        openModal({ kind: 'colors', mode: 'choose' });
+                      }}
+                    >
+                      +{colors.length - visibleColors.length}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+          <section className="control-panel" aria-label={t('customer:chrome.designControls')}>
+            <div
+              className="panel-content"
+              inert={workflow.commit.kind === 'pending' || !!cartCompletion}
+              ref={panelRef}
+              id="design-controls"
+              tabIndex={-1}
+            >
+              <ValidationSummary issues={validationIssues} summaryRef={summaryRef} onNavigate={navigateIssue} />
+              {step === 0 && (
+                <>
+                  {!artworkOnly && productPageCell?.available === false && productPageCell.rowId === color && (
+                    <p className="quantity-no-results" role="status">
+                      {quantitiesLayout.cells.some((cell) => cell.available)
+                        ? t('customer:quantities.unavailableForSelection')
+                        : t('customer:quantities.noOptionsAvailable')}
+                    </p>
+                  )}
+                  {prints.length === 0 && (
+                    <div className="empty-state">
+                      <h2>{t('customer:artwork.emptyTitle')}</h2>
+                      <p>{t('customer:artwork.emptyDescription')}</p>
+                      <button type="button" className="primary-button" onClick={() => requestPosition()}>
+                        {t('customer:artwork.addArtwork')}
+                      </button>
+                    </div>
+                  )}
+                  <div className="print-list">
+                    {prints.map((p) => {
+                      const pos = positionFor(p.id);
+                      const art = artworks.find((a) => a.id === p.artworkId);
+                      const isExpanded = expanded === p.id;
+                      return (
+                        <article
+                          className={`print-card ${isExpanded ? 'active' : ''} ${validationIssues.some((issue) => issue.position === p.id) ? 'has-error' : ''}`}
+                          key={p.id}
+                        >
+                          <h2 className="print-card-title">
+                            <button
+                              id={`print-heading-${p.id}`}
+                              type="button"
+                              className="print-card-heading"
+                              aria-expanded={isExpanded}
+                              aria-controls={`print-panel-${p.id}`}
+                              onClick={() =>
+                                isExpanded
+                                  ? dispatch({
+                                      type: 'position-expanded',
+                                      positionId: null,
+                                    })
+                                  : selectPosition(p.id)
+                              }
+                            >
+                              <span>
+                                <strong>{pos.name}</strong>
+                                {!isExpanded && (
+                                  <small>
+                                    {art ? (
+                                      <FileName name={art.name} />
+                                    ) : p.artworkId === 'later' ? (
+                                      t('customer:artwork.artworkToFollow')
+                                    ) : (
+                                      t('customer:artwork.artworkNeeded')
+                                    )}
+                                  </small>
+                                )}
+                              </span>
+                              {!artworkOnly && <span className="print-card-price">+{money(printPrice(p))}</span>}
+                              <span className="chevron">
+                                {isExpanded ? <IconChevronUp size={20} /> : <IconChevronDown size={20} />}
+                              </span>
+                            </button>
+                          </h2>
+                          <PrintPanel
+                            expanded={isExpanded}
+                            id={`print-panel-${p.id}`}
+                            labelledBy={`print-heading-${p.id}`}
                           >
-                            <span>
-                              <strong>{pos.name}</strong>
-                              {!isExpanded && (
-                                <small>
+                            <button
+                              type="button"
+                              id={`artwork-${p.id}`}
+                              aria-invalid={validationIssues.some((issue) => issue.position === p.id) || undefined}
+                              aria-describedby={
+                                validationIssues.some((issue) => issue.position === p.id)
+                                  ? `artwork-error-${p.id}`
+                                  : undefined
+                              }
+                              className={`artwork-choice ${!art ? 'needs-artwork' : ''}`}
+                              onClick={() => openModal({ kind: 'artwork', positionId: p.id })}
+                            >
+                              <span className="artwork-thumb">
+                                {art ? (
+                                  <img src={art.url} alt="" width={56} height={56} />
+                                ) : (
+                                  <IconCloudUpload size={24} />
+                                )}
+                              </span>
+                              <span>
+                                <strong>
                                   {art ? (
                                     <FileName name={art.name} />
                                   ) : p.artworkId === 'later' ? (
                                     t('customer:artwork.artworkToFollow')
                                   ) : (
-                                    t('customer:artwork.artworkNeeded')
+                                    t('customer:artwork.chooseArtwork')
                                   )}
-                                </small>
-                              )}
-                            </span>
-                            {!artworkOnly && <span className="print-card-price">+{money(printPrice(p))}</span>}
-                            <span className="chevron">
-                              {isExpanded ? <IconChevronUp size={20} /> : <IconChevronDown size={20} />}
-                            </span>
-                          </button>
-                        </h2>
-                        <PrintPanel
-                          expanded={isExpanded}
-                          id={`print-panel-${p.id}`}
-                          labelledBy={`print-heading-${p.id}`}
-                        >
-                          <button
-                            id={`artwork-${p.id}`}
-                            aria-invalid={validationIssues.some((issue) => issue.position === p.id) || undefined}
-                            aria-describedby={
-                              validationIssues.some((issue) => issue.position === p.id)
-                                ? `artwork-error-${p.id}`
-                                : undefined
-                            }
-                            className={`artwork-choice ${!art ? 'needs-artwork' : ''}`}
-                            onClick={() => openModal({ kind: 'artwork', positionId: p.id })}
-                          >
-                            <span className="artwork-thumb">
-                              {art ? (
-                                <img src={art.url} alt="" width={56} height={56} />
-                              ) : (
-                                <IconCloudUpload size={24} />
-                              )}
-                            </span>
-                            <span>
-                              <strong>
-                                {art ? (
-                                  <FileName name={art.name} />
-                                ) : p.artworkId === 'later' ? (
-                                  t('customer:artwork.artworkToFollow')
-                                ) : (
-                                  t('customer:artwork.chooseArtwork')
-                                )}
-                              </strong>
-                            </span>
-                            {/* Empty: "Choose artwork" already says the action, so the trailing "Choose" is
+                                </strong>
+                              </span>
+                              {/* Empty: "Choose artwork" already says the action, so the trailing "Choose" is
                                 decoration. A merchant wording whose heading lacks the action word keeps it in the
                                 name (label in name). */}
-                            <span
-                              className="text-action"
-                              aria-hidden={
-                                !art &&
-                                p.artworkId !== 'later' &&
-                                t('customer:artwork.chooseArtwork')
-                                  .toLocaleLowerCase(formatLocale)
-                                  .includes(t('customer:artwork.choose').toLocaleLowerCase(formatLocale).trim())
-                                  ? true
-                                  : undefined
-                              }
-                            >
-                              {art ? t('customer:artwork.change') : t('customer:artwork.choose')}
-                            </span>
-                          </button>
-                          {validationIssues.some((issue) => issue.position === p.id) && (
-                            <p className="field-error" id={`artwork-error-${p.id}`}>
-                              {positionIsValid(p)
-                                ? t('customer:validation.chooseArtworkForPosition', {
-                                    positionName: pos.name,
-                                  })
-                                : (positionConstraintMessage(positionImageConstraints(pos).messageReason) ??
-                                  t('customer:artwork.adjustArtworkInstructions'))}
-                            </p>
-                          )}
-                          {pos.movementArea && art ? (
-                            <InlinePositionControls
-                              config={artworkOnly ? { ...config, artworkOnly: true } : config}
-                              position={pos}
-                              print={p}
-                              artwork={art}
-                              imageAspectRatio={imageAspectFor(pos) ?? 1}
-                              imageAspectRatios={inlineConstraints(pos, art).aspects}
-                              constraintMessage={inlineConstraints(pos, art).message}
-                              priceForSize={
-                                pos.methodSizePrices
-                                  ? (sizeIndex) =>
-                                      isCombinationAvailable(pos.id, sizeIndex, p.method)
-                                        ? printPrice({ ...p, size: sizeIndex })
-                                        : null
-                                  : undefined
-                              }
-                              onChange={commitPosition}
-                              canUndo={positionUndo[p.id] !== undefined}
-                              onUndo={() => undoPosition(p.id)}
-                            />
-                          ) : pos.dimensions.length === 1 ? (
-                            <div className="fixed-detail">
-                              <span>
-                                {pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')}
+                              <span
+                                className="text-action"
+                                aria-hidden={
+                                  !art &&
+                                  p.artworkId !== 'later' &&
+                                  t('customer:artwork.chooseArtwork')
+                                    .toLocaleLowerCase(formatLocale)
+                                    .includes(t('customer:artwork.choose').toLocaleLowerCase(formatLocale).trim())
+                                    ? true
+                                    : undefined
+                                }
+                              >
+                                {art ? t('customer:artwork.change') : t('customer:artwork.choose')}
                               </span>
-                              <strong>{printSizeDisplayLabel(pos, 0)}</strong>
-                            </div>
-                          ) : pos.dimensions.length > 6 ? (
-                            <FloatingSelect
-                              className="width-select"
-                              label={
-                                pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')
-                              }
-                              value={p.size}
-                              name={`width-${p.id}`}
-                              onChange={(value) =>
-                                dispatch({
-                                  type: 'print-size-selected',
-                                  positionId: p.id,
-                                  size: Number(value),
-                                })
-                              }
-                            >
-                              {pos.dimensions.map((cm, i) => (
-                                <option
-                                  key={pos.sizeBounds ? i : cm}
-                                  value={i}
-                                  disabled={
-                                    !(pos.methodSizePrices
-                                      ? isCombinationAvailable(pos.id, i, p.method)
-                                      : pos.methodIds.some((method) => isCombinationAvailable(pos.id, i, method))) ||
-                                    !artworkFitsSize(pos, p, i, art)
-                                  }
-                                >
-                                  {printSizeDisplayLabel(pos, i)}
-                                  {(() => {
-                                    const label = sizePriceLabel(pos, p, i);
-                                    return label ? ` (${label})` : '';
-                                  })()}
-                                </option>
-                              ))}
-                            </FloatingSelect>
-                          ) : (
-                            <fieldset className="width-options">
-                              <legend>
-                                {pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')}
-                              </legend>
-                              <div
-                                className="size-options"
-                                style={{
-                                  gridTemplateColumns: `repeat(${pos.dimensions.length === 4 ? 2 : Math.min(3, pos.dimensions.length)},minmax(0,1fr))`,
-                                }}
+                            </button>
+                            {validationIssues.some((issue) => issue.position === p.id) && (
+                              <p className="field-error" id={`artwork-error-${p.id}`}>
+                                {positionIsValid(p)
+                                  ? t('customer:validation.chooseArtworkForPosition', {
+                                      positionName: pos.name,
+                                    })
+                                  : (positionConstraintMessage(positionImageConstraints(pos).messageReason) ??
+                                    t('customer:artwork.adjustArtworkInstructions'))}
+                              </p>
+                            )}
+                            {pos.movementArea && art ? (
+                              <InlinePositionControls
+                                config={artworkOnly ? { ...config, artworkOnly: true } : config}
+                                position={pos}
+                                print={p}
+                                artwork={art}
+                                imageAspectRatio={imageAspectFor(pos) ?? 1}
+                                imageAspectRatios={inlineConstraints(pos, art).aspects}
+                                constraintMessage={inlineConstraints(pos, art).message}
+                                priceForSize={
+                                  pos.methodSizePrices
+                                    ? (sizeIndex) =>
+                                        isCombinationAvailable(pos.id, sizeIndex, p.method)
+                                          ? printPrice({ ...p, size: sizeIndex })
+                                          : null
+                                    : undefined
+                                }
+                                onChange={commitPosition}
+                                canUndo={positionUndo[p.id] !== undefined}
+                                onUndo={() => undoPosition(p.id)}
+                              />
+                            ) : pos.dimensions.length === 1 ? (
+                              <div className="fixed-detail">
+                                <span>
+                                  {pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')}
+                                </span>
+                                <strong>{printSizeDisplayLabel(pos, 0)}</strong>
+                              </div>
+                            ) : pos.dimensions.length > 6 ? (
+                              <FloatingSelect
+                                className="width-select"
+                                label={
+                                  pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')
+                                }
+                                value={p.size}
+                                name={`width-${p.id}`}
+                                onChange={(value) =>
+                                  dispatch({
+                                    type: 'print-size-selected',
+                                    positionId: p.id,
+                                    size: Number(value),
+                                  })
+                                }
                               >
                                 {pos.dimensions.map((cm, i) => (
-                                  <button
+                                  <option
                                     key={pos.sizeBounds ? i : cm}
-                                    aria-pressed={p.size === i}
+                                    value={i}
                                     disabled={
                                       !(pos.methodSizePrices
                                         ? isCombinationAvailable(pos.id, i, p.method)
                                         : pos.methodIds.some((method) => isCombinationAvailable(pos.id, i, method))) ||
                                       !artworkFitsSize(pos, p, i, art)
                                     }
-                                    onClick={() =>
-                                      dispatch({
-                                        type: 'print-size-selected',
-                                        positionId: p.id,
-                                        size: i,
-                                      })
-                                    }
                                   >
-                                    <span>{printSizeDisplayLabel(pos, i)}</span>
-                                    {sizePriceLabel(pos, p, i) && <small>{sizePriceLabel(pos, p, i)}</small>}
-                                  </button>
+                                    {printSizeDisplayLabel(pos, i)}
+                                    {(() => {
+                                      const label = sizePriceLabel(pos, p, i);
+                                      return label ? ` (${label})` : '';
+                                    })()}
+                                  </option>
                                 ))}
-                              </div>
-                            </fieldset>
-                          )}
-                          {pos.methodIds.length === 1 ? (
-                            <div className="fixed-method-detail">
-                              {methodFor(p.method).description ? (
-                                <details>
-                                  <summary className="method-detail-summary">
-                                    <span className="method-detail-name"><span>{t('customer:artwork.method')}</span><strong>{methodFor(p.method).label}</strong></span>
-                                    <IconChevronDown size={16} aria-hidden="true" />
-                                  </summary>
-                                  <p>{methodFor(p.method).description}</p>
-                                </details>
-                              ) : (
-                                <div className="method-detail-summary">
-                                  <span className="method-detail-name"><span>{t('customer:artwork.method')}</span><strong>{methodFor(p.method).label}</strong></span>
+                              </FloatingSelect>
+                            ) : (
+                              <fieldset className="width-options">
+                                <legend>
+                                  {pos.sizeLabels ? t('customer:artwork.decorationSize') : t('customer:artwork.width')}
+                                </legend>
+                                <div
+                                  className="size-options"
+                                  style={{
+                                    gridTemplateColumns: `repeat(${pos.dimensions.length === 4 ? 2 : Math.min(3, pos.dimensions.length)},minmax(0,1fr))`,
+                                  }}
+                                >
+                                  {pos.dimensions.map((cm, i) => (
+                                    <button
+                                      type="button"
+                                      key={pos.sizeBounds ? i : cm}
+                                      aria-pressed={p.size === i}
+                                      disabled={
+                                        !(pos.methodSizePrices
+                                          ? isCombinationAvailable(pos.id, i, p.method)
+                                          : pos.methodIds.some((method) =>
+                                              isCombinationAvailable(pos.id, i, method),
+                                            )) || !artworkFitsSize(pos, p, i, art)
+                                      }
+                                      onClick={() =>
+                                        dispatch({
+                                          type: 'print-size-selected',
+                                          positionId: p.id,
+                                          size: i,
+                                        })
+                                      }
+                                    >
+                                      <span>{printSizeDisplayLabel(pos, i)}</span>
+                                      {sizePriceLabel(pos, p, i) && <small>{sizePriceLabel(pos, p, i)}</small>}
+                                    </button>
+                                  ))}
                                 </div>
-                              )}
-                            </div>
-                          ) : pos.methodIds.length > 2 ? (
-                            <>
-                              <FloatingSelect
-                                className="method-select"
-                                label={t('customer:artwork.method')}
-                                value={p.method}
-                                name={`method-${p.id}`}
-                                onChange={(value) =>
-                                  dispatch({
-                                    type: 'print-method-selected',
-                                    positionId: p.id,
-                                    method: value,
-                                  })
-                                }
-                              >
+                              </fieldset>
+                            )}
+                            {pos.methodIds.length === 1 ? (
+                              <div className="fixed-method-detail">
+                                {methodFor(p.method).description ? (
+                                  <details>
+                                    <summary className="method-detail-summary">
+                                      <span className="method-detail-name">
+                                        <span>{t('customer:artwork.method')}</span>
+                                        <strong>{methodFor(p.method).label}</strong>
+                                      </span>
+                                      <IconChevronDown size={16} aria-hidden="true" />
+                                    </summary>
+                                    <p>{methodFor(p.method).description}</p>
+                                  </details>
+                                ) : (
+                                  <div className="method-detail-summary">
+                                    <span className="method-detail-name">
+                                      <span>{t('customer:artwork.method')}</span>
+                                      <strong>{methodFor(p.method).label}</strong>
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            ) : pos.methodIds.length > 2 ? (
+                              <>
+                                <FloatingSelect
+                                  className="method-select"
+                                  label={t('customer:artwork.method')}
+                                  value={p.method}
+                                  name={`method-${p.id}`}
+                                  onChange={(value) =>
+                                    dispatch({
+                                      type: 'print-method-selected',
+                                      positionId: p.id,
+                                      method: value,
+                                    })
+                                  }
+                                >
+                                  {pos.methodIds.map((id) => {
+                                    const method = methodFor(id);
+                                    return (
+                                      <option key={id} value={id}>
+                                        {method.label}
+                                        {methodPriceLabel(pos, id) ? ` (${methodPriceLabel(pos, id)})` : ''}
+                                      </option>
+                                    );
+                                  })}
+                                </FloatingSelect>
+                                {methodFor(p.method).description && <p>{methodFor(p.method).description}</p>}
+                              </>
+                            ) : (
+                              <fieldset className="method-options">
+                                <legend>{t('customer:artwork.method')}</legend>
                                 {pos.methodIds.map((id) => {
                                   const method = methodFor(id);
                                   return (
-                                    <option key={id} value={id}>
-                                      {method.label}
-                                      {methodPriceLabel(pos, id) ? ` (${methodPriceLabel(pos, id)})` : ''}
-                                    </option>
+                                    <label key={id}>
+                                      <input
+                                        type="radio"
+                                        name={`method-${p.id}`}
+                                        value={id}
+                                        checked={p.method === id}
+                                        disabled={
+                                          !pos.dimensions.some((_, sizeIndex) =>
+                                            isCombinationAvailable(pos.id, sizeIndex, id),
+                                          )
+                                        }
+                                        onChange={() =>
+                                          dispatch({
+                                            type: 'print-method-selected',
+                                            positionId: p.id,
+                                            method: id,
+                                          })
+                                        }
+                                      />
+                                      <span>
+                                        {method.label}
+                                        {method.description && <small>{method.description}</small>}
+                                      </span>
+                                      {methodPriceLabel(pos, id) && <small>{methodPriceLabel(pos, id)}</small>}
+                                    </label>
                                   );
                                 })}
-                              </FloatingSelect>
-                              {methodFor(p.method).description && <p>{methodFor(p.method).description}</p>}
-                            </>
-                          ) : (
-                            <fieldset className="method-options">
-                              <legend>{t('customer:artwork.method')}</legend>
-                              {pos.methodIds.map((id) => {
-                                const method = methodFor(id);
-                                return (
-                                  <label key={id}>
-                                    <input
-                                      type="radio"
-                                      name={`method-${p.id}`}
-                                      value={id}
-                                      checked={p.method === id}
-                                      disabled={
-                                        !pos.dimensions.some((_, sizeIndex) =>
-                                          isCombinationAvailable(pos.id, sizeIndex, id),
-                                        )
-                                      }
-                                      onChange={() =>
-                                        dispatch({
-                                          type: 'print-method-selected',
-                                          positionId: p.id,
-                                          method: id,
-                                        })
-                                      }
-                                    />
-                                    <span>
-                                      {method.label}
-                                      {method.description && <small>{method.description}</small>}
-                                    </span>
-                                    {methodPriceLabel(pos, id) && <small>{methodPriceLabel(pos, id)}</small>}
-                                  </label>
-                                );
-                              })}
-                            </fieldset>
-                          )}
-                          <div className="print-card-bottom">
-                            <button onClick={() => removePrint(p.id)}>{t('customer:artwork.removeArtwork')}</button>
-                          </div>
-                        </PrintPanel>
-                      </article>
-                    );
-                  })}
-                </div>
-                {prints.length > 0 && prints.length < positions.length && (
-                  <button
-                    className="add-print"
-                    onClick={() => requestPosition()}
-                    disabled={prints.length === positions.length}
-                  >
-                    <span aria-hidden="true">+</span> {t('customer:artwork.addArtwork')}
-                  </button>
-                )}
-              </>
-            )}
-            {step === 1 && (
-              <>
-                <QuantityEntry
-                  config={config}
+                              </fieldset>
+                            )}
+                            <div className="print-card-bottom">
+                              <button type="button" onClick={() => removePrint(p.id)}>
+                                {t('customer:artwork.removeArtwork')}
+                              </button>
+                            </div>
+                          </PrintPanel>
+                        </article>
+                      );
+                    })}
+                  </div>
+                  {prints.length > 0 && prints.length < positions.length && (
+                    <button
+                      type="button"
+                      className="add-print"
+                      onClick={() => requestPosition()}
+                      disabled={prints.length === positions.length}
+                    >
+                      <span aria-hidden="true">+</span> {t('customer:artwork.addArtwork')}
+                    </button>
+                  )}
+                </>
+              )}
+              {step === 1 && (
+                <>
+                  <QuantityEntry
+                    config={config}
+                    quantities={quantities}
+                    colorRows={colorRows}
+                    validationIssues={validationIssues}
+                    onChange={changeQuantity}
+                    onSelectRow={(color) => dispatch({ type: 'quantity-focused', color })}
+                    onRemoveQuantity={(key) => dispatch({ type: 'quantity-removed', key })}
+                    onRemoveRow={(color, name, nameSource) => {
+                      dispatch({
+                        type: 'color-row-removed',
+                        color,
+                        name,
+                        ...(nameSource ? { nameSource } : {}),
+                      });
+                      window.requestAnimationFrame(() =>
+                        panelRef.current
+                          ?.querySelector<HTMLInputElement>('input[inputmode="numeric"]:enabled')
+                          ?.focus(),
+                      );
+                    }}
+                    onAddRow={() => openModal({ kind: 'colors', mode: 'add' })}
+                  />
+                  {config.productionOptions?.map((option) => (
+                    <div className="review-section floating-select" key={option.id}>
+                      <label htmlFor={`production-${option.id}`}>{option.label}</label>
+                      <select
+                        id={`production-${option.id}`}
+                        value={workflow.productionChoices[option.id] ?? ''}
+                        aria-invalid={
+                          !option.values.some((value) => value.id === workflow.productionChoices[option.id]) ||
+                          undefined
+                        }
+                        onChange={(event) =>
+                          dispatch({
+                            type: 'production-option-selected',
+                            optionId: option.id,
+                            valueId: event.currentTarget.value,
+                          })
+                        }
+                      >
+                        <option value="">{t('customer:artwork.chooseOption')}</option>
+                        {option.values.map((value) => (
+                          <option key={value.id} value={value.id}>
+                            {value.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </>
+              )}
+              {step === 2 && (
+                <ReviewPanel
+                  {...(quoteStatus ? { quoteStatus } : {})}
+                  productionChoices={workflow.productionChoices}
+                  {...(quoteReview ? { quoteReview } : {})}
+                  {...(onSelectQuoteGroup
+                    ? {
+                        onSelectQuoteGroup: (id: string) => {
+                          if (id === quoteReview?.currentGroupId) dispatch({ type: 'step-selected', step: 1 });
+                          else onSelectQuoteGroup(id);
+                        },
+                      }
+                    : {})}
+                  config={artworkOnly ? { ...config, artworkOnly: true } : config}
+                  prints={prints}
+                  artworks={artworks}
                   quantities={quantities}
                   colorRows={colorRows}
-                  validationIssues={validationIssues}
-                  onChange={changeQuantity}
-                  onSelectRow={(color) => dispatch({ type: 'quantity-focused', color })}
-                  onRemoveQuantity={(key) => dispatch({ type: 'quantity-removed', key })}
-                  onRemoveRow={(color, name, nameSource) => {
-                    dispatch({
-                      type: 'color-row-removed',
-                      color,
-                      name,
-                      ...(nameSource ? { nameSource } : {}),
+                  onEditArtwork={(id) => {
+                    selectPosition(id);
+                    dispatch({ type: 'step-selected', step: 0 });
+                    window.requestAnimationFrame(() => {
+                      const heading = document.getElementById(`print-heading-${id}`);
+                      heading?.scrollIntoView({ block: 'nearest' });
+                      heading?.focus({ preventScroll: true });
                     });
-                    window.requestAnimationFrame(() =>
-                      panelRef.current?.querySelector<HTMLInputElement>('input[inputmode="numeric"]:enabled')?.focus(),
-                    );
                   }}
-                  onAddRow={() => openModal({ kind: 'colors', mode: 'add' })}
+                  onEditQuantities={() => {
+                    dispatch({ type: 'step-selected', step: 1 });
+                    window.requestAnimationFrame(() => {
+                      const field = panelRef.current?.querySelector<HTMLInputElement>(
+                        'input[inputmode="numeric"]:enabled',
+                      );
+                      field?.scrollIntoView({ block: 'nearest' });
+                      field?.focus({ preventScroll: true });
+                    });
+                  }}
                 />
-                {config.productionOptions?.map((option) => (
-                  <div className="review-section floating-select" key={option.id}>
-                    <label htmlFor={`production-${option.id}`}>{option.label}</label>
-                    <select
-                      id={`production-${option.id}`}
-                      value={workflow.productionChoices[option.id] ?? ''}
-                      aria-invalid={
-                        !option.values.some((value) => value.id === workflow.productionChoices[option.id]) || undefined
-                      }
-                      onChange={(event) =>
-                        dispatch({
-                          type: 'production-option-selected',
-                          optionId: option.id,
-                          valueId: event.currentTarget.value,
-                        })
-                      }
+              )}
+              {error && !modalKind && (
+                <p className="form-error" role="alert">
+                  <IconAlertTriangle size={17} />
+                  {error}
+                </p>
+              )}
+            </div>
+            {!artworkOnly && (prints.length > 0 || step > 0) && (
+              <footer className="panel-footer">
+                {cartCompletion && (
+                  <div role="status">
+                    <h2>{t('customer:chrome.added')}</h2>
+                    <p>{t('customer:chrome.openingCart')}</p>
+                    <button
+                      type="button"
+                      className="primary-button"
+                      onClick={() => onCartCompletion?.(cartCompletion, false)}
                     >
-                      <option value="">{t('customer:artwork.chooseOption')}</option>
-                      {option.values.map((value) => (
-                        <option key={value.id} value={value.id}>
-                          {value.label}
-                        </option>
-                      ))}
-                    </select>
+                      {t('customer:chrome.viewCart')}
+                    </button>
                   </div>
-                ))}
+                )}
+                {!cartCompletion && (
+                  <>
+                    {failureView && (
+                      <div className="cart-submit-error" role="alert">
+                        <IconAlertTriangle size={18} />
+                        <span>{failureView.detail || message(failureView.message)}</span>
+                      </div>
+                    )}
+                    {validationIssues.length > 0 && (
+                      <button type="button" className="validation-return" onClick={showValidation}>
+                        {t('customer:validation.issueCount', {
+                          count: validationIssues.length,
+                        })}
+                      </button>
+                    )}
+                    <div className="footer-price">
+                      {/* Until the whole-cart review arrives, the local count may omit retained cart designs. */}
+                      <span
+                        {...(step === 2 && !quoteReview && quoteStatus === 'loading'
+                          ? { 'data-pending': '', 'aria-hidden': true }
+                          : {})}
+                      >
+                        {qty
+                          ? t('customer:quantities.quantityCount', {
+                              count: step === 2 && quoteReview ? quoteReview.customizedQuantity : qty,
+                            })
+                          : t('customer:chrome.perItem')}
+                      </span>
+                      <strong>
+                        {step === 2 && quoteStatus
+                          ? t(
+                              quoteStatus === 'unavailable'
+                                ? 'common:summary.unavailable'
+                                : 'customer:chrome.calculatingQuote',
+                            )
+                          : step === 2 && quoteReview
+                            ? quoteReview.totalMinor !== undefined
+                              ? quoteReviewMoney(
+                                  quoteReview.totalMinor,
+                                  quoteReview.currency,
+                                  quoteReview.exponent,
+                                  formatLocale,
+                                )
+                              : t('common:summary.unavailable')
+                            : money(qty ? (hasQuantityErrors ? unit * qty : totalPrice(prints, quantities)) : unit)}
+                      </strong>
+                    </div>
+                    {quoteBreakdown && quoteReview && (
+                      <dl className="review-costs footer-quote-breakdown">
+                        <div>
+                          <dt>{t('customer:review.items')}</dt>
+                          <dd>
+                            <bdi>
+                              {quoteReviewMoney(
+                                quoteBreakdown.base,
+                                quoteReview.currency,
+                                quoteReview.exponent,
+                                formatLocale,
+                              )}
+                            </bdi>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t('customer:review.customizationPrice')}</dt>
+                          <dd>
+                            <bdi>
+                              {quoteReviewMoney(
+                                quoteBreakdown.customization,
+                                quoteReview.currency,
+                                quoteReview.exponent,
+                                formatLocale,
+                              )}
+                            </bdi>
+                          </dd>
+                        </div>
+                      </dl>
+                    )}
+                    <div className="footer-buttons">
+                      {step > 0 && (
+                        <button
+                          type="button"
+                          className="back-button"
+                          aria-label={t('customer:steps.previousStep')}
+                          disabled={workflow.commit.kind === 'pending'}
+                          onClick={() => {
+                            dispatch({
+                              type: 'step-selected',
+                              step: step === 2 ? 1 : 0,
+                            });
+                          }}
+                        >
+                          <IconArrowLeft size={19} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={`primary-button ${step === 2 ? 'cart-button' : ''}`}
+                        disabled={
+                          footerBusy ||
+                          (step === 2 &&
+                            !!ports.review &&
+                            (!editing || unappliedDraft) &&
+                            !runtime.prepared &&
+                            !quoteExpired &&
+                            workflow.commit.kind !== 'failed') ||
+                          (step === 1 && !quantitiesLayout.cells.some((cell) => cell.available)) ||
+                          // Retry waits for the server's Retry-After; the runtime's timer releases it.
+                          (step === 2 && !!failureView?.waiting)
+                        }
+                        aria-busy={footerBusy}
+                        onClick={
+                          step === 2
+                            ? (failureAction?.run ?? (editing && !unappliedDraft ? returnToProduct : addToCart))
+                            : goNext
+                        }
+                      >
+                        {footerBusy
+                          ? workflow.commit.kind === 'preparing'
+                            ? t('customer:chrome.preparingQuote')
+                            : editing
+                              ? t('customer:steps.updatingCart')
+                              : t('customer:steps.addingToCart')
+                          : failureAction
+                            ? failureAction.label
+                            : step === 0
+                              ? t('customer:steps.chooseQuantities')
+                              : step === 1
+                                ? t('customer:steps.review')
+                                : addLabel}
+                        {step === 2 && (failureAction?.cart ?? true) && <IconShoppingCart size={18} />}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </footer>
+            )}
+          </section>
+        </main>
+        {notice && (
+          <div className="toast" role="status">
+            {recovery.kind === 'message' && recovery.reason === 'draft-unavailable' ? (
+              <IconAlertTriangle size={18} />
+            ) : (
+              <IconCheck size={18} />
+            )}
+            {notice}
+            {(removed || removedColor) && (
+              <button
+                type="button"
+                onClick={() => {
+                  dispatch({ type: 'recovery-undone' });
+                  window.requestAnimationFrame(() => panelRef.current?.focus());
+                }}
+              >
+                {t('customer:recovery.undo')}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={t('customer:recovery.dismissNotification')}
+              onClick={() => dispatch({ type: 'recovery-dismissed' })}
+            >
+              <IconX size={16} />
+            </button>
+          </div>
+        )}
+        {modalKind && (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: Escape and the close button use the same dismissal path as the backdrop.
+          <dialog
+            className={dialogClassName}
+            onCancel={(e) => {
+              // Dismissing a file picker sends a bubbling cancel from its input.
+              if (e.target !== e.currentTarget) return;
+              e.preventDefault();
+              requestCloseModal();
+            }}
+            onClick={(e) => {
+              const bounds = e.currentTarget.getBoundingClientRect();
+              if (
+                e.target === e.currentTarget &&
+                (e.clientX < bounds.left ||
+                  e.clientX > bounds.right ||
+                  e.clientY < bounds.top ||
+                  e.clientY > bounds.bottom)
+              )
+                requestCloseModal();
+            }}
+            aria-labelledby="dialog-title"
+            aria-describedby={
+              modalKind === 'confirm-close' || modalKind === 'confirm-upload-cancel' || modalKind === 'resume-draft'
+                ? 'close-dialog-help'
+                : undefined
+            }
+          >
+            <div className="dialog-header">
+              <div>
+                <h2 id="dialog-title">
+                  {modalKind === 'confirm-upload-cancel'
+                    ? t('customer:artwork.cancelTitle')
+                    : modalKind === 'confirm-close'
+                      ? t('customer:close.title')
+                      : modalKind === 'resume-draft'
+                        ? t('customer:resume.title')
+                        : modalKind === 'artwork'
+                          ? t('customer:artwork.dialogArtworkTitle', {
+                              positionName: positionFor(artworkTarget).name,
+                            })
+                          : modalKind === 'positions'
+                            ? t('customer:artwork.dialogPositionsTitle')
+                            : t('customer:artwork.dialogOptionTitle')}
+                  {modalKind === 'colors' && pickerColors.length > 12 && (
+                    <small className="dialog-count">
+                      {' '}
+                      {pickerColors.length}
+                      <span className="sr-only"> {t('customer:artwork.optionsAvailable')}</span>
+                    </small>
+                  )}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t('customer:artwork.closeDialog')}
+                onClick={requestCloseModal}
+              >
+                <IconX size={22} />
+              </button>
+            </div>
+            {modalKind === 'confirm-close' && (
+              <>
+                <p id="close-dialog-help" className="close-dialog-help">
+                  {t('customer:close.help')}
+                </p>
+                <div className="close-dialog-actions">
+                  <button type="button" className="secondary-button" onClick={returnToProduct}>
+                    {t('customer:close.leave')}
+                  </button>
+                  <button type="button" className="primary-button" data-keep-editing onClick={closeModal}>
+                    {t('customer:close.keepEditing')}
+                  </button>
+                </div>
               </>
             )}
-            {step === 2 && (
-              <ReviewPanel
-                {...(quoteStatus ? { quoteStatus } : {})}
-                productionChoices={workflow.productionChoices}
-                {...(quoteReview ? { quoteReview } : {})}
-                {...(onSelectQuoteGroup ? { onSelectQuoteGroup: (id: string) => { if (id === quoteReview?.currentGroupId) dispatch({ type: 'step-selected', step: 1 }); else onSelectQuoteGroup(id); } } : {})}
-                config={artworkOnly ? { ...config, artworkOnly: true } : config}
-                prints={prints}
-                artworks={artworks}
-                quantities={quantities}
-                colorRows={colorRows}
-                onEditArtwork={(id) => {
-                  selectPosition(id);
-                  dispatch({ type: 'step-selected', step: 0 });
-                  window.requestAnimationFrame(() => {
-                    const heading = document.getElementById(`print-heading-${id}`);
-                    heading?.scrollIntoView({ block: 'nearest' });
-                    heading?.focus({ preventScroll: true });
-                  });
-                }}
-                onEditQuantities={() => {
-                  dispatch({ type: 'step-selected', step: 1 });
-                  window.requestAnimationFrame(() => {
-                    const field = panelRef.current?.querySelector<HTMLInputElement>('input[inputmode="numeric"]:enabled');
-                    field?.scrollIntoView({ block: 'nearest' });
-                    field?.focus({ preventScroll: true });
-                  });
+            {modalKind === 'resume-draft' && (
+              <>
+                <p id="close-dialog-help" className="close-dialog-help">
+                  {t('customer:resume.help')}
+                </p>
+                <div className="close-dialog-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => {
+                      newDesign();
+                      onDraftDiscarded?.();
+                    }}
+                  >
+                    {t('customer:resume.startNew')}
+                  </button>
+                  <button type="button" className="primary-button" data-keep-editing onClick={closeModal}>
+                    {t('customer:resume.continue')}
+                  </button>
+                </div>
+              </>
+            )}
+            {modalKind === 'confirm-upload-cancel' && (
+              <>
+                {uploadFileName && (
+                  <div className="upload-filename">
+                    <FileName name={uploadFileName} />
+                  </div>
+                )}
+                <p id="close-dialog-help" className="close-dialog-help">
+                  {t('customer:artwork.cancelHelp')}
+                </p>
+                <div className="close-dialog-actions">
+                  <button type="button" className="secondary-button" onClick={confirmUploadCancellation}>
+                    {t('customer:artwork.cancelUpload')}
+                  </button>
+                  <button type="button" className="primary-button" data-keep-editing onClick={keepUploading}>
+                    {t('customer:artwork.keepUploading')}
+                  </button>
+                </div>
+              </>
+            )}
+            {modalKind === 'artwork' && (
+              <div className="artwork-dialog-body">
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: Keyboard users can open the file chooser with Browse files. */}
+                <div
+                  className={`upload-zone ${uploading ? 'is-uploading' : ''} ${error ? 'has-error' : ''} ${dragging ? 'dragging' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!uploading) setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={onDrop}
+                >
+                  {uploading ? (
+                    <span className="upload-spinner" aria-hidden="true" />
+                  ) : error ? (
+                    <IconAlertTriangle size={28} />
+                  ) : (
+                    <IconCloudUpload size={32} />
+                  )}
+                  <strong role={uploading ? 'status' : undefined} aria-live="polite">
+                    {error
+                      ? t('customer:artwork.uploadErrorTitle')
+                      : uploading
+                        ? workflow.upload.kind === 'reading' && workflow.upload.phase === 'processing'
+                          ? t('customer:artwork.processingFile')
+                          : workflow.upload.kind === 'reading' && workflow.upload.phase === 'uploading'
+                            ? t('customer:artwork.uploadingFile')
+                            : t('customer:artwork.openingFile')
+                        : t('customer:artwork.dropFile')}
+                  </strong>
+                  {uploadFileName && (
+                    <div className="upload-filename">
+                      <FileName name={uploadFileName} />
+                    </div>
+                  )}
+                  {error ? (
+                    <>
+                      <p className="upload-error" id="artwork-upload-error" role="alert">
+                        {error}
+                      </p>
+                      <div className="upload-failure-actions">
+                        {workflow.upload.kind === 'failed' &&
+                        (workflow.upload.reason === 'session-limited' || workflow.upload.reason === 'rate-limited') ? (
+                          <button type="button" className="secondary-button" onClick={closeModal}>
+                            {t('customer:artwork.closeUploadError')}
+                          </button>
+                        ) : (
+                          <>
+                            {workflow.upload.kind === 'failed' &&
+                              ['upload-failed', 'processing-failed', 'processing-timeout'].includes(
+                                workflow.upload.reason,
+                              ) &&
+                              retryFile.current?.name === uploadFileName && (
+                                <button
+                                  type="button"
+                                  className="primary-button"
+                                  onClick={() => void upload(retryFile.current ?? undefined)}
+                                >
+                                  {t('customer:artwork.retryUpload')}
+                                </button>
+                              )}
+                            <button type="button" className="secondary-button" onClick={() => fileRef.current?.click()}>
+                              {t('customer:artwork.chooseAnotherFile')}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  ) : uploading ? (
+                    <button type="button" className="upload-cancel" onClick={cancelArtworkUpload}>
+                      {t('customer:artwork.cancelUpload')}
+                    </button>
+                  ) : (
+                    <span>
+                      {t('customer:artwork.or')}{' '}
+                      <button
+                        type="button"
+                        aria-description={t('customer:artwork.uploadArtworkFile')}
+                        onClick={() => fileRef.current?.click()}
+                      >
+                        {t('customer:artwork.browseFiles')}
+                      </button>
+                    </span>
+                  )}
+                  <small>{t('customer:artwork.fileRequirements', { maxSizeMb: 5 })}</small>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept={ARTWORK_UPLOAD_ACCEPT}
+                    hidden
+                    onChange={(e: TargetedEvent<HTMLInputElement>) => void upload(e.currentTarget.files?.[0])}
+                  />
+                </div>
+                {artworks.length > 0 && (
+                  <>
+                    <div className="section-label">
+                      <h3>
+                        {artworks.some((artwork) => !artwork.sample)
+                          ? t('customer:artwork.files')
+                          : t('customer:artwork.samples')}
+                      </h3>
+                    </div>
+                    <div className="artwork-library">
+                      {artworks.map((a) => (
+                        <ArtworkFile key={a.id} artwork={a} onChoose={(id) => applyArtwork(id, artworkTarget)} />
+                      ))}
+                    </div>
+                  </>
+                )}
+                {canDeferArtwork(artworkTarget) && (
+                  <button type="button" className="later-button" onClick={() => applyArtwork('later', artworkTarget)}>
+                    <IconCloudUpload size={18} />
+                    <span>
+                      <strong>{t('customer:artwork.provideArtworkLater')}</strong>
+                    </span>
+                    <IconArrowRight size={17} />
+                  </button>
+                )}
+              </div>
+            )}
+            {modalKind === 'colors' && (
+              <ColorPicker
+                colors={pickerColors}
+                selected={color}
+                presentation={config.optionPresentation}
+                onChoose={(id) => {
+                  if (colorMode === 'add') {
+                    dispatch({ type: 'color-added', color: id });
+                  } else chooseColor(id);
+                  closeModal();
                 }}
               />
             )}
-            {error && !modalKind && (
-              <p className="form-error" role="alert">
-                <IconAlertTriangle size={17} />
+            {modalKind === 'positions' && (
+              <PositionPicker
+                config={artworkOnly ? { ...config, artworkOnly: true } : config}
+                color={color}
+                usedIds={prints.map((p) => p.id)}
+                initialView={placementView}
+                onChoose={addPosition}
+              />
+            )}
+            {error && modalKind !== 'artwork' && (
+              <p role="alert" className="form-error">
                 {error}
               </p>
             )}
-          </div>
-          {!artworkOnly && (prints.length > 0 || step > 0) && (
-            <footer className="panel-footer">
-              {cartCompletion && <div role="status"><h2>{t('customer:chrome.added')}</h2><p>{t('customer:chrome.openingCart')}</p><button type="button" className="primary-button" onClick={() => onCartCompletion?.(cartCompletion, false)}>{t('customer:chrome.viewCart')}</button></div>}
-              {!cartCompletion && <>
-              {failureView && (
-                <div className="cart-submit-error" role="alert">
-                  <IconAlertTriangle size={18} />
-                  <span>{failureView.detail || message(failureView.message)}</span>
-                </div>
-              )}
-              {validationIssues.length > 0 && (
-                <button className="validation-return" onClick={showValidation}>
-                  {t('customer:validation.issueCount', {
-                    count: validationIssues.length,
-                  })}
-                </button>
-              )}
-              <div className="footer-price">
-                {/* Until the whole-cart review arrives, the local count may omit retained cart designs. */}
-                <span {...(step === 2 && !quoteReview && quoteStatus === 'loading' ? { 'data-pending': '', 'aria-hidden': true } : {})}>
-                  {qty
-                    ? t('customer:quantities.quantityCount', {
-                        count: step === 2 && quoteReview ? quoteReview.customizedQuantity : qty,
-                      })
-                    : t('customer:chrome.perItem')}
-                </span>
-                <strong>
-                  {step === 2 && quoteStatus
-                    ? t(quoteStatus === 'unavailable' ? 'common:summary.unavailable' : 'customer:chrome.calculatingQuote')
-                    : step === 2 && quoteReview
-                    ? quoteReview.totalMinor !== undefined
-                      ? quoteReviewMoney(
-                          quoteReview.totalMinor,
-                          quoteReview.currency,
-                          quoteReview.exponent,
-                          formatLocale,
-                        )
-                      : t('common:summary.unavailable')
-                    : money(qty ? (hasQuantityErrors ? unit * qty : totalPrice(prints, quantities)) : unit)}
-                </strong>
-              </div>
-              {quoteBreakdown && quoteReview && (
-                <dl className="review-costs footer-quote-breakdown">
-                  <div>
-                    <dt>{t('customer:review.items')}</dt>
-                    <dd><bdi>{quoteReviewMoney(quoteBreakdown.base, quoteReview.currency, quoteReview.exponent, formatLocale)}</bdi></dd>
-                  </div>
-                  <div>
-                    <dt>{t('customer:review.customizationPrice')}</dt>
-                    <dd><bdi>{quoteReviewMoney(quoteBreakdown.customization, quoteReview.currency, quoteReview.exponent, formatLocale)}</bdi></dd>
-                  </div>
-                </dl>
-              )}
-              <div className="footer-buttons">
-                {step > 0 && (
-                  <button
-                    className="back-button"
-                    aria-label={t('customer:steps.previousStep')}
-                    disabled={workflow.commit.kind === 'pending'}
-                    onClick={() => {
-                      dispatch({
-                        type: 'step-selected',
-                        step: step === 2 ? 1 : 0,
-                      });
-                    }}
-                  >
-                    <IconArrowLeft size={19} />
-                  </button>
-                )}
-                <button
-                  className={`primary-button ${step === 2 ? 'cart-button' : ''}`}
-                  disabled={
-                    footerBusy ||
-                    (step === 2 && !!ports.review && (!editing || unappliedDraft) && !runtime.prepared && !quoteExpired && workflow.commit.kind !== 'failed') ||
-                    (step === 1 && !quantitiesLayout.cells.some((cell) => cell.available)) ||
-                    // Retry waits for the server's Retry-After; the runtime's timer releases it.
-                    (step === 2 && !!failureView?.waiting)
-                  }
-                  aria-busy={footerBusy}
-                  onClick={step === 2 ? (failureAction?.run ?? (editing && !unappliedDraft ? returnToProduct : addToCart)) : goNext}
-                >
-                  {footerBusy
-                    ? workflow.commit.kind === 'preparing'
-                      ? t('customer:chrome.preparingQuote')
-                      : editing
-                        ? t('customer:steps.updatingCart')
-                        : t('customer:steps.addingToCart')
-                    : failureAction
-                      ? failureAction.label
-                    : step === 0
-                      ? t('customer:steps.chooseQuantities')
-                      : step === 1
-                        ? t('customer:steps.review')
-                        : addLabel}
-                  {step === 2 && (failureAction?.cart ?? true) && <IconShoppingCart size={18} />}
-                </button>
-              </div>
-              </>}
-            </footer>
-          )}
-        </section>
-      </main>
-      {notice && (
-        <div className="toast" role="status">
-          {recovery.kind === 'message' && recovery.reason === 'draft-unavailable' ? (
-            <IconAlertTriangle size={18} />
-          ) : (
-            <IconCheck size={18} />
-          )}
-          {notice}
-          {(removed || removedColor) && (
-            <button
-              onClick={() => {
-                dispatch({ type: 'recovery-undone' });
-                window.requestAnimationFrame(() => panelRef.current?.focus());
-              }}
-            >
-              {t('customer:recovery.undo')}
-            </button>
-          )}
-          <button
-            aria-label={t('customer:recovery.dismissNotification')}
-            onClick={() => dispatch({ type: 'recovery-dismissed' })}
-          >
-            <IconX size={16} />
-          </button>
-        </div>
-      )}
-      {modalKind && (
-        <dialog
-          className={dialogClassName}
-          onCancel={(e) => {
-            // Dismissing a file picker sends a bubbling cancel from its input.
-            if (e.target !== e.currentTarget) return;
-            e.preventDefault();
-            requestCloseModal();
-          }}
-          onClick={(e) => {
-            const bounds = e.currentTarget.getBoundingClientRect();
-            if (
-              e.target === e.currentTarget &&
-              (e.clientX < bounds.left ||
-                e.clientX > bounds.right ||
-                e.clientY < bounds.top ||
-                e.clientY > bounds.bottom)
-            )
-              requestCloseModal();
-          }}
-          aria-labelledby="dialog-title"
-          aria-describedby={modalKind === 'confirm-close' || modalKind === 'confirm-upload-cancel' || modalKind === 'resume-draft' ? 'close-dialog-help' : undefined}
-        >
-          <div className="dialog-header">
-            <div>
-              <h2 id="dialog-title">
-                {modalKind === 'confirm-upload-cancel'
-                  ? t('customer:artwork.cancelTitle')
-                  : modalKind === 'confirm-close'
-                  ? t('customer:close.title')
-                  : modalKind === 'resume-draft'
-                  ? t('customer:resume.title')
-                  : modalKind === 'artwork'
-                  ? t('customer:artwork.dialogArtworkTitle', {
-                      positionName: positionFor(artworkTarget).name,
-                    })
-                  : modalKind === 'positions'
-                    ? t('customer:artwork.dialogPositionsTitle')
-                    : t('customer:artwork.dialogOptionTitle')}
-                {modalKind === 'colors' && pickerColors.length > 12 && (
-                  <small className="dialog-count">
-                    {' '}
-                    {pickerColors.length}
-                    <span className="sr-only"> {t('customer:artwork.optionsAvailable')}</span>
-                  </small>
-                )}
-              </h2>
-            </div>
-            <button className="icon-button" aria-label={t('customer:artwork.closeDialog')} onClick={requestCloseModal}>
-              <IconX size={22} />
-            </button>
-          </div>
-          {modalKind === 'confirm-close' && (
-            <>
-              <p id="close-dialog-help" className="close-dialog-help">{t('customer:close.help')}</p>
-              <div className="close-dialog-actions">
-                <button className="secondary-button" onClick={returnToProduct}>{t('customer:close.leave')}</button>
-                <button className="primary-button" data-keep-editing onClick={closeModal}>{t('customer:close.keepEditing')}</button>
-              </div>
-            </>
-          )}
-          {modalKind === 'resume-draft' && (
-            <>
-              <p id="close-dialog-help" className="close-dialog-help">{t('customer:resume.help')}</p>
-              <div className="close-dialog-actions">
-                <button className="secondary-button" onClick={() => { newDesign(); onDraftDiscarded?.(); }}>{t('customer:resume.startNew')}</button>
-                <button className="primary-button" data-keep-editing onClick={closeModal}>{t('customer:resume.continue')}</button>
-              </div>
-            </>
-          )}
-          {modalKind === 'confirm-upload-cancel' && (
-            <>
-              {uploadFileName && <div className="upload-filename"><FileName name={uploadFileName} /></div>}
-              <p id="close-dialog-help" className="close-dialog-help">{t('customer:artwork.cancelHelp')}</p>
-              <div className="close-dialog-actions">
-                <button className="secondary-button" onClick={confirmUploadCancellation}>{t('customer:artwork.cancelUpload')}</button>
-                <button className="primary-button" data-keep-editing onClick={keepUploading}>{t('customer:artwork.keepUploading')}</button>
-              </div>
-            </>
-          )}
-          {modalKind === 'artwork' && (
-            <div className="artwork-dialog-body">
-              <div
-                className={`upload-zone ${uploading ? 'is-uploading' : ''} ${error ? 'has-error' : ''} ${dragging ? 'dragging' : ''}`}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (!uploading) setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={onDrop}
-              >
-                {uploading ? <span className="upload-spinner" aria-hidden="true" /> : error ? <IconAlertTriangle size={28} /> : <IconCloudUpload size={32} />}
-                <strong role={uploading ? 'status' : undefined} aria-live="polite">{error ? t('customer:artwork.uploadErrorTitle') : uploading ? workflow.upload.kind === 'reading' && workflow.upload.phase === 'processing' ? t('customer:artwork.processingFile') : workflow.upload.kind === 'reading' && workflow.upload.phase === 'uploading' ? t('customer:artwork.uploadingFile') : t('customer:artwork.openingFile') : t('customer:artwork.dropFile')}</strong>
-                {uploadFileName && <div className="upload-filename"><FileName name={uploadFileName} /></div>}
-                {error ? (
-                  <>
-                    <p className="upload-error" id="artwork-upload-error" role="alert">{error}</p>
-                    <div className="upload-failure-actions">
-                      {workflow.upload.kind === 'failed' && (workflow.upload.reason === 'session-limited' || workflow.upload.reason === 'rate-limited') ? (
-                        <button className="secondary-button" onClick={closeModal}>{t('customer:artwork.closeUploadError')}</button>
-                      ) : (
-                        <>
-                          {workflow.upload.kind === 'failed' && ['upload-failed', 'processing-failed', 'processing-timeout'].includes(workflow.upload.reason) && retryFile.current?.name === uploadFileName && (
-                            <button className="primary-button" onClick={() => void upload(retryFile.current ?? undefined)}>{t('customer:artwork.retryUpload')}</button>
-                          )}
-                          <button className="secondary-button" onClick={() => fileRef.current?.click()}>{t('customer:artwork.chooseAnotherFile')}</button>
-                        </>
-                      )}
-                    </div>
-                  </>
-                ) : uploading ? (
-                  <button className="upload-cancel" onClick={cancelArtworkUpload}>{t('customer:artwork.cancelUpload')}</button>
-                ) : (
-                  <span>
-                    {t('customer:artwork.or')}{' '}
-                    <button onClick={() => fileRef.current?.click()}>{t('customer:artwork.browseFiles')}</button>
-                  </span>
-                )}
-                <small>{t('customer:artwork.fileRequirements', { maxSizeMb: 5 })}</small>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept={ARTWORK_UPLOAD_ACCEPT}
-                  className="sr-only"
-                  aria-label={t('customer:artwork.uploadArtworkFile')}
-                  aria-invalid={Boolean(error) || undefined}
-                  aria-describedby={error ? 'artwork-upload-error' : undefined}
-                  onChange={(e: TargetedEvent<HTMLInputElement>) => void upload(e.currentTarget.files?.[0])}
-                />
-              </div>
-              {artworks.length > 0 && (
-                <>
-                  <div className="section-label">
-                    <h3>
-                      {artworks.some((artwork) => !artwork.sample)
-                        ? t('customer:artwork.files')
-                        : t('customer:artwork.samples')}
-                    </h3>
-                  </div>
-                  <div className="artwork-library">
-                    {artworks.map((a) => (
-                      <ArtworkFile key={a.id} artwork={a} onChoose={(id) => applyArtwork(id, artworkTarget)} />
-                    ))}
-                  </div>
-                </>
-              )}
-              {canDeferArtwork(artworkTarget) && (
-                <button className="later-button" onClick={() => applyArtwork('later', artworkTarget)}>
-                  <IconCloudUpload size={18} />
-                  <span>
-                    <strong>{t('customer:artwork.provideArtworkLater')}</strong>
-                  </span>
-                  <IconArrowRight size={17} />
-                </button>
-              )}
-            </div>
-          )}
-          {modalKind === 'colors' && (
-            <ColorPicker
-              colors={pickerColors}
-              selected={color}
-              presentation={config.optionPresentation}
-              onChoose={(id) => {
-                if (colorMode === 'add') {
-                  dispatch({ type: 'color-added', color: id });
-                } else chooseColor(id);
-                closeModal();
-              }}
-            />
-          )}
-          {modalKind === 'positions' && (
-            <PositionPicker
-              config={artworkOnly ? { ...config, artworkOnly: true } : config}
-              color={color}
-              usedIds={prints.map((p) => p.id)}
-              initialView={placementView}
-              onChoose={addPosition}
-            />
-          )}
-          {error && modalKind !== 'artwork' && (
-            <p role="alert" className="form-error">
-              {error}
-            </p>
-          )}
-        </dialog>
-      )}
-    </div>
-    {closedView}
+          </dialog>
+        )}
+      </div>
+      {closedView}
     </>
   );
 }
@@ -2359,8 +2588,8 @@ interface PrintPanelProps {
 
 function PrintPanel({ expanded, id, labelledBy, children }: PrintPanelProps) {
   return (
-    <div id={id} className="print-panel" hidden={!expanded} role="region" aria-labelledby={labelledBy}>
+    <section id={id} className="print-panel" hidden={!expanded} aria-labelledby={labelledBy}>
       <div className="print-card-body">{children}</div>
-    </div>
+    </section>
   );
 }

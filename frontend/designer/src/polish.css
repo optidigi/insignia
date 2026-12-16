@@ -234,6 +234,8 @@
 .quantity-stepper {
   display: grid;
   grid-template-columns: 44px minmax(44px, 52px) 44px;
+  margin: 0;
+  padding: 0;
   border: 1px solid var(--border-control-hover);
   border-radius: 8px;
   min-width: 0;

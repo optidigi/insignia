@@ -366,42 +366,53 @@ test('the Staging 8 rebind moves the version and Function source together and ad
   await assert.rejects(() => admit({ ...staging7V2, activeVersionRef: staging8.activeVersionRef }, staging8), outage);
 });
 
-test('the Staging 10 rebind keeps the Staging 9 record except its version and admits EUR only under Staging 10', async () => {
-  const staging8 = resolveRuntimeReleaseProfile('staging-insignia-staging-8-959c9972');
-  const staging9 = resolveRuntimeReleaseProfile('staging-insignia-staging-9-3b5f199e');
-  const staging10 = resolveRuntimeReleaseProfile('staging-insignia-staging-10-bc27d511');
-  // The Staging 9 record as deployed on 14 December 2026 (infra #67), and its planned rebind to Staging 10. Staging 10
-  // changes the theme extension and the app access scopes, not the Functions, so only activeVersionRef moves.
-  const staging9V2 = {
-    ...staging5V2,
-    activeVersionRef: staging9.activeVersionRef,
-    functionsSourceCommit: staging8.functionsSourceCommit,
-  };
-  const rebind = { ...staging9V2, activeVersionRef: staging10.activeVersionRef };
-  assert.equal(staging10.functionsSourceCommit, staging9V2.functionsSourceCommit);
-  assert.deepEqual(parseEurQualification(JSON.stringify(rebind)), rebind);
-  const digest = (record: typeof staging9V2) =>
-    createHash('sha256')
-      .update(JSON.stringify(parseEurQualification(JSON.stringify(record))))
-      .digest('hex');
-  assert.equal(digest(staging9V2), '09b10513edfdc5eeed8ef3d03ae2b419b8147a5ec762ee53f7ac3434ccef7a7c');
-  assert.equal(digest(rebind), '3efdf5c4a9ac2d484b2d0d74e2ce8bf06493659d1739884ac68591fd59a6012b');
-  const fresh = { ...stagingSnapshot, observedAt: '2026-12-15T09:59:00Z', freshUntil: '2026-12-15T10:04:00Z' };
-  const admit = (record: typeof staging9V2, expectedRelease: typeof staging10 | typeof staging9) =>
-    createLeanPrimaryMarketAdmission({
-      scope: stagingTenant,
-      active: async () => ({ ...authority, ...stagingTenant, shopifyShopId: fresh.shopifyShopId }),
-      observe: async () => fresh,
-      clock: () => new Date('2026-12-15T10:00:00Z'),
-      eurQualification: parseEurQualification(JSON.stringify(record)),
-      expectedRelease,
-    }).assertSupported(stagingTarget);
-  await admit(rebind, staging10);
-  await admit(staging9V2, staging9);
-  // A lagging record or profile is an outage.
-  await assert.rejects(() => admit(staging9V2, staging10), outage);
-  await assert.rejects(() => admit(rebind, staging9), outage);
-});
+for (const [previousName, nextName, previousDigest, nextDigest] of [
+  [
+    'staging-insignia-staging-9-3b5f199e',
+    'staging-insignia-staging-10-bc27d511',
+    '09b10513edfdc5eeed8ef3d03ae2b419b8147a5ec762ee53f7ac3434ccef7a7c',
+    '3efdf5c4a9ac2d484b2d0d74e2ce8bf06493659d1739884ac68591fd59a6012b',
+  ],
+  [
+    'staging-insignia-staging-10-bc27d511',
+    'staging-insignia-staging-11-f6b20fe9',
+    '3efdf5c4a9ac2d484b2d0d74e2ce8bf06493659d1739884ac68591fd59a6012b',
+    '53b28fd191fc3eeb354f15e3fc66995cc52821162544efa8b33dbd8d727f628d',
+  ],
+] as const) {
+  test(`${nextName} admits EUR with the version-only rebind of the previous release record`, async () => {
+    const previous = resolveRuntimeReleaseProfile(previousName);
+    const next = resolveRuntimeReleaseProfile(nextName);
+    const previousRecord = {
+      ...staging5V2,
+      activeVersionRef: previous.activeVersionRef,
+      functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
+    };
+    const rebound = { ...previousRecord, activeVersionRef: next.activeVersionRef };
+    assert.equal(next.functionsSourceCommit, previousRecord.functionsSourceCommit);
+    assert.deepEqual(parseEurQualification(JSON.stringify(rebound)), rebound);
+    const digest = (record: typeof previousRecord) =>
+      createHash('sha256')
+        .update(JSON.stringify(parseEurQualification(JSON.stringify(record))))
+        .digest('hex');
+    assert.equal(digest(previousRecord), previousDigest);
+    assert.equal(digest(rebound), nextDigest);
+    const fresh = { ...stagingSnapshot, observedAt: '2026-12-16T17:59:00Z', freshUntil: '2026-12-16T18:04:00Z' };
+    const admit = (record: typeof previousRecord, expectedRelease: typeof previous | typeof next) =>
+      createLeanPrimaryMarketAdmission({
+        scope: stagingTenant,
+        active: async () => ({ ...authority, ...stagingTenant, shopifyShopId: fresh.shopifyShopId }),
+        observe: async () => fresh,
+        clock: () => new Date('2026-12-16T18:00:00Z'),
+        eurQualification: parseEurQualification(JSON.stringify(record)),
+        expectedRelease,
+      }).assertSupported(stagingTarget);
+    await admit(previousRecord, previous);
+    await admit(rebound, next);
+    await assert.rejects(() => admit(previousRecord, next), outage);
+    await assert.rejects(() => admit(rebound, previous), outage);
+  });
+}
 
 test('the Staging 9 rebind keeps the Staging 8 record except its version and admits EUR only under Staging 9', async () => {
   const staging8 = resolveRuntimeReleaseProfile('staging-insignia-staging-8-959c9972');

@@ -51,30 +51,13 @@
       "id": "midnight-navy",
       "name": "Mitternachtsblau für Empfangsteams / Midnight navy for front-of-house staff",
       "hex": "#24324b",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl-tall-regular-2026"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl-tall-regular-2026"]
     },
     {
       "id": "soft-ivory",
       "name": "Warmweiß mit Cremeton / Soft ivory white for hospitality teams",
       "hex": "#f2eee4",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl"]
     }
   ],
   "views": [
@@ -98,38 +81,9 @@
       "y": 28,
       "width": 6,
       "price": 950,
-      "dimensions": [
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14,
-        15
-      ],
-      "sizePrices": [
-        0,
-        50,
-        100,
-        150,
-        200,
-        250,
-        300,
-        350,
-        400,
-        450,
-        500,
-        550
-      ],
-      "methodIds": [
-        "embroidery",
-        "transfer-print"
-      ]
+      "dimensions": [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      "sizePrices": [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550],
+      "methodIds": ["embroidery", "transfer-print"]
     },
     {
       "id": "back-company-mark",
@@ -139,20 +93,9 @@
       "y": 32,
       "width": 18,
       "price": 1250,
-      "dimensions": [
-        20,
-        25,
-        30
-      ],
-      "sizePrices": [
-        0,
-        250,
-        500
-      ],
-      "methodIds": [
-        "screen-print",
-        "embroidery"
-      ]
+      "dimensions": [20, 25, 30],
+      "sizePrices": [0, 250, 500],
+      "methodIds": ["screen-print", "embroidery"]
     },
     {
       "id": "left-sleeve-cuff",
@@ -162,20 +105,9 @@
       "y": 31,
       "width": 7,
       "price": 750,
-      "dimensions": [
-        6,
-        8,
-        10
-      ],
-      "sizePrices": [
-        0,
-        100,
-        200
-      ],
-      "methodIds": [
-        "embroidery",
-        "transfer-print"
-      ]
+      "dimensions": [6, 8, 10],
+      "sizePrices": [0, 100, 200],
+      "methodIds": ["embroidery", "transfer-print"]
     },
     {
       "id": "lower-front-name",
@@ -185,20 +117,9 @@
       "y": 60,
       "width": 10,
       "price": 800,
-      "dimensions": [
-        8,
-        10,
-        12
-      ],
-      "sizePrices": [
-        0,
-        100,
-        200
-      ],
-      "methodIds": [
-        "screen-print",
-        "transfer-print"
-      ],
+      "dimensions": [8, 10, 12],
+      "sizePrices": [0, 100, 200],
+      "methodIds": ["screen-print", "transfer-print"],
       "artworkLater": false
     }
   ],

@@ -1,10 +1,10 @@
-import { useMemo, useRef, useState } from "preact/hooks";
-import type { ProductConfig } from "./config";
-import { isValidQuantity, type Quantities } from "./model";
-import { quantityLayout, type QuantityCell } from "./quantity-layout";
-import { IconX } from "./legacy-icons";
-import type { ValidationIssue } from "./validation-summary";
-import { useLocale } from "./customer-locale";
+import { useId, useMemo, useRef, useState } from 'preact/hooks';
+import type { ProductConfig } from './config';
+import { useLocale } from './customer-locale';
+import { IconX } from './legacy-icons';
+import { isValidQuantity, type Quantities } from './model';
+import { type QuantityCell, quantityLayout } from './quantity-layout';
+import type { ValidationIssue } from './validation-summary';
 
 interface QuantityEntryProps {
   config: ProductConfig;
@@ -13,11 +13,7 @@ interface QuantityEntryProps {
   validationIssues: ValidationIssue[];
   onChange: (row: string, size: string, value: number) => void;
   onSelectRow: (row: string) => void;
-  onRemoveRow: (
-    row: string,
-    name: string,
-    nameSource?: "generic-selection",
-  ) => void;
+  onRemoveRow: (row: string, name: string, nameSource?: 'generic-selection') => void;
   onRemoveQuantity: (key: string) => void;
   onAddRow: () => void;
 }
@@ -28,7 +24,7 @@ interface QuantityEntryProps {
  */
 function enteredQuantity(text: string): number {
   const trimmed = text.trim();
-  if (trimmed === "") return 0;
+  if (trimmed === '') return 0;
   return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
 }
 
@@ -45,23 +41,19 @@ export function QuantityEntry({
 }: QuantityEntryProps) {
   const { t, formatLocale } = useLocale();
   const layout = useMemo(() => quantityLayout(config), [config]);
-  const cells = useMemo(
-    () => new Map(layout.cells.map((cell) => [`${cell.rowId}:${cell.sizeId}`, cell])),
-    [layout],
-  );
-  const [search, setSearch] = useState("");
+  const cells = useMemo(() => new Map(layout.cells.map((cell) => [`${cell.rowId}:${cell.sizeId}`, cell])), [layout]);
+  const [search, setSearch] = useState('');
   const [focusedSize, setFocusedSize] = useState<string | null>(null);
-  const entryRef = useRef<HTMLDivElement>(null);
+  const headingId = useId();
+  const entryRef = useRef<HTMLElement>(null);
   // Text the shopper typed, per field, while it differs from what the stored quantity would show.
   // Rewriting a field mid-entry moved the caret, so typing "1.5" stored 51 (#416).
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   const unavailable = Object.entries(quantities).filter(
     ([key, value]) => (value ?? 0) !== 0 && !cells.get(key)?.available,
   );
-  const compact = layout.kind === "compact" || layout.kind === "single";
-  const named =
-    config.optionPresentation?.rowOption.display !== "swatch" ||
-    config.colors.some((row) => !row.hex);
+  const compact = layout.kind === 'compact' || layout.kind === 'single';
+  const named = config.optionPresentation?.rowOption.display !== 'swatch' || config.colors.some((row) => !row.hex);
   const searchWords = search.toLocaleLowerCase(formatLocale).trim().split(/\s+/).filter(Boolean);
   const visibleSizes = config.sizes.filter(
     (size) =>
@@ -69,14 +61,14 @@ export function QuantityEntry({
       searchWords.every((word) => size.label.toLocaleLowerCase(formatLocale).includes(word)) ||
       colorRows.some((row) => (quantities[`${row}:${size.id}`] ?? 0) !== 0),
   );
-  const longList = layout.kind === "list" && config.sizes.length > 12;
-  const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t("customer:options.genericLabel");
+  const longList = layout.kind === 'list' && config.sizes.length > 12;
+  const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
 
-  function rowName(row: ProductConfig["colors"][number] | undefined): string {
-    if (!row) return t("customer:options.genericLabel");
+  function rowName(row: ProductConfig['colors'][number] | undefined): string {
+    if (!row) return t('customer:options.genericLabel');
     // The single generic row of a one-option product is named by that option (e.g. "Color").
-    return row.nameSource === "generic-selection"
-      ? (config.optionPresentation?.columnOption.label ?? t("customer:options.selectionFallback"))
+    return row.nameSource === 'generic-selection'
+      ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
       : row.name;
   }
 
@@ -90,19 +82,19 @@ export function QuantityEntry({
     const invalid = !isValidQuantity(value, config.maxQuantity);
     const issue = validationIssues.find((issue) => issue.target === target);
     const error = invalid
-      ? t("customer:quantities.useWholeNumbers", { maxQuantity: config.maxQuantity })
+      ? t('customer:quantities.useWholeNumbers', { maxQuantity: config.maxQuantity })
       : issue?.message;
     // Typed text shows while it still means the stored quantity: during entry, and after blur when
     // it is invalid. A quantity changed elsewhere (stepper, restore) replaces it.
     const text = typed[key];
     const shown = !cell.available
-      ? ""
+      ? ''
       : text !== undefined && Object.is(enteredQuantity(text), value)
         ? text
         : Number.isFinite(value)
-          ? `${value || (stepper ? 0 : "")}`
-          : "";
-    const name = t("customer:quantities.fieldLabel", {
+          ? `${value || (stepper ? 0 : '')}`
+          : '';
+    const name = t('customer:quantities.fieldLabel', {
       rowName: rowName(row),
       sizeLabel: size.label,
     });
@@ -113,13 +105,13 @@ export function QuantityEntry({
         inputMode="numeric"
         name={`${row.id}-${size.id}-quantity`}
         disabled={!cell.available}
-        title={!cell.available ? t("customer:quantities.unavailableForSelection") : undefined}
+        title={!cell.available ? t('customer:quantities.unavailableForSelection') : undefined}
         autoComplete="off"
         aria-label={name}
         aria-invalid={invalid || !!issue || undefined}
         aria-describedby={error ? `${target}-error` : undefined}
         value={shown}
-        placeholder={cell.available ? "0" : "—"}
+        placeholder={cell.available ? '0' : '—'}
         onFocus={(event) => {
           setFocusedSize(size.id);
           onSelectRow(row.id);
@@ -142,27 +134,27 @@ export function QuantityEntry({
           onChange(row.id, size.id, enteredQuantity(text));
         }}
         onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
+          if (event.key !== 'Enter') return;
           event.preventDefault();
-          const panel = event.currentTarget.closest(".panel-content");
+          const panel = event.currentTarget.closest('.panel-content');
           const fields = Array.from(
             panel?.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]:enabled') ?? [],
           );
           const next =
             fields[fields.indexOf(event.currentTarget) + 1] ??
-            panel?.parentElement?.querySelector<HTMLButtonElement>(".panel-footer .primary-button");
+            panel?.parentElement?.querySelector<HTMLButtonElement>('.panel-footer .primary-button');
           next?.focus();
         }}
       />
     );
     return (
-      <div className={`quantity-field${!cell.available ? " unavailable-size" : ""}`} key={key}>
+      <div className={`quantity-field${!cell.available ? ' unavailable-size' : ''}`} key={key}>
         {caption !== null && <label htmlFor={target}>{caption}</label>}
         {stepper ? (
-          <div className="quantity-stepper" role="group" aria-label={name}>
+          <fieldset className="quantity-stepper" aria-label={name}>
             <button
               type="button"
-              aria-label={t("customer:quantities.decreaseQuantity", { quantityName: name })}
+              aria-label={t('customer:quantities.decreaseQuantity', { quantityName: name })}
               disabled={invalid || value <= 0 || !cell.available}
               onClick={() => onChange(row.id, size.id, value - 1)}
             >
@@ -171,13 +163,13 @@ export function QuantityEntry({
             {input}
             <button
               type="button"
-              aria-label={t("customer:quantities.increaseQuantity", { quantityName: name })}
+              aria-label={t('customer:quantities.increaseQuantity', { quantityName: name })}
               disabled={invalid || value >= config.maxQuantity || !cell.available}
               onClick={() => onChange(row.id, size.id, value + 1)}
             >
               +
             </button>
-          </div>
+          </fieldset>
         ) : (
           input
         )}
@@ -191,47 +183,48 @@ export function QuantityEntry({
   }
 
   return (
-    <div
+    <section
       ref={entryRef}
       tabIndex={-1}
-      aria-label={t("customer:quantities.heading")}
+      aria-labelledby={headingId}
       className={`quantity-entry quantity-entry-${layout.kind}`}
       data-quantity-layout={layout.kind}
     >
       <div className="section-heading">
-        <h2>{t("customer:quantities.heading")}</h2>
+        <h2 id={headingId}>{t('customer:quantities.heading')}</h2>
       </div>
       {unavailable.length > 0 && (
         <section
           id="quantity-unavailable-selections"
           tabIndex={-1}
           className="quantity-recovery"
-          aria-label={t("customer:quantities.unavailableSelections")}
+          aria-label={t('customer:quantities.unavailableSelections')}
         >
-          <h3>{t("customer:quantities.unavailableSelections")}</h3>
+          <h3>{t('customer:quantities.unavailableSelections')}</h3>
           {unavailable.map(([key, value]) => {
-            const [rowId, sizeId] = key.split(":");
+            const [rowId, sizeId] = key.split(':');
             const row = config.colors.find((row) => row.id === rowId);
             const size = config.sizes.find((size) => size.id === sizeId);
-            const name = row && size
-              ? t("customer:quantities.selectionName", {
-                  rowName: rowName(row),
-                  sizeLabel: size.label,
-                })
-              : t("customer:quantities.unavailableSelection");
+            const name =
+              row && size
+                ? t('customer:quantities.selectionName', {
+                    rowName: rowName(row),
+                    sizeLabel: size.label,
+                  })
+                : t('customer:quantities.unavailableSelection');
             return (
               <div className="quantity-recovery-row" key={key}>
                 <span>
                   <strong>{name}</strong>
                   <small>
                     {isValidQuantity(value ?? 0, config.maxQuantity)
-                      ? t("customer:quantities.quantityCount", { count: value ?? 0 })
-                      : t("customer:quantities.checkQuantity")}
+                      ? t('customer:quantities.quantityCount', { count: value ?? 0 })
+                      : t('customer:quantities.checkQuantity')}
                   </small>
                 </span>
                 <button
                   type="button"
-                  aria-label={t("customer:quantities.removeQuantity", {
+                  aria-label={t('customer:quantities.removeQuantity', {
                     selectionName: name,
                   })}
                   onClick={() => {
@@ -245,7 +238,7 @@ export function QuantityEntry({
                     );
                   }}
                 >
-                  {t("customer:quantities.remove")}
+                  {t('customer:quantities.remove')}
                 </button>
               </div>
             );
@@ -270,7 +263,7 @@ export function QuantityEntry({
                 {cell.available ? (
                   field(cell, null, true)
                 ) : (
-                  <span className="quantity-unavailable">{t("customer:chrome.unavailable")}</span>
+                  <span className="quantity-unavailable">{t('customer:chrome.unavailable')}</span>
                 )}
               </div>
             );
@@ -283,7 +276,7 @@ export function QuantityEntry({
               {columnOptionLabel}
               <input
                 type="search"
-                placeholder={t("customer:quantities.searchOptions")}
+                placeholder={t('customer:quantities.searchOptions')}
                 value={search}
                 onInput={(event) => setSearch(event.currentTarget.value)}
               />
@@ -304,29 +297,29 @@ export function QuantityEntry({
                     <strong>{rowName(row)}</strong>
                   </div>
                   <span className="quantity-group-count">
-                    {count > 0 ? t("customer:quantities.quantityCount", { count }) : ""}
+                    {count > 0 ? t('customer:quantities.quantityCount', { count }) : ''}
                   </span>
                   {colorRows.length > 1 && (
                     <button
                       type="button"
                       className="icon-button"
-                      aria-label={t("customer:quantities.removeRowItems", {
+                      aria-label={t('customer:quantities.removeRowItems', {
                         rowName: rowName(row),
                       })}
-                      onClick={() => onRemoveRow(
-                        row.id,
-                        row.name,
-                        row.nameSource === "generic-selection" ? row.nameSource : undefined,
-                      )}
+                      onClick={() =>
+                        onRemoveRow(
+                          row.id,
+                          row.name,
+                          row.nameSource === 'generic-selection' ? row.nameSource : undefined,
+                        )
+                      }
                     >
                       <IconX size={15} />
                     </button>
                   )}
                 </div>
-                <span className="quantity-axis-label">
-                  {columnOptionLabel}
-                </span>
-                <div className={layout.kind === "list" ? "quantity-choice-list" : "quantity-grid"}>
+                <span className="quantity-axis-label">{columnOptionLabel}</span>
+                <div className={layout.kind === 'list' ? 'quantity-choice-list' : 'quantity-grid'}>
                   {visibleSizes.map((size) => {
                     const cell = cells.get(`${row.id}:${size.id}`);
                     return cell ? (
@@ -334,39 +327,38 @@ export function QuantityEntry({
                     ) : (
                       <div className="quantity-missing" key={`${row.id}:${size.id}`}>
                         <span>{size.label}</span>
-                        <span
-                          aria-label={
-                            config.variantMatrix
-                              ? t("customer:quantities.notOffered")
-                              : t("customer:quantities.unavailableForSelection")
-                          }
-                        >
-                          —
+                        <span>
+                          <span aria-hidden="true">—</span>
+                          <span className="sr-only">
+                            {config.variantMatrix
+                              ? t('customer:quantities.notOffered')
+                              : t('customer:quantities.unavailableForSelection')}
+                          </span>
                         </span>
                       </div>
                     );
                   })}
                 </div>
                 {visibleSizes.length === 0 && (
-                      <p className="quantity-no-results" role="status">
-                        {t("customer:quantities.noMatchingOptions")}
-                      </p>
+                  <p className="quantity-no-results" role="status">
+                    {t('customer:quantities.noMatchingOptions')}
+                  </p>
                 )}
               </div>
             );
           })}
           {colorRows.length < config.colors.length && (
             <button type="button" className="add-colour" onClick={onAddRow}>
-              {t("customer:quantities.addOption")}
+              {t('customer:quantities.addOption')}
             </button>
           )}
         </>
       )}
       {!layout.cells.some((cell) => cell.available) && (
         <p className="quantity-no-results" role="status">
-          {t("customer:quantities.noOptionsAvailable")}
+          {t('customer:quantities.noOptionsAvailable')}
         </p>
       )}
-    </div>
+    </section>
   );
 }

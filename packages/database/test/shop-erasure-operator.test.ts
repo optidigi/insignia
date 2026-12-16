@@ -5,8 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { runShopErasureRehearsal } from '../../../scripts/database/run-shop-erasure-rehearsal.mts';
 import { exportErasureExclusions, importErasureExclusions } from '../../../scripts/privacy/restore-exclusions.mts';
+import {
+  fixtureOwnerConnection,
+  runShopErasureRehearsal,
+} from '../../../test-fixtures/shop-erasure-operator/admit.mts';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
@@ -14,10 +17,7 @@ import { createUninstallPrivacyRepository } from '../src/repositories/uninstall-
 import { openTestDatabase } from './support/postgres.js';
 
 const fixtureUrl = new URL(process.env.DATABASE_URL ?? 'postgres://invalid');
-const isolated =
-  process.env.SHOP_ERASURE_REHEARSAL === '1' &&
-  fixtureUrl.searchParams.get('host')?.includes('/insignia-isolated-pg-') &&
-  fixtureUrl.pathname === '/insignia_local';
+const rehearse = process.env.SHOP_ERASURE_REHEARSAL === '1';
 
 type Evidence = { counts: Record<string, number>; digest: string };
 const operator = 'insignia_fixture_erasure_operator';
@@ -31,7 +31,7 @@ const fixturePasswords = Object.fromEntries(
 );
 const defaultTimeouts = '-c lock_timeout=100ms -c statement_timeout=3s -c transaction_timeout=5s';
 
-describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 60_000 }, () => {
+describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 }, () => {
   let db: Awaited<ReturnType<typeof openTestDatabase>>;
   let ownerPool: Pool;
 
@@ -47,8 +47,10 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
   }
 
   beforeAll(async () => {
+    await fixtureOwnerConnection(fixtureUrl.href);
     db = await openTestDatabase();
     ownerPool = connect();
+    await ownerPool.query('SELECT shop_erasure_operator.require_fixture()');
     await ownerPool.query(`
       CREATE ROLE ${operator} LOGIN PASSWORD '${fixturePasswords[operator]}';
       CREATE ROLE ${member} LOGIN PASSWORD '${fixturePasswords[member]}';
@@ -295,6 +297,33 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     }
   });
 
+  it('ordinary v2 accepts the predecessor baseline and holds on an operator-only successor fence', async () => {
+    const f = await fixture();
+    const legacy = await exportErasureExclusions(ownerPool);
+    expect(legacy.format).toBe('insignia-privacy-erasure-exclusions-v2');
+    await admit(await approve(f));
+
+    await expect(exportErasureExclusions(ownerPool)).rejects.toThrow('foreign erasure fence');
+    const extraFence = await ownerPool.query(
+      `SELECT shop_id,installation_generation::text,source_inbox_id,created_at::text FROM shop_privacy_fences
+        WHERE shop_id=$1 AND installation_generation=2`,
+      [f.shopId],
+    );
+    const data = { ...legacy.data, shopFences: [...legacy.data.shopFences, ...extraFence.rows] };
+    const canonical = JSON.stringify(data, (_key, value: unknown) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+        : value,
+    );
+    await expect(
+      importErasureExclusions(ownerPool, {
+        format: legacy.format,
+        data,
+        sha256: createHash('sha256').update(canonical).digest('hex'),
+      }),
+    ).rejects.toThrow('foreign erasure fence');
+  });
+
   it('admits one exact successor and returns the committed result after response loss', async () => {
     const f = await fixture();
     const other = await fixture();
@@ -314,7 +343,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     const approval = await approve(f, { evidence, ttl: 1400 });
     const competingApproval = await approve(f, { evidence });
     // The real owner process commits, but the client discards its reply.
-    const runner = fileURLToPath(new URL('../../../scripts/database/run-shop-erasure-rehearsal.mts', import.meta.url));
+    const runner = fileURLToPath(new URL('../../../test-fixtures/shop-erasure-operator/admit.mts', import.meta.url));
     execFileSync(process.execPath, [runner, approval], {
       env: { ...process.env, DATABASE_URL: fixtureUrl.href },
       stdio: ['ignore', 'ignore', 'pipe'],
@@ -606,36 +635,11 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     }
   });
 
-  it('keeps restore on HOLD and refuses an approval whose external preflight failed', async () => {
+  it('refuses an approval whose external preflight failed', async () => {
     const f = await fixture();
     await expect(approve(f, { restorePreflight: 'FAILED' })).rejects.toThrow(
       'isolated restore and hold clearance required',
     );
-    await expect(exportErasureExclusions(ownerPool)).rejects.toThrow(
-      'operator shop erasure requires a compatible exclusions format',
-    );
-    const data = {
-      assetFences: [],
-      exportedAt: '2026-12-16T00:00:00Z',
-      generations: [],
-      inboxes: [],
-      links: [],
-      orderFences: [],
-      quoteFences: [],
-      receipts: [],
-      schemaIdentity: 'a'.repeat(64),
-      shopFences: [],
-      shops: [],
-      uninstallRecoveries: [],
-      uninstallScopes: [],
-    };
-    await expect(
-      importErasureExclusions(ownerPool, {
-        format: 'insignia-privacy-erasure-exclusions-v2',
-        data,
-        sha256: createHash('sha256').update(JSON.stringify(data)).digest('hex'),
-      }),
-    ).rejects.toThrow('operator shop erasure requires a compatible exclusions format');
     expect(await snapshot(f)).toMatchObject({ targets: ['1'], methods: 1, decisions: 0 });
   });
 
@@ -643,6 +647,17 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
     const f = await fixture();
     const approval = await approve(f);
     await admit(approval);
+    const bound = await ownerPool.query(
+      `SELECT d.destination_proof,
+        d.destination_proof=public.shop_privacy_digest(jsonb_build_array('operator-restore-callback',a.capability_digest))
+          AS original_matches
+        FROM shop_erasure_operator.decisions d JOIN uninstall_delivery_authority a ON a.inbox_id=d.uninstall_inbox_id
+        WHERE d.approval_id=$1`,
+      [approval],
+    );
+    expect(bound.rows).toEqual([
+      { destination_proof: expect.stringMatching(/^[0-9a-f]{64}$/), original_matches: true },
+    ]);
     for (let step = 0; step < 100; step++) {
       // The queue is empty for this fixture. Acknowledge only its actual erased transport.
       await ownerPool.query(
@@ -659,13 +674,22 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
       if (step === 99) throw new Error(`Fixture drain failed after tokenisation: ${successor}, ${predecessor}`);
     }
     const proof = await ownerPool.query(
-      `SELECT d.installation_token=i.external_installation_id AS token_matches, s.shopify_shop_id IS NULL AS detached
+      `SELECT d.installation_token=i.external_installation_id AS token_matches, s.shopify_shop_id IS NULL AS detached,
+        d.destination_proof, NOT EXISTS (SELECT 1 FROM uninstall_delivery_authority a WHERE a.inbox_id=d.uninstall_inbox_id)
+          AS authority_compacted
         FROM shop_erasure_operator.decisions d JOIN installation_generations i
           ON i.shop_id=d.shop_id AND i.generation=d.installation_generation
         JOIN shops s ON s.shop_id=d.shop_id WHERE d.approval_id=$1`,
       [approval],
     );
-    expect(proof.rows).toEqual([{ token_matches: true, detached: true }]);
+    expect(proof.rows).toEqual([
+      {
+        token_matches: true,
+        detached: true,
+        destination_proof: bound.rows[0]?.destination_proof,
+        authority_compacted: true,
+      },
+    ]);
     expect(await snapshot(f)).toMatchObject({ receipt: 'SHOP_ERASURE_BLOCKED', targets: ['1', '2'], configs: 0 });
   });
 

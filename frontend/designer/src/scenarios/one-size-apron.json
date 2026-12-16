@@ -23,25 +23,19 @@
       "id": "natural",
       "name": "Natural cotton",
       "hex": "#e8ddc8",
-      "availableSizeIds": [
-        "one-size"
-      ]
+      "availableSizeIds": ["one-size"]
     },
     {
       "id": "charcoal",
       "name": "Charcoal",
       "hex": "#45494c",
-      "availableSizeIds": [
-        "one-size"
-      ]
+      "availableSizeIds": ["one-size"]
     },
     {
       "id": "olive",
       "name": "Olive green",
       "hex": "#73734a",
-      "availableSizeIds": [
-        "one-size"
-      ]
+      "availableSizeIds": ["one-size"]
     }
   ],
   "views": [
@@ -60,18 +54,9 @@
       "y": 29,
       "width": 12,
       "price": 850,
-      "dimensions": [
-        10,
-        12
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [10, 12],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "lower-front",
@@ -81,20 +66,9 @@
       "y": 57,
       "width": 18,
       "price": 1100,
-      "dimensions": [
-        15,
-        18,
-        22
-      ],
-      "sizePrices": [
-        0,
-        250,
-        500
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [15, 18, 22],
+      "sizePrices": [0, 250, 500],
+      "methodIds": ["print", "embroidery"]
     }
   ],
   "methods": [

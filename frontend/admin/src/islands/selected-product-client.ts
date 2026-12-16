@@ -709,7 +709,6 @@ export function createSelectedProductClient(input: {
   }
   return {
     load,
-    refresh,
     dispose,
     isBusy: () => busy,
     isUnverified: () => unverified,
