@@ -1,50 +1,11 @@
-import { lstat, realpath } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client, type QueryResultRow } from 'pg';
+import { fixtureOwnerConnection } from './connection.mts';
 
 type ApprovalLimits = { lock_ms: number; statement_ms: number; transaction_ms: number };
 type Result = { kind: 'GENERATION_ERASURE_STAGED'; approvalId: string; decidedAt: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export async function fixtureOwnerConnection(address: string) {
-  const url = new URL(address);
-  const socket = url.searchParams.get('host') ?? '';
-  if (
-    url.protocol !== 'postgresql:' ||
-    url.username !== 'insignia_local' ||
-    !/^[0-9a-f]{64}$/.test(url.password) ||
-    url.hostname !== 'localhost' ||
-    url.port ||
-    url.pathname !== '/insignia_local' ||
-    url.hash ||
-    url.searchParams.size !== 1 ||
-    !isAbsolute(socket) ||
-    basename(socket) !== 'socket' ||
-    !basename(dirname(socket)).startsWith('insignia-isolated-pg-')
-  ) {
-    throw new Error('Owned shop-erasure rehearsal socket required');
-  }
-  for (const path of [dirname(socket), socket]) {
-    const info = await lstat(path);
-    if (
-      !info.isDirectory() ||
-      info.uid !== process.getuid?.() ||
-      info.mode & 0o077 ||
-      (await realpath(path)) !== path
-    ) {
-      throw new Error('Private shop-erasure rehearsal socket required');
-    }
-  }
-  return {
-    host: socket,
-    password: url.password,
-    port: 5432,
-    user: 'insignia_local',
-    database: 'insignia_local',
-    ssl: false,
-  };
-}
 
 /** One CLI invocation by the detached fixture owner. The named login has no
  * access to this connection or to the admission SQL function. */

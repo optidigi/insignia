@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ ${PGHOST:-} =~ ^/[^,]*/insignia-isolated-pg-[a-zA-Z0-9]+/socket$ ]]
+[[ $# == 7 && $1 == --no-password && $2 == --exit-on-error && $3 == --section &&
+  $4 =~ ^(pre-data|data|post-data)$ && $5 == --file ]]
+archive=$7
+pg_prefix=${INSIGNIA_PG_BIN:+${INSIGNIA_PG_BIN%/}/}
+toc=$("${pg_prefix}pg_restore" --list -- "$archive")
+# The fixture allows private committed decisions in data. Execution state stays out.
+if grep -E 'TABLE DATA shop_erasure_operator ' <<< "$toc" | grep -Eqv 'TABLE DATA shop_erasure_operator decisions[[:space:]]'; then
+  exit 1
+fi
+exec "${pg_prefix}pg_restore" --no-password --exit-on-error --section "$4" --file "$6" -- "$archive"
