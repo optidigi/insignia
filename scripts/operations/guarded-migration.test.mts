@@ -102,10 +102,16 @@ test('a migration marked for manual apply is refused unless the operator allows 
   }
 });
 
-test('no shipped migration carries the manual-apply marker, so staging applies them all automatically', () => {
+test('the isolated shop-erasure migration stays outside automatic staging applies', () => {
+  const rehearsal = '20261216000100_shop_erasure_operator.sql';
   assert.deepEqual(
     migrations.filter(({ source }) => marksManualApply(source)).map(({ file }) => file),
-    [],
+    [rehearsal],
+  );
+  const index = migrations.findIndex(({ file }) => file === rehearsal);
+  assert.throws(
+    () => guardedMigrationSql(migrations, { rows: String(index), last: versions[index - 1] ?? '' }),
+    /marked insignia:manual-apply/,
   );
 });
 
@@ -273,7 +279,11 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
     // Applied a second time, the guard refuses: the ledger no longer matches.
     const again = psql(
       viaGuard,
-      guardedMigrationSql(migrations, { rows: String(versions.length - 1), last: versions.at(-2) ?? '' }).sql,
+      guardedMigrationSql(migrations, {
+        rows: String(versions.length - 1),
+        last: versions.at(-2) ?? '',
+        allowManual: true,
+      }).sql,
     );
     assert.notEqual(again.status, 0);
     assert.match(again.stderr, /ledger guard/);
