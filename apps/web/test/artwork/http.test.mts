@@ -129,6 +129,44 @@ test('guest reads require verified proxy and owner capability; guest original do
   assert.equal(required(observed).ownerHash, 'a'.repeat(64));
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
 });
+
+test('only opted-in guest status can carry a private preview and status timing logs omit it', async () => {
+  const assetId = 'ae771020-1f54-47ab-a8af-48b1eb7de3d2';
+  const status = artworkStatus({ assetId, state: 'USABLE' });
+  const url = 'https://private.example/artwork.png?signature=synthetic-secret';
+  const preview = { url, width: 20, height: 10, expiresAt: '2099-01-01T00:00:00Z' };
+  const guest: ArtworkHttpServices = {
+    ...services,
+    verifyGuest: async () => ({ kind: 'guest', shopId: 't', installationGeneration: '1', ownerHash: 'a'.repeat(64) }),
+    artwork: artworkFixture({
+      status: async (_scope, _id, options) => (options?.includePreview ? { ...status, preview } : status),
+    }),
+  };
+  const endpoint = `https://app.example.test/api/artwork/guest/${assetId}/status`;
+  const read = (suffix = '') =>
+    new Request(`${endpoint}${suffix}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ capability: 'synthetic' }),
+    });
+  const route = { audience: 'guest', kind: 'status', assetId } as const;
+  const timings: unknown[] = [];
+  const timing = (value: unknown) => timings.push(value);
+  const optedIn = await handleArtworkRequest(read('?includePreview=1'), guest, route, timing);
+  assert.equal(optedIn.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(await optedIn.json(), { ...status, preview });
+  assert.deepEqual(await (await handleArtworkRequest(read(), guest, route, timing)).json(), status);
+  const merchant = new Request(`https://app.example.test/api/artwork/${assetId}/status?includePreview=1`, {
+    headers: { Authorization: 'Bearer synthetic' },
+  });
+  assert.deepEqual(
+    await (await handleArtworkRequest(merchant, guest, { ...route, audience: 'merchant' }, timing)).json(),
+    status,
+  );
+  assert.equal(timings.length, 2);
+  assert.doesNotMatch(JSON.stringify(timings), /private\.example|synthetic-secret/);
+});
+
 test('processing and expired assets produce no preview URL, and resource lookup uses the current authenticated generation', async () => {
   const { ArtworkError } = await import('@insignia/application');
   const assetId = 'ae771020-1f54-47ab-a8af-48b1eb7de3d2';
