@@ -161,9 +161,10 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
   }
 
   it('replays a committed, expired decision from a real pre-erasure backup under HOLD', async () => {
-    const root = process.env.INSIGNIA_SHOP_RESTORE_SCRATCH;
-    if (!root) throw new Error('Restore scratch must be allocated by the fixture launcher');
-    await validateRestoreScratch(root);
+    const scratch = process.env.INSIGNIA_SHOP_RESTORE_SCRATCH;
+    if (!scratch) throw new Error('Restore scratch must be allocated by the fixture launcher');
+    await validateRestoreScratch(scratch);
+    const root = scratch;
     expect(readdirSync(root)).toEqual([]);
     const checkout = new URL('../../../', import.meta.url);
     const env: NodeJS.ProcessEnv = {
