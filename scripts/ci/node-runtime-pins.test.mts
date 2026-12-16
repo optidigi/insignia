@@ -75,10 +75,14 @@ test('exact Node runtime literals in code exist only as the declared constants a
 
 test('every image base and engine pin equals .node-version', async () => {
   const version = (await pinned()).slice(1);
+  const images = grep(String.raw`^FROM[[:space:]]+([^[:space:]]+/)?node[:@]`, '*Dockerfile*', '*Containerfile*');
+  assert.ok(images.length >= 4, 'node_image_pins_not_found');
+  const nodeImagePin =
+    /^FROM public\.ecr\.aws\/docker\/library\/node:(\d+\.\d+\.\d+)-bookworm-slim@sha256:[0-9a-f]{64}$/;
   const pins = [
-    ...grep(String.raw`^FROM node:`, '*Dockerfile*', '*Containerfile*').map((hit) => ({
+    ...images.map((hit) => ({
       ...hit,
-      value: /^FROM node:(\d+\.\d+\.\d+)-/.exec(hit.text)?.[1],
+      value: nodeImagePin.exec(hit.text)?.[1],
     })),
     ...grep(String.raw`^ *"node": "[^/]`, '*package.json').map((hit) => ({
       ...hit,
