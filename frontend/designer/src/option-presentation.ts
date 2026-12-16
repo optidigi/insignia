@@ -1,20 +1,18 @@
-import type { ProductConfig } from "./config";
+import type { ProductConfig } from './config';
 
-export type OptionPresentation = NonNullable<ProductConfig["optionPresentation"]>;
+export type OptionPresentation = NonNullable<ProductConfig['optionPresentation']>;
 
 const GENERIC_PRESENTATION: OptionPresentation = {
   rowOption: {
-    label: "Option",
-    display: "named-choice",
+    label: 'Option',
+    display: 'named-choice',
   },
   columnOption: {
-    label: "Option",
+    label: 'Option',
   },
 };
 
 /** Resolve presentation labels while leaving the existing option matrix intact. */
-export function resolveOptionPresentation(
-  presentation: ProductConfig["optionPresentation"],
-): OptionPresentation {
+export function resolveOptionPresentation(presentation: ProductConfig['optionPresentation']): OptionPresentation {
   return presentation ?? GENERIC_PRESENTATION;
 }

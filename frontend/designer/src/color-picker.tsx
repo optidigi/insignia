@@ -1,45 +1,37 @@
-import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ProductConfig } from "./config";
-import { IconCheck } from "./legacy-icons";
-import { swatchInk } from "./garment-preview";
-import { filterColors } from "./color-search";
-import { FloatingSearch } from "./compact-fields";
-import {
-  resolveOptionPresentation,
-} from "./option-presentation";
-import { useLocale } from "./customer-locale";
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { ProductConfig } from './config';
+import { IconCheck } from './legacy-icons';
+import { swatchInk } from './garment-preview';
+import { filterColors } from './color-search';
+import { FloatingSearch } from './compact-fields';
+import { resolveOptionPresentation } from './option-presentation';
+import { useLocale } from './customer-locale';
 
 interface ColorPickerProps {
-  colors: ProductConfig["colors"];
+  colors: ProductConfig['colors'];
   selected: string;
-  presentation?: ProductConfig["optionPresentation"];
+  presentation?: ProductConfig['optionPresentation'];
   onChoose: (id: string) => void;
 }
 
-export function ColorPicker({
-  colors,
-  selected,
-  presentation,
-  onChoose,
-}: ColorPickerProps) {
+export function ColorPicker({ colors, selected, presentation, onChoose }: ColorPickerProps) {
   const { t, formatLocale } = useLocale();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState('');
   const resultsId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLButtonElement>(null);
   const optionPresentation = resolveOptionPresentation(presentation);
   const rowOption = optionPresentation.rowOption;
-  const isNamedChoice = rowOption.display === "named-choice" || colors.some((choice) => !choice.hex);
+  const isNamedChoice = rowOption.display === 'named-choice' || colors.some((choice) => !choice.hex);
   const filtered = filterColors(colors, query, formatLocale);
-  const optionLabel = optionPresentation.rowOption.labelSource === "generic-selection"
-    ? t("customer:options.selectionFallback")
-    : presentation?.rowOption.label ?? t("customer:options.genericLabel");
+  const optionLabel =
+    optionPresentation.rowOption.labelSource === 'generic-selection'
+      ? t('customer:options.selectionFallback')
+      : (presentation?.rowOption.label ?? t('customer:options.genericLabel'));
 
-  function colorName(color: ProductConfig["colors"][number]): string {
-    return color.nameSource === "generic-selection"
-      ? t("customer:options.selectionFallback")
-      : color.name;
+  function colorName(color: ProductConfig['colors'][number]): string {
+    return color.nameSource === 'generic-selection' ? t('customer:options.selectionFallback') : color.name;
   }
   useLayoutEffect(() => {
     if (query.trim()) {
@@ -48,17 +40,15 @@ export function ColorPicker({
     }
     // The parent opens the native dialog after mount, so reveal the selection
     // once the dialog has layout, including selections late in a long palette.
-    const frame = requestAnimationFrame(() =>
-      selectedRef.current?.scrollIntoView({ block: "nearest" }),
-    );
+    const frame = requestAnimationFrame(() => selectedRef.current?.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [query]);
 
   return (
     <div className="color-picker">
       <FloatingSearch
-        label={t("customer:options.search")}
-        clearLabel={t("customer:options.clearSearch")}
+        label={t('customer:options.search')}
+        clearLabel={t('customer:options.clearSearch')}
         name="option-search"
         value={query}
         onChange={setQuery}
@@ -67,11 +57,11 @@ export function ColorPicker({
       />
       <span className="sr-only" role="status" aria-atomic="true">
         {query.trim()
-          ? t("customer:options.optionResults", {
+          ? t('customer:options.optionResults', {
               filteredCount: filtered.length,
               totalCount: colors.length,
             })
-          : ""}
+          : ''}
       </span>
       <div
         className="color-results"
@@ -81,15 +71,11 @@ export function ColorPicker({
         aria-label={optionLabel}
         tabIndex={0}
       >
-        <div
-          className={`color-grid${isNamedChoice ? " named-choice-grid" : ""}`}
-          role="group"
-          aria-label={optionLabel}
-        >
+        <div className={`color-grid${isNamedChoice ? ' named-choice-grid' : ''}`} role="group" aria-label={optionLabel}>
           {filtered.map((color) => (
             <button
               type="button"
-              className={`color-option${isNamedChoice ? " named-choice-option" : ""}`}
+              className={`color-option${isNamedChoice ? ' named-choice-option' : ''}`}
               key={color.id}
               ref={color.id === selected ? selectedRef : null}
               aria-pressed={selected === color.id}
@@ -97,19 +83,14 @@ export function ColorPicker({
             >
               {isNamedChoice ? (
                 <>
-                <span className="named-choice-label">{colorName(color)}</span>
-                  {selected === color.id && (
-                    <IconCheck size={16} className="named-choice-check" />
-                  )}
+                  <span className="named-choice-label">{colorName(color)}</span>
+                  {selected === color.id && <IconCheck size={16} className="named-choice-check" />}
                 </>
               ) : (
                 <>
                   <span className="color-dot" style={{ background: color.hex }}>
                     {selected === color.id && (
-                      <IconCheck
-                        size={15}
-                        style={{ color: swatchInk(color.hex ?? "#ffffff") }}
-                      />
+                      <IconCheck size={15} style={{ color: swatchInk(color.hex ?? '#ffffff') }} />
                     )}
                   </span>
                   <span>{colorName(color)}</span>
@@ -120,15 +101,15 @@ export function ColorPicker({
         </div>
         {filtered.length === 0 && (
           <div className="empty-color-search">
-            <p>{t("customer:options.noMatchingOptions")}</p>
+            <p>{t('customer:options.noMatchingOptions')}</p>
             <button
               className="text-action"
               onClick={() => {
-                setQuery("");
+                setQuery('');
                 inputRef.current?.focus();
               }}
             >
-              {t("customer:options.clearSearchAction")}
+              {t('customer:options.clearSearchAction')}
             </button>
           </div>
         )}

@@ -23,9 +23,7 @@
       "id": "natural",
       "name": "Natural cotton",
       "hex": "#e8ddc8",
-      "availableSizeIds": [
-        "one-size"
-      ]
+      "availableSizeIds": ["one-size"]
     }
   ],
   "views": [
@@ -44,15 +42,9 @@
       "y": 27,
       "width": 12,
       "price": 900,
-      "dimensions": [
-        12
-      ],
-      "sizePrices": [
-        0
-      ],
-      "methodIds": [
-        "print"
-      ]
+      "dimensions": [12],
+      "sizePrices": [0],
+      "methodIds": ["print"]
     }
   ],
   "methods": [

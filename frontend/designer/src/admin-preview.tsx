@@ -1,20 +1,33 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
-import { createAdminTranslator } from "@insignia/ui-localization/admin";
-import type { ProductConfig } from "./config";
-import { LocalDesigner } from "./demo/local-designer";
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { createAdminTranslator } from '@insignia/ui-localization/admin';
+import type { ProductConfig } from './config';
+import { LocalDesigner } from './demo/local-designer';
 
-import { AdminPreviewBuildError, buildCustomerPreviewConfig, cacheSchema, nonceSchema, readArtworkPreviewMessage, type AdminPreviewFailureReason, type PlacementProductSnapshot } from "./artwork-preview-config";
-export { AdminPreviewBuildError, buildCustomerPreviewConfig, readArtworkPreviewMessage } from "./artwork-preview-config";
-export type { AdminPreviewFailureReason } from "./artwork-preview-config";
+import {
+  AdminPreviewBuildError,
+  type AdminPreviewFailureReason,
+  buildCustomerPreviewConfig,
+  cacheSchema,
+  nonceSchema,
+  type PlacementProductSnapshot,
+  readArtworkPreviewMessage,
+} from './artwork-preview-config';
+export {
+  AdminPreviewBuildError,
+  buildCustomerPreviewConfig,
+  readArtworkPreviewMessage,
+} from './artwork-preview-config';
+export type { AdminPreviewFailureReason } from './artwork-preview-config';
+
 type PreviewState =
-  | { status: "loading" }
+  | { status: 'loading' }
   | {
-      status: "ready";
+      status: 'ready';
       config: ProductConfig;
       availablePlacementCount: number;
       totalPlacementCount: number;
     }
-  | { status: "error"; reason: AdminPreviewFailureReason };
+  | { status: 'error'; reason: AdminPreviewFailureReason };
 
 const sessionTtlMs = 15 * 60 * 1000;
 
@@ -22,14 +35,13 @@ function originFor(value: string | null): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (url.origin !== value || !["http:", "https:"].includes(url.protocol)) return null;
-    if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return null;
+    if (url.origin !== value || !['http:', 'https:'].includes(url.protocol)) return null;
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return null;
     return url.origin;
   } catch {
     return null;
   }
 }
-
 
 function readCachedProduct(key: string): PlacementProductSnapshot | null {
   try {
@@ -67,7 +79,7 @@ function PreviewMessage({
 }) {
   return (
     <main className="admin-preview-message">
-      <section aria-live={loading ? "polite" : undefined} role={loading ? "status" : "alert"}>
+      <section aria-live={loading ? 'polite' : undefined} role={loading ? 'status' : 'alert'}>
         <p className="admin-preview-context">{context}</p>
         <h1>{title}</h1>
         <p>{message}</p>
@@ -78,24 +90,38 @@ function PreviewMessage({
 
 function previewFailureMessage(
   reason: AdminPreviewFailureReason,
-  t: ReturnType<typeof createAdminTranslator>["t"],
+  t: ReturnType<typeof createAdminTranslator>['t'],
 ): string {
   switch (reason) {
-    case "reopen-from-editor": return t("admin-preview:preview.reopenFromEditor");
-    case "expired": return t("admin-preview:preview.expired");
-    case "draft-did-not-arrive": return t("admin-preview:preview.draftDidNotArrive");
-    case "draft-could-not-be-previewed":
-    case "invalid-image-source": return t("admin-preview:preview.draftCouldNotBePreviewed");
-    case "unrepresentable-draft-data": return t("admin-preview:preview.unrepresentableDraftData");
-    case "empty-product-name": return t("admin-preview:preview.emptyProductName");
-    case "no-product-views": return t("admin-preview:preview.noProductViews");
-    case "missing-image-for-placed-view": return t("admin-preview:preview.missingImageForPlacedView");
-    case "no-product-image": return t("admin-preview:preview.noProductImage");
-    case "unnamed-product-view": return t("admin-preview:preview.unnamedProductView");
-    case "unmappable-product-view": return t("admin-preview:preview.unmappableProductView");
-    case "no-valid-artwork-placements": return t("admin-preview:preview.noValidArtworkPlacements");
-    case "too-many-artwork-placements": return t("admin-preview:preview.tooManyArtworkPlacements");
-    case "unrepresentable-artwork-setup": return t("admin-preview:preview.unrepresentableArtworkSetup");
+    case 'reopen-from-editor':
+      return t('admin-preview:preview.reopenFromEditor');
+    case 'expired':
+      return t('admin-preview:preview.expired');
+    case 'draft-did-not-arrive':
+      return t('admin-preview:preview.draftDidNotArrive');
+    case 'draft-could-not-be-previewed':
+    case 'invalid-image-source':
+      return t('admin-preview:preview.draftCouldNotBePreviewed');
+    case 'unrepresentable-draft-data':
+      return t('admin-preview:preview.unrepresentableDraftData');
+    case 'empty-product-name':
+      return t('admin-preview:preview.emptyProductName');
+    case 'no-product-views':
+      return t('admin-preview:preview.noProductViews');
+    case 'missing-image-for-placed-view':
+      return t('admin-preview:preview.missingImageForPlacedView');
+    case 'no-product-image':
+      return t('admin-preview:preview.noProductImage');
+    case 'unnamed-product-view':
+      return t('admin-preview:preview.unnamedProductView');
+    case 'unmappable-product-view':
+      return t('admin-preview:preview.unmappableProductView');
+    case 'no-valid-artwork-placements':
+      return t('admin-preview:preview.noValidArtworkPlacements');
+    case 'too-many-artwork-placements':
+      return t('admin-preview:preview.tooManyArtworkPlacements');
+    case 'unrepresentable-artwork-setup':
+      return t('admin-preview:preview.unrepresentableArtworkSetup');
   }
 }
 
@@ -103,37 +129,32 @@ function buildReadyPreview(
   product: PlacementProductSnapshot,
   adminOrigin: string,
   productImageLabel: string,
-): Extract<PreviewState, { status: "ready" }> {
+): Extract<PreviewState, { status: 'ready' }> {
   const config = buildCustomerPreviewConfig(product, adminOrigin, productImageLabel);
   return {
-    status: "ready",
+    status: 'ready',
     config,
     availablePlacementCount: config.positions.length,
-    totalPlacementCount: product.views.reduce(
-      (count, view) => count + view.placements.length,
-      0,
-    ),
+    totalPlacementCount: product.views.reduce((count, view) => count + view.placements.length, 0),
   };
 }
 
 function failureReason(error: unknown): AdminPreviewFailureReason {
-  return error instanceof AdminPreviewBuildError
-    ? error.reason
-    : "draft-could-not-be-previewed";
+  return error instanceof AdminPreviewBuildError ? error.reason : 'draft-could-not-be-previewed';
 }
 
 export function adminPreviewNoticeMessage(
   availableCount: number,
   totalCount: number,
-  t: ReturnType<typeof createAdminTranslator>["t"],
+  t: ReturnType<typeof createAdminTranslator>['t'],
 ): string {
   return availableCount < totalCount
-    ? t("admin-preview:preview.previewNoticeWithPlacements", {
+    ? t('admin-preview:preview.previewNoticeWithPlacements', {
         count: totalCount,
         availableCount,
         totalCount,
       })
-    : t("admin-preview:preview.previewNotice");
+    : t('admin-preview:preview.previewNotice');
 }
 
 export function AdminPreview({
@@ -146,7 +167,7 @@ export function AdminPreview({
 }) {
   const translator = useMemo(() => createAdminTranslator(locale), [locale]);
   const { t, lang, dir } = translator;
-  const [state, setState] = useState<PreviewState>({ status: "loading" });
+  const [state, setState] = useState<PreviewState>({ status: 'loading' });
 
   useEffect(() => {
     const previous = {
@@ -156,7 +177,7 @@ export function AdminPreview({
     };
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;
-    document.title = t("admin-preview:preview.documentTitle");
+    document.title = t('admin-preview:preview.documentTitle');
     return () => {
       document.title = previous.title;
       document.documentElement.lang = previous.lang;
@@ -166,9 +187,9 @@ export function AdminPreview({
 
   useEffect(() => {
     const token = nonceSchema.safeParse(nonce);
-    const adminOrigin = originFor(new URL(window.location.href).searchParams.get("adminOrigin"));
+    const adminOrigin = originFor(new URL(window.location.href).searchParams.get('adminOrigin'));
     if (!token.success || !adminOrigin) {
-      setState({ status: "error", reason: "reopen-from-editor" });
+      setState({ status: 'error', reason: 'reopen-from-editor' });
       return;
     }
     const previewNonce = token.data;
@@ -176,81 +197,73 @@ export function AdminPreview({
     const cached = readCachedProduct(key);
     if (cached) {
       try {
-        setState(buildReadyPreview(
-          cached,
-          adminOrigin,
-          t("admin-preview:preview.productImage"),
-        ));
+        setState(buildReadyPreview(cached, adminOrigin, t('admin-preview:preview.productImage')));
       } catch (error: unknown) {
-        setState({ status: "error", reason: failureReason(error) });
+        setState({ status: 'error', reason: failureReason(error) });
       }
       return;
     }
     const opener = window.opener;
     if (!opener) {
-      setState({ status: "error", reason: "expired" });
+      setState({ status: 'error', reason: 'expired' });
       return;
     }
     let done = false;
     const timeout = window.setTimeout(() => {
       if (done) return;
       done = true;
-      window.removeEventListener("message", onMessage);
-      setState({ status: "error", reason: "draft-did-not-arrive" });
+      window.removeEventListener('message', onMessage);
+      setState({ status: 'error', reason: 'draft-did-not-arrive' });
     }, 10_000);
     function onMessage(event: MessageEvent<unknown>) {
       if (event.source !== opener || event.origin !== adminOrigin) return;
       const parsed = readArtworkPreviewMessage(event.data, previewNonce);
-      if (parsed.status === "ignored") return;
+      if (parsed.status === 'ignored') return;
       done = true;
       window.clearTimeout(timeout);
-      window.removeEventListener("message", onMessage);
-      if (parsed.status === "error") {
-        setState({ status: "error", reason: parsed.reason });
+      window.removeEventListener('message', onMessage);
+      if (parsed.status === 'error') {
+        setState({ status: 'error', reason: parsed.reason });
         return;
       }
       const product = structuredClone(parsed.product);
       cacheProduct(key, product);
       try {
-        setState(buildReadyPreview(
-          product,
-          adminOrigin,
-          t("admin-preview:preview.productImage"),
-        ));
+        setState(buildReadyPreview(product, adminOrigin, t('admin-preview:preview.productImage')));
         window.opener = null;
       } catch (error: unknown) {
-        setState({ status: "error", reason: failureReason(error) });
+        setState({ status: 'error', reason: failureReason(error) });
       }
     }
-    window.addEventListener("message", onMessage);
-    opener.postMessage({ type: "insignia:customer-preview:ready", nonce: token.data }, adminOrigin);
+    window.addEventListener('message', onMessage);
+    opener.postMessage({ type: 'insignia:customer-preview:ready', nonce: token.data }, adminOrigin);
     return () => {
       done = true;
       window.clearTimeout(timeout);
-      window.removeEventListener("message", onMessage);
+      window.removeEventListener('message', onMessage);
     };
   }, [nonce]);
 
-  if (state.status === "loading") {
-    return <PreviewMessage
-      title={t("admin-preview:preview.loadingTitle")}
-      message={t("admin-preview:preview.waitingForDraft")}
-      context={t("admin-preview:preview.context")}
-      loading
-    />;
+  if (state.status === 'loading') {
+    return (
+      <PreviewMessage
+        title={t('admin-preview:preview.loadingTitle')}
+        message={t('admin-preview:preview.waitingForDraft')}
+        context={t('admin-preview:preview.context')}
+        loading
+      />
+    );
   }
-  if (state.status === "error") {
-    return <PreviewMessage
-      title={t("admin-preview:preview.unavailableTitle")}
-      message={previewFailureMessage(state.reason, t)}
-      context={t("admin-preview:preview.context")}
-    />;
+  if (state.status === 'error') {
+    return (
+      <PreviewMessage
+        title={t('admin-preview:preview.unavailableTitle')}
+        message={previewFailureMessage(state.reason, t)}
+        context={t('admin-preview:preview.context')}
+      />
+    );
   }
-  const previewNotice = adminPreviewNoticeMessage(
-    state.availablePlacementCount,
-    state.totalPlacementCount,
-    t,
-  );
+  const previewNotice = adminPreviewNoticeMessage(state.availablePlacementCount, state.totalPlacementCount, t);
   return (
     <LocalDesigner
       config={state.config}
@@ -258,9 +271,9 @@ export function AdminPreview({
       onLocationChange={() => undefined}
       previewOnly
       locale={locale}
-      previewContextLabel={t("admin-preview:preview.context")}
+      previewContextLabel={t('admin-preview:preview.context')}
       previewNotice={previewNotice}
-      previewProductImageLabel={t("admin-preview:preview.productImage")}
+      previewProductImageLabel={t('admin-preview:preview.productImage')}
     />
   );
 }

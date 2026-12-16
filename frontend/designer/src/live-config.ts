@@ -3,8 +3,8 @@ import {
   type BuyerDraftGroup,
   type CustomerCanonicalProduct,
   readSelectedStepIdentity,
-  selectedStepIdentity,
   type SelectedProductSetup,
+  selectedStepIdentity,
 } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
 import { configSchema, type ProductConfig } from './config';

@@ -1,14 +1,14 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
-import type { Design } from "./model";
-import { ThemeControl } from "./theme";
-import "./storefront-host-preview.css";
-import "./design-switch.css";
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import type { Design } from './model';
+import { ThemeControl } from './theme';
+import './storefront-host-preview.css';
+import './design-switch.css';
 
 /** Developer harness only. Shopify renders the real product page and cart. */
 export interface StorefrontHostPreviewProps {
   productName: string;
   savedDesigns: readonly Design[];
-  completion: { operation: "added" | "updated"; designId: string } | null;
+  completion: { operation: 'added' | 'updated'; designId: string } | null;
   hasDraft: boolean;
   editing: string | null;
   switchingDesign: string | null;
@@ -21,12 +21,8 @@ export interface StorefrontHostPreviewProps {
 
 /** Never embedded in a merchant's theme or presented as an Insignia cart. */
 export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
-  const [selectedId, setSelectedId] = useState(
-    props.editing ?? props.savedDesigns[0]?.id ?? "",
-  );
-  const selected =
-    props.savedDesigns.find((design) => design.id === selectedId) ??
-    props.savedDesigns[0];
+  const [selectedId, setSelectedId] = useState(props.editing ?? props.savedDesigns[0]?.id ?? '');
+  const selected = props.savedDesigns.find((design) => design.id === selectedId) ?? props.savedDesigns[0];
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   useEffect(() => {
@@ -34,7 +30,7 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
     else dialog.current?.close();
   }, [props.switchingDesign]);
   useEffect(() => {
-    document.getElementById("host-personalise")?.focus({ preventScroll: true });
+    document.getElementById('host-personalise')?.focus({ preventScroll: true });
   }, []);
   return (
     <main className="storefront-host-preview">
@@ -44,15 +40,12 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
       </header>
       <h1>Shopify host preview</h1>
       <p>
-        The Insignia customizer is closed. In a connected store, the customer is
-        back on Shopify’s product page or cart.
+        The Insignia customizer is closed. In a connected store, the customer is back on Shopify’s product page or cart.
       </p>
       <p>This local preview does not change a Shopify cart.</p>
       {props.completion && (
         <p role="status" className="host-preview-result">
-          {props.completion.operation === "added"
-            ? "Added to cart"
-            : "Cart updated"}{" "}
+          {props.completion.operation === 'added' ? 'Added to cart' : 'Cart updated'}{' '}
           <span>— simulated host result</span>
         </p>
       )}
@@ -63,9 +56,7 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
       >
         Personalise
       </button>
-      {props.hasDraft && (
-        <small>The unfinished preview design will resume.</small>
-      )}
+      {props.hasDraft && <small>The unfinished preview design will resume.</small>}
       <section aria-label="Developer preview controls">
         <h2>Preview controls</h2>
         <p>{props.productName}</p>
@@ -75,7 +66,7 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
               Saved design preview
               <select
                 aria-label="Saved design preview"
-                value={selected?.id ?? ""}
+                value={selected?.id ?? ''}
                 onChange={(event) => setSelectedId(event.currentTarget.value)}
               >
                 {props.savedDesigns.map((design, index) => (
@@ -85,10 +76,7 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
                 ))}
               </select>
             </label>
-            <button
-              className="secondary-button"
-              onClick={() => selected && props.onEdit(selected)}
-            >
+            <button className="secondary-button" onClick={() => selected && props.onEdit(selected)}>
               Open saved design
             </button>
           </>
@@ -97,17 +85,9 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
           Start a new design
         </button>
       </section>
-      <dialog
-        ref={dialog}
-        className="host-preview-switch"
-        aria-labelledby={title}
-        onCancel={props.onCancelSwitch}
-      >
+      <dialog ref={dialog} className="host-preview-switch" aria-labelledby={title} onCancel={props.onCancelSwitch}>
         <h2 id={title}>Discard changes?</h2>
-        <p>
-          Discard your changes to edit another design. Items already in your
-          cart won’t change.
-        </p>
+        <p>Discard your changes to edit another design. Items already in your cart won’t change.</p>
         <div>
           <button className="secondary-button" onClick={props.onCancelSwitch}>
             Cancel

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useId, useRef } from 'preact/hooks';
+import { useId, useLayoutEffect, useRef } from 'preact/hooks';
 import { useLocale } from './customer-locale';
 import './design-switch.css';
 
