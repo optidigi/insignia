@@ -234,3 +234,16 @@ test('#1015: a confirmed refresh can expire while the request exchanges its onli
   assert.equal((await second)?.actor.canEdit, true);
   assert.deepEqual(session.reads, { inline: 2, background: 1 });
 });
+
+test('#1015: an uninstall during a new grant exchange requires an inline installation read', async () => {
+  const { session, confirmation, second, exchange } = await pollDuringRefresh({ newSession: true });
+  assert.ok(exchange);
+  await session.finishRefresh();
+  confirmation.confirm(true);
+  await exchange.started;
+  session.setInlineInstallation({ ...installation, active: false });
+  exchange.finish();
+
+  assert.equal(await second, null);
+  assert.deepEqual(session.reads, { inline: 2, background: 1 });
+});

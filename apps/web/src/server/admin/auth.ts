@@ -522,11 +522,11 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       return null;
     }
     diagnostic(reusedGrant ? 'ONLINE_GRANT_REUSED_SUCCEEDED' : 'ONLINE_EXCHANGE_SUCCEEDED');
-    if (confirmedRefresh !== undefined) {
+    // Starting or joining an exchange adds a wait during which the installation can change.
+    // Keep the inline read in that case, even if the earlier refresh is still cached.
+    if (reusedGrant && confirmedRefresh !== undefined) {
       const refreshed = cache?.installations.get(identity.shop);
       if (refreshed?.refreshedFrom === confirmedRefresh) {
-        // The durable fence matched this exact installation. Any grant exchange has now finished,
-        // so check that the refresh still owns the cache entry and is within its original window.
         const age = now() - refreshed.observedAtMs;
         if (age >= 0 && age < ADMIN_INSTALLATION_REUSE_MS) {
           reusedObservation = refreshed;
