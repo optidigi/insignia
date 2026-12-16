@@ -1,7 +1,7 @@
 /**
  * Read-only production promote check. Given a commit, prints a checklist and the exact pins to set in infra
  * `apps/insignia/prod.env`. It never writes anything and never connects to a database: the
- * production ledger is the operator-supplied output of a read-only query. Exits 1 on any mismatch.
+ * production ledger and queue version are operator-supplied read-only query outputs. Exits 1 on any mismatch.
  * Usage: deployment/m5-runtime/README.md, "Promote to production".
  */
 import { execFileSync } from 'node:child_process';
@@ -38,12 +38,31 @@ export function parseLedger(text: string): string[] {
   return lines;
 }
 
+/** Exactly one non-null row from `psql -X -At -c 'SELECT version FROM pgboss.version'`. */
+export function parseQueueVersion(text: string): number {
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  const version = lines[0];
+  if (lines.length !== 1 || !version || !/^[1-9][0-9]{0,9}$/.test(version) || Number(version) > 2147483647)
+    throw new Error('Expected one queue version: run the query with psql -X -At');
+  return Number(version);
+}
+
+/** Match the exact schema enforced at startup, readiness and fault recovery by this commit. */
+export function commitQueueSchemaVersion(source: string): number {
+  const match = /^export const QUEUE_SCHEMA_VERSION = ([0-9]+);$/m.exec(source);
+  if (!match?.[1]) throw new Error('Expected QUEUE_SCHEMA_VERSION in apps/worker/src/queue-contract.ts');
+  return parseQueueVersion(match[1]);
+}
+
 export function checkPromotion(input: {
   commit: string;
   /** File names in packages/database/migrations at the commit. */
   migrations: string[];
   /** Applied production versions. */
   ledger: string[];
+  queueSchemaVersion: number;
+  queueVersion: number;
   releaseProfile: string;
   /** INSIGNIA_EUR_NL_QUALIFICATION as it will be set; empty means EUR is off. */
   eurQualification: string;
@@ -86,6 +105,12 @@ export function checkPromotion(input: {
     label: 'production ledger',
     ok: !ledgerDetails.length,
     details: ledgerDetails.length ? ledgerDetails : [`${applied.size} applied, equal to the commit's migrations`],
+  });
+
+  checks.push({
+    label: 'production queue schema',
+    ok: input.queueVersion === input.queueSchemaVersion,
+    details: [`production has ${input.queueVersion}, this commit requires ${input.queueSchemaVersion}`],
   });
 
   let profile: ReturnType<typeof resolveRuntimeReleaseProfile> | undefined;
@@ -264,16 +289,18 @@ async function main() {
       'release-profile': { type: 'string' },
       'eur-qualification': { type: 'string' },
       ledger: { type: 'string' },
+      'queue-version': { type: 'string' },
     },
   });
   const commit = values.commit ?? '';
   const usage =
-    'Usage: node scripts/release/promote-check.mts --commit <40-hex sha> --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification <INSIGNIA_EUR_NL_QUALIFICATION or ""> --ledger <file or - for stdin>';
+    'Usage: node scripts/release/promote-check.mts --commit <40-hex sha> --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification <INSIGNIA_EUR_NL_QUALIFICATION or ""> --ledger <file or - for stdin> --queue-version <file>';
   if (
     !/^[0-9a-f]{40}$/.test(commit) ||
     values['release-profile'] === undefined ||
     values['eur-qualification'] === undefined ||
-    values.ledger === undefined
+    values.ledger === undefined ||
+    values['queue-version'] === undefined
   ) {
     console.error(usage);
     process.exit(2);
@@ -293,6 +320,8 @@ async function main() {
     .map((path) => path.slice(path.lastIndexOf('/') + 1))
     .filter((name) => /^[0-9]+_.*\.sql$/.test(name));
   const ledger = parseLedger(readFileSync(values.ledger === '-' ? 0 : values.ledger, 'utf8'));
+  const queueVersion = parseQueueVersion(readFileSync(values['queue-version'], 'utf8'));
+  const queueSchemaVersion = commitQueueSchemaVersion(git('show', `${commit}:apps/worker/src/queue-contract.ts`));
   const registry = readRegistry({ token: process.env.GHCR_TOKEN });
   const images = new Map<ImageName, string>();
   for (const name of IMAGES) {
@@ -306,6 +335,8 @@ async function main() {
     commit,
     migrations,
     ledger,
+    queueSchemaVersion,
+    queueVersion,
     releaseProfile: values['release-profile'],
     eurQualification: values['eur-qualification'],
     images,

@@ -204,7 +204,7 @@ Rollback: release the previous commit; old images ignore the columns, so the mig
 - Step 4 dry run: `migrate 85 20261215000100 --dry-run`; the row above `(1 row)` must still show `85 | 20261215000100`.
 - Step 5 apply: `migrate 85 20261215000100`; the row above `(1 row)` must show `86 | 20261215000200`.
 - Step 6 read back: use the query below. Until `:stable` moves, the running worker logs one expected level-40 `schema_ledger_drift` line with `unexpectedVersions: ["20261215000200"]`; the new worker logs none.
-- Step 7: gate the release on the new ledger: read the production ledger again ([Promote to production](#promote-to-production), step 1) and run `promote-check.mts --commit <commit> ... --ledger ~/prod-ledger.txt` against it; release only when it passes. Web and worker run this code; the release verifier and inspector are unaffected.
+- At step 7, refresh the production ledger and queue version readbacks and rerun the [promote check](#promote-to-production). Release only when it passes.
 
 The migration adds two indexes and nothing else: `purchase_orders_order_list` serves the date-sorted orders list, its cursor and the Home statistics window; `artwork_tenant_retained` serves the retained-bytes sum in upload admission. Both are built without `CONCURRENTLY`, because the guarded migrator runs each file in one transaction: each briefly blocks writes to its table (`purchase_orders` by order ingestion, `artwork_assets` by uploads and inspection) while it builds. No row, column, function or grant changes. The `digest|relations` line of [state.sql](privacy-apply-2026-12/state.sql) (line 36) and [readback.sql](privacy-apply-2026-12/readback.sql) (line 8) changes, because it lists every relation in `public`, indexes included; the function, column, membership and schema digests stay unchanged, and no privilege changes. Running images work with or without the indexes; new images are correct without them, only slower on large shops. Read back, as the schema owner:
 ```sql
@@ -302,7 +302,7 @@ Production, with the [migrator](#apply-a-migration-through-the-guarded-schema-ow
    SQL
    ```
    Until `:stable` moves, the running worker logs one expected level-40 `schema_ledger_drift` line with `unexpectedVersions: ["20261213000100"]` (applied, not in its image); it does not repeat while the drift is unchanged, and the new worker logs none. Any other level 40/50 line counts against the read-back as usual.
-7. Gate the release on the new ledger. A manual release (`release.yml`) re-tags images and never checks the ledger, so read the production ledger again ([Promote to production](#promote-to-production), step 1) and run `promote-check.mts --commit <commit> ... --ledger ~/prod-ledger.txt` against it. Release only when it passes.
+7. Gate the release on the new ledger. A manual release (`release.yml`) re-tags images, so refresh the production ledger and queue version readbacks and rerun the [promote check](#promote-to-production) first. Release only when it passes.
 
 Rollback: release the previous commit; old images ignore the column, so the migration can stay (the old worker then logs the same `schema_ledger_drift` line). A row the old images refresh keeps a stale stamp; if the new images return within the hour, a 401 on that version can mark the credential `reauth-required` one refresh early, which the merchant's next admin session recovers. Migrate 83 down through the guarded schema owner only after the old images are back; it drops the column and with it the forced-refresh records, nothing else.
 
@@ -611,15 +611,18 @@ Production follows `:stable`. Agents may move it to a staging-verified commit on
 - all six `sha-<commit>` images exist in GHCR;
 - the verifier image's code manifest can be read;
 - the production ledger has exactly the commit's migrations, and lists any missing ones in the order to apply them;
+- the production queue reports exactly one version and it matches the schema required by that commit's web and worker;
 - the release profile exists in the commit and belongs to the production app;
 - web's startup parser accepts the EUR value, and its `activeVersionRef` and `functionsSourceCommit` match that profile ([#792](https://github.com/optidigi/insignia/issues/792)).
 
 When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VERIFIER_MANIFEST_SHA256` is derived the same way as the infra tracker's `DERIVE` line. It exits 1 and lists every mismatch otherwise.
 
-1. On the production host, read the ledger in a read-only session and copy `prod-ledger.txt` to where you run step 2:
+1. On the production host, read the application ledger and queue version in read-only sessions. Copy both files to where you run step 2.
    ```sh
    docker exec -e PGOPTIONS='-c default_transaction_read_only=on' insignia-prod-db-1 \
-     psql -X -At -U insignia -d insignia -c 'SELECT version FROM schema_migrations ORDER BY version' > ~/prod-ledger.txt
+     psql -X -At -v ON_ERROR_STOP=1 -U insignia -d insignia -c 'SELECT version FROM schema_migrations ORDER BY version' > ~/prod-ledger.txt
+   docker exec -e PGOPTIONS='-c default_transaction_read_only=on' insignia-prod-db-1 \
+     psql -X -At -v ON_ERROR_STOP=1 -U insignia -d insignia -c 'SELECT version FROM pgboss.version' > ~/prod-queue-version.txt
    ```
 2. Run the check from a clean checkout of the commit (it refuses any other `HEAD`). It reuses web's EUR parser, so build web's packages first. App images are private, so `GHCR_TOKEN` is a GitHub token with only `read:packages`:
    ```sh
@@ -627,9 +630,9 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
    corepack pnpm install --frozen-lockfile && corepack pnpm --filter '@insignia/web^...' build
    GHCR_TOKEN=$(cat <read-only-token-file>) node scripts/release/promote-check.mts --commit <commit> \
      --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification '<INSIGNIA_EUR_NL_QUALIFICATION, or "" for EUR off>' \
-     --ledger ~/prod-ledger.txt
+     --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt
    ```
-3. Apply any missing migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. A production migration needs the owner's go. Then run the check again.
+3. Apply any missing application migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. A production migration needs the owner's go. If the queue version differs, hold promotion and use the [queue runbook](pg-boss-48.md). Refresh both readbacks before rerunning the check.
 4. Set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
 5. Verify production after the release: read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Activating a new production Shopify version needs the owner's go ([Activate a production Shopify version](#activate-a-production-shopify-version)).
 
