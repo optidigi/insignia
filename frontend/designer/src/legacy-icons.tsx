@@ -8,13 +8,13 @@
  * always means adding a component here, never installing a package.
  */
 
-import type { CSSProperties, SVGAttributes } from "preact";
+import type { CSSProperties, SVGAttributes } from 'preact';
 
 type IconProps = {
   size?: number;
   style?: CSSProperties;
   className?: string;
-} & Omit<SVGAttributes<SVGSVGElement>, "size" | "style" | "className">;
+} & Omit<SVGAttributes<SVGSVGElement>, 'size' | 'style' | 'className'>;
 
 const DEFAULT_SIZE = 18;
 
@@ -22,13 +22,13 @@ function svgBase({ size = DEFAULT_SIZE, ...rest }: IconProps) {
   return {
     width: size,
     height: size,
-    viewBox: "0 0 24 24",
-    fill: "none" as const,
-    stroke: "currentColor",
-    "stroke-width": 2,
-    "stroke-linecap": "round" as const,
-    "stroke-linejoin": "round" as const,
-    "aria-hidden": true as const,
+    viewBox: '0 0 24 24',
+    fill: 'none' as const,
+    stroke: 'currentColor',
+    'stroke-width': 2,
+    'stroke-linecap': 'round' as const,
+    'stroke-linejoin': 'round' as const,
+    'aria-hidden': true as const,
     ...rest,
   };
 }

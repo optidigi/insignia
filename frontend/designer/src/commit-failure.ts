@@ -49,12 +49,7 @@ export type CommitFailure =
  * `edit-design` to the Design step, and `close` uses the usual close flow, which keeps the design.
  */
 export type CommitFailureAction =
-  | 'retry-review'
-  | 'retry-add'
-  | 'edit-quantities'
-  | 'replace-artwork'
-  | 'edit-design'
-  | 'close';
+  'retry-review' | 'retry-add' | 'edit-quantities' | 'replace-artwork' | 'edit-design' | 'close';
 
 /** A failed port call's cause. A code outside the whitelist, or none, is `unknown`. */
 export function commitFailure(
@@ -72,23 +67,36 @@ export function commitFailure(
           : undone === 'unconfirmed'
             ? { cause: 'cart-unconfirmed', preparation }
             : { cause: stock ? 'cart-rejected-stock' : 'cart-rejected', preparation, ...(detail ? { detail } : {}) };
-    case 'CART_BUSY': return preparation ? { cause: 'unknown', preparation } : { cause: 'cart-busy', preparation };
-    case 'CAPACITY_EXCEEDED': return { cause: reason === 'CART_LINES' ? 'cart-lines' : 'capacity', preparation };
-    case 'SESSION_RATE_LIMITED': return { cause: 'session-limited', preparation, ...wait };
+    case 'CART_BUSY':
+      return preparation ? { cause: 'unknown', preparation } : { cause: 'cart-busy', preparation };
+    case 'CAPACITY_EXCEEDED':
+      return { cause: reason === 'CART_LINES' ? 'cart-lines' : 'capacity', preparation };
+    case 'SESSION_RATE_LIMITED':
+      return { cause: 'session-limited', preparation, ...wait };
     case 'RATE_LIMITED':
       return reason === 'SESSION_QUOTA'
         ? { cause: 'session-quota', preparation }
         : { cause: 'rate-limited', preparation, ...wait, waiting: !!retryAfter };
-    case 'BUSY': return { cause: 'busy', preparation, ...wait, waiting: !!retryAfter };
-    case 'REVIEW_REQUIRED': return { cause: 'review-required', preparation };
-    case 'ARTWORK_EXPIRED': return { cause: 'artwork-expired', preparation };
-    case 'POSITION_INVALID': return { cause: 'position-invalid', preparation };
-    case 'PRODUCT_UNAVAILABLE': return { cause: 'product-unavailable', preparation };
-    case 'UNSUPPORTED_MARKET': return { cause: 'unsupported-market', preparation };
-    case 'COUNTRY_REQUIRED': return { cause: 'country-required', preparation };
-    case 'ENTITLEMENT_DENIED': return { cause: 'entitlement-denied', preparation };
-    case 'UNAVAILABLE': return { cause: 'unavailable', preparation };
-    default: return { cause: 'unknown', preparation };
+    case 'BUSY':
+      return { cause: 'busy', preparation, ...wait, waiting: !!retryAfter };
+    case 'REVIEW_REQUIRED':
+      return { cause: 'review-required', preparation };
+    case 'ARTWORK_EXPIRED':
+      return { cause: 'artwork-expired', preparation };
+    case 'POSITION_INVALID':
+      return { cause: 'position-invalid', preparation };
+    case 'PRODUCT_UNAVAILABLE':
+      return { cause: 'product-unavailable', preparation };
+    case 'UNSUPPORTED_MARKET':
+      return { cause: 'unsupported-market', preparation };
+    case 'COUNTRY_REQUIRED':
+      return { cause: 'country-required', preparation };
+    case 'ENTITLEMENT_DENIED':
+      return { cause: 'entitlement-denied', preparation };
+    case 'UNAVAILABLE':
+      return { cause: 'unavailable', preparation };
+    default:
+      return { cause: 'unknown', preparation };
   }
 }
 
@@ -112,8 +120,10 @@ export function commitFailureView(
           ? customerMessage('common:summary.unavailable')
           : customerMessage('customer:recovery.cartCommitFailed'),
       );
-    case 'unavailable': return view(customerMessage('customer:recovery.unavailable'));
-    case 'busy': return { ...view(customerMessage('customer:recovery.busy')), waiting: failure.waiting };
+    case 'unavailable':
+      return view(customerMessage('customer:recovery.unavailable'));
+    case 'busy':
+      return { ...view(customerMessage('customer:recovery.busy')), waiting: failure.waiting };
     case 'rate-limited':
       return {
         ...view(
@@ -123,17 +133,23 @@ export function commitFailureView(
         ),
         waiting: failure.waiting,
       };
-    case 'cart-busy': return view(customerMessage('customer:recovery.cartBusy'));
-    case 'review-required': return view(customerMessage('customer:recovery.reviewRequired'));
-    case 'cart-undone-stock': return view(customerMessage('customer:recovery.cartUndoneStock'));
-    case 'cart-unconfirmed': return view(customerMessage('customer:recovery.cartUnconfirmed'));
+    case 'cart-busy':
+      return view(customerMessage('customer:recovery.cartBusy'));
+    case 'review-required':
+      return view(customerMessage('customer:recovery.reviewRequired'));
+    case 'cart-undone-stock':
+      return view(customerMessage('customer:recovery.cartUndoneStock'));
+    case 'cart-unconfirmed':
+      return view(customerMessage('customer:recovery.cartUnconfirmed'));
     case 'cart-rejected':
     case 'cart-rejected-stock':
       // Review and Add to cart prepare afresh after a refusal.
       return {
         ...view(
           customerMessage(
-            failure.cause === 'cart-rejected-stock' ? 'customer:recovery.cartRejectedStock' : 'customer:recovery.cartRejected',
+            failure.cause === 'cart-rejected-stock'
+              ? 'customer:recovery.cartRejectedStock'
+              : 'customer:recovery.cartRejected',
           ),
         ),
         ...(failure.detail ? { detail: failure.detail } : {}),
@@ -146,13 +162,20 @@ export function commitFailureView(
         }),
         'edit-quantities',
       );
-    case 'cart-lines': return view(customerMessage('customer:recovery.cartLineLimit'), 'edit-quantities');
-    case 'artwork-expired': return view(customerMessage('customer:recovery.artworkExpired'), 'replace-artwork');
-    case 'position-invalid': return view(customerMessage('customer:recovery.positionInvalid'), 'edit-design');
-    case 'product-unavailable': return view(customerMessage('customer:recovery.productUnavailable'), 'close');
-    case 'unsupported-market': return view(customerMessage('customer:recovery.unsupportedMarket'), 'close');
-    case 'country-required': return view(customerMessage('customer:recovery.countryRequired'), 'close');
-    case 'entitlement-denied': return view(customerMessage('customer:recovery.entitlementDenied'), 'close');
+    case 'cart-lines':
+      return view(customerMessage('customer:recovery.cartLineLimit'), 'edit-quantities');
+    case 'artwork-expired':
+      return view(customerMessage('customer:recovery.artworkExpired'), 'replace-artwork');
+    case 'position-invalid':
+      return view(customerMessage('customer:recovery.positionInvalid'), 'edit-design');
+    case 'product-unavailable':
+      return view(customerMessage('customer:recovery.productUnavailable'), 'close');
+    case 'unsupported-market':
+      return view(customerMessage('customer:recovery.unsupportedMarket'), 'close');
+    case 'country-required':
+      return view(customerMessage('customer:recovery.countryRequired'), 'close');
+    case 'entitlement-denied':
+      return view(customerMessage('customer:recovery.entitlementDenied'), 'close');
     // Neither a retry nor another file helps until the visitor window admits a new session (#348). Without
     // Retry-After the one-hour window is the longest wait, as for an upload.
     case 'session-limited':
@@ -161,6 +184,7 @@ export function commitFailureView(
         'close',
       );
     // The session's own lifetime quota: neither Retry nor a new file helps until it expires (#371).
-    case 'session-quota': return view(customerMessage('customer:recovery.sessionQuota'), 'close');
+    case 'session-quota':
+      return view(customerMessage('customer:recovery.sessionQuota'), 'close');
   }
 }

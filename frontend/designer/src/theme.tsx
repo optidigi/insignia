@@ -1,8 +1,15 @@
-import { useEffect, useState } from "preact/hooks";
-import { IconMoon, IconSun } from "./legacy-icons";
-import { useLocale } from "./customer-locale";
+import { useEffect, useState } from 'preact/hooks';
+import { IconMoon, IconSun } from './legacy-icons';
+import { useLocale } from './customer-locale';
 
-import { type Theme, themePreferenceKey as preferenceKey, parseThemePreference as parsePreference, readThemePreference as readPreference, resolveThemePreference } from './theme-preference';
+import {
+  parseThemePreference as parsePreference,
+  themePreferenceKey as preferenceKey,
+  readThemePreference as readPreference,
+  resolveThemePreference,
+  type Theme,
+} from './theme-preference';
+
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const listeners = new Set<() => void>();
 
@@ -16,7 +23,7 @@ function updateTheme() {
   document.documentElement.style.colorScheme = next;
   document
     .querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    ?.setAttribute("content", next === "dark" ? "#212121" : "#ffffff");
+    ?.setAttribute('content', next === 'dark' ? '#212121' : '#ffffff');
   if (next === resolvedTheme) return;
   resolvedTheme = next;
   listeners.forEach((listener) => listener());
@@ -29,15 +36,15 @@ function onStorage(event: StorageEvent) {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
-    media.addEventListener("change", updateTheme);
-    window.addEventListener("storage", onStorage);
+    media.addEventListener('change', updateTheme);
+    window.addEventListener('storage', onStorage);
     updateTheme();
   }
   return () => {
     listeners.delete(listener);
     if (!listeners.size) {
-      media.removeEventListener("change", updateTheme);
-      window.removeEventListener("storage", onStorage);
+      media.removeEventListener('change', updateTheme);
+      window.removeEventListener('storage', onStorage);
     }
   };
 }
@@ -66,17 +73,17 @@ export function ThemeControl() {
     update();
     return unsubscribe;
   }, []);
-  const dark = theme === "dark";
+  const dark = theme === 'dark';
   const Icon = dark ? IconMoon : IconSun;
   return (
     <button
       type="button"
       className="theme-control"
       role="switch"
-      aria-label={t("customer:theme.darkMode")}
+      aria-label={t('customer:theme.darkMode')}
       aria-checked={dark}
-      title={dark ? t("customer:theme.switchToLight") : t("customer:theme.switchToDark")}
-      onClick={() => chooseTheme(dark ? "light" : "dark")}
+      title={dark ? t('customer:theme.switchToLight') : t('customer:theme.switchToDark')}
+      onClick={() => chooseTheme(dark ? 'light' : 'dark')}
     >
       <Icon size={20} aria-hidden="true" />
     </button>

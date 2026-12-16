@@ -42,13 +42,7 @@
       "images": {
         "front": "/shirt-black-front.jpg"
       },
-      "availableSizeIds": [
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl"
-      ]
+      "availableSizeIds": ["s", "m", "l", "xl", "2xl"]
     }
   ],
   "views": [
@@ -67,17 +61,9 @@
       "y": 28,
       "width": 10,
       "price": 650,
-      "dimensions": [
-        10,
-        12
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print"
-      ]
+      "dimensions": [10, 12],
+      "sizePrices": [0, 200],
+      "methodIds": ["print"]
     },
     {
       "id": "front",
@@ -87,19 +73,9 @@
       "y": 40,
       "width": 15,
       "price": 1100,
-      "dimensions": [
-        15,
-        21,
-        28
-      ],
-      "sizePrices": [
-        0,
-        250,
-        500
-      ],
-      "methodIds": [
-        "print"
-      ]
+      "dimensions": [15, 21, 28],
+      "sizePrices": [0, 250, 500],
+      "methodIds": ["print"]
     }
   ],
   "methods": [
