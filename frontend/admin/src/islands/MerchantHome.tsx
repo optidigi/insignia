@@ -773,9 +773,10 @@ export default function MerchantHome({
 
   const tasks = model.orders.state === 'ready' ? model.orders.tasks.slice(0, 3) : [];
   const showConfigure =
-    model.products.state === 'ready' &&
+    (model.products.state === 'ready' || (model.products.state === 'loading' && hasOrders)) &&
     model.products.canConfigure &&
     !productSetupMissing &&
+    model.orders.state !== 'loading' &&
     !knownNoOrders &&
     tasks.length === 0;
   const canTestProduct =

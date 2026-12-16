@@ -109,6 +109,7 @@ async function openMerchantPage(
     billing?: Record<string, unknown> | 'fail';
     /** The setup-status read names a new store's Function wait (spec §6.2). */
     storePreparingUntil?: string;
+    beforeNavigate?: (page: Page) => Promise<void>;
   },
 ): Promise<Page> {
   const { source, server, browser } = await browserFixture(t);
@@ -192,6 +193,7 @@ async function openMerchantPage(
     await page.route(/\/api\/(admin|purchases)\//, (route) =>
       route.fulfill({ status: 403, json: { error: 'Read permission required' } }),
     );
+  await scenario.beforeNavigate?.(page);
   await page.goto(`${server.base}${path}${scenario.locale ? `?locale=${scenario.locale}` : ''}`);
   return page;
 }
@@ -452,6 +454,128 @@ test('Home reads publication from the database-only setup status and never pages
     [],
     'no filtered catalog read',
   );
+});
+
+const configureProduct = (page: Page) =>
+  page.locator('s-button[slot="primary-action"]', { hasText: 'Configure product' });
+
+test('Home offers Configure a product before setup status for a store with orders and a current plan', {
+  timeout: 30000,
+}, async (t) => {
+  const setupRequested = Promise.withResolvers<void>();
+  const releaseSetup = Promise.withResolvers<void>();
+  const releaseBilling = Promise.withResolvers<void>();
+  t.after(() => {
+    releaseSetup.resolve();
+    releaseBilling.resolve();
+  });
+  const productReads: string[] = [];
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'draft',
+    orders: 'test-only',
+    beforeNavigate: async (page) => {
+      page.on('request', (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === '/api/admin/products' || url.pathname === '/api/admin/setup-status')
+          productReads.push(url.pathname + url.search);
+      });
+      await page.route(/\/api\/admin\/setup-status$/, async (route) => {
+        setupRequested.resolve();
+        await releaseSetup.promise;
+        await route.fulfill({ json: { hasPublishedProduct: true } });
+      });
+      await page.route(/\/api\/admin\/billing$/, async (route) => {
+        await releaseBilling.promise;
+        await route.fulfill({ json: { newActionsAllowed: true } });
+      });
+    },
+  });
+  await setupRequested.promise;
+  await page.getByText('Purchased shirt', { exact: true }).waitFor();
+  const configure = configureProduct(page);
+  assert.equal(await configure.count(), 0, 'billing is still unknown');
+
+  releaseBilling.resolve();
+  // The embedded fixture exposes the page's action slot. Shopify renders that action in its host header.
+  await configure.waitFor({ state: 'attached', timeout: 2000 });
+  assert.equal(await configure.getAttribute('href'), '/admin/products');
+  assert.equal(await page.getByRole('heading', { name: 'Setup guide complete' }).count(), 0);
+
+  releaseSetup.resolve();
+  await page.getByRole('heading', { name: 'Setup guide complete' }).waitFor();
+  assert.equal(await configure.count(), 1);
+  assert.deepEqual(productReads, ['/api/admin/products', '/api/admin/setup-status']);
+  await page.close();
+});
+
+test('Home waits for orders and drops earlier plan eligibility when the merchant returns', {
+  timeout: 30000,
+}, async (t) => {
+  const setupRequested = Promise.withResolvers<void>();
+  const releaseFirstSetup = Promise.withResolvers<void>();
+  const firstSetupFinished = Promise.withResolvers<void>();
+  const releaseOrders = Promise.withResolvers<void>();
+  const releaseRefreshedBilling = Promise.withResolvers<void>();
+  t.after(() => {
+    releaseFirstSetup.resolve();
+    releaseOrders.resolve();
+    releaseRefreshedBilling.resolve();
+  });
+  let firstSetup = true;
+  let firstBilling = true;
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'draft',
+    orders: 'test-only',
+    beforeNavigate: async (page) => {
+      await page.route(/\/api\/purchases\/v1\?/, async (route) => {
+        await releaseOrders.promise;
+        await route.fallback();
+      });
+      await page.route(/\/api\/admin\/setup-status$/, async (route) => {
+        if (firstSetup) {
+          firstSetup = false;
+          setupRequested.resolve();
+          await releaseFirstSetup.promise;
+          // The client has aborted this request by the time the older answer arrives.
+          await route.fulfill({ json: { hasPublishedProduct: true } }).catch(() => undefined);
+          firstSetupFinished.resolve();
+        } else {
+          await route.fulfill({ json: { hasPublishedProduct: false } });
+        }
+      });
+      await page.route(/\/api\/admin\/billing$/, async (route) => {
+        if (firstBilling) {
+          firstBilling = false;
+          await route.fallback();
+        } else {
+          await releaseRefreshedBilling.promise;
+          await route.fulfill({ json: { newActionsAllowed: false } });
+        }
+      });
+    },
+  });
+  await setupRequested.promise;
+  await billingAnswered(page);
+  const configure = configureProduct(page);
+  assert.equal(await configure.count(), 0, 'orders are still pending');
+  releaseOrders.resolve();
+  await configure.waitFor({ state: 'attached' });
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await page.getByText('2 of 3 complete', { exact: true }).waitFor();
+  assert.equal(await configure.count(), 0, 'the previous plan cannot authorize an action during refresh');
+  releaseRefreshedBilling.resolve();
+  await page.getByText('Review your plan', { exact: true }).waitFor();
+  releaseFirstSetup.resolve();
+  await firstSetupFinished.promise;
+  assert.equal(await page.getByText('2 of 3 complete', { exact: true }).count(), 1);
+  assert.equal(await configure.count(), 0, 'the current plan is restricted');
+  await page.close();
 });
 
 test('an unanswered setup status never ticks the product step beyond what the first page proves', {

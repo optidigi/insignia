@@ -49,7 +49,8 @@ function MerchantHomeContainer() {
     published,
     orders.state === 'ready' && orders.items.length > 0,
   );
-  const [restrictedPlan, setRestrictedPlan] = useState(false);
+  const [newActionsAllowed, setNewActionsAllowed] = useState<boolean>();
+  const restrictedPlan = newActionsAllowed === false;
   const [planSelectionUrl, setPlanSelectionUrl] = useState<string | null>(null);
   const [sessionLost, setSessionLost] = useState(false);
   const [statistics, setStatistics] = useState<HomeStatistics | undefined>({ state: 'loading' });
@@ -81,6 +82,8 @@ function MerchantHomeContainer() {
       );
       if (!mounted.current || controller.signal.aborted) return;
       if (panel === 'products') {
+        const { hasPublishedProduct: firstPage, ...ready } = homeProductsFromResponse(value);
+        if (ready.catalog === 'configured') setProducts({ state: 'loading', catalog: 'configured' });
         // The default list is one page; Insignia's database alone says whether any product is published.
         let anyPublished: boolean | undefined;
         try {
@@ -93,7 +96,6 @@ function MerchantHomeContainer() {
           /* An unanswered read leaves publication to what the first page proves; unknown never ticks the step. */
         }
         if (!mounted.current || controller.signal.aborted) return;
-        const { hasPublishedProduct: firstPage, ...ready } = homeProductsFromResponse(value);
         const publication = anyPublished ?? firstPage;
         setProducts(publication === undefined ? ready : { ...ready, hasPublishedProduct: publication });
         setPublished(publication === true);
@@ -180,6 +182,8 @@ function MerchantHomeContainer() {
       billingController?.abort();
       const current = new AbortController();
       billingController = current;
+      // Revoke the previous positive observation while the new plan read is pending.
+      setNewActionsAllowed((allowed) => (allowed === true ? undefined : allowed));
       try {
         const value = await authenticatedJson<unknown>('/api/admin/billing', { signal: current.signal });
         if (!mounted.current || current.signal.aborted) return;
@@ -189,7 +193,7 @@ function MerchantHomeContainer() {
           'newActionsAllowed' in value &&
           typeof value.newActionsAllowed === 'boolean'
         )
-          setRestrictedPlan(!value.newActionsAllowed);
+          setNewActionsAllowed(value.newActionsAllowed);
         // Managed pricing: a store definitively without a plan goes to Shopify's plan selection once per
         // session. The plan banner stays as the fallback if the navigation is blocked or the merchant returns.
         const planSelection = planSelectionTarget(value);
@@ -276,7 +280,10 @@ function MerchantHomeContainer() {
         : { state: 'unavailable', reason: 'permission', reopenHref: '/admin/settings/permissions' }
       : {
           state: 'ready',
-          products: products.state === 'ready' ? { ...products, canConfigure: !restrictedPlan } : products,
+          products:
+            products.state === 'ready' || (products.state === 'loading' && products.catalog === 'configured')
+              ? { ...products, canConfigure: newActionsAllowed === true }
+              : products,
           orders,
           ...(statistics ? { statistics } : {}),
           ...(storePreparingUntil ? { storePreparingUntil } : {}),
