@@ -134,8 +134,14 @@ export function adminAuthorityExpiry(
 }
 
 type Pending<T> = { value?: T; promise: Promise<T> };
-/** A verified installation observation. `refreshing`: it has started its one background refresh (#913). */
-type InstallationObservation = { installation: AdminInstallation; observedAtMs: number; refreshing?: boolean };
+/** A verified observation and the identity of its one background refresh (#913). A result carries
+ * `refreshedFrom` only if the refresh verified the same installation. */
+type InstallationObservation = {
+  installation: AdminInstallation;
+  observedAtMs: number;
+  refreshId?: symbol;
+  refreshedFrom?: symbol;
+};
 /** Process-local reuse of verified authentication facts. Bounded; oldest entries are evicted first. */
 export function createAdminAuthenticationCache<G extends OnlineAdminGrant = OnlineAdminGrant>(
   options: { maxGrants?: number; maxInstallations?: number } = {},
@@ -173,6 +179,7 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
       installation: AdminInstallation,
       observedAtMs: number,
       previous?: AdminInstallation,
+      refreshedFrom?: symbol,
     ) {
       previous = installations.get(shop)?.installation ?? previous;
       if (
@@ -181,9 +188,11 @@ export function createAdminAuthenticationCache<G extends OnlineAdminGrant = Onli
           previous.installationId !== installation.installationId ||
           previous.tenantShopId !== installation.tenantShopId ||
           previous.shopId !== installation.shopId)
-      )
+      ) {
         forgetShop(shop);
-      bounded(installations, shop, { installation, observedAtMs }, maxInstallations);
+        refreshedFrom = undefined;
+      }
+      bounded(installations, shop, { installation, observedAtMs, refreshedFrom }, maxInstallations);
     },
     /** One online exchange for `key`, started after any exchange already issuing for it: Shopify
      * revokes the session's previous online token on issuance (#480), so exchanges never overlap.
@@ -344,7 +353,8 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     const shop = observation.installation.shop;
     // Already replaced or dropped: a read would only repeat the reconciliation for nothing.
     if (cache.installations.get(shop) !== observation) return;
-    observation.refreshing = true;
+    const refreshId = Symbol();
+    observation.refreshId = refreshId;
     const startedAt = now();
     const durationMs = () => Math.max(0, now() - startedAt);
     // A port that throws synchronously must not fail the request that was already authorized.
@@ -360,7 +370,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
             diagnostic('INSTALLATION_REFRESH_AHEAD_REJECTED', { failureStage: rejection, durationMs: durationMs() });
             return;
           }
-          cache.rememberInstallation(shop, refreshed, startedAt, observation.installation);
+          cache.rememberInstallation(shop, refreshed, startedAt, observation.installation, refreshId);
           diagnostic('INSTALLATION_REFRESH_AHEAD_SUCCEEDED', { durationMs: durationMs() });
         },
         async (error: unknown) => {
@@ -440,18 +450,20 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     const reuse = !!cache && !!port.confirmInstallation && !options.fresh;
     let installation: AdminInstallation | undefined;
     let reusedObservation: InstallationObservation | undefined;
+    let confirmedRefresh: symbol | undefined;
     // Fresh requests read for themselves, but a changed installation still revokes reused grants.
     const previousObservation = cache && !recovery ? cache.installations.get(identity.shop) : undefined;
     if (reuse && !recovery) {
       const cached = previousObservation;
       if (cached && current - cached.observedAtMs < ADMIN_INSTALLATION_REUSE_MS && current >= cached.observedAtMs) {
+        const refreshId = cached.refreshId;
         const confirmed = await port.confirmInstallation!(cached.installation).catch(() => false);
-        if (cache.installations.get(identity.shop) === cached) {
-          if (confirmed) {
-            installation = cached.installation;
-            reusedObservation = cached;
-          } else cache.forgetShop(identity.shop);
-        }
+        const latest = cache.installations.get(identity.shop);
+        if (latest === cached) {
+          if (confirmed) reusedObservation = cached;
+          else cache.forgetShop(identity.shop);
+        } else if (confirmed) confirmedRefresh = refreshId;
+        installation = reusedObservation?.installation;
       } else if (cached) cache.installations.delete(identity.shop);
     }
     const grantKey = adminGrantKey(identity);
@@ -510,6 +522,18 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       return null;
     }
     diagnostic(reusedGrant ? 'ONLINE_GRANT_REUSED_SUCCEEDED' : 'ONLINE_EXCHANGE_SUCCEEDED');
+    if (confirmedRefresh !== undefined) {
+      const refreshed = cache?.installations.get(identity.shop);
+      if (refreshed?.refreshedFrom === confirmedRefresh) {
+        // The durable fence matched this exact installation. Any grant exchange has now finished,
+        // so check that the refresh still owns the cache entry and is within its original window.
+        const age = now() - refreshed.observedAtMs;
+        if (age >= 0 && age < ADMIN_INSTALLATION_REUSE_MS) {
+          reusedObservation = refreshed;
+          installation = refreshed.installation;
+        }
+      }
+    }
     const reusedInstallation = installation !== undefined;
     if (!installation) {
       // At most three reads: the first, one retry with its own grant for a waiter that joined
@@ -609,7 +633,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
       cache.rememberInstallation(identity.shop, installation, current, previousObservation?.installation);
     if (
       reusedObservation &&
-      !reusedObservation.refreshing &&
+      !reusedObservation.refreshId &&
       current - reusedObservation.observedAtMs >= ADMIN_INSTALLATION_REFRESH_AHEAD_MS
     )
       refreshAhead(cache!, reusedObservation, grant, grantKey);
