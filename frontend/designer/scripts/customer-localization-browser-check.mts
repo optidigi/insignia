@@ -334,7 +334,7 @@ test("Browse files keeps its visible name and follows the merchant upload descri
   } finally { await page.close(); }
 });
 
-test("the artwork dialog tabs through visible controls and reopens the file chooser after cancel", async () => {
+test("the artwork dialog tabs through visible controls and reopens the file chooser after cancel", { timeout: 30000 }, async (t) => {
   const page = await openFixture();
   try {
     const opener = page.locator(".artwork-choice");
@@ -358,6 +358,7 @@ test("the artwork dialog tabs through visible controls and reopens the file choo
 
     // Cancel in Chromium's chooser so the file input receives its native cancel event.
     const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.enable");
     await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true });
     await page.evaluate(() => {
       document.addEventListener("cancel", () => {
@@ -366,11 +367,20 @@ test("the artwork dialog tabs through visible controls and reopens the file choo
     });
     await page.keyboard.press("Space");
     await page.waitForFunction(() => document.body.dataset.chooserCanceled === "true");
-    await cdp.send("Page.setInterceptFileChooserDialog", { enabled: false });
-    await cdp.detach();
     assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
-    const [reopened] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
-    await reopened.setFiles({ name: "logo.txt", mimeType: "text/plain", buffer: Buffer.from("fixture") });
+    // Keep interception on the same connection and wait for Chromium to acknowledge the mode change.
+    await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true, cancel: false });
+    await Promise.all([
+      new Promise<void>((resolve, reject) => {
+        cdp.once("Page.fileChooserOpened", () => resolve());
+        t.signal.addEventListener("abort", () => reject(t.signal.reason), { once: true });
+      }),
+      page.keyboard.press("Enter"),
+    ]);
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: "logo.txt", mimeType: "text/plain", buffer: Buffer.from("fixture"),
+    });
+    await cdp.detach();
     const alert = dialog.getByRole("alert");
     await alert.waitFor();
     assert.equal(await alert.innerText(), "Choose a PNG, JPG or SVG image.");
