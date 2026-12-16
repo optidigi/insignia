@@ -38,6 +38,7 @@ export function resolveNativePurchaseQualification(input: {
       'prod-staging7-b9374691-20261213',
       'prod-staging6-3280e251-20261213',
       'prod-staging5-33e9328b-20261211',
+      'staging-insignia-staging-11-f6b20fe9',
       'staging-insignia-staging-10-bc27d511',
       'staging-insignia-staging-9-3b5f199e',
       'staging-insignia-staging-8-959c9972',
