@@ -18,19 +18,26 @@ The [v10 Lighthouse checks](#15-december-production-lighthouse-version-10) are c
 | 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The [29 November rehearsal](#independent-shopify-owner-rehearsal) is evidence for its own setup. |
 
 Earlier December feedback covered embedded launch under browser restrictions, order scopes and artwork
-selection. A fresh dev-store install passed. Observe the next fresh review-store install for the
-credential rejection tracked in [#790](https://github.com/Optidigi/insignia/issues/790).
+selection. A fresh dev-store install passed.
 
-**What to watch for after resubmission** (review store, onset 22 to 28 minutes after install; read the
-production worker and web logs). These are all log lines or error classes; none carries a token.
+**Review-store purchase discovery ([#790](https://github.com/Optidigi/insignia/issues/790), closed).**
+The 15 December Dev Dashboard readback found shop-wide Admin API HTTP 404 responses on both examined
+review stores about 22–28 minutes after reinstall, with no 401 or 403 during the observed failures.
+The timing and later paired `app/uninstalled` and `shop/redact` events suggest teardown. Shopify's
+internal reason and the refresh endpoint's response remain unconfirmed. Background purchase discovery
+failed. The readback provides no evidence of a failed reviewer checkout.
+[15 December readback](https://github.com/Optidigi/insignia/issues/790#issuecomment-7730694119)
 
-- `offline_credential_reauth_required`: the credential became `reauth-required` (`failureKind` says why). This is the recovery path running. The merchant's next admin open exchanges a new credential. Open the review store's admin once and check that orders appear.
-- `PURCHASE_DISCOVERY_UNAVAILABLE`: purchase discovery failed for that shop. Expected between a refusal and the next admin open. If it continues after the admin open, the recovery did not work: record it on #790.
-- `offline_credential_refresh_refused_fleet`: several shops were refused at once, so the refusal was held and the credential kept. Failure kinds `refresh_refused_fleet` and `forced_refresh_rejected_fleet`. The refresh retries later. A single review store should not trigger it; if it does, check for a wider Shopify problem.
-- `offline_credential_refresh_unpersisted`: Shopify accepted a refresh but the new pair was not stored (`unpersistedStage` `claim_stale` or `store_failed`). The stored refresh token may now look refused. Expect a `reauth_required` line next; if not, record it on #790.
-- `UNINSTALL_ENROLLMENT_FAILED`: the install did not enroll the uninstall subscription. Not part of #790, but it can look alike on a fresh install: check the `providerCode`.
+**Next review.** Record the review-store reinstall time and watch minutes 15–30. Correlate the first
+worker `PURCHASE_DISCOVERY_UNAVAILABLE` with the Dashboard HTTP status, recent reviewer activity (online-token
+requests), and confirmed uninstall processing. A 404 after reviewer activity ends followed by uninstall
+is consistent with teardown. Reopen #790 for HTTP 401 or 403, a 404 during active reviewer use, or new
+discovery attempts after the installation generation becomes inactive.
 
-Record the status code, token type and time of any refusal on #790. Do not change the app version for it.
+A synthetic 404 preserved the discovery cursor for retry and triggered no forced refresh. The open
+follow-ups track bounded HTTP status logging ([#1034](https://github.com/Optidigi/insignia/issues/1034))
+and assessment of sustained discovery lag ([#1035](https://github.com/Optidigi/insignia/issues/1035)).
+
 The 1 December Products/Billing fix is deployed in production and was verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
 
 ### 10 December staging verification
