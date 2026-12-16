@@ -103,9 +103,31 @@ describe('Storefront Market variant availability', () => {
     expect(second.variables).toEqual({ ids: [target.variantIds[1]] });
   });
 
-  it('gives no answer when the token cannot see the variant without a country either', async () => {
+  it('preserves a refusal outside the Market and omits the variant whose availability is unknown', async () => {
     const { fetchImpl, read } = reader((call) =>
       answer({ data: { nodes: call === 0 ? [null, null] : [node(target.variantIds[0], true), null] } }),
+    );
+    expect(await read()).toMatchObject({
+      kind: 'observed',
+      outsideMarket: true,
+      snapshot: { variants: [{ id: target.variantIds[0], available: false }] },
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('omits unknown variants once the country read has denied the selection', async () => {
+    const { fetchImpl, read } = reader(() => answer({ data: { nodes: [node(target.variantIds[0], false), null] } }));
+    expect(await read()).toMatchObject({
+      kind: 'observed',
+      outsideMarket: false,
+      snapshot: { variants: [{ id: target.variantIds[0], available: false }] },
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no answer when availability is unknown and there is no definite refusal', async () => {
+    const { fetchImpl, read } = reader((call) =>
+      answer({ data: { nodes: call === 0 ? [node(target.variantIds[0], true), null] : [null] } }),
     );
     expect(await read()).toEqual({ kind: 'unanswered', reason: 'not_visible' });
     expect(fetchImpl).toHaveBeenCalledTimes(2);

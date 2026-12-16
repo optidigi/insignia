@@ -240,6 +240,30 @@ test('worker failure detail keeps only finite kinds, digit versions, known state
   assert.doesNotMatch(output, /SECRET|myshopify/);
 });
 
+test('worker failure diagnostics keep only numeric HTTP error statuses', () => {
+  let output = '';
+  const { logger } = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk;
+        callback();
+      },
+    }),
+  });
+  for (const status of [400, 404, 599, 399, 600, 404.5, Number.NaN, Number.POSITIVE_INFINITY, '404', 'SECRET']) {
+    logger.error('queue_job_rejected', {
+      errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+      failureKind: 'order_read.provider_unavailable',
+      // @ts-expect-error Deliberately inject unvalidated statuses into the logger.
+      httpStatus: status,
+    });
+    const line = parseRecord(lastLine(output));
+    assert.equal(line.httpStatus, status === 400 || status === 404 || status === 599 ? status : undefined);
+    assert.equal(line.errorClass, 'PURCHASE_DISCOVERY_UNAVAILABLE');
+  }
+  assert.doesNotMatch(output, /SECRET/);
+});
+
 test('admin auth diagnostics emit only a bounded stage and independent correlation, never identity or secrets', () => {
   let output = '';
   const { logger } = createObservability({
