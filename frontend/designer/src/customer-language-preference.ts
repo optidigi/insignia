@@ -1,6 +1,6 @@
-import { parseLanguagePreference, type SupportedLanguage } from "@insignia/ui-localization/core";
+import { parseLanguagePreference, type SupportedLanguage } from '@insignia/ui-localization/core';
 
-const CUSTOMER_LANGUAGE_PREFERENCE_KEY = "insignia.customer.language.v1";
+const CUSTOMER_LANGUAGE_PREFERENCE_KEY = 'insignia.customer.language.v1';
 
 /** Read a valid manual choice. Component state remains the session fallback if storage is blocked. */
 export function readCustomerLanguagePreference(): SupportedLanguage | null {
@@ -13,9 +13,7 @@ export function readCustomerLanguagePreference(): SupportedLanguage | null {
 }
 
 /** Store a manual choice durably when possible; the mounted Designer keeps it in state otherwise. */
-export function writeCustomerLanguagePreference(
-  language: SupportedLanguage | null,
-): void {
+export function writeCustomerLanguagePreference(language: SupportedLanguage | null): void {
   try {
     if (language === null) {
       window.localStorage.removeItem(CUSTOMER_LANGUAGE_PREFERENCE_KEY);

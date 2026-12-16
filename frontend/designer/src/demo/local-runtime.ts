@@ -1,34 +1,31 @@
-import type { Artwork, Design } from "../model";
-import type { DesignerPorts } from "../runtime";
+import type { Artwork, Design } from '../model';
+import type { DesignerPorts } from '../runtime';
 
 /** Browser-only preview upload. A connected upload adapter must return an accepted asset reference. */
-async function readLocalArtwork(
-  file: File,
-  { signal }: { signal: AbortSignal },
-): Promise<Artwork> {
+async function readLocalArtwork(file: File, { signal }: { signal: AbortSignal }): Promise<Artwork> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     const image = new Image();
     function cleanup() {
-      signal.removeEventListener("abort", abort);
+      signal.removeEventListener('abort', abort);
       reader.onload = reader.onerror = reader.onabort = null;
       image.onload = image.onerror = null;
     }
     function fail() {
       cleanup();
-      reject(new Error("Image could not be read"));
+      reject(new Error('Image could not be read'));
     }
     function abort() {
       cleanup();
       if (reader.readyState === FileReader.LOADING) reader.abort();
-      image.src = "";
-      reject(new DOMException("Upload canceled", "AbortError"));
+      image.src = '';
+      reject(new DOMException('Upload canceled', 'AbortError'));
     }
-    signal.addEventListener("abort", abort, { once: true });
+    signal.addEventListener('abort', abort, { once: true });
     reader.onerror = reader.onabort = fail;
     reader.onload = () => {
-      if (typeof reader.result !== "string") {
+      if (typeof reader.result !== 'string') {
         fail();
         return;
       }
@@ -66,15 +63,13 @@ function copyDesign(design: Design): Design {
   };
 }
 /** Explicit in-memory host stand-in. No HTTP, storage, Shopify calls or production authorization. */
-export function createLocalRuntime(
-  options: { failCommit?: boolean; failUpload?: boolean } = {},
-) {
+export function createLocalRuntime(options: { failCommit?: boolean; failUpload?: boolean } = {}) {
   let designs: Design[] = [];
   const applications = new Map<string, string>();
   const ports: DesignerPorts = {
     artwork: {
       async upload(file, request) {
-        if (options.failUpload) throw new Error("Local upload failure");
+        if (options.failUpload) throw new Error('Local upload failure');
         return readLocalArtwork(file, request);
       },
     },
@@ -83,30 +78,27 @@ export function createLocalRuntime(
         // Yield so close/unmount can cancel before the local mutation.
         await Promise.resolve();
         request.signal.throwIfAborted();
-        if (options.failCommit) throw new Error("Local commit failure");
+        if (options.failCommit) throw new Error('Local commit failure');
         const signature = JSON.stringify([request.operation, request.design]);
         const previous = applications.get(request.idempotencyKey);
-        if (previous !== undefined && previous !== signature)
-          throw new Error("Conflicting local retry");
+        if (previous !== undefined && previous !== signature) throw new Error('Conflicting local retry');
         const design = copyDesign(request.design);
         if (previous === undefined) {
-          if (request.operation === "updated") {
-            if (!designs.some((saved) => saved.id === design.id))
-              throw new Error("Saved local design missing");
+          if (request.operation === 'updated') {
+            if (!designs.some((saved) => saved.id === design.id)) throw new Error('Saved local design missing');
             designs = designs.map((saved) => (saved.id === design.id ? design : saved));
           } else {
-            if (designs.some((saved) => saved.id === design.id))
-              throw new Error("Duplicate local design");
+            if (designs.some((saved) => saved.id === design.id)) throw new Error('Duplicate local design');
             designs = [...designs, design];
           }
           applications.set(request.idempotencyKey, signature);
         }
         return {
-          kind: "applied",
+          kind: 'applied',
           requestId: request.requestId,
           designId: design.id,
           operation: request.operation,
-          authority: "local-preview",
+          authority: 'local-preview',
         };
       },
     },

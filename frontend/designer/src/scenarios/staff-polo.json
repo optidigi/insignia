@@ -47,43 +47,19 @@
       "id": "navy",
       "name": "Navy",
       "hex": "#24324b",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl"]
     },
     {
       "id": "white",
       "name": "White",
       "hex": "#fafafa",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl"]
     },
     {
       "id": "burgundy",
       "name": "Burgundy",
       "hex": "#6e2d40",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl"]
     }
   ],
   "views": [
@@ -107,19 +83,9 @@
       "y": 28,
       "width": 10,
       "price": 950,
-      "dimensions": [
-        8,
-        10,
-        12
-      ],
-      "sizePrices": [
-        0,
-        150,
-        300
-      ],
-      "methodIds": [
-        "embroidery"
-      ]
+      "dimensions": [8, 10, 12],
+      "sizePrices": [0, 150, 300],
+      "methodIds": ["embroidery"]
     }
   ],
   "methods": [

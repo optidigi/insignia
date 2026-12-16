@@ -87,6 +87,7 @@ export function ReviewPanel({
           <h3 id="review-artwork-title">{t('customer:review.artwork')}</h3>
           {firstPrint && (
             <button
+              type="button"
               className="text-action"
               aria-label={t('customer:review.editArtwork')}
               onClick={() => onEditArtwork(firstPrint.id)}
@@ -120,7 +121,12 @@ export function ReviewPanel({
       <section className="review-section" aria-labelledby="review-items-title">
         <div className="section-label">
           <h3 id="review-items-title">{t('customer:review.items')}</h3>
-          <button className="text-action" aria-label={t('customer:review.editQuantities')} onClick={onEditQuantities}>
+          <button
+            type="button"
+            className="text-action"
+            aria-label={t('customer:review.editQuantities')}
+            onClick={onEditQuantities}
+          >
             {t('customer:review.edit')}
           </button>
         </div>
@@ -159,43 +165,45 @@ export function ReviewPanel({
           })}
         </ul>
       </section>
-      {!quoteReview?.groups.some((group) => group.baseTotalMinor !== undefined) && <details className="review-pricing">
-        <summary>
-          <span>{t('customer:review.pricePerItem')}</span>
-          <strong>
-            <bdi>
-              {quoteStatus
-                ? t(quoteStatus === 'loading' ? 'customer:chrome.calculatingQuote' : 'common:summary.unavailable')
-                : moneyRange([baseRange[0] + decoration, baseRange[1] + decoration])}
-            </bdi>
-          </strong>
-          <DisclosureIcon />
-        </summary>
-        <dl className="review-costs">
-          <div>
-            <dt>{t('customer:review.baseItem')}</dt>
-            <dd>
+      {!quoteReview?.groups.some((group) => group.baseTotalMinor !== undefined) && (
+        <details className="review-pricing">
+          <summary>
+            <span>{t('customer:review.pricePerItem')}</span>
+            <strong>
               <bdi>
                 {quoteStatus
                   ? t(quoteStatus === 'loading' ? 'customer:chrome.calculatingQuote' : 'common:summary.unavailable')
-                  : moneyRange(baseRange)}
+                  : moneyRange([baseRange[0] + decoration, baseRange[1] + decoration])}
               </bdi>
-            </dd>
-          </div>
-          {prints.map((print) => (
-            <div key={print.id}>
-              <dt>{positionFor(print.id).name}</dt>
+            </strong>
+            <DisclosureIcon />
+          </summary>
+          <dl className="review-costs">
+            <div>
+              <dt>{t('customer:review.baseItem')}</dt>
               <dd>
                 <bdi>
                   {quoteStatus
                     ? t(quoteStatus === 'loading' ? 'customer:chrome.calculatingQuote' : 'common:summary.unavailable')
-                    : money(printPrice(print))}
+                    : moneyRange(baseRange)}
                 </bdi>
               </dd>
             </div>
-          ))}
-        </dl>
-      </details>}
+            {prints.map((print) => (
+              <div key={print.id}>
+                <dt>{positionFor(print.id).name}</dt>
+                <dd>
+                  <bdi>
+                    {quoteStatus
+                      ? t(quoteStatus === 'loading' ? 'customer:chrome.calculatingQuote' : 'common:summary.unavailable')
+                      : money(printPrice(print))}
+                  </bdi>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
       {quoteReview && quoteReview.groups.length > 1 && (
         <section className="review-section review-design-totals" aria-labelledby="review-design-totals-title">
           <div className="section-label">
@@ -286,10 +294,7 @@ function ReviewArtwork({
   const [truncated, setTruncated] = useState(false);
   return (
     <article className="review-artwork">
-      <button
-        className="review-edit"
-        onClick={() => onEdit(positionId)}
-      >
+      <button type="button" className="review-edit" onClick={() => onEdit(positionId)}>
         <span className="artwork-thumb">
           {artwork ? <img src={artwork.url} alt="" width={36} height={36} /> : <IconCloudUpload size={20} />}
         </span>

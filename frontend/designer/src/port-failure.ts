@@ -53,7 +53,8 @@ export interface PortFailure {
   acceptanceOutcome?: 'declined';
 }
 
-const field = (value: object, key: string): unknown => (key in value ? (value as Record<string, unknown>)[key] : undefined);
+const field = (value: object, key: string): unknown =>
+  key in value ? (value as Record<string, unknown>)[key] : undefined;
 
 /** Read a port error (or a bridged failure) into its validated, bounded fields. */
 export function portFailure(error: unknown): PortFailure {

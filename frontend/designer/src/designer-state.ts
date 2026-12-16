@@ -33,7 +33,19 @@ export type DesignerModal =
  * `rate-limited`: the owner's artwork upload quota is used up until its Retry-After (#337).
  * `too-large-to-process`: within the pixel limits, but the server ran out of memory checking it; a smaller file helps.
  */
-export type UploadFailureReason = 'file-too-large' | 'unsupported-file-type' | 'read-failed' | 'upload-failed' | 'processing-failed' | 'processing-timeout' | 'inspection-rejected' | 'dimensions-too-large' | 'too-large-to-process' | 'artwork-expired' | 'session-limited' | 'rate-limited';
+export type UploadFailureReason =
+  | 'file-too-large'
+  | 'unsupported-file-type'
+  | 'read-failed'
+  | 'upload-failed'
+  | 'processing-failed'
+  | 'processing-timeout'
+  | 'inspection-rejected'
+  | 'dimensions-too-large'
+  | 'too-large-to-process'
+  | 'artwork-expired'
+  | 'session-limited'
+  | 'rate-limited';
 
 export type UploadState =
   | { kind: 'idle' }
@@ -286,7 +298,19 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     ].includes(event.type)
   )
     return state;
-  if (state.completion?.authority === 'shopify' && !['product-return-requested', 'close-requested', 'designer-reopened', 'location-observed', 'artwork-preview-expired', 'artwork-preview-refreshed', 'artwork-unavailable'].includes(event.type)) return state;
+  if (
+    state.completion?.authority === 'shopify' &&
+    ![
+      'product-return-requested',
+      'close-requested',
+      'designer-reopened',
+      'location-observed',
+      'artwork-preview-expired',
+      'artwork-preview-refreshed',
+      'artwork-unavailable',
+    ].includes(event.type)
+  )
+    return state;
   switch (event.type) {
     case 'artwork-preview-expired':
     case 'artwork-preview-refreshed':
@@ -294,9 +318,19 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       const id = event.type === 'artwork-preview-refreshed' ? event.artwork.id : event.id;
       const current = state.artworks.find((artwork) => artwork.id === id);
       if (!current || current.previewExpiresAt !== event.expectedExpiry) return state;
-      if (event.type === 'artwork-unavailable') return { ...state, artworks: state.artworks.filter((artwork) => artwork.id !== id) };
+      if (event.type === 'artwork-unavailable')
+        return { ...state, artworks: state.artworks.filter((artwork) => artwork.id !== id) };
       if (event.type === 'artwork-preview-expired' && !current.url) return state;
-      return { ...state, artworks: state.artworks.map((artwork) => artwork.id !== id ? artwork : event.type === 'artwork-preview-expired' ? { ...artwork, url: '' } : { ...event.artwork }) };
+      return {
+        ...state,
+        artworks: state.artworks.map((artwork) =>
+          artwork.id !== id
+            ? artwork
+            : event.type === 'artwork-preview-expired'
+              ? { ...artwork, url: '' }
+              : { ...event.artwork },
+        ),
+      };
     }
     case 'production-option-selected': {
       const definition = state.rules.productionOptions?.find((option) => option.id === event.optionId);
@@ -409,14 +443,18 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     case 'review-navigation-failed':
       return { ...state, commit: { kind: 'failed', cause: 'unknown', preparation: false } };
     case 'cart-commit-requested': {
-      const design = buildCommitDesign(event.preparation ? {...state,step:2} : state, event.design.id);
+      const design = buildCommitDesign(event.preparation ? { ...state, step: 2 } : state, event.design.id);
       const kind = !event.preparation ? 'pending' : event.refresh ? 'refreshing' : 'preparing';
       return design ? { ...state, commit: { kind, requestId: event.requestId, design } } : state;
     }
     case 'cart-mutation-started':
-      return state.commit.kind === 'preparing' && state.commit.requestId === event.requestId ? { ...state, commit: { ...state.commit, kind: 'pending' } } : state;
+      return state.commit.kind === 'preparing' && state.commit.requestId === event.requestId
+        ? { ...state, commit: { ...state.commit, kind: 'pending' } }
+        : state;
     case 'cart-preparation-started':
-      return state.commit.kind === 'pending' && state.commit.requestId === event.requestId ? { ...state, commit: { ...state.commit, kind: 'preparing' } } : state;
+      return state.commit.kind === 'pending' && state.commit.requestId === event.requestId
+        ? { ...state, commit: { ...state.commit, kind: 'preparing' } }
+        : state;
     case 'cart-commit-succeeded': {
       const pending = state.commit;
       if (
@@ -445,7 +483,10 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       };
     }
     case 'cart-commit-failed':
-      return (state.commit.kind === 'pending' || state.commit.kind === 'preparing' || state.commit.kind === 'refreshing') && state.commit.requestId === event.requestId
+      return (state.commit.kind === 'pending' ||
+        state.commit.kind === 'preparing' ||
+        state.commit.kind === 'refreshing') &&
+        state.commit.requestId === event.requestId
         ? { ...state, commit: { kind: 'failed', ...event.failure } }
         : state;
     case 'cart-commit-retry-ready':
@@ -453,7 +494,9 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
         ? { ...state, commit: { ...state.commit, waiting: false } }
         : state;
     case 'cart-commit-canceled':
-      return state.commit.kind === 'pending' || state.commit.kind === 'preparing' || state.commit.kind === 'refreshing' ? { ...state, commit: { kind: 'idle' } } : state;
+      return state.commit.kind === 'pending' || state.commit.kind === 'preparing' || state.commit.kind === 'refreshing'
+        ? { ...state, commit: { kind: 'idle' } }
+        : state;
     case 'product-design-edit-requested':
       return requestProductDesignEdit(state, event.design);
     case 'product-design-switch-confirmed':
@@ -467,15 +510,20 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       if (state.commit.kind === 'pending' || state.completion)
         return designerReducer(state, { type: 'product-return-requested' });
       if (state.upload.kind === 'reading')
-        return { ...state, modal: { kind: 'confirm-upload-cancel', positionId: state.upload.target, destination: 'customizer' } };
+        return {
+          ...state,
+          modal: { kind: 'confirm-upload-cancel', positionId: state.upload.target, destination: 'customizer' },
+        };
       // The upload dialog closes here, so a rejected upload's error ends with it.
-      if (hasDraftChanges(state))
-        return { ...state, modal: { kind: 'confirm-close' }, upload: noUpload };
+      if (hasDraftChanges(state)) return { ...state, modal: { kind: 'confirm-close' }, upload: noUpload };
       // An untouched design can return straight to its Shopify host.
       return designerReducer(state, { type: 'product-return-requested' });
     case 'upload-close-requested':
       return state.modal.kind === 'artwork' && state.upload.kind === 'reading'
-        ? { ...state, modal: { kind: 'confirm-upload-cancel', positionId: state.modal.positionId, destination: 'artwork' } }
+        ? {
+            ...state,
+            modal: { kind: 'confirm-upload-cancel', positionId: state.modal.positionId, destination: 'artwork' },
+          }
         : state;
     case 'upload-continue-requested':
       return state.modal.kind === 'confirm-upload-cancel'
@@ -509,13 +557,24 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     case 'upload-rejected':
       return beginUploadFailure(state, event.token, event.target, event.reason, event.fileName);
     case 'upload-canceled':
-      return state.upload.kind === 'idle' ? state : {
-        ...state,
-        upload: noUpload,
-        modal: state.modal.kind === 'confirm-upload-cancel' ? { kind: 'artwork', positionId: state.modal.positionId } : state.modal,
-      };
+      return state.upload.kind === 'idle'
+        ? state
+        : {
+            ...state,
+            upload: noUpload,
+            modal:
+              state.modal.kind === 'confirm-upload-cancel'
+                ? { kind: 'artwork', positionId: state.modal.positionId }
+                : state.modal,
+          };
     case 'upload-progress':
-      if (state.upload.kind !== 'reading' || state.upload.token !== event.token || state.upload.target !== event.target || state.upload.phase === event.phase) return state;
+      if (
+        state.upload.kind !== 'reading' ||
+        state.upload.token !== event.token ||
+        state.upload.target !== event.target ||
+        state.upload.phase === event.phase
+      )
+        return state;
       return { ...state, upload: { ...state.upload, phase: event.phase } };
     case 'upload-started':
       if (!isOpenUploadTarget(state, event.target)) return state;
@@ -523,7 +582,12 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       return {
         ...state,
         uploadVersion: event.token,
-        upload: { kind: 'reading', token: event.token, target: event.target, ...(event.fileName ? { fileName: event.fileName } : {}) },
+        upload: {
+          kind: 'reading',
+          token: event.token,
+          target: event.target,
+          ...(event.fileName ? { fileName: event.fileName } : {}),
+        },
       };
     case 'upload-succeeded': {
       if (
@@ -570,7 +634,10 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
           ...(event.retryAfterSeconds ? { retryAfterSeconds: event.retryAfterSeconds } : {}),
           ...(state.upload.fileName ? { fileName: state.upload.fileName } : {}),
         },
-        modal: state.modal.kind === 'confirm-upload-cancel' ? { kind: 'artwork', positionId: state.modal.positionId } : state.modal,
+        modal:
+          state.modal.kind === 'confirm-upload-cancel'
+            ? { kind: 'artwork', positionId: state.modal.positionId }
+            : state.modal,
       };
     case 'recovery-undone':
       return undoRecovery(state);
@@ -896,8 +963,7 @@ function observeCartLine(state: DesignerState, design: Design): DesignerState {
   const quantities = untouched ? { ...design.quantities } : state.quantities;
   const added = state.rules.colorIds.filter(
     (color) =>
-      !state.colorRows.includes(color) &&
-      state.rules.sizeIds.some((size) => (quantities[`${color}:${size}`] ?? 0) > 0),
+      !state.colorRows.includes(color) && state.rules.sizeIds.some((size) => (quantities[`${color}:${size}`] ?? 0) > 0),
   );
   return { ...state, quantities, colorRows: [...state.colorRows, ...added], baseline: copyDesign(design) };
 }
@@ -962,7 +1028,10 @@ function beginUploadFailure(
 }
 
 function isOpenUploadTarget(state: DesignerState, target: PositionId): boolean {
-  return (state.modal.kind === 'artwork' || state.modal.kind === 'confirm-upload-cancel') && state.modal.positionId === target;
+  return (
+    (state.modal.kind === 'artwork' || state.modal.kind === 'confirm-upload-cancel') &&
+    state.modal.positionId === target
+  );
 }
 
 function setRecoveryMessage(

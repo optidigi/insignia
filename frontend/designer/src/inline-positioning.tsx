@@ -1,14 +1,14 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type {
   CSSProperties,
   TargetedKeyboardEvent as ReactKeyboardEvent,
   TargetedPointerEvent as ReactPointerEvent,
-} from "preact";
-import { IconArrowLeft, IconArrowRight, IconChevronDown } from "./legacy-icons";
-import { useLocale } from "./customer-locale";
-import { useArtworkName } from "./file-name";
-import type { ProductConfig } from "./config";
-import type { Artwork, Position, Print } from "./model";
+} from 'preact';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import type { ProductConfig } from './config';
+import { useLocale } from './customer-locale';
+import { useArtworkName } from './file-name';
+import { IconArrowLeft, IconArrowRight, IconChevronDown } from './legacy-icons';
+import type { Artwork, Position, Print } from './model';
 import {
   artworkFootprint,
   availablePrintSizesForImages,
@@ -16,8 +16,8 @@ import {
   printSizeLabel,
   printWidthPercentForArtwork,
   resolvePrintCenter,
-} from "./position-geometry";
-import "./inline-positioning.css";
+} from './position-geometry';
+import './inline-positioning.css';
 
 interface SharedProps {
   config: ProductConfig;
@@ -57,38 +57,56 @@ interface DragState {
   moved: boolean;
 }
 
-type MoveDirection = "left" | "up" | "down" | "right";
+type MoveDirection = 'left' | 'up' | 'down' | 'right';
 type PositioningAnnouncement =
-  | { reason: "position-updated" | "at-edge" | "moved-to-fit" | "size-changed-and-moved" | "nearest-fit" | "position-reset" }
-  | { reason: "artwork-moved"; direction: MoveDirection }
-  | { reason: "size-changed"; sizeIndex: number };
+  | {
+      reason:
+        | 'position-updated'
+        | 'at-edge'
+        | 'moved-to-fit'
+        | 'size-changed-and-moved'
+        | 'nearest-fit'
+        | 'position-reset';
+    }
+  | { reason: 'artwork-moved'; direction: MoveDirection }
+  | { reason: 'size-changed'; sizeIndex: number };
 
 function positioningAnnouncementText(
   announcement: PositioningAnnouncement,
-  t: ReturnType<typeof useLocale>["t"],
+  t: ReturnType<typeof useLocale>['t'],
   position: Position,
   printSize: number,
 ): string {
   switch (announcement.reason) {
-    case "position-updated": return t("customer:positioning.positionUpdated");
-    case "at-edge": return t("customer:positioning.atAllowedEdge");
-    case "moved-to-fit": return t("customer:positioning.movedToFit");
-    case "size-changed-and-moved": return t("customer:positioning.sizeChangedAndMoved");
-    case "nearest-fit": return t("customer:positioning.movedToNearestPosition");
-    case "position-reset": return t("customer:positioning.positionReset");
-    case "artwork-moved":
-      switch (announcement.direction) {
-        case "left": return t("customer:positioning.artworkMovedLeft");
-        case "up": return t("customer:positioning.artworkMovedUp");
-        case "down": return t("customer:positioning.artworkMovedDown");
-        case "right": return t("customer:positioning.artworkMovedRight");
-      }
-    case "size-changed":
-      return t("customer:positioning.sizeChangedTo", {
+    case 'position-updated':
+      return t('customer:positioning.positionUpdated');
+    case 'at-edge':
+      return t('customer:positioning.atAllowedEdge');
+    case 'moved-to-fit':
+      return t('customer:positioning.movedToFit');
+    case 'size-changed-and-moved':
+      return t('customer:positioning.sizeChangedAndMoved');
+    case 'nearest-fit':
+      return t('customer:positioning.movedToNearestPosition');
+    case 'position-reset':
+      return t('customer:positioning.positionReset');
+    case 'size-changed':
+      return t('customer:positioning.sizeChangedTo', {
         sizeLabel: printSizeLabel(position, announcement.sizeIndex, (dimension) =>
-          t("customer:positioning.centimeters", { dimension: String(dimension) }),
+          t('customer:positioning.centimeters', { dimension: String(dimension) }),
         ),
       });
+    case 'artwork-moved':
+      switch (announcement.direction) {
+        case 'left':
+          return t('customer:positioning.artworkMovedLeft');
+        case 'up':
+          return t('customer:positioning.artworkMovedUp');
+        case 'down':
+          return t('customer:positioning.artworkMovedDown');
+        case 'right':
+          return t('customer:positioning.artworkMovedRight');
+      }
   }
 }
 
@@ -100,29 +118,16 @@ function isPositiveAspect(value: number): boolean {
 }
 
 function hasAspectConstraints(ratios: readonly number[]): boolean {
-  return (
-    ratios.length > 0 &&
-    ratios.every((ratio) => Number.isFinite(ratio) && ratio > 0)
-  );
+  return ratios.length > 0 && ratios.every((ratio) => Number.isFinite(ratio) && ratio > 0);
 }
 
 function samePoint(left: Point, right: Point): boolean {
-  return (
-    Math.abs(left.x - right.x) <= CHANGE_EPSILON &&
-    Math.abs(left.y - right.y) <= CHANGE_EPSILON
-  );
+  return Math.abs(left.x - right.x) <= CHANGE_EPSILON && Math.abs(left.y - right.y) <= CHANGE_EPSILON;
 }
 
-function withCenter(
-  print: Print,
-  position: Position,
-  center: Point,
-): Print {
+function withCenter(print: Print, position: Position, center: Point): Print {
   const updated: Print = { ...print };
-  if (
-    Math.abs(center.x - position.x) <= CHANGE_EPSILON &&
-    Math.abs(center.y - position.y) <= CHANGE_EPSILON
-  ) {
+  if (Math.abs(center.x - position.x) <= CHANGE_EPSILON && Math.abs(center.y - position.y) <= CHANGE_EPSILON) {
     delete updated.position;
   } else {
     updated.position = center;
@@ -139,25 +144,16 @@ function contentSize(imageAspectRatio: number) {
 
 function currencyFormatter(config: ProductConfig, formatLocale: string): Intl.NumberFormat {
   return new Intl.NumberFormat(formatLocale, {
-    style: "currency",
+    style: 'currency',
     currency: config.currency,
   });
 }
 
-function useGeometry(
-  position: Position,
-  print: Print,
-  artwork: Artwork,
-  imageAspectRatios: readonly number[],
-) {
+function useGeometry(position: Position, print: Print, artwork: Artwork, imageAspectRatios: readonly number[]) {
   const artworkAspectRatio = artwork.width / artwork.height;
   const constraintsReady = hasAspectConstraints(imageAspectRatios);
   const validSizes = constraintsReady
-    ? availablePrintSizesForImages(
-        position,
-        artworkAspectRatio,
-        imageAspectRatios,
-      )
+    ? availablePrintSizesForImages(position, artworkAspectRatio, imageAspectRatios)
     : [];
   const center = resolvePrintCenter(position, print);
   const selectedSizeIsValid = validSizes.includes(print.size);
@@ -195,16 +191,15 @@ export function InlineArtwork({
   const [artworkFailed, setArtworkFailed] = useState(false);
   const [announcement, setAnnouncement] = useState<PositioningAnnouncement | null>(null);
   const area = position.movementArea;
-  const { artworkAspectRatio, constraintsReady, center, selectedSizeIsValid } =
-    useGeometry(position, print, artwork, imageAspectRatios);
+  const { artworkAspectRatio, constraintsReady, center, selectedSizeIsValid } = useGeometry(
+    position,
+    print,
+    artwork,
+    imageAspectRatios,
+  );
   const aspectReady = isPositiveAspect(imageAspectRatio);
   const imageContent = aspectReady ? contentSize(imageAspectRatio) : null;
-  const widthPercent = printWidthPercentForArtwork(
-    position,
-    print.size,
-    artworkAspectRatio,
-    imageAspectRatio,
-  );
+  const widthPercent = printWidthPercentForArtwork(position, print.size, artworkAspectRatio, imageAspectRatio);
   const constraintWidthPercent = printWidthPercentForArtwork(
     position,
     print.size,
@@ -212,27 +207,13 @@ export function InlineArtwork({
     imageAspectRatios.length ? Math.max(...imageAspectRatios) : imageAspectRatio,
   );
   const boundedCenter =
-    area &&
-    constraintsReady &&
-    aspectReady &&
-    selectedSizeIsValid
-      ? clampArtworkCenterForImages(
-          center,
-          area,
-          constraintWidthPercent,
-          artworkAspectRatio,
-          imageAspectRatios,
-        )
-          : null;
+    area && constraintsReady && aspectReady && selectedSizeIsValid
+      ? clampArtworkCenterForImages(center, area, constraintWidthPercent, artworkAspectRatio, imageAspectRatios)
+      : null;
   const renderCenter = dragCenter ?? center;
   const footprint =
     aspectReady && imageContent
-      ? artworkFootprint(
-          renderCenter,
-          widthPercent,
-          artworkAspectRatio,
-          imageAspectRatio,
-        )
+      ? artworkFootprint(renderCenter, widthPercent, artworkAspectRatio, imageAspectRatio)
       : null;
   const canMove = Boolean(
     selected &&
@@ -260,8 +241,7 @@ export function InlineArtwork({
 
   function cancelDrag(pointerId?: number) {
     const current = dragRef.current;
-    if (!current || (pointerId !== undefined && current.pointerId !== pointerId))
-      return;
+    if (!current || (pointerId !== undefined && current.pointerId !== pointerId)) return;
     dragRef.current = null;
     setDragCenter(null);
     if (buttonRef.current?.hasPointerCapture(current.pointerId))
@@ -269,14 +249,7 @@ export function InlineArtwork({
   }
 
   function startDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (
-      !canMove ||
-      !boundedCenter ||
-      event.button !== 0 ||
-      event.isPrimary === false ||
-      dragRef.current
-    )
-      return;
+    if (!canMove || !boundedCenter || event.button !== 0 || event.isPrimary === false || dragRef.current) return;
     const wrapper = event.currentTarget.offsetParent;
     if (!(wrapper instanceof HTMLElement)) return;
     const bounds = wrapper.getBoundingClientRect();
@@ -307,7 +280,8 @@ export function InlineArtwork({
       !area ||
       !imageContent ||
       !canMove
-    ) return null;
+    )
+      return null;
     const bounds = wrapper.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return null;
     const deltaX = event.clientX - drag.startClientX;
@@ -341,15 +315,10 @@ export function InlineArtwork({
     // A later lost-capture/pointerup event must not commit it twice.
     dragRef.current = null;
     setDragCenter(null);
-    if (buttonRef.current?.hasPointerCapture(pointerId))
-      buttonRef.current.releasePointerCapture(pointerId);
-    if (
-      !canMove ||
-      !drag.moved ||
-      samePoint(drag.latestCenter, drag.originalCenter)
-    ) return;
+    if (buttonRef.current?.hasPointerCapture(pointerId)) buttonRef.current.releasePointerCapture(pointerId);
+    if (!canMove || !drag.moved || samePoint(drag.latestCenter, drag.originalCenter)) return;
     onChange(withCenter(print, position, drag.latestCenter));
-    setAnnouncement({ reason: "position-updated" });
+    setAnnouncement({ reason: 'position-updated' });
   }
 
   function finishDrag(event: ReactPointerEvent<HTMLButtonElement>) {
@@ -373,15 +342,15 @@ export function InlineArtwork({
     );
     if (!next) return;
     if (samePoint(next, center)) {
-      setAnnouncement({ reason: "at-edge" });
+      setAnnouncement({ reason: 'at-edge' });
       return;
     }
     onChange(withCenter(print, position, next));
-    setAnnouncement({ reason: "artwork-moved", direction });
+    setAnnouncement({ reason: 'artwork-moved', direction });
   }
 
   function onArtworkKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
-    if (event.key === "Escape" && dragRef.current) {
+    if (event.key === 'Escape' && dragRef.current) {
       event.preventDefault();
       event.stopPropagation();
       cancelDrag();
@@ -389,10 +358,10 @@ export function InlineArtwork({
     }
     if (!canMove) return;
     const moves: Record<string, [number, number, MoveDirection]> = {
-      ArrowUp: [0, -KEY_NUDGE_PERCENT, "up"],
-      ArrowDown: [0, KEY_NUDGE_PERCENT, "down"],
-      ArrowLeft: [-KEY_NUDGE_PERCENT, 0, "left"],
-      ArrowRight: [KEY_NUDGE_PERCENT, 0, "right"],
+      ArrowUp: [0, -KEY_NUDGE_PERCENT, 'up'],
+      ArrowDown: [0, KEY_NUDGE_PERCENT, 'down'],
+      ArrowLeft: [-KEY_NUDGE_PERCENT, 0, 'left'],
+      ArrowRight: [KEY_NUDGE_PERCENT, 0, 'right'],
     };
     const move = moves[event.key];
     if (!move) return;
@@ -422,26 +391,24 @@ export function InlineArtwork({
 
   return (
     <>
-      {areaStyle && (
-        <div className="artwork-allowed-area" style={areaStyle} aria-hidden="true" />
-      )}
+      {areaStyle && <div className="artwork-allowed-area" style={areaStyle} aria-hidden="true" />}
       <button
         type="button"
         ref={buttonRef}
-        className={`print-overlay inline-artwork${selected ? " selected is-selected" : ""}${dragCenter ? " is-dragging" : ""}`}
+        className={`print-overlay inline-artwork${selected ? ' selected is-selected' : ''}${dragCenter ? ' is-dragging' : ''}`}
         style={artworkStyle}
         aria-label={
           selected
-      ? t("customer:positioning.moveArtwork", {
-          artworkName: artworkName(artwork.name),
-          positionName: position.name,
-        })
-      : t("customer:positioning.selectArtwork", {
-          artworkName: artworkName(artwork.name),
-          positionName: position.name,
-        })
+            ? t('customer:positioning.moveArtwork', {
+                artworkName: artworkName(artwork.name),
+                positionName: position.name,
+              })
+            : t('customer:positioning.selectArtwork', {
+                artworkName: artworkName(artwork.name),
+                positionName: position.name,
+              })
         }
-        aria-description={t("customer:positioning.dragAndArrowInstructions")}
+        aria-description={t('customer:positioning.dragAndArrowInstructions')}
         aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight"
         disabled={selected && !canMove}
         onClick={() => {
@@ -456,7 +423,7 @@ export function InlineArtwork({
       >
         {artworkFailed || !artwork.url ? (
           <span className="inline-artwork__fallback" role="status">
-            {t("customer:positioning.previewUnavailable")}
+            {t('customer:positioning.previewUnavailable')}
           </span>
         ) : (
           <img
@@ -477,9 +444,7 @@ export function InlineArtwork({
           />
         )}
         <span className="sr-only" aria-live="polite">
-          {announcement
-            ? positioningAnnouncementText(announcement, t, position, print.size)
-            : ""}
+          {announcement ? positioningAnnouncementText(announcement, t, position, print.size) : ''}
         </span>
         {constraintMessage && selected && (
           <span className="sr-only" role="status">
@@ -507,65 +472,43 @@ export function InlinePositionControls({
   const { t, formatLocale } = useLocale();
   const hintId = useId();
   const area = position.movementArea;
-  const { artworkAspectRatio, constraintsReady, validSizes: geometryValidSizes, center, selectedSizeIsValid: geometrySelectedSizeIsValid } =
-    useGeometry(position, print, artwork, imageAspectRatios);
+  const {
+    artworkAspectRatio,
+    constraintsReady,
+    validSizes: geometryValidSizes,
+    center,
+    selectedSizeIsValid: geometrySelectedSizeIsValid,
+  } = useGeometry(position, print, artwork, imageAspectRatios);
   const validSizes = geometryValidSizes.filter((sizeIndex) => priceForSize?.(sizeIndex) !== null);
   const selectedSizeIsValid = geometrySelectedSizeIsValid && validSizes.includes(print.size);
   const imageReady = isPositiveAspect(imageAspectRatio);
-  const fitImageAspect = imageAspectRatios.length
-    ? Math.max(...imageAspectRatios)
-    : imageAspectRatio;
-  const widthPercent = printWidthPercentForArtwork(
-    position,
-    print.size,
-    artworkAspectRatio,
-    fitImageAspect,
-  );
+  const fitImageAspect = imageAspectRatios.length ? Math.max(...imageAspectRatios) : imageAspectRatio;
+  const widthPercent = printWidthPercentForArtwork(position, print.size, artworkAspectRatio, fitImageAspect);
   const formatter = currencyFormatter(config, formatLocale);
   const canEdit = Boolean(
-    area &&
-      imageReady &&
-      constraintsReady &&
-      !constraintMessage &&
-      artwork.width > 0 &&
-      artwork.height > 0,
+    area && imageReady && constraintsReady && !constraintMessage && artwork.width > 0 && artwork.height > 0,
   );
   const [announcement, setAnnouncement] = useState<PositioningAnnouncement | null>(null);
   const [sizeNotice, setSizeNotice] = useState<PositioningAnnouncement | null>(null);
 
   function sizeLabel(sizeIndex: number): string {
     return printSizeLabel(position, sizeIndex, (dimension) =>
-      t("customer:positioning.centimeters", { dimension: String(dimension) }),
+      t('customer:positioning.centimeters', { dimension: String(dimension) }),
     );
   }
 
   function chooseSize(sizeIndex: number) {
     if (!canEdit || !area || !validSizes.includes(sizeIndex)) return;
-    const nextWidth = printWidthPercentForArtwork(
-      position,
-      sizeIndex,
-      artworkAspectRatio,
-      fitImageAspect,
-    );
-    const nextCenter = clampArtworkCenterForImages(
-      center,
-      area,
-      nextWidth,
-      artworkAspectRatio,
-      imageAspectRatios,
-    );
+    const nextWidth = printWidthPercentForArtwork(position, sizeIndex, artworkAspectRatio, fitImageAspect);
+    const nextCenter = clampArtworkCenterForImages(center, area, nextWidth, artworkAspectRatio, imageAspectRatios);
     if (!nextCenter) return;
     const wasRepositioned = !samePoint(nextCenter, center);
     onChange({
       ...withCenter(print, position, nextCenter),
       size: sizeIndex,
     });
-    setSizeNotice(wasRepositioned ? { reason: "moved-to-fit" } : null);
-    setAnnouncement(
-      wasRepositioned
-        ? { reason: "size-changed-and-moved" }
-        : { reason: "size-changed", sizeIndex },
-    );
+    setSizeNotice(wasRepositioned ? { reason: 'moved-to-fit' } : null);
+    setAnnouncement(wasRepositioned ? { reason: 'size-changed-and-moved' } : { reason: 'size-changed', sizeIndex });
   }
 
   function resetPosition() {
@@ -582,11 +525,7 @@ export function InlinePositionControls({
     onChange(withCenter(print, position, nextCenter));
     const wasConstrained = !samePoint(nextCenter, requested);
     setSizeNotice(null);
-    setAnnouncement(
-      wasConstrained
-        ? { reason: "nearest-fit" }
-        : { reason: "position-reset" },
-    );
+    setAnnouncement(wasConstrained ? { reason: 'nearest-fit' } : { reason: 'position-reset' });
   }
 
   function nudge(deltaX: number, deltaY: number, direction: MoveDirection) {
@@ -601,27 +540,23 @@ export function InlinePositionControls({
     if (!nextCenter) return;
     if (samePoint(nextCenter, center)) {
       setSizeNotice(null);
-      setAnnouncement({ reason: "at-edge" });
+      setAnnouncement({ reason: 'at-edge' });
       return;
     }
     onChange(withCenter(print, position, nextCenter));
     setSizeNotice(null);
-    setAnnouncement({ reason: "artwork-moved", direction });
+    setAnnouncement({ reason: 'artwork-moved', direction });
   }
 
   const priceLabel = (sizeIndex: number) => {
-    if (config.artworkOnly) return "";
+    if (config.artworkOnly) return '';
     if (priceForSize) {
       const cents = priceForSize(sizeIndex);
-      if (cents === null) return t("customer:chrome.unavailable");
-      return cents > 0
-        ? `+${formatter.format(cents / 100)}`
-        : t("customer:chrome.included");
+      if (cents === null) return t('customer:chrome.unavailable');
+      return cents > 0 ? `+${formatter.format(cents / 100)}` : t('customer:chrome.included');
     }
     const cents = position.sizePrices[sizeIndex] ?? 0;
-    return cents > 0
-      ? `+${formatter.format(cents / 100)}`
-      : t("customer:chrome.included");
+    return cents > 0 ? `+${formatter.format(cents / 100)}` : t('customer:chrome.included');
   };
 
   return (
@@ -631,11 +566,8 @@ export function InlinePositionControls({
       tabIndex={-1}
       aria-describedby={hintId}
     >
-      <fieldset
-        className="inline-position-controls__sizes width-options"
-        disabled={!canEdit || !validSizes.length}
-      >
-        <legend>{t("customer:positioning.decorationSize")}</legend>
+      <fieldset className="inline-position-controls__sizes width-options" disabled={!canEdit || !validSizes.length}>
+        <legend>{t('customer:positioning.decorationSize')}</legend>
         {constraintMessage && validSizes.length > 0 && (
           <p className="inline-position-controls__message" role="status">
             {constraintMessage}
@@ -643,12 +575,12 @@ export function InlinePositionControls({
         )}
         {validSizes.length > 6 ? (
           <label className="inline-position-controls__select">
-            <span className="sr-only">{t("customer:positioning.approvedSizeSelection")}</span>
+            <span className="sr-only">{t('customer:positioning.approvedSizeSelection')}</span>
             <select
-              value={selectedSizeIsValid ? print.size : ""}
+              value={selectedSizeIsValid ? print.size : ''}
               onChange={(event) => chooseSize(Number(event.currentTarget.value))}
             >
-              {!selectedSizeIsValid && <option value="">{t("customer:positioning.chooseSize")}</option>}
+              {!selectedSizeIsValid && <option value="">{t('customer:positioning.chooseSize')}</option>}
               {validSizes.map((sizeIndex) => (
                 <option value={sizeIndex} key={sizeIndex}>
                   {sizeLabel(sizeIndex)} · {priceLabel(sizeIndex)}
@@ -657,13 +589,12 @@ export function InlinePositionControls({
             </select>
           </label>
         ) : validSizes.length > 0 ? (
-          <div
+          <fieldset
             className="inline-position-controls__presets size-options"
             style={{
               gridTemplateColumns: `repeat(${validSizes.length === 4 ? 2 : Math.min(3, validSizes.length)}, minmax(0, 1fr))`,
             }}
-            role="group"
-            aria-label={t("customer:positioning.approvedSizes")}
+            aria-label={t('customer:positioning.approvedSizes')}
           >
             {validSizes.map((sizeIndex) => (
               <button
@@ -676,84 +607,82 @@ export function InlinePositionControls({
                 {!config.artworkOnly && <small>{priceLabel(sizeIndex)}</small>}
               </button>
             ))}
-          </div>
+          </fieldset>
         ) : (
           <p className="inline-position-controls__message" role="status">
-            {constraintMessage ??
-              t("customer:positioning.noSizeFits")}
+            {constraintMessage ?? t('customer:positioning.noSizeFits')}
           </p>
         )}
         {validSizes.length > 0 && !selectedSizeIsValid && (
           <p className="inline-position-controls__message" role="status">
-            {t("customer:positioning.chooseSizeThatFits")}
+            {t('customer:positioning.chooseSizeThatFits')}
           </p>
         )}
       </fieldset>
 
       <details className="position-adjustments">
-        <summary><span>{t("customer:positioning.adjustPosition")}</span><IconChevronDown size={16} aria-hidden="true" /></summary>
-      <p className="inline-position-controls__hint" id={hintId}>
-        {t("customer:positioning.dragInsideAreaInstructions")}
-      </p>
-      <div className="inline-position-controls__move-tools">
-        <div
-          className="inline-position-controls__nudge-row"
-          role="group"
-          aria-label={t("customer:positioning.nudgeArtwork")}
-        >
-          <button
-            type="button"
-            aria-label={t("customer:positioning.moveLeft")}
-            disabled={!canEdit || !selectedSizeIsValid}
-            onClick={() => nudge(-KEY_NUDGE_PERCENT, 0, "left")}
-          >
-            <IconArrowLeft size={18} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={t("customer:positioning.moveUp")}
-            disabled={!canEdit || !selectedSizeIsValid}
-            onClick={() => nudge(0, -KEY_NUDGE_PERCENT, "up")}
-          >
-            <IconArrowRight size={18} style={{ transform: "rotate(-90deg)" }} />
-          </button>
-          <button
-            type="button"
-            aria-label={t("customer:positioning.moveDown")}
-            disabled={!canEdit || !selectedSizeIsValid}
-            onClick={() => nudge(0, KEY_NUDGE_PERCENT, "down")}
-          >
-            <IconArrowRight size={18} style={{ transform: "rotate(90deg)" }} />
-          </button>
-          <button
-            type="button"
-            aria-label={t("customer:positioning.moveRight")}
-            disabled={!canEdit || !selectedSizeIsValid}
-            onClick={() => nudge(KEY_NUDGE_PERCENT, 0, "right")}
-          >
-            <IconArrowRight size={18} aria-hidden="true" />
-          </button>
+        <summary>
+          <span>{t('customer:positioning.adjustPosition')}</span>
+          <IconChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <p className="inline-position-controls__hint" id={hintId}>
+          {t('customer:positioning.dragInsideAreaInstructions')}
+        </p>
+        <div className="inline-position-controls__move-tools">
+          <fieldset className="inline-position-controls__nudge-row" aria-label={t('customer:positioning.nudgeArtwork')}>
+            <button
+              type="button"
+              aria-label={t('customer:positioning.moveLeft')}
+              disabled={!canEdit || !selectedSizeIsValid}
+              onClick={() => nudge(-KEY_NUDGE_PERCENT, 0, 'left')}
+            >
+              <IconArrowLeft size={18} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={t('customer:positioning.moveUp')}
+              disabled={!canEdit || !selectedSizeIsValid}
+              onClick={() => nudge(0, -KEY_NUDGE_PERCENT, 'up')}
+            >
+              <IconArrowRight size={18} style={{ transform: 'rotate(-90deg)' }} />
+            </button>
+            <button
+              type="button"
+              aria-label={t('customer:positioning.moveDown')}
+              disabled={!canEdit || !selectedSizeIsValid}
+              onClick={() => nudge(0, KEY_NUDGE_PERCENT, 'down')}
+            >
+              <IconArrowRight size={18} style={{ transform: 'rotate(90deg)' }} />
+            </button>
+            <button
+              type="button"
+              aria-label={t('customer:positioning.moveRight')}
+              disabled={!canEdit || !selectedSizeIsValid}
+              onClick={() => nudge(KEY_NUDGE_PERCENT, 0, 'right')}
+            >
+              <IconArrowRight size={18} aria-hidden="true" />
+            </button>
+          </fieldset>
+          <div className="inline-position-controls__actions">
+            <button
+              className="text-action"
+              type="button"
+              disabled={!canEdit || !selectedSizeIsValid}
+              onClick={resetPosition}
+            >
+              {t('customer:positioning.resetPosition')}
+            </button>
+            <button
+              className="text-action"
+              type="button"
+              aria-label={t('customer:positioning.undoPositionChange')}
+              disabled={!canUndo}
+              onClick={onUndo}
+            >
+              {t('customer:positioning.undo')}
+            </button>
+          </div>
         </div>
-        <div className="inline-position-controls__actions">
-          <button
-            className="text-action"
-            type="button"
-            disabled={!canEdit || !selectedSizeIsValid}
-            onClick={resetPosition}
-          >
-            {t("customer:positioning.resetPosition")}
-          </button>
-          <button
-            className="text-action"
-            type="button"
-            aria-label={t("customer:positioning.undoPositionChange")}
-            disabled={!canUndo}
-            onClick={onUndo}
-          >
-            {t("customer:positioning.undo")}
-          </button>
-        </div>
-      </div>
       </details>
       {sizeNotice && (
         <p className="inline-position-controls__note">
@@ -761,9 +690,7 @@ export function InlinePositionControls({
         </p>
       )}
       <span className="sr-only" role="status" aria-live="polite">
-        {announcement
-          ? positioningAnnouncementText(announcement, t, position, print.size)
-          : ""}
+        {announcement ? positioningAnnouncementText(announcement, t, position, print.size) : ''}
       </span>
     </div>
   );

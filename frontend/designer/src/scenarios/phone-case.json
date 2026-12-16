@@ -25,9 +25,7 @@
       "images": {
         "back": "/phone-case-back.svg"
       },
-      "availableSizeIds": [
-        "one-size"
-      ]
+      "availableSizeIds": ["one-size"]
     }
   ],
   "views": [
@@ -51,25 +49,11 @@
         "width": 34,
         "height": 36
       },
-      "sizeLabels": [
-        "Small",
-        "Medium",
-        "Large"
-      ],
+      "sizeLabels": ["Small", "Medium", "Large"],
       "price": 500,
-      "dimensions": [
-        8,
-        10,
-        12
-      ],
-      "sizePrices": [
-        0,
-        200,
-        400
-      ],
-      "methodIds": [
-        "print"
-      ]
+      "dimensions": [8, 10, 12],
+      "sizePrices": [0, 200, 400],
+      "methodIds": ["print"]
     }
   ],
   "methods": [

@@ -139,6 +139,7 @@ test('a pixel-limit or memory-limit rejection carries its reason to the caller; 
 test('expired derivative is renewed for the same retained artwork without uploading again', async () => {
   const calls: string[] = [];
   const flow = createArtworkUpload({
+    includeStatusPreview: true,
     api: async (path) => {
       calls.push(path);
       if (path.endsWith('/status')) return { state: 'USABLE', expiresAt: '2099-01-08T00:00:00Z' };
@@ -292,8 +293,9 @@ test('cancelling a pending resume prevents stale status from obtaining or exposi
   });
   let previews = 0;
   const flow = createArtworkUpload({
+    includeStatusPreview: true,
     api: async (path) => {
-      if (path.endsWith('/status')) return delayed;
+      if (path.endsWith('/status?includePreview=1')) return delayed;
       previews++;
       return { url: 'https://private.example/stale.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' };
     },
@@ -304,7 +306,11 @@ test('cancelling a pending resume prevents stale status from obtaining or exposi
     controller.signal,
   );
   controller.abort();
-  release({ state: 'USABLE', expiresAt: '2099-01-08T00:00:00Z' });
+  release({
+    state: 'USABLE',
+    expiresAt: '2099-01-08T00:00:00Z',
+    preview: { url: 'https://private.example/stale.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' },
+  });
   await assert.rejects(resumed, { name: 'AbortError' });
   assert.equal(previews, 0);
 });
