@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Client } from 'pg';
@@ -122,8 +122,8 @@ if (mode === '--owned-child' && scratch && !extra.length) {
       { ...process.env, TMPDIR: directory },
     );
   } finally {
-    await rm(join(directory, 'vitest.json'), { force: true });
-    // The launcher removes its cluster. Retain the directory if shutdown failed.
-    if (!(await readdir(directory)).length) await rmdir(directory);
+    // The launcher removes its cluster. Preserve any cluster it retained after a shutdown failure.
+    if (!(await readdir(directory)).some((name) => name.startsWith('insignia-isolated-pg-')))
+      await rm(directory, { recursive: true, force: true });
   }
 }
