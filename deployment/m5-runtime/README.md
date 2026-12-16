@@ -635,18 +635,18 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
 
 ### Activate a production Shopify version
 
-Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing the candidate in Shopify, switch the profile and EUR record together in one infra commit. Staging 10 is Active in production, and Staging 9 is its rollback target. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [Rollout history](../../docs/history/delivery-2026-12-15.md#version-10-rollout).
+Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing an approved candidate in Shopify, switch the profile and EUR record together in one infra commit. Production Staging 11 is inactive. Staging 10 is Active and is the rollback target for an approved Staging 11 activation. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [Rollout history](../../docs/history/delivery-2026-12-15.md#version-10-rollout)
 
-| | Staging 8 (historical) | Staging 9 (rollback target) | Staging 10 (Active) |
+| | Staging 9 (historical) | Staging 10 (Active and v11 rollback target) | Staging 11 (inactive candidate) |
 | --- | --- | --- | --- |
-| Released (UTC) | 14 December 2026, 17:08:56–17:09:03 | 14 December 2026, 23:35:36–23:35:41 | 15 December 2026, 13:52:05–13:52:11 |
-| Infra PR | [#66](https://github.com/optidigi/infra/pull/66) | [#69](https://github.com/optidigi/infra/pull/69), merged as `73109744` | [#72](https://github.com/optidigi/infra/pull/72), merged as `4f5e05ed` at 13:52:25 |
-| Version | `1295160803329` | `1295624372225` | `1296795500545` |
-| Tag and profile | `prod-staging8-959c9972-20261214` | `prod-staging9-3b5f199e-20261214` | `prod-staging10-bc27d511-20261215` |
-| EUR record SHA-256 | `7038087b…c4bebb` (owner-approved rebind of `activeVersionRef` and `functionsSourceCommit`) | `a25fee8c…d3abe5` (owner-approved rebind of `activeVersionRef` only) | `55d03aef…d8e9c5` (owner-approved rebind of `activeVersionRef` only) |
-| `moduleHash` | `c91d31d2…` | `88e63dfa…` | `2eda3f07…` |
-| Theme asset version | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`) | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`) |
-| Functions | `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Same as Staging 8 | Same as Staging 8 |
+| Shopify UTC observation | Released 14 December at 23:35:36–41 | Released 15 December at 13:52:05–11 | Inactive readback 16 December at 19:27:03 |
+| Infra PR | [#69](https://github.com/Optidigi/infra/pull/69), merged as `73109744` | [#72](https://github.com/Optidigi/infra/pull/72), merged as `4f5e05ed` | Pending |
+| Version | `1295624372225` | `1296795500545` | `1299267125249` |
+| Tag and profile | `prod-staging9-3b5f199e-20261214` | `prod-staging10-bc27d511-20261215` | `prod-staging11-f6b20fe9-20261216` |
+| EUR record SHA-256 | `a25fee8c…d3abe5` | `55d03aef…d8e9c5` | `c8ffd6bf…5075d4` (version-only dry run) |
+| `moduleHash` | `88e63dfa…` | `2eda3f07…` | `6c3a83aa…` |
+| Theme asset version | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`) | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`) | `01a28052-78d4-72f5-9463-945ee3064a8b`, 22 assets (main `f6b20fe9`) |
+| Functions | `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Same as Staging 9 | Same as Staging 10 |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 
