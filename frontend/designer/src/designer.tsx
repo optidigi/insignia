@@ -2427,7 +2427,7 @@ function DesignerSession({
             )}
             {modalKind === 'artwork' && (
               <div className="artwork-dialog-body">
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: The drop zone contains a native Browse files button and file input for keyboard use. */}
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: Keyboard users can open the file chooser with Browse files. */}
                 <div
                   className={`upload-zone ${uploading ? 'is-uploading' : ''} ${error ? 'has-error' : ''} ${dragging ? 'dragging' : ''}`}
                   onDragOver={(e) => {
@@ -2510,10 +2510,7 @@ function DesignerSession({
                     ref={fileRef}
                     type="file"
                     accept={ARTWORK_UPLOAD_ACCEPT}
-                    className="sr-only"
-                    aria-label={t('customer:artwork.uploadArtworkFile')}
-                    aria-invalid={Boolean(error) || undefined}
-                    aria-describedby={error ? 'artwork-upload-error' : undefined}
+                    hidden
                     onChange={(e: TargetedEvent<HTMLInputElement>) => void upload(e.currentTarget.files?.[0])}
                   />
                 </div>
