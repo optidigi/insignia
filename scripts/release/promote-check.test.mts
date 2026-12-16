@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import tar from 'tar-stream';
-import { checkPromotion, IMAGES, parseLedger, readRegistry } from './promote-check.mts';
+import { checkPromotion, IMAGES, parseLedger, parseQueueVersion, readRegistry } from './promote-check.mts';
 
 const commit = 'a'.repeat(40);
 const digest = (name: string) => `sha256:${createHash('sha256').update(name).digest('hex')}`;
@@ -24,6 +24,7 @@ const input = () => ({
   commit,
   migrations: ['20261208000100_a.sql', '20261208000200_b.sql'],
   ledger: ['20261208000100', '20261208000200'],
+  queueVersion: 48,
   releaseProfile: productionProfile,
   eurQualification: goodEur,
   images: allImages(),
@@ -47,6 +48,23 @@ test('a consistent promotion passes and prints the exact pins to set', () => {
     `INSIGNIA_RELEASE_PROFILE=${productionProfile}`,
     `# apps/insignia-site/prod.env: IMAGE=ghcr.io/optidigi/insignia-site@${digest('site')}`,
   ]);
+});
+
+test('a different queue schema blocks promotion even when all other checks pass', () => {
+  for (const queueVersion of [47, 49, 50]) {
+    const result = checkPromotion({ ...input(), queueVersion });
+    assert.deepEqual(
+      result.checks.filter((check) => !check.ok).map((check) => check.label),
+      ['production queue schema'],
+    );
+    assert.equal(result.pins, undefined);
+  }
+});
+
+test('promotion requires exactly one version from PostgreSQL', () => {
+  for (const output of ['48', '48\n', '48\r\n']) assert.equal(parseQueueVersion(output), 48);
+  for (const output of ['', '\n', '48\n48\n', '48\n\n', '48\n(1 row)\n', '2147483648\n'])
+    assert.throws(() => parseQueueVersion(output), /Expected one queue version/);
 });
 
 test('every mismatch is listed and no pins are printed', () => {
