@@ -18,14 +18,17 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
   let connectionString: string;
   let owner: Pool;
   let core: DurableCore;
-  beforeAll(async () => {
+  let setup: Promise<void> | undefined;
+  async function createFixture() {
     // Both expiry and heartbeat scan across shops. Other suites' rows can become due at any time.
     const url = new URL(process.env.DATABASE_URL ?? '');
-    admin = new Pool({ connectionString: url.href });
+    admin = new Pool({ connectionString: url.href, connectionTimeoutMillis: 3000, statement_timeout: 10000 });
     const name = `outbox_expiry_${randomUUID().replaceAll('-', '')}`;
     await admin.query(`CREATE DATABASE ${name}`);
     databaseName = name;
     url.pathname = `/${name}`;
+    url.searchParams.delete('database');
+    url.searchParams.delete('dbname');
     connectionString = url.href;
     await promisify(execFile)(
       `${ROOT}node_modules/.bin/dbmate`,
@@ -34,18 +37,24 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
     );
     owner = new Pool({ connectionString, max: 4 });
     core = createDurableCore(new Pool({ connectionString, max: 4 }));
-  }, 35_000);
+  }
+  beforeAll(() => {
+    setup = createFixture();
+    return setup;
+  }, 50_000);
   beforeEach(async () => {
     await owner.query('TRUNCATE outbox_events');
   });
   afterAll(async () => {
     try {
+      // A hook timeout does not cancel setup. Wait for its bounded database and dbmate work.
+      await setup?.catch(() => undefined);
       await Promise.all([core?.close(), owner?.end()]);
       if (databaseName) await admin?.query(`DROP DATABASE ${databaseName}`);
     } finally {
       await admin?.end();
     }
-  });
+  }, 65_000);
 
   async function shop() {
     const shopId = randomUUID();
@@ -145,7 +154,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
     const shopId = await shop();
     const [erased, live] = [await event(shopId), await event(shopId)];
     await makeDue([erased, unrelated]);
-    await core.outbox.eraseExpiredPayloads(100);
+    expect(await core.outbox.eraseExpiredPayloads(100)).toBe(2);
     const claimed = await core.outbox.claim(
       shopId,
       new Date(),
@@ -202,15 +211,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
           )
         ).rows[0],
       ).toEqual({ fn: null, index: null });
-      const exists = (await client.query("SELECT 1 FROM pg_roles WHERE rolname='insignia_queue_consume'")).rowCount;
-      if (!exists) await client.query('CREATE ROLE insignia_queue_consume NOLOGIN');
-      await client.query((up ?? '').replace('-- migrate:up', ''));
+      // Roles are cluster-wide, even when the suite has its own database.
+      const role = `outbox_migration_${randomUUID().replaceAll('-', '')}`;
+      await client.query(`CREATE ROLE ${role} NOLOGIN`);
+      await client.query((up ?? '').replace('-- migrate:up', '').replaceAll('insignia_queue_consume', role));
       expect(
         (
           await client.query(`SELECT
-            has_function_privilege('insignia_queue_consume','public.expire_outbox_payloads(integer)','EXECUTE') AS worker,
+            has_function_privilege('${role}','public.expire_outbox_payloads(integer)','EXECUTE') AS worker,
             has_function_privilege('public','public.expire_outbox_payloads(integer)','EXECUTE') AS everyone,
-            has_column_privilege('insignia_queue_consume','public.outbox_events','payload','UPDATE') AS payload`)
+            has_column_privilege('${role}','public.outbox_events','payload','UPDATE') AS payload`)
         ).rows[0],
       ).toEqual({ worker: true, everyone: false, payload: false });
       // The README read-back expects these exact stored values.
