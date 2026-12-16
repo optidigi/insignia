@@ -21,6 +21,7 @@
     "scripts/boundaries/**/*.mts",
     ".dependency-cruiser.mts",
     "scripts/database/**/*.mts",
-    "scripts/runtime/**/*.mts"
+    "scripts/runtime/**/*.mts",
+    "test-fixtures/**/*.mts"
   ]
 }
