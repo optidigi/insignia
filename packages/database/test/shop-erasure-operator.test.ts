@@ -428,17 +428,23 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
   it('refuses while a real reinstall is uncommitted and then observes the active generation', async () => {
     const f = await fixture();
     const approval = await approve(f);
-    const paused = Promise.withResolvers<void>();
-    const resume = Promise.withResolvers<void>();
+    let markPaused = () => {};
+    const paused = new Promise<void>((resolve) => {
+      markPaused = resolve;
+    });
+    let resume = () => {};
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
     const reinstall = f.reinstall(3, async () => {
-      paused.resolve();
-      await resume.promise;
+      markPaused();
+      await gate;
     });
     try {
-      await Promise.race([paused.promise, reinstall]);
+      await Promise.race([paused, reinstall]);
       await expect(admit(approval)).rejects.toMatchObject({ code: '55P03' });
     } finally {
-      resume.resolve();
+      resume();
       await reinstall;
     }
     await expect(admit(approval)).rejects.toThrow('exact inactive current successor required');
