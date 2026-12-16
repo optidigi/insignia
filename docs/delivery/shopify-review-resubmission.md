@@ -8,7 +8,7 @@ says when to resubmit. See the [deployed identities](state.md#deployed-identitie
 Shopify reported the behavior below. The Market switch and Browse files fixes are active on staging and production.
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
 The [version 10 production rehearsal](#15-december-version-10-reviewer-checks) covered the United States, Belgium and Spain.
-The [16 December staging v10 preview](#16-december-staging-v10-usd-country-switches) covered the Philippines start and all country switches through Designer entry.
+The [16 December Staging 11 qualification](#16-december-staging-11-buyer-checks) covered the Philippines start, USD checkout arrival and a paid EUR test order.
 The [v10 Lighthouse checks](#15-december-production-lighthouse-version-10) are complete. Reviewer-equivalent login and the independent walkthrough remain unverified.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
@@ -403,7 +403,7 @@ unresolved. The operator holds the report and run evidence in `~/tmp/insignia-li
 ### 15 December version 10 reviewer checks
 
 Production Shopify version `1296795500545` is Active on runtime profile `prod-staging10-bc27d511-20261215`.
-Staging is Active on `1296666296321`. Both use the v10 theme and unchanged API 2026-10 Functions.
+At the time of this rehearsal, staging used `1296666296321`. Both used the v10 theme and API 2026-10 Functions.
 [Release and test record](../history/delivery-2026-12-15.md#verification-and-limits).
 
 | Review area | Production v10 evidence and remaining coverage |
@@ -421,6 +421,18 @@ Staging is Active on `1296666296321`. Both use the v10 theme and unchanged API 2
 A signed-in staging storefront preview used Shopify's native country selector in this order. Philippines → United States → Belgium → Spain → United States. All five **Customize** clicks stayed on the product page and native buy controls were hidden throughout. The Philippines, Belgium and Spain showed the unsupported-country explanation with an empty cart. Both US visits opened **Add your artwork** in Designer. The run ended at Designer entry without uploading artwork or entering checkout.
 
 A separate incognito attempt stopped at the storefront password gate. Reviewer-equivalent login and the independent walkthrough remain unverified. A Philippines start on production remains unverified. Production v10 has separate [USD payment and Belgium/Spain refusal evidence](#15-december-version-10-reviewer-checks).
+
+### 16 December Staging 11 buyer checks
+
+Shopify confirmed Staging 11 `1299179339777` as the sole Active version of the staging app. Both buyer checks saw the `insignia-staging-11-f6b20fe9` storefront assets. Production remains on v10 `1296795500545`. [Activation, EUR rebind and staging v10 rollback](../history/delivery-2026-12-16.md#staging-11-activation-and-verification).
+
+| Review area | Staging 11 evidence |
+| --- | --- |
+| 5.1.2 USD and country switches | Shopify's native country selector applied Philippines → United States → Belgium → Spain → United States in USD. Philippines, Belgium and Spain returned HTTP 422 with an explanation before artwork and an empty cart. Both US visits opened Designer. All clicks stayed on the product page and native buy controls stayed hidden. The final US visit reached native checkout with one signed Ice line at $704.95. The run ended before payment and the cart was emptied. |
+| EUR test order | The Netherlands Market path produced the one owner-authorized paid test order. The reviewed quote, signed v3 cart, Shopify checkout and recorded purchase agreed on €754.95 pre-discount per item, quantity two and €1,509.90 merchandise subtotal. Shopify recorded a €1,509.90 paid total with free shipping. The four order webhooks processed on their first attempt, and the remaining storefront cart line was removed. The operator holds the exact order reference privately. |
+| 2.1.1 artwork chooser and keyboard | The hidden input was skipped when tabbing from Browse files ([#1048](https://github.com/Optidigi/insignia/issues/1048)). Enter opened the chooser. Cancel kept the dialog open and returned focus to Browse files. Enter reopened the chooser and the synthetic PNG uploaded on retry. The empty-quantity error was available as the invalid field's accessible description. Native macOS/iOS Safari remains unverified. |
+| Designer language and availability | The outer iframe and inner document titles matched in English, Dutch and German and persisted across close and reopen ([#1027](https://github.com/Optidigi/insignia/issues/1027)). The USD fixture offered all five colors. Local Chromium tests on the packaged v11 assets covered fully and partly sold-out selections, available size selection and the unsupported-country explanation taking precedence over sold-out state ([#901](https://github.com/Optidigi/insignia/pull/901)). The six sold-out products checked on staging lacked Insignia configurations. A configured sold-out product and missing variant-cell descriptions remain unverified on Shopify v11. |
+| 4.5.4 and 4.5.5 reviewer access | The incognito Product Preview copy stopped at the storefront password gate. The completed checks used signed-in access. Reviewer-equivalent login and the independent walkthrough remain pending. |
 
 ## 2.1.1 Customized product unavailable
 
