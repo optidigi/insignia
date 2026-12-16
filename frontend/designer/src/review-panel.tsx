@@ -87,6 +87,7 @@ export function ReviewPanel({
           <h3 id="review-artwork-title">{t('customer:review.artwork')}</h3>
           {firstPrint && (
             <button
+              type="button"
               className="text-action"
               aria-label={t('customer:review.editArtwork')}
               onClick={() => onEditArtwork(firstPrint.id)}
@@ -120,7 +121,12 @@ export function ReviewPanel({
       <section className="review-section" aria-labelledby="review-items-title">
         <div className="section-label">
           <h3 id="review-items-title">{t('customer:review.items')}</h3>
-          <button className="text-action" aria-label={t('customer:review.editQuantities')} onClick={onEditQuantities}>
+          <button
+            type="button"
+            className="text-action"
+            aria-label={t('customer:review.editQuantities')}
+            onClick={onEditQuantities}
+          >
             {t('customer:review.edit')}
           </button>
         </div>
@@ -288,7 +294,7 @@ function ReviewArtwork({
   const [truncated, setTruncated] = useState(false);
   return (
     <article className="review-artwork">
-      <button className="review-edit" onClick={() => onEdit(positionId)}>
+      <button type="button" className="review-edit" onClick={() => onEdit(positionId)}>
         <span className="artwork-thumb">
           {artwork ? <img src={artwork.url} alt="" width={36} height={36} /> : <IconCloudUpload size={20} />}
         </span>

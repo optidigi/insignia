@@ -1314,6 +1314,7 @@ function DesignerSession({
                 { key: 'review', label: t('customer:steps.review') },
               ].map(({ key, label }, i) => (
                 <button
+                  type="button"
                   key={key}
                   aria-current={step === i ? 'step' : undefined}
                   disabled={
@@ -1346,6 +1347,7 @@ function DesignerSession({
             )}
             {!artworkOnly && <ThemeControl />}
             <button
+              type="button"
               className="icon-button"
               aria-label={previewOnly ? t('customer:chrome.closeArtworkPreview') : t('customer:chrome.closeCustomizer')}
               onClick={previewOnly ? () => window.close() : requestReturnToProduct}
@@ -1395,6 +1397,7 @@ function DesignerSession({
                     >
                       {views.map((v) => (
                         <button
+                          type="button"
                           key={v.id}
                           aria-pressed={view === v.id}
                           onClick={() => {
@@ -1412,6 +1415,7 @@ function DesignerSession({
               <div className="preview-options">
                 {focused && (
                   <button
+                    type="button"
                     className={`preview-toggle ${focusPolicy?.movementArea ? 'inline-preview-toggle' : ''}`}
                     aria-label={
                       focusPolicy?.movementArea
@@ -1450,6 +1454,7 @@ function DesignerSession({
                 )}
                 {step === 0 && colors.length > 1 && (
                   <button
+                    type="button"
                     className={`mobile-color-trigger${isNamedChoice ? ' named-choice-trigger' : ''}`}
                     aria-label={t('customer:options.mobileOptionSummary', {
                       optionLabel: rowOptionLabel,
@@ -1565,6 +1570,7 @@ function DesignerSession({
                   }
                   return (
                     <button
+                      type="button"
                       key={p.id}
                       className={`print-overlay ${!art || p.artworkId === 'later' ? 'empty-print-target' : ''} ${step === 0 && expanded === p.id ? 'selected' : ''} ${step === 0 && expanded === p.id ? 'guides' : ''}`}
                       style={{
@@ -1598,7 +1604,7 @@ function DesignerSession({
                   prints.length > 0 &&
                   visiblePrints.length === 0 &&
                   positions.some((position) => position.view === view && !prints.some((p) => p.id === position.id)) && (
-                    <button className="empty-hotspot" onClick={() => requestPosition(view)}>
+                    <button type="button" className="empty-hotspot" onClick={() => requestPosition(view)}>
                       <span aria-hidden="true">+</span>
                       {t('customer:artwork.addArtwork')}
                     </button>
@@ -1621,6 +1627,7 @@ function DesignerSession({
                   {colors.length > 1 &&
                     visibleColors.map((c) => (
                       <button
+                        type="button"
                         key={c.id}
                         aria-label={t('customer:options.chooseOption', {
                           optionName: colorName(c),
@@ -1658,6 +1665,7 @@ function DesignerSession({
                     ))}
                   {colors.length > visibleColors.length && (
                     <button
+                      type="button"
                       className="more-colors"
                       // The name starts with the visible "+n" (label in name), then says what it opens.
                       aria-label={`+${colors.length - visibleColors.length}, ${t('customer:options.allOptions', {
@@ -1696,7 +1704,7 @@ function DesignerSession({
                     <div className="empty-state">
                       <h2>{t('customer:artwork.emptyTitle')}</h2>
                       <p>{t('customer:artwork.emptyDescription')}</p>
-                      <button className="primary-button" onClick={() => requestPosition()}>
+                      <button type="button" className="primary-button" onClick={() => requestPosition()}>
                         {t('customer:artwork.addArtwork')}
                       </button>
                     </div>
@@ -1753,6 +1761,7 @@ function DesignerSession({
                             labelledBy={`print-heading-${p.id}`}
                           >
                             <button
+                              type="button"
                               id={`artwork-${p.id}`}
                               aria-invalid={validationIssues.some((issue) => issue.position === p.id) || undefined}
                               aria-describedby={
@@ -1885,6 +1894,7 @@ function DesignerSession({
                                 >
                                   {pos.dimensions.map((cm, i) => (
                                     <button
+                                      type="button"
                                       key={pos.sizeBounds ? i : cm}
                                       aria-pressed={p.size === i}
                                       disabled={
@@ -1994,7 +2004,9 @@ function DesignerSession({
                               </fieldset>
                             )}
                             <div className="print-card-bottom">
-                              <button onClick={() => removePrint(p.id)}>{t('customer:artwork.removeArtwork')}</button>
+                              <button type="button" onClick={() => removePrint(p.id)}>
+                                {t('customer:artwork.removeArtwork')}
+                              </button>
                             </div>
                           </PrintPanel>
                         </article>
@@ -2003,6 +2015,7 @@ function DesignerSession({
                   </div>
                   {prints.length > 0 && prints.length < positions.length && (
                     <button
+                      type="button"
                       className="add-print"
                       onClick={() => requestPosition()}
                       disabled={prints.length === positions.length}
@@ -2136,7 +2149,7 @@ function DesignerSession({
                       </div>
                     )}
                     {validationIssues.length > 0 && (
-                      <button className="validation-return" onClick={showValidation}>
+                      <button type="button" className="validation-return" onClick={showValidation}>
                         {t('customer:validation.issueCount', {
                           count: validationIssues.length,
                         })}
@@ -2207,6 +2220,7 @@ function DesignerSession({
                     <div className="footer-buttons">
                       {step > 0 && (
                         <button
+                          type="button"
                           className="back-button"
                           aria-label={t('customer:steps.previousStep')}
                           disabled={workflow.commit.kind === 'pending'}
@@ -2221,6 +2235,7 @@ function DesignerSession({
                         </button>
                       )}
                       <button
+                        type="button"
                         className={`primary-button ${step === 2 ? 'cart-button' : ''}`}
                         disabled={
                           footerBusy ||
@@ -2273,6 +2288,7 @@ function DesignerSession({
             {notice}
             {(removed || removedColor) && (
               <button
+                type="button"
                 onClick={() => {
                   dispatch({ type: 'recovery-undone' });
                   window.requestAnimationFrame(() => panelRef.current?.focus());
@@ -2282,6 +2298,7 @@ function DesignerSession({
               </button>
             )}
             <button
+              type="button"
               aria-label={t('customer:recovery.dismissNotification')}
               onClick={() => dispatch({ type: 'recovery-dismissed' })}
             >
@@ -2342,6 +2359,7 @@ function DesignerSession({
                 </h2>
               </div>
               <button
+                type="button"
                 className="icon-button"
                 aria-label={t('customer:artwork.closeDialog')}
                 onClick={requestCloseModal}
@@ -2355,10 +2373,10 @@ function DesignerSession({
                   {t('customer:close.help')}
                 </p>
                 <div className="close-dialog-actions">
-                  <button className="secondary-button" onClick={returnToProduct}>
+                  <button type="button" className="secondary-button" onClick={returnToProduct}>
                     {t('customer:close.leave')}
                   </button>
-                  <button className="primary-button" data-keep-editing onClick={closeModal}>
+                  <button type="button" className="primary-button" data-keep-editing onClick={closeModal}>
                     {t('customer:close.keepEditing')}
                   </button>
                 </div>
@@ -2371,6 +2389,7 @@ function DesignerSession({
                 </p>
                 <div className="close-dialog-actions">
                   <button
+                    type="button"
                     className="secondary-button"
                     onClick={() => {
                       newDesign();
@@ -2379,7 +2398,7 @@ function DesignerSession({
                   >
                     {t('customer:resume.startNew')}
                   </button>
-                  <button className="primary-button" data-keep-editing onClick={closeModal}>
+                  <button type="button" className="primary-button" data-keep-editing onClick={closeModal}>
                     {t('customer:resume.continue')}
                   </button>
                 </div>
@@ -2396,10 +2415,10 @@ function DesignerSession({
                   {t('customer:artwork.cancelHelp')}
                 </p>
                 <div className="close-dialog-actions">
-                  <button className="secondary-button" onClick={confirmUploadCancellation}>
+                  <button type="button" className="secondary-button" onClick={confirmUploadCancellation}>
                     {t('customer:artwork.cancelUpload')}
                   </button>
-                  <button className="primary-button" data-keep-editing onClick={keepUploading}>
+                  <button type="button" className="primary-button" data-keep-editing onClick={keepUploading}>
                     {t('customer:artwork.keepUploading')}
                   </button>
                 </div>
@@ -2447,7 +2466,7 @@ function DesignerSession({
                       <div className="upload-failure-actions">
                         {workflow.upload.kind === 'failed' &&
                         (workflow.upload.reason === 'session-limited' || workflow.upload.reason === 'rate-limited') ? (
-                          <button className="secondary-button" onClick={closeModal}>
+                          <button type="button" className="secondary-button" onClick={closeModal}>
                             {t('customer:artwork.closeUploadError')}
                           </button>
                         ) : (
@@ -2458,13 +2477,14 @@ function DesignerSession({
                               ) &&
                               retryFile.current?.name === uploadFileName && (
                                 <button
+                                  type="button"
                                   className="primary-button"
                                   onClick={() => void upload(retryFile.current ?? undefined)}
                                 >
                                   {t('customer:artwork.retryUpload')}
                                 </button>
                               )}
-                            <button className="secondary-button" onClick={() => fileRef.current?.click()}>
+                            <button type="button" className="secondary-button" onClick={() => fileRef.current?.click()}>
                               {t('customer:artwork.chooseAnotherFile')}
                             </button>
                           </>
@@ -2472,13 +2492,15 @@ function DesignerSession({
                       </div>
                     </>
                   ) : uploading ? (
-                    <button className="upload-cancel" onClick={cancelArtworkUpload}>
+                    <button type="button" className="upload-cancel" onClick={cancelArtworkUpload}>
                       {t('customer:artwork.cancelUpload')}
                     </button>
                   ) : (
                     <span>
                       {t('customer:artwork.or')}{' '}
-                      <button onClick={() => fileRef.current?.click()}>{t('customer:artwork.browseFiles')}</button>
+                      <button type="button" onClick={() => fileRef.current?.click()}>
+                        {t('customer:artwork.browseFiles')}
+                      </button>
                     </span>
                   )}
                   <small>{t('customer:artwork.fileRequirements', { maxSizeMb: 5 })}</small>
@@ -2510,7 +2532,7 @@ function DesignerSession({
                   </>
                 )}
                 {canDeferArtwork(artworkTarget) && (
-                  <button className="later-button" onClick={() => applyArtwork('later', artworkTarget)}>
+                  <button type="button" className="later-button" onClick={() => applyArtwork('later', artworkTarget)}>
                     <IconCloudUpload size={18} />
                     <span>
                       <strong>{t('customer:artwork.provideArtworkLater')}</strong>

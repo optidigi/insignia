@@ -50,6 +50,7 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
         </p>
       )}
       <button
+        type="button"
         id="host-personalise"
         className="primary-button"
         onClick={props.hasDraft ? props.onResume : props.onStartNew}
@@ -76,12 +77,12 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
                 ))}
               </select>
             </label>
-            <button className="secondary-button" onClick={() => selected && props.onEdit(selected)}>
+            <button type="button" className="secondary-button" onClick={() => selected && props.onEdit(selected)}>
               Open saved design
             </button>
           </>
         )}
-        <button className="secondary-button" onClick={props.onStartNew}>
+        <button type="button" className="secondary-button" onClick={props.onStartNew}>
           Start a new design
         </button>
       </section>
@@ -89,10 +90,10 @@ export function StorefrontHostPreview(props: StorefrontHostPreviewProps) {
         <h2 id={title}>Discard changes?</h2>
         <p>Discard your changes to edit another design. Items already in your cart won’t change.</p>
         <div>
-          <button className="secondary-button" onClick={props.onCancelSwitch}>
+          <button type="button" className="secondary-button" onClick={props.onCancelSwitch}>
             Cancel
           </button>
-          <button className="primary-button" onClick={props.onConfirmSwitch}>
+          <button type="button" className="primary-button" onClick={props.onConfirmSwitch}>
             Discard and edit
           </button>
         </div>
