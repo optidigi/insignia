@@ -21,7 +21,7 @@ Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public Engli
 
 **Production release.** `:stable` runs main `b0c88cb6` on all six images. [#1029](https://github.com/Optidigi/insignia/pull/1029) refreshed the reviewer scope evidence. The Shopify activation and migrations 85–87 belong to the earlier v10 rollout. [#1029 release readback](../history/delivery-2026-12-15.md#1029-release-and-scope-evidence) · [Version 10 rollout](../history/delivery-2026-12-15.md#version-10-rollout).
 
-**Purchase discovery.** The assessment of sustained discovery lag for active stores closed with no new alerts ([#1035](https://github.com/Optidigi/insignia/issues/1035)). [#790](https://github.com/Optidigi/insignia/issues/790) closed after the Dashboard readback found shop-wide 404s consistent with teardown. See the [next-review watch and reopen criteria](shopify-review-resubmission.md#9-december-review-feedback).
+**Purchase discovery.** [#790](https://github.com/Optidigi/insignia/issues/790) closed after the Dashboard readback found shop-wide 404s consistent with teardown. See the [next-review watch and reopen criteria](shopify-review-resubmission.md#9-december-review-feedback).
 
 **Hardening issue records.** [Mixed variant availability (#1033)](https://github.com/Optidigi/insignia/issues/1033) documents how a shop-wide fallback can lose a confirmed country stock refusal when another selected variant is invisible. [Bounded HTTP status logging (#1034)](https://github.com/Optidigi/insignia/issues/1034) covers purchase discovery failures.
 
