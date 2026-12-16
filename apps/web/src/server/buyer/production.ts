@@ -82,7 +82,7 @@ export type ProductionBuyerInputs = {
     target: Scope & { productId: string; variantIds: readonly string[] },
   ): Promise<BuyerVariantAvailability>;
   /** #962: availability in the buyer's country, or null to keep the shop-wide `readVariantAvailability` check.
-   * The default reads the Storefront API with the installation's stored Storefront token. */
+   * A definite Market refusal may omit unknown variants. The default uses the installation's Storefront token. */
   readMarketAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[]; country: string },
     access: { shopDomain: string; credentials: AdminCredentialSource },
@@ -513,11 +513,12 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       until <= observed ||
       until - observed > 300000 ||
       !Array.isArray(inventory.variants) ||
-      inventory.variants.length !== target.variantIds.length ||
       new Set(inventory.variants.map((variant) => variant.id)).size !== inventory.variants.length ||
       inventory.variants.some(
         (variant) => typeof variant.available !== 'boolean' || !target.variantIds.includes(variant.id),
-      )
+      ) ||
+      (inventory.variants.length !== target.variantIds.length &&
+        !(marketInventory && inventory.variants.some((variant) => variant.available === false)))
     )
       throw new Error('Buyer inventory authority unavailable');
     return inventory;
