@@ -1,7 +1,7 @@
 import { PurchaseViewSchema } from '@insignia/contracts';
 import { formatExactCount } from '@insignia/ui-localization/core';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
-import AdminActionChip from '../components/AdminActionChip';
+import { AdminMenuActionChip } from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
 import AdminResourceName from '../components/AdminResourceName';
 import AdminResourceTable, {
@@ -402,9 +402,8 @@ function OrdersOverview({
           />
         </div>
         <div class="orders-mobile-selection-actions">
-          <AdminActionChip
+          <AdminMenuActionChip
             accessibilityLabel={t('orders:actions.selectionActions')}
-            icon="menu-horizontal"
             iconOnly
             commandFor="orders-mobile-selection-actions"
             disabled={busy}
