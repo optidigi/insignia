@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ ${PGHOST:-} =~ ^/[^,]*/insignia-isolated-pg-[a-zA-Z0-9]+/socket$ && ${PGDATABASE:-} == insignia_local ]]
+[[ -z ${PGHOSTADDR:-}${PGSERVICE:-}${PGSERVICEFILE:-}${PGOPTIONS:-} ]]
+[[ $("$INSIGNIA_PG_BIN/psql" --no-password -XAt -c 'SELECT shop_erasure_operator.fixture_version()') == insignia-shop-erasure-rehearsal-v1 ]]
+exec "$INSIGNIA_PG_BIN/pg_dump" \
+  --exclude-table-data=shop_erasure_operator.approvals \
+  --exclude-table-data=shop_erasure_operator.requests "$@"

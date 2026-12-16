@@ -20,7 +20,6 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { OPERATOR_FORMAT, operatorSocketPolicy } from '../privacy/restore-operator.mts';
 import { packArchive, unpackArchive } from './backup-archive.mts';
 import {
   array,
@@ -29,7 +28,6 @@ import {
   durable,
   HOLD,
   jsonFile,
-  output,
   privateDirectory,
   record,
   remove,
@@ -42,8 +40,6 @@ import {
   timestamp,
 } from './backup-files.mts';
 import { acquireFileLock } from './backup-lock.mts';
-
-const exclusionScript = fileURLToPath(new URL('../privacy/restore-exclusions.mts', import.meta.url));
 
 export { digest, HOLD, privateDirectory, sourceEnvironment, timestamp } from './backup-files.mts';
 export type SnapshotObject = { key: string; sha256: string; expiresAt: string };
@@ -153,15 +149,7 @@ export async function backup(args: BackupOptions): Promise<Record<string, unknow
     let dumpSha256 = '';
     try {
       const dump = join(stage, 'database.dump');
-      run([
-        args.pgDump,
-        '--format=custom',
-        '--no-password',
-        '--exclude-table-data=shop_erasure_operator.approvals',
-        '--exclude-table-data=shop_erasure_operator.requests',
-        '--file',
-        dump,
-      ]);
+      run([args.pgDump, '--format=custom', '--no-password', '--file', dump]);
       dumpSha256 = digest(dump);
       checkWindow(manifest);
       const archive = join(stage, 'snapshot.tar'),
@@ -427,20 +415,6 @@ async function restoreSnapshot(
   );
   for (const key of ['PGHOST', 'PGPORT', 'PGUSER', 'PGPASSFILE', 'PGPASSWORD'])
     if (process.env[key] !== undefined) environment[key] = process.env[key];
-  const operatorRehearsal = exclusion.format === OPERATOR_FORMAT;
-  if (operatorRehearsal) {
-    check(resolve(args.exclusionScript) === exclusionScript, 'packaged operator exclusions reader required');
-    const isolated = output(
-      [args.psql, '--no-password', '-XAt', '--dbname', 'postgres', '--command', `SELECT ${operatorSocketPolicy}`],
-      { env: environment },
-    );
-    check(isolated.trim() === 't', 'isolated PostgreSQL operator rehearsal required');
-  }
-  const dumpContents = output([args.pgRestore, '--list', join(stage, 'database.dump')], { env: environment });
-  check(
-    !/\bTABLE DATA shop_erasure_operator (?!decisions\s)/.test(dumpContents),
-    'dump contains operator execution state',
-  );
   run([args.createdb, '--no-password', database], { env: environment });
   for (const [section, name] of [
     ['pre-data', 'restore-pre.sql'],
@@ -501,19 +475,9 @@ async function restoreSnapshot(
     { env: environment },
   );
   environment.DATABASE_URL = `postgresql:///${database}?host=${encodeURIComponent(host)}`;
-  const node = operatorRehearsal ? process.execPath : args.node;
-  run(
-    [
-      node,
-      args.exclusionScript,
-      'import',
-      args.exclusions,
-      ...(operatorRehearsal ? ['--backup-completed-at', text(metadata.completedAt)] : []),
-    ],
-    { env: environment },
-  );
+  run([args.node, args.exclusionScript, 'import', args.exclusions], { env: environment });
   const expiryPath = join(stage, 'expiry-replay.json');
-  run([node, new URL('./backup-expiry.mts', import.meta.url).pathname, expiryPath], { env: environment });
+  run([args.node, new URL('./backup-expiry.mts', import.meta.url).pathname, expiryPath], { env: environment });
   const expiry = record(jsonFile(expiryPath));
   check(expiry.databaseExpiryReplayed === true, 'actual expiry replay required');
   const removed = removeStagedExclusions(stage, manifest, new Set(array(expiry.keys).map(text)), Date.now());
@@ -598,7 +562,10 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
         pgRestore: value('pg-restore', 'pg_restore'),
         psql: value('psql', 'psql'),
         node: value('node', 'node'),
-        exclusionScript: value('exclusion-script', exclusionScript),
+        exclusionScript: value(
+          'exclusion-script',
+          new URL('../privacy/restore-exclusions.mts', import.meta.url).pathname,
+        ),
       });
     }
     console.log(JSON.stringify(result));

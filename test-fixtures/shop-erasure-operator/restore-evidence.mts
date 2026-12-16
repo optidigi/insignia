@@ -1,59 +1,22 @@
 import type { PoolClient } from 'pg';
 
 export const OPERATOR_FORMAT = 'insignia-privacy-erasure-exclusions-v3';
-export const operatorSocketPolicy = `current_setting('server_version_num')::int/10000=18
+const operatorSocketPolicy = `current_setting('server_version_num')::int/10000=18
   AND current_setting('listen_addresses')='' AND inet_server_addr() IS NULL
   AND current_setting('unix_socket_directories') ~ '^/[^,]*/insignia-isolated-pg-[a-zA-Z0-9]+/socket$'
   AND EXISTS(SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE type='local' AND auth_method='scram-sha-256')
   AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_hba_file_rules
     WHERE error IS NOT NULL OR (type='local' AND auth_method<>'scram-sha-256'))`;
-export const operatorTable = 'shop_erasure_operator.decisions';
-export const operatorDecisionTypes = {
-  approval_id: 'text',
-  case_ref: 'text',
-  shop_id: 'text',
-  installation_generation: 'text',
-  installation_token: 'text',
-  privacy_inbox_id: 'text',
-  uninstall_inbox_id: 'text',
-  scope_observed_at: 'text',
-  operator_name: 'text',
-  approved_by: 'text',
-  evidence_digest: 'text',
-  review_digest: 'text',
-  counts: 'counts',
-  reason: 'text',
-  approved_at: 'text',
-  decided_at: 'text',
-  expires_at: 'text',
-} as const;
-export const operatorCallbackTypes = {
-  id: 'text',
-  payload_sha256: 'text',
-  collected_at: 'text',
-  purge_after: 'text',
-  destination_proof: 'nullableText',
-} as const;
-
-export const operatorTables = [
-  'accepted_quotes',
-  'generic_uninstall_scopes',
-  'merchant_preview_assets',
-  'uninstall_delivery_authority',
-  'uninstall_destinations',
-];
-export const operatorFunctions = ['shop_privacy_has_open_data_request'];
-
-function hold(reason: string): never {
+export function hold(reason: string): never {
   throw new Error(`Erasure restore HOLD: ${reason}`);
 }
 
 export async function requireOperatorFixture(client: PoolClient, direction: 'export' | 'import') {
   const identity = await client.query<{ allowed: boolean }>(
-    `SELECT current_user=session_user AND ${operatorSocketPolicy}
+    `SELECT current_user=session_user AND current_user='insignia_local' AND ${operatorSocketPolicy}
       AND CASE WHEN $1='export' THEN current_database()='insignia_local'
         ELSE current_database() ~ '^insignia_recovery_[a-z0-9_]{1,40}$' END
-      AND (SELECT count(*)=88 AND max(version)='20261216000100' FROM public.schema_migrations)
+      AND (SELECT count(*)=87 AND max(version)='20261215000300' FROM public.schema_migrations)
       AND EXISTS(SELECT 1 FROM pg_catalog.pg_namespace n WHERE n.nspname='shop_erasure_operator'
         AND n.nspowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user))
       AND (SELECT count(*)=3 AND bool_and(c.relowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user))
@@ -62,7 +25,14 @@ export async function requireOperatorFixture(client: PoolClient, direction: 'exp
       AS allowed`,
     [direction],
   );
-  if (!identity.rows[0]?.allowed) hold('isolated schema-88 operator rehearsal required');
+  if (!identity.rows[0]?.allowed) hold('isolated schema-87 operator fixture required');
+  const fixture = await client.query("SELECT to_regprocedure('shop_erasure_operator.fixture_version()') AS version");
+  if (
+    !fixture.rows[0]?.version ||
+    (await client.query('SELECT shop_erasure_operator.fixture_version() AS version')).rows[0]?.version !==
+      'insignia-shop-erasure-rehearsal-v1'
+  )
+    hold('reviewed shop-erasure fixture required');
   if (await client.query("SELECT to_regclass('pgboss.version') AS name").then((r) => !r.rows[0]?.name))
     hold('reviewed queue schema required');
   const queue = await client.query('SELECT version FROM pgboss.version');
@@ -79,10 +49,10 @@ export async function requireOperatorFixture(client: PoolClient, direction: 'exp
 }
 
 export async function operatorSchema(client: PoolClient) {
-  // Include relation identities and the bound trigger functions. The ordinary
-  // public-schema fingerprint also covers the modified fences and authority view.
+  // Fingerprint the fixture tables and the public entry points used by replay.
   return (
     await client.query(`SELECT
+      (SELECT jsonb_agg(version ORDER BY version) FROM public.schema_migrations) AS ledger,
       (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.relname,d.attnum) FROM (
         SELECT c.relname,a.attnum,a.attname,format_type(a.atttypid,a.atttypmod) AS type,a.attnotnull
         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid
@@ -96,7 +66,16 @@ export async function operatorSchema(client: PoolClient) {
         SELECT c.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid),pg_get_functiondef(t.tgfoid)
         FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
         WHERE c.relnamespace='shop_erasure_operator'::regnamespace AND c.relname IN ('approvals','requests','decisions')
-          AND NOT t.tgisinternal) d) AS triggers`)
+          AND NOT t.tgisinternal) d) AS triggers,
+      ARRAY[
+        pg_get_viewdef('public.shop_privacy_finalization_targets'::regclass),
+        pg_get_viewdef('public.shop_privacy_transport_scope'::regclass),
+        pg_get_functiondef('public.finalize_shop_privacy_generation(text,bigint,integer)'::regprocedure),
+        pg_get_functiondef('public.shop_privacy_installation_token(text,text)'::regprocedure),
+        pg_get_functiondef('public.shop_privacy_digest(jsonb)'::regprocedure),
+        pg_get_functiondef('public.customer_privacy_fence_quote(text,uuid,uuid)'::regprocedure),
+        pg_get_functiondef('public.customer_privacy_fence_asset(text,uuid,uuid)'::regprocedure)
+      ] AS replay_definitions`)
   ).rows[0];
 }
 
@@ -107,14 +86,6 @@ export async function bundleProof(client: PoolClient, checksum: string) {
   );
   return proof.rows[0]?.value ?? hold('missing operator bundle proof key');
 }
-
-export const operatorCallbackExport = `SELECT e.id,e.payload_sha256,e.collected_at,e.purge_after,
-  CASE WHEN a.capability_digest IS NOT NULL THEN
-    public.shop_privacy_digest(jsonb_build_array('operator-restore-callback',a.capability_digest)) END AS destination_proof
-  FROM public.inbox_messages e
-  LEFT JOIN public.uninstall_delivery_authority a ON a.inbox_id=e.id
-  WHERE EXISTS (SELECT 1 FROM shop_erasure_operator.decisions d WHERE d.uninstall_inbox_id=e.id)
-  ORDER BY e.id`;
 
 export async function checkOperatorWindow(
   client: PoolClient,
@@ -179,7 +150,8 @@ export async function checkOperatorEvidence(
         AND existing.installation_generation=d.installation_generation
       LEFT JOIN shop_erasure_operator.decisions saved ON saved.approval_id=d.approval_id
       CROSS JOIN jsonb_populate_record(NULL::public.shop_privacy_fences,$3::jsonb) f
-      WHERE i.deactivated_at IS NOT NULL AND d.installation_token=${token('i')}
+      WHERE d.destination_proof ~ '^[0-9a-f]{64}$' AND c.destination_proof=d.destination_proof
+        AND i.deactivated_at IS NOT NULL AND d.installation_token=${token('i')}
         AND r.operation='SHOP_ERASURE_BLOCKED' AND r.raw_body_sha256=p.payload_sha256
         AND p.source='shopify' AND p.retention_class='shopify-webhook' AND p.state='processed'
         AND p.erasure_state='erased' AND p.payload=''::bytea AND (p.shop_id IS NULL OR p.shop_id=d.shop_id)

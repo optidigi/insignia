@@ -296,7 +296,6 @@ test('operations package relocates with its complete module paths, executable No
       'scripts/operations/backup.mts',
       'scripts/operations/backup-replica.mts',
       'scripts/privacy/restore-exclusions.mts',
-      'scripts/privacy/restore-operator.mts',
       'scripts/privacy/restore-webhook-queue.mts',
       'packages/database/migrations/20261018000500_restore_validation_namespace.sql',
       'apps/worker/node_modules/pg/index.cjs',

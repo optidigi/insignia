@@ -28,53 +28,37 @@ leaves the restore on HOLD. Exact retries reuse the compact receipt through
 its original expiry. Reinstall and storage authority must be requalified
 before public readiness.
 
-## Operator decisions on schema 88
+## Operator decisions in the isolated fixture
 
-Use v3 only in the detached PostgreSQL 18 rehearsal. From the private fixture
-schema owner's connection, run `node scripts/privacy/restore-exclusions.mts
-export /private/new-erasure-exclusions.json --operator-rehearsal`. The bundle
-contains committed decisions, their exact generation fences, keyed shop-domain
-and provider-identity proofs, and minimal callback hash and time metadata.
-When the callback's original destination binding survives, the export includes
-its keyed proof. The bundle carries a keyed proof over its complete content and
-the database schema fingerprint. The source and restored target must share the
-original proof key.
+The normal backup and v2 restore use application schema 87. The detached
+PostgreSQL 18 operator fixture also uses that ledger, through
+`20261215000300`. Its private namespace identifies
+`insignia-shop-erasure-rehearsal-v1`. The [v3 adapter](../../test-fixtures/shop-erasure-operator/restore-exclusions.mts)
+requires the fixture's private SCRAM socket, schema-owner login and queue 48.
+It stays outside the shipped operations package.
 
-The backup operator passes the archive receipt's completion time to the v3
-reader. For a direct rehearsal import, add
-`--backup-completed-at BACKUP_COMPLETED_AT` to the import command and use the
-time from the actual backup receipt. Use a fresh exclusions export collected
-after that backup completed and within 15 minutes of import. A committed
-decision remains replayable after its original execution approval expires.
-Backup dumps omit execution approval and request rows, and restore refuses
-dumps containing operator execution state.
+The v3 bundle covers the one synthetic operator case. It authenticates the
+full committed decision, generation fences, original receipt and scope,
+keyed shop and installation identities, and minimal callback metadata. The
+decision records the original keyed destination proof at admission. A fresh
+export after routing and identity compact retains that proof. A first import
+recomputes the proof from the backup's surviving destination binding. An
+exact repeat after full drain compares the entire saved decision and fence
+with the bundle and verifies the compacted identity.
 
-For a first import, keep the rehearsal source detached and export after the
-decision commits, before finalization removes the original callback binding and
-destination. In private custody, check that each decision's
-`uninstall_inbox_id` has an `operatorCallbacks` record with a non-null
-`destination_proof`. Keep that complete export and qualify it against the actual
-pre-erasure backup within the 15-minute freshness window. The reader recomputes
-the proof from the backup's surviving destination, so a different destination
-for the same installation still fails. A later export made after the source
-loses the binding can support a verified repeat import into an already-erased
-target. A first import from that export stays on HOLD. The rehearsal provides
-no way to renew first-import proof once the source has compacted the binding.
+The fixture uses the normal encrypted backup and recovery commands with
+explicit fixture-only PostgreSQL tool adapters and an explicit v3 exclusions
+reader. The dump adapter omits approvals and requests. The restore tool
+adapter checks the archive list before SQL is replayed. Keep the fixture
+bundle private and use the actual archive receipt's completion time. The
+existing freshness limit is 15 minutes. A valid replay preserves the
+original fence timestamp and uses the existing bounded finalizer, queue
+cleanup and expiry steps.
 
-A newly replayed decision requires a backup taken before erasure with the
-original blocked receipt, frozen scope, and independently matching private
-callback and destination already present. The reader verifies the exact
-inactive current installation and predecessor authority before applying its
-generation fence. It refuses overlapping authority, conflicting historical
-transport or object identity, and ambiguous quote or artwork references. A
-repeat import using the original export can succeed after both generations
-drain and the target compacts the provider identity. It checks the keyed
-domain, provider and installation identities and requires the entire saved
-decision and fence to match. The original timestamp remains the cutoff for
-unassigned transport.
-
-The restore remains on HOLD after database replay and local staged-object
-cleanup. A backup from before the callback remains on HOLD. The local
-late-write rehearsal verifies repeat removal from private staging.
+The first-import backup must already contain the blocked receipt, frozen
+scope, all predecessor authority and the original private callback and
+destination. An earlier backup or contradictory evidence stays on HOLD.
+This fixture adapter covers the named synthetic operator case. It does not
+replace v2 coverage for ordinary erasures or qualify production recovery.
 Provider object custody, off-host recovery and runtime readiness require
 separate evidence.

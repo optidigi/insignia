@@ -6,13 +6,13 @@ import { ARTWORK_POLICY } from '@insignia/application';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runShopErasureRehearsal } from '../../../scripts/database/run-shop-erasure-rehearsal.mts';
+import {
+  exportFixtureExclusions,
+  importFixtureExclusions,
+  writeFixtureExclusions,
+} from '../../../test-fixtures/shop-erasure-operator/restore-exclusions.mts';
 import { HOLD, removeStagedExclusions, type SnapshotObject } from '../../../scripts/operations/backup.mts';
 import { replayExpiry } from '../../../scripts/operations/backup-expiry.mts';
-import {
-  exportErasureExclusions,
-  importErasureExclusions,
-  writeExclusions,
-} from '../../../scripts/privacy/restore-exclusions.mts';
 import { clearRestoredWebhookJobs } from '../../../scripts/privacy/restore-webhook-queue.mts';
 import { createDatabase } from '../src/client/database.js';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
@@ -162,9 +162,10 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
   it('replays a committed, expired decision from a real pre-erasure backup under HOLD', async () => {
     const root = mkdtempSync('/dev/shm/insignia-1032-');
     const checkout = new URL('../../../', import.meta.url);
-    const env = {
+    const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH,
       LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH,
+      INSIGNIA_PG_BIN: process.env.INSIGNIA_PG_BIN,
       PGHOST: fixtureUrl.searchParams.get('host') ?? '',
       PGUSER: fixtureUrl.username,
       PGPASSWORD: fixtureUrl.password,
@@ -180,6 +181,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
     const pgTool = (binary: string) => join(process.env.INSIGNIA_PG_BIN ?? '', binary);
     const pg = (binary: string, ...args: string[]) => run(pgTool(binary), args);
     const operatorBackup = 'scripts/operations/backup.mts';
+    const fixtureTools = new URL('../../../test-fixtures/shop-erasure-operator/', import.meta.url).pathname;
     const targetName = 'insignia_recovery_operator';
     const negativeName = 'insignia_recovery_operator_negative';
     const earlyName = 'insignia_recovery_operator_early';
@@ -211,16 +213,55 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
     const future = new Date(Date.now() + 3600000).toISOString();
     const objectManifest: SnapshotObject[] = [];
     async function finalize(pool: Pool, shopId: string, generation: number, expected: string) {
-      for (let slice = 0; slice < 100; slice++) {
-        const row = (
-          await pool.query('SELECT public.finalize_shop_privacy_generation($1,$2,10) AS outcome', [shopId, generation])
-        ).rows[0];
-        if (row?.outcome !== 'progress') {
-          expect(row?.outcome).toBe(expected);
-          return;
+      const client = await pool.connect();
+      try {
+        for (let slice = 0; slice < 100; slice++) {
+          await client.query('BEGIN');
+          const pending = await client.query<{ id: string }>(
+            `SELECT e.id FROM shop_privacy_transport_scope t JOIN inbox_messages e ON e.id=t.inbox_id
+             JOIN shopify_webhook_deliveries d ON d.inbox_id=e.id
+             WHERE t.shop_id=$1 AND t.installation_generation=$2 AND e.erasure_state='erased' AND d.queue_cleanup_pending`,
+            [shopId, generation],
+          );
+          await clearRestoredWebhookJobs(
+            client,
+            pending.rows.map(({ id }) => id),
+          );
+          const row = (
+            await client.query('SELECT public.finalize_shop_privacy_generation($1,$2,10) AS outcome', [
+              shopId,
+              generation,
+            ])
+          ).rows[0];
+          await client.query('COMMIT');
+          if (row?.outcome !== 'progress') {
+            expect(row?.outcome).toBe(expected);
+            return;
+          }
         }
+        throw new Error('Synthetic finalizer did not settle within the rehearsal');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
       }
-      throw new Error('Synthetic finalizer did not settle within the rehearsal');
+    }
+    async function settleArtwork(pool: Pool, asset: string) {
+      const custody = createArtworkRepository(pool, createDatabase(pool));
+      const firstAttempt = new Date();
+      expect(await custody.markDeleting(asset, firstAttempt)).toMatchObject({ state: 'DELETING' });
+      await custody.finishDeleting(asset, firstAttempt);
+      const settledBase = (
+        await pool.query('SELECT greatest(updated_at,upload_until) AS at FROM artwork_assets WHERE asset_id=$1', [
+          asset,
+        ])
+      ).rows[0]?.at;
+      const lateAttempt = new Date(
+        +settledBase + ARTWORK_POLICY.leaseMs + 30_000 + ARTWORK_POLICY.cleanup.resweepMs + 1,
+      );
+      expect(await custody.markDeleting(asset, lateAttempt)).toMatchObject({ state: 'DELETED' });
+      await custody.finishDeleting(asset, lateAttempt);
     }
     async function seedAsset(shop: string, generation: number, stage: boolean, expired = false) {
       const asset = randomUUID();
@@ -317,10 +358,11 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
           '--recipient',
           certificate,
           '--pg-dump',
-          pgTool('pg_dump'),
+          join(fixtureTools, 'pg-dump'),
         ]),
       );
       const backupCompletedAt: string = backup.completedAt;
+      env.INSIGNIA_FIXTURE_BACKUP_COMPLETED_AT = backupCompletedAt;
       const approval = await approve(f, 2500);
       await requestApproval(approval);
       expect(await runShopErasureRehearsal(fixtureUrl.href, approval)).toMatchObject({
@@ -343,7 +385,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
         )
       ).rows[0]?.time;
       const exclusionFile = join(root, 'exclusions.json');
-      const result = await exportErasureExclusions(ownerPool, { operatorRehearsal: true });
+      const result = await exportFixtureExclusions(ownerPool);
       expect(result.format).toBe('insignia-privacy-erasure-exclusions-v3');
       expect(result.data.operatorDecisions).toMatchObject([
         { approval_id: approval, privacy_inbox_id: f.request, uninstall_inbox_id: f.proof },
@@ -358,11 +400,11 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       expect(result.data.operatorCallbacks).toMatchObject([
         { id: f.proof, destination_proof: expect.stringMatching(/^[0-9a-f]{64}$/) },
       ]);
-      await writeExclusions(exclusionFile, result);
+      await writeFixtureExclusions(exclusionFile, result);
 
       const negative = load(negativeName, guardedDump);
       const replay = (payload: unknown = result, completed = backupCompletedAt) =>
-        importErasureExclusions(negative, payload, { backupCompletedAt: completed });
+        importFixtureExclusions(negative, payload, { backupCompletedAt: completed });
       const checksum = (data: unknown) =>
         createHash('sha256')
           .update(
@@ -377,7 +419,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       changed.data.operatorDecisions = [];
       changed.data.operatorCallbacks = [];
       changed.sha256 = checksum(changed.data);
-      await expect(replay(changed)).rejects.toThrow('unbound compact tenant identity');
+      await expect(replay(changed)).rejects.toThrow('source proof mismatch');
       const stale = structuredClone(result);
       stale.data.exportedAt = new Date(Date.now() - 16 * 60000).toISOString();
       stale.sha256 = checksum(stale.data);
@@ -396,23 +438,26 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       ).rows[0]?.capability_digest;
       expect(originalCapability).toMatch(/^[0-9a-f]{64}$/);
       const alternateCapability = randomBytes(32).toString('hex');
-      await negative.query(
-        `INSERT INTO uninstall_destinations(capability_digest,shop_id,installation_generation,external_installation_id,state,dispatched_at)
+      async function seedAlternateDestination(pool: Pool) {
+        await pool.query(
+          `INSERT INTO uninstall_destinations(capability_digest,shop_id,installation_generation,external_installation_id,state,dispatched_at)
          SELECT $2,shop_id,installation_generation,external_installation_id,state,dispatched_at
          FROM uninstall_destinations WHERE capability_digest=$1`,
-        [originalCapability, alternateCapability],
-      );
-      async function replaceCallbackDestination(capability: string) {
-        await negative.query('ALTER TABLE uninstall_delivery_authority DISABLE TRIGGER uninstall_authority_immutable');
-        await negative.query('UPDATE uninstall_delivery_authority SET capability_digest=$2 WHERE inbox_id=$1', [
+          [originalCapability, alternateCapability],
+        );
+      }
+      async function replaceCallbackDestination(pool: Pool, capability: string) {
+        await pool.query('ALTER TABLE uninstall_delivery_authority DISABLE TRIGGER uninstall_authority_immutable');
+        await pool.query('UPDATE uninstall_delivery_authority SET capability_digest=$2 WHERE inbox_id=$1', [
           f.proof,
           capability,
         ]);
-        await negative.query('ALTER TABLE uninstall_delivery_authority ENABLE TRIGGER uninstall_authority_immutable');
+        await pool.query('ALTER TABLE uninstall_delivery_authority ENABLE TRIGGER uninstall_authority_immutable');
       }
-      await replaceCallbackDestination(alternateCapability);
+      await seedAlternateDestination(negative);
+      await replaceCallbackDestination(negative, alternateCapability);
       await expect(replay()).rejects.toThrow('contradictory committed operator evidence');
-      await replaceCallbackDestination(originalCapability);
+      await replaceCallbackDestination(negative, originalCapability);
 
       await negative.query('ALTER TABLE shop_erasure_operator.decisions ADD COLUMN drift text');
       await expect(replay()).rejects.toThrow('schema mismatch');
@@ -493,7 +538,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       );
 
       const early = load(earlyName, earlyDump);
-      await expect(importErasureExclusions(early, result, { backupCompletedAt })).rejects.toThrow(
+      await expect(importFixtureExclusions(early, result, { backupCompletedAt })).rejects.toThrow(
         'installation identity drift',
       );
       const times = (
@@ -506,7 +551,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
         'UPDATE installation_generations SET activated_at=$2,deactivated_at=$3 WHERE shop_id=$1 AND generation=2',
         [f.shopId, times.activated_at, times.deactivated_at],
       );
-      await expect(importErasureExclusions(early, result, { backupCompletedAt })).rejects.toThrow(
+      await expect(importFixtureExclusions(early, result, { backupCompletedAt })).rejects.toThrow(
         'missing or contradictory committed operator evidence',
       );
       expect((await early.query('SELECT 1 FROM shop_erasure_operator.decisions')).rowCount).toBe(0);
@@ -531,7 +576,9 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
             '--createdb',
             pgTool('createdb'),
             '--pg-restore',
-            pgTool('pg_restore'),
+            join(fixtureTools, 'pg-restore'),
+            '--exclusion-script',
+            join(fixtureTools, 'restore-exclusions.mts'),
             '--psql',
             pgTool('psql'),
           ],
@@ -568,7 +615,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
         jobs: [queueOther],
         expired: 'DELETING',
       });
-      await expect(importErasureExclusions(target, result, { backupCompletedAt })).resolves.toMatchObject({
+      await expect(importFixtureExclusions(target, result, { backupCompletedAt })).resolves.toMatchObject({
         readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
       });
       const client = await target.connect();
@@ -585,20 +632,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
 
       // The late object has been removed. Settle the fixture's custody through
       // the artwork repository with a synthetic clock beyond the sweep window.
-      const custody = createArtworkRepository(target, createDatabase(target));
-      const firstAttempt = new Date();
-      expect(await custody.markDeleting(privateAsset, firstAttempt)).toMatchObject({ state: 'DELETING' });
-      await custody.finishDeleting(privateAsset, firstAttempt);
-      const settledBase = (
-        await target.query('SELECT greatest(updated_at,upload_until) AS at FROM artwork_assets WHERE asset_id=$1', [
-          privateAsset,
-        ])
-      ).rows[0]?.at;
-      const lateAttempt = new Date(
-        +settledBase + ARTWORK_POLICY.leaseMs + 30_000 + ARTWORK_POLICY.cleanup.resweepMs + 1,
-      );
-      expect(await custody.markDeleting(privateAsset, lateAttempt)).toMatchObject({ state: 'DELETED' });
-      await custody.finishDeleting(privateAsset, lateAttempt);
+      await settleArtwork(target, privateAsset);
       await finalize(target, f.shopId, 1, 'drained');
       await finalize(target, f.shopId, 2, 'drained');
       const detached = (
@@ -631,7 +665,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
         ).rows[0];
       const saved = await readAuthority();
       const replayDrained = (payload: unknown = result) =>
-        importErasureExclusions(target, payload, { backupCompletedAt });
+        importFixtureExclusions(target, payload, { backupCompletedAt });
       await expect(replayDrained()).resolves.toMatchObject({
         readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
         finalization: { drained: 2 },
@@ -677,33 +711,35 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       );
       expect(await readAuthority()).toEqual(saved);
 
-      // Finalization compacts the callback and drops its destination before
-      // artwork custody settles. A fresh export can no longer prove that
-      // surviving destinations in a pre-erasure backup are the original one.
-      const source = await ownerPool.connect();
-      try {
-        await source.query('BEGIN');
-        await clearRestoredWebhookJobs(source, [f.proof]);
-        await source.query('COMMIT');
-      } finally {
-        source.release();
-      }
+      // Finalization loses the raw callback binding before artwork custody
+      // settles. The committed decision keeps the exact destination proof.
       await finalize(ownerPool, f.shopId, 2, 'storage_pending');
-      const afterCallbackCompaction = await exportErasureExclusions(ownerPool, { operatorRehearsal: true });
-      expect(afterCallbackCompaction.data.operatorCallbacks).toMatchObject([{ id: f.proof, destination_proof: null }]);
-      const missingDestination = load(missingDestinationName, guardedDump);
-      await expect(
-        importErasureExclusions(missingDestination, afterCallbackCompaction, { backupCompletedAt }),
-      ).rejects.toThrow('missing or contradictory committed operator evidence');
-      expect((await missingDestination.query('SELECT 1 FROM shop_erasure_operator.decisions')).rowCount).toBe(0);
+      rmSync(join(root, 'objects', privateAsset), { recursive: true });
+      await settleArtwork(ownerPool, privateAsset);
+      await finalize(ownerPool, f.shopId, 1, 'drained');
+      await finalize(ownerPool, f.shopId, 2, 'drained');
+      const afterCallbackCompaction = await exportFixtureExclusions(ownerPool);
+      expect(afterCallbackCompaction.data.operatorCallbacks).toEqual(result.data.operatorCallbacks);
+      expect(afterCallbackCompaction.data.shopIdentities).toEqual(result.data.shopIdentities);
       expect(
-        (
-          await missingDestination.query(
-            'SELECT 1 FROM shop_privacy_fences WHERE shop_id=$1 AND installation_generation=2',
-            [f.shopId],
-          )
-        ).rowCount,
+        (await ownerPool.query('SELECT 1 FROM uninstall_delivery_authority WHERE inbox_id=$1', [f.proof])).rowCount,
       ).toBe(0);
+      const fresh = load(missingDestinationName, guardedDump);
+      const missingProof = structuredClone(afterCallbackCompaction);
+      missingProof.data.operatorCallbacks = [];
+      await expect(
+        importFixtureExclusions(fresh, await signFixtureBundle(missingProof), { backupCompletedAt }),
+      ).rejects.toThrow('unbound committed operator evidence');
+      await seedAlternateDestination(fresh);
+      await replaceCallbackDestination(fresh, alternateCapability);
+      await expect(importFixtureExclusions(fresh, afterCallbackCompaction, { backupCompletedAt })).rejects.toThrow(
+        'contradictory committed operator evidence',
+      );
+      expect((await fresh.query('SELECT 1 FROM shop_erasure_operator.decisions')).rowCount).toBe(0);
+      await replaceCallbackDestination(fresh, originalCapability);
+      await expect(
+        importFixtureExclusions(fresh, afterCallbackCompaction, { backupCompletedAt }),
+      ).resolves.toMatchObject({ finalization: { storage_pending: 1 } });
       await expect(replayDrained(afterCallbackCompaction)).resolves.toMatchObject({ finalization: { drained: 2 } });
     } finally {
       try {
