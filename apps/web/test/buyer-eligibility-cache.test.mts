@@ -281,10 +281,12 @@ test('a batch starts no further reads once the buyer has gone', async () => {
   );
   // Let the promise-only shop lookup and request setup finish while the product reads are held.
   await setImmediate();
-  assert.equal(s.flight.open, 4);
+  const openAtAbort = s.flight.open;
   gone.abort();
   gate.release();
-  assert.equal((await answer).products.length, 4, 'reads already under way still answer');
+  const result = await answer;
+  assert.equal(openAtAbort, 4);
+  assert.equal(result.products.length, 4, 'reads already under way still answer');
   assert.equal(s.reads.effective, 4);
 });
 
@@ -308,13 +310,15 @@ test('a queued read is skipped once every request asking for it has gone, and ke
   // Drain the promise-only request setup so both pages join the queued read for 203.
   // The first page keeps all four slots until the test releases them.
   await setImmediate();
-  assert.equal(s.flight.open, 4);
+  const openAtAbort = s.flight.open;
   gone.abort();
   gate.release();
-  assert.equal((await first).products.length, 4);
+  const [firstResult, secondResult, thirdResult] = await Promise.all([first, second, third]);
+  assert.equal(openAtAbort, 4);
+  assert.equal(firstResult.products.length, 4);
   // The gone page answers only what a staying request still read for it.
-  assert.deepEqual((await second).products, [{ productId: '203', configured: false }]);
-  assert.deepEqual((await third).products, [{ productId: '203', configured: false }]);
+  assert.deepEqual(secondResult.products, [{ productId: '203', configured: false }]);
+  assert.deepEqual(thirdResult.products, [{ productId: '203', configured: false }]);
   // The first page's four reads and the shared 203; 200, 201 and 202 were skipped.
   assert.equal(s.reads.effective, 5);
   // The next page reads the three abandoned products afresh and reuses the answer for 203.
