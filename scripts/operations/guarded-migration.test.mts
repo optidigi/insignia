@@ -115,6 +115,17 @@ test('the isolated shop-erasure migration stays outside automatic staging applie
   );
 });
 
+test('operator rehearsal uses explicit PostgreSQL catalog references and fixed search paths', () => {
+  const migration = migrations.find(({ file }) => file === '20261216000100_shop_erasure_operator.sql');
+  assert.ok(migration);
+  const up = migration.source.split('-- migrate:down')[0];
+  assert.ok(up);
+  assert.doesNotMatch(up, /\b(?:FROM|JOIN)\s+pg_\w+\b(?!\.)/i);
+  const paths = [...up.matchAll(/\bSET search_path=([^\s]+)/g)].map((match) => match[1]);
+  assert.equal(paths.length, up.match(/^CREATE (?:OR REPLACE )?FUNCTION /gm)?.length);
+  for (const path of paths) assert.match(path ?? '', /^pg_catalog,(?:public,)?pg_temp$/);
+});
+
 test('the manual-apply marker fails closed: any spelling anywhere in the file is refused', () => {
   const first = { version: '20260101000000', file: '20260101000000_a.sql', source: '-- migrate:up\nSELECT 1;\n' };
   for (const source of [

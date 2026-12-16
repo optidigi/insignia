@@ -280,6 +280,21 @@ describe.runIf(Boolean(isolated))('operator shop erasure admission', { timeout: 
       )
     ).rows[0]?.outcome;
 
+  it('pins the request and fixture checks to the catalog first for the named login', async () => {
+    const pool = connect(operator);
+    try {
+      const result = await pool.query(`
+        SELECT p.proname, p.proconfig FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'shop_erasure_operator' AND p.proname IN ('request', 'require_fixture')
+        ORDER BY p.proname`);
+      expect(result.rows.map((row) => row.proname)).toEqual(['request', 'require_fixture']);
+      for (const row of result.rows) expect(row.proconfig).toContain('search_path=pg_catalog, pg_temp');
+    } finally {
+      await pool.end();
+    }
+  });
+
   it('admits one exact successor and returns the committed result after response loss', async () => {
     const f = await fixture();
     const other = await fixture();

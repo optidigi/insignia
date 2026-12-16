@@ -59,14 +59,14 @@ CREATE TRIGGER decision_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON shop_er
  FOR EACH STATEMENT EXECUTE FUNCTION public.reject_quote_mutation();
 
 CREATE FUNCTION shop_erasure_operator.require_fixture() RETURNS void
-LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
  IF current_database()<>'insignia_local' OR current_setting('listen_addresses')<>'' OR inet_server_addr() IS NOT NULL
     OR (SELECT max(version) FROM public.schema_migrations)<>'20261216000100'
  THEN RAISE EXCEPTION 'isolated PostgreSQL rehearsal required'; END IF;
  -- Named operator and owner must authenticate independently, even in a fixture.
- IF NOT EXISTS (SELECT 1 FROM pg_hba_file_rules WHERE type='local' AND auth_method='scram-sha-256')
-    OR EXISTS (SELECT 1 FROM pg_hba_file_rules WHERE error IS NOT NULL OR (type='local' AND auth_method<>'scram-sha-256'))
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE type='local' AND auth_method='scram-sha-256')
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE error IS NOT NULL OR (type='local' AND auth_method<>'scram-sha-256'))
  THEN RAISE EXCEPTION 'SCRAM-authenticated rehearsal required'; END IF;
  IF to_regclass('pgboss.version') IS NULL OR (SELECT array_agg(version) FROM pgboss.version) IS DISTINCT FROM ARRAY[48]
  THEN RAISE EXCEPTION 'reviewed queue schema required'; END IF;
@@ -75,7 +75,7 @@ END $$;
 -- Owner read-only snapshot. Admission calls it again after taking the locks.
 -- Reason codes, counts and keyed evidence only. Keep body/route data here.
 CREATE FUNCTION shop_erasure_operator.preflight(p_privacy uuid,p_uninstall uuid) RETURNS jsonb
-LANGUAGE plpgsql SET search_path=pg_catalog SET timezone='UTC' AS $$
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
 DECLARE
  receipt public.customer_privacy_receipts%ROWTYPE;
  request public.inbox_messages%ROWTYPE;
@@ -249,7 +249,7 @@ END $$;
 CREATE FUNCTION shop_erasure_operator.approve(
  p_approval uuid,p_case uuid,p_operator name,p_privacy uuid,p_uninstall uuid,p_evidence text,
  p_review text,p_attestation jsonb,p_ceilings jsonb,p_expiry timestamptz,p_lock_ms integer,p_statement_ms integer,p_transaction_ms integer
-) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
 DECLARE live jsonb;
 BEGIN
  IF p_attestation IS DISTINCT FROM
@@ -257,7 +257,7 @@ BEGIN
  THEN RAISE EXCEPTION 'reviewed isolated restore and hold clearance required'; END IF;
  live:=shop_erasure_operator.preflight(p_privacy,p_uninstall);
  IF live->>'digest' IS DISTINCT FROM p_evidence THEN RAISE EXCEPTION 'preflight evidence changed'; END IF;
- IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=p_operator AND rolcanlogin AND NOT rolsuper
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=p_operator AND rolcanlogin AND NOT rolsuper
     AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT pg_has_role(oid,current_user,'MEMBER'))
  THEN RAISE EXCEPTION 'independent named operator login required'; END IF;
  IF jsonb_typeof(p_ceilings) IS DISTINCT FROM 'object'
@@ -275,7 +275,7 @@ END $$;
 -- The named operator can submit a request or read back its own committed
 -- result. Even an operator who controls this transaction has no staging path.
 CREATE FUNCTION shop_erasure_operator.request(p_approval uuid) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $$
 DECLARE
  a shop_erasure_operator.approvals%ROWTYPE;
  result shop_erasure_operator.decisions%ROWTYPE;
@@ -306,7 +306,7 @@ DECLARE
  item record;
 BEGIN
  IF current_user<>session_user OR current_user<>pg_get_userbyid((
-    SELECT relowner FROM pg_class WHERE oid='shop_erasure_operator.decisions'::regclass))
+    SELECT relowner FROM pg_catalog.pg_class WHERE oid='shop_erasure_operator.decisions'::regclass))
  THEN RAISE EXCEPTION 'schema-owner runner required' USING ERRCODE='insufficient_privilege'; END IF;
  PERFORM shop_erasure_operator.require_fixture();
  SELECT approved.* INTO a FROM shop_erasure_operator.approvals approved
@@ -322,7 +322,7 @@ BEGIN
  -- The owner runner sets these before PostgreSQL starts the transaction.
  -- Validate the actual server budgets against the locked immutable approval.
  IF current_setting('transaction_isolation')<>'read committed' OR EXISTS (
-   SELECT 1 FROM pg_settings s JOIN (VALUES
+   SELECT 1 FROM pg_catalog.pg_settings s JOIN (VALUES
       ('lock_timeout',a.lock_ms),('statement_timeout',a.statement_ms),('transaction_timeout',a.transaction_ms)
    ) AS budget(name,ms) USING(name) WHERE s.setting::integer NOT BETWEEN 1 AND budget.ms)
  THEN RAISE EXCEPTION 'read committed and approved timeouts required'; END IF;
@@ -388,13 +388,13 @@ BEGIN
  REVOKE ALL ON ALL TABLES IN SCHEMA shop_erasure_operator FROM PUBLIC;
  REVOKE ALL ON ALL FUNCTIONS IN SCHEMA shop_erasure_operator FROM PUBLIC;
  FOR grantee IN
-   SELECT DISTINCT r.rolname FROM pg_roles r
+   SELECT DISTINCT r.rolname FROM pg_catalog.pg_roles r
    JOIN (
-     SELECT a.grantee FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+     SELECT a.grantee FROM pg_catalog.pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
        WHERE c.relnamespace='shop_erasure_operator'::regnamespace
-     UNION SELECT a.grantee FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+     UNION SELECT a.grantee FROM pg_catalog.pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
        WHERE p.pronamespace='shop_erasure_operator'::regnamespace
-     UNION SELECT a.grantee FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
+     UNION SELECT a.grantee FROM pg_catalog.pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a
        WHERE n.oid='shop_erasure_operator'::regnamespace
    ) grants ON grants.grantee=r.oid WHERE r.rolname<>current_user
  LOOP
@@ -406,7 +406,7 @@ END $$;
 
 -- Recognize operator decisions only as exact-generation fence backing.
 CREATE OR REPLACE FUNCTION public.erase_method_catalog_for_shop_privacy() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE target public.shops%ROWTYPE; installed public.installation_generations%ROWTYPE;
  saved public.customer_privacy_receipts%ROWTYPE; collected timestamptz;
 BEGIN
@@ -435,7 +435,7 @@ END $$;
 -- The other two AFTER INSERT fence triggers apply the same backing check
 -- (20261105000200, 20261105000500); a successor decision now also backs a fence.
 CREATE OR REPLACE FUNCTION public.erase_merchant_preferences_for_shop_privacy() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE target public.shops%ROWTYPE; installed public.installation_generations%ROWTYPE;
  saved public.customer_privacy_receipts%ROWTYPE; collected timestamptz;
 BEGIN
@@ -460,7 +460,7 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION public.erase_purchase_labels_for_shop_privacy() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE target public.shops%ROWTYPE; installed public.installation_generations%ROWTYPE;
  saved public.customer_privacy_receipts%ROWTYPE; collected timestamptz;
 BEGIN
