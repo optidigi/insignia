@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useId, useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
 import { isValidQuantity, type Quantities } from './model';
 import { type QuantityCell, quantityLayout } from './quantity-layout';
@@ -44,7 +44,8 @@ export function QuantityEntry({
   const cells = useMemo(() => new Map(layout.cells.map((cell) => [`${cell.rowId}:${cell.sizeId}`, cell])), [layout]);
   const [search, setSearch] = useState('');
   const [focusedSize, setFocusedSize] = useState<string | null>(null);
-  const entryRef = useRef<HTMLDivElement>(null);
+  const headingId = useId();
+  const entryRef = useRef<HTMLElement>(null);
   // Text the shopper typed, per field, while it differs from what the stored quantity would show.
   // Rewriting a field mid-entry moved the caret, so typing "1.5" stored 51 (#416).
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
@@ -150,7 +151,7 @@ export function QuantityEntry({
       <div className={`quantity-field${!cell.available ? ' unavailable-size' : ''}`} key={key}>
         {caption !== null && <label htmlFor={target}>{caption}</label>}
         {stepper ? (
-          <div className="quantity-stepper" role="group" aria-label={name}>
+          <fieldset className="quantity-stepper" aria-label={name}>
             <button
               type="button"
               aria-label={t('customer:quantities.decreaseQuantity', { quantityName: name })}
@@ -168,7 +169,7 @@ export function QuantityEntry({
             >
               +
             </button>
-          </div>
+          </fieldset>
         ) : (
           input
         )}
@@ -182,15 +183,15 @@ export function QuantityEntry({
   }
 
   return (
-    <div
+    <section
       ref={entryRef}
       tabIndex={-1}
-      aria-label={t('customer:quantities.heading')}
+      aria-labelledby={headingId}
       className={`quantity-entry quantity-entry-${layout.kind}`}
       data-quantity-layout={layout.kind}
     >
       <div className="section-heading">
-        <h2>{t('customer:quantities.heading')}</h2>
+        <h2 id={headingId}>{t('customer:quantities.heading')}</h2>
       </div>
       {unavailable.length > 0 && (
         <section
@@ -326,14 +327,13 @@ export function QuantityEntry({
                     ) : (
                       <div className="quantity-missing" key={`${row.id}:${size.id}`}>
                         <span>{size.label}</span>
-                        <span
-                          aria-label={
-                            config.variantMatrix
+                        <span>
+                          <span aria-hidden="true">—</span>
+                          <span className="sr-only">
+                            {config.variantMatrix
                               ? t('customer:quantities.notOffered')
-                              : t('customer:quantities.unavailableForSelection')
-                          }
-                        >
-                          —
+                              : t('customer:quantities.unavailableForSelection')}
+                          </span>
                         </span>
                       </div>
                     );
@@ -359,6 +359,6 @@ export function QuantityEntry({
           {t('customer:quantities.noOptionsAvailable')}
         </p>
       )}
-    </div>
+    </section>
   );
 }
