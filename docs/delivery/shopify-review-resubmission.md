@@ -8,6 +8,7 @@ says when to resubmit. See the [deployed identities](state.md#deployed-identitie
 Shopify reported the behavior below. The Market switch and Browse files fixes are active on staging and production.
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
 The [version 10 production rehearsal](#15-december-version-10-reviewer-checks) covered the United States, Belgium and Spain.
+The [16 December staging v10 preview](#16-december-staging-v10-usd-country-switches) covered the Philippines start and all country switches through Designer entry.
 The [v10 Lighthouse checks](#15-december-production-lighthouse-version-10) are complete. Reviewer-equivalent login and the independent walkthrough remain unverified.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
@@ -18,19 +19,26 @@ The [v10 Lighthouse checks](#15-december-production-lighthouse-version-10) are c
 | 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The [29 November rehearsal](#independent-shopify-owner-rehearsal) is evidence for its own setup. |
 
 Earlier December feedback covered embedded launch under browser restrictions, order scopes and artwork
-selection. A fresh dev-store install passed. Observe the next fresh review-store install for the
-credential rejection tracked in [#790](https://github.com/Optidigi/insignia/issues/790).
+selection. A fresh dev-store install passed.
 
-**What to watch for after resubmission** (review store, onset 22 to 28 minutes after install; read the
-production worker and web logs). These are all log lines or error classes; none carries a token.
+**Review-store purchase discovery ([#790](https://github.com/Optidigi/insignia/issues/790), closed).**
+The 15 December Dev Dashboard readback found shop-wide Admin API HTTP 404 responses on both examined
+review stores about 22–28 minutes after reinstall, with no 401 or 403 during the observed failures.
+The timing and later paired `app/uninstalled` and `shop/redact` events suggest teardown. Shopify's
+internal reason and the refresh endpoint's response remain unconfirmed. Background purchase discovery
+failed. The readback provides no evidence of a failed reviewer checkout.
+[15 December readback](https://github.com/Optidigi/insignia/issues/790#issuecomment-7730694119)
 
-- `offline_credential_reauth_required`: the credential became `reauth-required` (`failureKind` says why). This is the recovery path running. The merchant's next admin open exchanges a new credential. Open the review store's admin once and check that orders appear.
-- `PURCHASE_DISCOVERY_UNAVAILABLE`: purchase discovery failed for that shop. Expected between a refusal and the next admin open. If it continues after the admin open, the recovery did not work: record it on #790.
-- `offline_credential_refresh_refused_fleet`: several shops were refused at once, so the refusal was held and the credential kept. Failure kinds `refresh_refused_fleet` and `forced_refresh_rejected_fleet`. The refresh retries later. A single review store should not trigger it; if it does, check for a wider Shopify problem.
-- `offline_credential_refresh_unpersisted`: Shopify accepted a refresh but the new pair was not stored (`unpersistedStage` `claim_stale` or `store_failed`). The stored refresh token may now look refused. Expect a `reauth_required` line next; if not, record it on #790.
-- `UNINSTALL_ENROLLMENT_FAILED`: the install did not enroll the uninstall subscription. Not part of #790, but it can look alike on a fresh install: check the `providerCode`.
+**Next review.** Record the review-store reinstall time and watch minutes 15–30. Correlate the first
+worker `PURCHASE_DISCOVERY_UNAVAILABLE` with the Dashboard HTTP status, recent reviewer activity (online-token
+requests), and confirmed uninstall processing. A 404 after reviewer activity ends followed by uninstall
+is consistent with teardown. Reopen #790 for HTTP 401 or 403, a 404 during active reviewer use, or new
+discovery attempts after the installation generation becomes inactive.
 
-Record the status code, token type and time of any refusal on #790. Do not change the app version for it.
+A synthetic 404 preserved the discovery cursor for retry and triggered no forced refresh.
+[#1039](https://github.com/Optidigi/insignia/pull/1039) added bounded HTTP status logging on staging. The [16 December readback](../history/delivery-2026-12-16.md#staging-rollout-and-validation) saw nine cursor advances, zero skips and no natural HTTP failure.
+The assessment of sustained discovery lag for active stores closed with no new alerts ([#1035](https://github.com/Optidigi/insignia/issues/1035)).
+
 The 1 December Products/Billing fix is deployed in production and was verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
 
 ### 10 December staging verification
@@ -407,6 +415,12 @@ Staging is Active on `1296666296321`. Both use the v10 theme and unchanged API 2
 | Performance | The [v10 production Lighthouse check](#15-december-production-lighthouse-version-10) completed within Shopify's 10-point benchmark on both stores. |
 | 4.5.4 and 4.5.5 reviewer access | Reviewer-equivalent login and the independent v10 walkthrough remain unverified. See the [private draft and access status](#private-reviewer-instructions). |
 | 2.1.1 native chooser | The v10 test orders exercised artwork upload. The [WebKit chooser check](#13-december-webkit-chooser-check) predates v10. Native macOS/iOS Safari remains unverified. |
+
+### 16 December staging v10 USD country switches
+
+A signed-in staging storefront preview used Shopify's native country selector in this order. Philippines → United States → Belgium → Spain → United States. All five **Customize** clicks stayed on the product page and native buy controls were hidden throughout. The Philippines, Belgium and Spain showed the unsupported-country explanation with an empty cart. Both US visits opened **Add your artwork** in Designer. The run ended at Designer entry without uploading artwork or entering checkout.
+
+A separate incognito attempt stopped at the storefront password gate. Reviewer-equivalent login and the independent walkthrough remain unverified. A Philippines start on production remains unverified. Production v10 has separate [USD payment and Belgium/Spain refusal evidence](#15-december-version-10-reviewer-checks).
 
 ## 2.1.1 Customized product unavailable
 

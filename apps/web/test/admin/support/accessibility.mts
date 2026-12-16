@@ -5,7 +5,9 @@ import type { Page } from 'playwright';
 // The page heading is drawn by Shopify's title bar outside the app frame, so the frame has no level-one heading.
 const hostOwned = new Set(['page-has-heading-one']);
 
-/** Fails on any axe violation in the page, including open shadow roots, except the host-owned rules above. */
+/** Fails on reported violations in the page and open shadow roots, with the host-owned rule above exempted.
+ * Axe leaves some checks incomplete for manual review. See ../README.md for observed contrast gaps.
+ */
 async function assertAccessible(page: Page) {
   // `evaluate` is not subject to the page's CSP, unlike an injected script tag.
   await page.evaluate(axe.source);

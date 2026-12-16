@@ -381,6 +381,10 @@ export function httpProviderCode(status: unknown): AdminProviderDiagnosticCode |
   return (status as number) >= 500 ? 'HTTP_5XX' : 'HTTP_OTHER';
 }
 
+function isHttpErrorStatus(status: unknown): status is number {
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599;
+}
+
 /** The provider side of an admin failure: a bounded provider code from the error's own
  * `providerCode` or HTTP `status`, and its fixed `kind` or `stage` identifier. */
 export function describeAdminFailureCause(error: unknown): Pick<AdminFailureDiagnostic, 'providerCode' | 'errorKind'> {
@@ -960,6 +964,8 @@ export interface RuntimeLogDetails {
   /** Worker failures for one shop (queue_job_rejected): the installation and the failure's fixed codes. */
   installationGeneration?: string;
   failureKind?: WorkerFailureKind;
+  /** Shopify order-read failure's numeric HTTP status, when available. */
+  httpStatus?: number;
   errorSite?: string;
   /** The shop's stored offline credential when the failure was reported; never its tokens. */
   credentialVersion?: string;
@@ -1012,6 +1018,7 @@ function safeDetails(input: RuntimeLogDetails): RuntimeLogDetails {
     result.failureKind = input.failureKind;
   if (input.providerCode !== undefined && ADMIN_PROVIDER_CODES.includes(input.providerCode))
     result.providerCode = input.providerCode;
+  if (isHttpErrorStatus(input.httpStatus)) result.httpStatus = input.httpStatus;
   if (typeof input.errorSite === 'string' && input.errorSite.length <= 200 && ERROR_SITE.test(input.errorSite))
     result.errorSite = input.errorSite;
   if (input.credentialState !== undefined && CREDENTIAL_STATES.includes(input.credentialState))
@@ -1274,7 +1281,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       (f.correlationId !== undefined && (typeof f.correlationId !== 'string' || !UUID.test(f.correlationId))) ||
       (f.providerCode !== undefined && !ADMIN_PROVIDER_CODES.includes(f.providerCode)) ||
       (f.errorKind !== undefined && (typeof f.errorKind !== 'string' || !ERROR_KIND.test(f.errorKind))) ||
-      (f.httpStatus !== undefined && (!Number.isInteger(f.httpStatus) || f.httpStatus < 400 || f.httpStatus > 599)) ||
+      (f.httpStatus !== undefined && !isHttpErrorStatus(f.httpStatus)) ||
       (f.shopId !== undefined && (typeof f.shopId !== 'string' || !UUID.test(f.shopId)))
     )
       throw new Error('Invalid admin failure diagnostic');

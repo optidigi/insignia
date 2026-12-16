@@ -140,6 +140,7 @@ export function createDesignerFrame(input: {
   let initialized = false;
   let initializedMessage = false;
   let documentLoaded = false;
+  let titleObserver: MutationObserver | undefined;
   let failed = false;
   let destroyed = false;
   // A loaded Designer acknowledges each close request at once. A frame whose script stopped
@@ -200,8 +201,9 @@ export function createDesignerFrame(input: {
   }, 10000);
   function finishInitialization() {
     if (!initializedMessage || !documentLoaded || initialized || failed || destroyed) return;
-    const styles = frame.contentDocument?.querySelector<HTMLLinkElement>('link[rel="stylesheet"]');
-    const root = frame.contentDocument?.documentElement;
+    const frameDocument = frame.contentDocument;
+    const styles = frameDocument?.querySelector<HTMLLinkElement>('link[rel="stylesheet"]');
+    const root = frameDocument?.documentElement;
     const styled = root && frame.contentWindow?.getComputedStyle(root).getPropertyValue('--primary').trim();
     if (!styles?.sheet || !styled) {
       failed = true;
@@ -211,6 +213,17 @@ export function createDesignerFrame(input: {
     }
     initialized = true;
     clearTimeout(initializationTimer);
+    const titleElement = frameDocument?.head.querySelector('title');
+    if (frameDocument && titleElement) {
+      // Reuse the same-origin document's localized title, including the buyer's current wording.
+      const syncTitle = () => {
+        const title = frameDocument.title;
+        if (title && frame.title !== title) frame.title = title;
+      };
+      titleObserver = new MutationObserver(syncTitle);
+      titleObserver.observe(titleElement, { childList: true });
+      syncTitle();
+    }
     modal.loaded();
     frame.style.visibility = 'visible';
     // The shown Designer takes focus: the frame element first, then a control inside it.
@@ -401,6 +414,7 @@ export function createDesignerFrame(input: {
     destroyed = true;
     clearTimeout(initializationTimer);
     settleCloseRequest();
+    titleObserver?.disconnect();
     for (const controller of controllers.values()) controller.abort();
     window.removeEventListener('message', message);
     frame.remove();
