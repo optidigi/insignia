@@ -114,6 +114,9 @@ import productionStaging9Binding from '../../deployment/m5-runtime/prod-staging9
 import productionStaging10Binding from '../../deployment/m5-runtime/prod-staging10-bc27d511-20261215-release-binding.json' with {
   type: 'json',
 };
+import productionStaging11Binding from '../../deployment/m5-runtime/prod-staging11-f6b20fe9-20261216-release-binding.json' with {
+  type: 'json',
+};
 import refreshCandidate from '../../deployment/m5-runtime/selected-refresh-release-binding.json' with { type: 'json' };
 import selectedCandidate from '../../deployment/m5-runtime/selected-ui-release-binding.json' with { type: 'json' };
 import proxyCandidate from '../../deployment/m8-journey/app-proxy-release-binding.json' with { type: 'json' };
@@ -373,6 +376,14 @@ export const FUNCTION_BUILDS = {
 export const CURRENT_FUNCTION_BUILD = apiVersion202610Functions;
 
 const profiles = {
+  /** Inactive production Staging 11 uses the f6b20fe9 theme build. Shopify retained all 16 registrations
+   * and the 15 non-theme configurations from production Staging 10. */
+  'prod-staging11-f6b20fe9-20261216': {
+    versionId: productionStaging11Binding.versionId,
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: productionStaging8Functions,
+    app: PRODUCTION_APP,
+  },
   /** Inactive production version `prod-staging10-bc27d511-20261215`, created 15 December 2026 from the Staging 10
    * theme build (main bc27d511: #1022 US spelling, Designer frame title, batched eligibility, per-language Designer
    * chunks) with the required scope `unauthenticated_read_product_listings` (#962). App Management readback found the
