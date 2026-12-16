@@ -126,10 +126,15 @@ export async function withCredentialCause<T>(
   }
 }
 
-function failureCodes(error: unknown): Pick<RuntimeLogDetails, 'failureKind' | 'providerCode' | 'errorSite'> {
+function failureCodes(
+  error: unknown,
+): Pick<RuntimeLogDetails, 'failureKind' | 'providerCode' | 'httpStatus' | 'errorSite'> {
   if (error instanceof WorkerCredentialError) return { failureKind: `credential.${error.kind}` };
   if (error instanceof Error && error.name === 'ShopifyOrderReadError' && 'kind' in error)
-    return { failureKind: `order_read.${String(error.kind)}` as WorkerFailureKind };
+    return {
+      failureKind: `order_read.${String(error.kind)}` as WorkerFailureKind,
+      ...('status' in error && typeof error.status === 'number' ? { httpStatus: error.status } : {}),
+    };
   if (error instanceof PurchaseStateError)
     return { failureKind: `purchase_state.${error.code.toLowerCase()}` as WorkerFailureKind };
   if (error instanceof Error && error.name === 'UninstallSubscriptionError') {
@@ -146,7 +151,10 @@ function failureCodes(error: unknown): Pick<RuntimeLogDetails, 'failureKind' | '
  */
 export function describeWorkerFailure(
   error: unknown,
-): Pick<RuntimeLogDetails, 'shopId' | 'installationGeneration' | 'failureKind' | 'providerCode' | 'errorSite'> {
+): Pick<
+  RuntimeLogDetails,
+  'shopId' | 'installationGeneration' | 'failureKind' | 'providerCode' | 'httpStatus' | 'errorSite'
+> {
   if (!(error instanceof WorkerTargetFailure)) return failureCodes(error);
   const { shopId, installationGeneration } = error.target;
   return { shopId, installationGeneration, ...failureCodes(error.cause) };
