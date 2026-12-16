@@ -1,73 +1,34 @@
 import type { ComponentChildren, JSX } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
+type ActionChipIcon = JSX.IntrinsicElements['s-icon']['type'];
+type ActionChipCommand = JSX.IntrinsicElements['button']['command'];
 type ActionChipClick = JSX.IntrinsicElements['button']['onClick'];
-
-function ActionChipContent({
-  children,
-  menu = false,
-  iconOnly = false,
-}: {
-  children: ComponentChildren;
-  menu?: boolean;
-  iconOnly?: boolean;
-}) {
-  return (
-    <span class="admin-action-chip-content">
-      {iconOnly ? (
-        <s-icon type="menu-horizontal" />
-      ) : (
-        <>
-          <span class="admin-action-chip-label">{children}</span>
-          {menu && <s-icon type="chevron-down" size="small" />}
-        </>
-      )}
-    </span>
-  );
-}
-
-/** Use Polaris' trigger so the menu owns expansion and focus. */
-export function AdminMenuActionChip({
-  accessibilityLabel,
-  commandFor,
-  iconOnly = false,
-  disabled = false,
-}: {
-  accessibilityLabel: string;
-  commandFor: string;
-  iconOnly?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <s-clickable
-      data-admin-menu-chip={iconOnly ? 'icon' : 'label'}
-      accessibilityLabel={accessibilityLabel}
-      borderRadius="large-200"
-      commandFor={commandFor}
-      disabled={disabled}
-    >
-      <ActionChipContent menu iconOnly={iconOnly}>
-        {accessibilityLabel}
-      </ActionChipContent>
-    </s-clickable>
-  );
-}
 
 /** Compact action control for dense resource-selection rows. */
 export default function AdminActionChip({
   children,
   accessibilityLabel,
+  icon,
+  trailingIcon,
+  iconOnly = false,
   disabled = false,
   loading = false,
   commandFor,
+  command,
   describedBy,
   onClick,
 }: {
   children?: ComponentChildren;
   accessibilityLabel?: string;
+  icon?: ActionChipIcon;
+  trailingIcon?: ActionChipIcon;
+  iconOnly?: boolean;
   disabled?: boolean;
   loading?: boolean;
   commandFor?: string;
+  command?: ActionChipCommand;
   /** Id of the element that explains the control, e.g. why it is disabled. */
   describedBy?: string;
   onClick?: ActionChipClick;
@@ -76,22 +37,52 @@ export default function AdminActionChip({
   const label =
     accessibilityLabel ??
     (typeof children === 'string' || typeof children === 'number' ? String(children) : t('common:actions.action'));
+  const hasTrailingIcon = !iconOnly && trailingIcon !== undefined;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    if (!button || !commandFor) return;
+    const menu = button.ownerDocument.getElementById(commandFor);
+    if (menu?.localName !== 's-menu') return;
+
+    // The pinned Polaris runtime emits ToggleEvent on the menu host. Its Menu typings omit the event.
+    const syncExpanded = (event: ToggleEvent) => {
+      if (event.target === menu) button.setAttribute('aria-expanded', String(event.newState === 'open'));
+    };
+    button.setAttribute('aria-expanded', 'false');
+    menu.addEventListener('toggle', syncExpanded);
+    return () => {
+      menu.removeEventListener('toggle', syncExpanded);
+      button.removeAttribute('aria-expanded');
+    };
+  }, [commandFor]);
 
   return (
     <button
+      ref={buttonRef}
       type="button"
-      class="admin-action-chip"
+      class={`admin-action-chip${iconOnly ? ' admin-action-chip-icon-only' : ''}${hasTrailingIcon ? ' admin-action-chip-with-trailing-icon' : ''}`}
       aria-label={label}
       aria-controls={commandFor}
       aria-describedby={describedBy}
-      aria-haspopup={commandFor ? 'dialog' : undefined}
+      aria-haspopup={commandFor ? (command === '--show' ? 'dialog' : 'menu') : undefined}
       aria-busy={loading ? 'true' : undefined}
       commandFor={commandFor}
-      command={commandFor ? '--show' : undefined}
+      command={commandFor ? (command ?? '--auto') : undefined}
       disabled={disabled || loading}
       onClick={onClick}
     >
-      <ActionChipContent>{children}</ActionChipContent>
+      <span class="admin-action-chip-content">
+        {iconOnly ? (
+          icon && <s-icon type={icon} />
+        ) : (
+          <>
+            <span class="admin-action-chip-label">{children}</span>
+            {trailingIcon && <s-icon type={trailingIcon} size="small" />}
+          </>
+        )}
+      </span>
     </button>
   );
 }

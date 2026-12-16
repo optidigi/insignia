@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PurchaseListViewSchema } from '@insignia/contracts';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { assertAccessible } from './support/accessibility.mts';
 import { fixture, product } from './support/selected-browser.mts';
 import { methodsFixture } from './support/selected-methods-browser.mts';
@@ -297,6 +297,13 @@ test('axe: the Products list at phone width in Dutch, with a selected product, h
   await assertAccessible(f.page);
 });
 
+async function assertMenuTrigger(trigger: Locator, menuId: string) {
+  await trigger.waitFor();
+  assert.equal(await trigger.getAttribute('aria-haspopup'), 'menu');
+  assert.equal(await trigger.getAttribute('aria-controls'), menuId);
+  assert.equal(await trigger.page().locator(`s-menu[id="${menuId}"]`).count(), 1);
+}
+
 test('the mobile Products actions button reports whether the menu is open through keyboard and pointer dismissal', {
   timeout: 30000,
 }, async (t) => {
@@ -314,6 +321,18 @@ test('the mobile Products actions button reports whether the menu is open throug
     await trigger.and(page.getByRole('button', { expanded: open })).waitFor();
   }
 
+  await assertMenuTrigger(trigger, 'products-mobile-selection-actions');
+  await checkMenu(false);
+  const bounds = await trigger.boundingBox();
+  assert.equal(bounds?.width, 24);
+  assert.equal(bounds?.height, 24);
+  // The selected Products view has no naturally disabled menu trigger. Exercise the same native button while disabled.
+  await trigger.evaluate((element) => {
+    if (!(element instanceof HTMLButtonElement)) throw new Error('Expected a native menu button');
+    element.disabled = true;
+    element.click();
+    element.disabled = false;
+  });
   await checkMenu(false);
   await trigger.press('Enter');
   await checkMenu(true);
@@ -350,6 +369,7 @@ test('the mobile Orders actions button supports Escape and clears the selection 
   const name = 'Selected order actions';
   const trigger = page.getByRole('button', { name, exact: true });
   const menu = page.getByRole('menu', { name, exact: true });
+  await assertMenuTrigger(trigger, 'orders-mobile-selection-actions');
   await trigger.and(page.getByRole('button', { expanded: false })).waitFor();
   await trigger.press('Space');
   await menu.waitFor();
@@ -365,6 +385,13 @@ test('the mobile Orders actions button supports Escape and clears the selection 
   await menu.getByRole('menuitem', { name: 'Clear selection', exact: true }).click();
   await trigger.waitFor({ state: 'hidden' });
   assert.equal(await row.isChecked(), false);
+  await row.press('Space');
+  await trigger.and(page.getByRole('button', { expanded: false })).waitFor();
+  await trigger.click();
+  await trigger.and(page.getByRole('button', { expanded: true })).waitFor();
+  await page.getByText('1 selected', { exact: true }).click();
+  await menu.waitFor({ state: 'hidden' });
+  await trigger.and(page.getByRole('button', { expanded: false })).waitFor();
 });
 
 test('the Methods selection menu stays operable on desktop and mobile', { timeout: 30000 }, async (t) => {
@@ -375,6 +402,7 @@ test('the Methods selection menu stays operable on desktop and mobile', { timeou
   await page.getByRole('checkbox', { name: 'Select Printing', exact: true }).press('Space');
   const menu = page.getByRole('menu', { name: 'Selected method actions', exact: true });
   const desktop = page.getByRole('button', { name: 'More actions', exact: true });
+  await assertMenuTrigger(desktop, 'methods-bulk-actions');
   await desktop.and(page.getByRole('button', { expanded: false })).focus();
   await page.keyboard.press('Enter');
   await menu.getByRole('menuitem', { name: 'Delete methods', exact: true }).waitFor();
@@ -388,9 +416,14 @@ test('the Methods selection menu stays operable on desktop and mobile', { timeou
     .waitFor();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Selected method actions', exact: true }).click();
+  const mobile = page.getByRole('button', { name: 'Selected method actions', exact: true });
+  await assertMenuTrigger(mobile, 'methods-mobile-actions');
+  await mobile.click();
   await menu.getByRole('menuitem', { name: 'Export summary', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Selected method actions', exact: true, expanded: true }).waitFor();
+  await mobile.and(page.getByRole('button', { expanded: true })).waitFor();
+  await mobile.click();
+  await menu.waitFor({ state: 'hidden' });
+  await mobile.and(page.getByRole('button', { expanded: false })).waitFor();
 });
 
 test('Choose-for-Free confirmation supports keyboard navigation and Escape, and has no axe violations', {

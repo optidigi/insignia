@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
-import AdminActionChip, { AdminMenuActionChip } from '../components/AdminActionChip';
+import AdminActionChip from '../components/AdminActionChip';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar';
 import AdminResourceName from '../components/AdminResourceName';
 import AdminResourceTable, {
@@ -354,8 +354,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         )}
       </div>
       <div class="resource-selection-actions resource-selection-mobile">
-        <AdminMenuActionChip
+        <AdminActionChip
           accessibilityLabel={t('products:actions.selectionActions')}
+          icon="menu-horizontal"
           iconOnly
           commandFor="products-mobile-selection-actions"
         />

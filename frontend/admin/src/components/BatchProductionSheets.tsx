@@ -198,6 +198,7 @@ export default function BatchProductionSheets({
         <AdminActionChip
           accessibilityLabel={translateUi('exports:batchProductionSheets.productionSheets')}
           commandFor={id}
+          command="--show"
           disabled={disabled}
           describedBy={describedBy}
         >

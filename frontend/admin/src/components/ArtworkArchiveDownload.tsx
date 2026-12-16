@@ -240,6 +240,7 @@ export default function ArtworkArchiveDownload({
           accessibilityLabel={translateUi('exports:artworkArchiveDownload.downloadArtwork')}
           disabled={disabled}
           commandFor={id}
+          command="--show"
           describedBy={describedBy}
         >
           {translateUi('exports:artworkArchiveDownload.downloadArtwork')}

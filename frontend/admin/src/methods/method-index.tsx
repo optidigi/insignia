@@ -1,6 +1,6 @@
 /** Selected Methods index using the same search, table and selection shell as Products. */
 import { useMemo, useRef, useState } from 'preact/hooks';
-import AdminActionChip, { AdminMenuActionChip } from '../components/AdminActionChip.tsx';
+import AdminActionChip from '../components/AdminActionChip.tsx';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminResourceTable, {
@@ -169,10 +169,13 @@ export default function MethodIndex({
         >
           {t('methods:index.actions.exportSummary')}
         </AdminActionChip>
-        <AdminMenuActionChip
+        <AdminActionChip
           accessibilityLabel={t('methods:index.actions.moreActions')}
+          trailingIcon="chevron-down"
           commandFor="methods-bulk-actions"
-        />
+        >
+          {t('methods:index.actions.moreActions')}
+        </AdminActionChip>
         <s-menu id="methods-bulk-actions" accessibilityLabel={t('methods:index.actions.selectedActions')}>
           <s-button tone="critical" disabled={readOnly} onClick={() => onDelete(selected)}>
             {t('methods:index.actions.deleteMethods')}
@@ -180,8 +183,9 @@ export default function MethodIndex({
         </s-menu>
       </div>
       <div class="resource-selection-actions resource-selection-mobile">
-        <AdminMenuActionChip
+        <AdminActionChip
           accessibilityLabel={t('methods:index.actions.selectedActions')}
+          icon="menu-horizontal"
           iconOnly
           commandFor="methods-mobile-actions"
         />
