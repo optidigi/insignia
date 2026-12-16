@@ -324,8 +324,10 @@ function operatorCases(data: ExclusionData) {
     const fences = data.shopFences.filter(sameGeneration);
     const fence = fences[0];
     const callback = callbacks.get(decision.uninstall_inbox_id);
+    const identity = data.shopIdentities?.find((row) => row.shop_id === decision.shop_id);
     const scope = data.uninstallScopes?.find((row) => row.privacy_inbox_id === decision.privacy_inbox_id);
     const receipt = data.receipts.find((row) => row.inbox_id === decision.privacy_inbox_id);
+    if (!identity || !validDigest(identity.provider_digest)) fail('missing keyed operator tenant proof');
     if (
       !fence ||
       fences.length !== 1 ||
@@ -571,7 +573,17 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>, { ope
     data.shopIdentities = await rows(
       client,
       `SELECT p.* FROM public.shop_privacy_identity p JOIN public.shops s USING(shop_id)
-       WHERE s.shop_domain=s.shop_id||'.erased.invalid' ORDER BY p.shop_id`,
+       WHERE s.shop_domain=s.shop_id||'.erased.invalid'
+       ${
+         operatorRehearsal
+           ? `UNION ALL
+         SELECT s.shop_id,public.shop_privacy_digest(jsonb_build_array('shop-domain',s.shop_domain)),
+           public.shop_privacy_digest(jsonb_build_array('shop-provider',s.shopify_shop_id))
+         FROM public.shops s WHERE s.shop_domain<>s.shop_id||'.erased.invalid' AND s.shopify_shop_id IS NOT NULL
+           AND EXISTS(SELECT 1 FROM shop_erasure_operator.decisions d WHERE d.shop_id=s.shop_id)`
+           : ''
+       }
+       ORDER BY shop_id`,
     );
     data.shopReplays = await rows(
       client,
@@ -726,27 +738,28 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
       fail('not an actual erased inbox tombstone');
   }
   const digest = /^[a-f0-9]{64}$/;
-  const compactIdentities = data.shopIdentities ?? [];
+  const identityProofs = data.shopIdentities ?? [];
   const compactReplays = data.shopReplays ?? [];
   if (
     (data.proofKeyId !== undefined && (typeof data.proofKeyId !== 'string' || !digest.test(data.proofKeyId))) ||
-    ((compactIdentities.length > 0 ||
+    ((identityProofs.length > 0 ||
       compactReplays.length > 0 ||
       data.generations.some((row) => row.external_installation_id?.startsWith('erased:'))) &&
       data.proofKeyId === undefined)
   )
     fail('invalid compact proof key identity');
   if (
-    new Set(compactIdentities.map((row) => row.shop_id)).size !== compactIdentities.length ||
+    new Set(identityProofs.map((row) => row.shop_id)).size !== identityProofs.length ||
     new Set(compactReplays.map((row) => row.inbox_id)).size !== compactReplays.length ||
     new Set(compactReplays.map((row) => row.delivery_digest)).size !== compactReplays.length
   )
     fail('duplicate compact erasure proof');
-  for (const proof of compactIdentities) {
+  for (const proof of identityProofs) {
     const shop = shops.get(proof.shop_id);
+    const operator = data.operatorDecisions?.some((decision) => decision.shop_id === proof.shop_id);
     if (
       !shop ||
-      shop.shopify_shop_id !== null ||
+      (shop.shopify_shop_id !== null && !operator) ||
       !digest.test(proof.domain_digest) ||
       (proof.provider_digest !== null && !digest.test(proof.provider_digest)) ||
       !data.shopFences.some(
@@ -944,8 +957,10 @@ export async function importErasureExclusions(
 ) {
   validate(envelope);
   const rehearsal = envelope.format === OPERATOR_FORMAT;
-  const data = envelope.data,
-    client = await pool.connect();
+  const data = envelope.data;
+  const cases = operatorCases(data);
+  const operatorShops = new Set(cases.map(({ decision }) => decision.shop_id));
+  const client = await pool.connect();
   try {
     await client.query('BEGIN');
     if (rehearsal) await client.query('SET LOCAL search_path=pg_catalog,public,pg_temp');
@@ -990,6 +1005,7 @@ export async function importErasureExclusions(
       if (compact) {
         const match = await client.query(
           `SELECT 1 FROM public.shops s WHERE s.shop_id=$1 AND
+           ($4::text IS NULL OR $3::text=public.shop_privacy_digest(jsonb_build_array('shop-provider',$4::text))) AND
            ((s.shop_domain=s.shop_id||'.erased.invalid' AND s.shopify_shop_id IS NULL AND EXISTS(
               SELECT 1 FROM public.shop_privacy_identity p WHERE p.shop_id=s.shop_id
                 AND p.domain_digest=$2 AND p.provider_digest IS NOT DISTINCT FROM $3::text))
@@ -997,7 +1013,12 @@ export async function importErasureExclusions(
               AND CASE WHEN s.shopify_shop_id IS NOT NULL
                 THEN public.shop_privacy_digest(jsonb_build_array('shop-provider',s.shopify_shop_id)) END
                     IS NOT DISTINCT FROM $3::text))`,
-          [shop.shop_id, compact.domain_digest, compact.provider_digest],
+          [
+            shop.shop_id,
+            compact.domain_digest,
+            compact.provider_digest,
+            operatorShops.has(shop.shop_id) ? shop.shopify_shop_id : null,
+          ],
         );
         if (!match.rowCount) fail('compact tenant identity drift');
       } else if (found.shopify_shop_id !== shop.shopify_shop_id) fail('missing tenant or shop/generation drift');
@@ -1021,9 +1042,7 @@ export async function importErasureExclusions(
       );
       if (hash(generations) !== hash(expected)) fail('installation identity drift');
     }
-    const cases = operatorCases(data);
     const operatorFences = new Set(cases.map(({ fence }) => fence));
-    const operatorShops = new Set(cases.map(({ decision }) => decision.shop_id));
     if (rehearsal) {
       const missingDecision = await client.query(
         'SELECT 1 FROM shop_erasure_operator.decisions WHERE NOT(approval_id=ANY($1::uuid[])) LIMIT 1',

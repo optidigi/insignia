@@ -33,10 +33,12 @@ before public readiness.
 Use v3 only in the detached PostgreSQL 18 rehearsal. From the private fixture
 schema owner's connection, run `node scripts/privacy/restore-exclusions.mts
 export /private/new-erasure-exclusions.json --operator-rehearsal`. The bundle
-contains committed decisions, their exact generation fences, and minimal
-callback hash, time and keyed destination proof when the destination survives.
-It carries a keyed proof over its complete content and the database schema
-fingerprint. The source and restored target must share the original proof key.
+contains committed decisions, their exact generation fences, keyed shop-domain
+and provider-identity proofs, and minimal callback hash and time metadata.
+When the callback's original destination binding survives, the export includes
+its keyed proof. The bundle carries a keyed proof over its complete content and
+the database schema fingerprint. The source and restored target must share the
+original proof key.
 
 The backup operator passes the archive receipt's completion time to the v3
 reader. For a direct rehearsal import, add
@@ -47,14 +49,29 @@ decision remains replayable after its original execution approval expires.
 Backup dumps omit execution approval and request rows, and restore refuses
 dumps containing operator execution state.
 
+For a first import, keep the rehearsal source detached and export after the
+decision commits, before finalization removes the original callback binding and
+destination. In private custody, check that each decision's
+`uninstall_inbox_id` has an `operatorCallbacks` record with a non-null
+`destination_proof`. Keep that complete export and qualify it against the actual
+pre-erasure backup within the 15-minute freshness window. The reader recomputes
+the proof from the backup's surviving destination, so a different destination
+for the same installation still fails. A later export made after the source
+loses the binding can support a verified repeat import into an already-erased
+target. A first import from that export stays on HOLD. The rehearsal provides
+no way to renew first-import proof once the source has compacted the binding.
+
 A newly replayed decision requires a backup taken before erasure with the
 original blocked receipt, frozen scope, and independently matching private
 callback and destination already present. The reader verifies the exact
 inactive current installation and predecessor authority before applying its
 generation fence. It refuses overlapping authority, conflicting historical
-transport or object identity, and ambiguous quote or artwork references. An
-identical reapply keeps the original timestamp and works after transport
-compaction. The timestamp is the cutoff for unassigned transport.
+transport or object identity, and ambiguous quote or artwork references. A
+repeat import using the original export can succeed after both generations
+drain and the target compacts the provider identity. It checks the keyed
+domain, provider and installation identities and requires the entire saved
+decision and fence to match. The original timestamp remains the cutoff for
+unassigned transport.
 
 The restore remains on HOLD after database replay and local staged-object
 cleanup. A backup from before the callback remains on HOLD. The local

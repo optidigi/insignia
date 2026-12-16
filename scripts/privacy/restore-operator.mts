@@ -210,12 +210,13 @@ export async function checkOperatorEvidence(
         AND (a.inbox_id IS NULL OR dst.shop_id=d.shop_id AND dst.installation_generation=d.installation_generation
           AND d.installation_token=${token('dst')} AND dst.state IN ('dispatched','registered','retired')
           AND e.collected_at>=dst.dispatched_at
-          AND (c.destination_proof IS NULL OR c.destination_proof=
-            public.shop_privacy_digest(jsonb_build_array('operator-restore-callback',dst.capability_digest))))
+          AND c.destination_proof=
+            public.shop_privacy_digest(jsonb_build_array('operator-restore-callback',dst.capability_digest)))
         AND (
           (saved.approval_id IS NOT NULL AND to_jsonb(saved)=to_jsonb(d) AND to_jsonb(existing)=to_jsonb(f)
             AND (a.inbox_id IS NOT NULL OR e.erasure_state='erased' AND e.payload=''::bytea AND route.inbox_id IS NULL))
           OR (saved.approval_id IS NULL AND existing.shop_id IS NULL AND a.inbox_id IS NOT NULL
+            AND s.shop_domain<>s.shop_id||'.erased.invalid' AND s.shopify_shop_id IS NOT NULL
             AND (route.inbox_id IS NOT NULL OR expired.inbox_id IS NOT NULL)
             AND $5::timestamptz<d.decided_at))
         AND NOT EXISTS (SELECT 1 FROM shop_erasure_operator.decisions other WHERE other.approval_id<>d.approval_id

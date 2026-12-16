@@ -96,10 +96,15 @@ Both version-2 restore directions put schema 88 on HOLD. The explicit
 [version-3 rehearsal reader](../../scripts/privacy/restore-exclusions.md#operator-decisions-on-schema-88)
 uses the original PostgreSQL fence timestamp and requires a detached schema-88
 target with the blocked receipt, original scope, and matching private callback
-evidence. The detached rehearsal covers a backup taken before erasure and
-after the callback. A backup from before the callback or one with unqualified
-historical fan-out stays on HOLD. Production restore and backup evidence, and
-any change to the rollout boundary, belong to a separate owner decision.
+evidence. The first import requires the source's keyed proof of the original
+destination binding, captured before that binding compacts. A repeat import
+after target compaction checks the keyed tenant and installation proofs
+against the entire committed decision and original fence. The detached
+rehearsal covers a backup taken before erasure and after the callback.
+Backups from before the callback and cases with missing destination proof or
+unqualified historical fan-out stay on HOLD. Production restore and backup
+evidence, and any change to the rollout boundary, belong to a separate owner
+decision.
 
 ## Rehearsal entry point
 

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ARTWORK_POLICY } from '@insignia/application';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runShopErasureRehearsal } from '../../../scripts/database/run-shop-erasure-rehearsal.mts';
@@ -12,6 +13,9 @@ import {
   importErasureExclusions,
   writeExclusions,
 } from '../../../scripts/privacy/restore-exclusions.mts';
+import { clearRestoredWebhookJobs } from '../../../scripts/privacy/restore-webhook-queue.mts';
+import { createDatabase } from '../src/client/database.js';
+import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
@@ -109,7 +113,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       "INSERT INTO method_catalog(shop_id,method_id,name) VALUES($1,gen_random_uuid(),'Synthetic method')",
       [shopId],
     );
-    return { shopId, request: inbox.id, proof };
+    return { shopId, shopDomain, shopifyShopId, request: inbox.id, proof };
   }
 
   async function approve(f: Awaited<ReturnType<typeof fixture>>, ttl = 60_000) {
@@ -173,11 +177,13 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-    const pg = (binary: string, ...args: string[]) => run(join(process.env.INSIGNIA_PG_BIN ?? '', binary), args);
+    const pgTool = (binary: string) => join(process.env.INSIGNIA_PG_BIN ?? '', binary);
+    const pg = (binary: string, ...args: string[]) => run(pgTool(binary), args);
     const operatorBackup = 'scripts/operations/backup.mts';
     const targetName = 'insignia_recovery_operator';
     const negativeName = 'insignia_recovery_operator_negative';
     const earlyName = 'insignia_recovery_operator_early';
+    const missingDestinationName = 'insignia_recovery_operator_missing_destination';
     const targets: Pool[] = [];
     const targetPool = (database: string) => {
       const url = new URL(fixtureUrl);
@@ -204,6 +210,18 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       writeFileSync(join(root, name), JSON.stringify(value), { mode: 0o600 });
     const future = new Date(Date.now() + 3600000).toISOString();
     const objectManifest: SnapshotObject[] = [];
+    async function finalize(pool: Pool, shopId: string, generation: number, expected: string) {
+      for (let slice = 0; slice < 100; slice++) {
+        const row = (
+          await pool.query('SELECT public.finalize_shop_privacy_generation($1,$2,10) AS outcome', [shopId, generation])
+        ).rows[0];
+        if (row?.outcome !== 'progress') {
+          expect(row?.outcome).toBe(expected);
+          return;
+        }
+      }
+      throw new Error('Synthetic finalizer did not settle within the rehearsal');
+    }
     async function seedAsset(shop: string, generation: number, stage: boolean, expired = false) {
       const asset = randomUUID();
       const keys = [`${asset}/q`, `${asset}/o`, `${asset}/p`];
@@ -298,6 +316,8 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
           join(root, 'manifest.json'),
           '--recipient',
           certificate,
+          '--pg-dump',
+          pgTool('pg_dump'),
         ]),
       );
       const backupCompletedAt: string = backup.completedAt;
@@ -335,6 +355,9 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
         created_at: originalFence,
       });
       expect(Object.keys(result.data)).not.toContain('approvals');
+      expect(result.data.operatorCallbacks).toMatchObject([
+        { id: f.proof, destination_proof: expect.stringMatching(/^[0-9a-f]{64}$/) },
+      ]);
       await writeExclusions(exclusionFile, result);
 
       const negative = load(negativeName, guardedDump);
@@ -354,7 +377,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       changed.data.operatorDecisions = [];
       changed.data.operatorCallbacks = [];
       changed.sha256 = checksum(changed.data);
-      await expect(replay(changed)).rejects.toThrow('foreign erasure fence');
+      await expect(replay(changed)).rejects.toThrow('unbound compact tenant identity');
       const stale = structuredClone(result);
       stale.data.exportedAt = new Date(Date.now() - 16 * 60000).toISOString();
       stale.sha256 = checksum(stale.data);
@@ -362,9 +385,34 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       const forged = structuredClone(result);
       const editedFence = forged.data.shopFences.find((row) => row.installation_generation === '2');
       if (!editedFence) throw new Error('Missing fixture fence');
-      editedFence.created_at = forged.data.exportedAt;
+      forged.data.shopFences = forged.data.shopFences.map((row) =>
+        row === editedFence ? { ...row, created_at: forged.data.exportedAt } : row,
+      );
       forged.sha256 = checksum(forged.data);
       await expect(replay(forged)).rejects.toThrow('source proof mismatch');
+
+      const originalCapability = (
+        await negative.query('SELECT capability_digest FROM uninstall_delivery_authority WHERE inbox_id=$1', [f.proof])
+      ).rows[0]?.capability_digest;
+      expect(originalCapability).toMatch(/^[0-9a-f]{64}$/);
+      const alternateCapability = randomBytes(32).toString('hex');
+      await negative.query(
+        `INSERT INTO uninstall_destinations(capability_digest,shop_id,installation_generation,external_installation_id,state,dispatched_at)
+         SELECT $2,shop_id,installation_generation,external_installation_id,state,dispatched_at
+         FROM uninstall_destinations WHERE capability_digest=$1`,
+        [originalCapability, alternateCapability],
+      );
+      async function replaceCallbackDestination(capability: string) {
+        await negative.query('ALTER TABLE uninstall_delivery_authority DISABLE TRIGGER uninstall_authority_immutable');
+        await negative.query('UPDATE uninstall_delivery_authority SET capability_digest=$2 WHERE inbox_id=$1', [
+          f.proof,
+          capability,
+        ]);
+        await negative.query('ALTER TABLE uninstall_delivery_authority ENABLE TRIGGER uninstall_authority_immutable');
+      }
+      await replaceCallbackDestination(alternateCapability);
+      await expect(replay()).rejects.toThrow('contradictory committed operator evidence');
+      await replaceCallbackDestination(originalCapability);
 
       await negative.query('ALTER TABLE shop_erasure_operator.decisions ADD COLUMN drift text');
       await expect(replay()).rejects.toThrow('schema mismatch');
@@ -480,6 +528,12 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
             stage,
             '--exclusions',
             exclusionFile,
+            '--createdb',
+            pgTool('createdb'),
+            '--pg-restore',
+            pgTool('pg_restore'),
+            '--psql',
+            pgTool('psql'),
           ],
           targetName,
         ),
@@ -528,10 +582,134 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       } finally {
         client.release();
       }
+
+      // The late object has been removed. Settle the fixture's custody through
+      // the artwork repository with a synthetic clock beyond the sweep window.
+      const custody = createArtworkRepository(target, createDatabase(target));
+      const firstAttempt = new Date();
+      expect(await custody.markDeleting(privateAsset, firstAttempt)).toMatchObject({ state: 'DELETING' });
+      await custody.finishDeleting(privateAsset, firstAttempt);
+      const settledBase = (
+        await target.query('SELECT greatest(updated_at,upload_until) AS at FROM artwork_assets WHERE asset_id=$1', [
+          privateAsset,
+        ])
+      ).rows[0]?.at;
+      const lateAttempt = new Date(
+        +settledBase + ARTWORK_POLICY.leaseMs + 30_000 + ARTWORK_POLICY.cleanup.resweepMs + 1,
+      );
+      expect(await custody.markDeleting(privateAsset, lateAttempt)).toMatchObject({ state: 'DELETED' });
+      await custody.finishDeleting(privateAsset, lateAttempt);
+      await finalize(target, f.shopId, 1, 'drained');
+      await finalize(target, f.shopId, 2, 'drained');
+      const detached = (
+        await target.query(
+          `SELECT s.shop_domain,s.shopify_shop_id,i.domain_digest,i.provider_digest,
+             public.shop_privacy_digest(jsonb_build_array('shop-domain',$2::text)) AS expected_domain,
+             public.shop_privacy_digest(jsonb_build_array('shop-provider',$3::text)) AS expected_provider
+           FROM shops s JOIN shop_privacy_identity i USING(shop_id) WHERE s.shop_id=$1`,
+          [f.shopId, f.shopDomain, f.shopifyShopId],
+        )
+      ).rows[0];
+      expect(detached).toMatchObject({
+        shop_domain: `${f.shopId}.erased.invalid`,
+        shopify_shop_id: null,
+        domain_digest: detached?.expected_domain,
+        provider_digest: detached?.expected_provider,
+      });
+      expect(result.data.shopIdentities).toContainEqual({
+        shop_id: f.shopId,
+        domain_digest: detached.expected_domain,
+        provider_digest: detached.expected_provider,
+      });
+      const readAuthority = async () =>
+        (
+          await target.query(
+            `SELECT to_jsonb(d) AS decision,to_jsonb(f) AS fence FROM shop_erasure_operator.decisions d
+          JOIN shop_privacy_fences f USING(shop_id,installation_generation) WHERE d.approval_id=$1`,
+            [approval],
+          )
+        ).rows[0];
+      const saved = await readAuthority();
+      const replayDrained = (payload: unknown = result) =>
+        importErasureExclusions(target, payload, { backupCompletedAt });
+      await expect(replayDrained()).resolves.toMatchObject({
+        readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
+        finalization: { drained: 2 },
+      });
+      expect(await readAuthority()).toEqual(saved);
+      for (const [column, original] of [
+        ['domain_digest', detached.domain_digest],
+        ['provider_digest', detached.provider_digest],
+      ]) {
+        await target.query(`UPDATE shop_privacy_identity SET ${column}=$2 WHERE shop_id=$1`, [
+          f.shopId,
+          '0'.repeat(64),
+        ]);
+        await expect(replayDrained()).rejects.toThrow('compact tenant identity drift');
+        await target.query(`UPDATE shop_privacy_identity SET ${column}=$2 WHERE shop_id=$1`, [f.shopId, original]);
+      }
+
+      // Give a conflicting decision and a conflicting cutoff a valid source
+      // signature. The restored copy must still match its full saved records.
+      async function signFixtureBundle(bundle: typeof result) {
+        if (bundle.format !== 'insignia-privacy-erasure-exclusions-v3') throw new Error('Expected v3 fixture export');
+        bundle.sha256 = checksum(bundle.data);
+        const row = (
+          await ownerPool.query('SELECT public.shop_privacy_digest(jsonb_build_array($1::text,$2::text)) AS proof', [
+            bundle.format,
+            bundle.sha256,
+          ])
+        ).rows[0];
+        bundle.sourceProof = row.proof;
+        return bundle;
+      }
+      const conflictingDecision = structuredClone(result);
+      const decision = conflictingDecision.data.operatorDecisions?.[0];
+      if (!decision) throw new Error('Missing fixture decision');
+      conflictingDecision.data.operatorDecisions = conflictingDecision.data.operatorDecisions?.map((row) =>
+        row === decision ? { ...row, review_digest: '0'.repeat(64) } : row,
+      );
+      await expect(replayDrained(await signFixtureBundle(conflictingDecision))).rejects.toThrow(
+        'contradictory committed operator evidence',
+      );
+      await expect(replayDrained(await signFixtureBundle(forged))).rejects.toThrow(
+        'contradictory committed operator evidence',
+      );
+      expect(await readAuthority()).toEqual(saved);
+
+      // Finalization compacts the callback and drops its destination before
+      // artwork custody settles. A fresh export can no longer prove that
+      // surviving destinations in a pre-erasure backup are the original one.
+      const source = await ownerPool.connect();
+      try {
+        await source.query('BEGIN');
+        await clearRestoredWebhookJobs(source, [f.proof]);
+        await source.query('COMMIT');
+      } finally {
+        source.release();
+      }
+      await finalize(ownerPool, f.shopId, 2, 'storage_pending');
+      const afterCallbackCompaction = await exportErasureExclusions(ownerPool, { operatorRehearsal: true });
+      expect(afterCallbackCompaction.data.operatorCallbacks).toMatchObject([{ id: f.proof, destination_proof: null }]);
+      const missingDestination = load(missingDestinationName, guardedDump);
+      await expect(
+        importErasureExclusions(missingDestination, afterCallbackCompaction, { backupCompletedAt }),
+      ).rejects.toThrow('missing or contradictory committed operator evidence');
+      expect((await missingDestination.query('SELECT 1 FROM shop_erasure_operator.decisions')).rowCount).toBe(0);
+      expect(
+        (
+          await missingDestination.query(
+            'SELECT 1 FROM shop_privacy_fences WHERE shop_id=$1 AND installation_generation=2',
+            [f.shopId],
+          )
+        ).rowCount,
+      ).toBe(0);
+      await expect(replayDrained(afterCallbackCompaction)).resolves.toMatchObject({ finalization: { drained: 2 } });
     } finally {
       try {
         for (const target of targets) await target.end();
-        for (const database of [targetName, negativeName, earlyName]) pg('dropdb', '--if-exists', database);
+        for (const database of [targetName, negativeName, earlyName, missingDestinationName])
+          pg('dropdb', '--if-exists', database);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
