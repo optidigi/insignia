@@ -10,6 +10,9 @@ import {
   createReleaseVerificationClient,
   parseReleaseVerificationRequest,
 } from '../../apps/web/src/server/admin/release-verification.ts';
+import staging11Binding from '../../deployment/m5-runtime/insignia-staging-11-f6b20fe9-release-binding.json' with {
+  type: 'json',
+};
 import historicalModules from '../../deployment/m5-runtime/native-function-module-baseline.json' with { type: 'json' };
 import productionStaging5Binding from '../../deployment/m5-runtime/prod-staging5-33e9328b-20261211-release-binding.json' with {
   type: 'json',
@@ -679,6 +682,22 @@ for (const [name, previousName, versionId] of [
     );
   });
 }
+
+test('the Staging 11 readback binds the candidate and both existing Function registrations', () => {
+  const candidate = releaseProfile('staging-insignia-staging-11-f6b20fe9');
+  assert.equal(staging11Binding.versionId, candidate.versionId);
+  assert.equal(
+    staging11Binding.activeVersionIdAtObservation,
+    releaseProfile('staging-insignia-staging-10-bc27d511').versionId,
+  );
+  assert.equal(staging11Binding.functionsSourceCommit, candidate.functions.sourceCommit);
+  assert.deepEqual(staging11Binding.functionModuleIds, {
+    transform: candidate.functions.targetModules.transform.moduleId,
+    validation: candidate.functions.targetModules.validation.moduleId,
+  });
+  assert.equal(staging11Binding.versionTag, `insignia-staging-11-${staging11Binding.foundationCommit.slice(0, 8)}`);
+  assert.equal(staging11Binding.moduleHash, '2130adf4fcd8fd8a26ccde5bd5ef415b0c805c0f9046e489f7dda3ecb7d21151');
+});
 
 test('Insignia Staging version 9 keeps the version 8 app, grants and Function build', () => {
   const name = 'staging-insignia-staging-9-3b5f199e';
