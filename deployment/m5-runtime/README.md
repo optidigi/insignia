@@ -687,7 +687,7 @@ Use the candidate and currently Active identities for each new activation. For t
 
 **Rollback:**
 - Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- Anything else: re-release the previous version (for a v10 rollback, `shopify app release --config shopify.app.prod.toml --version prod-staging9-3b5f199e-20261214 --allow-updates`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the previous values together. Expect the same short signing pause.
+- For other failures during the v11 switch, restore Shopify v10 `1296795500545` with `shopify app release --config shopify.app.prod.toml --version prod-staging10-bc27d511-20261215 --allow-updates`. If the settings switch has landed, revert its profile and EUR changes together, preserving current image pins. Verify profile `prod-staging10-bc27d511-20261215` and EUR SHA-256 `55d03aef…d8e9c5`. The activation go covers this rollback. Expect a short signing pause.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
 - Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify the EUR record digest, a fresh release record for that version and its Function modules, and service health.
 
