@@ -14,6 +14,7 @@ import { parseArgs } from 'node:util';
 import { createGunzip } from 'node:zlib';
 import tar from 'tar-stream';
 import { parseEurQualification } from '../../apps/web/src/server/buyer/lean-primary-market.ts';
+import { QUEUE_SCHEMA_VERSION } from '../../apps/worker/src/queue-contract.ts';
 import { resolveRuntimeReleaseProfile, SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
 import { releaseProfileNames } from './profiles.mts';
 
@@ -48,20 +49,12 @@ export function parseQueueVersion(text: string): number {
   return Number(version);
 }
 
-/** Match the exact schema enforced at startup, readiness and fault recovery by this commit. */
-export function commitQueueSchemaVersion(source: string): number {
-  const match = /^export const QUEUE_SCHEMA_VERSION = ([0-9]+);$/m.exec(source);
-  if (!match?.[1]) throw new Error('Expected QUEUE_SCHEMA_VERSION in apps/worker/src/queue-contract.ts');
-  return parseQueueVersion(match[1]);
-}
-
 export function checkPromotion(input: {
   commit: string;
   /** File names in packages/database/migrations at the commit. */
   migrations: string[];
   /** Applied production versions. */
   ledger: string[];
-  queueSchemaVersion: number;
   queueVersion: number;
   releaseProfile: string;
   /** INSIGNIA_EUR_NL_QUALIFICATION as it will be set; empty means EUR is off. */
@@ -109,8 +102,8 @@ export function checkPromotion(input: {
 
   checks.push({
     label: 'production queue schema',
-    ok: input.queueVersion === input.queueSchemaVersion,
-    details: [`production has ${input.queueVersion}, this commit requires ${input.queueSchemaVersion}`],
+    ok: input.queueVersion === QUEUE_SCHEMA_VERSION,
+    details: [`production has ${input.queueVersion}, this commit requires ${QUEUE_SCHEMA_VERSION}`],
   });
 
   let profile: ReturnType<typeof resolveRuntimeReleaseProfile> | undefined;
@@ -306,7 +299,7 @@ async function main() {
     process.exit(2);
   }
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-  // The profiles are this checkout's, so they must be the commit's.
+  // The profiles and queue contract must come from the selected commit.
   if (git('rev-parse', 'HEAD') !== commit) {
     console.error(`Run this from a checkout of ${commit} (git worktree add <dir> ${commit}).`);
     process.exit(2);
@@ -321,7 +314,6 @@ async function main() {
     .filter((name) => /^[0-9]+_.*\.sql$/.test(name));
   const ledger = parseLedger(readFileSync(values.ledger === '-' ? 0 : values.ledger, 'utf8'));
   const queueVersion = parseQueueVersion(readFileSync(values['queue-version'], 'utf8'));
-  const queueSchemaVersion = commitQueueSchemaVersion(git('show', `${commit}:apps/worker/src/queue-contract.ts`));
   const registry = readRegistry({ token: process.env.GHCR_TOKEN });
   const images = new Map<ImageName, string>();
   for (const name of IMAGES) {
@@ -335,7 +327,6 @@ async function main() {
     commit,
     migrations,
     ledger,
-    queueSchemaVersion,
     queueVersion,
     releaseProfile: values['release-profile'],
     eurQualification: values['eur-qualification'],
