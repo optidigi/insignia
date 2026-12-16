@@ -8,6 +8,7 @@ says when to resubmit. See the [deployed identities](state.md#deployed-identitie
 Shopify reported the behavior below. The Market switch and Browse files fixes are active on staging and production.
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
 The [version 10 production rehearsal](#15-december-version-10-reviewer-checks) covered the United States, Belgium and Spain.
+The [16 December staging v10 preview](#16-december-staging-v10-usd-country-switches) covered the Philippines start and all country switches through Designer entry.
 The [v10 Lighthouse checks](#15-december-production-lighthouse-version-10) are complete. Reviewer-equivalent login and the independent walkthrough remain unverified.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
@@ -35,7 +36,7 @@ is consistent with teardown. Reopen #790 for HTTP 401 or 403, a 404 during activ
 discovery attempts after the installation generation becomes inactive.
 
 A synthetic 404 preserved the discovery cursor for retry and triggered no forced refresh.
-[#1034](https://github.com/Optidigi/insignia/issues/1034) records the bounded HTTP status logging issue.
+[#1039](https://github.com/Optidigi/insignia/pull/1039) added bounded HTTP status logging on staging. The [16 December readback](../history/delivery-2026-12-16.md#staging-rollout-and-validation) saw nine cursor advances, zero skips and no natural HTTP failure.
 The assessment of sustained discovery lag for active stores closed with no new alerts ([#1035](https://github.com/Optidigi/insignia/issues/1035)).
 
 The 1 December Products/Billing fix is deployed in production and was verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
@@ -414,6 +415,12 @@ Staging is Active on `1296666296321`. Both use the v10 theme and unchanged API 2
 | Performance | The [v10 production Lighthouse check](#15-december-production-lighthouse-version-10) completed within Shopify's 10-point benchmark on both stores. |
 | 4.5.4 and 4.5.5 reviewer access | Reviewer-equivalent login and the independent v10 walkthrough remain unverified. See the [private draft and access status](#private-reviewer-instructions). |
 | 2.1.1 native chooser | The v10 test orders exercised artwork upload. The [WebKit chooser check](#13-december-webkit-chooser-check) predates v10. Native macOS/iOS Safari remains unverified. |
+
+### 16 December staging v10 USD country switches
+
+A signed-in staging storefront preview used Shopify's native country selector in this order. Philippines → United States → Belgium → Spain → United States. All five **Customize** clicks stayed on the product page and native buy controls were hidden throughout. The Philippines, Belgium and Spain showed the unsupported-country explanation with an empty cart. Both US visits opened **Add your artwork** in Designer. The run ended at Designer entry without uploading artwork or entering checkout.
+
+A separate incognito attempt stopped at the storefront password gate. Reviewer-equivalent login and the independent walkthrough remain unverified. A Philippines start on production remains unverified. Production v10 has separate [USD payment and Belgium/Spain refusal evidence](#15-december-version-10-reviewer-checks).
 
 ## 2.1.1 Customized product unavailable
 
