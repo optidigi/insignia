@@ -5,6 +5,23 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Pool, PoolClient } from 'pg';
+import {
+  bundleProof,
+  checkOperatorEvidence,
+  checkOperatorFanOut,
+  checkOperatorObligations,
+  checkOperatorTransport,
+  checkOperatorWindow,
+  OPERATOR_FORMAT,
+  operatorCallbackExport,
+  operatorCallbackTypes,
+  operatorDecisionTypes,
+  operatorFunctions,
+  operatorSchema,
+  operatorTable,
+  operatorTables,
+  requireOperatorFixture,
+} from './restore-operator.mts';
 import { clearRestoredWebhookJobs } from './restore-webhook-queue.mts';
 
 const FORMAT = 'insignia-privacy-erasure-exclusions-v2';
@@ -164,7 +181,7 @@ const functions = [
   'reject_revision_mutation',
   'guard_uninstall_destination_delete',
 ];
-type ScalarKind = 'text' | 'nullableText' | 'integer';
+type ScalarKind = 'text' | 'nullableText' | 'integer' | 'counts';
 const scalarTypes = {
   shopIdentities: { shop_id: 'text', domain_digest: 'text', provider_digest: 'nullableText' },
   shopReplays: {
@@ -242,8 +259,19 @@ const scalarTypes = {
     external_installation_id: 'nullableText',
     deactivated_at: 'nullableText',
   },
-} as const satisfies { [C in keyof typeof keys]: { [F in (typeof keys)[C][number]]: ScalarKind } };
-type ScalarValue<K> = K extends 'integer' ? number : K extends 'nullableText' ? string | null : string;
+  operatorDecisions: operatorDecisionTypes,
+  operatorCallbacks: operatorCallbackTypes,
+} as const satisfies { [C in keyof typeof keys]: { [F in (typeof keys)[C][number]]: ScalarKind } } & Record<
+  string,
+  Record<string, ScalarKind>
+>;
+type ScalarValue<K> = K extends 'integer'
+  ? number
+  : K extends 'nullableText'
+    ? string | null
+    : K extends 'counts'
+      ? Record<string, number>
+      : string;
 type Row<C extends keyof typeof scalarTypes> = {
   [F in keyof (typeof scalarTypes)[C]]: ScalarValue<(typeof scalarTypes)[C][F]>;
 };
@@ -255,35 +283,101 @@ const optionalCollections = [
   'shopReplays',
 ] as const;
 type OptionalCollection = (typeof optionalCollections)[number];
+const operatorCollections = ['operatorDecisions', 'operatorCallbacks'] as const;
+type OperatorCollection = (typeof operatorCollections)[number];
 export type ExclusionData = Record<string, unknown> & {
   schemaIdentity: string;
   exportedAt: string;
   proofKeyId?: string;
-} & { [C in Exclude<keyof typeof scalarTypes, OptionalCollection>]: Row<C>[] } & {
+} & { [C in Exclude<keyof typeof scalarTypes, OptionalCollection | OperatorCollection>]: Row<C>[] } & {
   [C in OptionalCollection]?: Row<C>[];
+} & {
+  [C in OperatorCollection]?: Row<C>[];
 };
-export interface ExclusionEnvelope {
-  format: typeof FORMAT;
+export type ExclusionEnvelope = {
   sha256: string;
   data: ExclusionData;
-}
+} & ({ format: typeof FORMAT } | { format: typeof OPERATOR_FORMAT; sourceProof: string });
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 function isArray(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
+const validDigest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+function operatorCases(data: ExclusionData) {
+  const decisions = data.operatorDecisions ?? [];
+  const callbacks = new Map((data.operatorCallbacks ?? []).map((callback) => [callback.id, callback]));
+  if (
+    new Set(decisions.map((row) => row.approval_id)).size !== decisions.length ||
+    new Set(decisions.map((row) => row.case_ref)).size !== decisions.length ||
+    new Set(decisions.map((row) => row.shop_id)).size !== decisions.length ||
+    callbacks.size !== decisions.length ||
+    data.operatorCallbacks?.length !== data.operatorDecisions?.length
+  )
+    fail('duplicate or missing operator authority');
+  return decisions.map((decision) => {
+    const sameGeneration = (row: { shop_id: string; installation_generation: string }) =>
+      row.shop_id === decision.shop_id && row.installation_generation === decision.installation_generation;
+    const fences = data.shopFences.filter(sameGeneration);
+    const fence = fences[0];
+    const callback = callbacks.get(decision.uninstall_inbox_id);
+    const scope = data.uninstallScopes?.find((row) => row.privacy_inbox_id === decision.privacy_inbox_id);
+    const receipt = data.receipts.find((row) => row.inbox_id === decision.privacy_inbox_id);
+    if (
+      !fence ||
+      fences.length !== 1 ||
+      fence.source_inbox_id !== decision.privacy_inbox_id ||
+      decision.reason !== 'EARLY_BLOCKED_SHOP_REDACT' ||
+      !uuid.test(decision.approval_id) ||
+      !uuid.test(decision.case_ref) ||
+      !uuid.test(decision.privacy_inbox_id) ||
+      !/^erased:[a-f0-9]{64}$/.test(decision.installation_token) ||
+      !validDigest(decision.evidence_digest) ||
+      !validDigest(decision.review_digest) ||
+      !callback ||
+      !uuid.test(callback.id) ||
+      !validDigest(callback.payload_sha256) ||
+      (callback.destination_proof !== null && !validDigest(callback.destination_proof)) ||
+      !/^[1-9][0-9]{0,18}$/.test(decision.installation_generation) ||
+      decision.installation_generation === '1' ||
+      !data.shops.some(
+        (row) => row.shop_id === decision.shop_id && row.current_generation === decision.installation_generation,
+      ) ||
+      data.successorDecisions?.some(sameGeneration) ||
+      data.uninstallRecoveries?.some(sameGeneration) ||
+      scope?.shop_id !== decision.shop_id ||
+      scope.observation_kind !== 'original_processing' ||
+      scope.generation_ceiling !== decision.installation_generation ||
+      scope.observed_at !== decision.scope_observed_at ||
+      receipt?.shop_id !== decision.shop_id ||
+      receipt.operation !== 'SHOP_ERASURE_BLOCKED'
+    )
+      fail('unbound operator decision, callback or fence');
+    return { decision, callback, fence };
+  });
+}
 function assertDataShape(data: Record<string, unknown>): asserts data is ExclusionData {
   if (typeof data.schemaIdentity !== 'string' || typeof data.exportedAt !== 'string') fail('source metadata');
   for (const [collection, schema] of Object.entries(scalarTypes)) {
     const values = data[collection];
     if ((optionalCollections as readonly string[]).includes(collection) && values === undefined) continue;
+    if ((operatorCollections as readonly string[]).includes(collection) && values === undefined) continue;
     if (!isArray(values)) fail('non-minimal record shape');
     for (const row of values) {
       if (!exactKeys(row, Object.keys(schema))) fail('non-minimal record shape');
       for (const [field, kind] of Object.entries(schema)) {
         const value = row[field];
-        if (
+        if (kind === 'counts') {
+          if (
+            !isRecord(value) ||
+            !Object.keys(value).length ||
+            Object.values(value).some((n) => typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 100)
+          )
+            fail('invalid operator counts');
+        } else if (
           kind === 'integer'
             ? typeof value !== 'number' || !Number.isSafeInteger(value)
             : kind === 'nullableText'
@@ -314,36 +408,40 @@ const exactKeys = (value: unknown, expected: readonly string[]): value is Record
   !Array.isArray(value) &&
   Object.keys(value).sort().join('|') === [...expected].sort().join('|');
 
-async function owner(client: PoolClient) {
+async function owner(client: PoolClient, rehearsal: boolean) {
+  const ownedTables = rehearsal ? [...tables, ...operatorTables] : tables;
+  const ownedFunctions = rehearsal ? [...functions, ...operatorFunctions] : functions;
   const result = await client.query<{ tables: unknown; functions: unknown }>(
     `SELECT
     (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1::text[]) AND c.relowner=(SELECT oid FROM pg_roles WHERE rolname=current_user))::integer AS tables,
     (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname=ANY($2::text[]) AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname=current_user))::integer AS functions`,
-    [tables, functions],
+    [ownedTables, ownedFunctions],
   );
-  if (result.rows[0]?.tables !== tables.length || result.rows[0]?.functions !== functions.length)
+  if (result.rows[0]?.tables !== ownedTables.length || result.rows[0]?.functions !== ownedFunctions.length)
     fail('schema owner required');
   // The v2 format cannot round-trip the distinct operator decision. Keep both
   // directions on HOLD on this schema until the new format is qualified.
   const operator = await client.query<{ present: boolean }>(
     "SELECT to_regnamespace('shop_erasure_operator') IS NOT NULL AS present",
   );
-  if (operator.rows[0]?.present) fail('operator shop erasure requires a compatible exclusions format');
+  if (operator.rows[0]?.present !== rehearsal) fail('operator shop erasure requires a compatible exclusions format');
 }
-async function schemaIdentity(client: PoolClient) {
+async function schemaIdentity(client: PoolClient, rehearsal: boolean) {
+  const fingerprintTables = rehearsal ? [...tables, ...operatorTables] : tables;
+  const fingerprintFunctions = rehearsal ? [...functions, ...operatorFunctions] : functions;
   const versions = (
     await client.query<{ version: string }>('SELECT version::text FROM public.schema_migrations ORDER BY version')
   ).rows;
   const columns = (
     await client.query<{ relname: string; attname: string; type: string; attnotnull: boolean }>(
       `SELECT c.relname,a.attname,format_type(a.atttypid,a.atttypmod) AS type,a.attnotnull FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1::text[]) AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum`,
-      [tables],
+      [fingerprintTables],
     )
   ).rows;
   const constraints = (
     await client.query<{ relname: string; conname: string; definition: string }>(
       `SELECT c.relname,con.conname,pg_get_constraintdef(con.oid) AS definition FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1::text[]) ORDER BY c.relname,con.conname`,
-      [tables],
+      [fingerprintTables],
     )
   ).rows;
   // pg_dump reparses existing nested AND checks into equivalent flat forms.
@@ -370,23 +468,31 @@ async function schemaIdentity(client: PoolClient) {
   const definitions = (
     await client.query<{ proname: string; definition: string }>(
       `SELECT p.proname,pg_get_functiondef(p.oid) AS definition FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname=ANY($1::text[]) ORDER BY p.proname`,
-      [functions],
+      [fingerprintFunctions],
     )
   ).rows;
   const triggers = (
     await client.query<{ relname: string; tgname: string; tgenabled: string; definition: string }>(
       `SELECT c.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid) AS definition FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY($1::text[]) AND NOT t.tgisinternal ORDER BY c.relname,t.tgname`,
-      [tables],
+      [fingerprintTables],
     )
   ).rows;
   const views = (
     await client.query<{ relname: string; definition: string }>(
       `SELECT c.relname,pg_get_viewdef(c.oid) AS definition FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
        WHERE n.nspname='public' AND c.relkind='v' AND c.relname=ANY($1::text[]) ORDER BY c.relname`,
-      [tables],
+      [fingerprintTables],
     )
   ).rows;
-  return hash({ versions, columns, constraints, definitions, triggers, views });
+  return hash({
+    versions,
+    columns,
+    constraints,
+    definitions,
+    triggers,
+    views,
+    ...(rehearsal ? { operator: await operatorSchema(client) } : {}),
+  });
 }
 async function rows(client: PoolClient, query: string, parameters: unknown[] = []): Promise<unknown> {
   return (
@@ -415,11 +521,16 @@ const erasedShopify = `SELECT id FROM public.inbox_messages WHERE source='shopif
 const coveredShops = `SELECT shop_id FROM public.customer_privacy_receipts UNION SELECT shop_id FROM public.inbox_messages WHERE id IN (${erasedShopify}) AND shop_id IS NOT NULL`;
 
 /** Private owner export of already committed erasures. Never retained bodies or customer fields. */
-export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
+export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>, { operatorRehearsal = false } = {}) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    await owner(client);
+    if (operatorRehearsal) await client.query('SET LOCAL search_path=pg_catalog,public,pg_temp');
+    await owner(client, operatorRehearsal);
+    if (operatorRehearsal) {
+      await requireOperatorFixture(client, 'export');
+      await client.query("SET LOCAL TIME ZONE 'UTC'");
+    }
     // Verify erasure state before selecting any inbox record into the export.
     if (
       (
@@ -440,7 +551,7 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
     )
       fail('privacy receipt retains obligation facts');
     const data: Record<string, unknown> = {
-      schemaIdentity: await schemaIdentity(client),
+      schemaIdentity: await schemaIdentity(client, operatorRehearsal),
       proofKeyId: await proofKeyId(client),
       exportedAt: (await client.query<{ at: unknown }>('SELECT transaction_timestamp()::text AS at')).rows[0]?.at,
     };
@@ -502,8 +613,22 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
       client,
       `SELECT shop_id,generation::text,authorization_generation::text,external_installation_id,deactivated_at FROM public.installation_generations WHERE shop_id IN (${coveredShops}) ORDER BY shop_id,generation`,
     );
-    const envelope = { format: FORMAT, sha256: hash(data), data };
+    if (operatorRehearsal) {
+      const projection = Object.keys(operatorDecisionTypes)
+        .map((key) => (key === 'installation_generation' ? 'installation_generation::text' : key))
+        .join(',');
+      data.operatorDecisions = await rows(client, `SELECT ${projection} FROM ${operatorTable} ORDER BY approval_id`);
+      data.operatorCallbacks = await rows(client, operatorCallbackExport);
+    }
+    const sha256 = hash(data);
+    const envelope = operatorRehearsal
+      ? { format: OPERATOR_FORMAT, sha256, sourceProof: await bundleProof(client, sha256), data }
+      : { format: FORMAT, sha256, data };
     validate(envelope);
+    if (envelope.format === OPERATOR_FORMAT) {
+      for (const { decision, callback, fence } of operatorCases(envelope.data))
+        await checkOperatorEvidence(client, decision, callback, fence, envelope.data.exportedAt);
+    }
     await client.query('COMMIT');
     return envelope;
   } catch (error) {
@@ -514,10 +639,11 @@ export async function exportErasureExclusions(pool: Pick<Pool, 'connect'>) {
   }
 }
 function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
+  const operator = isRecord(envelope) && envelope.format === OPERATOR_FORMAT;
   if (
     Buffer.byteLength(JSON.stringify(envelope)) > MAX_BYTES ||
-    !exactKeys(envelope, ['format', 'sha256', 'data']) ||
-    envelope.format !== FORMAT ||
+    !exactKeys(envelope, operator ? ['format', 'sha256', 'data', 'sourceProof'] : ['format', 'sha256', 'data']) ||
+    (operator ? !validDigest(envelope.sourceProof) : envelope.format !== FORMAT) ||
     envelope.sha256 !== hash(envelope.data)
   )
     fail('exclusion format or checksum');
@@ -531,6 +657,7 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
       ...Object.keys(keys).filter(
         (key) => !(optionalCollections as readonly string[]).includes(key) || data[key] !== undefined,
       ),
+      ...(operator ? operatorCollections : []),
     ]) ||
     typeof data.schemaIdentity !== 'string' ||
     typeof data.exportedAt !== 'string' ||
@@ -539,6 +666,8 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
   )
     fail('source metadata');
   assertDataShape(data);
+  if (operator && (!validDigest(data.proofKeyId) || !data.operatorDecisions || !data.operatorCallbacks))
+    fail('missing operator exclusions proof');
   const receipts = new Map(data.receipts.map((r) => [r.inbox_id, r])),
     shops = new Map(data.shops.map((r) => [r.shop_id, r]));
   if (
@@ -717,6 +846,12 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
     )
       fail('unbound successor decision');
   }
+  const operatorFences = operatorCases(data).map(({ fence }) => fence);
+  const operatorBacks = (inbox: string, shop: string, generation?: string) =>
+    operatorFences.some(
+      (fence) =>
+        fence.source_inbox_id === inbox && fence.shop_id === shop && fence.installation_generation === generation,
+    );
   const recovered = (inbox: string, shop: string, generation?: string) =>
     recoveries.some(
       (r) =>
@@ -728,7 +863,8 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
       generation !== '1' &&
       successors.some(
         (r) => r.privacy_inbox_id === inbox && r.shop_id === shop && r.installation_generation === generation,
-      ));
+      )) ||
+    operatorBacks(inbox, shop, generation);
   for (const collection of ['shopFences', 'orderFences', 'quoteFences', 'assetFences'] as const)
     for (const fence of data[collection])
       if (
@@ -750,6 +886,7 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
   for (const fence of data.shopFences) {
     if (
       fence.installation_generation !== '1' &&
+      !operatorBacks(fence.source_inbox_id, fence.shop_id, fence.installation_generation) &&
       !successors.some(
         (r) =>
           r.privacy_inbox_id === fence.source_inbox_id &&
@@ -775,31 +912,44 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
   }
   for (const generation of data.generations) if (!shops.has(generation.shop_id)) fail('foreign installation identity');
 }
-async function copyRows(client: PoolClient, table: string, primary: readonly string[], values: unknown) {
-  const expected = `jsonb_populate_recordset(NULL::public.${table},$1::jsonb)`;
+async function copyRows(
+  client: PoolClient,
+  table: string,
+  primary: readonly string[],
+  values: unknown,
+  schema = 'public',
+) {
+  const relation = `${schema}.${table}`;
+  const expected = `jsonb_populate_recordset(NULL::${relation},$1::jsonb)`;
   const join = primary.map((key) => `actual.${key}=expected.${key}`).join(' AND ');
   if (
     (
       await client.query(
-        `SELECT 1 FROM public.${table} actual JOIN ${expected} expected ON ${join} WHERE to_jsonb(actual) IS DISTINCT FROM to_jsonb(expected) LIMIT 1`,
+        `SELECT 1 FROM ${relation} actual JOIN ${expected} expected ON ${join} WHERE to_jsonb(actual) IS DISTINCT FROM to_jsonb(expected) LIMIT 1`,
         [JSON.stringify(values)],
       )
     ).rowCount
   )
     fail('conflicting copied erasure identity');
-  await client.query(`INSERT INTO public.${table} SELECT * FROM ${expected} ON CONFLICT DO NOTHING`, [
+  await client.query(`INSERT INTO ${relation} SELECT * FROM ${expected} ON CONFLICT DO NOTHING`, [
     JSON.stringify(values ?? []),
   ]);
 }
 
 /** Administrative copy, not new HMAC authority. Run against an offline restored target only. */
-export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envelope: unknown) {
+export async function importErasureExclusions(
+  pool: Pick<Pool, 'connect'>,
+  envelope: unknown,
+  { backupCompletedAt }: { backupCompletedAt?: string } = {},
+) {
   validate(envelope);
+  const rehearsal = envelope.format === OPERATOR_FORMAT;
   const data = envelope.data,
     client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await owner(client);
+    if (rehearsal) await client.query('SET LOCAL search_path=pg_catalog,public,pg_temp');
+    await owner(client, rehearsal);
     if (
       (
         await client.query(
@@ -809,9 +959,16 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
     )
       fail('target is not offline');
 
-    if ((await schemaIdentity(client)) !== data.schemaIdentity) fail('schema mismatch');
+    if (rehearsal) {
+      await requireOperatorFixture(client, 'import');
+      await client.query("SET LOCAL TIME ZONE 'UTC'");
+      await checkOperatorWindow(client, data.exportedAt, backupCompletedAt);
+    }
+    if ((await schemaIdentity(client, rehearsal)) !== data.schemaIdentity) fail('schema mismatch');
     if (data.proofKeyId !== undefined && (await proofKeyId(client)) !== data.proofKeyId)
       fail('compact erasure proof key drift');
+    if (rehearsal && (await bundleProof(client, envelope.sha256)) !== envelope.sourceProof)
+      fail('operator exclusions source proof mismatch');
     // Restoring an old backup cannot replay prior customer capabilities or email delivery intents.
     await client.query('DELETE FROM public.customer_artwork_notifications');
     await client.query('DELETE FROM public.customer_artwork_submissions');
@@ -863,6 +1020,26 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
         [shop.shop_id, JSON.stringify(expected)],
       );
       if (hash(generations) !== hash(expected)) fail('installation identity drift');
+    }
+    const cases = operatorCases(data);
+    const operatorFences = new Set(cases.map(({ fence }) => fence));
+    const operatorShops = new Set(cases.map(({ decision }) => decision.shop_id));
+    if (rehearsal) {
+      const missingDecision = await client.query(
+        'SELECT 1 FROM shop_erasure_operator.decisions WHERE NOT(approval_id=ANY($1::uuid[])) LIMIT 1',
+        [cases.map(({ decision }) => decision.approval_id)],
+      );
+      if (missingDecision.rowCount) fail('target operator authority absent from source');
+    }
+    for (const { decision, callback, fence } of cases) {
+      await checkOperatorEvidence(client, decision, callback, fence, data.exportedAt, backupCompletedAt);
+      await checkOperatorObligations(client, decision.shop_id);
+      if (
+        [...data.orderFences, ...data.quoteFences, ...data.assetFences].some((row) => row.shop_id === decision.shop_id)
+      )
+        fail('restored operator shop has overlapping customer fences');
+      for (const scoped of data.shopFences.filter((row) => row.shop_id === decision.shop_id))
+        await checkOperatorFanOut(client, scoped.shop_id, scoped.installation_generation);
     }
     if (
       (
@@ -968,8 +1145,30 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
           [JSON.stringify(data.successorDecisions ?? [])],
         );
         await copyRows(client, table, primary, decided);
+      } else if (collection === 'shopFences' && cases.length) {
+        await copyRows(
+          client,
+          table,
+          primary,
+          data.shopFences.filter((fence) => !operatorFences.has(fence)),
+        );
+        for (const { decision, fence } of cases) {
+          const uncovered = await client.query(
+            `SELECT 1 FROM public.installation_generations i WHERE i.shop_id=$1 AND i.generation<$2
+             AND (i.deactivated_at IS NULL OR NOT EXISTS(
+               SELECT 1 FROM public.shop_privacy_finalization_targets t
+               WHERE t.shop_id=i.shop_id AND t.installation_generation=i.generation)) LIMIT 1`,
+            [fence.shop_id, fence.installation_generation],
+          );
+          if (uncovered.rowCount) fail('restored operator predecessor authority required');
+          await copyRows(client, 'decisions', ['approval_id'], [decision], 'shop_erasure_operator');
+          await copyRows(client, table, primary, [fence]);
+        }
       } else await copyRows(client, table, primary, data[collection] ?? []);
     }
+    for (const fence of data.shopFences)
+      if (operatorShops.has(fence.shop_id))
+        await checkOperatorTransport(client, fence.shop_id, fence.installation_generation, fence.source_inbox_id);
     await copyRows(
       client,
       'shop_privacy_replays',
@@ -1118,8 +1317,14 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       do {
         const queueCleanup = await client.query<{ id: string }>(
           `SELECT i.id FROM public.shop_privacy_transport_scope t JOIN public.inbox_messages i ON i.id=t.inbox_id
-           JOIN public.shopify_webhook_deliveries d ON d.inbox_id=i.id
-           WHERE t.shop_id=$1 AND t.installation_generation=$2 AND i.erasure_state='erased' AND d.queue_cleanup_pending
+           LEFT JOIN public.shopify_webhook_deliveries d ON d.inbox_id=i.id
+           WHERE t.shop_id=$1 AND t.installation_generation=$2 AND i.erasure_state='erased' AND
+             (d.queue_cleanup_pending${
+               operatorShops.has(fence.shop_id)
+                 ? ` OR EXISTS(
+               SELECT 1 FROM pgboss.job j WHERE j.name='insignia.shopify-webhook.v1' AND j.id=i.id)`
+                 : ''
+             })
            ORDER BY i.id LIMIT 100`,
           parameters,
         );
@@ -1190,16 +1395,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { Pool }: typeof import('pg') = createRequire(new URL('../../apps/worker/package.json', import.meta.url))('pg');
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   try {
-    const [action, path] = process.argv.slice(2);
+    const [action, path, flag, value, ...extra] = process.argv.slice(2);
     if (!process.env.DATABASE_URL || !path || (action !== 'export' && action !== 'import'))
       fail('explicit owner target and private file required');
     if (action === 'export') {
-      const envelope = await exportErasureExclusions(pool);
+      if (flag !== undefined && (flag !== '--operator-rehearsal' || value !== undefined)) fail('unknown export option');
+      const envelope = await exportErasureExclusions(pool, { operatorRehearsal: flag === '--operator-rehearsal' });
       await writeExclusions(path, envelope);
       console.log(
         JSON.stringify({ exportedReceipts: envelope.data.receipts.length, coverageAt: envelope.data.exportedAt }),
       );
-    } else console.log(JSON.stringify(await importErasureExclusions(pool, await readExclusions(path))));
+    } else {
+      if (flag !== undefined && (flag !== '--backup-completed-at' || !value || extra.length))
+        fail('unknown import option');
+      console.log(
+        JSON.stringify(await importErasureExclusions(pool, await readExclusions(path), { backupCompletedAt: value })),
+      );
+    }
   } catch {
     console.error('Erasure exclusion operation failed; restore readiness remains HOLD.');
     process.exitCode = 1;

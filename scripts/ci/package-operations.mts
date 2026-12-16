@@ -34,6 +34,7 @@ const runtimeFiles = [
   'scripts/operations/backup-replica.mts',
   'scripts/operations/backup-expiry.mts',
   'scripts/privacy/restore-exclusions.mts',
+  'scripts/privacy/restore-operator.mts',
   'scripts/privacy/restore-webhook-queue.mts',
   'scripts/operations/guarded-migration.mts',
 ];

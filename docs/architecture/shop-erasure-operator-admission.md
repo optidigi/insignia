@@ -92,11 +92,14 @@ identical across finalizer compaction. The live `approvals` and `requests` table
 and their entry points are outside the replay format. Copying an approval and
 its request would recreate an execution capability.
 
-Both version-2 restore directions put schema 88 on HOLD. Qualify the new
-reader with an actual pre-erasure backup on the detached target, including
-expiry replay, object custody and readiness checks, before replacing that
-guard. The production restore/backup evidence and any change to the rollout
-boundary belong to a separate owner decision.
+Both version-2 restore directions put schema 88 on HOLD. The explicit
+[version-3 rehearsal reader](../../scripts/privacy/restore-exclusions.md#operator-decisions-on-schema-88)
+uses the original PostgreSQL fence timestamp and requires a detached schema-88
+target with the blocked receipt, original scope, and matching private callback
+evidence. The detached rehearsal covers a backup taken before erasure and
+after the callback. A backup from before the callback or one with unqualified
+historical fan-out stays on HOLD. Production restore and backup evidence, and
+any change to the rollout boundary, belong to a separate owner decision.
 
 ## Rehearsal entry point
 
@@ -124,5 +127,9 @@ decision, the isolated down migration must refuse.
 
 The existing backup integration rehearsal pins the tested schema-87 ledger
 through `20261215000300` and verifies that the generated exclusions use v2.
-Operator admission remains a separate schema-88 exercise with v2 restore on
-HOLD.
+Run the restore rehearsal in a fresh password-authenticated launcher fixture
+with schema 88 and queue 48 installed. Set `SHOP_ERASURE_RESTORE_REHEARSAL=1` and run
+`corepack pnpm test:database shop-erasure-restore`. The rehearsal uses an
+encrypted PostgreSQL backup and private local object fixture, then replays
+expiry and checks the mandatory HOLD marker. The database and staged-file
+results provide no external object custody or runtime readiness decision.

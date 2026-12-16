@@ -1,0 +1,540 @@
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runShopErasureRehearsal } from '../../../scripts/database/run-shop-erasure-rehearsal.mts';
+import { HOLD, removeStagedExclusions, type SnapshotObject } from '../../../scripts/operations/backup.mts';
+import { replayExpiry } from '../../../scripts/operations/backup-expiry.mts';
+import {
+  exportErasureExclusions,
+  importErasureExclusions,
+  writeExclusions,
+} from '../../../scripts/privacy/restore-exclusions.mts';
+import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
+import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
+import { createTenantRepository } from '../src/repositories/tenant.js';
+import { createUninstallPrivacyRepository } from '../src/repositories/uninstall-privacy.js';
+import { openTestDatabase } from './support/postgres.js';
+
+const fixtureUrl = new URL(process.env.DATABASE_URL ?? 'postgres://invalid');
+const isolated =
+  process.env.SHOP_ERASURE_RESTORE_REHEARSAL === '1' &&
+  fixtureUrl.searchParams.get('host')?.includes('/insignia-isolated-pg-') &&
+  /^[0-9a-f]{64}$/.test(fixtureUrl.password) &&
+  fixtureUrl.pathname === '/insignia_local';
+const operator = 'insignia_fixture_restore_operator';
+const webhookQueue = 'insignia.shopify-webhook.v1';
+
+describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60_000 }, () => {
+  let db: Awaited<ReturnType<typeof openTestDatabase>>;
+  let ownerPool: Pool;
+  const operatorPassword = randomBytes(32).toString('hex');
+
+  beforeAll(async () => {
+    db = await openTestDatabase();
+    ownerPool = new Pool({ connectionString: fixtureUrl.href, max: 1 });
+    await ownerPool.query(`
+      CREATE ROLE ${operator} LOGIN PASSWORD '${operatorPassword}';
+      GRANT USAGE ON SCHEMA shop_erasure_operator TO ${operator};
+      GRANT EXECUTE ON FUNCTION shop_erasure_operator.request(uuid) TO ${operator};
+    `);
+  });
+  afterAll(async () => {
+    await db?.destroy();
+    await ownerPool?.end();
+  });
+
+  async function fixture(beforeCallback: () => void) {
+    const shopId = randomUUID();
+    const shopDomain = `synthetic-${shopId}.myshopify.com`;
+    const shopifyShopId = BigInt(`0x${randomBytes(6).toString('hex')}`).toString();
+    const tenant = createTenantRepository(db);
+    const webhooks = createShopifyWebhookRepository(db);
+    const receive = (topic: 'app/uninstalled' | 'shop/redact', uninstallCapabilityDigest?: string) =>
+      webhooks.receive({
+        topic,
+        shopDomain,
+        apiVersion: '2026-10',
+        deliveryId: randomUUID(),
+        triggeredAt: new Date(),
+        eventId: null,
+        name: null,
+        uninstallCapabilityDigest,
+        rawBody: Buffer.from(
+          JSON.stringify(
+            topic === 'app/uninstalled'
+              ? { id: shopifyShopId, myshopify_domain: shopDomain }
+              : { shop_id: shopifyShopId, shop_domain: shopDomain },
+          ),
+        ),
+      });
+    const external = (n: number) => `gid://shopify/AppInstallation/${n}`;
+    const uninstall = async (generation: number) => {
+      const digest = randomBytes(32).toString('hex');
+      await ownerPool.query(
+        `INSERT INTO uninstall_destinations(capability_digest,shop_id,installation_generation,external_installation_id,state)
+          VALUES($1,$2,$3,$4,'prepared')`,
+        [digest, shopId, generation, external(generation)],
+      );
+      await ownerPool.query(
+        "UPDATE uninstall_destinations SET state='dispatched',dispatched_at=clock_timestamp() WHERE capability_digest=$1",
+        [digest],
+      );
+      const inbox = await receive('app/uninstalled', digest);
+      expect(await webhooks.processUninstall(inbox.id)).toBe('deactivated');
+      return inbox.id;
+    };
+    await db
+      .transaction()
+      .execute((tx) =>
+        tenant.createShop(tx, { shopId, shopDomain, shopifyShopId, externalInstallationId: external(1) }),
+      );
+    await uninstall(1);
+    await db.transaction().execute((tx) => tenant.startInstallation(tx, shopId, external(2)));
+    const inbox = await receive('shop/redact');
+    expect(await createCustomerPrivacyRepository(db).processInbox(inbox.id)).toMatchObject({
+      kind: 'SHOP_ERASURE_BLOCKED',
+    });
+    beforeCallback();
+    const proof = await uninstall(2);
+    await ownerPool.query(
+      `UPDATE installation_generations SET activated_at=activated_at-interval '49 hours',
+        deactivated_at=deactivated_at-interval '49 hours' WHERE shop_id=$1 AND generation=2`,
+      [shopId],
+    );
+    await createUninstallPrivacyRepository(db).recoverPending(1000);
+    await ownerPool.query(
+      "INSERT INTO method_catalog(shop_id,method_id,name) VALUES($1,gen_random_uuid(),'Synthetic method')",
+      [shopId],
+    );
+    return { shopId, request: inbox.id, proof };
+  }
+
+  async function approve(f: Awaited<ReturnType<typeof fixture>>, ttl = 60_000) {
+    const approvalId = randomUUID();
+    const row = (
+      await ownerPool.query('SELECT shop_erasure_operator.preflight($1,$2) AS evidence', [f.request, f.proof])
+    ).rows[0];
+    await ownerPool.query(
+      `SELECT shop_erasure_operator.approve($1,$2,$3,$4,$5,$6,$7,$8,$9,
+         clock_timestamp()+$10::int*interval '1 ms',100,3000,5000)`,
+      [
+        approvalId,
+        randomUUID(),
+        operator,
+        f.request,
+        f.proof,
+        row.evidence.digest,
+        randomBytes(32).toString('hex'),
+        {
+          backupDisposition: 'DISPOSABLE',
+          objectCustody: 'DISPOSABLE',
+          legalHold: 'CLEAR',
+          restorePreflight: 'ISOLATED_PASSED',
+        },
+        row.evidence.counts,
+        ttl,
+      ],
+    );
+    return approvalId;
+  }
+
+  async function requestApproval(approval: string) {
+    const url = new URL(fixtureUrl);
+    url.username = operator;
+    url.password = operatorPassword;
+    const pool = new Pool({ connectionString: url.href, max: 1 });
+    try {
+      expect(
+        (await pool.query('SELECT shop_erasure_operator.request($1) AS result', [approval])).rows[0]?.result,
+      ).toMatchObject({ kind: 'APPROVAL_REQUESTED', approvalId: approval });
+    } finally {
+      await pool.end();
+    }
+  }
+
+  it('replays a committed, expired decision from a real pre-erasure backup under HOLD', async () => {
+    const root = mkdtempSync('/dev/shm/insignia-1032-');
+    const checkout = new URL('../../../', import.meta.url);
+    const env = {
+      PATH: process.env.PATH,
+      LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH,
+      PGHOST: fixtureUrl.searchParams.get('host') ?? '',
+      PGUSER: fixtureUrl.username,
+      PGPASSWORD: fixtureUrl.password,
+      PGDATABASE: 'insignia_local',
+    };
+    const run = (binary: string, args: string[], database = 'insignia_local') =>
+      execFileSync(binary, args, {
+        cwd: checkout,
+        env: { ...env, PGDATABASE: database },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    const pg = (binary: string, ...args: string[]) => run(join(process.env.INSIGNIA_PG_BIN ?? '', binary), args);
+    const operatorBackup = 'scripts/operations/backup.mts';
+    const targetName = 'insignia_recovery_operator';
+    const negativeName = 'insignia_recovery_operator_negative';
+    const earlyName = 'insignia_recovery_operator_early';
+    const targets: Pool[] = [];
+    const targetPool = (database: string) => {
+      const url = new URL(fixtureUrl);
+      url.pathname = `/${database}`;
+      const pool = new Pool({ connectionString: url.href, max: 1 });
+      targets.push(pool);
+      return pool;
+    };
+    const dump = (path: string) =>
+      pg(
+        'pg_dump',
+        '-Fc',
+        '--exclude-table-data=shop_erasure_operator.approvals',
+        '--exclude-table-data=shop_erasure_operator.requests',
+        '-f',
+        path,
+      );
+    const load = (database: string, path: string) => {
+      pg('createdb', database);
+      pg('pg_restore', '--exit-on-error', '--single-transaction', '--dbname', database, path);
+      return targetPool(database);
+    };
+    const jsonFile = (name: string, value: unknown) =>
+      writeFileSync(join(root, name), JSON.stringify(value), { mode: 0o600 });
+    const future = new Date(Date.now() + 3600000).toISOString();
+    const objectManifest: SnapshotObject[] = [];
+    async function seedAsset(shop: string, generation: number, stage: boolean, expired = false) {
+      const asset = randomUUID();
+      const keys = [`${asset}/q`, `${asset}/o`, `${asset}/p`];
+      await ownerPool.query(
+        `WITH times AS (SELECT clock_timestamp()-make_interval(hours=>$7::int) AS collected)
+         INSERT INTO artwork_assets(asset_id,shop_id,installation_generation,owner_hash,owner_kind,declared_mime,
+          declared_bytes,state,quarantine_key,original_key,preview_key,collected_at,upload_until,expires_at)
+         SELECT $1,$2,$3,repeat('a',64),'guest','image/png',12,'UPLOADING',$4,$5,$6,
+          collected,collected+interval '5 minutes',collected+interval '12 hours' FROM times`,
+        [asset, shop, generation, ...keys, expired ? 24 : 0],
+      );
+      if (stage) {
+        mkdirSync(join(root, 'objects', asset), { recursive: true, mode: 0o700 });
+        for (const key of keys) {
+          const bytes = 'synthetic private object';
+          writeFileSync(join(root, 'objects', key), bytes, { mode: 0o600 });
+          objectManifest.push({ key, sha256: createHash('sha256').update(bytes).digest('hex'), expiresAt: future });
+        }
+      }
+      return asset;
+    }
+    try {
+      const earlyDump = join(root, 'early.dump');
+      const guardedDump = join(root, 'guarded.dump');
+      const f = await fixture(() => dump(earlyDump));
+      const other = randomUUID();
+      await db.transaction().execute((tx) =>
+        createTenantRepository(db).createShop(tx, {
+          shopId: other,
+          shopDomain: `synthetic-${other}.myshopify.com`,
+          shopifyShopId: BigInt(`0x${randomBytes(6).toString('hex')}`).toString(),
+          externalInstallationId: 'gid://shopify/AppInstallation/19',
+        }),
+      );
+      const privateAsset = await seedAsset(f.shopId, 2, true);
+      const otherAsset = await seedAsset(other, 1, true);
+      const expiredAsset = await seedAsset(other, 1, false, true);
+      const queueOther = 'insignia.token-refresh.v1';
+      await ownerPool.query(
+        `INSERT INTO pgboss.job(id,name,data) VALUES
+          ($1,$2,jsonb_build_object('inboxId',$1::uuid)),($1,$3,'{}')`,
+        [f.proof, webhookQueue, queueOther],
+      );
+      const liveBefore = (
+        await ownerPool.query('SELECT row_to_json(i) AS row FROM inbox_messages i WHERE i.id=$1', [f.proof])
+      ).rows[0]?.row;
+
+      // Include a pending approval and its committed request at dump time.
+      // Together they would be an execution capability if copied.
+      await requestApproval(await approve(f));
+      dump(guardedDump);
+      const certificate = join(root, 'recipient.pem');
+      const identity = join(root, 'identity.pem');
+      run('openssl', [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-days',
+        '1',
+        '-subj',
+        '/CN=private-synthetic-rehearsal',
+        '-keyout',
+        identity,
+        '-out',
+        certificate,
+      ]);
+      const now = new Date().toISOString();
+      jsonFile('manifest.json', {
+        format: 'insignia-offline-object-snapshot-v1',
+        quiesced: true,
+        capturedAt: now,
+        databaseExpiresAt: future,
+        absoluteExpiresAt: future,
+        promisedCleanupAt: null,
+        quiescence: { id: randomUUID(), startedAt: now, until: future },
+        objects: objectManifest,
+      });
+      const store = join(root, 'store');
+      const backup = JSON.parse(
+        run(process.execPath, [
+          operatorBackup,
+          'create',
+          '--store',
+          store,
+          '--scratch',
+          join(root, 'scratch'),
+          '--objects',
+          join(root, 'objects'),
+          '--object-manifest',
+          join(root, 'manifest.json'),
+          '--recipient',
+          certificate,
+        ]),
+      );
+      const backupCompletedAt: string = backup.completedAt;
+      const approval = await approve(f, 2500);
+      await requestApproval(approval);
+      expect(await runShopErasureRehearsal(fixtureUrl.href, approval)).toMatchObject({
+        kind: 'GENERATION_ERASURE_STAGED',
+        approvalId: approval,
+      });
+      await ownerPool.query(
+        `SELECT pg_sleep(greatest(0,extract(epoch FROM expires_at-clock_timestamp())))
+         FROM shop_erasure_operator.decisions WHERE approval_id=$1`,
+        [approval],
+      );
+      expect(
+        (await ownerPool.query('SELECT public.finalize_shop_privacy_generation($1,2,10) AS outcome', [f.shopId]))
+          .rows[0]?.outcome,
+      ).toBe('progress');
+      const originalFence = (
+        await ownerPool.query(
+          'SELECT to_jsonb(created_at) AS time FROM shop_privacy_fences WHERE shop_id=$1 AND installation_generation=2',
+          [f.shopId],
+        )
+      ).rows[0]?.time;
+      const exclusionFile = join(root, 'exclusions.json');
+      const result = await exportErasureExclusions(ownerPool, { operatorRehearsal: true });
+      expect(result.format).toBe('insignia-privacy-erasure-exclusions-v3');
+      expect(result.data.operatorDecisions).toMatchObject([
+        { approval_id: approval, privacy_inbox_id: f.request, uninstall_inbox_id: f.proof },
+      ]);
+      expect(result.data.shopFences).toContainEqual({
+        shop_id: f.shopId,
+        installation_generation: '2',
+        source_inbox_id: f.request,
+        created_at: originalFence,
+      });
+      expect(Object.keys(result.data)).not.toContain('approvals');
+      await writeExclusions(exclusionFile, result);
+
+      const negative = load(negativeName, guardedDump);
+      const replay = (payload: unknown = result, completed = backupCompletedAt) =>
+        importErasureExclusions(negative, payload, { backupCompletedAt: completed });
+      const checksum = (data: unknown) =>
+        createHash('sha256')
+          .update(
+            JSON.stringify(data, (_key, value: unknown) =>
+              value && typeof value === 'object' && !Array.isArray(value)
+                ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+                : value,
+            ),
+          )
+          .digest('hex');
+      const changed = structuredClone(result);
+      changed.data.operatorDecisions = [];
+      changed.data.operatorCallbacks = [];
+      changed.sha256 = checksum(changed.data);
+      await expect(replay(changed)).rejects.toThrow('foreign erasure fence');
+      const stale = structuredClone(result);
+      stale.data.exportedAt = new Date(Date.now() - 16 * 60000).toISOString();
+      stale.sha256 = checksum(stale.data);
+      await expect(replay(stale, new Date(Date.now() - 17 * 60000).toISOString())).rejects.toThrow('fresh post-backup');
+      const forged = structuredClone(result);
+      const editedFence = forged.data.shopFences.find((row) => row.installation_generation === '2');
+      if (!editedFence) throw new Error('Missing fixture fence');
+      editedFence.created_at = forged.data.exportedAt;
+      forged.sha256 = checksum(forged.data);
+      await expect(replay(forged)).rejects.toThrow('source proof mismatch');
+
+      await negative.query('ALTER TABLE shop_erasure_operator.decisions ADD COLUMN drift text');
+      await expect(replay()).rejects.toThrow('schema mismatch');
+      await negative.query('ALTER TABLE shop_erasure_operator.decisions DROP COLUMN drift');
+      await negative.query('CREATE TEMP TABLE saved_fixture_key AS TABLE shop_privacy_proof_key');
+      await negative.query("UPDATE shop_privacy_proof_key SET secret=decode(repeat('00',32),'hex')");
+      await expect(replay()).rejects.toThrow('proof key drift');
+      await negative.query('UPDATE shop_privacy_proof_key SET secret=(SELECT secret FROM saved_fixture_key)');
+      await negative.query('DROP TABLE saved_fixture_key');
+      const installation = await negative.query(
+        'SELECT deactivated_at::text AS at FROM installation_generations WHERE shop_id=$1 AND generation=2',
+        [f.shopId],
+      );
+      await negative.query(
+        'UPDATE installation_generations SET deactivated_at=NULL WHERE shop_id=$1 AND generation=2',
+        [f.shopId],
+      );
+      await expect(replay()).rejects.toThrow('installation identity drift');
+      await negative.query('UPDATE installation_generations SET deactivated_at=$2 WHERE shop_id=$1 AND generation=2', [
+        f.shopId,
+        installation.rows[0]?.at,
+      ]);
+      await negative.query("INSERT INTO shopify_expired_transport(inbox_id,topic) VALUES($1,'orders/paid')", [f.proof]);
+      await expect(replay()).rejects.toThrow('contradictory committed operator evidence');
+      await negative.query('DELETE FROM shopify_expired_transport WHERE inbox_id=$1', [f.proof]);
+      await negative.query("UPDATE pgboss.job SET data='{}' WHERE id=$1 AND name=$2", [f.proof, webhookQueue]);
+      await expect(replay()).rejects.toThrow('Conflicting restored webhook job identity');
+      expect(
+        (await negative.query('SELECT row_to_json(i) AS row FROM inbox_messages i WHERE i.id=$1', [f.proof])).rows[0]
+          ?.row,
+      ).toEqual(liveBefore);
+      expect((await negative.query('SELECT 1 FROM shop_erasure_operator.decisions')).rowCount).toBe(0);
+      expect((await negative.query('SELECT 1 FROM method_catalog WHERE shop_id=$1', [f.shopId])).rowCount).toBe(1);
+      await negative.query("UPDATE pgboss.job SET data=jsonb_build_object('inboxId',id) WHERE id=$1 AND name=$2", [
+        f.proof,
+        webhookQueue,
+      ]);
+      const sessionId = randomUUID();
+      await negative.query(
+        `INSERT INTO buyer_sessions(session_id,shop_id,installation_generation,owner_hash,created_at,expires_at,write_window)
+         VALUES($1,$2,2,repeat('b',64),clock_timestamp(),clock_timestamp()+interval '1 day',clock_timestamp())`,
+        [sessionId, f.shopId],
+      );
+      await negative.query("INSERT INTO design_drafts VALUES($1,$2,2,$3,1,$4,clock_timestamp()+interval '1 hour')", [
+        randomUUID(),
+        f.shopId,
+        sessionId,
+        { design: { placements: [{ artwork: { kind: 'revision', revisionId: privateAsset } }] } },
+      ]);
+      await expect(replay()).rejects.toThrow('fan-out requires review');
+      await negative.query('DELETE FROM design_drafts WHERE shop_id=$1', [f.shopId]);
+      await negative.query('DELETE FROM buyer_sessions WHERE shop_id=$1', [f.shopId]);
+      // Model exact-cutoff and one-microsecond-later historical transport in
+      // the detached target. Live ingress retains its collection trigger.
+      const historical = randomUUID();
+      const later = randomUUID();
+      await negative.query('ALTER TABLE inbox_messages DISABLE TRIGGER inbox_collection_guard');
+      await negative.query(
+        `INSERT INTO inbox_messages(id,source,shop_id,payload,payload_sha256,received_at,collected_at,state,retention_class,purge_after)
+         SELECT id,'shopify',$1,'fixture'::bytea,encode(sha256('fixture'::bytea),'hex'),collected_at,collected_at,
+           'processed','shopify-webhook',collected_at+interval '7 days'
+         FROM (VALUES ($2::uuid,$4::timestamptz),($3::uuid,$4::timestamptz+interval '1 microsecond')) fixture(id,collected_at)`,
+        [f.shopId, historical, later, originalFence],
+      );
+      await negative.query('ALTER TABLE inbox_messages ENABLE TRIGGER inbox_collection_guard');
+      await expect(replay()).resolves.toMatchObject({ finalization: { storage_pending: 1 } });
+      expect(
+        (
+          await negative.query('SELECT id,erasure_state FROM inbox_messages WHERE id=ANY($1::uuid[])', [
+            [historical, later],
+          ])
+        ).rows,
+      ).toEqual(
+        expect.arrayContaining([
+          { id: historical, erasure_state: 'erased' },
+          { id: later, erasure_state: 'retained' },
+        ]),
+      );
+
+      const early = load(earlyName, earlyDump);
+      await expect(importErasureExclusions(early, result, { backupCompletedAt })).rejects.toThrow(
+        'installation identity drift',
+      );
+      const times = (
+        await ownerPool.query(
+          'SELECT activated_at::text,deactivated_at::text FROM installation_generations WHERE shop_id=$1 AND generation=2',
+          [f.shopId],
+        )
+      ).rows[0];
+      await early.query(
+        'UPDATE installation_generations SET activated_at=$2,deactivated_at=$3 WHERE shop_id=$1 AND generation=2',
+        [f.shopId, times.activated_at, times.deactivated_at],
+      );
+      await expect(importErasureExclusions(early, result, { backupCompletedAt })).rejects.toThrow(
+        'missing or contradictory committed operator evidence',
+      );
+      expect((await early.query('SELECT 1 FROM shop_erasure_operator.decisions')).rowCount).toBe(0);
+
+      const stage = join(root, 'restore');
+      const recovery = JSON.parse(
+        run(
+          process.execPath,
+          [
+            operatorBackup,
+            'restore',
+            '--artifact',
+            join(store, `${backup.id}.cms`),
+            '--receipt',
+            join(store, `${backup.id}.json`),
+            '--identity',
+            identity,
+            '--destination',
+            stage,
+            '--exclusions',
+            exclusionFile,
+          ],
+          targetName,
+        ),
+      );
+      expect(recovery).toMatchObject({
+        readiness: HOLD,
+        databaseExpiryReplayed: true,
+        stagedObjectsRemoved: 3,
+      });
+      expect(existsSync(join(stage, 'HOLD.json'))).toBe(true);
+      expect(existsSync(join(stage, 'database.dump'))).toBe(false);
+      expect(existsSync(join(stage, 'objects', privateAsset, 'o'))).toBe(false);
+      expect(readFileSync(join(stage, 'objects', otherAsset, 'o'), 'utf8')).toBe('synthetic private object');
+      const target = targetPool(targetName);
+      const observed = (
+        await target.query(
+          `SELECT
+           (SELECT to_jsonb(created_at) FROM shop_privacy_fences WHERE shop_id=$1 AND installation_generation=2) AS fence,
+           (SELECT operation FROM customer_privacy_receipts WHERE inbox_id=$2) AS receipt,
+           (SELECT count(*)::int FROM shop_erasure_operator.approvals) AS approvals,
+           (SELECT count(*)::int FROM shop_erasure_operator.requests) AS requests,
+           ARRAY(SELECT name FROM pgboss.job WHERE id=$3 ORDER BY name) AS jobs,
+           (SELECT state FROM artwork_assets WHERE asset_id=$4) AS expired`,
+          [f.shopId, f.request, f.proof, expiredAsset],
+        )
+      ).rows[0];
+      expect(observed).toMatchObject({
+        fence: originalFence,
+        receipt: 'SHOP_ERASURE_BLOCKED',
+        approvals: 0,
+        requests: 0,
+        jobs: [queueOther],
+        expired: 'DELETING',
+      });
+      await expect(importErasureExclusions(target, result, { backupCompletedAt })).resolves.toMatchObject({
+        readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
+      });
+      const client = await target.connect();
+      try {
+        const late = objectManifest.filter((object) => object.key === `${privateAsset}/o`);
+        writeFileSync(join(stage, 'objects', privateAsset, 'o'), 'synthetic late write', { mode: 0o600 });
+        const expiry = await replayExpiry(client);
+        expect(removeStagedExclusions(stage, { objects: late }, new Set(expiry.keys), Date.now())).toBe(1);
+        expect(existsSync(join(stage, 'objects', privateAsset, 'o'))).toBe(false);
+        expect(expiry.readiness).toBe('HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION');
+      } finally {
+        client.release();
+      }
+    } finally {
+      try {
+        for (const target of targets) await target.end();
+        for (const database of [targetName, negativeName, earlyName]) pg('dropdb', '--if-exists', database);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});

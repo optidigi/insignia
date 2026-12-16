@@ -27,3 +27,37 @@ backup with the same key. A mismatched key, generation or provider identity
 leaves the restore on HOLD. Exact retries reuse the compact receipt through
 its original expiry. Reinstall and storage authority must be requalified
 before public readiness.
+
+## Operator decisions on schema 88
+
+Use v3 only in the detached PostgreSQL 18 rehearsal. From the private fixture
+schema owner's connection, run `node scripts/privacy/restore-exclusions.mts
+export /private/new-erasure-exclusions.json --operator-rehearsal`. The bundle
+contains committed decisions, their exact generation fences, and minimal
+callback hash, time and keyed destination proof when the destination survives.
+It carries a keyed proof over its complete content and the database schema
+fingerprint. The source and restored target must share the original proof key.
+
+The backup operator passes the archive receipt's completion time to the v3
+reader. For a direct rehearsal import, add
+`--backup-completed-at BACKUP_COMPLETED_AT` to the import command and use the
+time from the actual backup receipt. Use a fresh exclusions export collected
+after that backup completed and within 15 minutes of import. A committed
+decision remains replayable after its original execution approval expires.
+Backup dumps omit execution approval and request rows, and restore refuses
+dumps containing operator execution state.
+
+A newly replayed decision requires a backup taken before erasure with the
+original blocked receipt, frozen scope, and independently matching private
+callback and destination already present. The reader verifies the exact
+inactive current installation and predecessor authority before applying its
+generation fence. It refuses overlapping authority, conflicting historical
+transport or object identity, and ambiguous quote or artwork references. An
+identical reapply keeps the original timestamp and works after transport
+compaction. The timestamp is the cutoff for unassigned transport.
+
+The restore remains on HOLD after database replay and local staged-object
+cleanup. A backup from before the callback remains on HOLD. The local
+late-write rehearsal verifies repeat removal from private staging.
+Provider object custody, off-host recovery and runtime readiness require
+separate evidence.
