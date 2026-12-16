@@ -9,6 +9,7 @@ import { HOLD, removeStagedExclusions, type SnapshotObject } from '../../../scri
 import { replayExpiry } from '../../../scripts/operations/backup-expiry.mts';
 import { clearRestoredWebhookJobs } from '../../../scripts/privacy/restore-webhook-queue.mts';
 import { runShopErasureRehearsal } from '../../../test-fixtures/shop-erasure-operator/admit.mts';
+import { fixtureOwnerConnection } from '../../../test-fixtures/shop-erasure-operator/connection.mts';
 import {
   exportFixtureExclusions,
   importFixtureExclusions,
@@ -21,25 +22,23 @@ import { createCustomerPrivacyRepository } from '../src/repositories/customer-pr
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createUninstallPrivacyRepository } from '../src/repositories/uninstall-privacy.js';
-import { openTestDatabase } from './support/postgres.js';
 
-const fixtureUrl = new URL(process.env.DATABASE_URL ?? 'postgres://invalid');
-const isolated =
-  process.env.SHOP_ERASURE_RESTORE_REHEARSAL === '1' &&
-  fixtureUrl.searchParams.get('host')?.includes('/insignia-isolated-pg-') &&
-  /^[0-9a-f]{64}$/.test(fixtureUrl.password) &&
-  fixtureUrl.pathname === '/insignia_local';
+const fixtureAddress = process.env.DATABASE_URL ?? '';
+const isolated = process.env.SHOP_ERASURE_RESTORE_REHEARSAL === '1';
 const operator = 'insignia_fixture_restore_operator';
 const webhookQueue = 'insignia.shopify-webhook.v1';
 
 describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60_000 }, () => {
-  let db: Awaited<ReturnType<typeof openTestDatabase>>;
+  let endpoint: Awaited<ReturnType<typeof fixtureOwnerConnection>>;
+  let db: ReturnType<typeof createDatabase>;
   let ownerPool: Pool;
   const operatorPassword = randomBytes(32).toString('hex');
 
   beforeAll(async () => {
-    db = await openTestDatabase();
-    ownerPool = new Pool({ connectionString: fixtureUrl.href, max: 1 });
+    endpoint = await fixtureOwnerConnection(fixtureAddress);
+    db = createDatabase(new Pool({ ...endpoint, max: 8 }));
+    ownerPool = new Pool({ ...endpoint, max: 1 });
+    await ownerPool.query('SELECT shop_erasure_operator.require_fixture()');
     await ownerPool.query(`
       CREATE ROLE ${operator} LOGIN PASSWORD '${operatorPassword}';
       GRANT USAGE ON SCHEMA shop_erasure_operator TO ${operator};
@@ -147,10 +146,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
   }
 
   async function requestApproval(approval: string) {
-    const url = new URL(fixtureUrl);
-    url.username = operator;
-    url.password = operatorPassword;
-    const pool = new Pool({ connectionString: url.href, max: 1 });
+    const pool = new Pool({ ...endpoint, user: operator, password: operatorPassword, max: 1 });
     try {
       expect(
         (await pool.query('SELECT shop_erasure_operator.request($1) AS result', [approval])).rows[0]?.result,
@@ -171,10 +167,11 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       PATH: process.env.PATH,
       LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH,
       INSIGNIA_PG_BIN: process.env.INSIGNIA_PG_BIN,
-      PGHOST: fixtureUrl.searchParams.get('host') ?? '',
-      PGUSER: fixtureUrl.username,
-      PGPASSWORD: fixtureUrl.password,
-      PGDATABASE: 'insignia_local',
+      PGHOST: endpoint.host,
+      PGPORT: String(endpoint.port),
+      PGUSER: endpoint.user,
+      PGPASSWORD: endpoint.password,
+      PGDATABASE: endpoint.database,
     };
     const run = (binary: string, args: string[], database = 'insignia_local') =>
       execFileSync(binary, args, {
@@ -193,9 +190,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
     const missingDestinationName = 'insignia_recovery_operator_missing_destination';
     const targets: Pool[] = [];
     const targetPool = (database: string) => {
-      const url = new URL(fixtureUrl);
-      url.pathname = `/${database}`;
-      const pool = new Pool({ connectionString: url.href, max: 1 });
+      const pool = new Pool({ ...endpoint, database, max: 1 });
       targets.push(pool);
       return pool;
     };
@@ -370,7 +365,7 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       env.INSIGNIA_FIXTURE_BACKUP_COMPLETED_AT = backupCompletedAt;
       const approval = await approve(f, 2500);
       await requestApproval(approval);
-      expect(await runShopErasureRehearsal(fixtureUrl.href, approval)).toMatchObject({
+      expect(await runShopErasureRehearsal(fixtureAddress, approval)).toMatchObject({
         kind: 'GENERATION_ERASURE_STAGED',
         approvalId: approval,
       });

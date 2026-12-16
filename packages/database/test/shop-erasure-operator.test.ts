@@ -6,17 +6,15 @@ import { sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { exportErasureExclusions, importErasureExclusions } from '../../../scripts/privacy/restore-exclusions.mts';
-import {
-  fixtureOwnerConnection,
-  runShopErasureRehearsal,
-} from '../../../test-fixtures/shop-erasure-operator/admit.mts';
+import { runShopErasureRehearsal } from '../../../test-fixtures/shop-erasure-operator/admit.mts';
+import { fixtureOwnerConnection } from '../../../test-fixtures/shop-erasure-operator/connection.mts';
+import { createDatabase } from '../src/client/database.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createShopifyWebhookRepository } from '../src/repositories/shopify-webhooks.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createUninstallPrivacyRepository } from '../src/repositories/uninstall-privacy.js';
-import { openTestDatabase } from './support/postgres.js';
 
-const fixtureUrl = new URL(process.env.DATABASE_URL ?? 'postgres://invalid');
+const fixtureAddress = process.env.DATABASE_URL ?? '';
 const rehearse = process.env.SHOP_ERASURE_REHEARSAL === '1';
 
 type Evidence = { counts: Record<string, number>; digest: string };
@@ -32,23 +30,19 @@ const fixturePasswords = Object.fromEntries(
 const defaultTimeouts = '-c lock_timeout=100ms -c statement_timeout=3s -c transaction_timeout=5s';
 
 describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 }, () => {
-  let db: Awaited<ReturnType<typeof openTestDatabase>>;
+  let endpoint: Awaited<ReturnType<typeof fixtureOwnerConnection>>;
+  let db: ReturnType<typeof createDatabase>;
   let ownerPool: Pool;
 
-  function connect(user = fixtureUrl.username, options = defaultTimeouts) {
-    const url = new URL(fixtureUrl);
-    url.username = user;
-    if (user !== fixtureUrl.username) {
-      const password = fixturePasswords[user];
-      if (!password) throw new Error('Named fixture role required');
-      url.password = password;
-    }
-    return new Pool({ connectionString: url.href, max: 1, options });
+  function connect(user = endpoint.user, options = defaultTimeouts) {
+    const password = user === endpoint.user ? endpoint.password : fixturePasswords[user];
+    if (!password) throw new Error('Named fixture role required');
+    return new Pool({ ...endpoint, user, password, max: 1, options });
   }
 
   beforeAll(async () => {
-    await fixtureOwnerConnection(fixtureUrl.href);
-    db = await openTestDatabase();
+    endpoint = await fixtureOwnerConnection(fixtureAddress);
+    db = createDatabase(new Pool({ ...endpoint, max: 8 }));
     ownerPool = connect();
     await ownerPool.query('SELECT shop_erasure_operator.require_fixture()');
     await ownerPool.query(`
@@ -214,7 +208,7 @@ describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 },
       await pool.end();
     }
   }
-  const admit = (approval: string) => runShopErasureRehearsal(fixtureUrl.href, approval);
+  const admit = (approval: string) => runShopErasureRehearsal(fixtureAddress, approval);
 
   async function waitForLock(predicate: string) {
     const deadline = Date.now() + 1500;
@@ -345,7 +339,7 @@ describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 },
     // The real owner process commits, but the client discards its reply.
     const runner = fileURLToPath(new URL('../../../test-fixtures/shop-erasure-operator/admit.mts', import.meta.url));
     execFileSync(process.execPath, [runner, approval], {
-      env: { ...process.env, DATABASE_URL: fixtureUrl.href },
+      env: { ...process.env, DATABASE_URL: fixtureAddress },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     await ownerPool.query(
@@ -567,7 +561,7 @@ describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 },
     const f = await fixture();
     const approval = await approve(f);
     const before = await snapshot(f);
-    const impersonation = new URL(fixtureUrl);
+    const impersonation = new URL(fixtureAddress);
     impersonation.password = fixturePasswords[operator] ?? '';
     await expect(runShopErasureRehearsal(impersonation.href, approval)).rejects.toMatchObject({ code: '28P01' });
     const pool = connect(operator);

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { WEBHOOK_QUEUE } from '../../apps/worker/dist/queue-contract.js';
 import { clearRestoredWebhookJobs } from '../../scripts/privacy/restore-webhook-queue.mts';
+import { fixtureConnection } from './connection.mts';
 import {
   bundleProof,
   checkOperatorEvidence,
@@ -358,10 +359,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     if (!path || !process.env.DATABASE_URL || (action !== 'export' && (action !== 'import' || !completed)))
       hold('explicit fixture owner, private bundle and backup receipt required');
-    const address = new URL(process.env.DATABASE_URL);
-    if (!address.searchParams.get('host')?.match(/^\/[^,]*\/insignia-isolated-pg-[a-zA-Z0-9]+\/socket$/))
-      hold('isolated fixture socket required');
-    const pool = new Pool({ connectionString: address.href, max: 1 });
+    const endpoint = await fixtureConnection(process.env.DATABASE_URL, action === 'export' ? 'source' : 'recovery');
+    const pool = new Pool({ ...endpoint, max: 1 });
     try {
       if (action === 'export') await writeFixtureExclusions(path, await exportFixtureExclusions(pool));
       else {

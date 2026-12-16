@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Client } from 'pg';
-import { fixtureOwnerConnection } from './admit.mts';
+import { fixtureOwnerConnection } from './connection.mts';
 import { createRestoreScratch, validateRestoreScratch } from './restore-scratch.mts';
 
 const root = resolve(import.meta.dirname, '../..');
