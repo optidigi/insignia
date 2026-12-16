@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARTWORK_POLICY } from '@insignia/application';
 import { Pool } from 'pg';
@@ -14,6 +14,7 @@ import {
   importFixtureExclusions,
   writeFixtureExclusions,
 } from '../../../test-fixtures/shop-erasure-operator/restore-exclusions.mts';
+import { validateRestoreScratch } from '../../../test-fixtures/shop-erasure-operator/restore-scratch.mts';
 import { createDatabase } from '../src/client/database.js';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
@@ -160,7 +161,10 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
   }
 
   it('replays a committed, expired decision from a real pre-erasure backup under HOLD', async () => {
-    const root = mkdtempSync('/dev/shm/insignia-1032-');
+    const root = process.env.INSIGNIA_SHOP_RESTORE_SCRATCH;
+    if (!root) throw new Error('Restore scratch must be allocated by the fixture launcher');
+    await validateRestoreScratch(root);
+    expect(readdirSync(root)).toEqual([]);
     const checkout = new URL('../../../', import.meta.url);
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH,
@@ -745,13 +749,9 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       ).resolves.toMatchObject({ finalization: { storage_pending: 1 } });
       await expect(replayDrained(afterCallbackCompaction)).resolves.toMatchObject({ finalization: { drained: 2 } });
     } finally {
-      try {
-        for (const target of targets) await target.end();
-        for (const database of [targetName, negativeName, earlyName, missingDestinationName])
-          pg('dropdb', '--if-exists', database);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
+      for (const target of targets) await target.end();
+      for (const database of [targetName, negativeName, earlyName, missingDestinationName])
+        pg('dropdb', '--if-exists', database);
     }
   });
 });

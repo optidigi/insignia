@@ -134,3 +134,15 @@ for a fresh restore fixture under the same lock. It verifies repeat replay
 after full drain and first import from a fresh post-compaction export. A
 backup from before the private callback or a conflicting destination stays
 on HOLD.
+
+The outer restore rehearsal owns one private mode-0700 directory on tmpfs
+for the synthetic keys, dumps and staged objects. On completion or
+`SIGINT`/`SIGTERM`, it waits for the isolated child to stop its test
+process group and shut down PostgreSQL before removing the exact tmpfs
+directory. A failed PostgreSQL shutdown retains the separate cluster
+directory for inspection. `SIGKILL` of the outer launcher prevents its
+cleanup handler from running.
+
+Run `node --test test-fixtures/shop-erasure-operator/rehearse.test.mts`
+with `INSIGNIA_PG_BIN` to verify normal cleanup and cancellation after
+the fixture has written a private key, dump and objects.
