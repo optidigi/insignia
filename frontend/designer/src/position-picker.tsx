@@ -77,7 +77,7 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
               {group.positions.map((p) => {
                 const used = usedIds.includes(p.id);
                 return (
-                  <button key={p.id} disabled={used} onClick={() => onChoose(p.id)}>
+                  <button type="button" key={p.id} disabled={used} onClick={() => onChoose(p.id)}>
                     <span className="position-diagram" aria-hidden="true">
                       <PositionThumbnail
                         position={p}
@@ -113,6 +113,7 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
           <div className="empty-position-search" role="status">
             <p>{t('customer:placements.noMatchingPositions')}</p>
             <button
+              type="button"
               className="text-action"
               onClick={() => {
                 setQuery('');

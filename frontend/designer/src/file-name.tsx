@@ -55,7 +55,7 @@ export function ArtworkFile({ artwork, onChoose }: { artwork: Artwork; onChoose:
   const [truncated, setTruncated] = useState(false);
   return (
     <div className="artwork-file">
-      <button onClick={() => onChoose(artwork.id)}>
+      <button type="button" onClick={() => onChoose(artwork.id)}>
         <span>
           {artwork.url ? (
             <img src={artwork.url} alt="" width={160} height={120} loading="lazy" />

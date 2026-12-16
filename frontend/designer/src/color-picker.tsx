@@ -103,6 +103,7 @@ export function ColorPicker({ colors, selected, presentation, onChoose }: ColorP
           <div className="empty-color-search">
             <p>{t('customer:options.noMatchingOptions')}</p>
             <button
+              type="button"
               className="text-action"
               onClick={() => {
                 setQuery('');
