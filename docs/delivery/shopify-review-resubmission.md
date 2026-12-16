@@ -34,9 +34,9 @@ requests), and confirmed uninstall processing. A 404 after reviewer activity end
 is consistent with teardown. Reopen #790 for HTTP 401 or 403, a 404 during active reviewer use, or new
 discovery attempts after the installation generation becomes inactive.
 
-A synthetic 404 preserved the discovery cursor for retry and triggered no forced refresh. The open
-follow-ups track bounded HTTP status logging ([#1034](https://github.com/Optidigi/insignia/issues/1034))
-and assessment of sustained discovery lag ([#1035](https://github.com/Optidigi/insignia/issues/1035)).
+A synthetic 404 preserved the discovery cursor for retry and triggered no forced refresh.
+[#1034](https://github.com/Optidigi/insignia/issues/1034) records the bounded HTTP status logging issue.
+The assessment of sustained discovery lag for active stores closed with no new alerts ([#1035](https://github.com/Optidigi/insignia/issues/1035)).
 
 The 1 December Products/Billing fix is deployed in production and was verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
 
