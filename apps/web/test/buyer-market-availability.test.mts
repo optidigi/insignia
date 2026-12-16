@@ -319,15 +319,10 @@ test('one budget bounds the whole branch: past it the Admin check decides and th
 
 test('a definite stock refusal survives a slow token diagnostics probe', async () => {
   const h = harness({ granted: true, token: null, expected: null }, { budgetMs: 20 });
-  const probe = Promise.withResolvers<boolean>();
   h.setNext('new-token');
-  h.setSeesProducts(probe.promise);
-  try {
-    assert.deepEqual(await h.observe(), snapshot);
-    assert.deepEqual(h.notes, [{ market: 'answered', token: 'created' }]);
-  } finally {
-    probe.resolve(true);
-  }
+  h.setSeesProducts(new Promise<boolean>(() => {}));
+  assert.deepEqual(await h.observe(), snapshot);
+  assert.deepEqual(h.notes, [{ market: 'answered', token: 'created' }]);
 });
 
 test('a creation that outlasts the budget still stores its token for the next request', async () => {
