@@ -9,7 +9,7 @@ export interface ValidationIssue {
 
 interface ValidationSummaryProps {
   issues: ValidationIssue[];
-  summaryRef: RefObject<HTMLDivElement | null>;
+  summaryRef: RefObject<HTMLElement | null>;
   onNavigate: (issue: ValidationIssue) => void;
 }
 
@@ -17,7 +17,7 @@ export function ValidationSummary({ issues, summaryRef, onNavigate }: Validation
   const { t } = useLocale();
   if (!issues.length) return null;
   return (
-    <div className="validation-summary" ref={summaryRef} tabIndex={-1} aria-labelledby="validation-title">
+    <section className="validation-summary" ref={summaryRef} tabIndex={-1} aria-labelledby="validation-title">
       <h2 id="validation-title">{t('customer:validation.checkDesign')}</h2>
       <ul>
         {issues.map((issue) => (
@@ -34,6 +34,6 @@ export function ValidationSummary({ issues, summaryRef, onNavigate }: Validation
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }

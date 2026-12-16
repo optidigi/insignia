@@ -100,6 +100,14 @@
   padding: 0 0 8px;
 }
 
+.inline-position-controls__presets.size-options,
+.inline-position-controls__nudge-row {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .inline-position-controls__presets.size-options {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

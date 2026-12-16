@@ -248,6 +248,7 @@ button svg {
   background: var(--surface-tabs);
   border: 1px solid var(--border-tabs);
   border-radius: 9px;
+  margin: 0;
   padding: 3px;
   min-width: 0;
 }
@@ -1419,6 +1420,10 @@ button svg {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .color-option {
   min-height: 70px;
