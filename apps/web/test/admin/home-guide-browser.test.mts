@@ -101,6 +101,7 @@ async function openMerchantPage(
     acknowledged?: GuideStep[];
     orders?: 'none' | 'test-only';
     locale?: string;
+    viewport?: { width: number; height: number };
     /** Every admin read answers 403 "Read permission required", as for a fresh install without product access. */
     readDenied?: boolean;
     /** The first N preference reads answer 503, as while a fresh install's offline token is still being set up. */
@@ -113,6 +114,7 @@ async function openMerchantPage(
 ): Promise<Page> {
   const { source, server, browser } = await browserFixture(t);
   const page = await browser.newPage();
+  if (scenario.viewport) await page.setViewportSize(scenario.viewport);
   page.setDefaultTimeout(10000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -136,6 +138,9 @@ async function openMerchantPage(
       },
     };
   }, embedRead[scenario.embed]);
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === server.base ? route.continue() : route.abort('blockedbyclient'),
+  );
   await routePolaris(page, source);
   await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) => route.fulfill({ body: '' }));
   await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
@@ -394,14 +399,21 @@ test('a rejected theme read leaves the theme step open without breaking the rest
   assert.equal(await stepCheckbox(page, 'Mark storefront connection as complete').isChecked(), false);
 });
 
-test('saving guidance writes only the merchant acknowledgements, never observed steps', {
+test('completing Home guidance with the keyboard saves the acknowledgement and returns focus to the guide', {
   timeout: 30000,
 }, async (t) => {
   const saves: unknown[] = [];
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', saves });
   await page.getByText('2 of 3 complete', { exact: true }).waitFor();
-  await stepCheckbox(page, 'Mark customer test as complete').click();
+  const check = stepCheckbox(page, 'Mark customer test as complete');
+  await check.click({ trial: true }); // preferences loaded
+  await page.getByRole('button', { name: 'Connect your theme', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await check.evaluate((element) => element.matches(':focus-visible')));
+  await page.keyboard.press('Space');
   await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+  await check.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Show getting started guide' }).and(page.locator(':focus-within')).waitFor();
   assert.equal(saves.length, 1);
   const [command] = saves as { action: string; guidance: { completedSteps: string[] } }[];
   assert.equal(command?.action, 'guidance');
@@ -586,5 +598,18 @@ test('axe: the Home setup guide has no violations', { timeout: 60000 }, async (t
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published' });
   await page.getByText('2 of 3 complete', { exact: true }).waitFor();
   await stepCheckbox(page, 'Mark customer test as complete').click({ trial: true }); // preferences loaded
+  await assertAccessible(page);
+});
+
+test('axe: the Home setup guide at phone width in German has no violations', { timeout: 60000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'published',
+    locale: 'de',
+    viewport: { width: 390, height: 844 },
+  });
+  assert.equal(await page.locator('html').getAttribute('lang'), 'de');
+  await page.getByText('2 von 3 abgeschlossen', { exact: true }).waitFor();
+  await stepCheckbox(page, 'Kundentest als abgeschlossen markieren').click({ trial: true }); // preferences loaded
   await assertAccessible(page);
 });
