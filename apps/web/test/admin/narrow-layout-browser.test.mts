@@ -292,15 +292,31 @@ test('axe: the Products list at phone width in Dutch, with a selected product, h
   await assertAccessible(f.page);
 });
 
-// Without the Shopify modal stand-in Polaris draws a real dialog, so axe sees its role, name and controls. It cannot
-// compute text contrast inside Polaris' shadow-DOM dialog, so that is not covered.
-test('axe: the Choose-for-Free confirmation dialog has no violations', {
+test('Choose-for-Free confirmation supports keyboard navigation and Escape, and has no axe violations', {
   timeout: 60000,
 }, async (t) => {
   const f = await fixture(t, onFree);
   await selectProductOnFree(f);
-  await f.page.getByRole('button', { name: 'Choose product for Free', exact: true }).click();
-  await f.page.getByRole('dialog').waitFor();
-  await f.page.getByRole('button', { name: 'Use this product', exact: true }).waitFor();
-  await assertAccessible(f.page);
+  const { page } = f;
+  const opener = page.getByRole('button', { name: 'Choose product for Free', exact: true });
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Choose product for Free', exact: true });
+  // The action buttons are slotted into the shadow dialog, so their locators start at the page.
+  const confirm = page.getByRole('button', { name: 'Use this product', exact: true });
+  const focused = page.locator(':focus-within');
+  await confirm.waitFor();
+  await dialog.and(focused).waitFor();
+  for (let tab = 0; tab < 4; tab++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await dialog.and(focused).count(), 1, 'focus stays inside the dialog on the way to confirmation');
+    if (await confirm.and(focused).count()) break;
+  }
+  assert.equal(await confirm.and(focused).count(), 1, 'Tab reaches the confirmation button');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.getByRole('button', { name: 'Cancel', exact: true }).and(focused).count(), 1);
+  await assertAccessible(page);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await opener.and(focused).waitFor();
 });

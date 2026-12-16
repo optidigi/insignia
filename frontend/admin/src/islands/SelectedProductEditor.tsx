@@ -464,8 +464,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const { t: translateUi, formatLocale } = useAdminLocale();
   const [writeBusy, setWriteBusy] = useState(false);
   const writeBusyRef = useRef(false);
-  function adoptSettled(settled: PlacementProduct) {
-    const confirmedBindings = adapter.getBindings?.() ?? {};
+  function adoptSettled(settled: PlacementProduct, confirmedBindings = adapter.getBindings?.() ?? {}) {
     commitPlacementDraftChange(
       history.current,
       { product: currentProduct.current, bindings: currentBindings.current },
@@ -2558,17 +2557,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return;
     }
     if (result.status === 'changed') {
-      const confirmedBindings = adapter.getBindings?.() ?? currentBindings.current;
-      commitPlacementDraftChange(
-        history.current,
-        { product: currentProduct.current, bindings: currentBindings.current },
-        { product: result.product, bindings: confirmedBindings },
-      );
-      currentBindings.current = confirmedBindings;
-      currentProduct.current = result.product;
-      renderProduct(result.product);
-      setSaved(result.product);
-      savedBindings.current = confirmedBindings;
+      adoptSettled(result.product, adapter.getBindings?.() ?? currentBindings.current);
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
       setNotice({ kind: 'message', reason: 'draft-changed' });
       return;

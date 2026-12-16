@@ -65,7 +65,7 @@ function harness(initial: Stored | null, options: { budgetMs?: number } = {}) {
   const notes: MarketDiagnostic[] = [];
   const background: Promise<unknown>[] = [];
   const probes: string[] = [];
-  let seesProducts: boolean | null = true;
+  let seesProducts: boolean | null | Promise<boolean | null> = true;
   const market = createMarketAvailability({
     probe: async (storefront) => {
       probes.push(storefront.accessToken);
@@ -123,7 +123,7 @@ function harness(initial: Stored | null, options: { budgetMs?: number } = {}) {
       return () => open();
     },
     settle: () => Promise.all(background),
-    setSeesProducts: (value: boolean | null) => {
+    setSeesProducts: (value: typeof seesProducts) => {
       seesProducts = value;
     },
     probes,
@@ -315,6 +315,14 @@ test('one budget bounds the whole branch: past it the Admin check decides and th
   assert.ok(performance.now() - started < 1000);
   assert.equal(h.signals[0]?.aborted, true);
   assert.deepEqual(h.notes, [{ market: 'budget', token: 'stored' }]);
+});
+
+test('a definite stock refusal survives a slow token diagnostics probe', async () => {
+  const h = harness({ granted: true, token: null, expected: null }, { budgetMs: 20 });
+  h.setNext('new-token');
+  h.setSeesProducts(new Promise<boolean>(() => {}));
+  assert.deepEqual(await h.observe(), snapshot);
+  assert.deepEqual(h.notes, [{ market: 'answered', token: 'created' }]);
 });
 
 test('a creation that outlasts the budget still stores its token for the next request', async () => {

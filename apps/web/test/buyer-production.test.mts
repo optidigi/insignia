@@ -2272,8 +2272,14 @@ test('an archived or deleted product is unavailable and a throttled catalog read
 });
 
 /** #962: a proposal whose only successful provider read is the stock read, which takes precedence (#336). */
-function marketProposalFixture(options: { storefront?: (url: string, init: RequestInit) => Response } = {}) {
+function marketProposalFixture(
+  options: {
+    storefront?: (url: string, init: RequestInit) => Response | Promise<Response>;
+    variantIds?: string[];
+  } = {},
+) {
   const { input } = catalogFixture();
+  const variantIds = options.variantIds ?? ['222'];
   const scope = { shopId: 'tenant', installationGeneration: '1', ownerHash: 'f'.repeat(64) };
   const hash = 'a'.repeat(64);
   const config: PublishedConfig = {
@@ -2309,7 +2315,10 @@ function marketProposalFixture(options: { storefront?: (url: string, init: Reque
           product: {
             id: 'gid://shopify/Product/111',
             status: 'ACTIVE',
-            variants: { nodes: [{ id: 'gid://shopify/ProductVariant/222' }], pageInfo: { hasNextPage: false } },
+            variants: {
+              nodes: variantIds.map((id) => ({ id: `gid://shopify/ProductVariant/${id}` })),
+              pageInfo: { hasNextPage: false },
+            },
           },
         },
       });
@@ -2336,7 +2345,7 @@ function marketProposalFixture(options: { storefront?: (url: string, init: Reque
           ],
           options: [],
         },
-        variants: [{ variantId: '222', quantity: 1 }],
+        variants: variantIds.map((variantId) => ({ variantId, quantity: 1 })),
       },
     ],
   };
@@ -2488,8 +2497,62 @@ test('production reads Market availability with the stored Storefront token and 
   assert.equal(adminStock.length, 5, 'a product the token cannot see keeps the Admin check');
 });
 
-test('an unsupported country keeps its explanation when the Market also has no stock (#962, 5.1.2)', async () => {
-  const { input, scope, desired } = marketProposalFixture();
+for (const scenario of ['sold out', 'outside the Market', 'sold out with a slow visibility lookup'] as const) {
+  test(`a proposal returns the stock refusal when one variant is ${scenario} and the other is unknown (#1033)`, async () => {
+    const node = {
+      id: 'gid://shopify/ProductVariant/222',
+      product: { id: 'gid://shopify/Product/111' },
+    };
+    const { input, scope, desired, adminStock } = marketProposalFixture({
+      variantIds: ['222', '333'],
+      storefront: (_url, init) => {
+        const inCountry = text(record(JSON.parse(text(init.body))).query).includes('@inContext');
+        if (inCountry)
+          return Response.json({
+            data: { nodes: [scenario === 'outside the Market' ? null : { ...node, availableForSale: false }, null] },
+          });
+        if (scenario === 'sold out with a slow visibility lookup')
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+          });
+        return Response.json({
+          data: { nodes: scenario === 'outside the Market' ? [{ ...node, availableForSale: true }, null] : [null] },
+        });
+      },
+    });
+    input.core.credentials.readStorefrontToken = async () => ({ granted: true, token: 'stored-token', expected: null });
+    input.core.buyers.getSession = async () => ({ sessionId: 'session', expiresAt: new Date(+input.clock() + 60000) });
+    input.core.buyers.admitRequest = async () => {};
+    const services = createProductionBuyerServices(input);
+    const response = await handleBuyerRequest(
+      new Request('https://app.invalid', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...desired, capability: 'synthetic.test' }),
+      }),
+      {
+        ...services,
+        guest: { ...services.guest, verify: async () => ({ ...scope, kind: 'guest', productId: '111' }) },
+      },
+      'quote-proposals',
+      () => {},
+      () => {},
+    );
+    const body = record(await response.json());
+    assert.deepEqual(
+      { status: response.status, code: body.code, message: body.message },
+      {
+        status: 409,
+        code: 'REVIEW_REQUIRED',
+        message: 'Prices or selections changed. Review the complete customization again.',
+      },
+    );
+    assert.deepEqual(adminStock, [], 'shop-wide availability cannot override a definite Market refusal');
+  });
+}
+
+test('an unsupported country keeps its explanation when the Market denies a mixed selection (5.1.2)', async () => {
+  const { input, scope, desired } = marketProposalFixture({ variantIds: ['222', '333'] });
   const now = input.clock();
   input.entitlementPolicy = {
     policyVersion: 'synthetic-flat',
@@ -2554,24 +2617,22 @@ test('an unsupported country keeps its explanation when the Market also has no s
     if (query.includes('contextualPricing'))
       return Response.json({
         data: {
-          nodes: [
-            {
-              __typename: 'ProductVariant',
-              id: 'gid://shopify/ProductVariant/222',
-              product: { id: 'gid://shopify/Product/111' },
-              contextualPricing: { price: { amount: '10.00', currencyCode: 'USD' } },
-            },
-          ],
+          nodes: ['222', '333'].map((id) => ({
+            __typename: 'ProductVariant',
+            id: `gid://shopify/ProductVariant/${id}`,
+            product: { id: 'gid://shopify/Product/111' },
+            contextualPricing: { price: { amount: '10.00', currencyCode: 'USD' } },
+          })),
         },
       });
     return stockOnly(url, init);
   };
-  // The buyer's country (NL) is outside the primary Market, and Shopify reports the variant unsellable there.
+  // The buyer's country (NL) is outside the primary Market, and Shopify rules out one selected variant there.
   input.readMarketAvailability = async (target) => ({
     ...target,
     observedAt: input.clock().toISOString(),
     freshUntil: new Date(+input.clock() + 30000).toISOString(),
-    variants: target.variantIds.map((id) => ({ id, available: false })),
+    variants: [{ id: required(target.variantIds[0]), available: false }],
   });
   await assert.rejects(createProductionBuyerServices(input).propose(scope, desired), {
     name: 'BuyerRejectedError',

@@ -180,11 +180,14 @@ export function createMarketAvailability(deps: {
       }
       let result: MarketAvailabilityRead;
       try {
-        const [read, seen] = await Promise.all([
-          deps.read(input.target, { shopDomain: input.shopDomain, accessToken: token }, signal),
-          probe,
-        ]);
-        result = read;
+        let seen: boolean | null | undefined;
+        const visibility = probe?.then((value) => {
+          seen = value;
+        });
+        result = await deps.read(input.target, { shopDomain: input.shopDomain, accessToken: token }, signal);
+        // The visibility probe is diagnostic and cannot override a definite stock refusal.
+        if (result.kind !== 'observed' || !result.snapshot.variants.some((variant) => variant.available === false))
+          await visibility;
         if (typeof seen === 'boolean') diagnostic.seesProducts = seen;
       } catch (error) {
         // The Storefront API is down or unreachable: the Admin check, which still runs, decides as before.

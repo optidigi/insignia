@@ -16,6 +16,7 @@ import {
 export type MarketAvailabilityRead =
   | {
       kind: 'observed';
+      /** An incomplete observation contains a definite refusal and omits the unknown variants. */
       snapshot: VariantAvailabilitySnapshot;
       /** A variant had no node in the buyer's country but has one without a country: the buyer's Market does not
        * sell it, and the snapshot reports it unavailable. */
@@ -123,8 +124,9 @@ async function boundedJson(response: Response, track: (reader: ReadableStreamDef
  * It is not a quantity check, and with a country it can be true when only local pickup can fulfil. Native cart
  * mutation and checkout remain authoritative.
  * `@inContext(country:)` filters out products not published for the country, so a variant without a node is
- * read once more without a country. A node there means the buyer's Market does not sell it (unavailable); no
- * node there either means the token cannot see it at all, and the caller keeps the Admin check.
+ * read once more without a country unless the country response already denies the selection. A node there
+ * means the buyer's Market does not sell it (unavailable). If no variant is definitely unavailable and one
+ * remains unknown, the caller keeps the Admin check.
  * Sources: https://shopify.dev/docs/api/storefront/2026-10/objects/ProductVariant#field-ProductVariant.fields.availableForSale
  * and https://shopify.dev/docs/storefronts/headless/building-with-the-storefront-api/markets/international-pricing
  * The token is a public Storefront token (`storefrontAccessTokenCreate`); Shopify documents the
@@ -222,11 +224,16 @@ export async function readMarketVariantAvailability(
         const inMarket = await read(QUERY, { ids: target.variantIds, country: target.country });
         if (inMarket.kind !== 'nodes') return inMarket;
         const hidden = target.variantIds.filter((id) => inMarket.nodes.get(id) === null);
-        if (hidden.length) {
+        let outsideMarket = false;
+        if (hidden.length && ![...inMarket.nodes.values()].includes(false)) {
           const anywhere = await read(VISIBLE, { ids: hidden });
           if (anywhere.kind !== 'nodes') return anywhere;
-          if (hidden.some((id) => anywhere.nodes.get(id) === null))
-            return { kind: 'unanswered', reason: 'not_visible' };
+          for (const id of hidden) {
+            if (typeof anywhere.nodes.get(id) !== 'boolean') continue;
+            inMarket.nodes.set(id, false);
+            outsideMarket = true;
+          }
+          if (!outsideMarket) return { kind: 'unanswered', reason: 'not_visible' };
         }
         const observed = clock();
         if (!Number.isFinite(+observed)) throw new VariantAvailabilityError('invalid_request');
@@ -238,9 +245,12 @@ export async function readMarketVariantAvailability(
             productId: target.productId,
             observedAt: observed.toISOString(),
             freshUntil: new Date(+observed + 30000).toISOString(),
-            variants: target.variantIds.map((id) => ({ id, available: inMarket.nodes.get(id) === true })),
+            variants: target.variantIds.flatMap((id) => {
+              const available = inMarket.nodes.get(id);
+              return typeof available === 'boolean' ? [{ id, available }] : [];
+            }),
           },
-          outsideMarket: hidden.length > 0,
+          outsideMarket,
         };
       },
       'Market variant availability',
