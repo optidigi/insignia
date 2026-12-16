@@ -4,11 +4,11 @@ import type {
   TargetedKeyboardEvent as ReactKeyboardEvent,
   TargetedPointerEvent as ReactPointerEvent,
 } from 'preact';
+import type { ProductConfig } from './config';
+import type { Artwork, Position, Print } from './model';
 import { IconArrowLeft, IconArrowRight, IconChevronDown } from './legacy-icons';
 import { useLocale } from './customer-locale';
 import { useArtworkName } from './file-name';
-import type { ProductConfig } from './config';
-import type { Artwork, Position, Print } from './model';
 import {
   artworkFootprint,
   availablePrintSizesForImages,
@@ -90,6 +90,12 @@ function positioningAnnouncementText(
       return t('customer:positioning.movedToNearestPosition');
     case 'position-reset':
       return t('customer:positioning.positionReset');
+    case 'size-changed':
+      return t('customer:positioning.sizeChangedTo', {
+        sizeLabel: printSizeLabel(position, announcement.sizeIndex, (dimension) =>
+          t('customer:positioning.centimeters', { dimension: String(dimension) }),
+        ),
+      });
     case 'artwork-moved':
       switch (announcement.direction) {
         case 'left':
@@ -101,12 +107,6 @@ function positioningAnnouncementText(
         case 'right':
           return t('customer:positioning.artworkMovedRight');
       }
-    case 'size-changed':
-      return t('customer:positioning.sizeChangedTo', {
-        sizeLabel: printSizeLabel(position, announcement.sizeIndex, (dimension) =>
-          t('customer:positioning.centimeters', { dimension: String(dimension) }),
-        ),
-      });
   }
 }
 

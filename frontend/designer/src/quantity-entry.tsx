@@ -1,9 +1,9 @@
 import { useId, useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
+import type { ValidationIssue } from './validation-summary';
 import { isValidQuantity, type Quantities } from './model';
 import { type QuantityCell, quantityLayout } from './quantity-layout';
 import { IconX } from './legacy-icons';
-import type { ValidationIssue } from './validation-summary';
 import { useLocale } from './customer-locale';
 
 interface QuantityEntryProps {

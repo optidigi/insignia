@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
 import type { ProductConfig } from './config';
 import { LocalDesigner } from './demo/local-designer';
-
 import {
   AdminPreviewBuildError,
   type AdminPreviewFailureReason,
@@ -12,12 +11,13 @@ import {
   type PlacementProductSnapshot,
   readArtworkPreviewMessage,
 } from './artwork-preview-config';
+
+export type { AdminPreviewFailureReason } from './artwork-preview-config';
 export {
   AdminPreviewBuildError,
   buildCustomerPreviewConfig,
   readArtworkPreviewMessage,
 } from './artwork-preview-config';
-export type { AdminPreviewFailureReason } from './artwork-preview-config';
 
 type PreviewState =
   | { status: 'loading' }
