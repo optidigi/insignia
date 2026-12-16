@@ -23,7 +23,7 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
   const { imageFor, money, minimumPrintPrice } = createProductModel(config, formatLocale);
   const searchable = config.positions.length > 8;
   const resultsId = useId();
-  const resultsRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     resultsRef.current?.scrollTo({ top: 0 });
@@ -62,12 +62,12 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
           )}
         </div>
       )}
-      <div
+      <section
         className="position-results"
         id={resultsId}
         ref={resultsRef}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users can scroll the results without visiting each option.
         tabIndex={0}
-        role="region"
         aria-label={t('customer:placements.positions')}
       >
         {groups.map((group) => (
@@ -125,7 +125,7 @@ export function PositionPicker({ config, color, usedIds, initialView, onChoose }
             </button>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

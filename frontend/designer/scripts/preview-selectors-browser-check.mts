@@ -102,8 +102,78 @@ test('desktop retains up to three view tabs and uses a select for four views', a
     try {
       await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?views=${views}`);
       await page.locator('.app').waitFor();
-      assert.equal(await page.getByRole('group', { name: 'Product view', exact: true }).isVisible(), views === 2 || views === 3);
+      const viewGroup = page.getByRole('group', { name: 'Product view', exact: true });
+      assert.equal(await viewGroup.isVisible(), views === 2 || views === 3);
       assert.equal(await page.getByRole('combobox', { name: 'Product view', exact: true }).isVisible(), views === 4);
+      if (views === 2 || views === 3) {
+        const back = viewGroup.getByRole('button', { name: /^Back/ });
+        await back.press('Space');
+        assert.equal(await back.getAttribute('aria-pressed'), 'true');
+        await page.getByRole('img', { name: /Back with a very long merchant supplied view name/ }).waitFor();
+      }
     } finally { await page.close(); }
+  }
+});
+
+test('long picker results retain keyboard scrolling and dismissal restores focus to their openers', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
+  try {
+    await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?longPickers`);
+    for (const [trigger, precedingControl, regionName] of [
+      [page.locator('.mobile-color-trigger'), page.getByRole('searchbox', { name: 'Search options' }), 'Colour'],
+      [page.locator('.add-print'), page.getByRole('combobox', { name: 'View', exact: true }), 'Positions'],
+    ] as const) {
+      await trigger.press('Enter');
+      const results = page.getByRole('dialog').getByRole('region', { name: regionName, exact: true });
+      await precedingControl.press('Tab');
+      assert.equal(await results.evaluate((list) => document.activeElement === list), true);
+      await page.keyboard.press('PageDown');
+      await page.waitForFunction((node) => node.scrollTop > 0, await results.elementHandle(), { timeout: 3000 });
+      if (regionName === 'Colour') await page.keyboard.press('Escape');
+      else await page.mouse.click(1, 1);
+      await results.waitFor({ state: 'hidden' });
+      await page.waitForFunction((button) => document.activeElement === button, await trigger.elementHandle(), {
+        timeout: 3000,
+      });
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('quantity validation focuses a named summary and lets buyers reach the invalid field', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${origin}/scripts/fixtures/preview-selectors.html`);
+    await page.getByRole('button', { name: 'Quantities', exact: true }).click();
+    await page.locator('.panel-footer .primary-button').press('Enter');
+    const summary = page.getByRole('region', { name: 'Check your design' });
+    await summary.waitFor({ timeout: 3000 });
+    await page.waitForFunction(() => document.activeElement?.classList.contains('validation-summary'));
+    await summary.getByRole('link', { name: 'Enter a quantity.' }).press('Enter');
+    await page.waitForFunction(() => document.activeElement?.id === 'quantity-white-small');
+  } finally {
+    await page.close();
+  }
+});
+
+test('quantity options distinguish missing variants from unavailable legacy choices in the accessibility tree', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const [missingSize, message] of [
+      ['matrix', 'Not offered'],
+      ['legacy', 'Unavailable for this selection'],
+    ]) {
+      await page.goto(`${origin}/scripts/fixtures/preview-selectors.html?sizes=4&missingSize=${missingSize}`);
+      await page.getByRole('button', { name: 'Quantities', exact: true }).click();
+      const quantities = page.getByRole('region', { name: 'Quantities', exact: true });
+      assert.equal(await quantities.count(), 1);
+      const missing = quantities.locator('.quantity-missing').filter({ hasText: 'XL' });
+      assert.match(await missing.ariaSnapshot(), new RegExp(`XL[\\s\\S]*${message}`));
+      assert.doesNotMatch(await missing.ariaSnapshot(), /—/);
+      assert.match(await missing.innerText(), /—/);
+    }
+  } finally {
+    await page.close();
   }
 });

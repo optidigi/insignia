@@ -324,7 +324,11 @@ test("an upload pending state and failure follow the latest language without clo
   try {
     await page.locator(".artwork-choice").click();
     await page.locator("dialog[open]").waitFor();
-    await page.locator('input[type="file"]').setInputFiles({
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: 'browse files', exact: true }).press('Space'),
+    ]);
+    await chooser.setFiles({
       name: "logo.png",
       mimeType: "image/png",
       buffer: Buffer.from("fixture-image"),

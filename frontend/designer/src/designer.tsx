@@ -388,7 +388,7 @@ function DesignerSession({
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [failedArtworks, setFailedArtworks] = useState<ReadonlySet<string>>(new Set());
   const [imageDimensions, setImageDimensions] = useState<Record<string, { width: number; height: number } | null>>({});
-  const summaryRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -1283,6 +1283,7 @@ function DesignerSession({
         lang={lang}
         dir={dir}
       >
+        {/* biome-ignore lint/a11y/useValidAnchor: Keep the skip link semantics. Its handler focuses the fragment target safely in srcdoc. */}
         <a
           ref={skipLinkRef}
           className="skip-link"
@@ -1387,9 +1388,8 @@ function DesignerSession({
                     </select>
                   </label>
                   {views.length <= 3 && (
-                    <div
+                    <fieldset
                       className="view-tabs"
-                      role="group"
                       aria-label={t('customer:chrome.productView')}
                       style={{
                         gridTemplateColumns: `repeat(${Math.min(3, views.length)}, minmax(0, 1fr))`,
@@ -1408,7 +1408,7 @@ function DesignerSession({
                           {v.label}
                         </button>
                       ))}
-                    </div>
+                    </fieldset>
                   )}
                 </>
               )}
@@ -2307,6 +2307,7 @@ function DesignerSession({
           </div>
         )}
         {modalKind && (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: Escape and the close button use the same dismissal path as the backdrop.
           <dialog
             className={dialogClassName}
             onCancel={(e) => {
@@ -2426,6 +2427,7 @@ function DesignerSession({
             )}
             {modalKind === 'artwork' && (
               <div className="artwork-dialog-body">
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: The drop zone contains a native Browse files button and file input for keyboard use. */}
                 <div
                   className={`upload-zone ${uploading ? 'is-uploading' : ''} ${error ? 'has-error' : ''} ${dragging ? 'dragging' : ''}`}
                   onDragOver={(e) => {
@@ -2585,8 +2587,8 @@ interface PrintPanelProps {
 
 function PrintPanel({ expanded, id, labelledBy, children }: PrintPanelProps) {
   return (
-    <div id={id} className="print-panel" hidden={!expanded} role="region" aria-labelledby={labelledBy}>
+    <section id={id} className="print-panel" hidden={!expanded} aria-labelledby={labelledBy}>
       <div className="print-card-body">{children}</div>
-    </div>
+    </section>
   );
 }

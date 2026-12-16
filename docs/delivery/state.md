@@ -30,6 +30,7 @@ Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public Engli
 **Open issues.**
 - [#978](https://github.com/Optidigi/insignia/issues/978) tracks remaining accessibility checks after [#1020](https://github.com/Optidigi/insignia/pull/1020). [#986](https://github.com/Optidigi/insignia/issues/986) tracks Designer lint coverage after [#1021](https://github.com/Optidigi/insignia/pull/1021) added admin coverage.
 - The [16 December staging Admin accessibility check](../history/delivery-2026-12-16.md#staging-admin-accessibility) passed the sampled keyboard and light-theme contrast checks on `5df322c3`. [#1058](https://github.com/Optidigi/insignia/issues/1058) tracks the expanded-state defect. Hosted Free dialog, dark theme and spoken output checks remain pending.
+- Tab from the Designer's Browse files button lands on a visually hidden file input. Reproduced in the local Chromium fixture. [#1048](https://github.com/Optidigi/insignia/issues/1048).
 - [#728](https://github.com/Optidigi/insignia/issues/728) tracks Renovate updates. The 16 December hardening round supersedes the earlier deferral of [pg-boss #1019](https://github.com/Optidigi/insignia/pull/1019) for assessment and rollout preparation. The three-day dependency age gate still applies.
 
 **Released fixes.**

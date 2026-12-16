@@ -589,12 +589,11 @@ export function InlinePositionControls({
             </select>
           </label>
         ) : validSizes.length > 0 ? (
-          <div
+          <fieldset
             className="inline-position-controls__presets size-options"
             style={{
               gridTemplateColumns: `repeat(${validSizes.length === 4 ? 2 : Math.min(3, validSizes.length)}, minmax(0, 1fr))`,
             }}
-            role="group"
             aria-label={t('customer:positioning.approvedSizes')}
           >
             {validSizes.map((sizeIndex) => (
@@ -608,7 +607,7 @@ export function InlinePositionControls({
                 {!config.artworkOnly && <small>{priceLabel(sizeIndex)}</small>}
               </button>
             ))}
-          </div>
+          </fieldset>
         ) : (
           <p className="inline-position-controls__message" role="status">
             {constraintMessage ?? t('customer:positioning.noSizeFits')}
@@ -630,11 +629,7 @@ export function InlinePositionControls({
           {t('customer:positioning.dragInsideAreaInstructions')}
         </p>
         <div className="inline-position-controls__move-tools">
-          <div
-            className="inline-position-controls__nudge-row"
-            role="group"
-            aria-label={t('customer:positioning.nudgeArtwork')}
-          >
+          <fieldset className="inline-position-controls__nudge-row" aria-label={t('customer:positioning.nudgeArtwork')}>
             <button
               type="button"
               aria-label={t('customer:positioning.moveLeft')}
@@ -667,7 +662,7 @@ export function InlinePositionControls({
             >
               <IconArrowRight size={18} aria-hidden="true" />
             </button>
-          </div>
+          </fieldset>
           <div className="inline-position-controls__actions">
             <button
               className="text-action"

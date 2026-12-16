@@ -19,7 +19,7 @@ export function ColorPicker({ colors, selected, presentation, onChoose }: ColorP
   const [query, setQuery] = useState('');
   const resultsId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const resultsRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
   const selectedRef = useRef<HTMLButtonElement>(null);
   const optionPresentation = resolveOptionPresentation(presentation);
   const rowOption = optionPresentation.rowOption;
@@ -63,15 +63,9 @@ export function ColorPicker({ colors, selected, presentation, onChoose }: ColorP
             })
           : ''}
       </span>
-      <div
-        className="color-results"
-        ref={resultsRef}
-        id={resultsId}
-        role="region"
-        aria-label={optionLabel}
-        tabIndex={0}
-      >
-        <div className={`color-grid${isNamedChoice ? ' named-choice-grid' : ''}`} role="group" aria-label={optionLabel}>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users can scroll the results without visiting each option. */}
+      <section className="color-results" ref={resultsRef} id={resultsId} aria-label={optionLabel} tabIndex={0}>
+        <fieldset className={`color-grid${isNamedChoice ? ' named-choice-grid' : ''}`} aria-label={optionLabel}>
           {filtered.map((color) => (
             <button
               type="button"
@@ -98,7 +92,7 @@ export function ColorPicker({ colors, selected, presentation, onChoose }: ColorP
               )}
             </button>
           ))}
-        </div>
+        </fieldset>
         {filtered.length === 0 && (
           <div className="empty-color-search">
             <p>{t('customer:options.noMatchingOptions')}</p>
@@ -114,7 +108,7 @@ export function ColorPicker({ colors, selected, presentation, onChoose }: ColorP
             </button>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
