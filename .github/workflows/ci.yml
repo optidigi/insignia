@@ -259,8 +259,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
-        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: insignia_test
           POSTGRES_PASSWORD: insignia_test
@@ -318,8 +318,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
-        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -391,8 +391,8 @@ jobs:
         shard: [1/2, 2/2]
     services:
       postgres:
-        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
-        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -447,8 +447,8 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
-        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -555,8 +555,8 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        # Official Docker Hub PG18 image; tag and digest move together (Renovate group, status-docs test).
-        image: docker.io/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
