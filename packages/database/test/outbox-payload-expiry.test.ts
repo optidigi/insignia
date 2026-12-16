@@ -1,23 +1,50 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { Pool, type PoolClient } from 'pg';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { collectDatabaseSnapshot } from '../../../scripts/operations/heartbeat-snapshot.mts';
 import { createDurableCore, type DurableCore } from '../src/index.js';
 
 const MIGRATION = new URL('../migrations/20261215000100_outbox_payload_expiry.sql', import.meta.url);
+const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 /** #963: outbox payloads are erased on the live database once purge_after passes (spec §10.3). */
 describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () => {
+  let admin: Pool | undefined;
+  let databaseName: string | undefined;
+  let connectionString: string;
   let owner: Pool;
   let core: DurableCore;
-  beforeAll(() => {
-    owner = new Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
-    core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL, max: 4 }));
+  beforeAll(async () => {
+    // Both expiry and heartbeat scan across shops. Other suites' rows can become due at any time.
+    const url = new URL(process.env.DATABASE_URL ?? '');
+    admin = new Pool({ connectionString: url.href });
+    const name = `outbox_expiry_${randomUUID().replaceAll('-', '')}`;
+    await admin.query(`CREATE DATABASE ${name}`);
+    databaseName = name;
+    url.pathname = `/${name}`;
+    connectionString = url.href;
+    await promisify(execFile)(
+      `${ROOT}node_modules/.bin/dbmate`,
+      ['--no-dump-schema', '--migrations-dir', `${ROOT}packages/database/migrations`, 'up'],
+      { cwd: ROOT, env: { ...process.env, DATABASE_URL: connectionString }, timeout: 30_000 },
+    );
+    owner = new Pool({ connectionString, max: 4 });
+    core = createDurableCore(new Pool({ connectionString, max: 4 }));
+  }, 35_000);
+  beforeEach(async () => {
+    await owner.query('TRUNCATE outbox_events');
   });
   afterAll(async () => {
-    await core?.close();
-    await owner?.end();
+    try {
+      await Promise.all([core?.close(), owner?.end()]);
+      if (databaseName) await admin?.query(`DROP DATABASE ${databaseName}`);
+    } finally {
+      await admin?.end();
+    }
   });
 
   async function shop() {
@@ -45,13 +72,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
     );
     return id;
   }
-  /** purge_after must follow collection, so a row becomes due by moving its deadline just ahead and waiting. */
+  /** Fixture rows have already been collected, so their deadline can be moved to the database's current time. */
   async function makeDue(ids: string[]) {
-    await owner.query(
-      "UPDATE outbox_events SET purge_after=clock_timestamp()+interval '20 milliseconds' WHERE id=ANY($1::uuid[])",
-      [ids],
-    );
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await owner.query('UPDATE outbox_events SET purge_after=clock_timestamp() WHERE id=ANY($1::uuid[])', [ids]);
   }
   async function rows(ids: string[]) {
     return (
@@ -61,13 +84,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
       )
     ).rows;
   }
-  /** Erases every row already due, so later counts start from a known baseline. */
-  async function drain() {
-    while ((await core.outbox.eraseExpiredPayloads(100)) === 100);
-  }
-
   test('erases due payloads only, keeps the row and its state, and a second pass finds nothing', async () => {
-    await drain();
     const shopId = await shop();
     const [due, notDue] = [await event(shopId), await event(shopId)];
     await makeDue([due]);
@@ -83,7 +100,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
   });
 
   test('erases a due row of an uninstalled installation', async () => {
-    await drain();
     const shopId = await shop();
     const id = await event(shopId);
     await owner.query('UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=$1', [
@@ -95,7 +111,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
   });
 
   test('works in bounded batches and refuses a batch outside 1-100', async () => {
-    await drain();
     const shopId = await shop();
     const ids = [await event(shopId), await event(shopId), await event(shopId)];
     await makeDue(ids);
@@ -110,42 +125,27 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
   });
 
   test('the heartbeat stops counting erased outbox rows as overdue deletions', async () => {
-    await drain();
     const shopId = await shop();
     const ids = [await event(shopId), await event(shopId)];
-    const overdue = async () =>
-      Number(
-        (
-          await owner.query<{ count: string }>(
-            "SELECT count(*) FROM outbox_events WHERE id=ANY($1::uuid[]) AND erasure_state<>'erased' AND purge_after<=clock_timestamp()",
-            [ids],
-          )
-        ).rows[0]?.count,
-      );
     const client: PoolClient = await owner.connect();
     try {
+      expect((await collectDatabaseSnapshot(client)).deletion.overdueCount).toBe(0);
       await makeDue(ids);
-      expect(await overdue()).toBe(2);
-      await core.outbox.eraseExpiredPayloads(100);
-      expect(await overdue()).toBe(0);
-      const erased = (await collectDatabaseSnapshot(client)).deletion.overdueCount;
-      // Restoring the two rows' unerased state adds exactly them back. Other tables' overdue rows only
-      // grow with time while this file runs, so the whole-database count can rise but never fall.
-      await owner.query("UPDATE outbox_events SET erasure_state='retained' WHERE id=ANY($1::uuid[])", [ids]);
-      expect(await overdue()).toBe(2);
-      expect((await collectDatabaseSnapshot(client)).deletion.overdueCount).toBeGreaterThanOrEqual(erased + 2);
-      await core.outbox.eraseExpiredPayloads(100);
+      expect((await collectDatabaseSnapshot(client)).deletion.overdueCount).toBe(2);
+      expect(await core.outbox.eraseExpiredPayloads(100)).toBe(2);
+      expect((await collectDatabaseSnapshot(client)).deletion.overdueCount).toBe(0);
     } finally {
       client.release();
     }
   });
 
   test('a claim never selects an erased row, so a dispatcher cannot send an empty payload', async () => {
-    await drain();
+    const unrelated = await event(await shop());
+    expect(await core.outbox.eraseExpiredPayloads(100)).toBe(0);
     const shopId = await shop();
     const [erased, live] = [await event(shopId), await event(shopId)];
-    await makeDue([erased]);
-    expect(await core.outbox.eraseExpiredPayloads(100)).toBe(1);
+    await makeDue([erased, unrelated]);
+    await core.outbox.eraseExpiredPayloads(100);
     const claimed = await core.outbox.claim(
       shopId,
       new Date(),
@@ -153,12 +153,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
       new Date(Date.now() + 60_000),
       10,
     );
-    expect(claimed.map((item) => item.id)).toEqual([live]);
-    expect(await rows([erased])).toEqual([expect.objectContaining({ state: 'pending', erasure_state: 'erased' })]);
+    expect(claimed.map(({ id, payload }) => ({ id, payload }))).toEqual([
+      { id: live, payload: { operationId: live, digest: 'a'.repeat(64) } },
+    ]);
+    expect(await rows([erased, unrelated])).toEqual(
+      [erased, unrelated].sort().map((id) => ({ id, payload: {}, state: 'pending', erasure_state: 'erased' })),
+    );
   });
 
   test('the worker role erases through its execute-only grant and cannot touch outbox rows itself', async () => {
-    await drain();
     const shopId = await shop();
     const id = await event(shopId);
     await makeDue([id]);
@@ -168,7 +171,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
     ).split('-- Existing M3 uninstall/credential consumers, through the reviewed durable repositories.');
     const grants = tail.replace(/\nCOMMIT;\s*$/, '').replaceAll('insignia_queue_consume', role);
     await owner.query(`CREATE ROLE ${role} NOLOGIN`);
-    const workerPool = new Pool({ connectionString: process.env.DATABASE_URL, options: `-c role=${role}` });
+    const workerPool = new Pool({ connectionString, options: `-c role=${role}` });
     const worker = createDurableCore(workerPool);
     try {
       await owner.query(grants);
