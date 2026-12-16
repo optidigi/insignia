@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { resolveBinary as resolveDbmate } from 'dbmate';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { collectDatabaseSnapshot } from '../../../scripts/operations/heartbeat-snapshot.mts';
@@ -31,7 +32,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('outbox payload expiry', () =>
     url.searchParams.delete('dbname');
     connectionString = url.href;
     await promisify(execFile)(
-      `${ROOT}node_modules/.bin/dbmate`,
+      resolveDbmate(),
       ['--no-dump-schema', '--migrations-dir', `${ROOT}packages/database/migrations`, 'up'],
       { cwd: ROOT, env: { ...process.env, DATABASE_URL: connectionString }, timeout: 30_000 },
     );
