@@ -1,14 +1,14 @@
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type {
   CSSProperties,
   TargetedKeyboardEvent as ReactKeyboardEvent,
   TargetedPointerEvent as ReactPointerEvent,
 } from 'preact';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
-import type { Artwork, Position, Print } from './model';
-import { IconArrowLeft, IconArrowRight, IconChevronDown } from './legacy-icons';
 import { useLocale } from './customer-locale';
 import { useArtworkName } from './file-name';
+import { IconArrowLeft, IconArrowRight, IconChevronDown } from './legacy-icons';
+import type { Artwork, Position, Print } from './model';
 import {
   artworkFootprint,
   availablePrintSizesForImages,

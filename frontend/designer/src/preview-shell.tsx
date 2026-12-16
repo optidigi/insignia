@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'preact/hooks';
 import type { TargetedMouseEvent as MouseEvent } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import { AdminPreview } from './admin-preview';
+import { LocalDesigner } from './demo/local-designer';
 import { scenarios } from './scenario-catalog';
 import { ThemeControl } from './theme';
-import { LocalDesigner } from './demo/local-designer';
-import { AdminPreview } from './admin-preview';
 
 export function PreviewShell() {
   const [location, setLocation] = useState(() => new URL(window.location.href));

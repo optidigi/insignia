@@ -1,4 +1,3 @@
-import { useEffect, useLayoutEffect, useReducer, useRef } from 'preact/hooks';
 import {
   createLanguagePreferenceState,
   type LanguagePreference,
@@ -6,9 +5,10 @@ import {
   languagePreferenceReducer,
 } from '@insignia/ui-localization/core';
 import type { CustomerWordingOverlay } from '@insignia/ui-localization/customer';
-import { createCustomerLocaleController } from './customer-locale';
-import { readCustomerLanguagePreference, writeCustomerLanguagePreference } from './customer-language-preference';
+import { useEffect, useLayoutEffect, useReducer, useRef } from 'preact/hooks';
 import { customerBrowserLanguages, resolveCustomerHostLocale } from './customer-language-policy';
+import { readCustomerLanguagePreference, writeCustomerLanguagePreference } from './customer-language-preference';
+import { createCustomerLocaleController } from './customer-locale';
 
 interface CustomerLanguageOptions {
   readonly hostLocale?: string | undefined;
