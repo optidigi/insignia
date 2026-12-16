@@ -33,6 +33,7 @@ import {
   validateCustomizationDraft,
   validateLeanConfig,
 } from '@insignia/domain';
+import { describeUnexpectedError, type EligibilityFailureDiagnostic } from '@insignia/observability';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
 import type { ActiveShopLookup, createArtworkGuestAuthority } from '../artwork/guest.ts';
 import { buyerGeometry } from '../merchant-preview/geometry.ts';
@@ -57,6 +58,57 @@ const PROPOSAL_TTL_MS = 300000;
 /** Buyers count as active (release evidence kept warm) for five minutes after a proposal (owner, 11 Nov 2026). */
 const RELEASE_ACTIVITY_MS = 300_000;
 type Bucket = { variantId: string; quantity: number; properties: Record<string, string> };
+/**
+ * Eligibility reads (cache misses) in flight across all requests of this process. The buyer pool has ten
+ * connections; concurrent batched requests queue here instead of taking all of them.
+ */
+const ELIGIBILITY_READS = 4;
+/**
+ * At most `limit` calls of the returned function run at once; the others wait in call order. A call whose `signal`
+ * has aborted by its turn does not run (it rejects with the signal's reason) and frees its slot at once.
+ */
+function createLimit(limit: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> => {
+    if (running >= limit) await new Promise<void>((resolve) => waiting.push(resolve));
+    else running++;
+    try {
+      signal.throwIfAborted();
+      return await run();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}
+/**
+ * `map` over `items` with at most `limit` calls in flight, in order. A call that throws leaves its item out and is
+ * counted; no item starts once `signal` is aborted. Answers keep the order of `items`.
+ */
+async function mapSettled<T, R>(
+  items: readonly T[],
+  limit: number,
+  signal: AbortSignal,
+  map: (item: T) => Promise<R>,
+): Promise<{ values: R[]; failures: unknown[] }> {
+  const results: ({ value: R } | undefined)[] = new Array(items.length);
+  const failures: unknown[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !signal.aborted) {
+      const index = next++;
+      try {
+        results[index] = { value: await map(items[index] as T) };
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return { values: results.flatMap((result) => (result ? [result.value] : [])), failures };
+}
 const notFound = (): never => {
   throw new BuyerStateError('NOT_FOUND');
 };
@@ -128,18 +180,22 @@ export function createBuyerServices(input: {
     scope: { shopId: string; installationGeneration: string },
     context: { country: string; marketId: string; currency: string },
   ): Promise<void>;
-  /** Late readiness only; full catalog remains the presentation/restore contract. */
+  /** Late readiness only; full catalog remains the presentation/restore contract. With the buyer's country it
+   * answers for that country's Market when Shopify can (#962), otherwise shop-wide. */
   availability?(
     scope: { shopId: string; installationGeneration: string },
     productId: string,
     variantIds: readonly string[],
     phase?: 'final',
+    context?: { country: string },
   ): Promise<{ variants: readonly { id: string; available: boolean }[] }>;
   previewImages?: FrozenPreviewReader;
   /** Background release-evidence refresh hint; never awaited and never issuance authority. */
   releaseRefresh?(scope: { shopId: string; installationGeneration: string }, activeUntil: Date): void;
   /** Keyed hash of the trusted visitor address, or null when none is available (fail open). */
   visitorKey?(request: Request): Uint8Array | null;
+  /** Some products of a batched eligibility request could not be read; data-free (no shop or product ids). */
+  recordEligibilityFailure?(failure: EligibilityFailureDiagnostic): void;
   clock?: () => Date;
 }) {
   const clock = input.clock ?? (() => new Date()),
@@ -149,6 +205,7 @@ export function createBuyerServices(input: {
   const revisions = createRevisionReads(input.core.configs, () => +clock());
   const configCache = createConfigCache<{ catalog: CatalogView; wording: Wording | undefined }>(() => +clock());
   const eligibilityCache = createEligibilityCache<NonNullable<Awaited<ReturnType<ActiveShopLookup>>>>(() => +clock());
+  const eligibilityReads = createLimit(ELIGIBILITY_READS);
   const binding = (scope: BuyerScope, ports = input.ports({ ...scope, kind: 'guest' })) => {
     const value = ports.artwork.replayBinding?.(scope);
     if (!value || !/^[a-f0-9]{64}$/.test(value)) throw new Error('Resource authority missing');
@@ -173,7 +230,7 @@ export function createBuyerServices(input: {
       now: clock,
     });
   }
-  async function assertAvailable(scope: BuyerScope, groups: BuyerDesiredGroup[]) {
+  async function assertAvailable(scope: BuyerScope, groups: BuyerDesiredGroup[], country: string) {
     for (const productId of new Set(groups.map((group) => group.productId))) {
       const selectedIds = [
         ...new Set(
@@ -183,7 +240,7 @@ export function createBuyerServices(input: {
         ),
       ];
       const current = input.availability
-        ? await input.availability(scope, productId, selectedIds)
+        ? await input.availability(scope, productId, selectedIds, undefined, { country })
         : await input.catalog(scope, productId);
       const available = new Map(current.variants.map((variant) => [variant.id, variant.available]));
       if (
@@ -212,7 +269,7 @@ export function createBuyerServices(input: {
     if (result.status === 'rejected') throw result.reason;
     return result.value;
   }
-  function checkedPorts(scope: BuyerScope, groups: BuyerDesiredGroup[]): BuyerQuotePorts {
+  function checkedPorts(scope: BuyerScope, groups: BuyerDesiredGroup[], country: string): BuyerQuotePorts {
     const ports = input.ports({ ...scope, kind: 'guest' });
     const observe = async (target: {
       quote: Parameters<QuoteAuthorityPorts['readiness']['assertReady']>[0]['quote'];
@@ -228,7 +285,7 @@ export function createBuyerServices(input: {
         // One complete check at once, serial after stock.
         async assertReady(target) {
           await proposalStage('positions', () => validatePositions(scope, groups));
-          await proposalStage('availability', () => assertAvailable(scope, groups));
+          await proposalStage('availability', () => assertAvailable(scope, groups, country));
           await proposalStage('current-readiness', () => ports.readiness.assertReady(target));
         },
         // Acceptance and renewal: stock and provider readiness are observed before the signing fence.
@@ -236,7 +293,7 @@ export function createBuyerServices(input: {
         // (renewal re-validates); the artwork usability read still re-checks artwork state and lifetime.
         observe: (target) =>
           stockFirst(
-            proposalStage('availability', () => assertAvailable(scope, groups)),
+            proposalStage('availability', () => assertAvailable(scope, groups, country)),
             proposalStage('readiness-observe', () => observe(target)),
           ),
       },
@@ -356,15 +413,57 @@ export function createBuyerServices(input: {
       // Presentation hints never grant purchase authority. The shop read and the answer are reused for
       // at most 5 s (eligibility-cache.ts); nothing else reads this cache, and proposal and acceptance
       // re-read the effective publication.
+      // A read may wait for one of the ELIGIBILITY_READS slots; that wait counts against its 5 s reuse. A batch
+      // passes its request's signal: a read every asking request has abandoned is skipped when its turn comes.
+      const configured = (
+        scope: { shopId: string; installationGeneration: string; productId: string },
+        signal?: AbortSignal,
+      ) =>
+        eligibilityCache.configured(
+          scope,
+          (abandoned) =>
+            eligibilityReads(abandoned, async () => {
+              const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
+              if (!revision) return false;
+              const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
+              return geometry?.mode === 'required';
+            }),
+          signal,
+        );
+      // One page's products in one request (`productIds`): the same checks and cached answers. A product whose read
+      // fails is left out of `products` (the storefront treats a missing answer as unknown, never as ordinary), so
+      // one bad product cannot hide Customize on the whole page; only when every product fails does the request.
+      // Once the buyer has gone (the request is aborted) no further product starts, and a queued read no other
+      // request shares is skipped. A batch that has gone before any answer ends as cancelled, which is not logged.
+      if (new URL(request.url).searchParams.has('productIds')) {
+        const scope = await input.guest.resolveShopProducts(request, eligibilityCache.shop);
+        if (!scope) return notFound();
+        const { values: products, failures } = await mapSettled(
+          scope.productIds,
+          ELIGIBILITY_READS,
+          request.signal,
+          async (productId) => ({ productId, configured: await configured({ ...scope, productId }, request.signal) }),
+        );
+        if (request.signal.aborted) {
+          if (products.length === 0) throw request.signal.reason;
+          return { products };
+        }
+        if (products.length === 0) throw failures[0] ?? new Error('Eligibility unanswered');
+        if (failures.length > 0)
+          try {
+            input.recordEligibilityFailure?.({
+              ...describeUnexpectedError(failures[0]),
+              failedProducts: failures.length,
+              products: scope.productIds.length,
+            });
+          } catch {
+            /* Diagnostics cannot change the answer. */
+          }
+        return { products };
+      }
       const scope = await input.guest.resolveShop(request, eligibilityCache.shop);
       if (!scope) return notFound();
-      const configured = await eligibilityCache.configured(scope, async () => {
-        const revision = await input.core.acceptedQuotes.getEffective(scope.shopId, scope.productId);
-        if (!revision) return false;
-        const geometry = await revisions.getRevisionGeometry(scope.shopId, revision.config.revisionId);
-        return geometry?.mode === 'required';
-      });
-      return { productId: scope.productId, configured };
+      return { productId: scope.productId, configured: await configured(scope) };
     },
     async config(request: Request) {
       const scope = await proposalStage('tenant', () => input.guest.resolve(request));
@@ -647,7 +746,7 @@ export function createBuyerServices(input: {
     },
     async propose(scope: BuyerScope, body: BuyerDesired) {
       const id = randomUUID(),
-        ports = checkedPorts(scope, body.groups),
+        ports = checkedPorts(scope, body.groups, body.country),
         request = requestFor(scope, body, id);
       // Buyer activity keeps release evidence warm for a later acceptance, off this request's path.
       try {
@@ -662,8 +761,16 @@ export function createBuyerServices(input: {
       await proposalStage('positions', () => validatePositions(scope, body.groups));
       const [prepared, stock] = await Promise.allSettled([
         proposalStage('prepare', () => proposeQuote(request, ports)),
-        proposalStage('availability', () => assertAvailable(scope, body.groups)),
+        proposalStage('availability', () => assertAvailable(scope, body.groups, body.country)),
       ]);
+      // An unsupported country or Market keeps its own explanation (5.1.2): a stock read in that country (#962)
+      // may also deny, and acceptance checks the context before stock too.
+      if (
+        prepared.status === 'rejected' &&
+        prepared.reason instanceof BuyerRejectedError &&
+        prepared.reason.code === 'UNSUPPORTED_MARKET'
+      )
+        throw prepared.reason;
       // Stock denial (sold out, deleted variant) takes precedence, as in acceptance.
       if (stock.status === 'rejected') throw stock.reason;
       if (prepared.status === 'rejected') throw prepared.reason;
@@ -756,7 +863,7 @@ export function createBuyerServices(input: {
       const proposal = await store.getProposal(scope, id, clock(), true);
       if (!proposal || proposal.materialHash !== body.hash) return review();
       const request = { ...(proposal.request as QuoteRequest), idempotencyKey: key },
-        ports = checkedPorts(scope, desired(request));
+        ports = checkedPorts(scope, desired(request), request.country);
       await store.reserveCommand(scope, { ...command, now: clock() });
       const unchanged = (quote: Parameters<QuoteAuthorityPorts['authorization']['issue']>[0]['quote']) => {
         if (+clock() >= +proposal.expiresAt || materialHash(quote) !== proposal.materialHash)
@@ -842,7 +949,7 @@ export function createBuyerServices(input: {
       const parsed = BuyerDesiredGroupsSchema.safeParse(desired(owned.request as QuoteRequest));
       if (!parsed.success) return review();
       const groups = parsed.data;
-      const ports = checkedPorts(scope, groups),
+      const ports = checkedPorts(scope, groups, body.country),
         request = requestFor(
           scope,
           { country: body.country, marketId: body.marketId, capacity: body.capacity, groups },

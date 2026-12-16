@@ -1,6 +1,7 @@
 /** Explicit interaction and dialog transitions for the local placement editor. */
-import { parseDecimalNumber } from '../shared/decimal-input.mts';
+
 import type { PlacementPublicationIssue } from '../islands/selected-product-publication.ts';
+import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import type { EditorPlacement, PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
 
 type PlacementWorkspaceMode =
@@ -58,7 +59,6 @@ export type PlacementWorkspaceEvent =
       distance: string;
     }
   | { type: 'measurement-distance-changed'; value: string }
-  | { type: 'measurement-line-changed'; line: MeasurementLine | null }
   | { type: 'measurement-drawn'; line: MeasurementLine }
   | { type: 'measurement-redraw-requested' }
   | { type: 'measurement-coordinates-toggled'; open: boolean }
@@ -135,16 +135,6 @@ export function placementWorkspaceReducer(
       };
     case 'measurement-distance-changed':
       return mode.kind === 'measuring' ? { mode: { ...mode, distance: event.value, error: null } } : state;
-    case 'measurement-line-changed':
-      return mode.kind === 'measuring'
-        ? {
-            mode: {
-              ...mode,
-              line: event.line ? { a: { ...event.line.a }, b: { ...event.line.b } } : null,
-              error: null,
-            },
-          }
-        : state;
     case 'measurement-drawn':
       return mode.kind === 'measuring'
         ? {

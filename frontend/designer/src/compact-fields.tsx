@@ -1,6 +1,6 @@
-import { useId, useRef } from "preact/hooks";
-import type { ComponentChildren, RefObject } from "preact";
-import { IconX } from "./legacy-icons";
+import type { ComponentChildren, RefObject } from 'preact';
+import { useId, useRef } from 'preact/hooks';
+import { IconX } from './legacy-icons';
 
 interface FloatingSearchProps {
   label: string;
@@ -12,15 +12,7 @@ interface FloatingSearchProps {
   inputRef?: RefObject<HTMLInputElement | null>;
 }
 
-export function FloatingSearch({
-  label,
-  clearLabel,
-  name,
-  value,
-  onChange,
-  controls,
-  inputRef,
-}: FloatingSearchProps) {
+export function FloatingSearch({ label, clearLabel, name, value, onChange, controls, inputRef }: FloatingSearchProps) {
   const id = useId();
   const localRef = useRef<HTMLInputElement>(null);
   const ref = inputRef ?? localRef;
@@ -45,7 +37,7 @@ export function FloatingSearch({
           className="clear-search"
           aria-label={clearLabel}
           onClick={() => {
-            onChange("");
+            onChange('');
             ref.current?.focus();
           }}
         >
@@ -65,24 +57,12 @@ interface FloatingSelectProps {
   className?: string;
 }
 
-export function FloatingSelect({
-  label,
-  name,
-  value,
-  onChange,
-  children,
-  className = "",
-}: FloatingSelectProps) {
+export function FloatingSelect({ label, name, value, onChange, children, className = '' }: FloatingSelectProps) {
   const id = useId();
   return (
     <div className={`floating-select ${className}`}>
       <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        name={name}
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      >
+      <select id={id} name={name} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
         {children}
       </select>
     </div>

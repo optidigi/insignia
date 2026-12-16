@@ -22,7 +22,9 @@
     "calculatingQuote": "Calculando presupuesto…",
     "preparingQuote": "Preparando presupuesto…",
     "openingCart": "Abriendo el carrito…",
-    "viewCart": "Ver carrito"
+    "viewCart": "Ver carrito",
+    "designerTitle": "Personalizar {{productName}}",
+    "designerTitleGeneric": "Personalización"
   },
   "steps": {
     "designSteps": "Pasos de personalización",

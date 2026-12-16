@@ -398,6 +398,44 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable artwork ownership and
       await db.destroy();
     }
   }, 60_000);
+  it('keeps the shop-wide retained-bytes ceiling from uploads older than a day, without counting tombstones', async () => {
+    const db = await openTestDatabase();
+    try {
+      const { shopId } = await ownTestShop(db);
+      // Collected two days ago: outside the 24-hour admission window, still retained.
+      const collected = new Date(+now - 2 * 86_400_000);
+      const seed = (rows: number, bytes: number, state: 'REJECTED' | 'DELETED') =>
+        pool.query(
+          `INSERT INTO artwork_assets(asset_id,shop_id,installation_generation,owner_hash,declared_mime,declared_bytes,state,quarantine_key,original_key,preview_key,collected_at,upload_until,expires_at,owner_kind,rejection)
+           SELECT id,$1,1,CASE WHEN $6='DELETED' THEN NULL ELSE lpad(to_hex(n),64,'0') END,'image/png',$7,$6,'quarantine/'||id,'original/'||id,'preview/'||id,$2,$3,$4,'guest',CASE WHEN $6='REJECTED' THEN 'synthetic' END
+           FROM (SELECT n,gen_random_uuid() id FROM generate_series(1,$5::int) n) g`,
+          [
+            shopId,
+            collected,
+            new Date(+collected + ARTWORK_POLICY.uploadMs),
+            new Date(+collected + ARTWORK_POLICY.retainedMs),
+            rows,
+            state,
+            bytes,
+          ],
+        );
+      const limit = ARTWORK_POLICY.shop.retainedBytes;
+      const rows = limit / ARTWORK_POLICY.maxBytes;
+      expect(Number.isInteger(rows)).toBe(true);
+      // Erased uploads larger than the whole ceiling: they must not count.
+      await seed(rows + 1, ARTWORK_POLICY.maxBytes, 'DELETED');
+      // Retained uploads 20 bytes short of the ceiling.
+      await seed(rows - 1, ARTWORK_POLICY.maxBytes, 'REJECTED');
+      await seed(1, ARTWORK_POLICY.maxBytes - 20, 'REJECTED');
+      const upload = (owner: string) => store.create({ ...record(shopId), ownerHash: owner.repeat(64) });
+      await expect(upload('1')).resolves.toMatchObject({ declaredBytes: 10 });
+      // Reaching the ceiling exactly is still admitted; the next upload would pass it.
+      await expect(upload('2')).resolves.toMatchObject({ declaredBytes: 10 });
+      await expect(upload('3')).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+    } finally {
+      await db.destroy();
+    }
+  }, 60_000);
   it('re-sweeps tombstones within the bounded late-write window without restoring owner identity', async () => {
     const db = await openTestDatabase();
     try {

@@ -2,7 +2,7 @@ import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quot
 import { cartJournal } from '../buyer.ts';
 import { createAjaxCartAdapter } from '../cart.ts';
 import { createDesignerFrame } from './frame-host.ts';
-import type { createDesignerModal } from './modal';
+import { type createDesignerModal, prepareDesignerLanguage } from './modal';
 /**
  * Missing editable facts do not create a dummy catalogue or quote. Only observed cart removal is available.
  * `unsupported`: the storefront context is one Insignia does not serve, which the view says at once.
@@ -21,6 +21,7 @@ export async function mountUnavailableDesigner(input: {
   isCurrent(): boolean;
 }) {
   const cart = createAjaxCartAdapter({ root: input.cartRoot, journal: cartJournal(input.storage, input.cartRoot) });
+  await prepareDesignerLanguage(input.locale);
   let canRemoveAll = false;
   try {
     canRemoveAll = (await cart.read()).customized.length > 0;

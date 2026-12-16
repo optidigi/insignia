@@ -12,8 +12,7 @@ import { type AutomaticFunctionResult, ensureStoreFunctions } from './function-a
  * publish can turn blocking on (spec §6.2); `interrupted` when creating or promoting stopped part-way and the
  * next publish resumes from the store; `unavailable` when only the owner can resolve it. */
 export type StoreFunctions =
-  | { status: 'ready' | 'unavailable' | 'interrupted' }
-  | { status: 'preparing'; readyAt: string };
+  { status: 'ready' | 'unavailable' | 'interrupted' } | { status: 'preparing'; readyAt: string };
 
 type Credentials = Parameters<typeof createPublicationAdminHttpTransport>[0]['credentials'];
 type Grant = Readonly<{ shop: string; accessToken: string; expiresAtMs: number }>;

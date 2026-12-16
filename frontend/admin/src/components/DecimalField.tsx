@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { canonicalDecimalText } from '../shared/decimal-input.mts';
 import { canonicalPriceText } from '../methods/method-workflow-prices.mts';
+import { canonicalDecimalText } from '../shared/decimal-input.mts';
 
 type TextFieldProps = ComponentProps<'s-text-field'>;
 type Props = Omit<TextFieldProps, 'value' | 'onInput' | 'onChange' | 'ref'> & {

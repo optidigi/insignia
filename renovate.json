@@ -25,7 +25,7 @@
       "description": "The worker image test starts the same PostgreSQL image as the CI database jobs; scripts/ci/status-docs.test.mts requires one pin",
       "managerFilePatterns": ["/^scripts/worker/image-runtime\\.test\\.mts$/"],
       "matchStrings": [
-        "'(?<depName>docker\\.io/library/postgres):(?<currentValue>[^@']+)@(?<currentDigest>sha256:[a-f0-9]{64})'"
+        "'(?<depName>public\\.ecr\\.aws/docker/library/postgres):(?<currentValue>[^@']+)@(?<currentDigest>sha256:[a-f0-9]{64})'"
       ],
       "datasourceTemplate": "docker"
     }
@@ -36,6 +36,24 @@
   },
   "packageRules": [
     {
+      "description": "Use Docker Hub timestamps for the release-age gate; CI pulls the proposed digest from ECR Public",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["public.ecr.aws/docker/library/postgres"],
+      "overridePackageName": "docker.io/library/postgres"
+    },
+    {
+      "description": "Use Docker Hub timestamps for the release-age gate; CI pulls the proposed digest from ECR Public",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["public.ecr.aws/nginx/nginx-unprivileged"],
+      "overridePackageName": "docker.io/nginxinc/nginx-unprivileged"
+    },
+    {
+      "description": "Use Docker Hub timestamps for the release-age gate; CI pulls the proposed digest from ECR Public",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["public.ecr.aws/docker/library/node"],
+      "overridePackageName": "docker.io/library/node"
+    },
+    {
       "description": "Group active container image updates",
       "matchDatasources": ["docker"],
       "matchManagers": ["dockerfile", "docker-compose", "github-actions", "custom.regex"],
@@ -44,7 +62,7 @@
     },
     {
       "description": "One Node runtime PR moves every pin scripts/ci/node-runtime-pins.test.mts compares with .node-version: .node-version, engines, image bases and the packaged constants",
-      "matchDepNames": ["node"],
+      "matchDepNames": ["node", "public.ecr.aws/docker/library/node"],
       "matchManagers": ["nodenv", "npm", "dockerfile", "custom.regex"],
       "groupName": "node runtime",
       "groupSlug": "node-runtime",
@@ -52,7 +70,7 @@
     },
     {
       "description": "A Node major changes the runtime for every image and the packaged verifier; it opens as its own PR, waits for approval on the Dependency Dashboard and never auto-merges",
-      "matchDepNames": ["node"],
+      "matchDepNames": ["node", "public.ecr.aws/docker/library/node"],
       "matchManagers": ["nodenv", "npm", "dockerfile", "custom.regex"],
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true,

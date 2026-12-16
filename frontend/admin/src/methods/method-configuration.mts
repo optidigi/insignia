@@ -13,7 +13,9 @@ const methodConfigurationSchema = z.object({
   productIds: z.array(z.string()),
   tags: z.array(z.string()),
   tagMatch: z.enum(['any', 'all']),
-  translations: z.record(z.string(), z.object({ name: z.string().optional(), explanation: z.string().optional() })).optional(),
+  translations: z
+    .record(z.string(), z.object({ name: z.string().optional(), explanation: z.string().optional() }))
+    .optional(),
 });
 export const methodProductSchema = z.object({
   id: z.string(),

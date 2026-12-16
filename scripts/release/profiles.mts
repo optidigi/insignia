@@ -111,6 +111,12 @@ import productionStaging8Binding from '../../deployment/m5-runtime/prod-staging8
 import productionStaging9Binding from '../../deployment/m5-runtime/prod-staging9-3b5f199e-20261214-release-binding.json' with {
   type: 'json',
 };
+import productionStaging10Binding from '../../deployment/m5-runtime/prod-staging10-bc27d511-20261215-release-binding.json' with {
+  type: 'json',
+};
+import productionStaging11Binding from '../../deployment/m5-runtime/prod-staging11-f6b20fe9-20261216-release-binding.json' with {
+  type: 'json',
+};
 import refreshCandidate from '../../deployment/m5-runtime/selected-refresh-release-binding.json' with { type: 'json' };
 import selectedCandidate from '../../deployment/m5-runtime/selected-ui-release-binding.json' with { type: 'json' };
 import proxyCandidate from '../../deployment/m8-journey/app-proxy-release-binding.json' with { type: 'json' };
@@ -370,7 +376,27 @@ export const FUNCTION_BUILDS = {
 export const CURRENT_FUNCTION_BUILD = apiVersion202610Functions;
 
 const profiles = {
-  /** Inactive production version `prod-staging9-3b5f199e-20261214`, created 14 December 2026 from the Staging 9
+  /** Inactive production Staging 11 uses the f6b20fe9 theme build. Shopify retained all 16 registrations
+   * and the 15 non-theme configurations from production Staging 10. */
+  'prod-staging11-f6b20fe9-20261216': {
+    versionId: productionStaging11Binding.versionId,
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: productionStaging8Functions,
+    app: PRODUCTION_APP,
+  },
+  /** Inactive production version `prod-staging10-bc27d511-20261215`, created 15 December 2026 from the Staging 10
+   * theme build (main bc27d511: #1022 US spelling, Designer frame title, batched eligibility, per-language Designer
+   * chunks) with the required scope `unauthenticated_read_product_listings` (#962). App Management readback found the
+   * same 16 modules and registrations as prod-staging9-3b5f199e-20261214 with only the theme extension and the app
+   * access scopes changed; the Function modules keep their IDs and configuration, so the profile reuses that Function
+   * build. The grants are unchanged too: the new scope is in the collector's OPTIONAL_GRANTS. */
+  'prod-staging10-bc27d511-20261215': {
+    versionId: productionStaging10Binding.versionId,
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: productionStaging8Functions,
+    app: PRODUCTION_APP,
+  },
+  /** Production version `prod-staging9-3b5f199e-20261214`, created 14 December 2026 from the Staging 9
    * theme build (main 3b5f199e: #995 Designer review rows and stepper wording, #1003 too-large-to-check artwork copy,
    * #1005 later embed start and clean-cart skip). App Management readback found the same 16 modules and registrations
    * as prod-staging8-959c9972-20261214 with only the theme extension changed; the Function modules keep their IDs and
@@ -418,6 +444,28 @@ const profiles = {
     grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
     functions: productionStaging5Functions,
     app: PRODUCTION_APP,
+  },
+  /** Insignia Staging version `insignia-staging-11-f6b20fe9`, created inactive on 16 December 2026 from the main
+   * f6b20fe9 CI theme build. App Management readback found the same 16 registrations and all 15 non-theme
+   * modules as Staging 10 (moduleHash 2130adf4fcd8fd8a26ccde5bd5ef415b0c805c0f9046e489f7dda3ecb7d21151). */
+  'staging-insignia-staging-11-f6b20fe9': {
+    versionId: '1299179339777',
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: apiVersion202610Functions,
+    app: SHOPIFY_APPS.staging,
+  },
+  /** Insignia Staging version `insignia-staging-10-bc27d511`, created 15 December 2026 from the main bc27d511 CI
+   * theme build (#1022 US spelling, Designer frame title, batched eligibility, per-language Designer chunks) with the
+   * required scope `unauthenticated_read_product_listings` (#962). App Management readback (moduleHash
+   * f0dbf5fda10635edf72eb0901cbd118de1182840a69affadfc7a64f526d0bd35) found the same 16 modules and registrations as
+   * insignia-staging-9 with only the theme extension and the app access scopes changed. The Function modules keep their
+   * IDs and configuration, so the Function build is unchanged. The grants are unchanged too: the new scope is in the
+   * collector's OPTIONAL_GRANTS, so a store keeps verifying before and after its staff accept it. */
+  'staging-insignia-staging-10-bc27d511': {
+    versionId: '1296666296321',
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: apiVersion202610Functions,
+    app: SHOPIFY_APPS.staging,
   },
   /** Insignia Staging version `insignia-staging-9-3b5f199e`, created 14 December 2026 from the main 3b5f199e CI
    * theme build (#995 Designer review rows and stepper wording, #1003 too-large-to-check artwork copy, #1005 later

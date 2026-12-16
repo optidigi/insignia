@@ -1,14 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { createArtworkGuestAuthority } from '../src/server/artwork/guest.ts';
 import { createEligibilityCache, ELIGIBILITY_CACHE_MS } from '../src/server/buyer/eligibility-cache.ts';
+import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createBuyerServices } from '../src/server/buyer/service.ts';
 import { coreFixture, effectiveRevision } from './http-fixtures.mts';
 
 const START = Date.parse('2026-12-14T12:00:00Z');
 
-/** The real guest authority and buyer service over counted repository reads; only the clock is faked. */
-function storefront() {
+function readGate() {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait: () => held, release };
+}
+
+/** The real guest authority and buyer service over counted repository reads and a fixed clock. */
+function storefront(waitForEffectiveRead?: () => Promise<void>) {
   const state = {
     now: START,
     active: true,
@@ -17,8 +27,14 @@ function storefront() {
     published: new Map<string, string>(),
     /** Revision ids whose geometry is in required mode. */
     required: new Set<string>(),
+    /** Products whose effective publication read throws (a broken row, a lost connection). */
+    failing: new Set<string>(),
   };
+  /** What the service logged about products left out of a batch. */
+  const recorded: unknown[] = [];
   const reads = { proxy: 0, shop: 0, installation: 0, effective: 0, geometry: 0 };
+  /** Effective publication reads in flight, and the most at once. */
+  const flight = { open: 0, peak: 0 };
   const core = coreFixture({
     tenants: {
       getShopByDomain: async (shopDomain: string) => {
@@ -35,6 +51,13 @@ function storefront() {
     acceptedQuotes: {
       getEffective: async (shopId: string, productId: string) => {
         reads.effective++;
+        flight.peak = Math.max(flight.peak, ++flight.open);
+        try {
+          if (waitForEffectiveRead) await waitForEffectiveRead();
+        } finally {
+          flight.open--;
+        }
+        if (state.failing.has(productId)) throw new TypeError(`effective read failed for ${productId}`);
         assert.equal(shopId, 'tenant');
         const revisionId = state.active ? state.published.get(productId) : undefined;
         if (!revisionId) return null;
@@ -73,6 +96,7 @@ function storefront() {
       throw new Error('Eligibility makes no catalogue read');
     },
     clock: () => new Date(state.now),
+    recordEligibilityFailure: (failure) => recorded.push(failure),
   });
   const eligibility = (productId: string, extra = '', shop = 'alpha.myshopify.com', signature = 'valid') =>
     service.eligibility(
@@ -80,11 +104,29 @@ function storefront() {
         `https://app.invalid/v1/eligibility?productId=${productId}&shop=${shop}&signature=${signature}${extra}`,
       ),
     );
+  /** One batched request for a page's products (`productIds`, comma-separated); `query` replaces the list. */
+  const batch = async (
+    productIds: string[],
+    extra = '',
+    shop = 'alpha.myshopify.com',
+    signature = 'valid',
+    signal?: AbortSignal,
+  ) =>
+    (await service.eligibility(
+      new Request(
+        `https://app.invalid/v1/eligibility?productIds=${productIds.join(',')}&shop=${shop}&signature=${signature}${extra}`,
+        signal ? { signal } : {},
+      ),
+    )) as { products: { productId: string; configured: boolean }[] };
+  const query = (search: string) =>
+    service.eligibility(
+      new Request(`https://app.invalid/v1/eligibility?${search}&shop=alpha.myshopify.com&signature=valid`),
+    );
   const publish = (productId: string, revisionId: string) => {
     state.published.set(productId, revisionId);
     state.required.add(revisionId);
   };
-  return { state, reads, eligibility, publish };
+  return { state, reads, flight, recorded, service, eligibility, batch, query, publish };
 }
 
 const dbReads = (reads: ReturnType<typeof storefront>['reads']) =>
@@ -110,6 +152,202 @@ test('a 24-card collection page reads the shop once and each product once; a rep
   s.state.now += ELIGIBILITY_CACHE_MS - 1;
   assert.deepEqual(await page(), first);
   assert.deepEqual(s.reads, { proxy: 48, shop: 1, installation: 1, effective: 24, geometry: 3 });
+});
+
+test('a 24-card collection page asks once: one request, the shop read once and each product once', async () => {
+  const s = storefront();
+  const products = Array.from({ length: 24 }, (_, i) => String(1001 + i));
+  s.publish('1001', 'rev-a');
+  s.publish('1005', 'rev-b');
+  s.publish('1010', 'rev-c');
+  const first = await s.batch(products);
+  assert.deepEqual(
+    first,
+    {
+      products: products.map((productId) => ({
+        productId,
+        configured: ['1001', '1005', '1010'].includes(productId),
+      })),
+    },
+    'every product, in the order asked',
+  );
+  assert.deepEqual(s.reads, { proxy: 1, shop: 1, installation: 1, effective: 24, geometry: 3 });
+  // Another visitor within 5 s: one signature check, no database read.
+  s.state.now += ELIGIBILITY_CACHE_MS - 1;
+  assert.deepEqual(await s.batch(products), first);
+  assert.deepEqual(s.reads, { proxy: 2, shop: 1, installation: 1, effective: 24, geometry: 3 });
+  // A single-product request (an older theme entry) shares the same answers.
+  assert.deepEqual(await s.eligibility('1005'), { productId: '1005', configured: true });
+  assert.equal(s.reads.effective, 24);
+  // After 5 s a batch reads again, so a publish or unpublish reaches it as it reaches a single request.
+  s.state.published.delete('1001');
+  s.state.now += 1;
+  assert.equal((await s.batch(['1001'])).products[0]?.configured, false);
+});
+
+test('a batch is answered only as a whole, under the same checks as one product', async () => {
+  const s = storefront();
+  s.publish('123', 'rev-1');
+  const fifty = Array.from({ length: 50 }, (_, i) => String(i + 1));
+  assert.equal((await s.batch(fifty)).products.length, 50, '50 products is the bound');
+  const shopReads = s.reads.shop;
+  for (const search of [
+    `productIds=${[...fifty, '51'].join(',')}`,
+    'productIds=',
+    'productIds=123,',
+    'productIds=123,abc',
+    'productIds=0',
+    'productIds=123,123',
+    'productIds=123&productIds=456',
+    'productIds=123&productId=123',
+    'productIds=123%2B1',
+  ])
+    await assert.rejects(s.query(search), /NOT_FOUND/, search);
+  assert.equal(s.reads.shop, shopReads, 'a malformed list costs no shop read');
+  await assert.rejects(s.batch(['123'], '', 'alpha.myshopify.com', 'forged'), /NOT_FOUND/, 'unsigned');
+  await assert.rejects(s.batch(['123'], '', 'beta.myshopify.com'), /NOT_FOUND/, 'unknown shop');
+  s.state.active = false;
+  s.state.now += ELIGIBILITY_CACHE_MS;
+  await assert.rejects(s.batch(['123']), /NOT_FOUND/, 'inactive installation');
+  await assert.rejects(
+    s.service.eligibility(
+      new Request('https://app.invalid/v1/eligibility?productIds=123&shop=alpha.myshopify.com&signature=valid', {
+        method: 'POST',
+      }),
+    ),
+    /NOT_FOUND/,
+  );
+});
+
+test('eligibility reads run at most four at a time across all requests, so pages cannot take the pool', async () => {
+  const s = storefront(setImmediate);
+  const answer = await s.batch(Array.from({ length: 12 }, (_, i) => String(i + 1)));
+  assert.equal(answer.products.length, 12);
+  assert.equal(s.flight.peak, 4);
+  // Three pages at once and a version 9 theme asking product by product share the same four reads.
+  s.flight.peak = 0;
+  const pages = await Promise.all([
+    ...[100, 200, 300].map((base) => s.batch(Array.from({ length: 12 }, (_, i) => String(base + i)))),
+    ...Array.from({ length: 8 }, (_, i) => s.eligibility(String(400 + i))),
+  ]);
+  assert.equal(pages.length, 11);
+  assert.equal(s.flight.peak, 4);
+});
+
+test('a product whose read fails is left out of the batch; the others still answer', async () => {
+  const s = storefront();
+  s.publish('1001', 'rev-a');
+  s.publish('1004', 'rev-b');
+  s.state.failing.add('1003');
+  const products = ['1001', '1002', '1003', '1004', '1005'];
+  assert.deepEqual((await s.batch(products)).products, [
+    { productId: '1001', configured: true },
+    { productId: '1002', configured: false },
+    { productId: '1004', configured: true },
+    { productId: '1005', configured: false },
+  ]);
+  // Logged once for the request, with the error class and counts only: no shop or product id.
+  assert.equal(s.recorded.length, 1);
+  const [failure] = s.recorded as Record<string, unknown>[];
+  assert.equal(failure?.errorClass, 'TypeError');
+  assert.equal(failure?.failedProducts, 1);
+  assert.equal(failure?.products, 5);
+  assert.doesNotMatch(JSON.stringify(s.recorded), /1003|tenant|alpha/);
+  // A failure is never cached: the next page view reads that product again, and only that product.
+  s.state.failing.clear();
+  const effective = s.reads.effective;
+  assert.equal((await s.batch(products)).products.length, 5);
+  assert.equal(s.reads.effective, effective + 1);
+  assert.equal(s.recorded.length, 1);
+});
+
+test('a batch fails only when every product fails', async () => {
+  const s = storefront();
+  for (const id of ['1', '2', '3']) s.state.failing.add(id);
+  await assert.rejects(s.batch(['1', '2', '3']), TypeError);
+  assert.equal(s.recorded.length, 0, 'the request failure is logged by the route, not as left-out products');
+});
+
+test('a batch starts no further reads once the buyer has gone', async () => {
+  const gate = readGate();
+  const s = storefront(gate.wait);
+  const gone = new AbortController();
+  const answer = s.batch(
+    Array.from({ length: 12 }, (_, i) => String(i + 1)),
+    '',
+    'alpha.myshopify.com',
+    'valid',
+    gone.signal,
+  );
+  // Let the promise-only shop lookup and request setup finish while the product reads are held.
+  await setImmediate();
+  const openAtAbort = s.flight.open;
+  gone.abort();
+  gate.release();
+  const result = await answer;
+  assert.equal(openAtAbort, 4);
+  assert.equal(result.products.length, 4, 'reads already under way still answer');
+  assert.equal(s.reads.effective, 4);
+});
+
+test('a queued read is skipped once every request asking for it has gone, and kept while one still asks', async () => {
+  const gate = readGate();
+  const s = storefront(gate.wait);
+  const page = (from: number, signal?: AbortSignal) =>
+    s.batch(
+      Array.from({ length: 4 }, (_, i) => String(from + i)),
+      '',
+      'alpha.myshopify.com',
+      'valid',
+      signal,
+    );
+  // A first page holds all four read slots; a second page's four reads wait for them.
+  const first = page(100);
+  const gone = new AbortController();
+  const second = page(200, gone.signal);
+  // A third page shares one of the second page's products and stays.
+  const third = s.batch(['203'], '', 'alpha.myshopify.com', 'valid');
+  // Drain the promise-only request setup so both pages join the queued read for 203.
+  // The first page keeps all four slots until the test releases them.
+  await setImmediate();
+  const openAtAbort = s.flight.open;
+  gone.abort();
+  gate.release();
+  const [firstResult, secondResult, thirdResult] = await Promise.all([first, second, third]);
+  assert.equal(openAtAbort, 4);
+  assert.equal(firstResult.products.length, 4);
+  // The gone page answers only what a staying request still read for it.
+  assert.deepEqual(secondResult.products, [{ productId: '203', configured: false }]);
+  assert.deepEqual(thirdResult.products, [{ productId: '203', configured: false }]);
+  // The first page's four reads and the shared 203; 200, 201 and 202 were skipped.
+  assert.equal(s.reads.effective, 5);
+  // The next page reads the three abandoned products afresh and reuses the answer for 203.
+  for (const productId of ['200', '201', '202']) s.publish(productId, `rev-${productId}`);
+  assert.deepEqual((await page(200)).products, [
+    { productId: '200', configured: true },
+    { productId: '201', configured: true },
+    { productId: '202', configured: true },
+    { productId: '203', configured: false },
+  ]);
+  assert.equal(s.reads.effective, 8);
+});
+
+test('a batch whose buyer has gone before any answer ends as cancelled, and is not logged', async () => {
+  const s = storefront();
+  const logged: string[] = [];
+  const gone = new AbortController();
+  gone.abort();
+  const response = await handleBuyerRequest(
+    new Request('https://app.invalid/v1/eligibility?productIds=1,2&shop=alpha.myshopify.com&signature=valid', {
+      signal: gone.signal,
+    }),
+    s.service,
+    'eligibility',
+    (_value, level) => logged.push(level),
+  );
+  assert.equal(response.status, 499);
+  assert.deepEqual(logged, []);
+  assert.equal(s.reads.effective, 0, 'no product read starts');
 });
 
 test('a publish clears a cached "not configured" within 5 s, and an unpublish a cached "configured"', async () => {

@@ -3,10 +3,7 @@ import { parsePrice } from '../methods/method-workflow-prices.mts';
 import type { EditorMethod, EditorPlacement } from './placement-workflow-model.mts';
 
 type PlacementMethodChanges = Pick<EditorPlacement, 'methodIds' | 'sizes'>;
-type PlacementMethodManagerScreen =
-  | { kind: 'methods' }
-  | { kind: 'prices'; methodId: string }
-  | { kind: 'create' };
+type PlacementMethodManagerScreen = { kind: 'methods' } | { kind: 'prices'; methodId: string } | { kind: 'create' };
 
 export type PlacementMethodCatalog =
   | { kind: 'ready'; attempt: number; requestId: number }

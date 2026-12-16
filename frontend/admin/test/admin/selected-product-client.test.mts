@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSelectedProductClient, SelectedProductPublicationBlocked } from '../../src/islands/selected-product-client.ts';
 import { MerchantDraftSchema, SelectedProductSetupSchema } from '@insignia/contracts';
+import {
+  createSelectedProductClient,
+  SelectedProductPublicationBlocked,
+} from '../../src/islands/selected-product-client.ts';
 import { isUnansweredRequest } from '../../src/shared/admin-request.ts';
 
 const product = { id: 'gid://shopify/Product/111', title: 'T-shirt', status: 'ACTIVE', imageUrl: null, variants: [] };
@@ -159,13 +162,30 @@ test('confirmed draft saves blocked by publication eligibility do not claim inhe
   const f = fixture();
   let saved = false;
   let publications = 0;
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, newKey: () => key,
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => key,
     request: async (path, init) => {
       if (path.endsWith('preferences')) return preferences;
-      if (init?.method === 'PUT') { saved = true; return { kind: 'saved', draftVersion: '2' }; }
-      if (init) { publications++; throw new Error('Publication must remain blocked'); }
+      if (init?.method === 'PUT') {
+        saved = true;
+        return { kind: 'saved', draftVersion: '2' };
+      }
+      if (init) {
+        publications++;
+        throw new Error('Publication must remain blocked');
+      }
       const view = configView(saved ? '2' : '1');
-      return saved ? { ...view, config: { ...view.config, publishEligibility: { allowed: false, reason: 'Subscription verification unavailable' } } } : view;
+      return saved
+        ? {
+            ...view,
+            config: {
+              ...view.config,
+              publishEligibility: { allowed: false, reason: 'Subscription verification unavailable' },
+            },
+          }
+        : view;
     },
   });
   await client.load();
@@ -522,33 +542,33 @@ test('a publication validation rejection is durably fenced before local custody 
 // merchant chooses this product for Free, changes the setup or upgrades.
 const planRefusals = ['FREE_PRODUCT_TAKEN', 'PLAN_FEATURE_REQUIRED', 'LOGO_LATER_PLAN_REQUIRED'];
 for (const code of ['PUBLICATION_UNAVAILABLE', 'STORE_PREPARING', 'STORE_SETUP_INTERRUPTED', ...planRefusals])
-test(`a definite first publish refusal (${code}) stays actionable when reconciliation is unavailable`, async () => {
-  const f = fixture();
-  let saved = false;
-  const refusal = Object.assign(new Error('The Shopify product needs support'), {
-    status: 422,
-    code,
-    noEffect: true,
+  test(`a definite first publish refusal (${code}) stays actionable when reconciliation is unavailable`, async () => {
+    const f = fixture();
+    let saved = false;
+    const refusal = Object.assign(new Error('The Shopify product needs support'), {
+      status: 422,
+      code,
+      noEffect: true,
+    });
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      newKey: () => key,
+      request: async (path, init) => {
+        if (path.endsWith('preferences')) return preferences;
+        if (init?.method === 'PUT') {
+          saved = true;
+          return { kind: 'saved', draftVersion: '2' };
+        }
+        if (init && JSON.parse(String(init.body)).action === 'reconcile') throw new Error('Reconciliation unavailable');
+        if (init) throw refusal;
+        return configView(saved ? '2' : '1');
+      },
+    });
+    await client.load();
+    await assert.rejects(client.publish(setup), (error) => error === refusal);
+    assert.equal(client.hasPending(), false);
   });
-  const client = createSelectedProductClient({
-    productId: product.id,
-    storage: f.storage,
-    newKey: () => key,
-    request: async (path, init) => {
-      if (path.endsWith('preferences')) return preferences;
-      if (init?.method === 'PUT') {
-        saved = true;
-        return { kind: 'saved', draftVersion: '2' };
-      }
-      if (init && JSON.parse(String(init.body)).action === 'reconcile') throw new Error('Reconciliation unavailable');
-      if (init) throw refusal;
-      return configView(saved ? '2' : '1');
-    },
-  });
-  await client.load();
-  await assert.rejects(client.publish(setup), (error) => error === refusal);
-  assert.equal(client.hasPending(), false);
-});
 
 // After the command recorded a revision, a later eligibility check refuses without `noEffect`: that publish may have
 // had an effect, so its custody stays until reconciliation settles it.
@@ -812,7 +832,12 @@ function scriptedSaves(writes: ('lose' | 'reject' | 'ok')[], fence: 'ok' | 'down
 test('a first save the server rejects with a 422 leaves no pending write, even when its fence cannot be sent', async () => {
   const f = fixture();
   const server = scriptedSaves(['reject'], 'down');
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   await assert.rejects(client.save(setup), { status: 422, code: 'SETUP_SIZE_INVALID' });
   assert.equal(client.hasPending(), false, 'The rejected request is final; a corrected save is a new request');
@@ -822,7 +847,12 @@ test('after a 422 the corrected save is a new request with its own key', async (
   const f = fixture();
   const server = scriptedSaves(['reject', 'ok'], 'ok');
   const keys = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => keys.shift()! });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => keys.shift()!,
+  });
   await client.load();
   await assert.rejects(client.save(setup), { status: 422 });
   assert.equal(client.hasPending(), false);
@@ -837,7 +867,12 @@ test('after a 422 the corrected save is a new request with its own key', async (
 test('a lost reply (503) keeps the write pending for Retry; a later 422 for that retry closes it once the fence is recorded', async () => {
   const f = fixture();
   const server = scriptedSaves(['lose', 'reject'], 'ok');
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   await assert.rejects(client.save(setup), { status: 503 });
   assert.equal(client.hasPending(), true, 'An unconfirmed write stays in custody for Retry');
@@ -848,7 +883,12 @@ test('a lost reply (503) keeps the write pending for Retry; a later 422 for that
 test('a 422 for a retried write whose fence cannot be sent keeps the original identity in custody', async () => {
   const f = fixture();
   const server = scriptedSaves(['lose', 'reject'], 'down');
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   await assert.rejects(client.save(setup), { status: 503 });
   await assert.rejects(client.retry(), { status: 422 });
@@ -1071,7 +1111,10 @@ function firstSave(created: 'versioned' | 'legacy', saves: ('reject' | 'ok')[] =
   const createHeaders: (string | null)[] = [];
   let exists = false;
   let version = '1';
-  const createdDraft = { ...draft, geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', variantImages: [], placements: [] }], steps: [] } };
+  const createdDraft = {
+    ...draft,
+    geometry: { version: 'm5-geometry-v1', views: [{ id: 'front', variantImages: [], placements: [] }], steps: [] },
+  };
   const request = async (path: string, init?: RequestInit) => {
     if (path.endsWith('preferences')) {
       sent.push('GET preferences');
@@ -1109,7 +1152,12 @@ function firstSave(created: 'versioned' | 'legacy', saves: ('reject' | 'ok')[] =
 test('#713: a first save sends its create answer straight to the save, with no editor read in between', async () => {
   const f = fixture();
   const server = firstSave('versioned');
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   server.sent.length = 0;
   const view = await client.save(setup);
@@ -1136,7 +1184,12 @@ test('#713: a readback that shows another configuration or installation than cre
         return { ...answer, config: { ...(answer as { config: object }).config, ...changed } };
       return answer;
     };
-    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request, newKey: () => key });
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      request,
+      newKey: () => key,
+    });
     await client.load();
     await assert.rejects(client.save(setup), /Product installation changed/);
     await assert.rejects(client.load(), /no longer available/);
@@ -1146,7 +1199,12 @@ test('#713: a readback that shows another configuration or installation than cre
 test('#713: a create answer from an older receipt still reads the created configuration before saving', async () => {
   const f = fixture();
   const server = firstSave('legacy');
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   server.sent.length = 0;
   await client.save(setup);
@@ -1158,7 +1216,12 @@ test('#713: when the first save after a create is rejected, the next save saves 
   const f = fixture();
   const server = firstSave('versioned', ['reject', 'ok']);
   const keys = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => keys.shift()! });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => keys.shift()!,
+  });
   await client.load();
   await assert.rejects(client.save(setup), { status: 422 });
   server.sent.length = 0;
@@ -1203,7 +1266,12 @@ test('#713: a repeat save sends the save first, with no preferences read before 
   const f = fixture();
   const server = repeatSave();
   const keys = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'];
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => keys.shift()! });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => keys.shift()!,
+  });
   await client.load();
   assert.deepEqual(server.sent, ['GET preferences', 'GET config']);
   server.sent.length = 0;
@@ -1217,7 +1285,12 @@ test('#713: a repeat save sends the save first, with no preferences read before 
 test('#713: without edit permission at load, or as a later status read observed, a save sends nothing', async () => {
   const f = fixture();
   const readOnly = repeatSave({ canEdit: false });
-  const blocked = createSelectedProductClient({ productId: product.id, storage: f.storage, request: readOnly.request, newKey: () => key });
+  const blocked = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: readOnly.request,
+    newKey: () => key,
+  });
   await blocked.load();
   readOnly.sent.length = 0;
   await assert.rejects(blocked.save(setup), /Edit permission required/);
@@ -1225,7 +1298,12 @@ test('#713: without edit permission at load, or as a later status read observed,
   assert.equal(blocked.hasPending(), false);
 
   const server = repeatSave();
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   server.revoke();
   await client.peek();
@@ -1254,7 +1332,9 @@ for (const status of [401, 403] as const)
     await assert.rejects(client.save(setup), { status });
     assert.deepEqual(server.sent, ['PUT save']);
     assert.equal(cleared, 1);
-    const marker = JSON.parse(f.storage.getItem(`insignia:selected-product-write:v1:${preferences.shop}:${product.id}`)!);
+    const marker = JSON.parse(
+      f.storage.getItem(`insignia:selected-product-write:v1:${preferences.shop}:${product.id}`)!,
+    );
     assert.equal(marker.requiresReconciliation, true);
     assert.equal(marker.key, key);
     assert.equal('setup' in marker, false);
@@ -1345,8 +1425,20 @@ function session(server: ReturnType<typeof scriptedSession>, storage = fixture()
 
 const permissionCases: [string, Parameters<typeof scriptedSession>[0], boolean, string[], string[]][] = [
   ['a save', { save: ['permission'] }, true, ['PUT save', 'GET preferences'], ['PUT save', 'GET config']],
-  ['a first save (create)', { create: ['permission'] }, false, ['POST create', 'GET preferences'], ['POST create', 'PUT save', 'GET config']],
-  ['the save after a create', { save: ['permission'] }, false, ['POST create', 'PUT save', 'GET config', 'GET preferences'], ['PUT save', 'GET config']],
+  [
+    'a first save (create)',
+    { create: ['permission'] },
+    false,
+    ['POST create', 'GET preferences'],
+    ['POST create', 'PUT save', 'GET config'],
+  ],
+  [
+    'the save after a create',
+    { save: ['permission'] },
+    false,
+    ['POST create', 'PUT save', 'GET config', 'GET preferences'],
+    ['PUT save', 'GET config'],
+  ],
 ];
 for (const [label, script, configured, sent, resent] of permissionCases)
   test(`#713: ${label} refused for lost edit permission keeps the editor and its draft, with no custody`, async () => {
@@ -1437,7 +1529,7 @@ test('#713: an authority 403 on a save still disposes the editor and keeps only 
 
 test('#713: a permission refusal re-verifies authority once, and a changed authority disposes the editor', async () => {
   const server = scriptedSession({ save: ['permission'] });
-  const { client, events, storage } = session(server);
+  const { client, events } = session(server);
   await client.load();
   server.changeAuthority();
   server.sent.length = 0;
@@ -1561,7 +1653,13 @@ function firstPublish(stored: (sent: ReturnType<typeof SelectedProductSetupSchem
     sent.push(`${init.method} ${body.action}`);
     if (body.action === 'create') {
       exists = true;
-      return { kind: 'created', configId: 'config-1', draftVersion: '1', installationGeneration: '1', draft: createdDraft };
+      return {
+        kind: 'created',
+        configId: 'config-1',
+        draftVersion: '1',
+        installationGeneration: '1',
+        draft: createdDraft,
+      };
     }
     if (body.action === 'save') {
       selectedSetup = stored(SelectedProductSetupSchema.parse(MerchantDraftSchema.parse(body.draft).selectedSetup));
@@ -1577,7 +1675,12 @@ function firstPublish(stored: (sent: ReturnType<typeof SelectedProductSetupSchem
 test('#914: publishing a new unsaved setup saves and publishes it in one request, though the save fills the Method from its binding', async () => {
   const f = fixture();
   const server = firstPublish(() => reconciledLibrarySetup());
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   const view = await client.publish(newLibrarySetup);
   assert.deepEqual(server.sent, ['POST create', 'PUT save', 'POST publish']);
@@ -1600,7 +1703,12 @@ test('#914: a first publish whose save changed an inherited default still stops 
       stored.product.views[0]!.placements[0]!.sizes[0]!.prices[libraryMethodId] = '4.00';
       return stored;
     });
-    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      request: server.request,
+      newKey: () => key,
+    });
     await client.load();
     await assert.rejects(client.publish(newLibrarySetup), /Inherited defaults changed/);
     assert.deepEqual(server.sent, ['POST create', 'PUT save']);
@@ -1617,7 +1725,12 @@ test('#914: a value the editor sent and the save replaced from the binding still
     else if (sent === 'translations') sentSetup.product.methods[0]!.translations = { nl: { name: 'Bedrukking' } };
     else sentSetup.product.methods[0]!.explanation = 'Mine';
     const server = firstPublish(() => reconciledLibrarySetup());
-    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      request: server.request,
+      newKey: () => key,
+    });
     await client.load();
     await assert.rejects(client.publish(sentSetup), /Inherited defaults changed/);
     assert.deepEqual(server.sent, ['POST create', 'PUT save']);
@@ -1747,7 +1860,10 @@ function viewSavingServer(
     state: 'ACTIVE',
     revisionId: 'new-revision',
   },
-  options: { saveView?: (view: ReturnType<typeof configView>) => unknown; readback?: (version: string) => unknown } = {},
+  options: {
+    saveView?: (view: ReturnType<typeof configView>) => unknown;
+    readback?: (version: string) => unknown;
+  } = {},
 ) {
   const log: string[] = [];
   const saveHeaders: (string | null)[] = [];
@@ -1793,7 +1909,12 @@ function viewSavingServer(
 test('#656: Publish sends the save and then the publish, with no read in between or after a 202 ACTIVE answer', async () => {
   const f = fixture();
   const server = viewSavingServer();
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   server.log.length = 0;
   const view = await client.publish(setup);
@@ -1812,7 +1933,12 @@ test('#656: Publish sends the save and then the publish, with no read in between
 test('#656: a plain save that answers with its view sends no readback', async () => {
   const f = fixture();
   const server = viewSavingServer();
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   server.log.length = 0;
   const view = await client.save(setup);
@@ -1831,10 +1957,18 @@ test('#656: a saved view that shows another save, or blocked eligibility, stops 
           ? { ...view, config: { ...view.config, draftVersion: '7' } }
           : { ...view, config: { ...view.config, publishEligibility: { allowed: false, reason: 'Plan required' } } },
     });
-    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      request: server.request,
+      newKey: () => key,
+    });
     await client.load();
     server.log.length = 0;
-    await assert.rejects(client.publish(setup), change === 'newer save' ? /Inherited defaults changed/ : /Plan required/);
+    await assert.rejects(
+      client.publish(setup),
+      change === 'newer save' ? /Inherited defaults changed/ : /Plan required/,
+    );
     assert.deepEqual(server.log, ['PUT save'], change);
     assert.equal(client.hasPending(), false, change);
   }
@@ -1874,7 +2008,12 @@ test('#656: a 202 ACTIVE for a revision the read later contradicts is settled on
   const f = fixture();
   // A save view from before this publish (an older ACTIVE revision) must not stand in for the answer.
   const server = viewSavingServer(undefined, { saveView: () => configView('2', 'ACTIVE') });
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   const view = await client.publish(setup);
   assert.equal(view.config?.publication.revisionId, 'new-revision');
@@ -1884,7 +2023,12 @@ test('#656: a 202 ACTIVE for a revision the read later contradicts is settled on
 test('#656: the status read after a publish settled by its answer adopts the server view', async () => {
   const f = fixture();
   const server = viewSavingServer();
-  const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    request: server.request,
+    newKey: () => key,
+  });
   await client.load();
   await client.publish(setup);
   const fresh = await client.peek();
@@ -2085,7 +2229,12 @@ test('#656: a saved view naming another product or installation stops the publis
           ? { ...view, product: { ...view.product, id: 'gid://shopify/Product/222' } }
           : { ...view, config: { ...view.config, installationGeneration: '2' } },
     });
-    const client = createSelectedProductClient({ productId: product.id, storage: f.storage, request: server.request, newKey: () => key });
+    const client = createSelectedProductClient({
+      productId: product.id,
+      storage: f.storage,
+      request: server.request,
+      newKey: () => key,
+    });
     await client.load();
     server.log.length = 0;
     await assert.rejects(
@@ -2093,6 +2242,7 @@ test('#656: a saved view naming another product or installation stops the publis
       changed === 'product' ? /Product identity changed/ : /Product installation changed/,
     );
     assert.deepEqual(server.log, ['PUT save'], `${changed}: no publish request`);
-    if (changed === 'installation') await assert.rejects(client.load(), /no longer available/, 'the editor is disposed');
+    if (changed === 'installation')
+      await assert.rejects(client.load(), /no longer available/, 'the editor is disposed');
   }
 });

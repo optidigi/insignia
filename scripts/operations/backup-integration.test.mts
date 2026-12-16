@@ -195,25 +195,51 @@ test('real populated dump restores atomically with erasure/expiry replay, unchan
     assert.equal(timestamp(produced.promisedCleanupAt), timestamp(promised));
     assert(timestamp(produced.absoluteExpiresAt) > now + 7 * 86400000);
     const operator = new URL('./backup.mts', import.meta.url).pathname;
+    // Dump all rows from the reviewed RLS tables with a separate login. The
+    // source backup process needs database read access, while exclusions and
+    // offline restore use the schema-owner connection.
+    const backupReader = 'insignia_fixture_backup_reader';
+    psql(`CREATE ROLE ${backupReader} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS;
+      GRANT USAGE ON SCHEMA public,pgboss TO ${backupReader};
+      GRANT SELECT ON ALL TABLES IN SCHEMA public,pgboss TO ${backupReader};
+      GRANT SELECT ON ALL SEQUENCES IN SCHEMA public,pgboss TO ${backupReader};`);
+    const readerEnv = { ...env, PGUSER: backupReader };
+    assert.equal(
+      run(
+        [
+          join(tools, 'psql'),
+          '-XAtc',
+          `SELECT current_user,
+        NOT has_table_privilege(current_user,'public.shop_privacy_proof_key','INSERT,UPDATE,DELETE,TRUNCATE'),
+        NOT pg_has_role(current_user,'serveradmin','MEMBER'),
+        to_regnamespace('shop_erasure_operator') IS NULL`,
+        ],
+        { env: readerEnv },
+      ).trim(),
+      `${backupReader}|t|t|t`,
+    );
     const backup = record(
       JSON.parse(
-        run([
-          process.execPath,
-          operator,
-          'create',
-          '--store',
-          join(stage, 'store'),
-          '--scratch',
-          join(stage, 'scratch'),
-          '--objects',
-          objects,
-          '--object-manifest',
-          manifest,
-          '--recipient',
-          certificate,
-          '--pg-dump',
-          join(tools, 'pg_dump'),
-        ]),
+        run(
+          [
+            process.execPath,
+            operator,
+            'create',
+            '--store',
+            join(stage, 'store'),
+            '--scratch',
+            join(stage, 'scratch'),
+            '--objects',
+            objects,
+            '--object-manifest',
+            manifest,
+            '--recipient',
+            certificate,
+            '--pg-dump',
+            join(tools, 'pg_dump'),
+          ],
+          { env: readerEnv },
+        ),
       ),
     );
     const namespace = readFileSync(join(migrationDirectory, '20261018000500_restore_validation_namespace.sql'), 'utf8')

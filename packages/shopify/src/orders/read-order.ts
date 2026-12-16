@@ -75,8 +75,8 @@ export class ShopifyOrderReadError extends Error {
       | 'incomplete_order'
       | 'order_changed'
       | 'unsupported_edit',
-    /** 401: Shopify refused the access token itself, not a permission (#790). Absent for every other failure. */
-    readonly status?: 401,
+    /** HTTP status of a failed response, when available. Only 401 signals a refused token (#790). */
+    readonly status?: number,
   ) {
     super(`Order reconciliation unavailable: ${kind}`);
     this.name = 'ShopifyOrderReadError';
@@ -192,11 +192,13 @@ async function createOrderReadClient(
         signal,
       },
     );
-    if (response.status !== 200 || response.redirected) await response.body?.cancel().catch(() => {});
-    if (response.status === 401) throw new ShopifyOrderReadError('access_denied', 401);
-    if (response.status === 403) return fail('access_denied');
-    if (response.status === 429) return fail('throttled');
-    if (response.status !== 200 || response.redirected) return fail('provider_unavailable');
+    const { status } = response;
+    if (status !== 200 || response.redirected) {
+      await response.body?.cancel().catch(() => {});
+      if (status === 401 || status === 403) throw new ShopifyOrderReadError('access_denied', status);
+      if (status === 429) throw new ShopifyOrderReadError('throttled', status);
+      throw new ShopifyOrderReadError('provider_unavailable', status >= 400 && status <= 599 ? status : undefined);
+    }
     reader = response.body?.getReader();
     onReader(reader);
     if (!reader) return fail();

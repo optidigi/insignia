@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import {
   MerchantDraftSchema,
   MerchantPreferencesViewSchema,
@@ -7,54 +6,55 @@ import {
   type VersionedMethodConfiguration,
 } from '@insignia/contracts';
 import { calibratedDimensions } from '@insignia/visualizer/geometry';
-import { withAdminLocale, useAdminLocale } from '../shared/admin-i18n';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
+import { AdminNotFound } from '../components/AdminNotFound';
+import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
+import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
 import type { ConfigView } from '../shared/admin-view';
-import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing';
+import { sessionStore } from '../shared/browser-storage';
 import {
+  type ConfigRejection,
   configRejectionFrom,
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
   freeProductTakenText,
-  type ConfigRejection,
 } from '../shared/config-rejection';
 import { chooseFreeProduct } from '../shared/free-product-choice';
-import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
-import type { PlacementPublicationIssue } from './selected-product-publication';
-import { PlacementEditor, type ProductEditorAdapter, type ProductPublicationResult } from './SelectedProductEditor';
-import {
-  createSelectedProductClient,
-  SelectedProductPublicationBlocked,
-  SelectedProductPublicationInProgress,
-  SelectedProductReviewChanged,
-} from './selected-product-client';
-import { selectedProductFromConfig, UnsupportedHistoricalPricingError } from './selected-product-view';
+import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
+import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing';
+import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { LegacyVariantPhotoError } from './legacy-variant-photos';
-import {
-  applyMethodImport,
-  currentProductMethodReviews,
-  bindNewProductCells,
-  canonicalBindingPrices,
-  overrideProductPrice,
-  reviewProductMethod,
-  type ProductMethodBindings,
-} from './selected-product-bindings';
-import { createSelectedProductCopyPorts } from './selected-product-copy';
 import { createLibraryMethod } from './method-catalog-transport';
-import { createSelectedProductMedia } from './selected-product-media';
 import {
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
   isMerchantPublicationSettledFailure,
   publicationNotice,
 } from './publication-state';
-import { sessionStore } from '../shared/browser-storage';
-import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
-import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
-import { AdminNotFound } from '../components/AdminNotFound';
+import { PlacementEditor, type ProductEditorAdapter, type ProductPublicationResult } from './SelectedProductEditor';
+import {
+  applyMethodImport,
+  bindNewProductCells,
+  canonicalBindingPrices,
+  currentProductMethodReviews,
+  overrideProductPrice,
+  type ProductMethodBindings,
+  reviewProductMethod,
+} from './selected-product-bindings';
+import {
+  createSelectedProductClient,
+  SelectedProductPublicationBlocked,
+  SelectedProductPublicationInProgress,
+  SelectedProductReviewChanged,
+} from './selected-product-client';
+import { createSelectedProductCopyPorts } from './selected-product-copy';
+import { createSelectedProductMedia } from './selected-product-media';
 import { IDLE_POLL_MS } from './selected-product-polling';
+import type { PlacementPublicationIssue } from './selected-product-publication';
+import { selectedProductFromConfig, UnsupportedHistoricalPricingError } from './selected-product-view';
 
 /** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
 type Remote = 'idle' | 'pending' | 'failed' | 'conflict' | { kind: 'rejected'; rejection: ConfigRejection };
@@ -69,7 +69,13 @@ const PUBLICATION_POLL_MS = 5_000;
  * status check started at once on `focus` raced the save it preceded. The check waits this long and is
  * skipped when a write (or reload) began meanwhile: that write reads the product back itself. */
 const FOCUS_CHECK_DELAY_MS = 500;
-function SelectedProductContainer({ productId, monthlyBilling = false }: { productId: string; monthlyBilling?: boolean }) {
+function SelectedProductContainer({
+  productId,
+  monthlyBilling = false,
+}: {
+  productId: string;
+  monthlyBilling?: boolean;
+}) {
   const billing = useMonthlyBilling(monthlyBilling);
   const { t, formatLocale } = useAdminLocale();
   const [initial, setInitial] = useState<PlacementProduct | null>(null);
@@ -485,7 +491,9 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
   });
   /** Another product, not marked deleted in Shopify, holds Free: choosing this one stops it. */
   const liveFreeHolder =
-    typeof expectedFreeProduct === 'string' && expectedFreeProduct !== productNumber && !knownFreeProductDeleted.current;
+    typeof expectedFreeProduct === 'string' &&
+    expectedFreeProduct !== productNumber &&
+    !knownFreeProductDeleted.current;
   /** Free, and this published product isn't the Free product while the slot is free or held by a product marked
    * deleted in Shopify (§6.6): nothing to publish, so the editor offers the choice itself. A live holder is the
    * publish refusal's case, except right after a choice found one chosen meanwhile. Only the current plan decides
@@ -582,7 +590,9 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
           shopifyDraft: view.product.status === 'DRAFT',
           hasPublished: !!view.config?.publication.activeRevisionId,
           publicationFailed:
-            !!view.config && isMerchantPublicationSettledFailure(view.config.publication.state) && !client.current?.hasPending(),
+            !!view.config &&
+            isMerchantPublicationSettledFailure(view.config.publication.state) &&
+            !client.current?.hasPending(),
           publicationProgressing,
           publicationNeedsReview,
           publicationBlocked:
@@ -718,7 +728,8 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
               return confirmed;
             } catch (error) {
               // Only the server's CAS answer (or the client's own changed-draft check) means another save won.
-              if (client.current === owned) setRemote(failedRemote(owned, error, isDraftConflict(error) ? 'conflict' : 'failed'));
+              if (client.current === owned)
+                setRemote(failedRemote(owned, error, isDraftConflict(error) ? 'conflict' : 'failed'));
               throw error;
             }
           },
@@ -867,9 +878,7 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
       )}
       {/* #466: the server-projected publication notice has its own banner; the write-state banner below
           keeps its own retry, rejection and reload behaviour (one owner per state). */}
-      {notice && (
-        <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>
-      )}
+      {notice && <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>}
       {storePreparing !== null && rejected?.code !== 'STORE_PREPARING' && (
         <s-banner tone="info" data-store-preparing="">
           {storePreparingNoticeText(storePreparing, t, formatLocale, 'editor')}
@@ -998,9 +1007,11 @@ function SelectedProductContainer({ productId, monthlyBilling = false }: { produ
             {!rejected && (view.config?.publication.reason || view.config?.publishEligibility.reason) && (
               <s-paragraph>{view.config.publication.reason ?? view.config.publishEligibility.reason}</s-paragraph>
             )}
-            {client.current?.hasPending() && !publicationProgressing && rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT' && (
-              <s-button onClick={() => void retry()}>{t('common:actions.retry')}</s-button>
-            )}
+            {client.current?.hasPending() &&
+              !publicationProgressing &&
+              rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT' && (
+                <s-button onClick={() => void retry()}>{t('common:actions.retry')}</s-button>
+              )}
             {!client.current?.hasPending() && (!rejected || configRejectionNeedsReload(rejected)) && (
               <s-button onClick={() => location.reload()}>
                 {t(

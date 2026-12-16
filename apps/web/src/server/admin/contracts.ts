@@ -38,12 +38,9 @@ export interface AdminActor {
 
 export type MethodTemplate = { id: string; name: string; version: string };
 export type MethodOutcome =
-  | { kind: 'created' | 'saved'; method: MethodTemplate }
-  | { kind: 'deleted' }
-  | { kind: 'conflict'; message: string };
+  { kind: 'created' | 'saved'; method: MethodTemplate } | { kind: 'deleted' } | { kind: 'conflict'; message: string };
 export type MethodConfigurationOutcome =
-  | { kind: 'created' | 'saved'; method: VersionedMethodConfiguration }
-  | { kind: 'conflict'; message: string };
+  { kind: 'created' | 'saved'; method: VersionedMethodConfiguration } | { kind: 'conflict'; message: string };
 export interface MethodLibrary {
   catalog?(actor: AdminActor): Promise<{
     methods: VersionedMethodConfiguration[];

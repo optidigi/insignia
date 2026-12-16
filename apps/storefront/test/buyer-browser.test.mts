@@ -2241,7 +2241,10 @@ test('#349: an artwork check that never finishes ends with a retryable message',
     // host page's 10 s per-request timeout while a real status read is in flight, which ends the
     // check as "could not be checked" instead of reaching the Designer's 30 s check limit.
     for (let advanced = 0; ; ) {
-      const read = page.waitForRequest((request) => request.url().endsWith('/status'));
+      const read = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname.endsWith('/status') && url.searchParams.get('includePreview') === '1';
+      });
       await page.clock.runFor(2000);
       advanced += 2000;
       if (await Promise.race([shown, read.then(() => false)])) break;
@@ -2275,7 +2278,7 @@ test('reopening resumes the selected Designer without a developer host page', as
     await trigger.click();
     await ui.locator('.app').waitFor();
     assert.equal(await ui.locator('input[inputmode=numeric]:enabled').first().inputValue(), '3');
-    assert.equal(await ui.getByRole('button', { name: 'Personalise', exact: true }).count(), 0);
+    assert.equal(await ui.getByRole('button', { name: 'Personalize', exact: true }).count(), 0);
     assert.equal(await ui.getByRole('button', { name: 'Start a new design', exact: true }).count(), 0);
   });
 });

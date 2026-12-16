@@ -9,7 +9,7 @@ This package owns application text for the merchant admin, and the selected cust
 The public entry points separate audiences:
 
 - `@insignia/ui-localization/admin` includes merchant screens and the editor-launched artwork preview.
-- `@insignia/ui-localization/customer` includes customer modal copy.
+- `@insignia/ui-localization/customer` includes customer modal copy. Under the export condition `insignia-lazy-customer-locales` (the storefront build) it resolves to an entry that bundles English and loads each other language as its own chunk: await `prepareCustomerLocale(locale)` before creating a translator for it (a translator for a language not yet loaded reads English); a customer controller loads a language it switches to itself. Elsewhere every language is bundled and `prepareCustomerLocale` resolves at once.
 - `@insignia/ui-localization/core` contains locale resolution, controllers, typed language-preference transitions, message descriptors and exact count formatting.
 - `@insignia/ui-localization/preact` provides native Preact context bindings. Create a stable binding once per audience and give each modal or document its own controller.
 

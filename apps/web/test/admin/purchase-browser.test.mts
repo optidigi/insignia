@@ -1396,6 +1396,8 @@ test('the orders list names Insignia Pro for disabled exports only when the know
   for (const button of await exports.all()) {
     assert.equal(await button.isDisabled(), true);
     assert.equal(await button.getAttribute('aria-describedby'), noteId);
+    assert.equal(await button.getAttribute('aria-haspopup'), 'dialog');
+    assert.equal(await button.getAttribute('aria-expanded'), null);
   }
 
   // A stale or unrecognized plan leaves `logoLater` out: exports still disabled, but no Pro note.
@@ -1423,6 +1425,16 @@ test('the orders list names Insignia Pro for disabled exports only when the know
     assert.equal(await button.isEnabled(), true);
     assert.equal(await button.getAttribute('aria-describedby'), null);
   }
+  const sheets = page.getByRole('button', { name: 'Production sheets', exact: true });
+  const dialogId = await sheets.getAttribute('aria-controls');
+  assert.ok(dialogId);
+  const dialog = page.locator(`s-modal[id="${dialogId}"]`).getByRole('dialog', { name: 'Production sheets' });
+  await sheets.press('Enter');
+  await dialog.waitFor();
+  assert.equal(await sheets.getAttribute('aria-expanded'), null);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await sheets.and(page.locator(':focus-within')).waitFor();
 });
 
 test('the products list disables Copy setup with an Insignia Pro hint only when the known plan lacks it', {

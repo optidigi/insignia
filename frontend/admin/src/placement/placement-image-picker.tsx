@@ -9,11 +9,7 @@ const maxDataUrlLength = 1_000_000;
 const maxImageEdge = 1200;
 const acceptedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 type ImagePreparationFailure =
-  | 'canvas-unavailable'
-  | 'webp-unsupported'
-  | 'too-detailed'
-  | 'invalid-dimensions'
-  | 'processing-failed';
+  'canvas-unavailable' | 'webp-unsupported' | 'too-detailed' | 'invalid-dimensions' | 'processing-failed';
 type ImageUploadIssue = {
   fileName?: string;
   reason: ImagePreparationFailure | 'format-rejected' | 'size-rejected' | 'preview-unreadable';

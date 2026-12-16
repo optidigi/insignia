@@ -16,7 +16,7 @@ function object(value: unknown, message: string): Record<string, unknown> {
 function statusResponse(value: unknown) {
   const status = object(value, 'Invalid artwork status');
   if (typeof status.state !== 'string') throw new Error('Invalid artwork status');
-  return { state: status.state, expiresAt: status.expiresAt, rejection: status.rejection };
+  return { state: status.state, expiresAt: status.expiresAt, rejection: status.rejection, preview: status.preview };
 }
 function admissionResponse(value: unknown) {
   const invalid = 'Invalid private upload';
@@ -47,6 +47,7 @@ function admissionResponse(value: unknown) {
 }
 export function createArtworkUpload(input: {
   api: JsonApi;
+  includeStatusPreview?: boolean;
   onPending?: (asset: ArtworkSelection) => void;
   put?: typeof fetch;
   pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -67,9 +68,8 @@ export function createArtworkUpload(input: {
         signal?.addEventListener('abort', abort, { once: true });
         if (signal?.aborted) abort();
       }));
-  async function readPreview(assetId: string, assetExpiresAt: string, signal?: AbortSignal): Promise<ArtworkPreview> {
-    const preview = object(await input.api(`/api/artwork/${assetId}/preview`, { signal }), 'Invalid artwork preview');
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  function parsePreview(value: unknown, assetId: string, assetExpiresAt: string): ArtworkPreview {
+    const preview = object(value, 'Invalid artwork preview');
     if (
       typeof preview.url !== 'string' ||
       typeof preview.width !== 'number' ||
@@ -98,6 +98,11 @@ export function createArtworkUpload(input: {
       assetExpiresAt,
     };
   }
+  async function readPreview(assetId: string, assetExpiresAt: string, signal?: AbortSignal): Promise<ArtworkPreview> {
+    const preview = await input.api(`/api/artwork/${assetId}/preview`, { signal });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    return parsePreview(preview, assetId, assetExpiresAt);
+  }
   async function awaitPending(
     asset: ArtworkSelection,
     onState: (state: string) => void,
@@ -105,11 +110,12 @@ export function createArtworkUpload(input: {
   ): Promise<ArtworkPreview> {
     let completionAttempted = false;
     let waitedMs = 0;
+    const statusPath = `/api/artwork/${asset.assetId}/status${input.includeStatusPreview ? '?includePreview=1' : ''}`;
     while (waitedMs < 240000) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       if (Date.parse(asset.assetExpiresAt) <= Date.now())
         throw Object.assign(new Error('Artwork expired. Upload it again.'), { status: 410 });
-      const status = statusResponse(await input.api(`/api/artwork/${asset.assetId}/status`, { signal }));
+      const status = statusResponse(await input.api(statusPath, { signal }));
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       if (status.state === 'REJECTED')
         throw Object.assign(
@@ -127,7 +133,16 @@ export function createArtworkUpload(input: {
         throw Object.assign(new Error('Artwork expired. Upload it again.'), { status: 410 });
       if (typeof status.expiresAt !== 'string' || !Number.isFinite(Date.parse(status.expiresAt)))
         throw new Error('Invalid artwork status');
-      if (status.state === 'USABLE') return readPreview(asset.assetId, status.expiresAt, signal);
+      if (status.state === 'USABLE') {
+        if (input.includeStatusPreview && status.preview !== undefined) {
+          try {
+            return parsePreview(status.preview, asset.assetId, status.expiresAt);
+          } catch {
+            // A stale or invalid descriptor can be refreshed through the existing route.
+          }
+        }
+        return readPreview(asset.assetId, status.expiresAt, signal);
+      }
       if (!['UPLOADING', 'QUEUED', 'INSPECTING', 'PROMOTING'].includes(status.state))
         throw new Error('Invalid artwork status');
       if (status.state === 'UPLOADING' && !completionAttempted) {

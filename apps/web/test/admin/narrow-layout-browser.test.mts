@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PurchaseListViewSchema } from '@insignia/contracts';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { assertAccessible } from './support/accessibility.mts';
 import { fixture, product } from './support/selected-browser.mts';
+import { methodsFixture } from './support/selected-methods-browser.mts';
 
 // Scope: the built merchant UI with synthetic provider HTTP in an isolated Chromium (#444).
 // These are not native Shopify mobile-app observations: the host's own header, bottom action bar
@@ -24,10 +25,10 @@ const products = [
       : { state: 'not_configured', methods: [], locations: [] },
 }));
 
-async function openProducts(f: Awaited<ReturnType<typeof fixture>>, width: number, height: number) {
+async function openProducts(f: Awaited<ReturnType<typeof fixture>>, width: number, height: number, locale = 'en') {
   await f.page.setViewportSize({ width, height });
   await f.page.route('**/api/admin/products?*', (route) => route.fulfill({ json: { products, nextCursor: null } }));
-  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await f.page.goto(`${f.base}/admin/products?locale=${locale}`);
   await f.page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
   await f.page.getByRole('link', { name: 'Plain tee' }).waitFor();
 }
@@ -274,7 +275,7 @@ async function selectProductOnFree(f: Fixture) {
 }
 const onFree = { billing: { productionTools: false, logoLater: false, freeProductId: '999' } };
 
-test('axe: the Products list with a selected product has no serious or critical violations', {
+test('axe: the Products list with a selected product has no violations', {
   timeout: 60000,
 }, async (t) => {
   const f = await fixture(t, onFree);
@@ -282,15 +283,174 @@ test('axe: the Products list with a selected product has no serious or critical 
   await assertAccessible(f.page);
 });
 
-// Without the Shopify modal stand-in Polaris draws a real dialog, so axe sees its role, name and controls. It cannot
-// compute text contrast inside Polaris' shadow-DOM dialog, so that is not covered.
-test('axe: the Choose-for-Free confirmation dialog has no serious or critical violations', {
+// The selection hides the column titles; each header keeps its name as text (#978).
+test('axe: the Products list at phone width in Dutch, with a selected product, has no violations', {
+  timeout: 60000,
+}, async (t) => {
+  const f = await fixture(t, onFree);
+  await openProducts(f, 390, 844, 'nl');
+  await f.page.getByRole('checkbox', { name: 'Plain tee selecteren', exact: true }).check();
+  const name = 'Acties voor geselecteerde producten';
+  await f.page.getByRole('button', { name, exact: true }).click();
+  const menu = f.page.getByRole('menu', { name, exact: true });
+  await menu.getByRole('menuitem', { name: 'Overzicht downloaden', exact: true }).waitFor();
+  await assertAccessible(f.page);
+});
+
+async function assertMenuTrigger(trigger: Locator, menuId: string) {
+  await trigger.waitFor();
+  assert.equal(await trigger.getAttribute('aria-haspopup'), 'menu');
+  assert.equal(await trigger.getAttribute('aria-controls'), menuId);
+  assert.equal(await trigger.page().locator(`s-menu[id="${menuId}"]`).count(), 1);
+}
+
+test('the mobile Products actions button reports whether the menu is open through keyboard and pointer dismissal', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  await openProducts(f, 390, 844);
+  const { page } = f;
+  const name = 'Actions for selected products';
+  const row = page.getByRole('checkbox', { name: 'Select Plain tee', exact: true });
+  await row.press('Space');
+  const trigger = page.getByRole('button', { name, exact: true });
+  const menu = page.getByRole('menu', { name, exact: true });
+  const focused = page.locator(':focus-within');
+  async function checkMenu(open: boolean) {
+    await menu.waitFor({ state: open ? 'visible' : 'hidden' });
+    await trigger.and(page.getByRole('button', { expanded: open })).waitFor();
+  }
+
+  await assertMenuTrigger(trigger, 'products-mobile-selection-actions');
+  await checkMenu(false);
+  const bounds = await trigger.boundingBox();
+  assert.equal(bounds?.width, 24);
+  assert.equal(bounds?.height, 24);
+  // The selected Products view has no naturally disabled menu trigger. Exercise the same native button while disabled.
+  await trigger.evaluate((element) => {
+    if (!(element instanceof HTMLButtonElement)) throw new Error('Expected a native menu button');
+    element.disabled = true;
+    element.click();
+    element.disabled = false;
+  });
+  await checkMenu(false);
+  await trigger.press('Enter');
+  await checkMenu(true);
+  await page.keyboard.press('ArrowDown');
+  await menu.getByRole('menuitem').and(focused).waitFor();
+  await checkMenu(true);
+  await page.keyboard.press('Escape');
+  await trigger.and(focused).waitFor();
+  await checkMenu(false);
+  await page.keyboard.press('Enter');
+  await checkMenu(true);
+  await page.getByText('1 selected', { exact: true }).click();
+  await checkMenu(false);
+  await trigger.click();
+  await checkMenu(true);
+  await trigger.click();
+  await checkMenu(false);
+  await trigger.click();
+  const download = page.waitForEvent('download');
+  await menu.getByRole('menuitem', { name: 'Download summary', exact: true }).press('Enter');
+  assert.match((await download).suggestedFilename(), /^products-configuration-.*\.csv$/);
+  await checkMenu(false);
+  await trigger.and(focused).waitFor();
+});
+
+test('the mobile Orders actions button supports Escape and clears the selection from its menu', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  await openOrders(f, 390, 844);
+  const { page } = f;
+  const row = page.getByRole('checkbox', { name: 'Select order #1002', exact: true });
+  await row.press('Space');
+  const name = 'Selected order actions';
+  const trigger = page.getByRole('button', { name, exact: true });
+  const menu = page.getByRole('menu', { name, exact: true });
+  await assertMenuTrigger(trigger, 'orders-mobile-selection-actions');
+  await trigger.and(page.getByRole('button', { expanded: false })).waitFor();
+  await trigger.press('Space');
+  await menu.waitFor();
+  await trigger.and(page.getByRole('button', { expanded: true })).waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  await trigger
+    .and(page.getByRole('button', { expanded: false }))
+    .and(page.locator(':focus-within'))
+    .waitFor();
+  await page.keyboard.press('Enter');
+  await menu.getByRole('menuitem', { name: 'Clear selection', exact: true }).click();
+  await trigger.waitFor({ state: 'hidden' });
+  assert.equal(await row.isChecked(), false);
+  await row.press('Space');
+  await trigger.and(page.getByRole('button', { expanded: false })).waitFor();
+  await trigger.click();
+  await trigger.and(page.getByRole('button', { expanded: true })).waitFor();
+  await page.getByText('1 selected', { exact: true }).click();
+  await menu.waitFor({ state: 'hidden' });
+  await trigger.and(page.getByRole('button', { expanded: false })).waitFor();
+});
+
+test('the Methods selection menu stays operable on desktop and mobile', { timeout: 30000 }, async (t) => {
+  const f = await methodsFixture(t);
+  const { page } = f;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await f.open();
+  await page.getByRole('checkbox', { name: 'Select Printing', exact: true }).press('Space');
+  const menu = page.getByRole('menu', { name: 'Selected method actions', exact: true });
+  const desktop = page.getByRole('button', { name: 'More actions', exact: true });
+  await assertMenuTrigger(desktop, 'methods-bulk-actions');
+  await desktop.and(page.getByRole('button', { expanded: false })).focus();
+  await page.keyboard.press('Enter');
+  await menu.getByRole('menuitem', { name: 'Delete methods', exact: true }).waitFor();
+  await desktop.and(page.getByRole('button', { expanded: true })).waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'hidden' });
+  await desktop
+    .and(page.getByRole('button', { expanded: false }))
+    .and(page.locator(':focus-within'))
+    .waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobile = page.getByRole('button', { name: 'Selected method actions', exact: true });
+  await assertMenuTrigger(mobile, 'methods-mobile-actions');
+  await mobile.click();
+  await menu.getByRole('menuitem', { name: 'Export summary', exact: true }).waitFor();
+  await mobile.and(page.getByRole('button', { expanded: true })).waitFor();
+  await mobile.click();
+  await menu.waitFor({ state: 'hidden' });
+  await mobile.and(page.getByRole('button', { expanded: false })).waitFor();
+});
+
+test('Choose-for-Free confirmation supports keyboard navigation and Escape, and has no axe violations', {
   timeout: 60000,
 }, async (t) => {
   const f = await fixture(t, onFree);
   await selectProductOnFree(f);
-  await f.page.getByRole('button', { name: 'Choose product for Free', exact: true }).click();
-  await f.page.getByRole('dialog').waitFor();
-  await f.page.getByRole('button', { name: 'Use this product', exact: true }).waitFor();
-  await assertAccessible(f.page);
+  const { page } = f;
+  const opener = page.getByRole('button', { name: 'Choose product for Free', exact: true });
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Choose product for Free', exact: true });
+  // The action buttons are slotted into the shadow dialog, so their locators start at the page.
+  const confirm = page.getByRole('button', { name: 'Use this product', exact: true });
+  const focused = page.locator(':focus-within');
+  await confirm.waitFor();
+  await dialog.and(focused).waitFor();
+  for (let tab = 0; tab < 4; tab++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await dialog.and(focused).count(), 1, 'focus stays inside the dialog on the way to confirmation');
+    if (await confirm.and(focused).count()) break;
+  }
+  assert.equal(await confirm.and(focused).count(), 1, 'Tab reaches the confirmation button');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.getByRole('button', { name: 'Cancel', exact: true }).and(focused).count(), 1);
+  await assertAccessible(page);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await opener.and(focused).waitFor();
 });

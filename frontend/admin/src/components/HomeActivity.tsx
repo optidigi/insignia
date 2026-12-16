@@ -73,6 +73,7 @@ export default function HomeActivity({ statistics }: HomeActivityProps) {
             const chartValues = [...values, ...previousValues].map((value) =>
               typeof value === 'bigint' ? value : BigInt(value),
             );
+            // biome-ignore lint/complexity/useMathMinMax: the values are bigint and Math.max throws on bigint.
             const chartMaximum = chartValues.reduce((maximum, value) => (value > maximum ? value : maximum), 0n);
             const toChartScale = (value: bigint | number) => {
               if (chartMaximum === 0n) return 0;

@@ -319,12 +319,95 @@ test("a pending cart request, failure, and retry retain design data and idempote
   }
 });
 
+test("Browse files keeps its visible name and follows the merchant upload description while open", async () => {
+  const page = await openFixture();
+  try {
+    await page.locator(".artwork-choice").click();
+    const browse = page.getByRole("button", { name: "browse files", exact: true });
+    await browse.focus();
+    assert.equal(await browse.getAttribute("aria-description"), "Upload artwork file");
+    await page.evaluate(() => window.__customerLocalizationTest.setWordingOverlay({
+      locale: "en", messages: { "customer:artwork.uploadArtworkFile": { message: "Upload your print design" } },
+    }));
+    await browse.and(page.locator('[aria-description="Upload your print design"]')).waitFor({ timeout: 3000 });
+    assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
+  } finally { await page.close(); }
+});
+
+test("the artwork dialog tabs through visible controls and reopens the file chooser after cancel", { timeout: 30000 }, async (t) => {
+  const page = await openFixture();
+  try {
+    const opener = page.locator(".artwork-choice");
+    await opener.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    const browse = dialog.getByRole("button", { name: "browse files", exact: true });
+    const sample = dialog.getByRole("button", { name: "fixture-logo.svg", exact: true });
+
+    await page.keyboard.press("Tab");
+    assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
+    await page.keyboard.press("Tab");
+    const focused = await page.evaluate(() => document.activeElement?.outerHTML);
+    assert.equal(
+      await sample.evaluate((button) => button === document.activeElement),
+      true,
+      `Tab after Browse files should focus the first artwork in the library. Focused element: ${focused}`,
+    );
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
+
+    // Cancel in Chromium's chooser so the file input receives its native cancel event.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Page.enable");
+    await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true, cancel: true });
+    await page.evaluate(() => {
+      document.addEventListener("cancel", () => {
+        document.body.dataset.chooserCanceled = "true";
+      }, { capture: true, once: true });
+    });
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => document.body.dataset.chooserCanceled === "true");
+    assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
+    // Keep interception on the same connection and wait for Chromium to acknowledge the mode change.
+    await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true, cancel: false });
+    await Promise.all([
+      new Promise<void>((resolve, reject) => {
+        cdp.once("Page.fileChooserOpened", () => resolve());
+        t.signal.addEventListener("abort", () => reject(t.signal.reason), { once: true });
+      }),
+      page.keyboard.press("Enter"),
+    ]);
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name: "logo.txt", mimeType: "text/plain", buffer: Buffer.from("fixture"),
+    });
+    await cdp.detach();
+    const alert = dialog.getByRole("alert");
+    await alert.waitFor();
+    assert.equal(await alert.innerText(), "Choose a PNG, JPG or SVG image.");
+
+    await dialog.locator(".upload-zone").drop({
+      files: { name: "dropped-logo.png", mimeType: "image/png", buffer: Buffer.from("fixture-image") },
+    });
+    await dialog.getByText("Opening file…").waitFor();
+    await page.evaluate(() => window.__customerLocalizationTest.resolveUpload(0));
+    await dialog.waitFor({ state: "hidden" });
+    await opener.getByText("dropped-logo.png", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement === document.querySelector(".artwork-choice"));
+  } finally {
+    await page.close();
+  }
+});
+
 test("an upload pending state and failure follow the latest language without closing the dialog", async () => {
   const page = await openFixture();
   try {
     await page.locator(".artwork-choice").click();
     await page.locator("dialog[open]").waitFor();
-    await page.locator('input[type="file"]').setInputFiles({
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByRole('button', { name: 'browse files', exact: true }).press('Space'),
+    ]);
+    await chooser.setFiles({
       name: "logo.png",
       mimeType: "image/png",
       buffer: Buffer.from("fixture-image"),

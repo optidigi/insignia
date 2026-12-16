@@ -33,12 +33,11 @@ delivery retry and backup retention windows.
 
 Qualify with a genuine Shopify callback, verified deletion of database data and
 private objects, and an isolated restore of a pre-erasure backup. Preserve any
-new installation's data and show a repeated cleanup is safe. The staged
-November 19 receipt proves the callback and fence. Completion requires the
-erasure and restore checks. For the disposable shop uninstalled November 17,
-the 30-day Shopify uninstall deadline falls on December 17, earlier than the
-webhook receipt deadline of December 19. Compare any shorter commitment in the
-published privacy policy.
+new installation's data and show a repeated cleanup is safe. The disposable shop uninstalled on 17 November was
+[erased on 23 November](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records),
+before the 17 December deadline. The recorded post-erasure restore preserved
+the proof and absence of erased records. The record does not demonstrate
+case-specific replay of committed exclusions into a pre-erasure backup.
 [Shopify API terms](https://www.shopify.com/legal/api-terms) ·
 [Shopify compliance webhooks](https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance)
 

@@ -240,6 +240,30 @@ test('worker failure detail keeps only finite kinds, digit versions, known state
   assert.doesNotMatch(output, /SECRET|myshopify/);
 });
 
+test('worker failure diagnostics keep only numeric HTTP error statuses', () => {
+  let output = '';
+  const { logger } = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk;
+        callback();
+      },
+    }),
+  });
+  for (const status of [400, 404, 599, 399, 600, 404.5, Number.NaN, Number.POSITIVE_INFINITY, '404', 'SECRET']) {
+    logger.error('queue_job_rejected', {
+      errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+      failureKind: 'order_read.provider_unavailable',
+      // @ts-expect-error Deliberately inject unvalidated statuses into the logger.
+      httpStatus: status,
+    });
+    const line = parseRecord(lastLine(output));
+    assert.equal(line.httpStatus, status === 400 || status === 404 || status === 599 ? status : undefined);
+    assert.equal(line.errorClass, 'PURCHASE_DISCOVERY_UNAVAILABLE');
+  }
+  assert.doesNotMatch(output, /SECRET/);
+});
+
 test('admin auth diagnostics emit only a bounded stage and independent correlation, never identity or secrets', () => {
   let output = '';
   const { logger } = createObservability({
@@ -642,6 +666,33 @@ test('buyer timing summaries whitelist every nested span and reject unbounded pa
       }),
     /timing/,
   );
+  // #962: why the Market availability branch answered or fell back, and where its token came from.
+  output = '';
+  logger.info('buyer_request_timing', {
+    timing: { ...timing, market: { market: 'not_visible', token: 'created', secret: 'SECRET' } as never },
+  });
+  assert.deepEqual(parseRecord(output.trim()).market, { market: 'not_visible', token: 'created' });
+  output = '';
+  logger.info('buyer_request_timing', { timing: { ...timing, market: { market: 'no_scope' } } });
+  assert.deepEqual(parseRecord(output.trim()).market, { market: 'no_scope' });
+  output = '';
+  logger.info('buyer_request_timing', {
+    timing: { ...timing, market: { market: 'provider_unavailable', token: 'created', seesProducts: false } },
+  });
+  assert.deepEqual(parseRecord(output.trim()).market, {
+    market: 'provider_unavailable',
+    token: 'created',
+    seesProducts: false,
+  });
+  for (const market of [
+    { market: 'SECRET' },
+    { market: 'answered', token: 'SECRET' },
+    { market: 'answered', seesProducts: 'SECRET' },
+  ])
+    assert.throws(
+      () => logger.info('buyer_request_timing', { timing: { ...timing, market: market as never } }),
+      /timing/,
+    );
 });
 
 test('guest artwork timing lines whitelist a bounded vocabulary', () => {
@@ -1433,4 +1484,45 @@ test('a lost pooled connection logs only its pool, error class and code, and nev
   // It runs inside pg's socket handler: an unlisted pool name drops the line instead of throwing.
   assert.doesNotThrow(() => databasePoolErrorReporter(logger, 'unlisted' as never)(new Error('x')));
   assert.doesNotMatch(output, /SECRET/);
+});
+
+test('products left out of a batched eligibility answer log only the error class, site and counts', () => {
+  let output = '';
+  const { logger } = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk;
+        callback();
+      },
+    }),
+  });
+  logger.warn('buyer_eligibility_products_failed', {
+    eligibilityFailure: {
+      ...describeUnexpectedError(new TypeError('shop SECRET product 123')),
+      failedProducts: 2,
+      products: 24,
+    },
+  });
+  const entry = parseRecord(lastLine(output));
+  assert.deepEqual(entry, {
+    level: 40,
+    time: entry.time,
+    event: 'buyer_eligibility_products_failed',
+    errorClass: 'TypeError',
+    ...(entry.errorSite === undefined ? {} : { errorSite: entry.errorSite }),
+    failedProducts: 2,
+    products: 24,
+  });
+  for (const invalid of [
+    undefined,
+    { errorClass: 'Error', failedProducts: 0, products: 24 },
+    { errorClass: 'Error', failedProducts: 3, products: 2 },
+    { errorClass: 'Error', failedProducts: 1.5, products: 2 },
+    { errorClass: 'shop SECRET failed', failedProducts: 1, products: 2 },
+  ])
+    assert.throws(
+      () => logger.warn('buyer_eligibility_products_failed', { eligibilityFailure: invalid as never }),
+      /Invalid eligibility failure diagnostic/,
+    );
+  assert.doesNotMatch(output, /SECRET|product 123/);
 });

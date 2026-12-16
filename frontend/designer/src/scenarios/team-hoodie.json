@@ -51,61 +51,25 @@
       "id": "black",
       "name": "Black",
       "hex": "#25262a",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl"]
     },
     {
       "id": "navy",
       "name": "Navy",
       "hex": "#24324b",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl"]
     },
     {
       "id": "heather-grey",
       "name": "Heather grey",
       "hex": "#a5a5a5",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl"]
     },
     {
       "id": "forest",
       "name": "Forest green",
       "hex": "#31513e",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl"]
     }
   ],
   "views": [
@@ -139,21 +103,9 @@
       "y": 28,
       "width": 10,
       "price": 950,
-      "dimensions": [
-        8,
-        10,
-        12
-      ],
-      "sizePrices": [
-        0,
-        200,
-        400
-      ],
-      "methodIds": [
-        "print",
-        "embroidery",
-        "transfer"
-      ]
+      "dimensions": [8, 10, 12],
+      "sizePrices": [0, 200, 400],
+      "methodIds": ["print", "embroidery", "transfer"]
     },
     {
       "id": "front",
@@ -163,20 +115,9 @@
       "y": 43,
       "width": 18,
       "price": 1450,
-      "dimensions": [
-        18,
-        24,
-        30
-      ],
-      "sizePrices": [
-        0,
-        300,
-        600
-      ],
-      "methodIds": [
-        "print",
-        "transfer"
-      ]
+      "dimensions": [18, 24, 30],
+      "sizePrices": [0, 300, 600],
+      "methodIds": ["print", "transfer"]
     },
     {
       "id": "back",
@@ -186,20 +127,9 @@
       "y": 39,
       "width": 18,
       "price": 1650,
-      "dimensions": [
-        18,
-        24,
-        30
-      ],
-      "sizePrices": [
-        0,
-        300,
-        600
-      ],
-      "methodIds": [
-        "print",
-        "transfer"
-      ]
+      "dimensions": [18, 24, 30],
+      "sizePrices": [0, 300, 600],
+      "methodIds": ["print", "transfer"]
     },
     {
       "id": "left-sleeve",
@@ -209,20 +139,9 @@
       "y": 31,
       "width": 7,
       "price": 750,
-      "dimensions": [
-        6,
-        8,
-        10
-      ],
-      "sizePrices": [
-        0,
-        200,
-        400
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8, 10],
+      "sizePrices": [0, 200, 400],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "right-sleeve",
@@ -232,19 +151,9 @@
       "y": 31,
       "width": 7,
       "price": 750,
-      "dimensions": [
-        6,
-        8,
-        10
-      ],
-      "sizePrices": [
-        0,
-        200,
-        400
-      ],
-      "methodIds": [
-        "embroidery"
-      ]
+      "dimensions": [6, 8, 10],
+      "sizePrices": [0, 200, 400],
+      "methodIds": ["embroidery"]
     }
   ],
   "methods": [

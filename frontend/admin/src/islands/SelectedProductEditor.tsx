@@ -1,27 +1,25 @@
 /** Selected product editor presentation. Persistence/host effects are supplied by its composition. */
-import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
-import { DecimalField } from '../components/DecimalField.tsx';
+
+import {
+  type EditorMethod,
+  type EditorProductImage,
+  type MethodDraftBinding,
+  minimumRectSize,
+} from '@insignia/contracts';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminResourceName from '../components/AdminResourceName.tsx';
+import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
-import { useAdminLocale } from '../shared/admin-i18n.js';
-import { logoLaterSetting } from '../shared/plan-features.js';
-import { isShopifyBusy } from '../shared/admin-request.ts';
-import { hostToast } from '../shared/host-toast.ts';
-import { leavePage } from '../shared/leave-page.ts';
-import { configRejectionFrom } from '../shared/config-rejection.ts';
-import { productEditorReturnPath } from '../shared/products-return-path.ts';
-import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
+import { DecimalField } from '../components/DecimalField.tsx';
 import Dialog from '../methods/method-dialog.tsx';
 import { currencyPrefix, formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
-import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import {
   approximatePlacementDimensions,
   calibrationMatchesImage,
   placementCalibrationSchema,
 } from '../placement/placement-calibration.mts';
 import { placementColor } from '../placement/placement-canvas-tools.mts';
-import { type CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
+import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import {
   commitPlacementDraftChange,
   createPlacementHistory,
@@ -33,7 +31,6 @@ import {
 } from '../placement/placement-history.mts';
 import ImagePicker from '../placement/placement-image-picker.tsx';
 import { getProductImageUsage } from '../placement/placement-image-usage.mts';
-import { importPlacementMethods } from './selected-method-choices.ts';
 import PlacementMethodManager from '../placement/placement-method-manager.tsx';
 import {
   closedPlacementPhotoPicker,
@@ -41,14 +38,7 @@ import {
   nextUnassignedPhotoGroup,
   placementPhotoPickerReducer,
 } from '../placement/placement-photo-assignment.mts';
-
-import {
-  type PlacementPublicationIssue,
-  type PlacementPublicationReason,
-  type PlacementPublicationState,
-  type PlacementPublishResult,
-  placementPublicationIssues,
-} from './selected-product-publication.ts';
+import type { PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import PlacementSetupCopyDialog from '../placement/placement-setup-copy-dialog.tsx';
 import {
   type PlacementVariantEditorSelection,
@@ -57,9 +47,7 @@ import {
   resolvePlacementVariantEditorSelection,
   serializePlacementVariantEditorSelection,
 } from '../placement/placement-variant-editor-selection.mts';
-import VariantPhotoPanel, {
-  VariantPhotoSelector,
-} from '../placement/placement-variant-photo-panel.tsx';
+import VariantPhotoPanel, { VariantPhotoSelector } from '../placement/placement-variant-photo-panel.tsx';
 import {
   confirmVariantPhotoAlignment,
   getVariantPhotoGroups,
@@ -73,9 +61,11 @@ import PlacementCanvas, { type CanvasDrawFailure } from '../placement/placement-
 import {
   addPlacement,
   addViewsFromImages,
+  canonicalPlacementDecimals,
   clampPlacementRect,
   cloneProductView,
   copyPlacementToView,
+  defaultNewSizeScale,
   duplicateProductPlacement,
   type EditorPlacement,
   type EditorView,
@@ -83,8 +73,6 @@ import {
   moveEditorItemTo,
   movementRectContainsPlacementRect,
   nextItemName,
-  defaultNewSizeScale,
-  canonicalPlacementDecimals,
   type PlacementProduct,
   type PlacementRect,
   type PlacementSetupIssue,
@@ -99,10 +87,26 @@ import {
   placementDialogTargetMatches,
   placementWorkspaceReducer,
 } from '../placement/placement-workflow-state.mts';
+import { useAdminLocale } from '../shared/admin-i18n.js';
+import { isShopifyBusy } from '../shared/admin-request.ts';
+import { configRejectionFrom } from '../shared/config-rejection.ts';
+import { parseDecimalNumber } from '../shared/decimal-input.mts';
+import { hostToast } from '../shared/host-toast.ts';
+import { leavePage } from '../shared/leave-page.ts';
+import { logoLaterSetting } from '../shared/plan-features.js';
+import { productEditorReturnPath } from '../shared/products-return-path.ts';
+import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
 
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
-import type { PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
-import { minimumRectSize, type EditorProductImage, type EditorMethod, type MethodDraftBinding } from '@insignia/contracts';
+import { importPlacementMethods } from './selected-method-choices.ts';
+import {
+  type PlacementPublicationIssue,
+  type PlacementPublicationReason,
+  type PlacementPublicationState,
+  type PlacementPublishResult,
+  placementPublicationIssues,
+} from './selected-product-publication.ts';
+
 /** Typed decimal text as a number; NaN keeps schema checks failing for text the shared parser rejects. */
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;
 type MethodBindings = Record<string, MethodDraftBinding>;
@@ -144,6 +148,7 @@ export interface ProductEditorAdapter {
   /** The draft this publish's own save stored before the publish was refused; null when it stored none. */
   savedByRefusedPublish?(): PlacementProduct | null;
   restoreBindings?(bindings: MethodBindings): void;
+  // biome-ignore lint/suspicious/noConfusingVoidType: implementations may resolve with nothing; `undefined` would reject them at the type level.
   save(product: PlacementProduct): Promise<PlacementProduct | void>;
   publish(product: PlacementProduct, expectedRevision: number): Promise<ProductPublicationResult>;
   loadMethods(signal: AbortSignal): Promise<PlacementMethodCatalog>;
@@ -459,8 +464,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const { t: translateUi, formatLocale } = useAdminLocale();
   const [writeBusy, setWriteBusy] = useState(false);
   const writeBusyRef = useRef(false);
-  function adoptSettled(settled: PlacementProduct) {
-    const confirmedBindings = adapter.getBindings?.() ?? {};
+  function adoptSettled(settled: PlacementProduct, confirmedBindings = adapter.getBindings?.() ?? {}) {
     commitPlacementDraftChange(
       history.current,
       { product: currentProduct.current, bindings: currentBindings.current },
@@ -681,8 +685,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [notice, setNotice] = useState<PlacementNotice>(
     invalidMethodReturn ? { kind: 'message', reason: 'invalid-method-return' } : null,
   );
+  // Short confirmations of the merchant's own action go to the toast, so nothing moves the form under the pointer (#1025).
   const feedback =
-    notice?.kind === 'message' && (notice.reason === 'draft-saved' || notice.reason === 'changes-discarded');
+    notice?.kind === 'message' &&
+    (notice.reason === 'draft-saved' || notice.reason === 'changes-discarded' || notice.reason === 'publish-succeeded');
   const noticeText = placementNoticeText(notice, product, translateUi, adapter.kind === 'production');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const addingView = photoPicker.status === 'editing';
@@ -1516,7 +1522,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     const edge = Math.min(48, bounds.height / 3);
     const distanceFromTop = session.lastY - bounds.top;
     const distanceFromBottom = bounds.bottom - session.lastY;
-    const proximity = distanceFromTop < edge ? distanceFromTop : distanceFromBottom < edge ? distanceFromBottom : edge;
+    const proximity = distanceFromTop < edge ? distanceFromTop : Math.min(distanceFromBottom, edge);
     const direction = distanceFromTop < edge ? -1 : distanceFromBottom < edge ? 1 : 0;
     if (!direction || proximity < 0) {
       session.frame = null;
@@ -2551,17 +2557,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return;
     }
     if (result.status === 'changed') {
-      const confirmedBindings = adapter.getBindings?.() ?? currentBindings.current;
-      commitPlacementDraftChange(
-        history.current,
-        { product: currentProduct.current, bindings: currentBindings.current },
-        { product: result.product, bindings: confirmedBindings },
-      );
-      currentBindings.current = confirmedBindings;
-      currentProduct.current = result.product;
-      renderProduct(result.product);
-      setSaved(result.product);
-      savedBindings.current = confirmedBindings;
+      adoptSettled(result.product, adapter.getBindings?.() ?? currentBindings.current);
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
       setNotice({ kind: 'message', reason: 'draft-changed' });
       return;
@@ -2989,6 +2985,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           )}
         </s-page>
         {!!adapter.reviews?.length && (
+          // biome-ignore lint/a11y/useSemanticElements: keep the rendered markup unchanged for the App Store walk-through; a <section> would change the DOM.
           <div
             class="placement-method-review"
             role="region"
@@ -3052,7 +3049,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             onClick={() => restoreHistory('redo')}
           />
         </div>
-        <div
+        {/* s-page is hidden here (App Bridge shows its title and actions), so the editor is the main landmark (#978). */}
+        <main
           class={`placement-editor ${!view ? 'is-empty' : ''} ${view && outlineHidden ? 'is-outline-hidden' : ''}`}
           data-placement-editor
         >
@@ -4485,7 +4483,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               </div>
             ) : null}
           </div>
-        </div>
+        </main>
       </div>
       {publishReview && (
         <Dialog

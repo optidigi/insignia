@@ -8,6 +8,24 @@ import { readCustomerLanguagePreference } from '../../../../frontend/designer/sr
 import primitives from '../../../../frontend/designer/src/primitives.css?inline';
 import theme from '../../../../frontend/designer/src/theme.css?inline';
 import { readThemePreference, resolveThemePreference } from '../../../../frontend/designer/src/theme-preference.ts';
+import { prepareLanguageWithin } from './language-wait.ts';
+
+/** The Designer's language for a host page locale: the buyer's own choice first, then the page, then the browser. */
+export function designerLocale(hostLocale?: string): string {
+  return readCustomerLanguagePreference() ?? resolveCustomerHostLocale(hostLocale, customerBrowserLanguages());
+}
+/**
+ * Loads the catalog of the buyer's Designer language (each language but English is its own chunk). Await it before
+ * creating a modal or frame; if it cannot load within LANGUAGE_WAIT_LIMIT_MS, they read English.
+ */
+export function prepareDesignerLanguage(hostLocale?: string): Promise<void> {
+  return prepareLanguageWithin(designerLocale(hostLocale));
+}
+/** Whether the buyer's Designer language is loaded here, so a modal created now reads it (English always is). */
+export function designerLanguageReady(hostLocale?: string): boolean {
+  const locale = designerLocale(hostLocale);
+  return createCustomerTranslator(locale).lang.split('-')[0] === locale.split('-')[0];
+}
 
 // Modal handoff can briefly have two owners (opening loader, then the frame).
 // Restore the theme's exact scroll style only when the last owner closes.
@@ -21,8 +39,7 @@ export function createDesignerModal(input: {
   onCancel(): void;
   onRetry?(): void;
 }) {
-  const locale =
-    readCustomerLanguagePreference() ?? resolveCustomerHostLocale(input.locale, customerBrowserLanguages());
+  const locale = designerLocale(input.locale);
   const { t } = createCustomerTranslator(locale, { wordingOverlay: input.wording?.overlays[locale] ?? null });
   let focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let cancel = input.onCancel;

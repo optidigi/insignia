@@ -6,6 +6,7 @@ import { createObservability } from '@insignia/observability';
 import {
   readShopifyOrderChanges,
   type ShopifyOrderChangesPage,
+  type ShopifyOrderChangesTarget,
   ShopifyOrderReadError,
   UninstallSubscriptionError,
 } from '@insignia/shopify';
@@ -27,7 +28,7 @@ const claim = {
   installationGeneration: '2',
   since: '2026-12-01T19:39:09.000Z',
   until: '2026-12-01T19:49:39.000Z',
-  cursor: null,
+  cursor: 'synthetic-order-list-cursor',
   claimToken: 'claim-1',
 };
 
@@ -75,14 +76,17 @@ function reporter(credential: { version: string; state: 'active' | 'revoked'; ex
 /** A discovery pass whose one shop fails with `failure`; resolves once its failure line is written. */
 async function discoveryFailure(
   report: ReturnType<typeof reporter>['report'],
-  changes: () => Promise<ShopifyOrderChangesPage>,
+  changes: (target: ShopifyOrderChangesTarget) => Promise<ShopifyOrderChangesPage>,
 ) {
+  const failed: unknown[] = [];
   let reported: Promise<void> | undefined;
   const runner = createPurchaseRunner({
     core: durableCoreFixture({
       purchases: {
         claimPurchaseDiscovery: async (_limit, seen = []) => (seen.includes(shopId) ? [] : [claim]),
-        failPurchaseDiscovery: async () => {},
+        async failPurchaseDiscovery(target) {
+          failed.push(target);
+        },
       },
     }),
     orders: { changes, read: async () => assert.fail('no order is read') },
@@ -91,6 +95,7 @@ async function discoveryFailure(
     },
   });
   assert.equal(await runner.discoverChanges(), 0);
+  assert.deepEqual(failed, [claim]);
   await reported;
 }
 
@@ -112,6 +117,59 @@ test('a purchase discovery failure names the shop, the provider failure and the 
       credentialAccessExpired: false,
     },
   ]);
+});
+
+for (const [status, kind] of [
+  [401, 'access_denied'],
+  [403, 'access_denied'],
+  [404, 'provider_unavailable'],
+  [429, 'throttled'],
+  [500, 'provider_unavailable'],
+  [503, 'provider_unavailable'],
+] as const) {
+  test(`a Shopify ${status} on the order list reports the exact status in the purchase discovery failure`, async () => {
+    const { lines, levels, rejected } = await reportOrderListFailure(
+      async () =>
+        new Response('synthetic response body', { status, headers: { 'x-request-id': 'synthetic-request-id' } }),
+    );
+    assert.deepEqual(lines, [
+      {
+        event: 'queue_job_rejected',
+        shopId,
+        errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+        installationGeneration: '2',
+        failureKind: `order_read.${kind}`,
+        httpStatus: status,
+        credentialState: 'absent',
+      },
+    ]);
+    assert.deepEqual(levels, [ERROR]);
+    assert.deepEqual(rejected, status === 401 ? [{ shopId, installationGeneration: '2', credentialVersion: '4' }] : []);
+  });
+}
+
+test('order-list transport and GraphQL failures have no HTTP error status and do not request a refresh', async () => {
+  const transportFailure = async () => {
+    throw new Error('synthetic transport failure');
+  };
+  const graphQLFailure = async () => Response.json({ errors: [{ extensions: { code: 'ACCESS_DENIED' } }] });
+  for (const [fetchImpl, kind] of [
+    [transportFailure, 'provider_unavailable'],
+    [graphQLFailure, 'access_denied'],
+  ] as const) {
+    const { lines, rejected } = await reportOrderListFailure(fetchImpl);
+    assert.deepEqual(lines, [
+      {
+        event: 'queue_job_rejected',
+        shopId,
+        errorClass: 'PURCHASE_DISCOVERY_UNAVAILABLE',
+        installationGeneration: '2',
+        failureKind: `order_read.${kind}`,
+        credentialState: 'absent',
+      },
+    ]);
+    assert.deepEqual(rejected, []);
+  }
 });
 
 test('a refused offline credential reports why the worker could not refresh it', async () => {
@@ -330,20 +388,25 @@ test('#790: only an Admin 401 on the handed-out token asks for a forced refresh 
   assert.equal(failure, error);
 });
 
-test('#790: a real discovery read that Shopify answers with 401 forces one refresh', async () => {
+async function reportOrderListFailure(fetchImpl: typeof fetch) {
+  const { lines, levels, report } = reporter(null);
   const { rejected, source } = rejectingSource();
-  await assert.rejects(
+  let requests = 0;
+  await discoveryFailure(report, (target) =>
     withCredentialCause(source, (credentials) =>
-      readShopifyOrderChanges(claim, {
+      readShopifyOrderChanges(target, {
         credentials,
         clock: () => new Date(now),
-        fetchImpl: async () => new Response('{}', { status: 401 }),
+        fetchImpl: (...args) => {
+          requests++;
+          return fetchImpl(...args);
+        },
       }),
     ),
-    { name: 'ShopifyOrderReadError', kind: 'access_denied', status: 401 },
   );
-  assert.deepEqual(rejected, [{ shopId, installationGeneration: '2', credentialVersion: '4' }]);
-});
+  assert.equal(requests, 1);
+  return { lines, levels, rejected };
+}
 
 test('#790: an uninstall enrollment 401 forces one refresh; a 403 does not', async () => {
   for (const [providerCode, forced] of [

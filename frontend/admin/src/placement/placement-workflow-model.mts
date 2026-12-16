@@ -1,31 +1,31 @@
 /** Selected editor geometry helpers; data validation is shared with the server. */
-import { canonicalDecimalText, parseDecimalNumber } from '../shared/decimal-input.mts';
-import { canonicalPriceText, parsePrice } from '../methods/method-workflow-prices.mts';
+
 import {
+  type EditorMethod,
+  type EditorPlacement,
+  type EditorView,
   minimumRectSize,
   movementRectContainsPlacementRect,
-  placementProductSchema,
-  placementRectSchema,
+  type PlacementProduct,
   type PlacementRect,
   type PlacementSize,
-  type EditorPlacement,
-  type EditorView,
-  type EditorMethod,
-  type EditorProductImage,
-  type PlacementProduct,
+  placementRectSchema,
 } from '@insignia/contracts';
+import { canonicalPriceText, parsePrice } from '../methods/method-workflow-prices.mts';
+import { canonicalDecimalText, parseDecimalNumber } from '../shared/decimal-input.mts';
+
 export {
-  movementRectContainsPlacementRect,
-  placementProductSchema,
-  placementRectSchema,
+  type EditorMethod,
+  type EditorPlacement,
+  type EditorProductImage,
+  type EditorView,
   editorProductImageSchema,
+  movementRectContainsPlacementRect,
+  type PlacementProduct,
   type PlacementRect,
   type PlacementSize,
-  type EditorPlacement,
-  type EditorView,
-  type EditorMethod,
-  type EditorProductImage,
-  type PlacementProduct,
+  placementProductSchema,
+  placementRectSchema,
 } from '@insignia/contracts';
 
 function clamp(value: number, minimum: number, maximum: number): number {

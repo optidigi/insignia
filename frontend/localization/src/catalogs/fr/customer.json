@@ -22,7 +22,9 @@
     "calculatingQuote": "Calcul du devis…",
     "preparingQuote": "Préparation du devis…",
     "openingCart": "Ouverture du panier…",
-    "viewCart": "Voir le panier"
+    "viewCart": "Voir le panier",
+    "designerTitle": "Personnaliser {{productName}}",
+    "designerTitleGeneric": "Personnalisation"
   },
   "steps": {
     "designSteps": "Étapes de personnalisation",

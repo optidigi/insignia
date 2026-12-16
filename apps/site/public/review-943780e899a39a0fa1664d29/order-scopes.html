@@ -11,26 +11,28 @@
 <body>
   <main>
     <h1>3.2.1 Order access limited to 60 days</h1>
-    <p><strong>Insignia does not request <code>read_all_orders</code>.</strong> Its access scopes are
-      <code>read_markets</code>, <code>read_orders</code>, <code>read_publications</code>, <code>write_app_proxy</code>,
-      <code>write_cart_transforms</code>, <code>write_products</code> and <code>write_validations</code>.
-      On a fresh install the permissions screen shows “Orders: All history for the last 60 days”.
-      The <code>read_all_orders</code> access approval still shown on our Dev Dashboard is left over from an earlier version.
-      The app doesn’t use it, and we’re happy for it to be revoked. If your test store installed Insignia before
-      30 November 2026, please reinstall it so the current scopes apply.</p>
-    <p>Insignia requests <code>read_orders</code>. Active app version <code>1269561884673</code>
-      omits <code>read_all_orders</code> from both required and optional scopes. Insignia uses
-      recent orders to show a merchant the customized items, production details and artwork from those orders.</p>
-    <h2>Granted access on the reviewer walkthrough store</h2>
-    <p>On 27 November 2026, a Shopify Admin API readback of the Insignia installation on
-      <code>insignia-rewrite-dev</code> returned <code>read_orders</code> and omitted <code>read_all_orders</code>.
+    <p><strong>Insignia does not request <code>read_all_orders</code>.</strong> This permission is absent from both
+      required and optional scopes.
+      Insignia uses <code>read_orders</code> to show merchants customized items, production details and artwork from
+      recent orders. Shopify's standard order access covers the last 60 days.</p>
+    <p>Insignia requires <code>read_markets</code>, <code>read_orders</code>, <code>read_publications</code>,
+      <code>unauthenticated_read_product_listings</code>, <code>write_app_proxy</code>, <code>write_cart_transforms</code>,
+      <code>write_products</code> and <code>write_validations</code>. The optional scope is <code>read_product_listings</code>.</p>
+    <p>The <code>unauthenticated_read_product_listings</code> scope lets Insignia check through Shopify's Storefront API
+      whether the selected product variants are available in the buyer's Market before quoting. It grants product-listing
+      access only. The version 10 scope update prompt asked to view product listings and collections.</p>
+    <p>The separate <code>read_all_orders</code> approval in Dev Dashboard is from an earlier version. Insignia does not use it
+      and it can be revoked. A fresh installation uses the current scope declaration.</p>
+    <p>On 16 December 2026, Shopify App Management showed production version 11 (<code>1299267125249</code>) with
+      the same required and optional scopes as version 10.</p>
+    <h2>Historical proof from the reviewer walkthrough store</h2>
+    <p>On 27 November 2026, a Shopify Admin API readback of the Insignia installation on the walkthrough store
+      returned <code>read_orders</code> and omitted <code>read_all_orders</code>.
       On 30 November 2026, Shopify Admin showed that the installed app can view “All history for the last 60 days”.
       The screenshot is cropped to the installation's access table.</p>
     <img src="orders-last-60-days.png" alt="Shopify app permissions show Orders view access for the last 60 days only" width="1200" height="414">
-    <p>The separate app-level access approval remains visible in Dev Dashboard. The installation evidence above
-      applies to the walkthrough store. We could not inspect the permissions of Shopify’s earlier review installation after it was uninstalled.</p>
-    <p>For a recent example, open <strong>Insignia → Orders → #1020</strong> in the walkthrough store.
-      This test order shows the customized items and artwork.</p>
+    <p>This November proof applies to the installation on the walkthrough store. Shopify's earlier review installation
+      had already been uninstalled when these checks ran.</p>
   </main>
 </body>
 </html>

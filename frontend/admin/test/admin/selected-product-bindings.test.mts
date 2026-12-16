@@ -12,10 +12,11 @@ import {
   reviewProductMethod,
 } from '../../src/islands/selected-product-bindings.ts';
 import {
-  createPlacementHistory,
   commitPlacementDraftChange,
+  createPlacementHistory,
   undoPlacementHistory,
 } from '../../src/placement/placement-history.mts';
+
 const methodId = '11111111-1111-4111-8111-111111111111';
 const product = placementProductSchema.parse({ id: '111', title: 'T-shirt', images: [], views: [], methods: [] });
 const record = VersionedMethodConfigurationSchema.parse({

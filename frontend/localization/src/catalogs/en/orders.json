@@ -108,7 +108,7 @@
   },
   "badges": {
     "test": "Test",
-    "cancelled": "Cancelled",
+    "cancelled": "Canceled",
     "needsReview": "Needs review"
   },
   "order": {
@@ -240,8 +240,8 @@
       "accessUnavailable": "Order access unavailable"
     },
     "warnings": {
-      "orderCancelledHeading": "Order cancelled",
-      "orderCancelledBody": "This order was cancelled. Check it in Shopify before preparing artwork.",
+      "orderCancelledHeading": "Order canceled",
+      "orderCancelledBody": "This order was canceled. Check it in Shopify before preparing artwork.",
       "orderReviewHeading": "Order needs review",
       "orderReviewBody": "Check this order in Shopify before preparing artwork.",
       "artworkNeededHeading": "Artwork needed",

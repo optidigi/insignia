@@ -1,11 +1,6 @@
 import type { MerchantCustomerWordingView } from '@insignia/contracts';
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
 import type { ProductConfig } from '../../../../frontend/designer/src/config';
-import {
-  customerBrowserLanguages,
-  resolveCustomerHostLocale,
-} from '../../../../frontend/designer/src/customer-language-policy.ts';
-import { readCustomerLanguagePreference } from '../../../../frontend/designer/src/customer-language-preference.ts';
 import type { Artwork, Design, Print } from '../../../../frontend/designer/src/model';
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
@@ -16,7 +11,7 @@ import {
   matchesCartReceipt,
   type UploadRequest,
 } from '../../../../frontend/designer/src/runtime';
-import { createDesignerModal } from './modal';
+import { createDesignerModal, designerLocale } from './modal';
 import type { RepairAction, RepairState } from './repair-state';
 
 /**
@@ -114,19 +109,22 @@ export function createDesignerFrame(input: {
   onSelectGroup?: (id: string) => void;
 }) {
   const channel = crypto.randomUUID();
+  // Baseline document language (e.g. a repair-only frame); a mounted Designer then mirrors its active language.
+  const locale = designerLocale(input.locale);
+  const language = createCustomerTranslator(locale, { wordingOverlay: input.wording?.overlays[locale] ?? null });
+  const productName = input.config?.productName ?? input.title;
   const frame = document.createElement('iframe');
-  frame.title = input.config?.productName ?? input.title ?? 'Customization';
+  // The frame's own document is announced by the same title (axe document-title); a mounted Designer keeps it in step.
+  frame.title = productName
+    ? language.t('customer:chrome.designerTitle', { productName })
+    : language.t('customer:chrome.designerTitleGeneric');
   frame.name = channel;
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
   frame.referrerPolicy = 'origin';
   frame.style.cssText =
     'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent;';
   const { entry, css } = designerAssets();
-  // Baseline document language (e.g. a repair-only frame); a mounted Designer then mirrors its active language.
-  const language = createCustomerTranslator(
-    readCustomerLanguagePreference() ?? resolveCustomerHostLocale(input.locale, customerBrowserLanguages()),
-  );
-  frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
+  frame.srcdoc = `<!doctype html><html lang="${escapeAttribute(language.lang)}" dir="${escapeAttribute(language.dir)}"><head><meta charset="utf-8"><title>${escapeAttribute(frame.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="origin"><link rel="stylesheet" href="${escapeAttribute(css.href)}"></head><body><script type="module" src="${escapeAttribute(entry.href)}"></script></body></html>`;
   const controllers = new Map<string, AbortController>();
   let committing: AbortController | undefined;
   let pendingRepair:
@@ -142,6 +140,7 @@ export function createDesignerFrame(input: {
   let initialized = false;
   let initializedMessage = false;
   let documentLoaded = false;
+  let titleObserver: MutationObserver | undefined;
   let failed = false;
   let destroyed = false;
   // A loaded Designer acknowledges each close request at once. A frame whose script stopped
@@ -178,7 +177,7 @@ export function createDesignerFrame(input: {
       initiallyHidden: input.initiallyHidden,
       wording: input.wording,
       locale: input.locale,
-      title: frame.title,
+      title: productName ?? frame.title,
       onCancel: cancel,
       ...(input.onInitializationRetry
         ? {
@@ -190,7 +189,8 @@ export function createDesignerFrame(input: {
         : {}),
     });
   modal.setCancelHandler(cancel);
-  modal.setTitle(frame.title);
+  // The loading view's heading names the product; the frame is announced as customizing it.
+  modal.setTitle(productName ?? frame.title);
   frame.style.visibility = 'hidden';
   modal.dialog.append(frame);
   const initializationTimer = setTimeout(() => {
@@ -201,8 +201,9 @@ export function createDesignerFrame(input: {
   }, 10000);
   function finishInitialization() {
     if (!initializedMessage || !documentLoaded || initialized || failed || destroyed) return;
-    const styles = frame.contentDocument?.querySelector<HTMLLinkElement>('link[rel="stylesheet"]');
-    const root = frame.contentDocument?.documentElement;
+    const frameDocument = frame.contentDocument;
+    const styles = frameDocument?.querySelector<HTMLLinkElement>('link[rel="stylesheet"]');
+    const root = frameDocument?.documentElement;
     const styled = root && frame.contentWindow?.getComputedStyle(root).getPropertyValue('--primary').trim();
     if (!styles?.sheet || !styled) {
       failed = true;
@@ -212,6 +213,17 @@ export function createDesignerFrame(input: {
     }
     initialized = true;
     clearTimeout(initializationTimer);
+    const titleElement = frameDocument?.head.querySelector('title');
+    if (frameDocument && titleElement) {
+      // Reuse the same-origin document's localized title, including the buyer's current wording.
+      const syncTitle = () => {
+        const title = frameDocument.title;
+        if (title && frame.title !== title) frame.title = title;
+      };
+      titleObserver = new MutationObserver(syncTitle);
+      titleObserver.observe(titleElement, { childList: true });
+      syncTitle();
+    }
     modal.loaded();
     frame.style.visibility = 'visible';
     // The shown Designer takes focus: the frame element first, then a control inside it.
@@ -402,6 +414,7 @@ export function createDesignerFrame(input: {
     destroyed = true;
     clearTimeout(initializationTimer);
     settleCloseRequest();
+    titleObserver?.disconnect();
     for (const controller of controllers.values()) controller.abort();
     window.removeEventListener('message', message);
     frame.remove();

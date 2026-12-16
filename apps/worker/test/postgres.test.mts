@@ -176,7 +176,7 @@ test('pg-boss retry after quarantine retains pending receipt and active installa
   }
 });
 
-test('a pg-boss error from dropped connections faults the queue until its probe passes again', {
+test('after dropped pg-boss connections, readiness and fault recovery require schema 49', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 30_000,
 }, async () => {
@@ -206,6 +206,10 @@ test('a pg-boss error from dropped connections faults the queue until its probe 
       },
     });
     assert.equal(queue.durableReady, true);
+    assert.equal(await queue.checkDurableReady(), true);
+    // Change only the version marker, to exercise version denial separately from DDL or grants.
+    await admin.query(`update ${schema}.version set version=50`);
+    assert.equal(await queue.checkDurableReady(), false);
     const deadline = Date.now() + 10_000;
     while (faults === 0 && Date.now() < deadline) {
       await admin.query(
@@ -216,13 +220,20 @@ test('a pg-boss error from dropped connections faults the queue until its probe 
     assert.ok(faults > 0, 'pg-boss emitted no error for its dropped connections');
     assert.equal(queue.durableReady, false);
     assert.equal(await queue.checkDurableReady(), false);
-    // pg-boss heals the drop itself: the pool opens new connections, so the probe passes and clears the fault.
+    // The pool reconnects, and recovery still needs the schema guard to pass.
+    assert.equal(await queue.recoverFromFault(), false);
+    assert.equal(queue.durableReady, false);
+    await admin.query(`update ${schema}.version set version=49`);
     assert.equal(await queue.recoverFromFault(), true);
     assert.equal(queue.durableReady, true);
     assert.equal(await queue.checkDurableReady(), true);
   } finally {
-    await queue.stop();
-    await admin.end();
+    try {
+      await queue.stop();
+      await admin.query(`update ${schema}.version set version=49`);
+    } finally {
+      await admin.end();
+    }
   }
 });
 

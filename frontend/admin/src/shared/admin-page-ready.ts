@@ -11,17 +11,19 @@ export function useAdminPageReady(ready: boolean) {
     const exportHeading = () => {
       if (queued || !bridge?.ready) return;
       queued = true;
-      void bridge.ready.then(() => {
-        if (!active) return;
-        frame = requestAnimationFrame(() => {
+      void bridge.ready
+        .then(() => {
           if (!active) return;
-          const page = document.querySelector('s-page[heading]');
-          const heading = page?.getAttribute('heading');
-          // Bridge can observe the initial page while the route is still inert.
-          // Re-export the same metadata only after reveal and host readiness.
-          if (page && heading !== null && heading !== undefined) page.setAttribute('heading', heading);
-        });
-      }).catch(() => {});
+          frame = requestAnimationFrame(() => {
+            if (!active) return;
+            const page = document.querySelector('s-page[heading]');
+            const heading = page?.getAttribute('heading');
+            // Bridge can observe the initial page while the route is still inert.
+            // Re-export the same metadata only after reveal and host readiness.
+            if (page && heading !== null && heading !== undefined) page.setAttribute('heading', heading);
+          });
+        })
+        .catch(() => {});
     };
     document.addEventListener('insignia:admin-revealed', exportHeading);
     document.documentElement.dataset.adminContentReady = 'true';

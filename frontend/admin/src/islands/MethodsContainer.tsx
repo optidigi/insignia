@@ -5,9 +5,9 @@ import { type MethodProduct, methodProductSchema } from '../methods/method-confi
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request.js';
+import { sessionStore } from '../shared/browser-storage';
 import { createMethodCatalogTransport, methodConfigurationForPicker } from './method-catalog-transport';
 import SelectedMethods from './SelectedMethods';
-import { sessionStore } from '../shared/browser-storage';
 
 const productSchema = z.object({
   id: z.string().regex(/^gid:\/\/shopify\/Product\/[1-9][0-9]*$/),
@@ -33,7 +33,9 @@ type Ready = {
 /** Real data/persistence boundary; the selected presentation and reducer are unchanged. */
 function MethodsContainer() {
   const { t } = useAdminLocale();
-  const [state, setState] = useState<Ready | { kind: 'loading' } | { kind: 'failed'; busy?: true }>({ kind: 'loading' });
+  const [state, setState] = useState<Ready | { kind: 'loading' } | { kind: 'failed'; busy?: true }>({
+    kind: 'loading',
+  });
   const requestVersion = useRef(0);
   const activeRead = useRef<AbortController | null>(null);
   useAdminPageReady(state.kind !== 'loading');
@@ -97,7 +99,7 @@ function MethodsContainer() {
         if (cursor) query.set('cursor', cursor);
         const page = productPage.parse(await read(`/api/admin/products?${query}`));
         for (const item of page.products) {
-          if (productIds.has(item.id)) throw new Error('Product catalogue changed during pagination');
+          if (productIds.has(item.id)) throw new Error('Product catalog changed during pagination');
           productIds.add(item.id);
           if (item.configurationSummary.state !== 'not_configured' && item.methodSetup === undefined)
             throw new Error('Product method setup unavailable');
@@ -138,7 +140,13 @@ function MethodsContainer() {
             );
             setState((state) => (state.kind === 'ready' ? { ...state, methodCurrencies } : state));
           } catch (error) {
-            if (current() && error && typeof error === 'object' && 'status' in error && [401, 403].includes(Number(error.status))) {
+            if (
+              current() &&
+              error &&
+              typeof error === 'object' &&
+              'status' in error &&
+              [401, 403].includes(Number(error.status))
+            ) {
               requestVersion.current++;
               setState({ kind: 'failed' });
             }

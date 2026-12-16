@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { noteMarket } from '../src/server/buyer/diagnostics.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { buyerFixture, coreFixture } from './http-fixtures.mts';
 
@@ -261,6 +262,66 @@ test('acceptance timing preserves terminal decline and malformed-success respons
       assert.equal(failures[0]?.proposalStage, decline ? 'prepare' : 'response-validation');
       assert.doesNotMatch(JSON.stringify({ body, seen, failures }), /SECRET|synthetic-key/);
     }
+});
+
+test('a renewal logs one timing line with its Market availability outcome (#962)', async () => {
+  const seen: import('@insignia/observability').BuyerTimingDiagnostic[] = [];
+  const services = buyerFixture({
+    guest: {
+      verify: async () => ({ kind: 'guest', shopId: 'tenant', installationGeneration: '1', ownerHash: 'f'.repeat(64) }),
+    },
+    store: coreFixture({
+      buyers: { getSession: async () => ({ sessionId: 'synthetic', expiresAt: new Date('2099-01-01T00:00:00Z') }) },
+    }).buyers,
+    renew: async () => {
+      noteMarket({ market: 'throttled', token: 'stored' });
+      return { secret: 'SECRET' } as never;
+    },
+  });
+  const path = 'quotes/22222222-2222-4222-8222-222222222222/renew';
+  const response = await handleBuyerRequest(
+    new Request(`https://app.invalid/v1/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        capability: 'synthetic.signature',
+        idempotencyKey: '11111111-1111-4111-8111-111111111111',
+        country: 'NL',
+        marketId: '42',
+        capacity: { ordinaryLineCount: 0, inputBytes: 100 },
+        groups: [
+          {
+            productId: '111',
+            configRevisionId: 'revision',
+            revisionContentHash: 'a'.repeat(64),
+            design: {
+              placements: [
+                {
+                  placementId: 'front',
+                  methodId: 'print',
+                  stepId: 'small',
+                  artwork: { kind: 'deferred', intentId: 'later' },
+                },
+              ],
+              options: [],
+            },
+            variants: [{ variantId: '222', quantity: 1 }],
+          },
+        ],
+      }),
+    }),
+    services,
+    path,
+    () => {},
+    (value) => seen.push(value),
+  );
+  // The malformed renewal fails response validation; its timing line is still written once.
+  assert.equal(response.status, 503);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]?.operation, 'renewal');
+  assert.deepEqual(seen[0]?.market, { market: 'throttled', token: 'stored' });
+  assert.equal(response.headers.get('X-Insignia-Request-Id'), seen[0]?.correlationId);
+  assert.doesNotMatch(JSON.stringify(seen), /SECRET/);
 });
 
 test('failure summaries distinguish an unfinished sibling from completed successful work', async () => {

@@ -298,7 +298,7 @@ export function createBuyerApi({
       }).catch(() => {});
     },
     artwork: async <T>(path: string, init: RequestInit = {}): Promise<T> => {
-      if (!/^\/api\/artwork(?:\/[a-f0-9-]+\/(?:complete|status|preview))?$/.test(path))
+      if (!/^\/api\/artwork(?:\/[a-f0-9-]+\/(?:complete|preview|status(?:\?includePreview=1)?))?$/.test(path))
         throw new Error('Invalid artwork action');
       return authorized((capability) =>
         request<T>(

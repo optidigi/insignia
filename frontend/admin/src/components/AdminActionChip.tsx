@@ -1,5 +1,5 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 
 type ActionChipIcon = JSX.IntrinsicElements['s-icon']['type'];
@@ -38,28 +38,25 @@ export default function AdminActionChip({
     accessibilityLabel ??
     (typeof children === 'string' || typeof children === 'number' ? String(children) : t('common:actions.action'));
   const hasTrailingIcon = !iconOnly && trailingIcon !== undefined;
-  const tracksMenu = Boolean(commandFor) && command !== '--show';
-  const [expanded, setExpanded] = useState(false);
-  const expandedRef = useRef(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (!tracksMenu || !expanded) return;
-    const closeMenu = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
-      if (event.type === 'click' && event.target instanceof Node && buttonRef.current?.contains(event.target)) {
-        return;
-      }
-      expandedRef.current = false;
-      setExpanded(false);
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    if (!button || !commandFor) return;
+    const menu = button.ownerDocument.getElementById(commandFor);
+    if (menu?.localName !== 's-menu') return;
+
+    // The pinned Polaris runtime emits ToggleEvent on the menu host. Its Menu typings omit the event.
+    const syncExpanded = (event: ToggleEvent) => {
+      if (event.target === menu) button.setAttribute('aria-expanded', String(event.newState === 'open'));
     };
-    document.addEventListener('keydown', closeMenu);
-    document.addEventListener('click', closeMenu);
+    button.setAttribute('aria-expanded', 'false');
+    menu.addEventListener('toggle', syncExpanded);
     return () => {
-      document.removeEventListener('keydown', closeMenu);
-      document.removeEventListener('click', closeMenu);
+      menu.removeEventListener('toggle', syncExpanded);
+      button.removeAttribute('aria-expanded');
     };
-  }, [expanded, tracksMenu]);
+  }, [commandFor]);
 
   return (
     <button
@@ -70,19 +67,11 @@ export default function AdminActionChip({
       aria-controls={commandFor}
       aria-describedby={describedBy}
       aria-haspopup={commandFor ? (command === '--show' ? 'dialog' : 'menu') : undefined}
-      aria-expanded={tracksMenu ? expanded : undefined}
       aria-busy={loading ? 'true' : undefined}
       commandFor={commandFor}
       command={commandFor ? (command ?? '--auto') : undefined}
       disabled={disabled || loading}
-      onClick={(event) => {
-        if (tracksMenu) {
-          const next = !expandedRef.current;
-          expandedRef.current = next;
-          setExpanded(next);
-        }
-        onClick?.(event);
-      }}
+      onClick={onClick}
     >
       <span class="admin-action-chip-content">
         {iconOnly ? (

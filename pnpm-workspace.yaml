@@ -8,7 +8,3 @@ allowBuilds:
   '@swc/core': false
 
 # Historical spike evidence is inert; maintained packages belong to this workspace.
-
-# Exact queue migration release reviewed for the schema 49 owner window (#728).
-minimumReleaseAgeExclude:
-  - pg-boss@12.42.1

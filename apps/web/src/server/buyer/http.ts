@@ -240,7 +240,10 @@ function invalidDesired(issues: Parameters<typeof buyerCartCapacityViolation>[0]
 export function handleBuyerRequest(...args: Parameters<typeof handleRequest>): Promise<Response> {
   const [collection, id, action] = args[2].split('/');
   return (args[0].method === 'POST' &&
-    (args[2] === 'quote-proposals' || (collection === 'quote-proposals' && id && action === 'accept'))) ||
+    (args[2] === 'quote-proposals' ||
+      (collection === 'quote-proposals' && id && action === 'accept') ||
+      // #962: renewal re-checks Market availability too, so its outcome is logged like acceptance's.
+      (collection === 'quotes' && id && action === 'renew'))) ||
     (args[0].method === 'GET' && args[2] === 'config')
     ? proposalDiagnostics(() => handleRequest(...args))
     : handleRequest(...args);
@@ -277,7 +280,13 @@ async function handleRequest(
       const completed = timing === undefined;
       timing ??= proposalTiming(
         requestId,
-        route === 'quote-proposals' ? 'proposal' : route === 'config' ? 'config' : 'acceptance',
+        route === 'quote-proposals'
+          ? 'proposal'
+          : route === 'config'
+            ? 'config'
+            : route.startsWith('quotes/')
+              ? 'renewal'
+              : 'acceptance',
         request.signal.aborted ? 'cancelled' : outcome,
       );
       if (timing) {
@@ -354,9 +363,11 @@ async function handleRequest(
     if (request.method === 'POST' && collection === 'quotes' && id && action === 'renew') {
       const parsed = BuyerRenewalSchema.safeParse(body);
       if (!parsed.success) throw invalidDesired(parsed.error.issues);
-      const renewed = await services.renew(scope, id, parsed.data);
+      const renewed = await proposalStage('prepare', () => services.renew(scope, id, parsed.data));
       issuanceBody = renewed;
-      return respond(renewed);
+      const response = await proposalStage('response-validation', () => respond(renewed));
+      outcome = 'success';
+      return response;
     }
     if (request.method === 'POST' && collection === 'designs' && id && action === 'restore') {
       if (!BuyerDesignRestoreRequestSchema.safeParse(body).success) throw new HttpError(400, 'INVALID_REQUEST');
@@ -380,9 +391,14 @@ async function handleRequest(
     throw new HttpError(404, 'NOT_FOUND');
   };
   const reject = (error: unknown, lateResponse?: Response) => {
-    outcome = 'failure';
+    // The buyer has gone and the request ended with its own abort reason (a batched eligibility request that had
+    // answered nothing): nothing failed and no one reads the response, so it is cancelled and not logged.
+    const cancelled = request.signal.aborted && error !== undefined && error === request.signal.reason;
+    outcome = cancelled ? 'cancelled' : 'failure';
     if (timing?.outcome === 'success') timing.outcome = outcome;
-    const failure = classifyFailure(error);
+    const failure: ReturnType<typeof classifyFailure> = cancelled
+      ? { status: 499, code: 'CANCELLED', message: FAILED }
+      : classifyFailure(error);
     if (failure.errorClass) {
       // Whitelisted classes/stages only: no exception message/stack, body, URL,
       // capability or signed carriers enter diagnostics or the public response.

@@ -19,10 +19,7 @@ const REFRESH_FAILURES = [
 ] as const;
 /** Why a credential is temporarily unusable: a bounded code, never a provider message. */
 export type CredentialUnavailableCause =
-  | 'busy'
-  | 'stale'
-  | `refresh_${(typeof REFRESH_FAILURES)[number]}`
-  | 'refresh_blocked';
+  'busy' | 'stale' | `refresh_${(typeof REFRESH_FAILURES)[number]}` | 'refresh_blocked';
 
 /** A credential became `reauth-required`; reported once, by the call that moved it. Never carries a token. */
 export type CredentialReauthEvent = { shopId: string; installationGeneration: string } & ReauthTransition;

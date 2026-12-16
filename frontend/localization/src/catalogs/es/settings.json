@@ -580,6 +580,8 @@
       "customer_chrome_preparingQuote": "Preparando presupuesto",
       "customer_chrome_openingCart": "Abriendo el carrito",
       "customer_chrome_viewCart": "Ver carrito",
+      "customer_chrome_designerTitle": "Título de la ventana de personalización",
+      "customer_chrome_designerTitleGeneric": "Título de la ventana de personalización sin nombre de producto",
       "customer_review_designTotals": "Título de totales por personalización",
       "customer_review_currentDesign": "Etiqueta de la personalización actual",
       "customer_artwork_addPositionArtwork": "Acción para añadir diseño a una posición",

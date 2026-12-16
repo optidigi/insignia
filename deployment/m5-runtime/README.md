@@ -26,7 +26,7 @@ The rest of this README was written for the layout below. When a procedure names
 
 - **Release binding.** For each release, read the asset URL from a live Shopify product page and compare the CDN bytes with the qualified build. Shopify's manifest declares the production R2 origin.
 - **Production database.** Started fresh on 16 November 2026 on the LUKS2 volume ([cutover record](../../docs/history/delivery-2026-11-12-to-2026-12-09.md#production-cutover-16-november-2026)). The database keeps `10.0.7.250` and the aliases `database` and `insignia-rewrite-m5-019-database`; the verifier uses the pinned old alias. Artwork bucket `insignia-production` (EU), prefix `artwork`.
-- **Queue.** pg-boss 12.42.1 uses queue schema 49. [Upgrade the queue schema from 48 to 49](#upgrade-the-queue-schema-from-48-to-49) is the manual apply on each environment. The 26 November upgrade from 43 to 48 and its restore procedure are in [pg-boss-48.md](pg-boss-48.md).
+- **Queue.** [Delivery state](../../docs/delivery/state.md#deployed-identities) records the deployed queue schema for each environment. pg-boss 12.42.1 requires schema 49 and the [paired manual cutover](#upgrade-the-queue-schema-from-48-to-49). The [43 to 48 runbook](pg-boss-48.md) records the 26 November transition.
 - **`INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON`** in web is `{"appKey":…}` only since 13 November 2026 ([Expected Function configuration](#expected-function-configuration)). Worker and verifier never carried it.
 - **Web grants on `buyer_visitor_admission`:** `SELECT, INSERT, DELETE` and `UPDATE(window_at,issued_at)`, as in [web-runtime-grants.sql](../m8-journey/web-runtime-grants.sql). The worker has no access.
 - **Rollback limits:**
@@ -167,6 +167,57 @@ After handover, a failed cleanup attempt waits 5 s, doubling to 15 minutes. Each
 
 After the worker change, a failed `orders/create`, `orders/paid`, `orders/updated` or `refunds/create` attempt waits 5 s, doubling to a 15-minute cap (5, 10, 20, 40, 80, 160, 320, 640, 900, 900, 900 s; the 30-second recovery pass rounds the short ones up), for 12 attempts in all instead of 5 back-to-back ones. A pg-boss retry that arrives before the receipt is due completes as `deferred`. Since #794 each webhook job is sent with a 5-second `retryDelay` (the receipt's base), so pg-boss's own backoff (`retryDelay · 2^retryCount`, plus up to that again in jitter) never starts a retry before the receipt is due; the queue row keeps its reviewed 2-second policy, jobs queued before the change keep 2 seconds, and the 30-second recovery pass still takes any receipt a retry missed. When the job's sixth and last queue attempt fails while the receipt has attempts left, the job completes (a warning, not an error) and the recovery pass makes the remaining attempts; a failed job would have marked the receipt's handoff exhausted on the next duplicate delivery. After the 12th failure the receipt stays `failed` with its attempts and failure class and is not retried; recurring discovery reconciles the order and the migration-68 rule decides whether it alerts after payload erasure. Receipts already failed with 5 attempts and still retained get their remaining 7 attempts; on rewrite-dev the only such receipts are the three erased 7 November ones, which are never reselected (checked read-only, 15 Nov 2026). Rollback: the old worker ignores the column; migrate 69 down only after the old worker is back (dropping the column drops its grant).
 
+**Migration 87: Storefront access token (#962).** Staging applies it automatically on the first deploy after the merge. Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it, and only after migration 86 below (the guarded migrator applies the next file only). Follow the migration 83 steps below with these values:
+- Step 2 baseline: expect `86|20261215000200` and `0`.
+- Step 3 checkpoint file: `pre-20261215000300.dump`.
+- Step 4 dry run: `migrate 86 20261215000200 --dry-run`; the row above `(1 row)` must still show `86 | 20261215000200`.
+- Step 5 apply: `migrate 86 20261215000200`; the row above `(1 row)` must show `87 | 20261215000300`.
+- Step 6 read back: use the queries below. The expected `schema_ledger_drift` line names `20261215000300`.
+- Step 7: gate the release on the new ledger as described. Web and worker run this code (web stores and reads the token and takes the creation lease; both clear the token on uninstall and reinstall); the release verifier and inspector only need the columns to exist.
+
+The migration adds three columns to `shop_credentials`: nullable `jsonb` `storefront_envelope`, nullable `timestamptz` `storefront_attempted_at` and `smallint` `storefront_attempts NOT NULL DEFAULT 0`. A constant default is stored in the catalog, so there is no table rewrite, no backfill and no constraint, and no row is touched (a brief `ACCESS EXCLUSIVE` lock on that small table). `storefront_envelope` holds the installation's Storefront API token sealed like the Admin pair (AES-256-GCM envelope with the wrapping key id, bound to shop, generation and kind `storefront`); never plaintext. The other two lease token creation across web processes: one per installation at most every 10 minutes, at most 5 per UTC day. Grants are table-level as for migration 83, so there is no grant delta and the ACL digests stay unchanged. Running images never read or write them. New images need them: the uninstall and new-generation revocations write the envelope, so apply the migration before the new images start. Read back, as the schema owner (never select the envelope itself). Expect `storefront_attempted_at|timestamp with time zone|YES|`, `storefront_attempts|smallint|NO|0`, `storefront_envelope|jsonb|YES|`, then `0`, `0` and no role rows:
+```sql
+SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
+  WHERE table_schema='public' AND table_name='shop_credentials' AND column_name LIKE 'storefront\_%' ORDER BY 1;
+SELECT count(*) FROM shop_credentials WHERE storefront_envelope IS NOT NULL OR storefront_attempts<>0;
+SELECT count(*) FROM pg_attribute WHERE attrelid='public.shop_credentials'::regclass AND attacl IS NOT NULL;
+SELECT rolname FROM pg_roles WHERE has_table_privilege(oid,'public.shop_credentials','UPDATE')
+  AND NOT has_column_privilege(oid,'public.shop_credentials','storefront_envelope','UPDATE');
+```
+
+After the new web image starts, a shop stores a token only once its staff have approved app version 10's `unauthenticated_read_product_listings` and a credential exchange or refresh (at most an hour) has recorded the new scope; until then every proposal keeps the shop-wide Admin check, as before. Count shops with a stored token, granted shops still without one, and shops that used up the day's creation leases, as the schema owner:
+```sql
+SELECT count(*) FILTER (WHERE storefront_envelope IS NOT NULL) AS stored,
+  count(*) FILTER (WHERE storefront_envelope IS NULL
+    AND 'unauthenticated_read_product_listings'=ANY(string_to_array(replace(coalesce(scopes,''),' ',''),','))) AS granted_without,
+  count(*) FILTER (WHERE storefront_attempts>=5
+    AND storefront_attempted_at>=date_trunc('day', now(), 'UTC')) AS capped_today
+FROM shop_credentials WHERE state<>'revoked';
+```
+Whether reads answer or fall back is in the web logs: each proposal, acceptance and renewal `buyer_request_timing` line carries `market` (for example `answered`, `outside_market`, `not_visible`, `channel_locked`, `throttled`, `provider_unavailable`, `budget`) and `token` (`stored`, `reused`, `created`, `create_failed`, `blocked`, ...). The line of the request that created or reused a token also carries `seesProducts`: `false` on a store whose products are published means a token from this app sees no products, and every read then records `not_visible` while the shop-wide check keeps deciding (see #962 in the specification, §8.4).
+
+Rollback: release the previous commit; old images ignore the columns, so the migration can stay. Tokens stored meanwhile stay sealed on their rows and are used again when the new images return; an old image's uninstall leaves the envelope as it was, and the next reinstall or shop erasure removes it. Migrate 87 down through the guarded schema owner only after the old images are back; it drops the columns and with them the stored tokens. Shopify keeps those tokens until the app is uninstalled; when new images return they list them, reuse the newest and delete the rest.
+
+**Migration 86: list and upload-admission indexes (audit 3.4 and 3.5).** Staging applies it automatically on the first deploy after the merge (no manual-apply marker, no grants). Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it, and only after migration 85 below (the guarded migrator applies the next file only). Follow the migration 83 steps below with these values:
+- Step 2 baseline: expect `85|20261215000100` (skip the `attacl` count). Also note the two table sizes, which set how long the index builds hold their write locks: `SELECT 'purchase_orders|'||count(*) FROM purchase_orders; SELECT 'artwork_assets|'||count(*) FROM artwork_assets;`.
+- Step 3 checkpoint file: `pre-20261215000200.dump`.
+- Step 4 dry run: `migrate 85 20261215000100 --dry-run`; the row above `(1 row)` must still show `85 | 20261215000100`.
+- Step 5 apply: `migrate 85 20261215000100`; the row above `(1 row)` must show `86 | 20261215000200`.
+- Step 6 read back: use the query below. Until `:stable` moves, the running worker logs one expected level-40 `schema_ledger_drift` line with `unexpectedVersions: ["20261215000200"]`; the new worker logs none.
+- At step 7, refresh the production ledger and queue version readbacks and rerun the [promote check](#promote-to-production). Release only when it passes.
+
+The migration adds two indexes and nothing else: `purchase_orders_order_list` serves the date-sorted orders list, its cursor and the Home statistics window; `artwork_tenant_retained` serves the retained-bytes sum in upload admission. Both are built without `CONCURRENTLY`, because the guarded migrator runs each file in one transaction: each briefly blocks writes to its table (`purchase_orders` by order ingestion, `artwork_assets` by uploads and inspection) while it builds. No row, column, function or grant changes. The `digest|relations` line of [state.sql](privacy-apply-2026-12/state.sql) (line 36) and [readback.sql](privacy-apply-2026-12/readback.sql) (line 8) changes, because it lists every relation in `public`, indexes included; the function, column, membership and schema digests stay unchanged, and no privilege changes. Running images work with or without the indexes; new images are correct without them, only slower on large shops. Read back, as the schema owner:
+```sql
+SELECT indexdef FROM pg_indexes WHERE indexname IN ('purchase_orders_order_list','artwork_tenant_retained') ORDER BY indexname;
+```
+Expect exactly:
+```text
+CREATE INDEX artwork_tenant_retained ON public.artwork_assets USING btree (shop_id) INCLUDE (declared_bytes) WHERE (state <> 'DELETED'::text)
+CREATE INDEX purchase_orders_order_list ON public.purchase_orders USING btree (shop_id, order_created_at, purchase_id)
+```
+
+Rollback: release the previous commit; old images ignore the indexes, so the migration can stay. Migrate 86 down through the guarded schema owner at any time; it drops the two indexes and nothing else.
+
 **Migration 85: outbox payload expiry (#963).** Staging applies it automatically on the first deploy after the merge. Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it, and in any case before 15 May 2027, when the first production outbox payload falls due. Follow the migration 83 steps below with these values:
 - Step 2 baseline: expect `84|20261214000100` (skip the `attacl` count).
 - Step 3 checkpoint file: `pre-20261215000100.dump`.
@@ -251,7 +302,7 @@ Production, with the [migrator](#apply-a-migration-through-the-guarded-schema-ow
    SQL
    ```
    Until `:stable` moves, the running worker logs one expected level-40 `schema_ledger_drift` line with `unexpectedVersions: ["20261213000100"]` (applied, not in its image); it does not repeat while the drift is unchanged, and the new worker logs none. Any other level 40/50 line counts against the read-back as usual.
-7. Gate the release on the new ledger. A manual release (`release.yml`) re-tags images and never checks the ledger, so read the production ledger again ([Promote to production](#promote-to-production), step 1) and run `promote-check.mts --commit <commit> ... --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt` against it. Release only when it passes.
+7. Gate the release on the new ledger. A manual release (`release.yml`) re-tags images, so refresh the production ledger and queue version readbacks and rerun the [promote check](#promote-to-production) first. Release only when it passes.
 
 Rollback: release the previous commit; old images ignore the column, so the migration can stay (the old worker then logs the same `schema_ledger_drift` line). A row the old images refresh keeps a stale stamp; if the new images return within the hour, a 401 on that version can mark the credential `reauth-required` one refresh early, which the merchant's next admin session recovers. Migrate 83 down through the guarded schema owner only after the old images are back; it drops the column and with it the forced-refresh records, nothing else.
 
@@ -261,7 +312,7 @@ SELECT shop_id,installation_generation,credential_version,state,forced_refresh_a
 FROM shop_credentials WHERE forced_refresh_at>clock_timestamp()-interval '1 hour' ORDER BY forced_refresh_at;
 ```
 
-**Triage `offline_credential_refresh_unpersisted` (#936).** One level-50 line with `shopId` and `unpersistedStage` means Shopify accepted a refresh (and retired the stored refresh token) but this process did not store the new pair, so the credential may next look refused, as in #790. `store_failed`: storing failed twice (a database fault). `claim_stale`: the claim was no longer this refresh's. It is harmless when the credential is `active` at the claimed version + 1, because another holder stored a pair, an exchange took over, or the first store committed before failing and the retry found it stored. Otherwise expect `reauth-required` after the next refusal, which the merchant's next admin session recovers. Read the credential as the schema owner (no token columns):
+**Triage `offline_credential_refresh_unpersisted` (#936).** One level-50 line with `shopId` and `unpersistedStage` means Shopify accepted a refresh (and retired the stored refresh token) but this process did not store the new pair, so the credential may next look refused. `store_failed`: storing failed twice (a database fault). `claim_stale`: the claim was no longer this refresh's. It is harmless when the credential is `active` at the claimed version + 1, because another holder stored a pair, an exchange took over, or the first store committed before failing and the retry found it stored. Otherwise expect `reauth-required` after the next refusal, which the merchant's next admin session recovers. Read the credential as the schema owner (no token columns):
 ```sql
 SELECT shop_id,installation_generation,credential_version,state,access_expires_at,refresh_claim_until,updated_at
 FROM shop_credentials WHERE shop_id='<shopId>';
@@ -560,18 +611,18 @@ Production follows `:stable`. Agents may move it to a staging-verified commit on
 - all six `sha-<commit>` images exist in GHCR;
 - the verifier image's code manifest can be read;
 - the production ledger has exactly the commit's migrations, and lists any missing ones in the order to apply them;
-- production's queue schema (`pgboss.version`) equals the commit's `QUEUE_SCHEMA_VERSION`, because web and worker start on no other ([queue schema 49](#upgrade-the-queue-schema-from-48-to-49));
+- the production queue reports exactly one version and it matches the schema required by that commit's web and worker ([queue cutover](#upgrade-the-queue-schema-from-48-to-49));
 - the release profile exists in the commit and belongs to the production app;
 - web's startup parser accepts the EUR value, and its `activeVersionRef` and `functionsSourceCommit` match that profile ([#792](https://github.com/optidigi/insignia/issues/792)).
 
 When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VERIFIER_MANIFEST_SHA256` is derived the same way as the infra tracker's `DERIVE` line. It exits 1 and lists every mismatch otherwise.
 
-1. On the production host, read the ledger and the queue schema version in read-only sessions and copy both files to where you run step 2:
+1. On the production host, read the application ledger and queue version in read-only sessions. Copy both files to where you run step 2.
    ```sh
    docker exec -e PGOPTIONS='-c default_transaction_read_only=on' insignia-prod-db-1 \
-     psql -X -At -U insignia -d insignia -c 'SELECT version FROM schema_migrations ORDER BY version' > ~/prod-ledger.txt
+     psql -X -At -v ON_ERROR_STOP=1 -U insignia -d insignia -c 'SELECT version FROM schema_migrations ORDER BY version' > ~/prod-ledger.txt
    docker exec -e PGOPTIONS='-c default_transaction_read_only=on' insignia-prod-db-1 \
-     psql -X -At -U insignia -d insignia -c 'SELECT version FROM pgboss.version' > ~/prod-queue-version.txt
+     psql -X -At -v ON_ERROR_STOP=1 -U insignia -d insignia -c 'SELECT version FROM pgboss.version' > ~/prod-queue-version.txt
    ```
 2. Run the check from a clean checkout of the commit (it refuses any other `HEAD`). It reuses web's EUR parser, so build web's packages first. App images are private, so `GHCR_TOKEN` is a GitHub token with only `read:packages`:
    ```sh
@@ -581,28 +632,28 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
      --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification '<INSIGNIA_EUR_NL_QUALIFICATION, or "" for EUR off>' \
      --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt
    ```
-3. Apply any missing migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. A production migration needs the owner's go. When the queue schema check fails, the commit needs a different queue schema: apply it with [its section](#upgrade-the-queue-schema-from-48-to-49) right before the release, never earlier, because the running images stop starting on the new schema. Then read both files again and run the check again.
+3. Apply any missing application migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. A production migration needs the owner's go. If the queue version differs, hold promotion and follow the [paired queue cutover or rollback](#upgrade-the-queue-schema-from-48-to-49). Refresh both readbacks before rerunning the check.
 4. Set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
 5. Verify production after the release: read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). Activating a new production Shopify version needs the owner's go ([Activate a production Shopify version](#activate-a-production-shopify-version)).
 
 ### Activate a production Shopify version
 
-Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). Nothing in the runtime reads Shopify's Active version: EUR admission compares the EUR record with the selected profile, and the verifier compares each store's Functions with it. So `app release` alone changes no runtime behaviour, and the profile and EUR record must change together in one infra commit right after it. The last activation was the theme-only Staging 9 version, on 14 December 2026 ([delivery state](../../docs/delivery/state.md#active-assignment)); use its values as the pattern for the next one:
+Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing an approved candidate in Shopify, switch the profile and EUR record together in one infra commit. Production Staging 11 is Active. Shopify rollback restores Staging 10 with its matching profile and EUR record. Staging 9 is historical. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [Production v11 switch](../../docs/history/delivery-2026-12-16.md#production-v11-promotion-and-switch)
 
-| | Before (rollback target) | Activated |
-| --- | --- | --- |
-| Released (UTC) | 14 December 2026, 17:08:56–17:09:03 | 14 December 2026, 23:35:36–23:35:41 |
-| Infra PR | [#66](https://github.com/optidigi/infra/pull/66) | [#69](https://github.com/optidigi/infra/pull/69), merged as `73109744` at 23:35:51 |
-| Version | `1295160803329` | `1295624372225` |
-| Tag and profile | `prod-staging8-959c9972-20261214` | `prod-staging9-3b5f199e-20261214` |
-| EUR record SHA-256 | `7038087b…c4bebb` (rebind by owner decision: `activeVersionRef` and `functionsSourceCommit` changed, [EUR admission](#eur-admission)) | `a25fee8c…d3abe5` (rebind approved by the owner on 14 December 2026 and recorded in the [delivery state](../../docs/delivery/state.md#active-assignment): only `activeVersionRef` changed) |
-| `moduleHash` | `c91d31d2…` | `88e63dfa…` |
-| Theme asset version | `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, 17 assets | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`: #995, #1003, #1005) |
-| Functions | `959c9972` (API 2026-10): transform module `85a11ead…`, validation `a3e0f5a9…` | Unchanged: `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` |
+| | Staging 9 (historical) | Staging 10 (v11 rollback target) | Staging 11 (Active) |
+| --- | --- | --- | --- |
+| Shopify UTC observation | Released 14 December at 23:35:36–41 | Released 15 December at 13:52:05–11 | Sole Active readback 16 December at 20:09:57 |
+| Infra PR | [#69](https://github.com/Optidigi/infra/pull/69), merged as `73109744` | [#72](https://github.com/Optidigi/infra/pull/72), merged as `4f5e05ed` | [#75](https://github.com/Optidigi/infra/pull/75), merged as `79ff1160` |
+| Version | `1295624372225` | `1296795500545` | `1299267125249` |
+| Tag and profile | `prod-staging9-3b5f199e-20261214` | `prod-staging10-bc27d511-20261215` | `prod-staging11-f6b20fe9-20261216` |
+| EUR record SHA-256 | `a25fee8c…d3abe5` | `55d03aef834c080b7d2f90abcb4e3ffff0f0f270b2b47f4f8bce61ba12d8e9c5` | `c8ffd6bf69bffff5773d1a44332a49c4a7d6b27eaada87dd2aeea916bc5075d4` |
+| `moduleHash` | `88e63dfa…` | `2eda3f07…` | `6c3a83aa…` |
+| Theme asset version | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`) | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`) | `01a28052-78d4-72f5-9463-945ee3064a8b`, 22 assets (main `f6b20fe9`) |
+| Functions | `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Same as Staging 9 | Same as Staging 10 |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 
-**Values to use.** The commands and checks below show the Staging 8 activation (14 December). The Staging 9 activation used: release `--version prod-staging9-3b5f199e-20261214`; Active `moduleHash` `88e63dfa…`; web EUR record SHA-256 `a25fee8c…`; a fresh release record labelled `1295624372225` with modules `85a11ead…` / `a3e0f5a9…` (unchanged); theme asset version `01a276ab-8f08-72de-b16a-4bb433589b30`. Its rollback re-releases `prod-staging8-959c9972-20261214` (`1295160803329`, EUR record `7038087b…`, same modules). Never roll back from Staging 9 to `prod-staging7-b9374691-20261213`: its API 2026-07 Functions would not match the reverted `prod-staging8` profile.
+Use the candidate and currently Active identities for each new activation. For the Staging 10 activation, the operator applied migrations 85–87 and released `e6feb531` under the v9 profile first. Then the operator ran the promote check with the v10 profile and rebound EUR record, released the Shopify candidate and switched the profile and record. Version 10 added `unauthenticated_read_product_listings`. Stores use the Admin check (`market: no_scope`) until a staff member accepts that scope and the stored credential records it on refresh.
 
 **Before asking for the go:**
 1. Release the images that carry the binding to `:stable` under the current profile and current EUR record ([Promote to production](#promote-to-production)), and read production back.
@@ -613,12 +664,12 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 **Owner go.** Activation is one of the actions the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) asks the owner for one at a time. The rollback re-release of the current Active version is part of that single activation ask, so a rollback does not wait on a second one.
 
 **Activate:**
-1. Release exactly once, by version name:
+1. Set `CANDIDATE_VERSION_TAG` to the checked candidate tag and release it exactly once:
    ```sh
-   shopify app release --config shopify.app.prod.toml --version prod-staging8-959c9972-20261214 --allow-updates
+   shopify app release --config shopify.app.prod.toml --version "$CANDIDATE_VERSION_TAG" --allow-updates
    ```
    Always pass `--allow-updates`: without it, Shopify CLI 5.2.2 refuses a non-interactive release that changes extensions, and releases nothing.
-2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config equals the candidate readback (`moduleHash` `c91d31d2…`).
+2. Read Shopify back through App Management: the candidate is the sole Active version, the version count is unchanged, `1248762724353` and the NEVER_RELEASE versions are inactive, and the Active module config matches the candidate `moduleHash` recorded before activation.
 3. Merge the infra PR at once and let infra-sync deploy it (it runs every minute). It recreates web, worker and verifier with the new profile and EUR record.
 4. Expect signing to pause for both currencies for about a minute, until all three services run the new profile and the verifier has collected a fresh record.
 
@@ -628,9 +679,9 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 - Blank EUR record: EUR buyers get the polite `422 UNSUPPORTED_MARKET` refusal. USD is unaffected.
 
 **Verify:**
-- Web, worker and verifier (its command) run the candidate profile. The web process holds the EUR record with SHA-256 `7038087b…`; compare hashes, never print the value.
-- A fresh release record is labelled `1295160803329` with transform module `85a11ead…` and validation module `a3e0f5a9…`.
-- The storefront serves theme asset version `01a2755e-a5ac-7ff3-bb36-eb372dedea59`, and the 17 asset hashes equal the candidate's served-asset list.
+- Web, worker and verifier (its command) run the candidate profile. The web process holds the checked EUR record. Compare hashes without printing the value.
+- A fresh release record names the released version and its Function modules.
+- The storefront serves the candidate's theme asset version and every served asset hash matches the candidate package.
 - On the production development fixtures an NL/EUR test order may be paid with the test payment method ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); its order webhooks must be processed and the purchase recorded.
 - A sold-out product shows the #901 sold-out Customise state.
 - On the production development fixtures, a USD and an NL/EUR test cart reach checkout at the quoted total. Stop before payment and empty both carts.
@@ -639,9 +690,9 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 
 **Rollback:**
 - Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- Anything else: re-release the previous version (`shopify app release --config shopify.app.prod.toml --version prod-staging7-b9374691-20261213 --allow-updates`, covered by the same owner go) and revert the infra commit, so the profile and EUR record return to the current values together. Expect the same short signing pause.
+- For a Shopify rollback from v11, restore Shopify v10 `1296795500545` with `shopify app release --config shopify.app.prod.toml --version prod-staging10-bc27d511-20261215 --allow-updates`. If the settings switch has landed, restore the v10 profile and exact v10 EUR record in the same infra commit, preserving current image pins. Verify profile `prod-staging10-bc27d511-20261215` and the full v10 EUR SHA-256 above. Never use v9 to roll back v11. The activation go covers this rollback. Expect a short signing pause.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
-- Read the rollback back: `1293466009601` is the sole Active version and the count is unchanged; web, worker and verifier run `prod-staging7-b9374691-20261213` and the web process holds the EUR record with SHA-256 `03815631…`; a fresh release record is labelled `1293466009601` with modules `197e3925…` / `3474848a…`; all services are healthy.
+- Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify the EUR record digest, a fresh release record for that version and its Function modules, and service health.
 
 ## Apply a migration through the guarded schema owner
 
@@ -714,38 +765,45 @@ Apply the staging quote renewal grant as a separate schema-owner operation after
 
 ## Upgrade the queue schema from 48 to 49
 
-pg-boss 12.42.1 ([#1019](https://github.com/Optidigi/insignia/pull/1019)) needs queue schema 49; 12.41.0 used 48. Web and worker never migrate the queue: they start pg-boss with `migrate: false` and `createSchema: false`, and their roles (`insignia_queue_enqueue`, `insignia_queue_consume`) have no DDL rights. Each accepts exactly one schema version, checked at start and, in the worker, on every readiness check. Images built with 12.41.0 need 48 and images built with 12.42.1 need 49. So the schema owner (`insignia`) applies the upgrade by hand on each environment, right before that environment starts the new images. Once 49 is applied, a running old web keeps serving until it restarts, and a running old worker keeps working (but reports not ready) until it faults or restarts; neither can start again on 49. The previous upgrade (43 to 48, 26 November 2026) is in [pg-boss-48.md](pg-boss-48.md).
+pg-boss 12.42.1 ([#1019](https://github.com/Optidigi/insignia/pull/1019)) requires queue schema 49. The 12.41.0 web and worker images require schema 48. Web and worker start pg-boss with `migrate: false` and `createSchema: false`, and their queue roles have no DDL rights. A client that has already started can keep using the queue across a schema change, even if worker readiness fails. The schema owner (`insignia`) changes the queue schema with all queue clients stopped and resumes only the matching web and worker pair. Complete the [isolated qualification](pg-boss-48.md#schema-49-qualification) after **18 December 2026 at 01:10 UTC** before scheduling this transition.
 
 **What changes.** pg-boss migration 49 replaces the body of `pgboss.create_queue` (only the owner calls it, and its grants stay) and adds one partial index, `job_common_i18` on `pgboss.job_common`. The index covers waiting jobs that have a group; Insignia sets no group, so it stays empty. There are no new columns, no row rewrites, no data migration and no grant changes. [queue-roles.sql](../../scripts/worker/queue-roles.sql) only changes its version check to 49. Don't rerun it for this upgrade. Backup archives taken on 48 still restore with the current operations package: its webhook-queue cleanup accepts 48 and 49 (the job table is the same).
 
-**Locks.** The transaction waits at most 5 seconds for a lock (it replaces pg-boss's own 30 seconds), like the [guarded migrator](#apply-a-migration-through-the-guarded-schema-owner). It locks `pgboss.version`, which worker readiness checks read, and builds the index under a `SHARE` lock on `pgboss.job_common`, which holds new job inserts and job updates until the build ends (milliseconds on the small table). Worst case, a webhook enqueue or a worker fetch waits behind the lock request for the full 5 seconds. A webhook that fails or times out in that time is retried by Shopify, and inbox de-duplication makes the retry safe. If a lock is not granted in 5 seconds, psql stops with `canceling statement due to lock timeout` (SQLSTATE `55P03`) and nothing is applied: run the same file again.
+**Locks.** The transaction locks `pgboss.version` and the index build takes a `SHARE` lock on `pgboss.job_common`. Lock acquisition times out after 5 seconds (SQLSTATE `55P03`). Keep the hold in place, confirm the prior schema and job baseline, and resolve the blocker before retrying.
 
 **Print the SQL.** From a clean checkout, after `corepack pnpm install --frozen-lockfile && corepack pnpm --filter '@insignia/worker...' build` (the worker and the packages it imports). Printing needs no database. The SQL depends only on the pinned pg-boss and the queue contract, so print it from the PR head before merging, record its SHA-256, and check that the merged commit prints the same:
 
 ```sh
 node scripts/database/install-queue.mts --print-upgrade-from-48 > queue-49.sql
-node scripts/database/install-queue.mts --print-rollback-to-48 > queue-48.sql   # only for a rollback
+node scripts/database/install-queue.mts --print-rollback-to-48 > queue-48.sql
 sha256sum queue-49.sql queue-48.sql
 ```
 
 `queue-49.sql` is one transaction. It refuses unless it runs as the owner of schema `pgboss`, the schema is exactly 48, and the queues are exactly the two Insignia queues, on `job_common` and unpaused. Then it runs pg-boss's own migration and builds the index in the same transaction, without `CONCURRENTLY`, so a failure leaves nothing behind. It reads back version 49 and a valid index before `COMMIT`. Any failure, including the lock timeout, commits nothing. `queue-48.sql` is pg-boss's own reverse with the same guards: it drops the index, restores the schema 48 `create_queue` and sets version 48. Neither touches jobs.
 
+**Quiesce and checkpoint**, for either direction. Hold public and Shopify webhook ingress, prevent automatic deploys and service restarts for the target Insignia environment, and let in-flight work settle. Stop web, worker and any other queue clients. Quiesce other database writers, including inspector, verifier and maintenance jobs that can write. Confirm the stopped processes and that their PostgreSQL sessions have closed. Keep pending and retry jobs queued. Reconcile any active jobs and ambiguous external effects before proceeding.
+
 ```sh
 DB=insignia-staging-db-1   # set it for every run: production is insignia-prod-db-1
-ro() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' $DB psql -X -At -U insignia -d insignia"; }
-queue_psql() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -U insignia -d insignia"; }
-sed 's/^COMMIT;$/ROLLBACK;/' queue-49.sql | queue_psql   # dry run: the last line shows 48
-queue_psql < queue-49.sql                               # apply: the last line shows 49
+ro() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' $DB psql -X -At -v ON_ERROR_STOP=1 -U insignia -d insignia"; }
+queue_psql() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -v ON_ERROR_STOP=1 -U insignia -d insignia"; }
+ro <<'SQL'
+SELECT pid, usename, application_name, backend_type, state
+FROM pg_stat_activity
+WHERE datname = current_database() AND pid <> pg_backend_pid()
+ORDER BY usename, application_name, pid;
+SQL
 ```
 
-**Baseline**, read-only, before the dry run, kept in two files to compare with the read-back:
+Take a verified, encrypted database-only checkpoint under the [guarded schema owner's checkpoint procedure](#apply-a-migration-through-the-guarded-schema-owner). Record the application ledger and protected facts. Capture the following read-only baseline and retain it through the dry run, apply and pre-start checks:
 
 ```sh
 ro > queue-baseline.txt <<'SQL'
 SELECT 'version|'||version FROM pgboss.version;
 SELECT 'queue|'||name||'|paused='||(paused_on IS NOT NULL) FROM pgboss.queue ORDER BY name;
 SELECT 'jobs|'||name||'|'||state||'|'||count(*) FROM pgboss.job GROUP BY name, state ORDER BY name, state;
-SELECT 'index|'||count(*) FROM pg_index WHERE indexrelid=to_regclass('pgboss.job_common_i18');
+SELECT 'index|'||indisready::text||'|'||indisvalid::text FROM pg_index
+WHERE indexrelid=to_regclass('pgboss.job_common_i18') AND indrelid='pgboss.job_common'::regclass;
 SQL
 grep "^SELECT 'digest|" deployment/m5-runtime/privacy-apply-2026-12/state.sql | ro >> queue-baseline.txt
 ro < deployment/m5-runtime/queue-acl.sql > queue-acl-before.txt
@@ -753,31 +811,22 @@ ro < deployment/m5-runtime/queue-acl.sql > queue-acl-before.txt
 
 The five `digest|` lines are the standard ACL digests of [state.sql](privacy-apply-2026-12/state.sql): `functions`, `relations` and `columns` cover schema `public` only, and `memberships` and `schemas` the whole database. None of them lists a grant inside `pgboss`, so [queue-acl.sql](queue-acl.sql) lists every privilege a role other than the owner holds on schema `pgboss` and its relations, columns, functions and types.
 
-**Read back**, on each environment after the apply:
-- Run the baseline block again into a new file and compare: `version|49`, `index|1`, the same two queues unpaused, job counts that differ only by work done since, and the same five digests.
-- `ro < deployment/m5-runtime/queue-acl.sql | diff queue-acl-before.txt -` prints nothing. `insignia_queue_enqueue` and `insignia_queue_consume` have no `function|pgboss.create_queue(text,jsonb)` line.
-- Web and worker run the new images and are healthy. The worker's `/ready` is true, and `docker logs --since <apply time>` shows no level 40 or 50 lines from either.
-- A webhook received after the switch is processed.
+**Apply and read back with clients stopped.** Dry-run the applicable SQL by replacing its `COMMIT` with `ROLLBACK`. Verify the original baseline, then recheck the process inventory and sessions immediately before applying the unmodified SQL.
 
-**Staging.** Staging runs `:main`: after a green CI run on main, the images workflow moves `:main`, the infra tracker picks it up within 5 minutes and infra-sync deploys it within a minute ([release channels](#release-channels)). Apply 49 only once `:main` has moved to the merged commit. Applying right after the merge is not safer: if CI on main fails, `:main` never moves, and staging is left on 49 with old images that cannot restart.
-1. Before merging: print the SQL from the PR head and record its SHA-256. Take the baseline and run the dry run.
-2. Merge. Wait until the images workflow run for the merged commit has moved `:main` (its `main` job passed).
-3. Print the SQL from the merged commit, check the SHA-256, and apply at once. The gap until the new images run is up to about 6 minutes.
-4. If the deploy started the new images before the apply, they exit at start with `pg-boss schema version differs`. Apply, then rerun the deploy with `infra-sync --only insignia staging` as root on the host.
-5. Read back.
+```sh
+sed 's/^COMMIT;$/ROLLBACK;/' queue-49.sql | queue_psql   # final version readback: 48
+queue_psql < queue-49.sql                               # final version readback: 49
+```
 
-**Production, with migrations 85 and 86.** The first production release that contains #1019 also contains migration 85 ([#1013](https://github.com/Optidigi/insignia/pull/1013)) and, if [#1016](https://github.com/Optidigi/insignia/pull/1016) merges before it, migration 86. All of it needs the owner's go. Use the [migrator](#apply-a-migration-through-the-guarded-schema-owner) with the release commit's operations image, `DB=insignia-prod-db-1`, and the commands above.
-1. Take one database-only checkpoint ([migration 83](#apply-a-migration-through-the-guarded-schema-owner), step 3), named `pre-20261215000100.dump`. It covers 85, 86 and 49.
-2. Migration 85: dry run, then apply (`migrate 84 20261214000100`), then read back as its section says. The running images are unaffected.
-3. Migration 86, when the release contains it: dry run, then apply (`migrate 85 20261215000100`), then read back as its section says. The running images are unaffected.
-4. Take the queue baseline now, after 86, and run the `queue-49.sql` dry run.
-5. Read the ledger and queue version and run the [promote check](#promote-to-production). Only `production queue schema` may fail (production has 48, the commit needs 49).
-6. Apply `queue-49.sql`. Read the queue version again and rerun the promote check: every check passes. Run `release.yml` for the commit straight away. The infra tracker picks `:stable` up within 5 minutes and infra-sync deploys it within a minute, so the gap is up to about 6 minutes. The heartbeat may report the worker in that time.
-7. Read back (the queue read-back above and each migration's own), record queue schema 49 (pg-boss 12.42.1) and the ledger in [Deployed identities](../../docs/delivery/state.md#deployed-identities), and delete the checkpoint.
+- Repeat the baseline. Expect one `version|49` row, `index|true|true`, the same two unpaused queues, identical jobs by queue and state, and unchanged application ledger, protected facts and ACL digests. The reverse requires `version|48` and an absent index.
+- `ro < deployment/m5-runtime/queue-acl.sql | diff queue-acl-before.txt -` prints nothing. Confirm `has_function_privilege` denies execution of `pgboss.create_queue(text,jsonb)` to both queue roles.
+- After that readback, allow the chosen web and worker pair to start with ingress held. Verify the running image IDs, release profile, health and worker `/ready`. Observe queue processing and check for unexpected warnings and errors since startup. Reopen ingress only after readiness, verify a permitted webhook is processed, and restore normal tracking. Record the observed identities and schema in [delivery state](../../docs/delivery/state.md#deployed-identities).
 
-Activating app version 10 is a separate, later step ([Activate a production Shopify version](#activate-a-production-shopify-version)). Its infra PR recreates web, worker and verifier, so never merge it between the step 6 apply and the end of the release deploy: the old images it would recreate cannot start on 49.
+**Staging.** Arrange the target stack's deployment and restart hold before merging, so automatic `:main` tracking cannot start new clients before the schema change. Wait for the six qualified images and verify the exact commit selected by `:main`. Reprint both SQL files from that commit and compare their hashes with the qualified PR. With ingress held, quiesce, checkpoint, dry-run, apply and read back as above. Allow the scoped Insignia staging deployment of the verified pair to proceed with ingress still held. If `:main` has moved on, verify the newly selected commit and its compatibility before allowing it to deploy.
 
-**Rollback.** If the new images fail on 49 and a fix forward is not possible, apply `queue-48.sql` the same way (dry run first), then deploy the previous images (staging: revert on main; production: run `release.yml` for an older commit). Rolling back production to any commit before #1019 once 49 is applied always needs `queue-48.sql` first; the promote check refuses otherwise, because those images start only on 48. The gap is the same, in reverse. Migrations 85 and 86 can stay (see their sections). The queue migration changed no data, so a checkpoint restore is only for an unexpected failure.
+**Production.** Obtain the owner's go for the queue change after staging verification. Staging and production already have application schema 87, including migrations 85 and 86. Compare the live ledger with the selected release and treat any newer application migration under its own procedure. Keep the active v11 Shopify version with its matching profile and EUR record. Run the [promote check](#promote-to-production) before the window and proceed only if the expected 48-to-49 mismatch is the sole failure. Quiesce, checkpoint, dry-run, apply and read back with `DB=insignia-prod-db-1`. Refresh both readbacks and require the promote check to pass before moving `:stable` with `release.yml`. Verify the selected commit and image digests before allowing the tracked deployment. Keep ingress held through readiness and retain the checkpoint under the existing custody procedure.
+
+**Rollback.** Hold ingress and automatic deploys and restarts, stop both queue clients, quiesce the other writers and recheck their PostgreSQL sessions. Record any processing and external effects since cutover and take a fresh checkpoint. Dry-run `queue-48.sql` with `ROLLBACK` and confirm version 49 and the baseline. Apply it, verify version 48, the absent index, and unchanged jobs and ACLs before starting the retained, qualified schema-48 pair. In staging, prepare the matching tracked revert with the deployment held. In production, run promotion preflight against the retained release and require it to pass before moving `:stable` back. Keep the application ledger and active Shopify binding consistent with the chosen release. Verify readiness with ingress held, then reopen and verify processing. Use a checkpoint restore only under the separate recovery procedure, after reconciling any writes and external effects.
 
 ## Bounded deployment and recovery sequence
 

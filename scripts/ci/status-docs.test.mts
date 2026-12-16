@@ -198,7 +198,8 @@ function classifierSafety(steps: string[], runtimePins: boolean) {
   assert.doesNotMatch(classifier, /^ {8}if:/m);
 }
 /** Protected database jobs run on the PG18 engine production uses, pinned by tag and digest. */
-const ciPostgres = /image: docker\.io\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}\n/;
+const postgresPin = /public\.ecr\.aws\/docker\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}/;
+const ciPostgres = new RegExp(`image: ${postgresPin.source}\\n`);
 const ciPath = join(root, '.github/workflows/ci.yml');
 /** Job ids of a workflow, in order. */
 function jobIds(source: string) {
@@ -311,21 +312,18 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
 test('every CI PostgreSQL pin names one PG18 tag and digest', () => {
   // Renovate updates these together (renovate.json). A digest-only pin is read as `latest`, so a
   // digest bump once proposed PostgreSQL 19 here (#763); the tag keeps engine majors manual.
-  const files = [
-    ...readdirSync(join(root, '.github/workflows'))
-      .filter((name) => /\.ya?ml$/.test(name))
-      .map((name) => `.github/workflows/${name}`),
-    'scripts/worker/image-runtime.test.mts',
-  ];
-  const pins = files.flatMap((file) =>
-    [...readFileSync(join(root, file), 'utf8').matchAll(/docker\.io\/library\/postgres[:@][^\s'"]+/g)].map(
-      ([pin]) => `${file} ${pin}`,
-    ),
+  const workflows = readdirSync(join(root, '.github/workflows'))
+    .filter((name) => /\.ya?ml$/.test(name))
+    .map((name) => `.github/workflows/${name}`);
+  const pins = workflows.flatMap((file) =>
+    [...readFileSync(join(root, file), 'utf8').matchAll(/^\s*image: (\S*\bpostgres[:@]\S+)$/gm)].map(([, pin]) => pin),
   );
   assert.ok(pins.length >= 5, 'ci_postgres_pins_not_found');
-  const values = new Set(pins.map((pin) => pin.split(' ')[1]));
-  assert.equal(values.size, 1, `CI PostgreSQL pins differ:\n${pins.join('\n')}`);
-  assert.match([...values][0] ?? '', /^docker\.io\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}$/);
+  const workerFixture = readFileSync(join(root, 'scripts/worker/image-runtime.test.mts'), 'utf8');
+  const workerPin = /'(\S*\bpostgres[:@][^\s']+)'/.exec(workerFixture)?.[1];
+  assert.ok(workerPin, 'worker_postgres_pin_not_found');
+  assert.deepEqual([...new Set(pins)], [workerPin], 'CI PostgreSQL pins must match the worker fixture');
+  assert.match(workerPin, new RegExp(`^${postgresPin.source}$`));
 });
 
 test('CI runs the frontend gate and the browser suites with their pinned tools', () => {

@@ -7,8 +7,10 @@ says when to resubmit. See the [deployed identities](state.md#deployed-identitie
 
 Shopify reported the behavior below. The Market switch and Browse files fixes are active on staging and production.
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
-The [14 December rehearsal](#14-december-production-usd-reviewer-path) passed the Belgium, Spain and United States switches on production.
-The independent reviewer walkthrough remains open.
+The [version 10 production rehearsal](#15-december-version-10-reviewer-checks) covered the United States, Belgium and Spain.
+The [16 December Staging 11 qualification](#16-december-staging-11-buyer-checks) covered the Philippines start, USD checkout arrival and a paid EUR test order.
+The [production v11 release readback](#16-december-production-v11-release-readback) is complete. Production v11 passed the EUR test order and USD checkout checks.
+The [v10 Lighthouse checks](#15-december-production-lighthouse-version-10) are complete. Reviewer-equivalent login and the independent walkthrough remain unverified.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
 | Requirement | Reviewer finding and resubmission check |
@@ -18,19 +20,26 @@ The independent reviewer walkthrough remains open.
 | 4.5.4 and 4.5.5 Reviewer access | Verify the current reviewer instructions from an independent session. Walk through Shopify Admin and the storefront using the access a reviewer receives. Include any applicable test credentials in the private Shopify instructions and verify that the flow requires no external authentication. The [29 November rehearsal](#independent-shopify-owner-rehearsal) is evidence for its own setup. |
 
 Earlier December feedback covered embedded launch under browser restrictions, order scopes and artwork
-selection. A fresh dev-store install passed. Observe the next fresh review-store install for the
-credential rejection tracked in [#790](https://github.com/Optidigi/insignia/issues/790).
+selection. A fresh dev-store install passed.
 
-**What to watch for after resubmission** (review store, onset 22 to 28 minutes after install; read the
-production worker and web logs). These are all log lines or error classes; none carries a token.
+**Review-store purchase discovery ([#790](https://github.com/Optidigi/insignia/issues/790), closed).**
+The 15 December Dev Dashboard readback found shop-wide Admin API HTTP 404 responses on both examined
+review stores about 22–28 minutes after reinstall, with no 401 or 403 during the observed failures.
+The timing and later paired `app/uninstalled` and `shop/redact` events suggest teardown. Shopify's
+internal reason and the refresh endpoint's response remain unconfirmed. Background purchase discovery
+failed. The readback provides no evidence of a failed reviewer checkout.
+[15 December readback](https://github.com/Optidigi/insignia/issues/790#issuecomment-7730694119)
 
-- `offline_credential_reauth_required`: the credential became `reauth-required` (`failureKind` says why). This is the recovery path running. The merchant's next admin open exchanges a new credential. Open the review store's admin once and check that orders appear.
-- `PURCHASE_DISCOVERY_UNAVAILABLE`: purchase discovery failed for that shop. Expected between a refusal and the next admin open. If it continues after the admin open, the recovery did not work: record it on #790.
-- `offline_credential_refresh_refused_fleet`: several shops were refused at once, so the refusal was held and the credential kept. Failure kinds `refresh_refused_fleet` and `forced_refresh_rejected_fleet`. The refresh retries later. A single review store should not trigger it; if it does, check for a wider Shopify problem.
-- `offline_credential_refresh_unpersisted`: Shopify accepted a refresh but the new pair was not stored (`unpersistedStage` `claim_stale` or `store_failed`). The stored refresh token may now look refused. Expect a `reauth_required` line next; if not, record it on #790.
-- `UNINSTALL_ENROLLMENT_FAILED`: the install did not enroll the uninstall subscription. Not part of #790, but it can look alike on a fresh install: check the `providerCode`.
+**Next review.** Record the review-store reinstall time and watch minutes 15–30. Correlate the first
+worker `PURCHASE_DISCOVERY_UNAVAILABLE` with the Dashboard HTTP status, recent reviewer activity (online-token
+requests), and confirmed uninstall processing. A 404 after reviewer activity ends followed by uninstall
+is consistent with teardown. Reopen #790 for HTTP 401 or 403, a 404 during active reviewer use, or new
+discovery attempts after the installation generation becomes inactive.
 
-Record the status code, token type and time of any refusal on #790. Do not change the app version for it.
+A synthetic 404 preserved the discovery cursor for retry and triggered no forced refresh.
+[#1039](https://github.com/Optidigi/insignia/pull/1039) added bounded HTTP status logging on staging. The [16 December readback](../history/delivery-2026-12-16.md#staging-rollout-and-validation) saw nine cursor advances, zero skips and no natural HTTP failure.
+The assessment of sustained discovery lag for active stores closed with no new alerts ([#1035](https://github.com/Optidigi/insignia/issues/1035)).
+
 The 1 December Products/Billing fix is deployed in production and was verified on staging. [#781](https://github.com/Optidigi/insignia/pull/781)
 
 ### 10 December staging verification
@@ -139,6 +148,7 @@ Staging 5 navigation and labels. It confirmed the listing declares that Insignia
 separate account. The revised reviewer instructions are prepared in private custody. The
 independent Shopify Admin and storefront walkthrough remains open for the current review setup.
 The [production installed-scope readback](#11-december-production-checkout-and-order-scopes) was completed after promotion. The Shopify submission remains open.
+App version 10 adds a required scope (#962). Stores installed earlier, the review stores included, show Shopify's prompt to approve it. Until their staff approve it they keep the previous stock check, and the release verifier keeps accepting them. The reviewed private v5 draft explains the permission prompt.
 
 ### 10 December production pricing and Terms
 
@@ -361,11 +371,77 @@ Lighthouse reports kept for every run, and Chrome 160 instead of 159. Scores are
 
 Both are within Shopify's 10-point benchmark. The median of paired differences is +0.2 (USD) and +0.1 (EUR).
 
-[#999](https://github.com/Optidigi/insignia/issues/999) is not reproduced: none of the 10 EUR Home runs had an
-LCP above 6 s (median 2.72 s loaded, 3.16 s blocked). The LCP element is the theme's lazy-loaded hero image in
-both arms, its timing breakdown matches between them, and no Insignia asset is render-blocking, so Insignia
-does not delay it. Several things changed since 14 December, so the run can't say what removed the 6 s
-readings. Evidence: `~/tmp/insignia-lighthouse-v9/` on the operator host.
+None of the 10 v9 EUR Home runs had an LCP above 6 s ([#999](https://github.com/Optidigi/insignia/issues/999)).
+Median LCP was 2.72 s loaded and 3.16 s blocked. Lighthouse selected the theme's lazy-loaded hero image
+in both arms and identified zero Insignia assets as render-blocking. Several things changed since
+14 December, so the cause remained unresolved. The operator holds the evidence in `~/tmp/insignia-lighthouse-v9/`.
+
+### 15 December production Lighthouse (version 10)
+
+From 16:31 to 16:45 UTC, Lighthouse 13.6.0 with Chrome 160 used mobile simulated throttling on
+production Shopify app version `1296795500545`. Each store served all 22 packaged assets with
+matching hashes. Five alternating loaded/blocked pairs per page covered Home, Product and
+Collection on each store, for 60 accepted runs with zero Lighthouse warnings. The weighted
+scores use the page medians and the same weights as v9.
+
+| Store | Home (17%) | Product (40%) | Collection (43%) | Weighted, loaded vs blocked | v10 difference | v9 difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| USD | 88 vs 88 | 95 vs 95 | 96 vs 95 | 94.24 vs 93.81 | +0.43 | +1.17 |
+| EUR | 95 vs 92 | 73 vs 75 | 97 vs 97 | 87.06 vs 87.35 | −0.29 | +0.51 |
+
+Both weighted differences were within Shopify's 10-point benchmark. The medians of the five
+paired weighted differences were −0.86 USD and −0.52 EUR. With five pairs per page and
+variation between runs, the small weighted differences leave the performance effect uncertain.
+
+One loaded Home run per store exceeded 6 s of simulated LCP, at 6.22 s USD and 6.23 s EUR.
+Observed LCP in those runs was 527 ms and 521 ms respectively. All Home runs selected the
+theme's lazy-loaded hero image. Only the 1.2 kB Insignia bootstrap was requested before
+observed paint in the two outliers. The main module started after paint, and Lighthouse
+listed zero Insignia assets as render-blocking across the 60 reports. The timing gap was
+mostly in the simulation. The loaded-only pattern leaves any indirect extension contribution
+unresolved. The operator holds the report and run evidence in `~/tmp/insignia-lighthouse-v10/REPORT.md` and its sibling files.
+
+### 15 December version 10 reviewer checks
+
+During the 15 December rehearsal, production Shopify version `1296795500545` was Active on runtime profile `prod-staging10-bc27d511-20261215`.
+At the time of this rehearsal, staging used `1296666296321`. Both used the v10 theme and API 2026-10 Functions.
+[Release and test record](../history/delivery-2026-12-15.md#verification-and-limits).
+
+| Review area | Production v10 evidence and remaining coverage |
+| --- | --- |
+| 5.1.2 USD and country switches | US/USD opened Designer and completed a $704.95 test payment, with the purchase recorded. Belgium and Spain both got the unavailable explanation (HTTP 422) with an empty cart. Returning to the US reopened Designer. This used a USD development store and a saved draft. A Philippines start was outside this run. |
+| EUR purchase | The approved scope appeared at credential refresh. The proposal used the Storefront check and created the token. Acceptance reused it. Designer and cart showed €25.00, and the paid test order totaled €31.95 with shipping. Order webhooks processed on their first attempt. |
+| Storefront and Designer | The served bundle matched the packaged assets. “Customize” and the localized Designer title were visible, and Dutch loaded only its own extra language chunk. The production theme had no eligible collection-card forms. The batch endpoint answered a 13-product request directly, and staging showed one page-originated request for 11 products. |
+| 3.2.1 permissions | The v10 declaration keeps `read_orders` and omits `read_all_orders` from required and optional scopes. The updated-scope prompt on the two exercised production development stores asked only to view product listings and collections. The revised public scope page and linked screenshot passed the [production publication readback](../history/delivery-2026-12-15.md#1029-release-and-scope-evidence). The November permission proof remains historical. |
+| Performance | The [v10 production Lighthouse check](#15-december-production-lighthouse-version-10) completed within Shopify's 10-point benchmark on both stores. |
+| 4.5.4 and 4.5.5 reviewer access | Reviewer-equivalent login and the independent v10 walkthrough remain unverified. See the [private draft and access status](#private-reviewer-instructions). |
+| 2.1.1 native chooser | The v10 test orders exercised artwork upload. The [WebKit chooser check](#13-december-webkit-chooser-check) predates v10. Native macOS/iOS Safari remains unverified. |
+
+### 16 December staging v10 USD country switches
+
+A signed-in staging storefront preview used Shopify's native country selector in this order. Philippines → United States → Belgium → Spain → United States. All five **Customize** clicks stayed on the product page and native buy controls were hidden throughout. The Philippines, Belgium and Spain showed the unsupported-country explanation with an empty cart. Both US visits opened **Add your artwork** in Designer. The run ended at Designer entry without uploading artwork or entering checkout.
+
+A separate incognito attempt stopped at the storefront password gate. Reviewer-equivalent login and the independent walkthrough remain unverified. A Philippines start on production remains unverified. Production v10 has separate [USD payment and Belgium/Spain refusal evidence](#15-december-version-10-reviewer-checks).
+
+### 16 December Staging 11 buyer checks
+
+Shopify confirmed Staging 11 `1299179339777` as the sole Active version of the staging app. Both buyer checks saw the `insignia-staging-11-f6b20fe9` storefront assets. Production was still on v10 `1296795500545` during these checks. [Activation, EUR rebind and staging v10 rollback](../history/delivery-2026-12-16.md#staging-11-activation-and-verification).
+
+| Review area | Staging 11 evidence |
+| --- | --- |
+| 5.1.2 USD and country switches | Shopify's native country selector applied Philippines → United States → Belgium → Spain → United States in USD. Philippines, Belgium and Spain returned HTTP 422 with an explanation before artwork and an empty cart. Both US visits opened Designer. All clicks stayed on the product page and native buy controls stayed hidden. The final US visit reached native checkout with one signed Ice line at $704.95. The run ended before payment and the cart was emptied. |
+| EUR test order | The Netherlands Market path produced the one owner-authorized paid test order. The reviewed quote, signed v3 cart, Shopify checkout and recorded purchase agreed on €754.95 pre-discount per item, quantity two and €1,509.90 merchandise subtotal. Shopify recorded a €1,509.90 paid total with free shipping. The four order webhooks processed on their first attempt, and the remaining storefront cart line was removed. The operator holds the exact order reference privately. |
+| 2.1.1 artwork chooser and keyboard | The hidden input was skipped when tabbing from Browse files ([#1048](https://github.com/Optidigi/insignia/issues/1048)). Enter opened the chooser. Cancel kept the dialog open and returned focus to Browse files. Enter reopened the chooser and the synthetic PNG uploaded on retry. The empty-quantity error was available as the invalid field's accessible description. Native macOS/iOS Safari remains unverified. |
+| Designer language and availability | The outer iframe and inner document titles matched in English, Dutch and German and persisted across close and reopen ([#1027](https://github.com/Optidigi/insignia/issues/1027)). The USD fixture offered all five colors. Local Chromium tests on the packaged v11 assets covered fully and partly sold-out selections, available size selection and the unsupported-country explanation taking precedence over sold-out state ([#901](https://github.com/Optidigi/insignia/pull/901)). The six sold-out products checked on staging lacked Insignia configurations. A configured sold-out product and missing variant-cell descriptions remain unverified on Shopify v11. |
+| 4.5.4 and 4.5.5 reviewer access | The incognito Product Preview copy stopped at the storefront password gate. The completed checks used signed-in access. Reviewer-equivalent login and the independent walkthrough remain pending. |
+
+### 16 December production v11 release readback
+
+Shopify App Management confirmed v11 `1299267125249` as the sole Active production version. The required and optional scopes matched v10 and the [production manifest](../../shopify.app.prod.toml). The declaration includes `read_orders` and omits `read_all_orders`. The Storefront product-listing scope supports the buyer-Market variant availability check before quoting.
+
+The server promotion and version switch verified service health, all 22 theme assets and fresh admission by web and worker. The initial signed-in USD preview verified matching EN, NL and DE titles, chooser cancellation and retry, a decoded upload and the signed cart at $1,409.90 for two units. No native country selector appeared and the password gate blocked checkout. The test line was removed. The follow-up through Shopify Theme Preview reached checkout with a fresh design and the same total. Belgium and Spain showed the refusal with an empty cart. The theme had no native country selector. Selecting the Philippines in the preview toolbar left the product in US/USD, so the production Philippines context remains unverified. The [staging buyer checks](#16-december-staging-11-buyer-checks) and [production v10 rehearsal](#15-december-version-10-reviewer-checks) cover their respective releases. [Production switch and rollback](../history/delivery-2026-12-16.md#production-v11-promotion-and-switch).
+
+The production NL/EUR test purchase matched the reviewed quote, signed cart and checkout at €25.00 for one customized item. The test gateway confirmed €31.95 including €6.95 shipping. Market availability answered on both proposal and acceptance. All four order webhooks processed on the first attempt.
 
 ## 2.1.1 Customized product unavailable
 
@@ -903,11 +979,17 @@ The billing step directs reviewers back to Settings → Billing if Shopify retur
 after approval.
 The listing remained a draft and the submission action was untouched.
 
-On 13 December, a v2 draft replaced the unfilled 10 December template after an independent walkthrough failed it. It is in private operator custody at `~/tmp/insignia-shopify-review-2026-12-10/reviewer-instructions-v2.md` on the operator host. It is pending owner review and has not been pasted into Shopify or submitted. The draft records what was verified read-only:
+On 13 December, a v2 draft replaced the unfilled 10 December template after an independent walkthrough failed it. It stayed in private operator custody. The draft recorded what was verified read-only:
 
 - The reviewer storefront is `insignia-rewrite-dev`. It serves the production `1293353353217` assets, has only a United States Market and shows no country selector.
 - On the reviewer product, the Designer labels match the draft, and Placement 1 adds USD 5.00 to the USD 10.00 base.
-- On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the [10 December result](#10-december-staging-verification). [#947](https://github.com/Optidigi/insignia/pull/947) fixes it on [Staging 7](#13-december-staging-7-unsupported-market-release); production keeps the Staging 6 behaviour until its prepared candidate is activated.
+- On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the [10 December result](#10-december-staging-verification). [#947](https://github.com/Optidigi/insignia/pull/947) fixes it on [Staging 7](#13-december-staging-7-unsupported-market-release); production still showed the Staging 6 behaviour on 13 December while its candidate awaited activation.
+
+The private v5 draft was reviewed outside Git on 15 December. The owner still needs to paste it
+into Shopify and resubmit. A separate incognito check on the USD development storefront reached
+the password gate only. The protected reviewer fixture was untouched. Reviewer-equivalent login
+and the independent walkthrough using v5 remain unverified. The November rehearsal used the
+instructions saved in Shopify at that time.
 
 ### Final reviewer rehearsal
 
@@ -951,9 +1033,9 @@ first-publication p95. This is a dev-store baseline.
 | 1.1.9 Buyer consent | AX showed the item subtotal, customization subtotal and quote before **Add to cart** in USD and EUR. The signed cart and native checkout subtotals matched. The expired quote browser regression requires a new acceptance when terms change. Shopify has yet to confirm how it classifies Insignia's Cart Transform price under the fee guidance. |
 | 1.2.2 Billing lifecycle | The [final rehearsal](#final-reviewer-rehearsal) verified decline, approval, reinstall and reapproval on monthly Standard at no charge. The earlier annual-plan run is retained at `~/insignia-qa/runs/2026-11-26-billing-lifecycle.QJ2UbX/receipt.md`. |
 | 1.2.3 Plan changes | BC verified distinct Free, Standard and Pro switches in both directions through Shopify's plan selector, with effective Insignia readback and no reinstall. Shopify marked the approvals no-charge on the dev store. The owner has no billed installation for paid invoice evidence. See [BC billing validation](#deploy-bc-billing-validation). |
-| 3.2.1 Older order scope | The active scope baseline excludes `read_all_orders`. The 19 November fresh installation verified the required grant and recent orders. BA readback on 27 November confirmed `read_orders` without `read_all_orders` on the two tested shops. The older EUR review installation was outside that readback. |
+| 3.2.1 Older order scope | The production declaration includes `read_orders`, which provides the standard 60-day order window. `read_all_orders` is absent from both required and optional scopes. Insignia uses the required `unauthenticated_read_product_listings` scope to check buyer-Market variant availability through Shopify's Storefront API. That scope grants product-listing access only. The November fresh-install and access readbacks remain historical proof in the [public reviewer evidence page](../../apps/site/public/review-943780e899a39a0fa1664d29/order-scopes.html). See the [v11 scope readback](#16-december-production-v11-release-readback) and [v10 scope acceptance](#15-december-version-10-reviewer-checks). |
 | 2.1.1 Customized product | The [final rehearsal](#final-reviewer-rehearsal) verified USD 30.00 in Designer, native cart and checkout on the exact reviewer product. Earlier test orders and the Canada refusal remain in the release history above. |
-| 4.5.4 and 4.5.5 Access | QA Optidigi verified the released app with an independent store-owner identity on 29 November. The [saved private instructions](#private-reviewer-instructions) describe Free, Standard and Pro and how the reviewer reaches the owner-level merchant actions. |
+| 4.5.4 and 4.5.5 Access | QA Optidigi verified the released app with an independent store-owner identity on 29 November. See [current reviewer access status](#private-reviewer-instructions). |
 
 ## Release record
 

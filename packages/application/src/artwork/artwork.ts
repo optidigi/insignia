@@ -42,14 +42,7 @@ export function artworkCleanupDelayMs(attempts: number): number {
 export const ARTWORK_MIME_TYPES: readonly string[] = ['image/svg+xml', 'image/png', 'image/jpeg'];
 export type ArtworkMime = 'image/svg+xml' | 'image/png' | 'image/jpeg';
 export type ArtworkState =
-  | 'UPLOADING'
-  | 'QUEUED'
-  | 'INSPECTING'
-  | 'PROMOTING'
-  | 'USABLE'
-  | 'REJECTED'
-  | 'DELETING'
-  | 'DELETED';
+  'UPLOADING' | 'QUEUED' | 'INSPECTING' | 'PROMOTING' | 'USABLE' | 'REJECTED' | 'DELETING' | 'DELETED';
 export type ArtworkScope = {
   shopId: string;
   installationGeneration: string;
@@ -165,7 +158,7 @@ const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).
 const datePlus = (now: Date, ms: number) => new Date(now.getTime() + ms);
 const missing = (error: unknown) =>
   !!error && typeof error === 'object' && 'code' in error && error.code === 'NOT_FOUND';
-function usable(row: ArtworkRecord, now: Date): boolean {
+function usable(row: ArtworkRecord, now: Date): row is ArtworkRecord & { manifest: ArtworkManifest } {
   return row.state === 'USABLE' && row.manifest !== null && row.expiresAt > now;
 }
 function view(row: ArtworkRecord) {
@@ -220,6 +213,19 @@ export function createArtworkService(input: {
     if (row.expiresAt <= clock() || row.state === 'DELETED' || row.state === 'DELETING')
       throw new ArtworkError('EXPIRED');
     return row;
+  }
+  async function signPreview(scope: ArtworkScope, row: ArtworkRecord) {
+    if (!usable(row, clock())) throw new ArtworkError('NOT_USABLE');
+    const expiresAt = bound(
+      scope,
+      new Date(Math.min(row.expiresAt.getTime(), clock().getTime() + ARTWORK_POLICY.uploadMs)),
+    );
+    return {
+      url: await input.storage.presignRead({ key: row.previewKey, expiresAt }),
+      expiresAt: expiresAt.toISOString(),
+      width: row.manifest.width,
+      height: row.manifest.height,
+    };
   }
   return {
     async begin(
@@ -276,22 +282,19 @@ export function createArtworkService(input: {
     async complete(scope: ArtworkScope, id: string) {
       return view(await input.store.complete(scope, id, clock()));
     },
-    async status(scope: ArtworkScope, id: string) {
-      return view(await readOwned(scope, id));
+    async status(scope: ArtworkScope, id: string, options?: { includePreview: true }) {
+      const row = await readOwned(scope, id);
+      const status = view(row);
+      if (scope.kind !== 'guest' || !options?.includePreview || row.state !== 'USABLE') return status;
+      try {
+        return { ...status, preview: await signPreview(scope, row) };
+      } catch {
+        // The client can retry signing through the preview route using the same asset ID.
+        return status;
+      }
     },
     async preview(scope: ArtworkScope, id: string) {
-      const row = await readOwned(scope, id);
-      if (!usable(row, clock())) throw new ArtworkError('NOT_USABLE');
-      const expiresAt = bound(
-        scope,
-        new Date(Math.min(row.expiresAt.getTime(), clock().getTime() + ARTWORK_POLICY.uploadMs)),
-      );
-      return {
-        url: await input.storage.presignRead({ key: row.previewKey, expiresAt }),
-        expiresAt: expiresAt.toISOString(),
-        width: row.manifest!.width,
-        height: row.manifest!.height,
-      };
+      return signPreview(scope, await readOwned(scope, id));
     },
     async download(scope: ArtworkScope, id: string) {
       if (scope.kind !== 'merchant') throw new ArtworkError('NOT_FOUND');

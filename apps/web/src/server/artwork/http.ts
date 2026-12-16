@@ -181,6 +181,14 @@ async function respondArtwork(
         return adminJson(422, { error: 'Completion body must be empty' });
       return adminJson(202, noteResult(note, await services.artwork.complete(scope, route.assetId)));
     }
+    if (
+      route.kind === 'status' &&
+      route.audience === 'guest' &&
+      new URL(request.url).searchParams.get('includePreview') === '1'
+    ) {
+      const status = await services.artwork.status(scope, route.assetId, { includePreview: true });
+      return adminJson(200, noteResult(note, status));
+    }
     return adminJson(200, noteResult(note, await services.artwork[route.kind](scope, route.assetId)));
   } catch (error) {
     const code = error instanceof ArtworkError ? error.code : 'UNAVAILABLE';

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
-import { createSigningOperator } from './signing-operator';
 import { localStore } from '../shared/browser-storage';
+import { createSigningOperator } from './signing-operator';
 
 export default function SigningOperator() {
   const [, render] = useState(0);

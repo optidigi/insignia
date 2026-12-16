@@ -237,7 +237,7 @@ test('unlocked storefront loads buyer controls through its cookie-gated proxy an
       await frame.getByRole('navigation', { name: 'Design steps', exact: true }).waitFor();
       await frame.getByRole('heading', { name: 'Synthetic published hoodie', exact: true }).waitFor();
       assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts allow-same-origin');
-      assert.equal(await iframe.getAttribute('title'), 'Synthetic published hoodie');
+      assert.equal(await iframe.getAttribute('title'), 'Customize Synthetic published hoodie');
       assert.match(await frame.locator('.app').evaluate((element) => getComputedStyle(element).fontFamily), /Inter/);
       assert.equal(
         await page.locator('body').evaluate((element) => getComputedStyle(element).fontFamily),

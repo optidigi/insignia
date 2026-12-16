@@ -26,9 +26,7 @@ export const isMerchantPublicationSettledFailure = (state: PublicationState) =>
   state === 'FAILED' || state === 'ABANDONED_RESTORED';
 
 type PublicationNoticeKey =
-  | 'publicationAbandonedRestored'
-  | 'publicationAbandonmentRestoring'
-  | 'publicationHoldNeedsSupport';
+  'publicationAbandonedRestored' | 'publicationAbandonmentRestoring' | 'publicationHoldNeedsSupport';
 export type PublicationNotice = Readonly<{ key: PublicationNoticeKey; tone: 'info' | 'warning' | 'critical' }>;
 
 /** #466: the editor's own banner for a server-projected abandoned-hold or support state. It is

@@ -27,3 +27,38 @@ backup with the same key. A mismatched key, generation or provider identity
 leaves the restore on HOLD. Exact retries reuse the compact receipt through
 its original expiry. Reinstall and storage authority must be requalified
 before public readiness.
+
+## Operator decisions in the isolated fixture
+
+The normal backup and v2 restore use application schema 87. The detached
+PostgreSQL 18 operator fixture also uses that ledger, through
+`20261215000300`. Its private namespace identifies
+`insignia-shop-erasure-rehearsal-v1`. The [v3 adapter](../../test-fixtures/shop-erasure-operator/restore-exclusions.mts)
+requires the fixture's private SCRAM socket, schema-owner login and queue 49.
+It stays outside the shipped operations package.
+
+The v3 bundle covers the one synthetic operator case. It authenticates the
+full committed decision, generation fences, original receipt and scope,
+keyed shop and installation identities, and minimal callback metadata. The
+decision records the original keyed destination proof at admission. A fresh
+export after routing and identity compact retains that proof. A first import
+recomputes the proof from the backup's surviving destination binding. An
+exact repeat after full drain compares the entire saved decision and fence
+with the bundle and verifies the compacted identity.
+
+The fixture uses the normal encrypted backup and recovery commands with
+explicit fixture-only PostgreSQL tool adapters and an explicit v3 exclusions
+reader. The dump adapter omits approvals and requests. The restore tool
+adapter checks the archive list before SQL is replayed. Keep the fixture
+bundle private and use the actual archive receipt's completion time. The
+existing freshness limit is 15 minutes. A valid replay preserves the
+original fence timestamp and uses the existing bounded finalizer, queue
+cleanup and expiry steps.
+
+The first-import backup must already contain the blocked receipt, frozen
+scope, all predecessor authority and the original private callback and
+destination. An earlier backup or contradictory evidence stays on HOLD.
+This fixture adapter covers the named synthetic operator case. It does not
+replace v2 coverage for ordinary erasures or qualify production recovery.
+Provider object custody, off-host recovery and runtime readiness require
+separate evidence.

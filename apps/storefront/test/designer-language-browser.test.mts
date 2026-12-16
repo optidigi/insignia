@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { build } from 'esbuild';
 import { chromium, firefox } from 'playwright';
 import { serverPort } from './support.mts';
 
@@ -50,39 +49,37 @@ const config = {
   methods: [{ id: 'print', label: 'Print', surcharge: 0 }],
 };
 
+const wording = {
+  wordingVersion: '1',
+  overlays: {
+    it: {
+      locale: 'it',
+      messages: { 'customer:chrome.designerTitle': { message: 'Personalizza il modello {{productName}}' } },
+    },
+  },
+};
+
 for (const engine of [chromium, firefox])
-  test(`${engine.name()}: the srcdoc document language follows the Designer language and close copy is consistent`, async (t) => {
-    const [host, frameSource] = await Promise.all([
-      build({
-        entryPoints: [new URL('../src/designer/frame-host.ts', import.meta.url).pathname],
-        bundle: true,
-        write: false,
-        loader: { '.css': 'text' },
-        format: 'esm',
-        platform: 'browser',
-      }),
-      build({
-        entryPoints: [new URL('../src/designer/frame.tsx', import.meta.url).pathname],
-        bundle: true,
-        write: false,
-        format: 'esm',
-        platform: 'browser',
-        define: { 'import.meta.env.DEV': 'false' },
-        jsx: 'automatic',
-        jsxImportSource: 'preact',
-        loader: { '.css': 'text' },
-        logLevel: 'error',
-      }),
-    ]);
-    const html = `<!doctype html><html><body><p>Shopify product page</p><script type="module">
- import {createDesignerFrame} from '/host.js';
- window.designerClosed=0;
- window.liveFrame=createDesignerFrame({config:${JSON.stringify(config)},locale:'de',initialPrints:[{id:'chest',method:'print',size:0,artworkId:'asset'}],initialArtworks:[{id:'asset',name:'Logo.png',url:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/%3E',width:100,height:100}],ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}},onClose(){window.designerClosed++}});
+  test(`${engine.name()}: the iframe and its document follow the Designer language`, async (t) => {
+    const dist = new URL('../dist/', import.meta.url);
+    const files = await readdir(dist);
+    const host = files.find((file) => /^insignia-frame-host-.*\.js$/.test(file));
+    const modal = files.find((file) => /^insignia-modal-.*\.js$/.test(file));
+    assert(host && modal, 'build the storefront before running its browser tests');
+    const imports = `import {createDesignerFrame} from '/${host}';
+ import {prepareDesignerLanguage} from '/${modal}';
+ await prepareDesignerLanguage('de');`;
+    const html = `<!doctype html><html lang="en"><title>Shopify product page</title><body><button id="open">Customize</button><script type="module">
+ ${imports}
+ const opener=document.querySelector('#open');
+ opener.focus();
+ const liveFrame=createDesignerFrame({config:${JSON.stringify(config)},wording:${JSON.stringify(wording)},locale:'de',initialPrints:[{id:'chest',method:'print',size:0,artworkId:'asset'}],initialArtworks:[{id:'asset',name:'Logo.png',url:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/%3E',width:100,height:100}],ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}},onClose(){}});
+ opener.onclick=()=>liveFrame.open();
  </script></body></html>`;
     // Cart repair without a current product configuration renders no Designer.
     const repairHtml = `<!doctype html><html><body><p>Shopify product page</p><script type="module">
- import {createDesignerFrame} from '/host.js';
- createDesignerFrame({title:'Shirt',locale:'de',repair:{cause:'unavailable',canRemoveAll:false},onRepair:async()=>undefined,onClose(){}});
+ ${imports}
+ createDesignerFrame({locale:'de',repair:{cause:'unavailable',canRemoveAll:false},onRepair:async()=>undefined,onClose(){}});
  </script></body></html>`;
     const server = createServer((request, response) => {
       void (async () => {
@@ -90,12 +87,9 @@ for (const engine of [chromium, firefox])
         if (path === '/' || path === '/products/shirt' || path === '/products/repair') {
           response.setHeader('Content-Type', 'text/html');
           response.end(path === '/products/repair' ? repairHtml : html);
-        } else if (path === '/host.js' || path === '/insignia-designer-frame.js') {
-          response.setHeader('Content-Type', 'text/javascript');
-          response.end((path === '/host.js' ? host : frameSource).outputFiles[0]?.text);
-        } else if (path === '/insignia-designer.css') {
-          response.setHeader('Content-Type', 'text/css');
-          response.end(await readFile(new URL(`../dist${path}`, import.meta.url)));
+        } else if (files.includes(path.slice(1))) {
+          response.setHeader('Content-Type', path.endsWith('.css') ? 'text/css' : 'text/javascript');
+          response.end(await readFile(new URL(path.slice(1), dist)));
         } else {
           response.statusCode = 404;
           response.end();
@@ -105,22 +99,50 @@ for (const engine of [chromium, firefox])
         response.end();
       });
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const browser = await engine.launch({ headless: true });
     t.after(async () => {
-      await browser.close();
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      try {
+        await browser.close();
+      } finally {
+        await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      }
     });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const localeRequests: string[] = [];
+    page.on('request', (request) => {
+      const language = /^\/insignia-customer-([a-z]{2})-.*\.js$/.exec(new URL(request.url()).pathname)?.[1];
+      if (language) localeRequests.push(language);
+    });
     // The waits below target the rendered Designer; `load` would also wait for every subresource of
     // the srcdoc frame, which timed out in Firefox CI (#921).
     await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt`, { waitUntil: 'domcontentloaded' });
-    const frame = page.frameLocator('dialog > iframe');
+    const iframe = page.locator('dialog > iframe');
+    const frame = iframe.contentFrame();
     const documentLanguage = () =>
       page.evaluate(() => document.querySelector('iframe')?.contentDocument?.documentElement.lang);
-    await frame.locator('.app[lang="de"]').waitFor();
-    assert.equal(await documentLanguage(), 'de', 'screen readers read the srcdoc document in the Designer language');
-    assert.equal(await page.evaluate(() => document.documentElement.lang), '', 'the host page keeps its own language');
+    // axe's document-title rule runs inside the frame: its own document needs a translated <title>.
+    const documentTitle = () => page.evaluate(() => document.querySelector('iframe')?.contentDocument?.title);
+    const expectTitle = async (language: string, title: string) => {
+      await frame.locator(`.app[lang="${language}"]`).waitFor();
+      // When a cached language activates, the matching merchant wording can arrive on the next render.
+      await page.waitForFunction(
+        (expected) => document.querySelector('iframe')?.contentDocument?.title === expected,
+        title,
+      );
+      assert.equal(await documentLanguage(), language);
+      assert.equal(
+        await iframe.getAttribute('title'),
+        title,
+        'the iframe has the same translated name as its document',
+      );
+      assert.equal(await frame.locator('.header-product h1').innerText(), 'Shirt');
+      assert.equal(await page.locator('body > dialog').getAttribute('aria-label'), 'Shirt');
+    };
+    await expectTitle('de', 'Shirt personalisieren');
+    assert.deepEqual([...new Set(localeRequests)], ['de']);
+    const openingRequests = localeRequests.length;
+    const frameName = await iframe.getAttribute('name');
 
     const closeDialog = async () => {
       await frame.locator('.header-actions > button.icon-button').click();
@@ -135,8 +157,7 @@ for (const engine of [chromium, firefox])
       return text;
     };
     await frame.locator('#customer-language').selectOption('it');
-    await frame.locator('.app[lang="it"]').waitFor();
-    assert.equal(await documentLanguage(), 'it');
+    await expectTitle('it', 'Personalizza il modello Shirt');
     const italian = await closeDialog();
     // The help names the same thing as its title, not the artwork ("Grafica") step.
     assert.match(italian.title, /personalizzazione/);
@@ -144,8 +165,7 @@ for (const engine of [chromium, firefox])
     assert.doesNotMatch(italian.help, /design/);
 
     await frame.locator('#customer-language').selectOption('es');
-    await frame.locator('.app[lang="es"]').waitFor();
-    assert.equal(await documentLanguage(), 'es');
+    await expectTitle('es', 'Personalizar Shirt');
     const spanish = await closeDialog();
     assert.equal(spanish.title, '¿Cerrar la personalización?');
     // "diseño" is the artwork in Spanish; the help names the whole customization like its title.
@@ -153,11 +173,27 @@ for (const engine of [chromium, firefox])
     assert.doesNotMatch(spanish.help, /diseño/);
 
     await frame.locator('#customer-language').selectOption('');
-    await frame.locator('.app[lang="de"]').waitFor();
-    assert.equal(await documentLanguage(), 'de');
+    await expectTitle('de', 'Shirt personalisieren');
+    await frame.locator('#customer-language').selectOption('it');
+    await expectTitle('it', 'Personalizza il modello Shirt');
+
+    await frame.locator('.header-actions > button.icon-button').click();
+    await frame.getByRole('button', { name: 'Chiudi personalizzazione', exact: true }).click();
+    await page.locator('body > dialog').waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'open');
+    await page.locator('#open').click();
+    await expectTitle('it', 'Personalizza il modello Shirt');
+    assert.equal(await iframe.getAttribute('name'), frameName, 'reopening reuses the same iframe');
+    await frame.locator('#customer-language').selectOption('');
+    await expectTitle('de', 'Shirt personalisieren');
+    assert.deepEqual(localeRequests.slice(openingRequests), ['it', 'es'], 'each selected locale is fetched once');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.equal(await page.title(), 'Shopify product page');
 
     // A repair-only frame has no Designer to mirror its language; the srcdoc carries a baseline.
     await page.goto(`http://127.0.0.1:${serverPort(server)}/products/repair`, { waitUntil: 'domcontentloaded' });
-    await page.frameLocator('dialog > iframe').locator('body > *').first().waitFor();
+    await frame.getByRole('heading', { name: 'Nicht verfügbar', exact: true }).waitFor();
     assert.equal(await documentLanguage(), 'de', 'repair-only frame language');
+    assert.equal(await documentTitle(), 'Personalisierung', 'a frame without a product has a localized generic title');
+    assert.equal(await iframe.getAttribute('title'), 'Personalisierung');
   });

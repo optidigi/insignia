@@ -17,18 +17,23 @@ import AutoSizeTextArea, { focusTextArea } from '../components/AutoSizeTextArea'
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { customerWordingLabels } from '../shared/customer-wording-labels';
+import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client';
 import { initialTranslationEditorState, translationEditorReducer } from './customer-translations-editor-state';
+import { createRemoteCustomerTranslationsStorage } from './customer-translations-remote';
 import {
   type CustomerTranslationsStoragePort,
   createBrowserCustomerTranslationsStorage,
   createCustomerTranslationsWorkflow,
 } from './customer-translations-workflow';
-import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client';
-import { createRemoteCustomerTranslationsStorage } from './customer-translations-remote';
 import '../styles/merchant-translations.css';
 
 // Retain old saved overlays as readable data, without advertising developer-only copy.
-const retiredHostCopy = new Set(['customer:host.personalise', 'customer:host.savedDesigns', 'customer:host.openSaved', 'customer:host.startNew']);
+const retiredHostCopy = new Set([
+  'customer:host.personalise',
+  'customer:host.savedDesigns',
+  'customer:host.openSaved',
+  'customer:host.startNew',
+]);
 const CUSTOMER_WORDING_MANIFEST = allCustomerWording.filter(({ key }) => !retiredHostCopy.has(key));
 
 const commonLanguageTags = [
@@ -80,11 +85,14 @@ function localPreviewOptions(): { demo?: boolean; storagePort?: CustomerTranslat
   const url = new URL(window.location.href);
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || !url.searchParams.has('__translations_example'))
     return {};
-  return { demo: true, ...((
+  return {
+    demo: true,
+    ...((
       window as unknown as {
         __insigniaCustomerTranslationsPreview?: { storagePort?: CustomerTranslationsStoragePort; readOnly?: boolean };
       }
-    ).__insigniaCustomerTranslationsPreview ?? {}) };
+    ).__insigniaCustomerTranslationsPreview ?? {}),
+  };
 }
 
 function MerchantTranslations({
@@ -98,11 +106,15 @@ function MerchantTranslations({
   const previewOptions = useMemo(localPreviewOptions, []);
   const [serverReadOnly, setServerReadOnly] = useState(false);
   const workflow = useMemo(() => {
-    if (previewOptions.demo) return createCustomerTranslationsWorkflow({
-      validateOverlay: validateCustomerWordingOverlay,
-      shop: typeof window === 'undefined' ? null : (window as unknown as { shopify?: { config?: { shop?: unknown } } }).shopify?.config?.shop,
-      storage: previewOptions.storagePort ?? createBrowserCustomerTranslationsStorage(),
-    });
+    if (previewOptions.demo)
+      return createCustomerTranslationsWorkflow({
+        validateOverlay: validateCustomerWordingOverlay,
+        shop:
+          typeof window === 'undefined'
+            ? null
+            : (window as unknown as { shopify?: { config?: { shop?: unknown } } }).shopify?.config?.shop,
+        storage: previewOptions.storagePort ?? createBrowserCustomerTranslationsStorage(),
+      });
     const client = createMerchantPreferencesClient();
     return createCustomerTranslationsWorkflow({
       validateOverlay: validateCustomerWordingOverlay,
@@ -173,7 +185,8 @@ function MerchantTranslations({
   const groupLabel = (id: string) => t(`settings:translations.groups.${id}` as AdminMessageKey);
   const fieldLabel = (entry: CustomerWordingManifestEntry) => t(customerWordingLabels[entry.key]);
   const current = state.currentOverlay;
-  const customizedKeys = () => Object.keys(workflow.getSnapshot().currentOverlay.messages).filter((key) => !retiredHostCopy.has(key));
+  const customizedKeys = () =>
+    Object.keys(workflow.getSnapshot().currentOverlay.messages).filter((key) => !retiredHostCopy.has(key));
   useLayoutEffect(() => {
     if (!ready) return;
     dispatchView({

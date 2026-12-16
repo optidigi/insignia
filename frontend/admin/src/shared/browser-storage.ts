@@ -27,7 +27,10 @@ function resolve(name: 'sessionStorage' | 'localStorage'): Storage {
     return storage;
   } catch {
     let fallback = fallbacks.get(name);
-    if (!fallback) fallbacks.set(name, (fallback = memoryStorage()));
+    if (!fallback) {
+      fallback = memoryStorage();
+      fallbacks.set(name, fallback);
+    }
     return fallback;
   }
 }

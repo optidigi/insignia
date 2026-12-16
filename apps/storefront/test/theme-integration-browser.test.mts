@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { chromium, firefox, type Page } from 'playwright';
 import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
-import { createStorefrontTestServer, serverPort } from './support.mts';
+import { createStorefrontTestServer, eligibilityAnswer, eligibilityIds, serverPort } from './support.mts';
 
 async function fixture(t: TestContext, engine: typeof chromium = chromium, plugins: Plugin[] = []) {
   const server = await createStorefrontTestServer({
@@ -26,11 +26,8 @@ test('automatic Customise replaces only the published product purchase controls 
   const page = await fixture(t);
   const reads: string[] = [];
   await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
-    const id = new URL(route.request().url()).searchParams.get('productId');
-    reads.push(id ?? 'missing');
-    return id === '111'
-      ? route.fulfill({ json: { productId: id, configured: true } })
-      : route.fulfill({ json: { productId: id, configured: false } });
+    reads.push(...eligibilityIds(route.request().url()));
+    return route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '111'));
   });
   await page.evaluate(() => {
     document.body.insertAdjacentHTML(
@@ -75,6 +72,157 @@ test('automatic Customise replaces only the published product purchase controls 
   assert.equal(reads.filter((id) => id === '111').length <= 1, true);
 });
 
+test('a collection page asks about all its products in one eligibility request, bounded at 50 products', async (t) => {
+  const page = await fixture(t);
+  const requests: string[][] = [];
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
+    const url = route.request().url();
+    const single = new URL(url).searchParams.get('productId');
+    // The scan's order (forms, then quick-add surfaces) is not part of the contract.
+    requests.push(single ? [single] : eligibilityIds(url).sort());
+    return single
+      ? route.fulfill({ json: { productId: single, configured: single === '1003' } })
+      : route.fulfill(eligibilityAnswer(url, (id) => id === '1003'));
+  });
+  // A 12-card collection grid (Horizon quick-add cards and Dawn card forms), as the theme renders it.
+  const card = (id: number) =>
+    id % 2
+      ? `<quick-add-component data-product-id="${id}"><button name="add">Add ${id}</button></quick-add-component>`
+      : `<form action="/cart/add"><input name="product-id" value="${id}"><input name="id" value="${id}0"><button type="submit" name="add">Add ${id}</button></form>`;
+  const cards = (from: number, count: number) => Array.from({ length: count }, (_, i) => card(from + i)).join('');
+  const settled = async (count: number) => {
+    await page.waitForFunction((count) => document.querySelectorAll('insignia-buyer').length >= count, count);
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  };
+  await page.evaluate(
+    (html) => document.body.insertAdjacentHTML('beforeend', html),
+    `<div id="grid">${cards(1001, 12)}</div><insignia-theme-integration proxy-base="/apps/insignia" trigger-label="Customise"></insignia-theme-integration>`,
+  );
+  await page
+    .locator('quick-add-component[data-product-id="1003"]')
+    .getByRole('button', { name: 'Customise' })
+    .waitFor();
+  await settled(1);
+  console.log(`eligibility requests for a 12-card collection page: ${requests.length}`);
+  assert.deepEqual(requests, [Array.from({ length: 12 }, (_, i) => String(1001 + i))], 'one request for the page');
+  assert.equal(await page.getByRole('button', { name: 'Add 1004', exact: true }).isVisible(), true);
+
+  // Infinite scroll adds 48 cards: only the new products are asked about, at most 50 in a request.
+  requests.length = 0;
+  await page.evaluate(
+    (html) => document.querySelector('#grid')?.insertAdjacentHTML('beforeend', html),
+    cards(1013, 48),
+  );
+  await page.waitForFunction(() => document.querySelectorAll('quick-add-component').length === 30);
+  await settled(1);
+  assert.deepEqual(requests, [Array.from({ length: 48 }, (_, i) => String(1013 + i))]);
+  requests.length = 0;
+  await page.evaluate(
+    (html) => document.querySelector('#grid')?.insertAdjacentHTML('beforeend', html),
+    cards(1061, 60),
+  );
+  await page.waitForFunction(() => document.querySelectorAll('quick-add-component').length === 60);
+  await settled(1);
+  assert.deepEqual(
+    requests.map((ids) => ids.length),
+    [50, 10],
+  );
+  assert.deepEqual(
+    requests.flat().sort(),
+    Array.from({ length: 60 }, (_, i) => String(1061 + i)),
+  );
+});
+
+test('an app server before version 10 (productIds is 404) is asked one product at a time, as version 9 did', async (t) => {
+  const page = await fixture(t);
+  const requests: string[] = [];
+  // The version 9 server: `productIds` is an unknown request (no productId), so 404; `productId` is answered.
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const single = params.get('productId');
+    requests.push(single ? single : `batch:${params.get('productIds')?.split(',').length}`);
+    return single
+      ? route.fulfill({ json: { productId: single, configured: single === '1003' || single === '1013' } })
+      : route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } });
+  });
+  const card = (id: number) =>
+    `<quick-add-component data-product-id="${id}"><button name="add">Add ${id}</button></quick-add-component>`;
+  const cards = (from: number, count: number) => Array.from({ length: count }, (_, i) => card(from + i)).join('');
+  await page.evaluate(
+    (html) => document.body.insertAdjacentHTML('beforeend', html),
+    `<div id="grid">${cards(1001, 12)}</div><insignia-theme-integration proxy-base="/apps/insignia" trigger-label="Customize"></insignia-theme-integration>`,
+  );
+  await page
+    .locator('quick-add-component[data-product-id="1003"]')
+    .getByRole('button', { name: 'Customize' })
+    .waitFor();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  assert.deepEqual(requests[0], 'batch:12');
+  assert.deepEqual(
+    requests.slice(1).sort(),
+    Array.from({ length: 12 }, (_, i) => String(1001 + i)),
+    'each product re-asked once on its own',
+  );
+  assert.equal(await page.getByRole('button', { name: 'Add 1004', exact: true }).isVisible(), true);
+  // The rest of the page asks one product at a time: no further batch request.
+  requests.length = 0;
+  await page.evaluate((html) => document.querySelector('#grid')?.insertAdjacentHTML('beforeend', html), cards(1013, 3));
+  await page
+    .locator('quick-add-component[data-product-id="1013"]')
+    .getByRole('button', { name: 'Customize' })
+    .waitFor();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  assert.deepEqual(requests.sort(), ['1013', '1014', '1015']);
+});
+
+test('a scan that throws on a theme quirk keeps watching the page: a later card is still asked about', async (t) => {
+  const page = await fixture(t);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const asked: string[] = [];
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
+    asked.push(...eligibilityIds(route.request().url()));
+    return route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '701'));
+  });
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<div id="grid"><quick-add-component data-product-id="701"><button name="add">Add 701</button></quick-add-component></div>',
+    );
+    // The first time the eligible card is placed, the theme's element throws.
+    const card = document.querySelector<HTMLElement>('quick-add-component');
+    if (card)
+      Object.defineProperty(card, 'querySelectorAll', {
+        configurable: true,
+        value() {
+          Reflect.deleteProperty(card, 'querySelectorAll');
+          throw new Error('theme quirk');
+        },
+      });
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<insignia-theme-integration proxy-base="/apps/insignia" trigger-label="Customize"></insignia-theme-integration>',
+    );
+  });
+  await page.waitForFunction(() => {
+    const card = document.querySelector('quick-add-component');
+    return !!card && !Object.hasOwn(card, 'querySelectorAll');
+  });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.deepEqual(errors, ['theme quirk']);
+  await page.evaluate(() =>
+    document
+      .querySelector('#grid')
+      ?.insertAdjacentHTML(
+        'beforeend',
+        '<quick-add-component data-product-id="702"><button name="add">Add 702</button></quick-add-component>',
+      ),
+  );
+  await page.waitForFunction(() => document.querySelectorAll('insignia-buyer').length === 1);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  assert.deepEqual(asked.sort(), ['701', '702']);
+});
+
 test('the sticky Customise trigger joins the tab order only when the sticky bar is on screen', async (t) => {
   const page = await fixture(t);
   await page.evaluate(() => {
@@ -117,12 +265,11 @@ test('the sticky Customise trigger joins the tab order only when the sticky bar 
 
 test('manual placement wins without duplication and section, variant, quick-add and theme-editor lifecycles preserve product isolation', async (t) => {
   const page = await fixture(t);
-  await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
-    const id = new URL(route.request().url()).searchParams.get('productId');
-    return id === '111'
-      ? route.fulfill({ json: { productId: id, configured: true } })
-      : route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } });
-  });
+  await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
+    eligibilityIds(route.request().url()).every((id) => id === '111')
+      ? route.fulfill(eligibilityAnswer(route.request().url(), () => true))
+      : route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } }),
+  );
   await page.evaluate(() => {
     document.body.insertAdjacentHTML(
       'beforeend',
@@ -239,33 +386,31 @@ test('manual placement wins without duplication and section, variant, quick-add 
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').count(), 0);
 });
 
-test("ordinary recommended products are a quiet not-eligible answer (an old server's 404 too): no console output, no re-read, native controls kept", async (t) => {
+test('ordinary recommended products are a quiet not-eligible answer (a 404 too): no console output, no re-read, native controls kept', async (t) => {
   const page = await fixture(t);
   const consoleMessages: string[] = [];
   // The local dev server's own `[vite] connected.` debug line is not storefront output.
-  // Product 444 is answered by an older server (404 before this contract): the browser's own resource error
-  // for that request is expected and excluded; nothing else may log.
+  // A 404 (an unknown shop or proxy route) is also not eligible: the browser's own resource error for that
+  // request is expected and excluded; nothing else may log.
   page.on('console', (message) => {
     if (
       (message.type() === 'error' || message.type() === 'warning') &&
-      !message.location().url.includes('productId=444')
+      !message.location().url.includes('/eligibility?')
     )
       consoleMessages.push(`${message.type()}: ${message.text()}`);
   });
   page.on('pageerror', (error) => consoleMessages.push(`pageerror: ${error.message}`));
-  const reads: string[] = [];
+  const reads: string[][] = [];
   await page.route('**/apps/insignia/v1/eligibility?*', (route) => {
-    const id = new URL(route.request().url()).searchParams.get('productId') ?? 'missing';
-    reads.push(id);
-    return id === '444'
+    const single = new URL(route.request().url()).searchParams.get('productId');
+    const ids = single ? [single] : eligibilityIds(route.request().url()).sort();
+    reads.push(ids);
+    return ids.includes('555')
       ? route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } })
-      : route.fulfill({ json: { productId: id, configured: false } });
+      : route.fulfill(eligibilityAnswer(route.request().url(), () => false));
   });
-  const answered = Promise.all(
-    ['333', '444'].map((id) =>
-      page.waitForResponse((response) => response.url().includes(`/eligibility?productId=${id}`)),
-    ),
-  );
+  const answered = () => page.waitForResponse((response) => response.url().includes('/eligibility?'));
+  const ordinary = answered();
   await page.evaluate(() =>
     document.body.insertAdjacentHTML(
       'beforeend',
@@ -276,10 +421,18 @@ test("ordinary recommended products are a quiet not-eligible answer (an old serv
   `,
     ),
   );
-  await answered;
+  await ordinary;
+  const unknown = answered();
+  await page.evaluate(() =>
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<quick-add-component data-product-id="555"><button name="add">Add more</button></quick-add-component>',
+    ),
+  );
+  await unknown;
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.equal(await page.getByRole('button', { name: 'Choose options', exact: true }).isVisible(), true);
-  assert.equal(await page.getByRole('button', { name: 'Add recommended', exact: true }).isVisible(), true);
+  for (const name of ['Choose options', 'Add recommended', 'Add more'])
+    assert.equal(await page.getByRole('button', { name, exact: true }).isVisible(), true, name);
   assert.equal(await page.locator('insignia-buyer').count(), 0);
   // Not a failure: a section reload or reconnect does not ask again.
   await page.evaluate(() => {
@@ -287,7 +440,8 @@ test("ordinary recommended products are a quiet not-eligible answer (an old serv
     window.dispatchEvent(new Event('online'));
   });
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
-  assert.deepEqual(reads.sort(), ['333', '444']);
+  // A batch 404 may come from an app server before version 10, so 555 is asked once more on its own.
+  assert.deepEqual(reads, [['333', '444'], ['555'], ['555']]);
   assert.deepEqual(consoleMessages, []);
 });
 
@@ -298,7 +452,7 @@ test('a transient eligibility failure is retried on section reload without polli
     reads++;
     return reads === 1
       ? route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } })
-      : route.fulfill({ json: { productId: '111', configured: true } });
+      : route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '111'));
   });
   const failed = page.waitForResponse(
     (response) => response.url().includes('/eligibility?') && response.status() === 503,
@@ -326,7 +480,7 @@ test('a transient eligibility failure is retried on section reload without polli
 test('card Customise retains native modifier, local variables and scoped presentation across resize without copying purchase behavior', async (t) => {
   const page = await fixture(t);
   await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-    route.fulfill({ json: { productId: '111', configured: true } }),
+    route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '111')),
   );
   await page.evaluate(() => {
     document.body.insertAdjacentHTML(
@@ -383,7 +537,7 @@ test('card Customise retains native modifier, local variables and scoped present
 test('icon card keeps the native collapsed and hover presentation with a safe decorative icon', async (t) => {
   const page = await fixture(t);
   await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-    route.fulfill({ json: { productId: '111', configured: true } }),
+    route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '111')),
   );
   await page.evaluate(() =>
     document.body.insertAdjacentHTML(
@@ -404,7 +558,7 @@ test('icon card keeps the native collapsed and hover presentation with a safe de
   assert.equal(await trigger.getAttribute('name'), null);
   assert.equal(await trigger.getAttribute('type'), 'button');
   assert.equal(await trigger.getAttribute('aria-label'), null);
-  assert.equal(await trigger.innerText(), 'Customise');
+  assert.equal(await trigger.innerText(), 'Customize');
   await trigger.hover();
   await page.evaluate(() => document.body.append(document.createElement('div')));
   assert.equal(await trigger.evaluate((b) => getComputedStyle(b).backgroundColor), 'rgb(210, 211, 212)');
@@ -414,7 +568,7 @@ test('icon card keeps the native collapsed and hover presentation with a safe de
 test('explicit Theme Editor controls override inherited native presentation', async (t) => {
   const page = await fixture(t);
   await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-    route.fulfill({ json: { productId: '111', configured: true } }),
+    route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '111')),
   );
   await page.evaluate(() =>
     document.body.insertAdjacentHTML(
@@ -437,7 +591,7 @@ test('explicit Theme Editor controls override inherited native presentation', as
 test('explicit secondary preset retains its theme variant instead of inheriting the replaced primary colours', async (t) => {
   const page = await fixture(t);
   await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-    route.fulfill({ json: { productId: '111', configured: true } }),
+    route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '111')),
   );
   await page.evaluate(() =>
     document.body.insertAdjacentHTML(
@@ -459,7 +613,7 @@ test('explicit secondary preset retains its theme variant instead of inheriting 
 test('ancestor-scoped idle fallback preserves generic hover background and keyboard focus shadow', async (t) => {
   const page = await fixture(t);
   await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-    route.fulfill({ json: { productId: '111', configured: true } }),
+    route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '111')),
   );
   await page.evaluate(() =>
     document.body.insertAdjacentHTML(
@@ -508,7 +662,7 @@ for (const engine of [chromium, firefox]) {
     test(`${engine.name()}: transitioning fallback preserves hover and padding on ${manual ? 'manual' : 'automatic'} triggers`, async (t) => {
       const page = await fixture(t, engine);
       await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-        route.fulfill({ json: { productId: '111', configured: true } }),
+        route.fulfill(eligibilityAnswer(route.request().url(), (id) => id === '111')),
       );
       await page.route('**/apps/insignia/v1/config?*', (route) =>
         route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } }),
@@ -925,9 +1079,7 @@ const nextFrames = (page: Page) =>
 test('an animated theme does not rescan the page, and a burst of relevant changes scans at most once per frame', async (t) => {
   const page = await fixture(t);
   await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-    route.fulfill({
-      json: { productId: new URL(route.request().url()).searchParams.get('productId'), configured: true },
-    }),
+    route.fulfill(eligibilityAnswer(route.request().url(), () => true)),
   );
   const scans = await countScans(page);
   await page.evaluate(() =>
@@ -1063,9 +1215,7 @@ test('an animated theme does not rescan the page, and a burst of relevant change
 test('a theme colour-scheme class around a form and an inline style hiding a manual block still update Customise', async (t) => {
   const page = await fixture(t);
   await page.route('**/apps/insignia/v1/eligibility?*', (route) =>
-    route.fulfill({
-      json: { productId: new URL(route.request().url()).searchParams.get('productId'), configured: true },
-    }),
+    route.fulfill(eligibilityAnswer(route.request().url(), () => true)),
   );
   await page.evaluate(() =>
     document.body.insertAdjacentHTML(

@@ -1,5 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { BuyerFailureDiagnostic, BuyerTimingDiagnostic, BuyerTimingSpan } from '@insignia/observability';
+import type {
+  BuyerFailureDiagnostic,
+  BuyerMarketDiagnostic,
+  BuyerTimingDiagnostic,
+  BuyerTimingSpan,
+} from '@insignia/observability';
 
 type Stage = NonNullable<BuyerFailureDiagnostic['proposalStage']>;
 type Attribution = { stage: Stage; path: readonly symbol[] };
@@ -9,6 +14,7 @@ const context = new AsyncLocalStorage<{
   timing: { start: number; now: () => number; spans: BuyerTimingSpan[]; truncated: boolean };
   parentId: number | null;
   cache?: { status?: 'hit' | 'miss' };
+  market?: { outcome?: BuyerMarketDiagnostic };
 }>();
 // Attribution belongs to one HTTP request. Never mutate or wrap original errors:
 // typed handling and stock-first rejection precedence retain their contracts.
@@ -20,6 +26,7 @@ export function proposalDiagnostics<T>(run: () => T, now = () => performance.now
       parentId: null,
       timing: { start: now(), now, spans: [], truncated: false },
       cache: {},
+      market: {},
     },
     run,
   );
@@ -28,6 +35,11 @@ export function proposalDiagnostics<T>(run: () => T, now = () => performance.now
 export function noteCache(status: 'hit' | 'miss'): void {
   const cache = context.getStore()?.cache;
   if (cache) cache.status = status;
+}
+/** #962: records the request's Market availability outcome for its timing line (the last one wins). */
+export function noteMarket(outcome: BuyerMarketDiagnostic): void {
+  const market = context.getStore()?.market;
+  if (market) market.outcome = outcome;
 }
 export function cacheStatus(): 'hit' | 'miss' | undefined {
   return context.getStore()?.cache?.status;
@@ -82,7 +94,8 @@ export function proposalTiming(
   operation: BuyerTimingDiagnostic['operation'],
   outcome: BuyerTimingDiagnostic['outcome'],
 ): BuyerTimingDiagnostic | undefined {
-  const timing = context.getStore()?.timing;
+  const store = context.getStore();
+  const timing = store?.timing;
   if (!timing) return undefined;
   const totalMs = milliseconds(timing.now() - timing.start);
   return {
@@ -91,6 +104,7 @@ export function proposalTiming(
     outcome,
     totalMs,
     truncated: timing.truncated,
+    ...(store?.market?.outcome ? { market: store.market.outcome } : {}),
     // A failed request can finish while initiated siblings still run. Snapshot
     // their elapsed time explicitly, without delaying the response for telemetry.
     spans: timing.spans.map((span) => ({

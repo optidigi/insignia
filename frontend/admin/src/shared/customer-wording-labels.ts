@@ -59,6 +59,8 @@ export const customerWordingLabels = {
   'customer:chrome.preparingQuote': 'settings:translations.fields.customer_chrome_preparingQuote',
   'customer:chrome.openingCart': 'settings:translations.fields.customer_chrome_openingCart',
   'customer:chrome.viewCart': 'settings:translations.fields.customer_chrome_viewCart',
+  'customer:chrome.designerTitle': 'settings:translations.fields.customer_chrome_designerTitle',
+  'customer:chrome.designerTitleGeneric': 'settings:translations.fields.customer_chrome_designerTitleGeneric',
   'customer:chrome.fromPrice': 'settings:translations.fields.customer_chrome_fromPrice',
   'customer:chrome.perItem': 'settings:translations.fields.customer_chrome_perItem',
   'customer:chrome.fullProduct': 'settings:translations.fields.customer_chrome_fullProduct',
@@ -287,7 +289,8 @@ export const customerWordingLabels = {
   'customer:recovery.remainingItems': 'settings:translations.fields.customer_recovery_remainingItems',
   'customer:recovery.earlierSession': 'settings:translations.fields.customer_recovery_earlierSession',
   'customer:recovery.earlierSessionHelp': 'settings:translations.fields.customer_recovery_earlierSessionHelp',
-  'customer:recovery.earlierSessionExpiredHelp': 'settings:translations.fields.customer_recovery_earlierSessionExpiredHelp',
+  'customer:recovery.earlierSessionExpiredHelp':
+    'settings:translations.fields.customer_recovery_earlierSessionExpiredHelp',
   'customer:recovery.unavailableHelp': 'settings:translations.fields.customer_recovery_unavailableHelp',
   'customer:recovery.draftUnavailable': 'settings:translations.fields.customer_recovery_draftUnavailable',
   'common:actions.save': 'settings:translations.fields.common_actions_save',

@@ -2406,6 +2406,8 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_chrome_closeArtworkPreview': {},
   'settings:translations.fields.customer_chrome_closeCustomizer': {},
   'settings:translations.fields.customer_chrome_designControls': {},
+  'settings:translations.fields.customer_chrome_designerTitle': {},
+  'settings:translations.fields.customer_chrome_designerTitleGeneric': {},
   'settings:translations.fields.customer_chrome_enlargePreview': {},
   'settings:translations.fields.customer_chrome_focusArtwork': {},
   'settings:translations.fields.customer_chrome_focusOnArtwork': {},

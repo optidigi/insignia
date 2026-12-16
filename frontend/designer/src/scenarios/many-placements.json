@@ -51,61 +51,25 @@
       "id": "black",
       "name": "Black",
       "hex": "#25262a",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl"]
     },
     {
       "id": "navy",
       "name": "Navy",
       "hex": "#24324b",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl"]
     },
     {
       "id": "heather-grey",
       "name": "Heather grey",
       "hex": "#a5a5a5",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl"]
     },
     {
       "id": "forest",
       "name": "Forest green",
       "hex": "#31513e",
-      "availableSizeIds": [
-        "xs",
-        "s",
-        "m",
-        "l",
-        "xl",
-        "2xl",
-        "3xl",
-        "4xl"
-      ]
+      "availableSizeIds": ["xs", "s", "m", "l", "xl", "2xl", "3xl", "4xl"]
     }
   ],
   "views": [
@@ -139,18 +103,9 @@
       "y": 28,
       "width": 10,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ],
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"],
       "artworkLater": false
     },
     {
@@ -161,18 +116,9 @@
       "y": 28,
       "width": 10,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ],
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"],
       "artworkLater": true
     },
     {
@@ -183,18 +129,9 @@
       "y": 42,
       "width": 15,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-4",
@@ -204,18 +141,9 @@
       "y": 59,
       "width": 15,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-5",
@@ -225,18 +153,9 @@
       "y": 74,
       "width": 10,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-6",
@@ -246,18 +165,9 @@
       "y": 24,
       "width": 10,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-7",
@@ -267,18 +177,9 @@
       "y": 36,
       "width": 16,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-8",
@@ -288,18 +189,9 @@
       "y": 49,
       "width": 16,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-9",
@@ -309,18 +201,9 @@
       "y": 66,
       "width": 16,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-10",
@@ -330,18 +213,9 @@
       "y": 83,
       "width": 12,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-11",
@@ -351,18 +225,9 @@
       "y": 26,
       "width": 6,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-12",
@@ -372,18 +237,9 @@
       "y": 39,
       "width": 6,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-13",
@@ -393,18 +249,9 @@
       "y": 54,
       "width": 6,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-14",
@@ -414,18 +261,9 @@
       "y": 64,
       "width": 5,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-15",
@@ -435,18 +273,9 @@
       "y": 26,
       "width": 6,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-16",
@@ -456,18 +285,9 @@
       "y": 39,
       "width": 6,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-17",
@@ -477,18 +297,9 @@
       "y": 54,
       "width": 6,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     },
     {
       "id": "zone-18",
@@ -498,18 +309,9 @@
       "y": 64,
       "width": 5,
       "price": 750,
-      "dimensions": [
-        6,
-        8
-      ],
-      "sizePrices": [
-        0,
-        200
-      ],
-      "methodIds": [
-        "print",
-        "embroidery"
-      ]
+      "dimensions": [6, 8],
+      "sizePrices": [0, 200],
+      "methodIds": ["print", "embroidery"]
     }
   ],
   "methods": [

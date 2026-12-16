@@ -201,7 +201,10 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
         if (options?.boundLockWait) await c.query("SET LOCAL lock_timeout = '2s'");
         if (!(await lockTenant(c, input.shopId, input.installationGeneration))) fail('NOT_FOUND');
         // An abandoned upload stops counting when its upload link expires; completion is refused after it.
-        const unfinished = `((state='UPLOADING' AND upload_until>$2) OR (state IN ('QUEUED','INSPECTING','PROMOTING') AND expires_at>$2 AND collected_at>$2::timestamptz-interval '24 hours'))`;
+        // Every unfinished upload was collected in the last 24 hours (an upload link lasts at most 5 minutes,
+        // a table check), so the window below holds all counted rows except retained bytes. Those are summed
+        // apart from DELETED tombstones, which are never purged. Both reads stay bounded under the shop lock.
+        const unfinished = `((state='UPLOADING' AND upload_until>$2) OR (state IN ('QUEUED','INSPECTING','PROMOTING') AND expires_at>$2))`;
         const today = `collected_at>$2::timestamptz-interval '24 hours'`;
         const totals =
           (
@@ -216,11 +219,12 @@ export function createArtworkRepository(pool: Pool, database: Kysely<Database> =
               owner_unfinished_free_at: Date | null;
               owner_daily_free_at: Date | null;
             }>(
-              `SELECT count(*) FILTER(WHERE ${unfinished}) AS unfinished,count(*) FILTER(WHERE ${today}) AS admissions,coalesce(sum(declared_bytes) FILTER(WHERE ${today}),0) AS daily,coalesce(sum(declared_bytes) FILTER(WHERE state!='DELETED'),0) AS retained,
-                count(*) FILTER(WHERE owner_hash=$3 AND ${unfinished}) AS owner_unfinished,count(*) FILTER(WHERE owner_hash=$3 AND ${today}) AS owner_admissions,coalesce(sum(declared_bytes) FILTER(WHERE owner_hash=$3 AND ${today}),0) AS owner_daily,
+              `SELECT count(*) FILTER(WHERE ${unfinished}) AS unfinished,count(*) AS admissions,coalesce(sum(declared_bytes),0) AS daily,
+                (SELECT coalesce(sum(r.declared_bytes),0) FROM artwork_assets r WHERE r.shop_id=$1 AND r.state<>'DELETED') AS retained,
+                count(*) FILTER(WHERE owner_hash=$3 AND ${unfinished}) AS owner_unfinished,count(*) FILTER(WHERE owner_hash=$3) AS owner_admissions,coalesce(sum(declared_bytes) FILTER(WHERE owner_hash=$3),0) AS owner_daily,
                 min(CASE WHEN state='UPLOADING' THEN upload_until ELSE $2::timestamptz+interval '1 minute' END) FILTER(WHERE owner_hash=$3 AND ${unfinished}) AS owner_unfinished_free_at,
-                min(collected_at) FILTER(WHERE owner_hash=$3 AND ${today})+interval '24 hours' AS owner_daily_free_at
-              FROM artwork_assets WHERE shop_id=$1`,
+                min(collected_at) FILTER(WHERE owner_hash=$3)+interval '24 hours' AS owner_daily_free_at
+              FROM artwork_assets WHERE shop_id=$1 AND ${today}`,
               [input.shopId, input.collectedAt, input.ownerHash],
             )
           ).rows[0] ?? fail('CONFLICT');

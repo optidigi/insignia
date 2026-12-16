@@ -1,8 +1,7 @@
 /**
  * Read-only production promote check. Given a commit, prints a checklist and the exact pins to set in infra
  * `apps/insignia/prod.env`. It never writes anything and never connects to a database: the
- * production ledger and queue schema version are the operator-supplied output of read-only queries. Exits 1 on any
- * mismatch.
+ * production ledger and queue version are operator-supplied read-only query outputs. Exits 1 on any mismatch.
  * Usage: deployment/m5-runtime/README.md, "Promote to production".
  */
 import { execFileSync } from 'node:child_process';
@@ -15,6 +14,7 @@ import { parseArgs } from 'node:util';
 import { createGunzip } from 'node:zlib';
 import tar from 'tar-stream';
 import { parseEurQualification } from '../../apps/web/src/server/buyer/lean-primary-market.ts';
+import { QUEUE_SCHEMA_VERSION } from '../../apps/worker/src/queue-contract.ts';
 import { resolveRuntimeReleaseProfile, SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
 import { releaseProfileNames } from './profiles.mts';
 
@@ -39,22 +39,14 @@ export function parseLedger(text: string): string[] {
   return lines;
 }
 
-/** One line: `psql -At -c 'SELECT version FROM pgboss.version'`. */
+/** Exactly one non-null row from `psql -X -At -c 'SELECT version FROM pgboss.version'`. */
 export function parseQueueVersion(text: string): number {
-  const lines = text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length !== 1 || !/^[0-9]{1,4}$/.test(lines[0] ?? ''))
-    throw new Error('The queue version must be one number: run the query with psql -At');
-  return Number(lines[0]);
-}
-
-/** The commit's `QUEUE_SCHEMA_VERSION`: the only pg-boss schema its web and worker start on. */
-export function commitQueueSchemaVersion(source: string): number {
-  const match = /^export const QUEUE_SCHEMA_VERSION = ([0-9]+);$/m.exec(source);
-  if (!match) throw new Error('QUEUE_SCHEMA_VERSION not found in apps/worker/src/queue-contract.ts');
-  return Number(match[1]);
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  const version = lines[0];
+  if (lines.length !== 1 || !version || !/^[1-9][0-9]{0,9}$/.test(version) || Number(version) > 2147483647)
+    throw new Error('Expected one queue version: run the query with psql -X -At');
+  return Number(version);
 }
 
 export function checkPromotion(input: {
@@ -63,9 +55,6 @@ export function checkPromotion(input: {
   migrations: string[];
   /** Applied production versions. */
   ledger: string[];
-  /** The commit's QUEUE_SCHEMA_VERSION. */
-  queueSchemaVersion: number;
-  /** Production's `pgboss.version`. */
   queueVersion: number;
   releaseProfile: string;
   /** INSIGNIA_EUR_NL_QUALIFICATION as it will be set; empty means EUR is off. */
@@ -111,18 +100,11 @@ export function checkPromotion(input: {
     details: ledgerDetails.length ? ledgerDetails : [`${applied.size} applied, equal to the commit's migrations`],
   });
 
-  // Web and worker refuse to start on any other queue schema, and pg-boss never migrates it at start.
-  checks.push(
-    input.queueVersion === input.queueSchemaVersion
-      ? { label: 'production queue schema', ok: true, details: [`${input.queueVersion}, as this commit needs`] }
-      : {
-          label: 'production queue schema',
-          ok: false,
-          details: [
-            `production has ${input.queueVersion}, this commit needs ${input.queueSchemaVersion}: apply the queue schema first (runtime README)`,
-          ],
-        },
-  );
+  checks.push({
+    label: 'production queue schema',
+    ok: input.queueVersion === QUEUE_SCHEMA_VERSION,
+    details: [`production has ${input.queueVersion}, this commit requires ${QUEUE_SCHEMA_VERSION}`],
+  });
 
   let profile: ReturnType<typeof resolveRuntimeReleaseProfile> | undefined;
   try {
@@ -317,7 +299,7 @@ async function main() {
     process.exit(2);
   }
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-  // The profiles are this checkout's, so they must be the commit's.
+  // The profiles and queue contract must come from the selected commit.
   if (git('rev-parse', 'HEAD') !== commit) {
     console.error(`Run this from a checkout of ${commit} (git worktree add <dir> ${commit}).`);
     process.exit(2);
@@ -332,7 +314,6 @@ async function main() {
     .filter((name) => /^[0-9]+_.*\.sql$/.test(name));
   const ledger = parseLedger(readFileSync(values.ledger === '-' ? 0 : values.ledger, 'utf8'));
   const queueVersion = parseQueueVersion(readFileSync(values['queue-version'], 'utf8'));
-  const queueSchemaVersion = commitQueueSchemaVersion(git('show', `${commit}:apps/worker/src/queue-contract.ts`));
   const registry = readRegistry({ token: process.env.GHCR_TOKEN });
   const images = new Map<ImageName, string>();
   for (const name of IMAGES) {
@@ -346,7 +327,6 @@ async function main() {
     commit,
     migrations,
     ledger,
-    queueSchemaVersion,
     queueVersion,
     releaseProfile: values['release-profile'],
     eurQualification: values['eur-qualification'],

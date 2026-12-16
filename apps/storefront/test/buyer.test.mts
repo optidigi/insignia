@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { GeometryV1 } from '@insignia/visualizer/geometry';
+import { createArtworkUpload } from '../../web/src/islands/artwork-upload.ts';
 import type { DesiredGroup } from '../src/buyer.ts';
 import { createBuyerApi, replaceGroup } from '../src/buyer.ts';
 import { jsonRecord, record, requestUrl, required } from './support.mts';
@@ -125,6 +126,70 @@ test('buyer and artwork API use one private capability and locale proxy prefix',
     assert.equal(init.credentials, 'same-origin');
   }
 });
+
+test('a guest upload saves one App Proxy request with a usable status preview and can fall back on the same asset', async () => {
+  const assetId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const expiresAt = '2099-01-08T00:00:00Z';
+  const preview = {
+    url: 'https://private.example/raster.png',
+    width: 20,
+    height: 10,
+    expiresAt: '2099-01-01T00:05:00Z',
+  };
+  for (const [inline, usesInline] of [
+    [preview, true],
+    [undefined, false],
+    [{ ...preview, expiresAt: '2000-01-01T00:00:00Z' }, false],
+    [{ ...preview, url: 'http://private.example/raster.png' }, false],
+  ] as const) {
+    const calls: string[] = [];
+    let polls = 0;
+    const fetchImpl: typeof fetch = async (target, init) => {
+      const { pathname, search } = new URL(requestUrl(target), 'https://shop.example');
+      const route = pathname.replace('/fr/apps/custom/', '');
+      calls.push(route + search);
+      if (route === 'v1/sessions') return Response.json({ capability: 'abc.def', sessionId: assetId, expiresAt });
+      if (route === '/quarantine') {
+        assert.equal(init?.method, 'PUT');
+        return new Response(null, { status: 200 });
+      }
+      assert.equal(init?.cache, 'no-store');
+      assert.equal(jsonRecord(String(init?.body)).capability, 'abc.def');
+      if (route === 'guest')
+        return Response.json({
+          assetId,
+          expiresAt,
+          upload: { url: 'https://private.example/quarantine', headers: {} },
+        });
+      if (route.endsWith('/complete')) return Response.json({ state: 'QUEUED' });
+      if (route.endsWith('/status'))
+        return Response.json({ state: ++polls === 1 ? 'INSPECTING' : 'USABLE', expiresAt, preview: inline });
+      if (route.endsWith('/preview')) return Response.json(preview);
+      throw new Error('Unexpected artwork route');
+    };
+    const api = createBuyerApi({ proxyBase: '/fr/apps/custom', productId: '12', fetchImpl });
+    const flow = createArtworkUpload({
+      api: api.artwork,
+      put: fetchImpl,
+      includeStatusPreview: true,
+      pause: async () => {},
+    });
+    const result = await flow.upload(new File(['data'], 'logo.png', { type: 'image/png' }), () => {});
+    assert.equal(result.assetId, assetId);
+    assert.equal(result.url, preview.url);
+    assert.equal(result.aspectRatio, 2);
+    assert.deepEqual(calls, [
+      'v1/sessions?productId=12',
+      'guest',
+      '/quarantine',
+      `guest/${assetId}/complete`,
+      `guest/${assetId}/status?includePreview=1`,
+      `guest/${assetId}/status?includePreview=1`,
+      ...(usesInline ? [] : [`guest/${assetId}/preview`]),
+    ]);
+  }
+});
+
 test('private session survives another instance without persisting design or URLs', async () => {
   const values = new Map<string, string>();
   const storage = tabStorage(values);

@@ -23,7 +23,12 @@ import {
   createCatalogTransport,
   createPublicationAdminHttpTransport,
   createShopifyAdminGraphqlReadTransport,
+  createStorefrontAccessToken,
+  deleteStorefrontAccessToken,
+  listStorefrontAccessTokens,
+  probeStorefrontProducts,
   readVariantAvailability as readAvailability,
+  readMarketVariantAvailability,
   readPrimaryMarketContext,
   resolveRuntimeReleaseProfile,
   resolveVariantContext,
@@ -31,16 +36,18 @@ import {
 import { loadArtworkStorageProfile } from '@insignia/storage';
 import { createArtworkGuestAuthority } from '../artwork/guest.ts';
 import { createFrozenPreviewReader } from '../merchant-preview/read.ts';
+import { webObservability } from '../observability.ts';
 import { createProductionQuoteReadiness } from '../production-readiness.ts';
 import { createQuoteAuthorityPorts } from '../quote-composition.ts';
 import type { SignerClient } from '../signer-client.ts';
-import { proposalStage } from './diagnostics.ts';
+import { noteMarket, proposalStage } from './diagnostics.ts';
 import {
   assertStagingEurWindow,
   createLeanPrimaryMarketAdmission,
   parseEurQualification,
   STAGING_5_EUR_RELEASE,
 } from './lean-primary-market.ts';
+import { createMarketAvailability } from './market-availability.ts';
 import { createBuyerServices } from './service.ts';
 import { assertOutsideSigningFence, fenceGuarded, fenceGuardedFetch, runSigningFence } from './signing-fence.ts';
 import { createVisitorKey } from './visitor-address.ts';
@@ -74,6 +81,12 @@ export type ProductionBuyerInputs = {
   readVariantAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[] },
   ): Promise<BuyerVariantAvailability>;
+  /** #962: availability in the buyer's country, or null to keep the shop-wide `readVariantAvailability` check.
+   * A definite Market refusal may omit unknown variants. The default uses the installation's Storefront token. */
+  readMarketAvailability?(
+    target: Scope & { productId: string; variantIds: readonly string[]; country: string },
+    access: { shopDomain: string; credentials: AdminCredentialSource },
+  ): Promise<BuyerVariantAvailability | null>;
   clock?: () => Date;
   fetchImpl?: typeof fetch;
 };
@@ -105,6 +118,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     typeof input.artifactPorts?.trustedEvidence?.read !== 'function' ||
     input.expectedFunctions?.appKey !== apiKey ||
     (input.readVariantAvailability !== undefined && typeof input.readVariantAvailability !== 'function') ||
+    (input.readMarketAvailability !== undefined && typeof input.readMarketAvailability !== 'function') ||
     !Number.isSafeInteger(input.maxObservationAgeMs) ||
     input.maxObservationAgeMs < 1 ||
     input.maxObservationAgeMs > 300000
@@ -434,18 +448,56 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     };
   }
 
+  const market = createMarketAvailability({
+    store: {
+      read: (scope) => input.core.credentials.readStorefrontToken(scope),
+      replace: (scope, value) => input.core.credentials.replaceStorefrontToken({ ...scope, ...value }),
+      claim: (scope, value) => input.core.credentials.claimStorefrontCreation({ ...scope, ...value }),
+    },
+    read: (target, storefront, signal) =>
+      readMarketVariantAvailability(target, { storefront, fetchImpl, clock, signal }),
+    clock,
+    note: noteMarket,
+    probe: (storefront) => probeStorefrontProducts(storefront, { fetchImpl }),
+  });
+  const readMarketAvailability: NonNullable<ProductionBuyerInputs['readMarketAvailability']> =
+    input.readMarketAvailability ??
+    ((target, access) =>
+      market.observe({
+        target,
+        shopDomain: access.shopDomain,
+        admin: {
+          list: () => listStorefrontAccessTokens(target, { credentials: access.credentials, fetchImpl, clock }),
+          create: () => createStorefrontAccessToken(target, { credentials: access.credentials, fetchImpl, clock }),
+          remove: (id) =>
+            deleteStorefrontAccessToken(target, id, { credentials: access.credentials, fetchImpl, clock }),
+        },
+      }));
+
+  /** Shop-wide Admin availability, or with a buyer country the Market answer when Shopify gives one (#962).
+   * Either answer passes the same identity and freshness checks. */
   async function inventoryFor(
     target: Scope & { productId: string; variantIds: readonly string[] },
     credentialSource: AdminCredentialSource,
+    buyerMarket?: { country: string; shopDomain: string },
   ) {
     const scope = target;
-    const inventory = input.readVariantAvailability
-      ? await input.readVariantAvailability(target)
-      : await readAvailability(target, {
-          credentials: credentialSource,
-          fetchImpl,
-          clock,
-        });
+    const marketInventory =
+      buyerMarket && /^[A-Z]{2}$/.test(buyerMarket.country)
+        ? await readMarketAvailability(
+            { ...target, country: buyerMarket.country },
+            { shopDomain: buyerMarket.shopDomain, credentials: credentialSource },
+          )
+        : null;
+    const inventory =
+      marketInventory ??
+      (input.readVariantAvailability
+        ? await input.readVariantAvailability(target)
+        : await readAvailability(target, {
+            credentials: credentialSource,
+            fetchImpl,
+            clock,
+          }));
     if (!inventory) throw new Error('Buyer inventory authority unavailable');
     const now = +clock(),
       observed = Date.parse(inventory.observedAt),
@@ -461,11 +513,12 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       until <= observed ||
       until - observed > 300000 ||
       !Array.isArray(inventory.variants) ||
-      inventory.variants.length !== target.variantIds.length ||
       new Set(inventory.variants.map((variant) => variant.id)).size !== inventory.variants.length ||
       inventory.variants.some(
         (variant) => typeof variant.available !== 'boolean' || !target.variantIds.includes(variant.id),
-      )
+      ) ||
+      (inventory.variants.length !== target.variantIds.length &&
+        !(marketInventory && inventory.variants.some((variant) => variant.available === false)))
     )
       throw new Error('Buyer inventory authority unavailable');
     return inventory;
@@ -481,6 +534,8 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
     guest,
     ports,
     releaseRefresh: input.releaseRefresh,
+    recordEligibilityFailure: (failure) =>
+      webObservability.logger.warn('buyer_eligibility_products_failed', { eligibilityFailure: failure }),
     ...(input.entitlementPolicy.plans.some((plan) => plan.planHandle === 'insignia-pro') && {
       async presentationAccess(scope) {
         const current = await active(scope);
@@ -531,7 +586,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         shopCurrency: currency,
       });
     },
-    async availability(scope, productId, variantIds, phase) {
+    async availability(scope, productId, variantIds, phase, context) {
       if (
         !/^[1-9][0-9]{0,19}$/.test(productId) ||
         variantIds.length < 1 ||
@@ -561,6 +616,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           variantIds: selected,
         },
         credentialSource,
+        context && { country: context.country, shopDomain: source.shopDomain },
       );
       await active(scope);
       return {

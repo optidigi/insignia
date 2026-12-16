@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 
 // Theme schema JavaScript is classic. Resolve modules beside this asset on the
 // theme CDN, never relative to the storefront page's locale/product URL.
@@ -33,6 +33,9 @@ const fontStylesheets = {
   'insignia-designer-font-other.css': ['latin-ext', 'greek', 'greek-ext', 'cyrillic', 'cyrillic-ext', 'vietnamese'],
 };
 
+/** Customer languages built as chunks of their own; English is part of the localization chunk. */
+const customerChunkLanguages = ['de', 'es', 'fr', 'it', 'nl'];
+
 /** Modules the element imports to open the Designer, besides the frame entry. */
 const openPathModules = [
   '/src/designer/modal.ts',
@@ -42,6 +45,8 @@ const openPathModules = [
 ];
 
 export default defineConfig({
+  // The localization package's storefront entry: one chunk per customer language, fetched only for its buyers.
+  resolve: { conditions: ['insignia-lazy-customer-locales', ...defaultClientConditions] },
   plugins: [
     {
       // The Designer's Inter faces (≈290 KB as base64) must not block its main stylesheet, and Shopify's CLI only
@@ -110,13 +115,30 @@ export default defineConfig({
             throw new Error(`Open path module not built: ${path}`);
         const eager = closure(['insignia-element.js']);
         const files = [...closure(roots)].filter((fileName) => !eager.has(fileName)).sort();
+        // Each customer language but English is a chunk of its own (the `insignia-lazy-customer-locales` entry of
+        // the localization package): the element preloads the buyer's one with the open path.
+        const locales = Object.fromEntries(
+          [...chunks.values()].flatMap((chunk) => {
+            const language = chunk.moduleIds
+              .map((id) => /\/catalogs\/customer-([a-z]{2})\.js$/.exec(id)?.[1])
+              .find((value) => value && value !== 'en');
+            return language ? [[language, chunk.fileName]] : [];
+          }),
+        );
+        if (Object.keys(locales).sort().join() !== customerChunkLanguages.join())
+          throw new Error(`Customer language chunks changed: ${Object.keys(locales)}`);
         const element = chunks.get('insignia-element.js');
-        const list = JSON.stringify(JSON.stringify(files));
         // A build given this config object also loads this file, so the hook can run twice on one bundle.
-        if (element?.code.includes(list)) return;
-        const token = /(["'])__INSIGNIA_OPEN_PATH_CHUNKS__\1/g;
-        if (!element || element.code.match(token)?.length !== 1) throw new Error('Open path placeholder not found');
-        element.code = element.code.replace(token, list);
+        for (const [placeholder, value] of [
+          ['__INSIGNIA_OPEN_PATH_CHUNKS__', files],
+          ['__INSIGNIA_LOCALE_CHUNKS__', locales],
+        ] as const) {
+          const literal = JSON.stringify(JSON.stringify(value));
+          if (element?.code.includes(literal)) continue;
+          const token = new RegExp(`(["'])${placeholder}\\1`, 'g');
+          if (!element || element.code.match(token)?.length !== 1) throw new Error(`${placeholder} not found`);
+          element.code = element.code.replace(token, literal);
+        }
       },
     },
     {

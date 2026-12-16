@@ -11,6 +11,7 @@ const EVENTS = new Set([
   'buyer_request_failed',
   'buyer_request_rejected',
   'buyer_request_timing',
+  'buyer_eligibility_products_failed',
   'customer_artwork_notification',
   'worker_started',
   'worker_stopped',
@@ -69,6 +70,10 @@ export type RuntimeEvent =
   /** An expected 4xx outcome: buyer-actionable (info) or BUSY, transient and retryable (warn). */
   | 'buyer_request_rejected'
   | 'buyer_request_timing'
+  /** Warn: some products of one batched storefront eligibility request could not be read and were left out of its
+   * answer (the storefront treats them as unknown). Names the error class, own-code site and the two counts only;
+   * never the shop or product ids. When every product fails the request fails instead (buyer_request_failed). */
+  | 'buyer_eligibility_products_failed'
   | 'customer_artwork_notification'
   | 'worker_started'
   | 'worker_stopped'
@@ -317,6 +322,8 @@ export const DATABASE_POOLS = [
   'web-purchase',
   'web-notification',
 ] as const;
+/** Some products of one batched eligibility request failed: the first error, how many failed, of how many. */
+export type EligibilityFailureDiagnostic = UnexpectedErrorDiagnostic & { failedProducts: number; products: number };
 /** A pooled connection Postgres ended: the pool's name, the error's class and its SQLSTATE or socket code. */
 export type DatabasePoolErrorDiagnostic = Pick<UnexpectedErrorDiagnostic, 'errorClass' | 'errorCode'> & {
   databasePool: (typeof DATABASE_POOLS)[number];
@@ -372,6 +379,10 @@ export function httpProviderCode(status: unknown): AdminProviderDiagnosticCode |
   if (status === 403) return 'HTTP_403';
   if (status === 429) return 'HTTP_429';
   return (status as number) >= 500 ? 'HTTP_5XX' : 'HTTP_OTHER';
+}
+
+function isHttpErrorStatus(status: unknown): status is number {
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599;
 }
 
 /** The provider side of an admin failure: a bounded provider code from the error's own
@@ -605,14 +616,50 @@ export type BuyerTimingSpan = {
   durationMs: number;
   outcome: 'success' | 'failure' | 'unfinished';
 };
+/**
+ * #962: why the Market availability branch answered or fell back. `answered` and `outside_market` are Market
+ * answers, `failed` kept the refusal, and every other value means the shop-wide Admin check decided.
+ */
+export const BUYER_MARKET_AVAILABILITY_OUTCOMES = [
+  'answered',
+  'outside_market',
+  'no_scope',
+  'store_unavailable',
+  'no_token',
+  'token_rejected',
+  'channel_locked',
+  'not_visible',
+  'throttled',
+  'provider_unavailable',
+  'budget',
+  'failed',
+] as const;
+/** #962: where the Storefront token came from: stored, reused from Shopify's list, created, or why none. */
+export const STOREFRONT_TOKEN_OUTCOMES = [
+  'stored',
+  'reused',
+  'created',
+  'lost_race',
+  'create_failed',
+  'blocked',
+  'inactive',
+] as const;
+export type BuyerMarketDiagnostic = {
+  market: (typeof BUYER_MARKET_AVAILABILITY_OUTCOMES)[number];
+  token?: (typeof STOREFRONT_TOKEN_OUTCOMES)[number];
+  /** Whether a token this request created or reused sees any product (one id probe; no shop data). */
+  seesProducts?: boolean;
+};
 export type BuyerTimingDiagnostic = {
   correlationId: string;
-  operation: 'proposal' | 'acceptance' | 'config';
+  operation: 'proposal' | 'acceptance' | 'renewal' | 'config';
   /** Transport cancellation at snapshot time does not prove a write did not commit. */
   outcome: 'success' | 'failure' | 'cancelled';
   totalMs: number;
   truncated: boolean;
   spans: BuyerTimingSpan[];
+  /** #962: the request's last Market availability outcome, when it ran one. */
+  market?: BuyerMarketDiagnostic;
 };
 
 /** The steps of one publish request (`POST .../config` action publish), in rough order. */
@@ -903,6 +950,8 @@ export interface RuntimeLogDetails {
   systemFailure?: SystemFailureDiagnostic;
   /** database_pool_client_error only. */
   databasePoolError?: DatabasePoolErrorDiagnostic;
+  /** buyer_eligibility_products_failed only. */
+  eligibilityFailure?: EligibilityFailureDiagnostic;
   correlationId?: string;
   inboxId?: string;
   shopId?: string;
@@ -915,6 +964,8 @@ export interface RuntimeLogDetails {
   /** Worker failures for one shop (queue_job_rejected): the installation and the failure's fixed codes. */
   installationGeneration?: string;
   failureKind?: WorkerFailureKind;
+  /** Shopify order-read failure's numeric HTTP status, when available. */
+  httpStatus?: number;
   errorSite?: string;
   /** The shop's stored offline credential when the failure was reported; never its tokens. */
   credentialVersion?: string;
@@ -967,6 +1018,7 @@ function safeDetails(input: RuntimeLogDetails): RuntimeLogDetails {
     result.failureKind = input.failureKind;
   if (input.providerCode !== undefined && ADMIN_PROVIDER_CODES.includes(input.providerCode))
     result.providerCode = input.providerCode;
+  if (isHttpErrorStatus(input.httpStatus)) result.httpStatus = input.httpStatus;
   if (typeof input.errorSite === 'string' && input.errorSite.length <= 200 && ERROR_SITE.test(input.errorSite))
     result.errorSite = input.errorSite;
   if (input.credentialState !== undefined && CREDENTIAL_STATES.includes(input.credentialState))
@@ -1115,6 +1167,21 @@ function configTimingDetails(t: ConfigTimingDiagnostic | undefined) {
   };
 }
 
+function marketDetails(market: BuyerMarketDiagnostic): BuyerMarketDiagnostic {
+  if (
+    !market ||
+    !BUYER_MARKET_AVAILABILITY_OUTCOMES.includes(market.market) ||
+    (market.token !== undefined && !STOREFRONT_TOKEN_OUTCOMES.includes(market.token)) ||
+    (market.seesProducts !== undefined && typeof market.seesProducts !== 'boolean')
+  )
+    throw new Error('Invalid buyer timing market outcome');
+  return {
+    market: market.market,
+    ...(market.token === undefined ? {} : { token: market.token }),
+    ...(market.seesProducts === undefined ? {} : { seesProducts: market.seesProducts }),
+  };
+}
+
 function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (event === 'artwork_request_timing') return artworkTimingDetails(input.artworkTiming);
   if (event === 'publication_request_timing') return publicationTimingDetails(input.publicationTiming);
@@ -1125,7 +1192,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     if (
       !t ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.correlationId) ||
-      !['proposal', 'acceptance', 'config'].includes(t.operation) ||
+      !['proposal', 'acceptance', 'renewal', 'config'].includes(t.operation) ||
       !['success', 'failure', 'cancelled'].includes(t.outcome) ||
       !ms(t.totalMs) ||
       typeof t.truncated !== 'boolean' ||
@@ -1164,6 +1231,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       totalMs: t.totalMs,
       truncated: t.truncated,
       spans,
+      ...(t.market === undefined ? {} : { market: marketDetails(t.market) }),
     };
   }
   if (event === 'buyer_request_failed' || event === 'buyer_request_rejected') {
@@ -1213,7 +1281,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
       (f.correlationId !== undefined && (typeof f.correlationId !== 'string' || !UUID.test(f.correlationId))) ||
       (f.providerCode !== undefined && !ADMIN_PROVIDER_CODES.includes(f.providerCode)) ||
       (f.errorKind !== undefined && (typeof f.errorKind !== 'string' || !ERROR_KIND.test(f.errorKind))) ||
-      (f.httpStatus !== undefined && (!Number.isInteger(f.httpStatus) || f.httpStatus < 400 || f.httpStatus > 599)) ||
+      (f.httpStatus !== undefined && !isHttpErrorStatus(f.httpStatus)) ||
       (f.shopId !== undefined && (typeof f.shopId !== 'string' || !UUID.test(f.shopId)))
     )
       throw new Error('Invalid admin failure diagnostic');
@@ -1233,6 +1301,20 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
     if (!f || !SYSTEM_FAILURE_ROUTES.includes(f.systemRoute) || !validUnexpectedError(f))
       throw new Error('Invalid system failure diagnostic');
     return { systemRoute: f.systemRoute, ...unexpectedErrorDetails(f) };
+  }
+  if (event === 'buyer_eligibility_products_failed') {
+    const f = input.eligibilityFailure;
+    // Counts only; the batch cap (BUYER_ELIGIBILITY_BATCH_MAX in the contracts package) is the service's to enforce.
+    if (
+      !f ||
+      !validUnexpectedError(f) ||
+      !Number.isSafeInteger(f.failedProducts) ||
+      !Number.isSafeInteger(f.products) ||
+      f.failedProducts < 1 ||
+      f.failedProducts > f.products
+    )
+      throw new Error('Invalid eligibility failure diagnostic');
+    return { ...unexpectedErrorDetails(f), failedProducts: f.failedProducts, products: f.products };
   }
   if (event === 'database_pool_client_error') {
     const f = input.databasePoolError;

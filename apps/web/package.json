@@ -24,7 +24,7 @@
     "@insignia/storage": "workspace:*",
     "@insignia/visualizer": "workspace:*",
     "@insignia/worker": "workspace:*",
-    "astro": "7.5.0",
+    "astro": "7.5.1",
     "aws4fetch": "1.0.20",
     "pg": "8.23.1",
     "pg-boss": "12.42.1",

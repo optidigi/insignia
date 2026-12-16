@@ -2,8 +2,8 @@ import {
   AdminConfigViewSchema,
   MerchantDraftSchema,
   MerchantPreferencesViewSchema,
-  SelectedProductSetupSchema,
   type SelectedProductSetup,
+  SelectedProductSetupSchema,
 } from '@insignia/contracts';
 import { z } from 'zod';
 import { placementDraftEqual } from '../placement/placement-history.mts';
@@ -146,8 +146,12 @@ class SelectedProductEditRefused extends Error {
   }
 }
 const editPermissionRefused = (error: unknown) =>
-  !!error && typeof error === 'object' && 'status' in error && error.status === 403 &&
-  'code' in error && error.code === EDIT_PERMISSION_REQUIRED;
+  !!error &&
+  typeof error === 'object' &&
+  'status' in error &&
+  error.status === 403 &&
+  'code' in error &&
+  error.code === EDIT_PERMISSION_REQUIRED;
 
 export class SelectedProductPublicationBlocked extends Error {
   readonly view: ConfigView;
@@ -172,8 +176,7 @@ export function createSelectedProductClient(input: {
   if (!number) throw new Error('Invalid product identity');
   const endpoint = `/api/admin/products/${number}/config`;
   const transport: Request =
-    input.request ??
-    ((path, init, resendValidityMs) => authenticatedJson(path, init, false, resendValidityMs));
+    input.request ?? ((path, init, resendValidityMs) => authenticatedJson(path, init, false, resendValidityMs));
   const now = input.now ?? Date.now;
   const wait = input.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let current: ConfigView | null = null;
@@ -578,14 +581,14 @@ export function createSelectedProductClient(input: {
     const exact = !!value.acceptedRevisionId || publication.requestKey === `${value.key}:publish`;
     const settled = isMerchantPublicationSettledFailure(publication.state)
       ? exact
-        : publication.state === 'ACTIVE' &&
-          publication.activeRevisionId === publication.revisionId &&
-          !!config.publishedSetup &&
-          (exact ||
-            // Byte comparison only for a server that reports no request key; a key identifies the request.
-            (publication.requestKey == null &&
-              'setup' in value &&
-              sameJson(config.publishedSetup.product, value.setup.product)));
+      : publication.state === 'ACTIVE' &&
+        publication.activeRevisionId === publication.revisionId &&
+        !!config.publishedSetup &&
+        (exact ||
+          // Byte comparison only for a server that reports no request key; a key identifies the request.
+          (publication.requestKey == null &&
+            'setup' in value &&
+            sameJson(config.publishedSetup.product, value.setup.product)));
     if (settled) input.storage.removeItem(key());
     return settled;
   }
@@ -706,7 +709,6 @@ export function createSelectedProductClient(input: {
   }
   return {
     load,
-    refresh,
     dispose,
     isBusy: () => busy,
     isUnverified: () => unverified,

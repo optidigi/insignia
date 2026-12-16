@@ -47,11 +47,7 @@ export type AbandonmentFlagReason =
   | 'restore_ambiguous'
   | 'restore_conflict';
 export type AbandonmentSkipReason =
-  | 'not_candidate'
-  | 'superseded'
-  | 'not_quiet'
-  | 'observation_unavailable'
-  | 'observation_empty';
+  'not_candidate' | 'superseded' | 'not_quiet' | 'observation_unavailable' | 'observation_empty';
 
 /** Facts read under the six-row lock (design §2.3). Times come from the database clock. */
 export type AbandonmentCandidate = Readonly<{
