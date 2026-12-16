@@ -323,12 +323,6 @@ async function owner(client: PoolClient) {
   );
   if (result.rows[0]?.tables !== tables.length || result.rows[0]?.functions !== functions.length)
     fail('schema owner required');
-  // The v2 format cannot round-trip the distinct operator decision. Keep both
-  // directions on HOLD on this schema until the new format is qualified.
-  const operator = await client.query<{ present: boolean }>(
-    "SELECT to_regnamespace('shop_erasure_operator') IS NOT NULL AS present",
-  );
-  if (operator.rows[0]?.present) fail('operator shop erasure requires a compatible exclusions format');
 }
 async function schemaIdentity(client: PoolClient) {
   const versions = (

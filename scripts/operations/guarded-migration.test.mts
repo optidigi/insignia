@@ -102,28 +102,11 @@ test('a migration marked for manual apply is refused unless the operator allows 
   }
 });
 
-test('the isolated shop-erasure migration stays outside automatic staging applies', () => {
-  const rehearsal = '20261216000100_shop_erasure_operator.sql';
+test('no shipped migration carries the manual-apply marker, so staging applies them all automatically', () => {
   assert.deepEqual(
     migrations.filter(({ source }) => marksManualApply(source)).map(({ file }) => file),
-    [rehearsal],
+    [],
   );
-  const index = migrations.findIndex(({ file }) => file === rehearsal);
-  assert.throws(
-    () => guardedMigrationSql(migrations, { rows: String(index), last: versions[index - 1] ?? '' }),
-    /marked insignia:manual-apply/,
-  );
-});
-
-test('operator rehearsal uses explicit PostgreSQL catalog references and fixed search paths', () => {
-  const migration = migrations.find(({ file }) => file === '20261216000100_shop_erasure_operator.sql');
-  assert.ok(migration);
-  const up = migration.source.split('-- migrate:down')[0];
-  assert.ok(up);
-  assert.doesNotMatch(up, /\b(?:FROM|JOIN)\s+pg_\w+\b(?!\.)/i);
-  const paths = [...up.matchAll(/\bSET search_path=([^\s]+)/g)].map((match) => match[1]);
-  assert.equal(paths.length, up.match(/^CREATE (?:OR REPLACE )?FUNCTION /gm)?.length);
-  for (const path of paths) assert.match(path ?? '', /^pg_catalog,(?:public,)?pg_temp$/);
 });
 
 test('the manual-apply marker fails closed: any spelling anywhere in the file is refused', () => {
@@ -290,11 +273,7 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
     // Applied a second time, the guard refuses: the ledger no longer matches.
     const again = psql(
       viaGuard,
-      guardedMigrationSql(migrations, {
-        rows: String(versions.length - 1),
-        last: versions.at(-2) ?? '',
-        allowManual: true,
-      }).sql,
+      guardedMigrationSql(migrations, { rows: String(versions.length - 1), last: versions.at(-2) ?? '' }).sql,
     );
     assert.notEqual(again.status, 0);
     assert.match(again.stderr, /ledger guard/);

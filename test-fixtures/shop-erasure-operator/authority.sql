@@ -1,8 +1,31 @@
--- insignia:manual-apply
--- Isolated rehearsal only. The compatible restore format is a separate change.
--- migrate:up
--- #1032 admission is available only in the isolated PostgreSQL rehearsal.
+-- Synthetic PostgreSQL 18 rehearsal overlay. Applied only outside the ordinary ledger.
+BEGIN;
 CREATE SCHEMA shop_erasure_operator;
+
+CREATE FUNCTION shop_erasure_operator.fixture_version() RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT 'insignia-shop-erasure-rehearsal-v1'::text
+$$;
+
+CREATE FUNCTION shop_erasure_operator.require_fixture() RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF current_database()<>'insignia_local'
+    OR current_setting('server_version_num')::integer/10000<>18
+    OR current_setting('listen_addresses')<>'' OR inet_server_addr() IS NOT NULL
+    OR current_setting('unix_socket_directories') !~ '^/[^,]*/insignia-isolated-pg-[a-zA-Z0-9]+/socket$'
+    OR (SELECT count(*)<>87 OR max(version)<>'20261215000300' FROM public.schema_migrations)
+    OR shop_erasure_operator.fixture_version()<>'insignia-shop-erasure-rehearsal-v1'
+ THEN RAISE EXCEPTION 'isolated PostgreSQL rehearsal required'; END IF;
+ -- Named operator and owner must authenticate independently, even in a fixture.
+ IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE type='local' AND auth_method='scram-sha-256')
+    OR EXISTS (SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE error IS NOT NULL OR (type='local' AND auth_method<>'scram-sha-256'))
+ THEN RAISE EXCEPTION 'SCRAM-authenticated rehearsal required'; END IF;
+ IF to_regclass('pgboss.version') IS NULL OR (SELECT array_agg(version) FROM pgboss.version) IS DISTINCT FROM ARRAY[48]
+ THEN RAISE EXCEPTION 'reviewed queue schema required'; END IF;
+END $$;
+
+SELECT shop_erasure_operator.require_fixture();
 
 CREATE TABLE shop_erasure_operator.approvals (
  approval_id uuid PRIMARY KEY,
@@ -38,6 +61,7 @@ CREATE TABLE shop_erasure_operator.decisions (
  installation_token text NOT NULL CHECK (installation_token ~ '^erased:[0-9a-f]{64}$'),
  privacy_inbox_id uuid NOT NULL REFERENCES public.customer_privacy_receipts(inbox_id),
  uninstall_inbox_id uuid NOT NULL,
+ destination_proof text NOT NULL CHECK (destination_proof ~ '^[0-9a-f]{64}$'),
  scope_observed_at timestamptz NOT NULL CHECK (isfinite(scope_observed_at)),
  operator_name name NOT NULL,
  approved_by name NOT NULL,
@@ -57,20 +81,6 @@ CREATE TRIGGER request_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON shop_era
  FOR EACH STATEMENT EXECUTE FUNCTION public.reject_quote_mutation();
 CREATE TRIGGER decision_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON shop_erasure_operator.decisions
  FOR EACH STATEMENT EXECUTE FUNCTION public.reject_quote_mutation();
-
-CREATE FUNCTION shop_erasure_operator.require_fixture() RETURNS void
-LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
-BEGIN
- IF current_database()<>'insignia_local' OR current_setting('listen_addresses')<>'' OR inet_server_addr() IS NOT NULL
-    OR (SELECT max(version) FROM public.schema_migrations)<>'20261216000100'
- THEN RAISE EXCEPTION 'isolated PostgreSQL rehearsal required'; END IF;
- -- Named operator and owner must authenticate independently, even in a fixture.
- IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE type='local' AND auth_method='scram-sha-256')
-    OR EXISTS (SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE error IS NOT NULL OR (type='local' AND auth_method<>'scram-sha-256'))
- THEN RAISE EXCEPTION 'SCRAM-authenticated rehearsal required'; END IF;
- IF to_regclass('pgboss.version') IS NULL OR (SELECT array_agg(version) FROM pgboss.version) IS DISTINCT FROM ARRAY[48]
- THEN RAISE EXCEPTION 'reviewed queue schema required'; END IF;
-END $$;
 
 -- Owner read-only snapshot. Admission calls it again after taking the locks.
 -- Reason codes, counts and keyed evidence only. Keep body/route data here.
@@ -357,9 +367,13 @@ BEGIN
  INSERT INTO shop_erasure_operator.decisions
  SELECT a.approval_id,a.case_ref,installed.shop_id,installed.generation,
    public.shop_privacy_installation_token(installed.shop_id,installed.external_installation_id),
-   a.privacy_inbox_id,a.uninstall_inbox_id,s.observed_at,a.operator_name,a.approved_by,
+   a.privacy_inbox_id,a.uninstall_inbox_id,
+   public.shop_privacy_digest(jsonb_build_array('operator-restore-callback',authority.capability_digest)),
+   s.observed_at,a.operator_name,a.approved_by,
    a.evidence_digest,a.review_digest,live->'counts','EARLY_BLOCKED_SHOP_REDACT',a.approved_at,clock_timestamp(),a.expires_at
- FROM public.uninstall_privacy_scopes s WHERE s.privacy_inbox_id=a.privacy_inbox_id
+ FROM public.uninstall_privacy_scopes s
+ JOIN public.uninstall_delivery_authority authority ON authority.inbox_id=a.uninstall_inbox_id
+ WHERE s.privacy_inbox_id=a.privacy_inbox_id
  RETURNING * INTO result;
  INSERT INTO public.shop_privacy_fences(shop_id,installation_generation,source_inbox_id)
  VALUES(installed.shop_id,installed.generation,a.privacy_inbox_id);
@@ -516,100 +530,4 @@ CREATE OR REPLACE VIEW public.shop_privacy_finalization_targets AS
          AND d.installation_token=CASE WHEN i.external_installation_id LIKE 'erased:%' THEN i.external_installation_id
            ELSE public.shop_privacy_installation_token(i.shop_id,i.external_installation_id) END)));
 
--- migrate:down
-DO $$ BEGIN
- IF EXISTS (SELECT 1 FROM shop_erasure_operator.decisions)
- THEN RAISE EXCEPTION 'committed operator shop erasure prevents rollback'; END IF;
-END $$;
-CREATE OR REPLACE FUNCTION public.erase_method_catalog_for_shop_privacy() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE target public.shops%ROWTYPE; installed public.installation_generations%ROWTYPE;
- saved public.customer_privacy_receipts%ROWTYPE; collected timestamptz;
-BEGIN
- SELECT * INTO target FROM public.shops WHERE shop_id=NEW.shop_id FOR UPDATE;
- IF NEW.installation_generation<>target.current_generation THEN RETURN NEW; END IF;
- SELECT * INTO installed FROM public.installation_generations WHERE shop_id=NEW.shop_id AND generation=target.current_generation;
- SELECT * INTO saved FROM public.customer_privacy_receipts WHERE inbox_id=NEW.source_inbox_id;
- SELECT collected_at INTO collected FROM public.inbox_messages WHERE id=NEW.source_inbox_id;
- IF installed.deactivated_at IS NULL OR saved.shop_id IS DISTINCT FROM NEW.shop_id OR
-  (NOT EXISTS(SELECT 1 FROM public.uninstall_privacy_recoveries r WHERE r.privacy_inbox_id=NEW.source_inbox_id AND r.shop_id=NEW.shop_id AND r.installation_generation=NEW.installation_generation) AND
-   NOT EXISTS(SELECT 1 FROM public.shop_privacy_successor_decisions r WHERE r.privacy_inbox_id=NEW.source_inbox_id AND r.shop_id=NEW.shop_id AND r.installation_generation=NEW.installation_generation) AND
-   (saved.operation IS DISTINCT FROM 'SHOP_ERASURE_STAGED' OR collected IS NULL OR installed.deactivated_at>collected))
- THEN RAISE EXCEPTION 'qualified inactive shop erasure required' USING ERRCODE='check_violation'; END IF;
- DELETE FROM public.method_catalog WHERE shop_id=NEW.shop_id;
- -- This namespace owns mutable method-command metadata only. Preserve command
- -- dedup identity and all unrelated namespaces/economic/historical records.
- UPDATE public.idempotency_records SET result_ref='{"kind":"conflict","message":"Method library erased. Reload before making a new change."}'
- WHERE shop_id=NEW.shop_id AND namespace LIKE 'merchant-method-%' AND status='completed';
- RETURN NEW;
-END $$;
-
--- The other two AFTER INSERT fence triggers apply the same backing check
--- (20261105000200, 20261105000500); a successor decision now also backs a fence.
-CREATE OR REPLACE FUNCTION public.erase_merchant_preferences_for_shop_privacy() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE target public.shops%ROWTYPE; installed public.installation_generations%ROWTYPE;
- saved public.customer_privacy_receipts%ROWTYPE; collected timestamptz;
-BEGIN
- SELECT * INTO target FROM public.shops WHERE shop_id=NEW.shop_id FOR UPDATE;
- IF NEW.installation_generation<>target.current_generation THEN RETURN NEW; END IF;
- SELECT * INTO installed FROM public.installation_generations WHERE shop_id=NEW.shop_id AND generation=target.current_generation;
- SELECT * INTO saved FROM public.customer_privacy_receipts WHERE inbox_id=NEW.source_inbox_id;
- SELECT collected_at INTO collected FROM public.inbox_messages WHERE id=NEW.source_inbox_id;
- IF installed.deactivated_at IS NULL OR saved.shop_id IS DISTINCT FROM NEW.shop_id OR
-  (NOT EXISTS(SELECT 1 FROM public.uninstall_privacy_recoveries r WHERE r.privacy_inbox_id=NEW.source_inbox_id AND r.shop_id=NEW.shop_id AND r.installation_generation=NEW.installation_generation) AND
-   NOT EXISTS(SELECT 1 FROM public.shop_privacy_successor_decisions r WHERE r.privacy_inbox_id=NEW.source_inbox_id AND r.shop_id=NEW.shop_id AND r.installation_generation=NEW.installation_generation) AND
-   (saved.operation IS DISTINCT FROM 'SHOP_ERASURE_STAGED' OR collected IS NULL OR installed.deactivated_at>collected))
- THEN RAISE EXCEPTION 'qualified inactive shop erasure required' USING ERRCODE='check_violation'; END IF;
- DELETE FROM public.merchant_preferences WHERE shop_id=NEW.shop_id;
- UPDATE public.idempotency_records SET result_ref='{"kind":"conflict","message":"Store preferences erased. Reload before making a new change."}'
- WHERE shop_id=NEW.shop_id AND namespace LIKE 'merchant-preferences-%' AND status='completed';
- RETURN NEW;
-END $$;
-
-CREATE OR REPLACE FUNCTION public.erase_purchase_labels_for_shop_privacy() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE target public.shops%ROWTYPE; installed public.installation_generations%ROWTYPE;
- saved public.customer_privacy_receipts%ROWTYPE; collected timestamptz;
-BEGIN
- SELECT * INTO target FROM public.shops WHERE shop_id=NEW.shop_id FOR UPDATE;
- SELECT * INTO installed FROM public.installation_generations WHERE shop_id=NEW.shop_id AND generation=NEW.installation_generation;
- SELECT * INTO saved FROM public.customer_privacy_receipts WHERE inbox_id=NEW.source_inbox_id;
- SELECT collected_at INTO collected FROM public.inbox_messages WHERE id=NEW.source_inbox_id;
- IF installed.deactivated_at IS NULL OR saved.shop_id IS DISTINCT FROM NEW.shop_id OR
-  (NOT EXISTS(SELECT 1 FROM public.uninstall_privacy_recoveries r WHERE r.privacy_inbox_id=NEW.source_inbox_id AND r.shop_id=NEW.shop_id AND r.installation_generation=NEW.installation_generation) AND
-   NOT EXISTS(SELECT 1 FROM public.shop_privacy_successor_decisions r WHERE r.privacy_inbox_id=NEW.source_inbox_id AND r.shop_id=NEW.shop_id AND r.installation_generation=NEW.installation_generation) AND
-   (saved.operation IS DISTINCT FROM 'SHOP_ERASURE_STAGED' OR collected IS NULL OR installed.deactivated_at>collected))
- THEN RAISE EXCEPTION 'qualified inactive shop erasure required' USING ERRCODE='check_violation'; END IF;
- DELETE FROM public.purchase_order_labels l USING public.purchase_orders o
- WHERE l.shop_id=NEW.shop_id AND o.shop_id=l.shop_id AND o.purchase_id=l.purchase_id
-  AND o.installation_generation=NEW.installation_generation;
- RETURN NEW;
-END $$;
-
--- Generation-1 branches unchanged from 20261123000100. A successor fence
--- qualifies only with a matching successor decision for the same request.
-CREATE OR REPLACE VIEW public.shop_privacy_finalization_targets AS
- SELECT f.shop_id,f.installation_generation,f.source_inbox_id
- FROM public.shop_privacy_fences f
- JOIN public.installation_generations i ON i.shop_id=f.shop_id AND i.generation=f.installation_generation
- JOIN public.customer_privacy_receipts r ON r.inbox_id=f.source_inbox_id AND r.shop_id=f.shop_id
- JOIN public.inbox_messages e ON e.id=r.inbox_id AND e.payload_sha256=r.raw_body_sha256
- LEFT JOIN public.uninstall_privacy_scopes s ON s.privacy_inbox_id=r.inbox_id AND s.shop_id=r.shop_id
- WHERE i.deactivated_at IS NOT NULL AND e.source='shopify' AND e.retention_class='shopify-webhook'
-   AND e.erasure_state='erased' AND e.payload=''::bytea AND e.state='processed'
-   AND r.operation IN ('SHOP_ERASURE_STAGED','SHOP_ERASURE_BLOCKED')
-   AND ((f.installation_generation=1 AND (
-         (r.operation='SHOP_ERASURE_STAGED' AND i.deactivated_at<=e.collected_at
-          AND (s.privacy_inbox_id IS NULL OR f.installation_generation<=s.generation_ceiling))
-      OR (f.installation_generation<=s.generation_ceiling AND EXISTS (
-          SELECT 1 FROM public.uninstall_privacy_recoveries u
-          WHERE u.privacy_inbox_id=f.source_inbox_id AND u.shop_id=f.shop_id
-            AND u.installation_generation=f.installation_generation
-            AND u.external_installation_id=i.external_installation_id))))
-     OR (f.installation_generation>1 AND f.installation_generation<=s.generation_ceiling AND EXISTS (
-          SELECT 1 FROM public.shop_privacy_successor_decisions u
-          WHERE u.privacy_inbox_id=f.source_inbox_id AND u.shop_id=f.shop_id
-            AND u.installation_generation=f.installation_generation
-            AND u.external_installation_id=i.external_installation_id)));
-DROP SCHEMA shop_erasure_operator CASCADE;
+COMMIT;

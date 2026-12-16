@@ -7,7 +7,7 @@ type ApprovalLimits = { lock_ms: number; statement_ms: number; transaction_ms: n
 type Result = { kind: 'GENERATION_ERASURE_STAGED'; approvalId: string; decidedAt: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function fixtureSocket(address: string) {
+export async function fixtureOwnerConnection(address: string) {
   const url = new URL(address);
   const socket = url.searchParams.get('host') ?? '';
   if (
@@ -36,7 +36,14 @@ async function fixtureSocket(address: string) {
       throw new Error('Private shop-erasure rehearsal socket required');
     }
   }
-  return { host: socket, password: url.password };
+  return {
+    host: socket,
+    password: url.password,
+    port: 5432,
+    user: 'insignia_local',
+    database: 'insignia_local',
+    ssl: false,
+  };
 }
 
 /** One CLI invocation by the detached fixture owner. The named login has no
@@ -44,15 +51,11 @@ async function fixtureSocket(address: string) {
 export async function runShopErasureRehearsal(address: string, approval: string) {
   if (!uuid.test(approval)) throw new Error('Approval UUID required');
   const approvalId = approval.toLowerCase();
-  const credentials = await fixtureSocket(address);
+  const credentials = await fixtureOwnerConnection(address);
 
   async function oneStatement<T extends QueryResultRow>(limits: ApprovalLimits, statement: string) {
     const client = new Client({
       ...credentials,
-      port: 5432,
-      user: 'insignia_local',
-      database: 'insignia_local',
-      ssl: false,
       connectionTimeoutMillis: 5000,
       application_name: 'insignia_fixture_erasure_owner',
       options: `-c default_transaction_isolation=read\\ committed -c lock_timeout=${limits.lock_ms}ms -c statement_timeout=${limits.statement_ms}ms -c transaction_timeout=${limits.transaction_ms}ms`,
