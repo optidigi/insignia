@@ -5,15 +5,15 @@ import { join } from 'node:path';
 import { ARTWORK_POLICY } from '@insignia/application';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { runShopErasureRehearsal } from '../../../scripts/database/run-shop-erasure-rehearsal.mts';
+import { HOLD, removeStagedExclusions, type SnapshotObject } from '../../../scripts/operations/backup.mts';
+import { replayExpiry } from '../../../scripts/operations/backup-expiry.mts';
+import { clearRestoredWebhookJobs } from '../../../scripts/privacy/restore-webhook-queue.mts';
+import { runShopErasureRehearsal } from '../../../test-fixtures/shop-erasure-operator/admit.mts';
 import {
   exportFixtureExclusions,
   importFixtureExclusions,
   writeFixtureExclusions,
 } from '../../../test-fixtures/shop-erasure-operator/restore-exclusions.mts';
-import { HOLD, removeStagedExclusions, type SnapshotObject } from '../../../scripts/operations/backup.mts';
-import { replayExpiry } from '../../../scripts/operations/backup-expiry.mts';
-import { clearRestoredWebhookJobs } from '../../../scripts/privacy/restore-webhook-queue.mts';
 import { createDatabase } from '../src/client/database.js';
 import { createArtworkRepository } from '../src/repositories/artwork.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
@@ -721,6 +721,9 @@ describe.runIf(Boolean(isolated))('operator shop erasure restore', { timeout: 60
       const afterCallbackCompaction = await exportFixtureExclusions(ownerPool);
       expect(afterCallbackCompaction.data.operatorCallbacks).toEqual(result.data.operatorCallbacks);
       expect(afterCallbackCompaction.data.shopIdentities).toEqual(result.data.shopIdentities);
+      await expect(importFixtureExclusions(early, afterCallbackCompaction, { backupCompletedAt })).rejects.toThrow(
+        'missing or contradictory committed operator evidence',
+      );
       expect(
         (await ownerPool.query('SELECT 1 FROM uninstall_delivery_authority WHERE inbox_id=$1', [f.proof])).rowCount,
       ).toBe(0);

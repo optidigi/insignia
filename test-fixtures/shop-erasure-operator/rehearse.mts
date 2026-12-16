@@ -15,7 +15,7 @@ function run(file: string, args: string[], env = process.env) {
   execFileSync(file, args, { cwd: root, env, stdio: 'inherit' });
 }
 
-async function rehearseInOwnedCluster(scratch: string) {
+async function rehearseInOwnedCluster(scratch: string, restoreOnly: boolean) {
   const address = process.env.DATABASE_URL;
   assert(address, 'Owned PostgreSQL18 fixture required');
   const config = await fixtureOwnerConnection(address);
@@ -78,13 +78,13 @@ async function rehearseInOwnedCluster(scratch: string) {
     [
       'pnpm',
       'test:database',
-      'shop-erasure-operator',
+      restoreOnly ? 'shop-erasure-restore' : 'shop-erasure-operator',
       '--reporter=default',
       '--reporter=json',
       '--outputFile.json',
       report,
     ],
-    { ...process.env, SHOP_ERASURE_REHEARSAL: '1' },
+    { ...process.env, [restoreOnly ? 'SHOP_ERASURE_RESTORE_REHEARSAL' : 'SHOP_ERASURE_REHEARSAL']: '1' },
   );
   const result = JSON.parse(await readFile(report, 'utf8')) as {
     success: boolean;
@@ -98,10 +98,10 @@ async function rehearseInOwnedCluster(scratch: string) {
 }
 
 const [mode, scratch, ...extra] = process.argv.slice(2);
-if (mode === '--owned-child' && scratch && !extra.length) {
-  await rehearseInOwnedCluster(scratch);
+if (mode === '--owned-child' && scratch && (!extra.length || (extra.length === 1 && extra[0] === '--restore-only'))) {
+  await rehearseInOwnedCluster(scratch, extra[0] === '--restore-only');
 } else {
-  assert(mode === undefined, 'Run the rehearsal without arguments');
+  assert((mode === undefined || mode === '--restore-only') && !scratch, 'Expected optional --restore-only');
   run('corepack', ['pnpm', '--workspace-concurrency=1', '--filter', '@insignia/worker...', 'build']);
   await mkdir(tools, { recursive: true, mode: 0o700 });
   const directory = await mkdtemp(join(tools, 'insignia-shop-erasure-'));
@@ -118,6 +118,7 @@ if (mode === '--owned-child' && scratch && !extra.length) {
         import.meta.filename,
         '--owned-child',
         directory,
+        ...(mode === '--restore-only' ? [mode] : []),
       ],
       { ...process.env, TMPDIR: directory },
     );

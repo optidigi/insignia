@@ -107,8 +107,9 @@ its request would recreate an execution capability.
 
 Ordinary v2 handles the shipped schema and refuses an operator-only
 successor fence because the envelope lacks normal successor authority.
-Qualify dedicated authenticated fixture replay against an actual pre-erasure
-backup before using operator exclusions. Production restore and backup
+The [dedicated v3 rehearsal](../../scripts/privacy/restore-exclusions.md#operator-decisions-in-the-isolated-fixture)
+checks authenticated replay against an actual pre-erasure backup.
+Production restore and backup
 evidence and any change to the rollout boundary require a separate owner
 decision.
 
@@ -127,3 +128,9 @@ installs the ordinary schema and queue 48, checks the exact migration ledger
 before and after applying the fixture, and fails if any operator test is
 skipped. A failed operation or expiry rolls back inside the transaction. The
 launcher removes the disposable cluster when the rehearsal ends.
+
+Run `node test-fixtures/shop-erasure-operator/rehearse.mts --restore-only`
+for a fresh restore fixture under the same lock. It verifies repeat replay
+after full drain and first import from a fresh post-compaction export. A
+backup from before the private callback or a conflicting destination stays
+on HOLD.
