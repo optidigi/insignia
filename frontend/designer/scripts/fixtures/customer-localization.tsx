@@ -21,6 +21,7 @@ interface DeferredCommit {
 }
 
 interface DeferredUpload {
+  fileName: string;
   resolve: (artwork: Artwork) => void;
   reject: (reason?: unknown) => void;
 }
@@ -45,6 +46,7 @@ interface LocalizationTestApi {
   rejectCommit(index: number): void;
   resolveCommit(index: number): void;
   rejectUpload(index: number): void;
+  resolveUpload(index: number): void;
 }
 
 const movable = new URLSearchParams(location.search).has('movable');
@@ -111,8 +113,8 @@ function CustomerLocalizationFixture() {
       },
     } : {}),
     artwork: {
-      upload: async () => new Promise<Artwork>((resolve, reject) => {
-        uploads.current.push({ resolve, reject });
+      upload: async (file) => new Promise<Artwork>((resolve, reject) => {
+        uploads.current.push({ fileName: file.name, resolve, reject });
       }),
     },
     cart: {
@@ -156,6 +158,10 @@ function CustomerLocalizationFixture() {
         });
       },
       rejectUpload: (index) => uploads.current[index]?.reject(new Error("fixture-upload-failure")),
+      resolveUpload: (index) => {
+        const upload = uploads.current[index];
+        upload?.resolve({ ...artwork, id: "fixture-upload", name: upload.fileName });
+      },
     };
     (window as Window & { __customerLocalizationTest?: LocalizationTestApi }).__customerLocalizationTest = api;
     return () => {
