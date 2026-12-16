@@ -40,9 +40,9 @@ export function AdminMenuActionChip({
 }) {
   return (
     <s-clickable
-      class={`admin-action-chip ${iconOnly ? 'admin-action-chip-icon-only' : 'admin-action-chip-with-trailing-icon'}`}
+      data-admin-menu-chip={iconOnly ? 'icon' : 'label'}
       accessibilityLabel={accessibilityLabel}
-      borderRadius="max"
+      borderRadius="large-200"
       commandFor={commandFor}
       disabled={disabled}
     >
