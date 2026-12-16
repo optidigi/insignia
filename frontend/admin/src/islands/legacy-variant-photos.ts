@@ -8,11 +8,7 @@ import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry
 import type { CatalogProduct } from '../shared/admin-view.ts';
 
 export type LegacyVariantPhotoErrorCode =
-  | 'catalog-incomplete'
-  | 'variant-reference'
-  | 'projection-mismatch'
-  | 'unrepresentable-geometry'
-  | 'capacity-exceeded';
+  'catalog-incomplete' | 'variant-reference' | 'projection-mismatch' | 'unrepresentable-geometry' | 'capacity-exceeded';
 export class LegacyVariantPhotoError extends Error {
   readonly code: LegacyVariantPhotoErrorCode;
   constructor(code: LegacyVariantPhotoErrorCode, message: string) {

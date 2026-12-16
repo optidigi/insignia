@@ -101,9 +101,7 @@ export type SnapshotFactory<TTranslator, TMessage = never> = (
 ) => LocaleSnapshot<TTranslator, TMessage>;
 
 export type LocaleUpdateResult =
-  | { readonly status: 'activated' }
-  | { readonly status: 'superseded' }
-  | { readonly status: 'failed' };
+  { readonly status: 'activated' } | { readonly status: 'superseded' } | { readonly status: 'failed' };
 
 export interface LocaleControllerOptions extends LocaleResolutionOptions {
   readonly prepareLocale?: (locale: ResolvedLocale) => Promise<void>;

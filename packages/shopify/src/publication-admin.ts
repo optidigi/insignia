@@ -137,9 +137,7 @@ export type PublicationAdminRequest = {
   variables: Record<string, unknown>;
 };
 export type FunctionBlockingOperation =
-  | 'function_validation_block'
-  | 'function_transform_delete'
-  | 'function_transform_create_blocking';
+  'function_validation_block' | 'function_transform_delete' | 'function_transform_create_blocking';
 /** Every Function deployment write; each needs a final admission callback. */
 const FUNCTION_WRITES: Record<string, string> = {
   function_transform_create: FUNCTION_TRANSFORM_CREATE,

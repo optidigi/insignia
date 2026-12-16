@@ -4,9 +4,7 @@ export type ProductPage = { products: CatalogProduct[]; nextCursor: string | nul
 export type ConfigurationFilter = 'all' | 'not_configured' | 'draft' | 'published' | 'unavailable';
 type ProductNotice = 'preview-failed' | 'summary-download-failed';
 type CatalogState =
-  | { kind: 'loading'; page?: ProductPage }
-  | { kind: 'ready'; page: ProductPage }
-  | { kind: 'error'; denied: boolean };
+  { kind: 'loading'; page?: ProductPage } | { kind: 'ready'; page: ProductPage } | { kind: 'error'; denied: boolean };
 export type ProductsState = {
   catalog: CatalogState;
   request: number;

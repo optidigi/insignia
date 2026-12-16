@@ -11,9 +11,7 @@ export type CustomerArtworkNotification = {
   createdAt?: Date;
 };
 export type CustomerArtworkDeliveryOutcome =
-  | { kind: 'sent'; receipt: string }
-  | { kind: 'no-effect' }
-  | { kind: 'uncertain' };
+  { kind: 'sent'; receipt: string } | { kind: 'no-effect' } | { kind: 'uncertain' };
 export interface CustomerArtworkNotificationStore {
   pendingNotifications(limit: number): Promise<CustomerArtworkNotification[]>;
   deferNotification(notificationId: string): Promise<void>;

@@ -6,8 +6,7 @@ import { configStage } from './config-timing.ts';
 
 export type FeatureRules = { base: string; required: string; logoLater: string; options: string; pricing: string };
 export type PublicationFeatureDecision =
-  | { allowed: true }
-  | { allowed: false; code: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED'; reason: string };
+  { allowed: true } | { allowed: false; code: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED'; reason: string };
 
 /**
  * Whether the current subscription grants every feature the draft uses. When the plan is usable and only

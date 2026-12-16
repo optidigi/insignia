@@ -42,14 +42,7 @@ export function artworkCleanupDelayMs(attempts: number): number {
 export const ARTWORK_MIME_TYPES: readonly string[] = ['image/svg+xml', 'image/png', 'image/jpeg'];
 export type ArtworkMime = 'image/svg+xml' | 'image/png' | 'image/jpeg';
 export type ArtworkState =
-  | 'UPLOADING'
-  | 'QUEUED'
-  | 'INSPECTING'
-  | 'PROMOTING'
-  | 'USABLE'
-  | 'REJECTED'
-  | 'DELETING'
-  | 'DELETED';
+  'UPLOADING' | 'QUEUED' | 'INSPECTING' | 'PROMOTING' | 'USABLE' | 'REJECTED' | 'DELETING' | 'DELETED';
 export type ArtworkScope = {
   shopId: string;
   installationGeneration: string;

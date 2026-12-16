@@ -12,8 +12,7 @@ import type { AdminActor } from './contracts.js';
 export class PreferencesAuthorizationError extends Error {}
 export class PreferencesValidationError extends Error {}
 type PreferencesOutcome =
-  | { kind: 'saved'; preferences: MerchantPreferencesView }
-  | { kind: 'conflict'; message: string };
+  { kind: 'saved'; preferences: MerchantPreferencesView } | { kind: 'conflict'; message: string };
 export interface MerchantPreferences {
   read(actor: AdminActor): Promise<MerchantPreferencesView>;
   save(actor: AdminActor, input: MerchantPreferencesCommand, key: string): Promise<PreferencesOutcome>;
