@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { createArtworkGuestAuthority } from '../src/server/artwork/guest.ts';
 import { createEligibilityCache, ELIGIBILITY_CACHE_MS } from '../src/server/buyer/eligibility-cache.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
@@ -8,8 +9,16 @@ import { coreFixture, effectiveRevision } from './http-fixtures.mts';
 
 const START = Date.parse('2026-12-14T12:00:00Z');
 
-/** The real guest authority and buyer service over counted repository reads; only the clock is faked. */
-function storefront() {
+function readGate() {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait: () => held, release };
+}
+
+/** The real guest authority and buyer service over counted repository reads and a fixed clock. */
+function storefront(waitForEffectiveRead?: () => Promise<void>) {
   const state = {
     now: START,
     active: true,
@@ -24,8 +33,8 @@ function storefront() {
   /** What the service logged about products left out of a batch. */
   const recorded: unknown[] = [];
   const reads = { proxy: 0, shop: 0, installation: 0, effective: 0, geometry: 0 };
-  /** Effective publication reads in flight, and the most at once; `slow` makes each take a few tasks. */
-  const flight = { open: 0, peak: 0, slow: false };
+  /** Effective publication reads in flight, and the most at once. */
+  const flight = { open: 0, peak: 0 };
   const core = coreFixture({
     tenants: {
       getShopByDomain: async (shopDomain: string) => {
@@ -44,7 +53,7 @@ function storefront() {
         reads.effective++;
         flight.peak = Math.max(flight.peak, ++flight.open);
         try {
-          if (flight.slow) await new Promise((resolve) => setTimeout(resolve, 2));
+          if (waitForEffectiveRead) await waitForEffectiveRead();
         } finally {
           flight.open--;
         }
@@ -211,8 +220,7 @@ test('a batch is answered only as a whole, under the same checks as one product'
 });
 
 test('eligibility reads run at most four at a time across all requests, so pages cannot take the pool', async () => {
-  const s = storefront();
-  s.flight.slow = true;
+  const s = storefront(setImmediate);
   const answer = await s.batch(Array.from({ length: 12 }, (_, i) => String(i + 1)));
   assert.equal(answer.products.length, 12);
   assert.equal(s.flight.peak, 4);
@@ -261,8 +269,8 @@ test('a batch fails only when every product fails', async () => {
 });
 
 test('a batch starts no further reads once the buyer has gone', async () => {
-  const s = storefront();
-  s.flight.slow = true;
+  const gate = readGate();
+  const s = storefront(gate.wait);
   const gone = new AbortController();
   const answer = s.batch(
     Array.from({ length: 12 }, (_, i) => String(i + 1)),
@@ -271,16 +279,18 @@ test('a batch starts no further reads once the buyer has gone', async () => {
     'valid',
     gone.signal,
   );
-  // The shop is read first; abort as soon as the first product reads are under way.
-  while (s.reads.effective === 0) await new Promise((resolve) => setImmediate(resolve));
+  // Let the promise-only shop lookup and request setup finish while the product reads are held.
+  await setImmediate();
+  assert.equal(s.flight.open, 4);
   gone.abort();
+  gate.release();
   assert.equal((await answer).products.length, 4, 'reads already under way still answer');
   assert.equal(s.reads.effective, 4);
 });
 
 test('a queued read is skipped once every request asking for it has gone, and kept while one still asks', async () => {
-  const s = storefront();
-  s.flight.slow = true;
+  const gate = readGate();
+  const s = storefront(gate.wait);
   const page = (from: number, signal?: AbortSignal) =>
     s.batch(
       Array.from({ length: 4 }, (_, i) => String(from + i)),
@@ -295,17 +305,27 @@ test('a queued read is skipped once every request asking for it has gone, and ke
   const second = page(200, gone.signal);
   // A third page shares one of the second page's products and stays.
   const third = s.batch(['203'], '', 'alpha.myshopify.com', 'valid');
-  while (s.reads.effective === 0) await new Promise((resolve) => setImmediate(resolve));
-  for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setImmediate(resolve));
+  // Drain the promise-only request setup so both pages join the queued read for 203.
+  // The first page keeps all four slots until the test releases them.
+  await setImmediate();
+  assert.equal(s.flight.open, 4);
   gone.abort();
+  gate.release();
   assert.equal((await first).products.length, 4);
   // The gone page answers only what a staying request still read for it.
   assert.deepEqual((await second).products, [{ productId: '203', configured: false }]);
   assert.deepEqual((await third).products, [{ productId: '203', configured: false }]);
   // The first page's four reads and the shared 203; 200, 201 and 202 were skipped.
   assert.equal(s.reads.effective, 5);
-  // An abandoned read is not reused: the next page reads 200 afresh.
-  assert.deepEqual((await page(200)).products.length, 4);
+  // The next page reads the three abandoned products afresh and reuses the answer for 203.
+  for (const productId of ['200', '201', '202']) s.publish(productId, `rev-${productId}`);
+  assert.deepEqual((await page(200)).products, [
+    { productId: '200', configured: true },
+    { productId: '201', configured: true },
+    { productId: '202', configured: true },
+    { productId: '203', configured: false },
+  ]);
+  assert.equal(s.reads.effective, 8);
 });
 
 test('a batch whose buyer has gone before any answer ends as cancelled, and is not logged', async () => {
