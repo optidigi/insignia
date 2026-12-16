@@ -97,7 +97,7 @@ export function createLiveDesignerPorts(input: {
     fetchImpl,
     journal: cartJournal(input.storage, input.cartRoot),
   });
-  const artwork = createArtworkUpload({ api: api.artwork, put: fetchImpl });
+  const artwork = createArtworkUpload({ api: api.artwork, put: fetchImpl, includeStatusPreview: true });
   let source = input.source;
   /**
    * Designs of this product differ by their garments: name those ("Wit / L") so the buyer can tell the rows apart
