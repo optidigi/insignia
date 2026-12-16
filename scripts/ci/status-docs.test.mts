@@ -316,9 +316,7 @@ test('every CI PostgreSQL pin names one PG18 tag and digest', () => {
     .filter((name) => /\.ya?ml$/.test(name))
     .map((name) => `.github/workflows/${name}`);
   const pins = workflows.flatMap((file) =>
-    [...readFileSync(join(root, file), 'utf8').matchAll(/^\s*image: (\S*\bpostgres[:@]\S+)$/gm)].map(
-      ([, pin]) => pin,
-    ),
+    [...readFileSync(join(root, file), 'utf8').matchAll(/^\s*image: (\S*\bpostgres[:@]\S+)$/gm)].map(([, pin]) => pin),
   );
   assert.ok(pins.length >= 5, 'ci_postgres_pins_not_found');
   const workerFixture = readFileSync(join(root, 'scripts/worker/image-runtime.test.mts'), 'utf8');
