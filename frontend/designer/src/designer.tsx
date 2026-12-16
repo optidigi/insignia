@@ -2500,7 +2500,11 @@ function DesignerSession({
                   ) : (
                     <span>
                       {t('customer:artwork.or')}{' '}
-                      <button type="button" onClick={() => fileRef.current?.click()}>
+                      <button
+                        type="button"
+                        aria-description={t('customer:artwork.uploadArtworkFile')}
+                        onClick={() => fileRef.current?.click()}
+                      >
                         {t('customer:artwork.browseFiles')}
                       </button>
                     </span>

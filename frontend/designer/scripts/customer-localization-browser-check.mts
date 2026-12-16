@@ -319,6 +319,21 @@ test("a pending cart request, failure, and retry retain design data and idempote
   }
 });
 
+test("Browse files keeps its visible name and follows the merchant upload description while open", async () => {
+  const page = await openFixture();
+  try {
+    await page.locator(".artwork-choice").click();
+    const browse = page.getByRole("button", { name: "browse files", exact: true });
+    await browse.focus();
+    assert.equal(await browse.getAttribute("aria-description"), "Upload artwork file");
+    await page.evaluate(() => window.__customerLocalizationTest.setWordingOverlay({
+      locale: "en", messages: { "customer:artwork.uploadArtworkFile": { message: "Upload your print design" } },
+    }));
+    await browse.and(page.locator('[aria-description="Upload your print design"]')).waitFor({ timeout: 3000 });
+    assert.equal(await browse.evaluate((button) => button === document.activeElement), true);
+  } finally { await page.close(); }
+});
+
 test("the artwork dialog tabs through visible controls and reopens the file chooser after cancel", async () => {
   const page = await openFixture();
   try {
