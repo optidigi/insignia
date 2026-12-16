@@ -9,7 +9,7 @@ Shopify reported the behavior below. The Market switch and Browse files fixes ar
 The [staging verification](#10-december-staging-verification) covers part of the reviewer path.
 The [version 10 production rehearsal](#15-december-version-10-reviewer-checks) covered the United States, Belgium and Spain.
 The [16 December Staging 11 qualification](#16-december-staging-11-buyer-checks) covered the Philippines start, USD checkout arrival and a paid EUR test order.
-The [production v11 release readback](#16-december-production-v11-release-readback) is complete. Production v11 reached a signed USD cart. The EUR order and USD checkout checks remain pending.
+The [production v11 release readback](#16-december-production-v11-release-readback) is complete. Production v11 reached a signed USD cart. The EUR test order passed. USD checkout verification remains pending.
 The [v10 Lighthouse checks](#15-december-production-lighthouse-version-10) are complete. Reviewer-equivalent login and the independent walkthrough remain unverified.
 [#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
 
@@ -439,7 +439,9 @@ Shopify confirmed Staging 11 `1299179339777` as the sole Active version of the s
 
 Shopify App Management confirmed v11 `1299267125249` as the sole Active production version. The required and optional scopes matched v10 and the [production manifest](../../shopify.app.prod.toml). The declaration includes `read_orders` and omits `read_all_orders`. The Storefront product-listing scope supports the buyer-Market variant availability check before quoting.
 
-The server promotion and version switch verified service health, all 22 theme assets and fresh admission by web and worker. The initial signed-in USD preview verified matching EN, NL and DE titles, chooser cancellation and retry, a decoded upload and the signed cart at $1,409.90 for two units. No native country selector appeared and the password gate blocked checkout. The test line was removed. EUR verification and a USD checkout recheck remain pending. The [staging buyer checks](#16-december-staging-11-buyer-checks) and [production v10 rehearsal](#15-december-version-10-reviewer-checks) cover their respective releases. [Production switch and rollback](../history/delivery-2026-12-16.md#production-v11-promotion-and-switch).
+The server promotion and version switch verified service health, all 22 theme assets and fresh admission by web and worker. The initial signed-in USD preview verified matching EN, NL and DE titles, chooser cancellation and retry, a decoded upload and the signed cart at $1,409.90 for two units. No native country selector appeared and the password gate blocked checkout. The test line was removed. The USD checkout recheck remains pending. The [staging buyer checks](#16-december-staging-11-buyer-checks) and [production v10 rehearsal](#15-december-version-10-reviewer-checks) cover their respective releases. [Production switch and rollback](../history/delivery-2026-12-16.md#production-v11-promotion-and-switch).
+
+The production NL/EUR test purchase matched the reviewed quote, signed cart and checkout at €25.00 for one customized item. The test gateway confirmed €31.95 including €6.95 shipping. Market availability answered on both proposal and acceptance. All four order webhooks processed on the first attempt.
 
 ## 2.1.1 Customized product unavailable
 
