@@ -36,7 +36,9 @@ function guidanceFailureFrom(error: unknown): 'failed' | 'busy' | 'restricted' {
 
 /** Composition of existing authenticated reads. This does not create an aggregation or task-authority endpoint. */
 function MerchantHomeContainer() {
-  const [products, setProducts] = useState<HomeProductsPanel>({ state: 'loading' });
+  const [products, setProducts] = useState<HomeProductsPanel | { state: 'loading'; catalog: 'configured' }>({
+    state: 'loading',
+  });
   const [orders, setOrders] = useState<HomeOrdersPanel>({ state: 'loading' });
   const [theme, setTheme] = useState<ThemeSetupStatus>('unknown');
   const [published, setPublished] = useState(false);
@@ -182,7 +184,7 @@ function MerchantHomeContainer() {
       billingController?.abort();
       const current = new AbortController();
       billingController = current;
-      // Revoke the previous positive observation while the new plan read is pending.
+      // The early shortcut needs a current allowance. A known refusal still applies until billing clears it.
       setNewActionsAllowed((allowed) => (allowed === true ? undefined : allowed));
       try {
         const value = await authenticatedJson<unknown>('/api/admin/billing', { signal: current.signal });
@@ -280,11 +282,11 @@ function MerchantHomeContainer() {
         : { state: 'unavailable', reason: 'permission', reopenHref: '/admin/settings/permissions' }
       : {
           state: 'ready',
-          products:
-            products.state === 'ready' || (products.state === 'loading' && products.catalog === 'configured')
-              ? { ...products, canConfigure: newActionsAllowed === true }
-              : products,
+          products: products.state === 'ready' ? { ...products, canConfigure: !restrictedPlan } : products,
           orders,
+          ...(products.state === 'loading' && 'catalog' in products && newActionsAllowed === true
+            ? { canConfigureBeforeSetup: true }
+            : {}),
           ...(statistics ? { statistics } : {}),
           ...(storePreparingUntil ? { storePreparingUntil } : {}),
           ...(products.state === 'ready'

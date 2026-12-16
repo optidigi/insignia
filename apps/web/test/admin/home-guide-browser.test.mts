@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { PurchaseListViewSchema } from '@insignia/contracts';
-import type { Page } from 'playwright';
+import type { Page, Request } from 'playwright';
 import { assertAccessible } from './support/accessibility.mts';
 import { browserFixture, preferences, routePolaris } from './support/selected-browser.mts';
 
@@ -137,6 +137,9 @@ async function openMerchantPage(
       },
     };
   }, embedRead[scenario.embed]);
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === server.base ? route.continue() : route.abort('blockedbyclient'),
+  );
   await routePolaris(page, source);
   await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) => route.fulfill({ body: '' }));
   await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
@@ -459,6 +462,12 @@ test('Home reads publication from the database-only setup status and never pages
 const configureProduct = (page: Page) =>
   page.locator('s-button[slot="primary-action"]', { hasText: 'Configure product' });
 
+const returnToHome = (page: Page) =>
+  page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new Event('focus'));
+  });
+
 test('Home offers Configure a product before setup status for a store with orders and a current plan', {
   timeout: 30000,
 }, async (t) => {
@@ -509,16 +518,19 @@ test('Home offers Configure a product before setup status for a store with order
   await page.close();
 });
 
-test('Home waits for orders and drops earlier plan eligibility when the merchant returns', {
+test('Home waits for orders and current billing only while the setup status is pending', {
   timeout: 30000,
 }, async (t) => {
   const setupRequested = Promise.withResolvers<void>();
   const releaseFirstSetup = Promise.withResolvers<void>();
   const firstSetupFinished = Promise.withResolvers<void>();
+  const refreshedSetupRequested = Promise.withResolvers<void>();
+  const releaseRefreshedSetup = Promise.withResolvers<void>();
   const releaseOrders = Promise.withResolvers<void>();
   const releaseRefreshedBilling = Promise.withResolvers<void>();
   t.after(() => {
     releaseFirstSetup.resolve();
+    releaseRefreshedSetup.resolve();
     releaseOrders.resolve();
     releaseRefreshedBilling.resolve();
   });
@@ -542,6 +554,8 @@ test('Home waits for orders and drops earlier plan eligibility when the merchant
           await route.fulfill({ json: { hasPublishedProduct: true } }).catch(() => undefined);
           firstSetupFinished.resolve();
         } else {
+          refreshedSetupRequested.resolve();
+          await releaseRefreshedSetup.promise;
           await route.fulfill({ json: { hasPublishedProduct: false } });
         }
       });
@@ -551,7 +565,7 @@ test('Home waits for orders and drops earlier plan eligibility when the merchant
           await route.fallback();
         } else {
           await releaseRefreshedBilling.promise;
-          await route.fulfill({ json: { newActionsAllowed: false } });
+          await route.fulfill({ status: 503, json: { error: 'Billing status unavailable' } });
         }
       });
     },
@@ -563,19 +577,159 @@ test('Home waits for orders and drops earlier plan eligibility when the merchant
   releaseOrders.resolve();
   await configure.waitFor({ state: 'attached' });
 
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event('blur'));
-    window.dispatchEvent(new Event('focus'));
-  });
+  await returnToHome(page);
+  await refreshedSetupRequested.promise;
+  await page.getByText('Purchased shirt', { exact: true }).waitFor();
+  assert.equal(await configure.count(), 0, 'the previous plan cannot enable the early shortcut during refresh');
+  releaseRefreshedSetup.resolve();
   await page.getByText('2 of 3 complete', { exact: true }).waitFor();
-  assert.equal(await configure.count(), 0, 'the previous plan cannot authorize an action during refresh');
+  assert.equal(await configure.count(), 1, 'the ready-state shortcut works while billing refreshes');
+  const readyAction = await configure.elementHandle();
+  const orderRegion = page.getByRole('region', { name: 'Customized orders' });
+  const before = await orderRegion.boundingBox();
+  const billingResponse = page.waitForResponse(/\/api\/admin\/billing$/);
   releaseRefreshedBilling.resolve();
-  await page.getByText('Review your plan', { exact: true }).waitFor();
+  assert.equal((await billingResponse).status(), 503);
   releaseFirstSetup.resolve();
   await firstSetupFinished.promise;
   assert.equal(await page.getByText('2 of 3 complete', { exact: true }).count(), 1);
-  assert.equal(await configure.count(), 0, 'the current plan is restricted');
-  await page.close();
+  assert.equal(await readyAction?.evaluate((action) => action.isConnected), true, 'the ready action stays mounted');
+  assert.deepEqual(await orderRegion.boundingBox(), before);
+});
+
+for (const [label, billing] of [
+  ['an HTTP failure', 'fail'],
+  ['a malformed allowance', { newActionsAllowed: 'true' }],
+] as const) {
+  test(`Home keeps the first-use draft action when billing returns ${label}`, { timeout: 30000 }, async (t) => {
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      product: 'draft',
+      billing,
+      beforeNavigate: async (page) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.route('**/admin/products/111/config', (route) =>
+          route.fulfill({ body: 'Product editor fixture', contentType: 'text/html' }),
+        );
+      },
+    });
+    await billingAnswered(page);
+    const step = page.getByRole('button', { name: 'Finish product setup' });
+    await step.waitFor();
+    const action = page.getByRole('link', { name: 'Continue setup' });
+    await action.waitFor({ timeout: 2000 });
+    await step.focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await action.evaluate((element) => element.matches(':focus-visible')));
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/\/admin\/products\/111\/config$/);
+  });
+
+  test(`Home offers the product shortcut once setup finishes when billing returns ${label}`, {
+    timeout: 30000,
+  }, async (t) => {
+    const releaseSetup = Promise.withResolvers<void>();
+    t.after(releaseSetup.resolve);
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      product: 'published',
+      orders: 'test-only',
+      billing,
+      beforeNavigate: (page) =>
+        page.route(/\/api\/admin\/setup-status$/, async (route) => {
+          await releaseSetup.promise;
+          await route.fallback();
+        }),
+    });
+    await billingAnswered(page);
+    await page.getByText('Purchased shirt', { exact: true }).waitFor();
+    const action = configureProduct(page);
+    assert.equal(await action.count(), 0, 'an unusable billing answer cannot enable the early shortcut');
+    releaseSetup.resolve();
+    await page.getByRole('heading', { name: 'Setup guide complete' }).waitFor();
+    assert.equal(await action.count(), 1);
+  });
+}
+
+test('Home offers the ready product shortcut while the orders read is pending', { timeout: 30000 }, async (t) => {
+  const releaseOrders = Promise.withResolvers<void>();
+  t.after(releaseOrders.resolve);
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'published',
+    beforeNavigate: (page) =>
+      page.route(/\/api\/purchases\/v1\?/, async (route) => {
+        await releaseOrders.promise;
+        await route.fallback();
+      }),
+  });
+  await billingAnswered(page);
+  await page.getByRole('heading', { name: 'Get started with Insignia' }).waitFor();
+  await page.getByRole('status', { name: 'Loading customized orders' }).waitFor();
+  const action = configureProduct(page);
+  assert.equal(await action.count(), 1);
+  releaseOrders.resolve();
+  await action.waitFor({ state: 'detached' });
+});
+
+test('Home keeps a plan refusal through stale, failed and malformed billing reads until explicitly allowed', {
+  timeout: 30000,
+}, async (t) => {
+  const firstBilling = Promise.withResolvers<Request>();
+  const releaseFirstBilling = Promise.withResolvers<void>();
+  const firstBillingFinished = Promise.withResolvers<void>();
+  t.after(releaseFirstBilling.resolve);
+  const returns = [
+    { json: { newActionsAllowed: false } },
+    { status: 503, json: { error: 'Billing status unavailable' } },
+    { json: { newActionsAllowed: 'true' } },
+    { json: { newActionsAllowed: true } },
+  ];
+  let first = true;
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    product: 'published',
+    orders: 'test-only',
+    beforeNavigate: (page) =>
+      page.route(/\/api\/admin\/billing$/, async (route) => {
+        if (first) {
+          first = false;
+          firstBilling.resolve(route.request());
+          await releaseFirstBilling.promise;
+          await route.fulfill({ json: { newActionsAllowed: true } }).catch(() => undefined);
+          firstBillingFinished.resolve();
+        } else {
+          const reply = returns.shift();
+          assert.ok(reply);
+          await route.fulfill(reply);
+        }
+      }),
+  });
+  const staleRequest = await firstBilling.promise;
+  const guideReady = page.getByRole('heading', { name: 'Setup guide complete' });
+  const notice = page.getByText('Review your plan', { exact: true });
+  const action = configureProduct(page);
+  await guideReady.waitFor();
+  const aborted = page.waitForEvent('requestfailed', { predicate: (request) => request === staleRequest });
+  await returnToHome(page);
+  await aborted;
+  await notice.waitFor();
+  releaseFirstBilling.resolve();
+  await firstBillingFinished.promise;
+  await guideReady.waitFor();
+  assert.equal(await action.count(), 0, 'an aborted allowance cannot clear the current refusal');
+
+  for (const status of [503, 200]) {
+    const response = page.waitForResponse(/\/api\/admin\/billing$/);
+    await returnToHome(page);
+    assert.equal((await response).status(), status);
+    await guideReady.waitFor();
+    assert.equal(await notice.count(), 1);
+    assert.equal(await action.count(), 0);
+  }
+  await returnToHome(page);
+  await action.waitFor({ state: 'attached' });
+  assert.equal(await notice.count(), 0);
 });
 
 test('an unanswered setup status never ticks the product step beyond what the first page proves', {

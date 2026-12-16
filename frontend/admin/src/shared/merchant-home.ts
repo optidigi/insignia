@@ -14,12 +14,10 @@ export interface HomeProduct {
 }
 
 /** `busy`: Shopify was throttling, so nothing was read; the same read can be tried again. */
-type HomeReadFailure = { state: 'failed'; reason?: 'busy' } | { state: 'restricted' };
+type HomeReadState = { state: 'loading' } | { state: 'failed'; reason?: 'busy' } | { state: 'restricted' };
 
 export type HomeProductsPanel =
-  | HomeReadFailure
-  // The catalog can support navigation before the setup status is ready for the product panel.
-  | { state: 'loading'; catalog?: 'configured'; canConfigure?: boolean }
+  | HomeReadState
   | {
       state: 'ready';
       catalog: 'no-products' | 'unconfigured' | 'configured' | 'unknown';
@@ -58,8 +56,7 @@ export interface HomeOrderTask {
 }
 
 export type HomeOrdersPanel =
-  | HomeReadFailure
-  | { state: 'loading' }
+  | HomeReadState
   | {
       state: 'ready';
       items: HomeOrder[];
@@ -137,6 +134,8 @@ export type MerchantHomeModel =
       state: 'ready';
       products: HomeProductsPanel;
       orders: HomeOrdersPanel;
+      /** The catalog and current plan support the shortcut while setup status is pending. */
+      canConfigureBeforeSetup?: boolean;
       setup?: HomeSetup;
       notice?: HomeNotice;
       statistics?: HomeStatistics;
