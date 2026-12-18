@@ -346,80 +346,84 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
       id: string,
       confirm: (state: WebhookQueueHandoffState) => Promise<WebhookQueueHandoffOutcome>,
     ): Promise<WebhookQueueHandoffOutcome | 'expired'> {
-      // This reservation commits BEFORE transport. An external send followed by
-      // callback failure/ACK loss cannot roll back the one-shot send permission.
-      const firstAttempt = await database.transaction().execute(async (tx) => {
-        const state = await lockQueueById(tx, id);
-        if (state === null) throw new Error('Shopify queue handoff identity is absent');
-        if (!(await payloadUsable(tx, id)) || state !== 'unconfirmed') return false;
-        await tx
-          .updateTable('shopify_webhook_deliveries')
-          .set({ queue_handoff_state: 'unknown' })
-          .where('inbox_id', '=', id)
-          .execute();
-        return true;
-      });
-      return database.transaction().execute(async (tx) => {
-        const state = await lockQueueById(tx, id);
-        if (state === null) throw new Error('Shopify queue handoff identity is absent');
-        if (state === 'expired') return 'expired';
-        if (!(await payloadUsable(tx, id))) {
+      // Both transactions share one connection: waiting for a second one after the reservation could
+      // time out, and a reserved send that never happened loses the delivery.
+      return database.connection().execute(async (connection) => {
+        // This reservation commits BEFORE transport. An external send followed by
+        // callback failure/ACK loss cannot roll back the one-shot send permission.
+        const firstAttempt = await connection.transaction().execute(async (tx) => {
+          const state = await lockQueueById(tx, id);
+          if (state === null) throw new Error('Shopify queue handoff identity is absent');
+          if (!(await payloadUsable(tx, id)) || state !== 'unconfirmed') return false;
           await tx
             .updateTable('shopify_webhook_deliveries')
-            .set({ queue_cleanup_pending: true })
+            .set({ queue_handoff_state: 'unknown' })
             .where('inbox_id', '=', id)
             .execute();
-          return 'expired';
-        }
-        if (state === 'exhausted') return 'exhausted';
-        const sendable = firstAttempt && state === 'unknown';
-        const outcome = await confirm(sendable ? 'unconfirmed' : state);
-        if (
-          !['enqueued', 'already_enqueued', 'exhausted', 'missing'].includes(outcome) &&
-          !(outcome === 'undispatched' && sendable)
-        )
-          throw new TypeError('Invalid webhook queue acknowledgement');
-        if (outcome === 'undispatched') {
-          // Only the attempt that reserved the one-shot send may give it back.
+          return true;
+        });
+        return connection.transaction().execute(async (tx) => {
+          const state = await lockQueueById(tx, id);
+          if (state === null) throw new Error('Shopify queue handoff identity is absent');
+          if (state === 'expired') return 'expired';
+          if (!(await payloadUsable(tx, id))) {
+            await tx
+              .updateTable('shopify_webhook_deliveries')
+              .set({ queue_cleanup_pending: true })
+              .where('inbox_id', '=', id)
+              .execute();
+            return 'expired';
+          }
+          if (state === 'exhausted') return 'exhausted';
+          const sendable = firstAttempt && state === 'unknown';
+          const outcome = await confirm(sendable ? 'unconfirmed' : state);
+          if (
+            !['enqueued', 'already_enqueued', 'exhausted', 'missing'].includes(outcome) &&
+            !(outcome === 'undispatched' && sendable)
+          )
+            throw new TypeError('Invalid webhook queue acknowledgement');
+          if (outcome === 'undispatched') {
+            // Only the attempt that reserved the one-shot send may give it back.
+            await tx
+              .updateTable('shopify_webhook_deliveries')
+              .set({ queue_handoff_state: 'unconfirmed' })
+              .where('inbox_id', '=', id)
+              .execute();
+            return outcome;
+          }
+          // A failed job does not exhaust an order receipt with attempts left: the purchase recovery pass
+          // owns them (#903), so the handoff stays confirmed and the duplicate delivery is acknowledged.
+          const handedOver = outcome === 'exhausted' && (await purchaseReceiptOutlastsQueueJob(tx, id));
+          const terminal = !handedOver && (outcome === 'exhausted' || outcome === 'missing');
           await tx
             .updateTable('shopify_webhook_deliveries')
-            .set({ queue_handoff_state: 'unconfirmed' })
-            .where('inbox_id', '=', id)
-            .execute();
-          return outcome;
-        }
-        // A failed job does not exhaust an order receipt with attempts left: the purchase recovery pass
-        // owns them (#903), so the handoff stays confirmed and the duplicate delivery is acknowledged.
-        const handedOver = outcome === 'exhausted' && (await purchaseReceiptOutlastsQueueJob(tx, id));
-        const terminal = !handedOver && (outcome === 'exhausted' || outcome === 'missing');
-        await tx
-          .updateTable('shopify_webhook_deliveries')
-          .set({
-            queue_handoff_state: terminal ? 'exhausted' : 'confirmed',
-          })
-          .where('inbox_id', '=', id)
-          .execute();
-        if (terminal) {
-          await tx
-            .updateTable('inbox_messages')
             .set({
-              state: sql`CASE WHEN state='processed' THEN state ELSE 'failed' END`,
-              last_error_class: sql`CASE WHEN state='processed' THEN last_error_class ELSE ${
-                outcome === 'missing' ? 'webhook_queue_missing' : 'webhook_queue_exhausted'
-              } END`,
+              queue_handoff_state: terminal ? 'exhausted' : 'confirmed',
             })
-            .where('id', '=', id)
-            .execute();
-        }
-        if (!(await payloadUsable(tx, id))) {
-          await tx
-            .updateTable('shopify_webhook_deliveries')
-            .set({ queue_cleanup_pending: true })
             .where('inbox_id', '=', id)
             .execute();
-          return 'expired';
-        }
-        return handedOver ? 'already_enqueued' : outcome;
+          if (terminal) {
+            await tx
+              .updateTable('inbox_messages')
+              .set({
+                state: sql`CASE WHEN state='processed' THEN state ELSE 'failed' END`,
+                last_error_class: sql`CASE WHEN state='processed' THEN last_error_class ELSE ${
+                  outcome === 'missing' ? 'webhook_queue_missing' : 'webhook_queue_exhausted'
+                } END`,
+              })
+              .where('id', '=', id)
+              .execute();
+          }
+          if (!(await payloadUsable(tx, id))) {
+            await tx
+              .updateTable('shopify_webhook_deliveries')
+              .set({ queue_cleanup_pending: true })
+              .where('inbox_id', '=', id)
+              .execute();
+            return 'expired';
+          }
+          return handedOver ? 'already_enqueued' : outcome;
+        });
       });
     },
     /** Retry only exact associated queue cleanup after durable deadline exclusion. */

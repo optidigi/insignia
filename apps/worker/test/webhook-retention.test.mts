@@ -941,6 +941,54 @@ for (const [stalled, lockMode] of [
   );
 }
 
+test('a handoff that cannot get a connection after reserving its send loses no delivery', postgres, async () => {
+  const f = await fixture();
+  // The deliveries share one connection, so none may reserve its send and then wait for a connection.
+  const corePool = new Pool({ connectionString: f.connectionString, max: 1, connectionTimeoutMillis: 300 });
+  const core = createDurableCore(corePool);
+  const queue = createPgBossRuntime({
+    connectionString: f.connectionString,
+    schema: f.schema,
+    webhookHandoff: core.webhooks,
+    timeouts: { connectionTimeoutMillis: 1000, statement_timeout: 1000, query_timeout: 2000 },
+  });
+  const blocker = await f.pool.connect();
+  try {
+    const ids = [f.receipt.id];
+    for (let index = 0; index < 3; index++) {
+      const receipt = await f.core.webhooks.receive({
+        shopDomain: `m${randomUUID().replaceAll('-', '')}.myshopify.com`,
+        deliveryId: randomUUID(),
+        topic: 'app/uninstalled',
+        apiVersion: '2026-07',
+        triggeredAt: new Date(),
+        eventId: null,
+        name: null,
+        rawBody: Buffer.from(JSON.stringify({ id: '123', myshopify_domain: null })),
+      });
+      ids.push(receipt.id);
+    }
+    await queue.start();
+    await blocker.query('BEGIN');
+    await blocker.query(`LOCK TABLE ${f.schema}.job_common IN ACCESS EXCLUSIVE MODE`);
+    const stalled = await Promise.allSettled(ids.map((id) => queue.ensureWebhookEnqueued(id)));
+    assert.deepEqual(new Set(stalled.map(({ status }) => status)), new Set(['rejected']));
+    await blocker.query('ROLLBACK');
+    const recovered = [];
+    for (const id of ids) recovered.push((await queue.ensureWebhookEnqueued(id)).status);
+    assert.deepEqual(
+      recovered,
+      ids.map(() => 'enqueued'),
+    );
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+    await queue.stop();
+    await core.close();
+    await f.close();
+  }
+});
+
 test(
   'real pg-boss expiry maintenance preserves sole facts and removes only exact associated jobs',
   postgres,
