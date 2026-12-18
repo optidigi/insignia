@@ -262,8 +262,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   async function chooseFreeProduct() {
     const expectedProductId = billing.view?.freeProductId;
     const id = selected.length === 1 ? productNumber(selected[0]!.id) : null;
-    if (!id || expectedProductId === undefined || freeChoiceBusy.current) return;
+    if (!id || expectedProductId === undefined || billing.refreshing || freeChoiceBusy.current) return;
     freeChoiceBusy.current = true;
+    let chosen = false;
     setFreeChoiceStatus('saving');
     try {
       const result = await chooseFreeProductFor(id, expectedProductId);
@@ -275,11 +276,12 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       document
         .getElementById('choose-free-product-modal')
         ?.dispatchEvent(Object.assign(new Event('command'), { command: '--hide' }));
+      chosen = true;
       setFreeChoiceStatus('saved');
     } catch {
       setFreeChoiceStatus('error');
     } finally {
-      billing.refresh();
+      billing.refresh(chosen ? { freeProductId: id, freeProductDeleted: false } : undefined);
       freeChoiceBusy.current = false;
     }
   }
@@ -410,7 +412,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         <s-button
           slot="primary-action"
           variant="primary"
-          disabled={!canChooseFreeProduct || freeChoiceStatus === 'saving'}
+          disabled={!canChooseFreeProduct || billing.refreshing || freeChoiceStatus === 'saving'}
           onClick={() => void chooseFreeProduct()}
         >
           {t('products:freeProduct.confirm')}
