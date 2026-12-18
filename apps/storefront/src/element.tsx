@@ -76,6 +76,7 @@ export class InsigniaBuyer extends HTMLElement {
   private generation = 0;
   private liveFrame?: { open(): boolean | Promise<boolean>; destroy(): void };
   private mounting = false;
+  private shown = false;
   private cancelOpening?: () => void;
   private stopBusy?: () => void;
   private readonly triggerClick = () => {
@@ -102,6 +103,16 @@ export class InsigniaBuyer extends HTMLElement {
   }
   private context() {
     return JSON.stringify([...contextAttributes.map((name) => this.getAttribute(name)), document.documentElement.lang]);
+  }
+  /** A Designer of this element is opening or on screen; replacing the element now would destroy it. */
+  get inUse() {
+    return this.mounting || this.shown;
+  }
+  /** The buyer left the Designer (or it could not open): the cart review may now replace this element. */
+  private left(focus = true) {
+    this.shown = false;
+    if (focus) this.querySelector<HTMLButtonElement>('button[slot="trigger"]')?.focus();
+    this.dispatchEvent(new Event('insignia-designer-left'));
   }
   private clearPreparation() {
     if (InsigniaBuyer.preparationOwner === this) InsigniaBuyer.preparationOwner = undefined;
@@ -292,6 +303,7 @@ export class InsigniaBuyer extends HTMLElement {
     this.cancelOpening?.();
     this.cancelOpening = undefined;
     this.mounting = false;
+    this.shown = false;
     this.clearPreparation();
     this.liveFrame?.destroy();
     this.liveFrame = undefined;
@@ -344,9 +356,7 @@ export class InsigniaBuyer extends HTMLElement {
         (this.getAttribute('unavailable-variant-ids') ?? '').split(',').filter((id) => /^[1-9][0-9]{0,19}$/.test(id)),
       ),
       isCurrent: () => generation === this.generation,
-      onClose: () => {
-        this.querySelector<HTMLButtonElement>('button[slot="trigger"]')?.focus();
-      },
+      onClose: () => this.left(),
       onError: () => this.unavailableNotice(),
     });
   }
@@ -427,6 +437,7 @@ export class InsigniaBuyer extends HTMLElement {
       stopBusy();
       if (generation === this.generation) this.mounting = false;
     }
+    if (opened && generation === this.generation) this.shown = true;
     if (opened || generation !== this.generation || this.liveFrame !== frame) return true;
     frame.destroy();
     this.liveFrame = undefined;
@@ -468,6 +479,7 @@ export class InsigniaBuyer extends HTMLElement {
       if (generation !== this.generation) return;
       this.mounting = false;
       this.unavailableNotice();
+      this.left(false);
       return;
     }
     if (generation !== this.generation) {
@@ -494,8 +506,8 @@ export class InsigniaBuyer extends HTMLElement {
         this.cancelOpening = undefined;
         pending.destroy();
         this.stopBusy?.();
-        this.querySelector<HTMLButtonElement>('button[slot="trigger"]')?.focus();
         this.mounting = false;
+        this.left();
       },
     });
     pending.onSettled(stopBusy);
@@ -536,6 +548,7 @@ export class InsigniaBuyer extends HTMLElement {
           return;
         }
         this.liveFrame = controller;
+        this.shown = true;
         return;
       }
     } catch (error) {
@@ -561,7 +574,7 @@ export class InsigniaBuyer extends HTMLElement {
         locale: this.getAttribute('language') || document.documentElement.lang || 'en',
         cartRoot,
         storage: sessionStorage,
-        onClose: () => this.querySelector<HTMLButtonElement>('button[slot="trigger"]')?.focus(),
+        onClose: () => this.left(),
         isCurrent: () => generation === this.generation,
         retry: async () => {
           this.liveFrame?.destroy();
@@ -576,6 +589,7 @@ export class InsigniaBuyer extends HTMLElement {
       }
       adopted = true;
       this.liveFrame = unavailable;
+      this.shown = true;
       return;
     } finally {
       if (this.preparation === prepared) this.clearPreparation();
@@ -596,6 +610,7 @@ export class InsigniaBuyer extends HTMLElement {
     this.cancelOpening?.();
     this.cancelOpening = undefined;
     this.mounting = false;
+    this.shown = false;
     this.stopBusy?.();
     const trigger = this.querySelector<HTMLButtonElement>('button[slot="trigger"]');
     trigger?.removeEventListener('click', this.triggerClick);
@@ -839,6 +854,8 @@ export class InsigniaCartRepair extends HTMLElement {
   private lines: CartJsLine[] = [];
   /** The review entry. On the cart page it sits above the theme's checkout controls, outside this element. */
   private notice?: HTMLElement;
+  /** The entry's Designer is open for a product the review has moved on from. */
+  private entryOutdated = false;
   private renewing = false;
   private renewFailed = false;
   /** The stored session's cart-state called the cart's set renewable at the last load. */
@@ -1046,10 +1063,17 @@ export class InsigniaCartRepair extends HTMLElement {
     const needsReview = !!reason;
     const renewable = reason === 'expired' && !this.renewFailed && this.renewableNow;
     let notice = this.notice;
-    let buyer = notice?.querySelector('insignia-buyer');
-    if (buyer?.getAttribute('product-id') !== productId) {
+    const previous = notice?.querySelector<InsigniaBuyer>('insignia-buyer');
+    let buyer = previous;
+    const moved = !!previous && previous.getAttribute('product-id') !== productId;
+    // An open Designer may be changing this very cart: its entry is replaced once the buyer leaves it.
+    this.entryOutdated = moved && previous.inUse;
+    if (!buyer || (moved && !this.entryOutdated)) {
       // Light DOM keeps the theme's own button styling on the trigger.
-      buyer = document.createElement('insignia-buyer');
+      buyer = document.createElement('insignia-buyer') as InsigniaBuyer;
+      buyer.addEventListener('insignia-designer-left', () => {
+        if (this.entryOutdated) this.load();
+      });
       for (const attribute of ['proxy-base', 'cart-root', 'country', 'market-id']) {
         const value = this.getAttribute(attribute);
         if (value) buyer.setAttribute(attribute, value);
@@ -1145,7 +1169,11 @@ export class InsigniaCartRepair extends HTMLElement {
       renew.disabled = this.renewing;
       renew.toggleAttribute('aria-busy', this.renewing);
     }
-    if (buyer.parentElement !== notice) notice.append(buyer);
+    if (previous && previous !== buyer) {
+      const focused = previous.contains(document.activeElement);
+      previous.replaceWith(buyer);
+      if (focused) buyer.querySelector<HTMLButtonElement>('button[slot="trigger"]')?.focus();
+    } else if (buyer.parentElement !== notice) notice.append(buyer);
   }
   disconnectedCallback() {
     window.removeEventListener('insignia-cart-updated', this.refresh);

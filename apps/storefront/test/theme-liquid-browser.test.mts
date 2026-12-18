@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Liquid } from 'liquidjs';
-import { chromium } from 'playwright';
+import { chromium, type Locator } from 'playwright';
 import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
 import {
@@ -508,6 +508,79 @@ test('cart repair ignores native quantity edits and prompts only when a line los
   extra = [];
   await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
   await message.waitFor({ state: 'hidden' });
+});
+
+/** Two customized products that both need review: their lines lost the signed unit price. */
+const reviewLine = (product_id: number) => ({
+  product_id,
+  quantity: 1,
+  original_price: 995,
+  properties: { _insignia_line_v3: v3Line({ validThroughDay: utcDay() + 2 }) },
+});
+const reviewedProducts = (repair: Locator) =>
+  repair.locator('insignia-buyer').evaluateAll((buyers) => buyers.map((buyer) => buyer.getAttribute('product-id')));
+
+test('removing the reviewed product with the theme control leaves one review entry, for the product still in the cart', async (t) => {
+  const html = await renderTheme(t, null);
+  const page = await browserFixture(t);
+  let items = [reviewLine(222), reviewLine(111)];
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
+  await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  const repair = page.locator('insignia-cart-repair');
+  const trigger = repair.getByRole('button', { name: 'Review customized items', exact: true });
+  await trigger.waitFor();
+  assert.deepEqual(await reviewedProducts(repair), ['222']);
+  await trigger.focus();
+
+  items = [reviewLine(111)];
+  // A later cart change must not add an entry either.
+  for (let change = 0; change < 3; change++) {
+    await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
+    await repair.locator('insignia-buyer[product-id="111"]').first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(200);
+    assert.deepEqual(await reviewedProducts(repair), ['111']);
+    assert.equal(
+      await trigger.evaluate((button) => button === document.activeElement),
+      true,
+      'focus stays on the entry',
+    );
+  }
+});
+
+test('a cart change behind an open review Designer keeps it open and moves the entry on once it closes', async (t) => {
+  const html = await renderTheme(t, null);
+  const page = await browserFixture(t, [selectedFrameAssets()]);
+  let items = [reviewLine(222), reviewLine(111)];
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { items, attributes: {}, currency: 'USD' } }));
+  // Any review Designer will do; the one for an unsupported context needs no session.
+  await page.route('**/apps/insignia/v1/**', (route) =>
+    route.fulfill({ status: 422, json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' } }),
+  );
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  const repair = page.locator('insignia-cart-repair');
+  await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
+  const close = page.frameLocator('iframe:not([hidden])').getByRole('button', { name: 'Close', exact: true });
+  await close.waitFor({ timeout: 30_000 });
+
+  items = [reviewLine(111)];
+  const read = page.waitForResponse((response) => response.url().endsWith('/cart.js'));
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await read;
+  await page.waitForTimeout(200);
+  assert.deepEqual(await reviewedProducts(repair), ['222'], 'the open Designer keeps its own entry');
+  assert.equal(await close.isVisible(), true);
+
+  await close.click();
+  await repair.locator('insignia-buyer[product-id="111"]').waitFor({ state: 'attached' });
+  assert.deepEqual(await reviewedProducts(repair), ['111']);
+  assert.equal(await page.locator('dialog').count(), 0, 'the replaced entry leaves no Designer behind');
+  assert.equal(
+    await repair
+      .getByRole('button', { name: 'Review customized items', exact: true })
+      .evaluate((button) => button === document.activeElement),
+    true,
+  );
 });
 
 test('the embed marks a cart with no designed line clean, so cart repair skips its first read and reads after any cart change', async (t) => {
