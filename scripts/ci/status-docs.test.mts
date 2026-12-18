@@ -280,7 +280,6 @@ function workflowSafety(source: string) {
   for (const name of ['BACKUP_PG_TOOLS', 'INSIGNIA_PG_BIN'])
     assert.ok(tools.includes(`\n      ${name}: /usr/lib/postgresql/18/bin\n`), name);
   assert.match(tools, /\n {6}INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'\n/);
-  const checks = /\n {8}check: \[(.+)\]\n/.exec(tools)?.[1]?.split(', ') ?? [];
   for (const command of [
     'node --test scripts/operations/backup-integration.test.mts',
     'node test-fixtures/shop-erasure-operator/rehearse.mts',
@@ -288,8 +287,7 @@ function workflowSafety(source: string) {
     'node --test scripts/database/isolated.test.mts',
   ]) {
     const step = stepsOf(source, 'postgres-tools').steps.find((item) => item.includes(`        run: ${command}\n`));
-    const check = /^ {8}if: matrix\.check == '(.+)'$/m.exec(step ?? '')?.[1];
-    assert.ok(check && checks.includes(check), command);
+    assert.ok(step && !/^ {8}(if|continue-on-error):/m.test(step), command);
   }
   const packages = stepsOf(source, 'packages').block;
   assert.match(packages, /--entrypoint \/srv\/insignia\/bin\/dbmate "\$image_id" --version \| grep -qx/);
@@ -326,7 +324,7 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
     source.replace('run: corepack pnpm db:migrate\n', 'run: true\n'),
     source.replace('      - run: corepack pnpm check:database\n', ''),
     source.replace('run: node --test scripts/operations/backup-integration.test.mts', 'run: true'),
-    source.replace('check: [restore rehearsals, isolated database launcher]', 'check: [isolated database launcher]'),
+    source.replace('      - name: Operator shop erasure admission\n', '$&        if: false\n'),
     source.replace("INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'", "INSIGNIA_REQUIRE_PG_TOOLS_TEST: '0'"),
     source.replaceAll("if: needs.build.outputs.route == 'full'", 'if: false'),
     source.replaceAll("if: steps.route.outputs.route == 'full'", 'if: false'),

@@ -311,18 +311,14 @@ jobs:
         run: node --test scripts/operations/guarded-migration.test.mts
 
   postgres-tools:
-    name: Durable core / ${{ matrix.check }}
+    name: Durable core / restore rehearsals
     needs: build
     if: needs.build.outputs.route == 'full'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [restore rehearsals, isolated database launcher]
     env:
       # These tests start their own clusters, so they need the PostgreSQL 18 server and client programs,
-      # not a service container. The pinned runner image ships them.
+      # not a service container. The runner image ships them; the version step below fails on another major.
       BACKUP_PG_TOOLS: /usr/lib/postgresql/18/bin
       INSIGNIA_PG_BIN: /usr/lib/postgresql/18/bin
       # Missing tools fail these tests instead of skipping them.
@@ -348,16 +344,12 @@ jobs:
           "$INSIGNIA_PG_BIN/initdb" --version | tee /dev/stderr | grep -q '(PostgreSQL) 18\.'
           "$INSIGNIA_PG_BIN/pg_dump" --version | tee /dev/stderr | grep -q '(PostgreSQL) 18\.'
       - name: Encrypted backup, restore and privacy exclusions
-        if: matrix.check == 'restore rehearsals'
         run: node --test scripts/operations/backup-integration.test.mts
       - name: Operator shop erasure admission
-        if: matrix.check == 'restore rehearsals'
         run: node test-fixtures/shop-erasure-operator/rehearse.mts
       - name: Operator shop erasure restore, cancellation and connection controls
-        if: matrix.check == 'restore rehearsals'
         run: node --test test-fixtures/shop-erasure-operator/*.test.mts
-      - name: Default database suite in the isolated launcher
-        if: matrix.check == 'isolated database launcher'
+      - name: Isolated database launcher
         run: node --test scripts/database/isolated.test.mts
 
   qualification:
