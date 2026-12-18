@@ -43,6 +43,7 @@ import { createConfigCache } from './config-cache.ts';
 import { noteCache, proposalStage } from './diagnostics.ts';
 import { draftCompatibility } from './draft-compatibility.ts';
 import { createEligibilityCache } from './eligibility-cache.ts';
+import { createMarketRequestBudget, type MarketRequestBudget } from './market-availability.ts';
 import { validateBuyerProductionPositions } from './production-position.ts';
 import { createRevisionReads } from './revision-cache.ts';
 
@@ -181,13 +182,14 @@ export function createBuyerServices(input: {
     context: { country: string; marketId: string; currency: string },
   ): Promise<void>;
   /** Late readiness only; full catalog remains the presentation/restore contract. With the buyer's country it
-   * answers for that country's Market when Shopify can (#962), otherwise shop-wide. */
+   * answers for that country's Market when Shopify can (#962), otherwise shop-wide. `marketBudget` bounds the
+   * Market reads of all products in one stock check. */
   availability?(
     scope: { shopId: string; installationGeneration: string },
     productId: string,
     variantIds: readonly string[],
     phase?: 'final',
-    context?: { country: string },
+    context?: { country: string; marketBudget?: MarketRequestBudget },
   ): Promise<{ variants: readonly { id: string; available: boolean }[] }>;
   previewImages?: FrozenPreviewReader;
   /** Background release-evidence refresh hint; never awaited and never issuance authority. */
@@ -231,6 +233,7 @@ export function createBuyerServices(input: {
     });
   }
   async function assertAvailable(scope: BuyerScope, groups: BuyerDesiredGroup[], country: string) {
+    const marketBudget = createMarketRequestBudget();
     for (const productId of new Set(groups.map((group) => group.productId))) {
       const selectedIds = [
         ...new Set(
@@ -240,7 +243,7 @@ export function createBuyerServices(input: {
         ),
       ];
       const current = input.availability
-        ? await input.availability(scope, productId, selectedIds, undefined, { country })
+        ? await input.availability(scope, productId, selectedIds, undefined, { country, marketBudget })
         : await input.catalog(scope, productId);
       const available = new Map(current.variants.map((variant) => [variant.id, variant.available]));
       if (

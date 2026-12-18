@@ -47,7 +47,7 @@ import {
   parseEurQualification,
   STAGING_5_EUR_RELEASE,
 } from './lean-primary-market.ts';
-import { createMarketAvailability } from './market-availability.ts';
+import { createMarketAvailability, type MarketRequestBudget } from './market-availability.ts';
 import { createBuyerServices } from './service.ts';
 import { assertOutsideSigningFence, fenceGuarded, fenceGuardedFetch, runSigningFence } from './signing-fence.ts';
 import { createVisitorKey } from './visitor-address.ts';
@@ -85,7 +85,7 @@ export type ProductionBuyerInputs = {
    * A definite Market refusal may omit unknown variants. The default uses the installation's Storefront token. */
   readMarketAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[]; country: string },
-    access: { shopDomain: string; credentials: AdminCredentialSource },
+    access: { shopDomain: string; credentials: AdminCredentialSource; requestBudget?: MarketRequestBudget },
   ): Promise<BuyerVariantAvailability | null>;
   clock?: () => Date;
   fetchImpl?: typeof fetch;
@@ -466,6 +466,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       market.observe({
         target,
         shopDomain: access.shopDomain,
+        ...(access.requestBudget && { requestBudget: access.requestBudget }),
         admin: {
           list: () => listStorefrontAccessTokens(target, { credentials: access.credentials, fetchImpl, clock }),
           create: () => createStorefrontAccessToken(target, { credentials: access.credentials, fetchImpl, clock }),
@@ -479,14 +480,18 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   async function inventoryFor(
     target: Scope & { productId: string; variantIds: readonly string[] },
     credentialSource: AdminCredentialSource,
-    buyerMarket?: { country: string; shopDomain: string },
+    buyerMarket?: { country: string; shopDomain: string; requestBudget?: MarketRequestBudget },
   ) {
     const scope = target;
     const marketInventory =
       buyerMarket && /^[A-Z]{2}$/.test(buyerMarket.country)
         ? await readMarketAvailability(
             { ...target, country: buyerMarket.country },
-            { shopDomain: buyerMarket.shopDomain, credentials: credentialSource },
+            {
+              shopDomain: buyerMarket.shopDomain,
+              credentials: credentialSource,
+              ...(buyerMarket.requestBudget && { requestBudget: buyerMarket.requestBudget }),
+            },
           )
         : null;
     const inventory =
@@ -616,7 +621,11 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           variantIds: selected,
         },
         credentialSource,
-        context && { country: context.country, shopDomain: source.shopDomain },
+        context && {
+          country: context.country,
+          shopDomain: source.shopDomain,
+          ...(context.marketBudget && { requestBudget: context.marketBudget }),
+        },
       );
       await active(scope);
       return {

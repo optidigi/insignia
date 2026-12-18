@@ -33,6 +33,15 @@ type TokenResult = {
 
 /** The whole Market branch (store reads, token work, Storefront reads) waits at most this long. */
 const MARKET_BUDGET_MS = 3000;
+/**
+ * The Market branches of one stock check, which reads its products one after another, wait at most this long
+ * together. It leaves the Admin checks half of the storefront's 10 s request limit.
+ */
+const MARKET_REQUEST_BUDGET_MS = 5000;
+
+/** What is left of one stock check's Market time. Create one per check; never share it between requests. */
+export type MarketRequestBudget = { remainingMs: number };
+export const createMarketRequestBudget = (): MarketRequestBudget => ({ remainingMs: MARKET_REQUEST_BUDGET_MS });
 
 /**
  * Market availability before quoting (#962): a Storefront read of the selected variants in the buyer's country.
@@ -41,8 +50,9 @@ const MARKET_BUDGET_MS = 3000;
  * when the token store cannot be read, when no token can be had, when Shopify rejects a token obtained for this
  * request, when Shopify gives no Market answer (a password-protected Online Store, a variant the token cannot
  * see, throttling), when the Storefront API is unavailable (5xx, network, timeout, a GraphQL internal error),
- * and when the branch outlasts its 3 s budget. Any other Storefront failure (a malformed or foreign answer, an
- * unexplained 400) throws and keeps the Admin read's refusal semantics.
+ * and when the branch outlasts its 3 s budget. With a `requestBudget`, a product that outlasts its budget also ends
+ * the Market branch for the products after it: each of them gets the Admin check at once. Any other Storefront
+ * failure (a malformed or foreign answer, an unexplained 400) throws and keeps the Admin read's refusal semantics.
  *
  * A token is created only under the store's cross-process lease, and Shopify's list of the app's tokens is read
  * first: a listed one with the product scope is reused, and the others are deleted after the token is stored,
@@ -223,7 +233,11 @@ export function createMarketAvailability(deps: {
       target: VariantAvailabilityTarget & { country: string };
       shopDomain: string;
       admin: StorefrontTokenAdmin;
+      requestBudget?: MarketRequestBudget;
     }): Promise<VariantAvailabilitySnapshot | null> {
+      const { requestBudget } = input;
+      const allowedMs = Math.min(budgetMs, requestBudget?.remainingMs ?? budgetMs);
+      const started = performance.now();
       const diagnostic: MarketDiagnostic = { market: 'failed' };
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -231,12 +245,17 @@ export function createMarketAvailability(deps: {
         timer = setTimeout(() => {
           resolve('budget');
           controller.abort();
-        }, budgetMs);
+        }, allowedMs);
       });
       try {
+        if (allowedMs <= 0) {
+          diagnostic.market = 'budget';
+          return null;
+        }
         const result = await Promise.race([run(input, controller.signal, diagnostic), budget]);
         if (result === 'budget') {
           diagnostic.market = 'budget';
+          if (requestBudget) requestBudget.remainingMs = 0;
           return null;
         }
         return result;
@@ -245,6 +264,7 @@ export function createMarketAvailability(deps: {
         throw error;
       } finally {
         if (timer) clearTimeout(timer);
+        if (requestBudget) requestBudget.remainingMs -= performance.now() - started;
         try {
           deps.note?.({ ...diagnostic });
         } catch {
