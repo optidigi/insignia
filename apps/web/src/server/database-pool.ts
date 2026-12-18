@@ -23,3 +23,15 @@ export const WEB_LOCKING_POOL_TIMEOUTS = {
   query_timeout: 50000,
   statement_timeout: 45000,
 } as const satisfies PoolConfig;
+
+/**
+ * Time limits for the web's pg-boss pool. A webhook handoff holds a runtime-pool transaction and the receipt's row
+ * lock while it waits on this pool, and that idle transaction is outside the runtime pool's own statement limit.
+ * The web runs only single-row queue statements and no pg-boss maintenance, so it uses the 10 s of the other
+ * short-statement pools; the server cancels first, which proves that a cancelled send wrote no job.
+ */
+export const WEB_QUEUE_POOL_TIMEOUTS = {
+  connectionTimeoutMillis: 5000,
+  query_timeout: 12000,
+  statement_timeout: 10000,
+} as const satisfies PoolConfig;
