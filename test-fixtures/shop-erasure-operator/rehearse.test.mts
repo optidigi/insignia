@@ -8,7 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 type Scratch = { restoreScratch: string; postgresScratch: string };
 const launcher = fileURLToPath(new URL('./rehearse.mts', import.meta.url));
-const optIn = process.env.INSIGNIA_PG_BIN ? false : 'Set INSIGNIA_PG_BIN to installed PostgreSQL18 tools';
+// CI sets INSIGNIA_REQUIRE_PG_TOOLS_TEST so that missing tools fail instead of skipping.
+const optIn =
+  process.env.INSIGNIA_PG_BIN || process.env.INSIGNIA_REQUIRE_PG_TOOLS_TEST === '1'
+    ? false
+    : 'Set INSIGNIA_PG_BIN to installed PostgreSQL18 tools';
 
 for (const cancel of [false, true]) {
   test(cancel

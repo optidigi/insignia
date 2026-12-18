@@ -19,7 +19,11 @@ import { array, record, root, text, timestamp } from './backup-files.mts';
 
 const TOOLS = process.env.BACKUP_PG_TOOLS;
 test('real populated dump restores atomically with erasure/expiry replay, unchanged facts and mandatory hold', {
-  skip: !TOOLS ? 'Set BACKUP_PG_TOOLS to existing PostgreSQL18 tools for owned-cluster qualification' : false,
+  // CI sets INSIGNIA_REQUIRE_PG_TOOLS_TEST so that missing tools fail instead of skipping.
+  skip:
+    !TOOLS && process.env.INSIGNIA_REQUIRE_PG_TOOLS_TEST !== '1'
+      ? 'Set BACKUP_PG_TOOLS to existing PostgreSQL18 tools for owned-cluster qualification'
+      : false,
 }, async (t) => {
   const tools = text(TOOLS),
     directory = mkdtempSync(join(tmpdir(), 'insignia-restore-pg-')),
@@ -86,7 +90,7 @@ test('real populated dump restores atomically with erasure/expiry replay, unchan
       '-l',
       join(directory, 'postgres.log'),
       '-o',
-      `-k ${socket} -h '' -p 5432`,
+      `-k ${socket} -h '' -p 5432 -F`, // -F: no fsync, the cluster is thrown away
       '-w',
       'start',
     ]);
@@ -343,9 +347,22 @@ test('real populated dump restores atomically with erasure/expiry replay, unchan
       PRIVACY_RESTORE_TEST_URL: restoreSource,
       PRIVACY_PG_TOOLS: tools,
     });
-    run([join(root, 'packages/database/node_modules/.bin/vitest'), 'run', 'test/privacy-restore.test.ts'], {
-      cwd: join(root, 'packages/database'),
-    });
+    const report = join(directory, 'privacy-restore.json');
+    run(
+      [
+        join(root, 'packages/database/node_modules/.bin/vitest'),
+        'run',
+        'test/privacy-restore.test.ts',
+        '--reporter=default',
+        '--reporter=json',
+        '--outputFile.json',
+        report,
+      ],
+      { cwd: join(root, 'packages/database') },
+    );
+    const { numTotalTests, numPassedTests } = record(JSON.parse(readFileSync(report, 'utf8')));
+    assert(Number(numTotalTests) > 0 && numPassedTests === numTotalTests, 'Every privacy restore test must run');
+    t.diagnostic(`privacy-restore.test.ts: ${numPassedTests} of ${numTotalTests} tests passed, none skipped`);
     delete env.DATABASE_URL;
     run([join(tools, 'createdb'), '--template', 'privacy_restore_source', 'insignia_recovery_expiry_fixture']);
     env.PGDATABASE = 'insignia_recovery_expiry_fixture';

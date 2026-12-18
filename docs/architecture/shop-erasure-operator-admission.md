@@ -124,7 +124,8 @@ node test-fixtures/shop-erasure-operator/rehearse.mts
 
 The runner builds the worker dependency closure, holds
 `~/tmp/insignia-1032-db.lock`, and starts a fresh private SCRAM cluster. It
-installs the ordinary schema and queue 48, checks the exact migration ledger
+installs the ordinary schema and queue 48, checks the exact
+[reviewed migration ledger](../../test-fixtures/shop-erasure-operator/reviewed-ledger.mts)
 before and after applying the fixture, and fails if any operator test is
 skipped. A failed operation or expiry rolls back inside the transaction. The
 launcher removes the disposable cluster when the rehearsal ends.

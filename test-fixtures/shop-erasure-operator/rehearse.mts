@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { Client } from 'pg';
 import { fixtureOwnerConnection } from './connection.mts';
 import { createRestoreScratch, validateRestoreScratch } from './restore-scratch.mts';
+import { requireReviewedLedger } from './reviewed-ledger.mts';
 
 const root = resolve(import.meta.dirname, '../..');
 const launcher = join(root, 'scripts/database/isolated.mts');
@@ -37,13 +38,7 @@ async function rehearseInOwnedCluster(scratch: string, restoreScratch?: string) 
     );
     assert.equal(local.rows[0]?.fresh, true, 'Fresh isolated PostgreSQL18 database required');
 
-    const migrationFiles = await readdir(join(root, 'packages/database/migrations'));
-    const expected = migrationFiles
-      .filter((file) => file.endsWith('.sql'))
-      .sort()
-      .map((file) => file.slice(0, 14));
-    assert.equal(expected.length, 87);
-    assert.equal(expected.at(-1), '20261215000300');
+    const expected = requireReviewedLedger();
 
     run('corepack', ['pnpm', 'db:migrate']);
     run(process.execPath, [join(root, 'scripts/database/install-queue.mts')], {
@@ -105,6 +100,7 @@ async function rehearseInOwnedCluster(scratch: string, restoreScratch?: string) 
 }
 
 async function rehearse(restoreOnly: boolean) {
+  requireReviewedLedger(); // before the build and the cluster
   run('corepack', ['pnpm', '--workspace-concurrency=1', '--filter', '@insignia/worker...', 'build']);
   let directory: string | undefined;
   let directoryIdentity: Awaited<ReturnType<typeof lstat>> | undefined;
