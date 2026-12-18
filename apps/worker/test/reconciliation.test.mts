@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
-import type { RuntimeEvent, RuntimeLogDetails } from '@insignia/observability';
+import type { RuntimeErrorClass, RuntimeEvent, RuntimeLogDetails } from '@insignia/observability';
 import { createObservability } from '@insignia/observability';
+import { createHeldRowReporter } from '../dist/held-rows.js';
 import { createWorkerReconciliation } from '../dist/reconciliation.js';
 import type { PgBossRuntime } from '../dist/runtime.js';
 import { durableCoreFixture } from './support/durable-core-fixture.mts';
@@ -594,8 +595,9 @@ test('every class reconciliation reports reaches the operator through the real l
 
 // Held rows stay held for hours or days: one error line per class per minute (about 4,300 a day in
 // production) says nothing new. A class logs when it appears, when its count changes, at most hourly
-// while it is unchanged, and once at info when it clears; the failure counter still counts every pass.
-test('held-row errors log on change and at most hourly while unchanged; the failure metric counts every pass', async () => {
+// while it is unchanged (the two privacy holds: daily at warn, #1032), and once at info when it clears;
+// the failure counter still counts every pass.
+test('held-row errors log on change and repeat sparingly while unchanged; the failure metric counts every pass', async () => {
   const input = fixture();
   let now = Date.parse('2026-11-24T00:00:00Z');
   input.clock = () => new Date(now);
@@ -614,7 +616,9 @@ test('held-row errors log on change and at most hourly while unchanged; the fail
       info(event, metadata) {
         if (event.startsWith('queue_job')) lines.push(['info', event, metadata?.errorClass, metadata?.count]);
       },
-      warn() {},
+      warn(event, metadata) {
+        if (event.startsWith('queue_job')) lines.push(['warn', event, metadata?.errorClass, metadata?.count]);
+      },
       error(event, metadata) {
         if (event.startsWith('queue_job')) lines.push(['error', event, metadata?.errorClass, metadata?.count]);
       },
@@ -655,7 +659,13 @@ test('held-row errors log on change and at most hourly while unchanged; the fail
   // Unchanged counts: silent for the rest of the hour, while the metric keeps counting.
   for (let minute = 1; minute < 60; minute++) assert.deepEqual(await pass(), [], `minute ${minute}`);
   assert.equal(failures, 3 * 60);
-  assert.deepEqual(await pass(), first, 'repeated after an hour');
+  assert.deepEqual(await pass(), first.slice(1, 3), 'after an hour the privacy holds stay quiet');
+  assert.deepEqual(await pass(23 * 60), [
+    ['warn', 'queue_job_rejected', 'ShopPrivacyAuthorityRequired', 3],
+    ['error', 'queue_job_rejected', 'PrivacyRetentionBlocked', 2],
+    ['error', 'queue_job_rejected', 'UninstallRecoveryUnresolved', 1],
+    ['warn', 'queue_job_rejected', 'SHOP_PRIVACY_DEPENDENCY_PENDING', 1],
+  ]);
   // A changed count logs at once; the others stay quiet.
   held = 5;
   assert.deepEqual(await pass(), [['error', 'queue_job_rejected', 'PrivacyRetentionBlocked', 5]]);
@@ -674,6 +684,45 @@ test('held-row errors log on change and at most hourly while unchanged; the fail
   held = 5;
   assert.deepEqual(await pass(), [['error', 'queue_job_rejected', 'PrivacyRetentionBlocked', 5]]);
   await maintenance.stop();
+});
+
+/** One reporter on a fake clock; `at(hour, count)` returns what that report logged. */
+function heldRowLines(errorClass: RuntimeErrorClass) {
+  let now = 0;
+  const lines: [string, unknown][] = [];
+  const log = (level: string) => (_event: RuntimeEvent, details?: RuntimeLogDetails) => {
+    lines.push([level, details?.count]);
+  };
+  const logger = { error: log('error'), warn: log('warn'), info: log('info') };
+  const reporter = createHeldRowReporter(() => now);
+  return (hour: number, count: number) => {
+    now = hour * 3_600_000;
+    lines.length = 0;
+    reporter.report(logger, errorClass, count);
+    return [...lines];
+  };
+}
+
+test('an unchanged privacy hold repeats once a day at warn; appearing or changing stays an error', () => {
+  for (const errorClass of ['ShopPrivacyAuthorityRequired', 'SHOP_PRIVACY_DEPENDENCY_PENDING'] as const) {
+    const at = heldRowLines(errorClass);
+    assert.deepEqual(at(0, 3), [['error', 3]], errorClass);
+    assert.deepEqual(at(1, 3), [], errorClass);
+    assert.deepEqual(at(23, 3), [], errorClass);
+    assert.deepEqual(at(24, 3), [['warn', 3]], errorClass);
+    assert.deepEqual(at(47, 3), [], errorClass);
+    assert.deepEqual(at(48, 3), [['warn', 3]], errorClass);
+    assert.deepEqual(at(49, 2), [['error', 2]], errorClass);
+    assert.deepEqual(at(50, 0), [['info', undefined]], errorClass);
+    assert.deepEqual(at(51, 2), [['error', 2]], errorClass);
+    // A restarted worker has no memory of the hold.
+    assert.deepEqual(heldRowLines(errorClass)(52, 2), [['error', 2]], errorClass);
+  }
+});
+
+test('an unchanged count of any other held class still repeats hourly at error', () => {
+  const at = heldRowLines('PrivacyRetentionBlocked');
+  for (const hour of [0, 1, 2, 24]) assert.deepEqual(at(hour, 2), [['error', 2]], `hour ${hour}`);
 });
 
 test('a cleared held-row class is a known runtime event for the real logger', () => {

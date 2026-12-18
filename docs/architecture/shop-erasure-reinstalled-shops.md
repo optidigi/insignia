@@ -166,7 +166,7 @@ both reference the same request as the shop's only receipt. The retention record
 time (`method_catalog` 0); the other three still hold 2 rows each.
 
 `uninstall_privacy_status()` reports `unrecoveredBlockedReceiptCount` 3, not 6: it treats any fence
-as coverage, so the three shops with a non-qualifying generation-2 fence are invisible to the hourly
+as coverage, so the three shops with a non-qualifying generation-2 fence are invisible to the
 `ShopPrivacyAuthorityRequired` alert.
 
 Routing still held: `0cb4bd8b` and `1a5e8f58` each keep one pending generic `app/uninstalled`
@@ -219,7 +219,7 @@ for generation *N* ≥ 2 is allowed when all of these hold:
 
 Liveness: if the callback for *N* arrives only after the request (reversed order), or never, the
 receipt stays held. That hold remains visible: `uninstall_privacy_status()` keeps counting the
-receipt in `unrecoveredBlockedReceiptCount`, which drives the hourly `ShopPrivacyAuthorityRequired`
+receipt in `unrecoveredBlockedReceiptCount`, which drives the `ShopPrivacyAuthorityRequired`
 alert. The operator fallback for such a hold is design C (§5C), decided per case.
 
 Predecessor generations of the same shop that are inactive and have their own uninstall proof
@@ -266,7 +266,7 @@ Changes:
     admit a fence backed by a matching successor decision. Keep the generation-1 branches
     unchanged.
   - `uninstall_privacy_status()`: count a generation as covered only when it is a finalization
-    target, not when any fence exists, so a non-qualifying fence stays visible to the hourly
+    target, not when any fence exists, so a non-qualifying fence stays visible to the
     `ShopPrivacyAuthorityRequired` alert.
   - Update the finalizer's identity-compaction step to tokenise `external_installation_id` in the
     new table together with `installation_generations` (the view compares them).
