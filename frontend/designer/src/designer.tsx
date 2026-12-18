@@ -1,7 +1,7 @@
 import { ARTWORK_UPLOAD_ACCEPT } from '@insignia/contracts';
 import type { SupportedLanguage } from '@insignia/ui-localization/core';
 import { selectedLanguagePreference } from '@insignia/ui-localization/core';
-import type { CustomerWordingOverlay } from '@insignia/ui-localization/customer';
+import { type CustomerWordingOverlay, customerMessage } from '@insignia/ui-localization/customer';
 import type { ComponentChildren, TargetedDragEvent, TargetedEvent } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { ColorPicker } from './color-picker';
@@ -158,6 +158,29 @@ function wrapTab(event: KeyboardEvent, root: HTMLElement) {
   }
 }
 
+/** What the reducer may accept, derived from the host's current configuration. */
+function designerRules(config: ProductConfig): DesignerState['rules'] {
+  return {
+    positions: config.positions,
+    ...(config.productionOptions
+      ? {
+          productionOptions: config.productionOptions.map((option) => ({
+            id: option.id,
+            valueIds: option.values.map((value) => value.id),
+          })),
+        }
+      : {}),
+    colorIds: config.colors.map((entry) => entry.id),
+    sizeIds: config.sizes.map((entry) => entry.id),
+    availableSizes: Object.fromEntries(config.colors.map((entry) => [entry.id, entry.availableSizeIds])),
+    ...(config.variantMatrix ? { variantMatrix: config.variantMatrix } : {}),
+    maxQuantity: config.maxQuantity,
+    deferablePositions: config.positions
+      .filter((entry) => entry.artworkLater ?? config.artworkLater)
+      .map((entry) => entry.id),
+  };
+}
+
 export function Designer(props: DesignerProps) {
   const language = useCustomerLanguage({
     hostLocale: props.locale,
@@ -261,28 +284,13 @@ function DesignerSession({
   const firstColor = colors[0];
   const firstView = views[0];
   if (!firstPosition || !firstColor || !firstView) throw new Error('product-options-empty');
-  const [workflow, dispatch] = useReducer<DesignerState, DesignerEvent, CreateDesignerStateInput>(
-    designerReducer,
+  // The configuration owns availability: each quote preparation refreshes it, so the rules are never kept from mount.
+  const rules = useMemo(() => designerRules(sourceConfig), [sourceConfig]);
+  const withRules = (state: DesignerState) => (state.rules === rules ? state : { ...state, rules });
+  const [reduced, dispatch] = useReducer<DesignerState, DesignerEvent, CreateDesignerStateInput>(
+    (state, event) => designerReducer(withRules(state), event),
     {
-      rules: {
-        positions,
-        ...(config.productionOptions
-          ? {
-              productionOptions: config.productionOptions.map((option) => ({
-                id: option.id,
-                valueIds: option.values.map((value) => value.id),
-              })),
-            }
-          : {}),
-        colorIds: colors.map((entry) => entry.id),
-        sizeIds: sizes.map((entry) => entry.id),
-        availableSizes: Object.fromEntries(colors.map((entry) => [entry.id, entry.availableSizeIds])),
-        ...(config.variantMatrix ? { variantMatrix: config.variantMatrix } : {}),
-        maxQuantity: config.maxQuantity,
-        deferablePositions: positions
-          .filter((entry) => entry.artworkLater ?? config.artworkLater)
-          .map((entry) => entry.id),
-      },
+      rules,
       view: accordionExample ? firstPosition.view : firstView.id,
       color: firstColor.id,
       prints: initialPrints,
@@ -298,6 +306,7 @@ function DesignerSession({
     },
     createDesignerState,
   );
+  const workflow = useMemo(() => withRules(reduced), [reduced, rules]);
   const {
     step,
     view,
@@ -1168,9 +1177,23 @@ function DesignerSession({
     window.requestAnimationFrame(() => panelRef.current?.focus());
   }
   const unappliedDraft = hasUnappliedDraft(workflow);
+  const footerBusy = workflow.commit.kind === 'pending' || (step === 2 && workflow.commit.kind === 'preparing');
+  // A failed review or Add to cart: its copy and the one action that helps come from its cause (#335, #337). A chosen
+  // size that sold out since can only be changed: reviewing or adding the same selection again cannot succeed.
+  const failureView =
+    step === 2 && hasUnavailableQuantities && (!editing || unappliedDraft) && !footerBusy
+      ? {
+          message: customerMessage('customer:validation.removeUnavailableSelections'),
+          detail: undefined,
+          action: 'edit-quantities' as const,
+          waiting: false,
+        }
+      : workflow.commit.kind === 'failed'
+        ? commitFailureView(workflow.commit, formatLocale)
+        : undefined;
   const quoteStatus =
     ports.review && (!editing || unappliedDraft) && (!runtime.prepared || quoteReview?.totalMinor === undefined)
-      ? workflow.commit.kind === 'failed'
+      ? failureView
         ? 'unavailable'
         : quoteExpired
           ? quoteReview?.totalMinor === undefined
@@ -1178,10 +1201,7 @@ function DesignerSession({
             : undefined
           : 'loading'
       : undefined;
-  const footerBusy = workflow.commit.kind === 'pending' || (step === 2 && workflow.commit.kind === 'preparing');
   const quoteBreakdown = step === 2 && !quoteStatus ? quoteReviewBreakdown(quoteReview) : undefined;
-  // A failed review or Add to cart: its copy and the one action that helps come from its cause (#335, #337).
-  const failureView = workflow.commit.kind === 'failed' ? commitFailureView(workflow.commit, formatLocale) : undefined;
   // The add/update action Review offers; after a failed add, Retry repeats it.
   const addLabel = editing
     ? unappliedDraft
@@ -2244,7 +2264,7 @@ function DesignerSession({
                             (!editing || unappliedDraft) &&
                             !runtime.prepared &&
                             !quoteExpired &&
-                            workflow.commit.kind !== 'failed') ||
+                            !failureView) ||
                           (step === 1 && !quantitiesLayout.cells.some((cell) => cell.available)) ||
                           // Retry waits for the server's Retry-After; the runtime's timer releases it.
                           (step === 2 && !!failureView?.waiting)
