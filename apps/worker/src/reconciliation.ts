@@ -33,7 +33,7 @@ export function createWorkerReconciliation(input: {
   let stopped = false;
   const clock = input.clock ?? (() => new Date());
   const signingKeys = input.signingKeys ?? input.core.signingKeys;
-  // Held rows repeat every pass: one line per class when it appears, changes or clears, else hourly.
+  // Held rows repeat every pass: one line per class when it appears, changes or clears, else hourly or daily.
   const held = createHeldRowReporter(() => clock().getTime());
   const reportFailure = createWorkerFailureReporter({
     core: input.core,
