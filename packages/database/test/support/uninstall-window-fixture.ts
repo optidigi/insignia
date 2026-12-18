@@ -190,6 +190,35 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
     return at;
   }
 
+  /**
+   * Three inactive generations, each uninstalled with a private proof. The request sits between generation 3's
+   * generic and private callbacks; `middleGeneric: false` leaves generation 2 without its own generic callback.
+   */
+  async function threeGenerations(middleGeneric = true): Promise<WindowCase> {
+    const shop = await createShop();
+    await seedShared(shop);
+    const times: [id: string, offset: string][] = [];
+    times.push([await receive(shop, 'app/uninstalled'), '-72 hours -143 milliseconds']);
+    times.push([await privateUninstall(shop, 1), '-72 hours']);
+    await reinstall(shop, 2);
+    if (middleGeneric) times.push([await receive(shop, 'app/uninstalled'), '-24 hours -143 milliseconds']);
+    times.push([await privateUninstall(shop, 2), '-24 hours']);
+    await reinstall(shop, 3);
+    await credential(shop, 3);
+    const generic = await receive(shop, 'app/uninstalled');
+    const request = await redact(shop);
+    const uninstall = await privateUninstall(shop, 3);
+    times.push([generic, '-143 milliseconds'], [request, '0'], [uninstall, '120 milliseconds']);
+    const { at } = (await sql<{ at: string }>`SELECT (clock_timestamp()-interval '49 hours')::text AS at`.execute(db))
+      .rows[0]!;
+    for (const [id, offset] of times) await collect(id, await shift(at, offset));
+    await sql`UPDATE installation_generations SET
+        activated_at=${at}::timestamptz-CASE generation WHEN 1 THEN interval '96 hours' WHEN 2 THEN interval '72 hours' ELSE interval '24 hours' END,
+        deactivated_at=${at}::timestamptz+CASE generation WHEN 1 THEN interval '-72 hours' WHEN 2 THEN interval '-24 hours' ELSE interval '120 milliseconds' END
+      WHERE shop_id=${shop.shopId}`.execute(db);
+    return { shop, request, generic, uninstall };
+  }
+
   const count = async (table: string, shopId: string) =>
     Number(
       (
@@ -255,6 +284,7 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
     redact,
     reinstall,
     shift,
+    threeGenerations,
     window,
   };
 }

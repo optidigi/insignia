@@ -1,4 +1,4 @@
--- Restarts automatic shop erasure after pause.sql (README.md in this directory). Schema owner; needs the owner's go:
+-- Restarts the erasure recovery and finalizer that pause.sql stopped (README.md in this directory). Schema owner; needs the owner's go:
 -- every shop the preflight selects is erased from the worker's next pass, which runs every 30 seconds.
 \set ON_ERROR_STOP 1
 BEGIN;

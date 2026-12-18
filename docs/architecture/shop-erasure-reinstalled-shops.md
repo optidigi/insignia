@@ -306,9 +306,11 @@ look like *N*'s. Shopify sends one generic delivery per uninstall, and a retry r
 once each earlier generation has its own, the one counted for *N* is *N*'s. If any is missing, the request
 stays held. This is stricter than the owner's wording, on purpose.
 
-**What is not proven.** No stored flag says "HMAC verified"; that only the verified ingress can write these
-rows is the proof. The topic header is outside the HMAC as well; the shop-object body and the exact private
-proof, still mandatory within 5 minutes, back it up.
+**What is not proven.** No stored flag says "HMAC verified". Only the verified ingress code writes these
+rows, but the database does not enforce that: the web role stores receipts and may call the function, so it
+could technically produce a row for a made-up receipt. The worker cannot. The topic header is outside
+the HMAC as well; the shop-object body and the exact private proof, still mandatory within 5 minutes,
+back it up.
 
 ### B. Erase on uninstall age, not on the request
 

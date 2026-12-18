@@ -1419,6 +1419,33 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
           "SELECT public.shop_redact_follows_uninstall('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','missing',2)",
         ])
           await expect(runtime.query(query)).rejects.toMatchObject({ code: '42501' });
+      // Migration 88 counts these rows before it erases a shop. Only the intake's own function may add one.
+      for (const runtime of [web, purchaseWorker, inspectionWorker])
+        for (const query of [
+          'INSERT INTO generic_uninstall_scopes DEFAULT VALUES',
+          'UPDATE generic_uninstall_scopes SET generation_ceiling=generation_ceiling WHERE false',
+          'DELETE FROM generic_uninstall_scopes WHERE false',
+          'TRUNCATE generic_uninstall_scopes CASCADE',
+        ])
+          await expect(runtime.query(query)).rejects.toMatchObject({ code: '42501' });
+      for (const runtime of [purchaseWorker, inspectionWorker])
+        await expect(
+          runtime.query("SELECT public.snapshot_generic_uninstall_scope('00000000-0000-0000-0000-000000000000')"),
+        ).rejects.toMatchObject({ code: '42501' });
+      expect(
+        (
+          await owner.query(`SELECT r.rolname,has_function_privilege(r.oid,f.oid,'EXECUTE') AS snapshot,
+              has_table_privilege(r.oid,t.oid,'INSERT,UPDATE,DELETE,TRUNCATE')
+                OR has_any_column_privilege(r.oid,t.oid,'INSERT,UPDATE') AS writes
+            FROM pg_roles r, pg_class t, pg_proc f
+            WHERE t.oid='public.generic_uninstall_scopes'::regclass
+              AND f.oid='public.snapshot_generic_uninstall_scope(uuid)'::regprocedure
+              AND NOT r.rolsuper AND r.rolname !~ '^pg_' AND r.oid<>t.relowner
+              AND (has_function_privilege(r.oid,f.oid,'EXECUTE')
+                OR has_table_privilege(r.oid,t.oid,'INSERT,UPDATE,DELETE,TRUNCATE')
+                OR has_any_column_privilege(r.oid,t.oid,'INSERT,UPDATE'))`)
+        ).rows,
+      ).toEqual([{ rolname: login, snapshot: true, writes: false }]);
       for (const runtime of [web, purchaseWorker])
         for (const query of [
           'UPDATE uninstall_destinations SET shop_id=shop_id WHERE false',

@@ -13,7 +13,13 @@ import { exportErasureExclusions, importErasureExclusions } from '../../../scrip
 import { createDatabase, type Database } from '../src/client/database.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createUninstallPrivacyRepository } from '../src/repositories/uninstall-privacy.js';
-import { erasedRows, seededRows, uninstallWindowFixture, type WindowCase } from './support/uninstall-window-fixture.js';
+import {
+  erasedRows,
+  seededRows,
+  uninstallWindowFixture,
+  type WindowCase,
+  type WindowShop,
+} from './support/uninstall-window-fixture.js';
 
 /**
  * The migration 88 runbook (deployment/m5-runtime/privacy-uninstall-window/README.md) on synthetic data, with the
@@ -43,7 +49,7 @@ function psql(input: string, database = name) {
 }
 const file = (path: string) => psql(readFileSync(join(runbook, path), 'utf8'));
 const guarded = (dryRun = false, database = name) =>
-  psql(guardedMigrationSql(migrations, { ...before, dryRun }).sql, database);
+  psql(guardedMigrationSql(migrations, { ...before, dryRun, allowManual: true }).sql, database);
 const previousRule = () => psql(execFileSync('sh', [join(runbook, 'previous-rule.sh')], { encoding: 'utf8' }));
 /** A report's `a|b|n` lines as a map. */
 const report = (path = 'preflight.sql') =>
@@ -63,6 +69,7 @@ let f: ReturnType<typeof uninstallWindowFixture>;
 let selected: WindowCase;
 let held: WindowCase[];
 let other: string;
+let first: { shop: WindowShop; request: string };
 let identifiers: string[];
 const created: string[] = [];
 
@@ -96,7 +103,20 @@ beforeAll(async () => {
   );
   f = uninstallWindowFixture(db);
   selected = await f.window();
-  held = [await f.window({}, { generic: null }), await f.window({ uninstall: '5 minutes 1 microsecond' })];
+  held = [
+    await f.window({}, { generic: null }),
+    await f.window({ uninstall: '5 minutes 1 microsecond' }),
+    // Only the first of these two is selected once its 48 hours are over.
+    await f.window({ inactiveHours: 47 }),
+    await f.window({ inactiveHours: 47 }, { generic: null }),
+  ];
+  // Uninstalled in its first installation, with a shop/redact the worker has not processed yet.
+  const shop = await f.createShop();
+  await owner.query("INSERT INTO method_catalog(shop_id,method_id,name) VALUES($1,gen_random_uuid(),'First')", [
+    shop.shopId,
+  ]);
+  await f.privateUninstall(shop, 1);
+  first = { shop, request: await f.receive(shop, 'shop/redact') };
   // A second, active tenant that must stay untouched.
   other = (await f.createShop()).shopId;
   await f.credential({ shopId: other, shopDomain: '', shopifyShopId: '' }, 1);
@@ -123,9 +143,11 @@ afterAll(async () => {
 const isHeld = {
   'verdict|SELECTED_BY_CURRENT_RULE': '0',
   'verdict|SELECTED_BY_NEW_RULE': '1',
-  'verdict|HELD': '2',
-  'held|GENERIC_UNINSTALL_MISSING': '1',
+  'verdict|HELD': '4',
+  'held|GENERIC_UNINSTALL_MISSING': '2',
+  'held|GRACE_NOT_ELAPSED': '2',
   'held|PRIVATE_PROOF_TOO_LATE': '1',
+  'held_only|GRACE_NOT_ELAPSED': '1',
   'selected|shops': '1',
   'selected|latest_generation': '1',
   'selected|earlier_generation_ready': '1',
@@ -160,10 +182,11 @@ rehearse('1. the shipped rule holds the case and the preflight names it on ledge
   expect(lines).not.toHaveProperty('rule_agrees');
 });
 
-rehearse('2. the pause stops the worker, and the dry run changes nothing', async () => {
+rehearse('2. the pause stops recovery and the finalizer, and the dry run changes nothing', async () => {
   execFileSync(join(tools!, 'pg_dump'), ['-Fc', '-f', join(directory, 'before.dump'), '-d', address(name)]);
   expect(file('pause.sql')).toContain('running_erasure|0');
   const shipped = await functions();
+  expect(() => guardedMigrationSql(migrations, before)).toThrow('is marked insignia:manual-apply');
   expect(guarded(true)).toContain(`87|${last}`);
   expect(await functions()).toEqual(shipped);
 });
@@ -178,10 +201,34 @@ rehearse('3. the guarded apply selects exactly that case, and the previous rule 
   expect(() => guarded()).toThrow('ledger guard');
 });
 
-rehearse('4. nothing is erased while paused', async () => {
+rehearse('4. the selected case is not erased while paused', async () => {
   await expect(recover()).rejects.toThrow('permission denied');
   expect(await createCustomerPrivacyRepository(worker).finalizePendingShops()).toEqual({});
   expect(await f.merchantRows(selected.shop.shopId)).toEqual(seededRows);
+});
+
+rehearse('4b. the pause does not stop direct staging for a shop uninstalled in its first installation', async () => {
+  const client = await owner.connect();
+  try {
+    await client.query('BEGIN'); // rolled back: the later steps do not include this shop
+    // The grant production gives in scripts/privacy/runtime-grants.sql.
+    await client.query(
+      'GRANT EXECUTE ON FUNCTION public.process_customer_privacy_inbox(uuid) TO insignia_queue_consume',
+    );
+    await client.query('SET LOCAL ROLE insignia_worker');
+    const staged = await client.query('SELECT public.process_customer_privacy_inbox($1) AS result', [first.request]);
+    expect(staged.rows[0].result).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+    await client.query('RESET ROLE');
+    const left = await client.query(
+      `SELECT (SELECT count(*)::int FROM shop_privacy_fences WHERE shop_id=$1) AS fences,
+        (SELECT count(*)::int FROM method_catalog WHERE shop_id=$1) AS methods`,
+      [first.shop.shopId],
+    );
+    expect(left.rows).toEqual([{ fences: 1, methods: 0 }]);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
 });
 
 rehearse('5. after the resume one pass decides one shop and the finalizer drains both generations', async () => {
@@ -225,7 +272,8 @@ rehearse('5. after the resume one pass decides one shop and the finalizer drains
   expect(await otherRows()).toEqual(others);
   expect(report()).toMatchObject({
     'verdict|SELECTED_BY_NEW_RULE': '0',
-    'verdict|HELD': '2',
+    'verdict|HELD': '4',
+    'held_only|GRACE_NOT_ELAPSED': '1',
     'selected|shops': '0',
     rule_agrees: 'true',
   });

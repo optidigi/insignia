@@ -1,3 +1,6 @@
+-- insignia:manual-apply once this commits, the running worker's next pass (every 30 seconds) irreversibly erases each
+-- shop the rule selects. Staging and production each need the owner's go and the steps in
+-- deployment/m5-runtime/privacy-uninstall-window/README.md.
 -- migrate:up
 -- Owner decision, 18 December 2026 (#1032, docs/delivery/shop-erasure-operator-decision.md).
 -- Shopify can deliver the generic app/uninstalled, then shop/redact, then the
@@ -9,11 +12,16 @@
 --  2. it followed the request by at most 5 minutes, and this installation's
 --     generic uninstall had already been collected by then.
 -- The private proof stays mandatory. A generic receipt never grants anything by
--- itself, and it names a shop, not an installation. What places it is stored by
--- snapshot_generic_uninstall_scope: an immutable row that exists only for an
--- authenticated app/uninstalled whose signed body carries this shop's ID, with
--- the generation that was current on arrival. That row, the inbox row it
--- references and its collection time outlive payload, fact and routing expiry.
+-- itself, and it names a shop, not an installation. What places it is the
+-- immutable row that snapshot_generic_uninstall_scope stores for a retained
+-- app/uninstalled whose body carries this shop's ID, with the generation that
+-- was current on arrival. That row, the inbox row it references and its
+-- collection time outlive payload, fact and routing expiry.
+-- What that row guarantees: in the application only the webhook intake writes
+-- it, after its HMAC check. The database does not check the HMAC, so the web
+-- role, which stores receipts and may call that function, could technically
+-- produce one for a made-up receipt. The worker cannot write one, and a trigger
+-- refuses every change. The exact private proof stays mandatory either way.
 -- "Current on arrival" alone would accept a late retry from an earlier
 -- installation. Each uninstall has one generic delivery and retries reuse its
 -- ID, so every generation up to this one must have its own: then none of the

@@ -183,6 +183,28 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
       });
     });
 
+    describe('with three installations', () => {
+      it('erases all three when each has its own generic uninstall', async () => {
+        const w = await fx.threeGenerations();
+        await recoverPending();
+        expect(await fx.decisions(w.shop.shopId)).toEqual(['2', '3']); // generation 1 has its own recovery record
+        expect(await fx.drain(w.shop.shopId, [3, 2, 1])).toEqual(['drained', 'drained', 'drained']);
+        expect(await fx.drained(w.shop.shopId)).toEqual(['1', '2', '3']);
+        expect(await fx.merchantRows(w.shop.shopId)).toEqual(erasedRows);
+      });
+
+      it('holds the third when only the middle one has no generic uninstall', async () => {
+        const w = await fx.threeGenerations(false);
+        await recoverPending();
+        expect(skipped.filter((message) => message.includes(w.request))).toEqual([]);
+        await expect(recoverExact(w)).rejects.toThrow('privacy receipt predates the exact uninstall');
+        // Generation 2 qualifies by itself: its private proof precedes the request.
+        expect(await fx.decisions(w.shop.shopId)).toEqual(['2']);
+        expect(await fx.finalize(w.shop.shopId, 3)).toBe('no_authority');
+        expect(await fx.merchantRows(w.shop.shopId)).toEqual(seededRows);
+      });
+    });
+
     it('holds while the installation is active or its provider identity changed', async () => {
       const active = await fx.window();
       await sql`UPDATE installation_generations SET deactivated_at=NULL

@@ -67,6 +67,8 @@ SELECT 'rule_installed|'||:'installed'::boolean;
 SELECT 'verdict|'||v||'|'||(SELECT count(*) FROM jsonb_to_recordset(:'undecided'::jsonb) AS u(privacy_id uuid,uninstall_id uuid,shop text,gen bigint,is_current boolean,reasons text[],verdict text) WHERE u.verdict=v)
 FROM unnest(ARRAY['SELECTED_BY_CURRENT_RULE','SELECTED_BY_NEW_RULE','HELD']) v;
 SELECT 'held|'||reason||'|'||count(*) FROM jsonb_to_recordset(:'undecided'::jsonb) AS u(privacy_id uuid,uninstall_id uuid,shop text,gen bigint,is_current boolean,reasons text[],verdict text), unnest(u.reasons) reason GROUP BY reason ORDER BY reason;
+-- Cases that only wait for the 48 hours: the worker selects each one when they are over.
+SELECT 'held_only|GRACE_NOT_ELAPSED|'||count(*) FROM jsonb_to_recordset(:'undecided'::jsonb) AS u(privacy_id uuid,uninstall_id uuid,shop text,gen bigint,is_current boolean,reasons text[],verdict text) WHERE u.reasons=ARRAY['GRACE_NOT_ELAPSED'];
 -- Shared settings are erased only when the selected generation is still the shop's latest.
 SELECT 'selected|shops|'||count(DISTINCT shop)||E'\nselected|latest_generation|'||count(*) FILTER (WHERE is_current)
 FROM jsonb_to_recordset(:'undecided'::jsonb) AS u(privacy_id uuid,uninstall_id uuid,shop text,gen bigint,is_current boolean,reasons text[],verdict text) WHERE verdict<>'HELD';

@@ -2,9 +2,9 @@
 
 `20261218000100_shop_redact_uninstall_window.sql` lets automatic erasure accept a `shop/redact` collected up to 5 minutes before the exact private uninstall proof ([rule and evidence](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88), [owner decision](../../../docs/delivery/shop-erasure-operator-decision.md)). It replaces two functions and adds one. It writes no rows and changes no grants.
 
-**The commit itself starts erasure.** The worker runs recovery every 30 seconds. Its first pass after the commit decides every case the rule selects and writes a fence, and the fence deletes rows in that same transaction. Pause first.
+**The commit itself starts erasure.** The worker runs recovery every 30 seconds. Its first pass after the commit decides every case the rule selects and writes a fence, and the fence deletes rows in that same transaction. Pause first. The file is therefore marked `-- insignia:manual-apply`: the automatic staging deploy refuses it, and `migrate` needs `--allow-manual`.
 
-**Owner's go is needed four times:** pause (step 3), migration (step 5), erasure (step 7), and deleting or keeping each backup copy (step 2). Nothing here has been run on staging or production.
+**Owner's go is needed four times on production:** pause (step 3), migration (step 5), erasure (step 7), and deleting or keeping each backup copy (step 2). [Staging](#staging) needs its own go. Nothing here has been run on staging or production.
 
 The commands use `migrate` from the [guarded schema owner section](../README.md#apply-a-migration-through-the-guarded-schema-owner), with `IMG` set to the merged commit's operations image and `DB=insignia-prod-db-1`, from a checkout of that commit:
 
@@ -22,6 +22,7 @@ owner() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -At -U insignia 
 - `verdict|SELECTED_BY_CURRENT_RULE|0`. Otherwise the shipped rule already has work to do: let it finish first.
 - `selected|latest_generation|1`, and every `selected|earlier_generation_…` line says `ready` or `drained`. `active` or `without_authority` means the drain could not finish.
 - The `rows|…` lines match the reviewed inventory of the case. An unexpected table or count means stop.
+- `held_only|GRACE_NOT_ELAPSED|0`. These cases wait only for their 48 hours, and the worker then erases each one without another check. If it is not `0`, the owner's go must cover them too.
 
 | `held` reason | Meaning |
 | --- | --- |
@@ -44,10 +45,17 @@ A backup taken before migration 88 needs 88 applied to the isolated restored cop
 
 `owner < pause.sql`. It revokes the worker's two grants and fails if any other role can still reach either function. Repeat its last query until it prints `running_erasure|0`.
 
-Pausing only the finalizer is not enough, because recovery already deletes rows when it writes the fence. While paused:
+Paused, for every shop:
 
-- All automatic shop erasure waits, for every shop. Customer requests and webhook intake continue.
-- The worker logs `UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE` on every pass, and generic uninstall accounting waits too.
+- **Recovery** (`recover_pending_uninstall_privacy`): no held `shop/redact` is decided, under the old rule or the new one. Pausing only the finalizer is not enough, because recovery already deletes rows when it writes the fence.
+- **The finalizer** (`finalize_pending_shop_privacy`): no fenced shop is drained further.
+
+Not paused:
+
+- **Direct staging of a new `shop/redact`.** When the worker processes one for a shop that is uninstalled in its first installation and has no open data request, it writes the fences at once, and they delete rows in that transaction. This is the shipped rule, not migration 88. The finalizer drains the rest after the resume.
+- Physical cleanup of artwork and previews, customer privacy requests, and webhook intake.
+
+While paused, the worker logs `UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE` on every pass, and generic uninstall accounting waits too.
 
 ## 4. Checkpoint and isolated rehearsal
 
@@ -55,8 +63,8 @@ Take the [checkpoint](../README.md#apply-a-migration-through-the-guarded-schema-
 
 ## 5. Guarded apply (production write)
 
-1. `migrate 87 20261215000300 --dry-run`. The row above `(1 row)` must still show `87 | 20261215000300`.
-2. `migrate 87 20261215000300`. The row above `(1 row)` must show `88 | 20261218000100`. Note the UTC time.
+1. `migrate 87 20261215000300 --allow-manual --dry-run`. The row above `(1 row)` must still show `87 | 20261215000300`.
+2. `migrate 87 20261215000300 --allow-manual`. The row above `(1 row)` must show `88 | 20261218000100`. Note the UTC time.
 
 Apply it before the new images start: their restore-exclusions tool refuses schema 87. Running images work with either schema and log the expected `schema_ledger_drift` line.
 
@@ -87,7 +95,7 @@ Possible only until the first erasure is decided under the new rule. Pause, then
 sh previous-rule.sh | owner
 ```
 
-It runs the migration's down block and returns the ledger to `87 | 20261215000300`. The database refuses with `shop erasure under the uninstall window has started` once a case was decided. Check with `preflight.sql`, then run `resume.sql`. Also revert the merge: later releases expect migration 88, and the next staging deploy would apply it again.
+It runs the migration's down block and returns the ledger to `87 | 20261215000300`. The database refuses with `shop erasure under the uninstall window has started` once a case was decided. Check with `preflight.sql`, then run `resume.sql`. Also revert the merge: later releases expect migration 88, and every staging deploy stops while it is pending.
 
 ## What cannot be undone
 
@@ -97,7 +105,13 @@ It runs the migration's down block and returns the ledger to `87 | 2026121500030
 
 ## Staging
 
-The first staging deploy after the merge applies the migration and starts erasure of any case it selects there. Run `preflight.sql` on staging before merging. If it selects a shop that must stay, pause staging first.
+**Applying it on staging also needs the owner's go**, because the staging worker erases what the rule selects there. The [standing permission](../../../docs/delivery/operating-model.md#effective-resource-scope) to finish marked migrations on staging does not cover this one.
+
+**Every staging deploy waits from the merge until 88 is applied there**, including deploys of later, unrelated commits: the deploy refuses the marked file and the old containers keep serving. So merge only when both the owner's go and the time of the staging apply are planned.
+
+1. Before the merge, with the owner's go to read staging and `DB=insignia-staging-db-1`, run `owner < preflight.sql` and give the owner the `SELECTED…` and `held_only|…` counts. If a selected shop must stay, do not merge.
+2. After the merge and the owner's go, set `IMG` to the merged commit's image and run steps 3 to 8 against staging. The expected counts are those of step 1 on staging, not the production ones.
+3. Rerun the stopped deploy ([staging steps](../README.md#release-channels)) after step 5 has applied the migration.
 
 ## Rehearsal
 
