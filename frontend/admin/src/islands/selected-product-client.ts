@@ -121,9 +121,12 @@ const PUBLICATION_CONTINUE_LIMIT_MS = 5 * 60_000;
 /** Local custody contains only the exact unresolved write intent, never an authoritative product draft. */
 export class SelectedProductReviewChanged extends Error {
   readonly view: ConfigView;
-  constructor(view: ConfigView) {
+  /** Someone else saved another draft over this page's save; otherwise the server changed inherited defaults. */
+  readonly draftReplaced: boolean;
+  constructor(view: ConfigView, draftReplaced = false) {
     super('Inherited defaults changed. Review the saved draft before publishing.');
     this.view = view;
+    this.draftReplaced = draftReplaced;
   }
 }
 
@@ -416,7 +419,7 @@ export function createSelectedProductClient(input: {
       const confirmed = await savedView(saved);
       if (confirmed.config?.draftVersion !== saved.draftVersion) {
         input.storage.removeItem(key());
-        throw new SelectedProductReviewChanged(confirmed);
+        throw new SelectedProductReviewChanged(confirmed, true);
       }
       const persisted = MerchantDraftSchema.parse(confirmed.config.draft).selectedSetup;
       const usedMethods = new Set(

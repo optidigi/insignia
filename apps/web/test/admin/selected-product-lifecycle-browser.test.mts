@@ -676,26 +676,34 @@ test('Retry of an unconfirmed save reports a draft someone else saved meanwhile'
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'My unconfirmed name');
 });
 
-test('Retry reports a draft someone else saved on top of this page’s own unconfirmed save', {
-  timeout: 30000,
-}, async (t) => {
-  const f = await fixture(t, { loseSaveReply: true });
-  let retried = false;
-  await f.page.route('**/api/admin/products/111/config', (route) => {
-    const method = route.request().method();
-    if (method === 'PUT' && f.mutations.length) retried = true; // Answered with this page's stored save, version 2.
-    if (method !== 'GET' || !retried) return route.fallback();
-    const view = f.view();
-    required(view.config).draftVersion = '3';
-    return route.fulfill({ json: view });
+for (const write of ['save', 'publish'] as const)
+  test(`Retry reports a draft someone else saved on top of this page’s own unconfirmed ${write}`, {
+    timeout: 30000,
+  }, async (t) => {
+    const f = await fixture(t, { loseSaveReply: true });
+    let retried = false;
+    await f.page.route('**/api/admin/products/111/config', (route) => {
+      const method = route.request().method();
+      if (method === 'PUT' && f.mutations.length) retried = true; // Answered with this page's stored save, version 2.
+      if (method !== 'GET' || !retried) return route.fallback();
+      const view = f.view();
+      required(view.config).draftVersion = '3';
+      return route.fulfill({ json: view });
+    });
+    await f.open();
+    await editName(f.page, 'Saved, then replaced');
+    if (write === 'save') await hostSave(f.page);
+    else {
+      const modal = await openPublication(f.page);
+      await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+      await f.page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
+      await f.page.keyboard.press('Escape');
+      await modal.waitFor({ state: 'hidden', timeout: 3000 });
+    }
+    await f.page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 5000 });
+    assert.equal(await f.page.getByText(nothingToRetryText).count(), 0);
   });
-  await f.open();
-  await editName(f.page, 'Saved, then replaced');
-  await hostSave(f.page);
-  await f.page.getByRole('button', { name: 'Retry', exact: true }).click();
-  await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 5000 });
-  assert.equal(await f.page.getByText(nothingToRetryText).count(), 0);
-});
 
 test('Retry of a first setup reports a draft someone else saved after the create', { timeout: 30000 }, async (t) => {
   const f = await fixture(t, { absent: true });

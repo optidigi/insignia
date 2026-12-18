@@ -566,8 +566,11 @@ function SelectedProductContainer({
       setFollowUntil(0);
       // As for a save: someone else's draft won, so say that instead of leaving the outcome unknown. A refused
       // publish is no such conflict: the draft was saved.
-      const saving = !publishing && !owned.reachedPublication();
-      setRemote(failedRemote(owned, error, saving && isDraftConflict(error) ? 'conflict' : 'failed'));
+      const conflict =
+        error instanceof SelectedProductReviewChanged
+          ? error.draftReplaced
+          : !publishing && !owned.reachedPublication() && isDraftConflict(error);
+      setRemote(failedRemote(owned, error, conflict ? 'conflict' : 'failed'));
     }
   }
   function isDraftConflict(error: unknown): boolean {
