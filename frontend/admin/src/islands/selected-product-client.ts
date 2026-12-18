@@ -185,6 +185,7 @@ export function createSelectedProductClient(input: {
   let busy = false;
   /** Writes started so far: a status read that one overtakes is discarded. */
   let writes = 0;
+  let publicationReached = false;
   let disposed = false;
   let unverified = false;
   /** The idempotency keys the running write has sent; null outside a write. */
@@ -444,6 +445,7 @@ export function createSelectedProductClient(input: {
     return continuePublication(value);
   }
   async function continuePublication(value: z.infer<typeof custodySchema>) {
+    publicationReached = true;
     if (current?.config && isMerchantPublicationOperatorBlocked(current.config.publication.state))
       throw new Error('The existing publication requires operator reconciliation');
     if (!value.configId || !value.draftVersion) throw new Error('Publication identity unavailable');
@@ -599,6 +601,7 @@ export function createSelectedProductClient(input: {
     if (unverified) throw new Error('Reload the unverified saved draft before continuing');
     busy = true;
     writes++;
+    publicationReached = false;
     sentKeys = new Set();
     let applying = false;
     let resumed = false; // The write continues an earlier attempt of the same key.
@@ -771,6 +774,8 @@ export function createSelectedProductClient(input: {
         return true;
       }
     },
+    /** The last write got past its save to publishing, so its failure says nothing about the draft. */
+    reachedPublication: () => publicationReached,
     /** The unresolved write is a publish request whose draft save was already confirmed. */
     hasPendingPublication: () => {
       try {
