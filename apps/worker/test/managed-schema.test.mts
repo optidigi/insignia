@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Pool } from 'pg';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
+import { WEBHOOK_QUEUE } from '../dist/queue-contract.js';
 import { createPgBossRuntime } from '../dist/runtime.js';
 import { queueBoundaryHandoff } from './queue-handoff-fixture.mts';
 
