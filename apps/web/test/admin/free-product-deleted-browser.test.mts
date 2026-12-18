@@ -112,3 +112,54 @@ test('a published product can be chosen for Free again after the chosen product 
   await f.page.locator('s-banner[tone="success"]').filter({ hasText: 'Free product selected.' }).waitFor();
   assert.deepEqual(choices, [{ action: 'choose-free-product', expectedProductId: '945' }]);
 });
+
+test('a failed Free choice can be tried again from the Products list when Billing cannot be read after it', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, {
+    billing: { productionTools: false, logoLater: false, freeProductId: '945', freeProductDeleted: true },
+  });
+  await f.page.route('**/api/admin/products?*', (route) =>
+    route.fulfill({
+      json: { products: [{ ...product, id: 'gid://shopify/Product/300', title: 'Liquid' }], nextCursor: null },
+    }),
+  );
+  const choices: unknown[] = [];
+  let billingFails = false;
+  let failedReads = 0;
+  await f.page.route('**/api/admin/billing', (route) => {
+    if (!billingFails) return route.fallback();
+    failedReads++;
+    return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+  });
+  await f.page.route('**/api/admin/products/*/config', (route) => {
+    choices.push(route.request().postDataJSON());
+    billingFails = true;
+    return choices.length === 1
+      ? route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+      : route.fulfill({ json: { selected: true } });
+  });
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await f.page.waitForFunction(() => document.documentElement.dataset.adminReady === 'true');
+  const deleted = f.page
+    .locator('s-banner[tone="info"]')
+    .filter({ hasText: 'The product you chose for Free was deleted in Shopify.' });
+  await deleted.waitFor();
+  await f.page.getByRole('checkbox', { name: 'Select Liquid', exact: true }).check();
+  const choose = f.page.getByRole('button', { name: 'Choose product for Free', exact: true });
+  await choose.click();
+  const confirm = f.page.getByRole('button', { name: 'Use this product', exact: true });
+  await confirm.click();
+  await f.page.locator('s-modal s-banner[tone="critical"]').waitFor();
+  while (failedReads === 0) await f.page.waitForTimeout(50);
+  await confirm.click({ timeout: 5000 });
+  await f.page.locator('s-banner[tone="success"]').filter({ hasText: 'Free product selected.' }).waitFor();
+  assert.deepEqual(choices, [
+    { action: 'choose-free-product', expectedProductId: '945' },
+    { action: 'choose-free-product', expectedProductId: '945' },
+  ]);
+  // Billing still cannot be read, but the accepted choice is known: nothing asks for it again.
+  await f.page.waitForTimeout(300);
+  assert.equal(await deleted.count(), 0);
+  assert.equal(await choose.count(), 0);
+});

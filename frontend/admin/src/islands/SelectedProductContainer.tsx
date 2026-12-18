@@ -479,8 +479,9 @@ function SelectedProductContainer({
   }
   /** The Free choice the page last read (Billing, store owner on Free), sent as the compare-and-set expectation. */
   const expectedFreeProduct = knownFreeProduct.current;
-  /** Billing is being read again after a choice: the choice waits for the current expectation. */
-  const freeChoiceRefreshing = monthlyBilling && billing.view === null;
+  /** Billing is being read again after a choice: the choice waits for the current expectation. A failed read keeps
+   * the last one, which the server compares before it changes anything. */
+  const freeChoiceRefreshing = billing.refreshing;
   const freeProductTitle = eligibility?.code === 'FREE_PRODUCT_TAKEN' ? eligibility.freeProductTitle : undefined;
   const freeChoiceModal = 'editor-choose-free-product-modal';
   useEffect(() => {
@@ -528,7 +529,7 @@ function SelectedProductContainer({
       if (outcome === 'chosen') setRemote('idle');
       freeChoiceBusy.current = false;
       // Publish eligibility (and the holding product's name) and the current choice are read again either way.
-      billing.refresh();
+      billing.refresh(outcome === 'chosen' ? { freeProductId: number, freeProductDeleted: false } : undefined);
       requestStatusCheck((count) => count + 1);
     }
   }

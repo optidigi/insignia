@@ -193,6 +193,32 @@ test('Free: staff without owner access are told only the store owner can choose'
   await notice(f.page).getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
 });
 
+test('Free: a failed choice can be tried again when Billing cannot be read after it', { timeout: 30000 }, async (t) => {
+  let failing = true;
+  const { f, choices } = await openPublished(
+    t,
+    () => freePlan({ freeProductId: null }),
+    () => (failing ? { status: 503, json: { error: 'Unavailable' } } : { status: 200, json: { selected: true } }),
+  );
+  await chooseButton(f.page).waitFor();
+  let failedReads = 0;
+  await f.page.route('**/api/admin/billing', (route) => {
+    failedReads++;
+    return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+  });
+  await chooseButton(f.page).click();
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click();
+  await notice(f.page)
+    .getByText('Could not select the Free product. Check the current plan and try again.', { exact: true })
+    .waitFor();
+  while (failedReads === 0) await f.page.waitForTimeout(50);
+  failing = false;
+  await chooseButton(f.page).click({ timeout: 5000 });
+  await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).click({ timeout: 5000 });
+  await f.page.getByText(chosenLiveText, { exact: true }).waitFor();
+  assert.deepEqual(choices, [null, null]);
+});
+
 // Staging (insignia-s8fresh-1214): on Free with no product chosen, a first publish takes the Free slot in its own
 // transaction. The editor's Billing read predates it, so the notice claimed the product that now holds Free wasn't
 // the Free product. After an accepted publish on Free, this product is the Free product, and Billing is read again.
