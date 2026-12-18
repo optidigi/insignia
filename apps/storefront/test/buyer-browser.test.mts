@@ -2258,6 +2258,175 @@ test('#349: an artwork check that never finishes ends with a retryable message',
   });
 });
 
+/** A movable placement with one uploaded artwork whose signed preview lasts five minutes, on a controlled clock. */
+async function withUploadedArtwork(
+  run: (context: {
+    page: Page;
+    ui: FrameLocator;
+    previews: () => number;
+    /** What the next preview reads answer; `offline` fails them without a response. */
+    answer(value: 'offline' | 'fresh' | number): void;
+    /** Whether the artwork image itself loads. */
+    images(load: boolean): void;
+  }) => Promise<void>,
+) {
+  const rect = { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 };
+  // Only a merchant setup can make a placement movable; its steps are named by placement and size.
+  const movable: BuyerConfig = {
+    ...structuredClone(config),
+    placements: [{ ...required(config.placements[0]), allowedStepIds: ['front:small'] }],
+    steps: [{ id: 'front:small', label: 'Small' }],
+    decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'front:small', minor: '1000' }],
+    geometry: { ...config.geometry, steps: [{ ...required(config.geometry.steps[0]), id: 'front:small' }] },
+    selectedSetup: {
+      version: 'selected-product-setup-v1',
+      methodBindings: {},
+      product: {
+        id: '111',
+        title: 'Synthetic shirt',
+        images: [{ id: 'photo', url: required(config.imageUrls.photo), width: 1000, height: 1000, alt: 'Shirt' }],
+        methods: [{ id: 'print', name: 'Print', pricing: 'fixed', amount: '10.00' }],
+        views: [
+          {
+            id: 'front',
+            name: 'Front',
+            imageUrl: required(config.imageUrls.photo),
+            imageWidth: 1000,
+            imageHeight: 1000,
+            placements: [
+              {
+                id: 'front',
+                name: 'Front',
+                rect,
+                widthCm: '10',
+                heightCm: '10',
+                methodIds: ['print'],
+                sizes: [{ id: 'small', name: 'Small', widthPercent: '50', prices: {} }],
+                logoLaterAllowed: true,
+                customPlacementAllowed: true,
+                movementRect: { ...rect, width: 0.6, height: 0.6 },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+  await withProductDesigner(movable, async ({ page, ui }) => {
+    await page.clock.install();
+    let previews = 0;
+    let answer: 'offline' | 'fresh' | number = 'fresh';
+    let load = true;
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
+      'base64',
+    );
+    await page.route('https://preview.example/artwork-*', (route) =>
+      load
+        ? route.fulfill({ contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: png })
+        : route.abort(),
+    );
+    await page.route('https://upload.example.test/**', (route) =>
+      route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' } }),
+    );
+    await page.route('**/apps/insignia/guest**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const now = await page.evaluate(() => Date.now());
+      const expiresAt = new Date(now + 86_400_000).toISOString();
+      if (path.endsWith('/guest'))
+        return route.fulfill({
+          json: {
+            assetId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            expiresAt,
+            upload: { url: 'https://upload.example.test/original', headers: {} },
+          },
+        });
+      if (path.endsWith('/complete')) return route.fulfill({ json: { state: 'QUEUED', expiresAt } });
+      if (path.endsWith('/status')) return route.fulfill({ json: { state: 'USABLE', expiresAt } });
+      assert.ok(path.endsWith('/preview'));
+      previews++;
+      if (answer === 'offline') return route.abort('internetdisconnected');
+      if (answer !== 'fresh') return route.fulfill({ status: answer, json: {} });
+      return route.fulfill({
+        json: {
+          url: `https://preview.example/artwork-${previews}.png`,
+          width: 100,
+          height: 100,
+          expiresAt: new Date(now + 300_000).toISOString(),
+        },
+      });
+    });
+    await ui.getByRole('button', { name: 'Add artwork', exact: true }).click();
+    await ui.getByRole('button', { name: 'Choose artwork', exact: true }).click();
+    await ui.locator('input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
+    const placed = ui.locator('.inline-artwork img[src^="https://preview.example/artwork-"]');
+    await placed.waitFor({ timeout: 10_000 });
+    await run({
+      page,
+      ui,
+      previews: () => previews,
+      answer: (value) => {
+        answer = value;
+      },
+      images: (value) => {
+        load = value;
+      },
+    });
+  });
+}
+
+test('an artwork preview whose renewal loses the network returns by itself, or at once when the buyer is back online', async () => {
+  await withUploadedArtwork(async ({ page, ui, previews, answer }) => {
+    const placed = ui.locator('.inline-artwork img');
+    const missing = ui.locator('.inline-artwork__fallback');
+    const uploaded = previews();
+    answer('offline');
+    await page.clock.runFor(301_000);
+    await missing.waitFor();
+    answer('fresh');
+    await page.clock.runFor(10_000);
+    await placed.waitFor();
+    const recovered = previews();
+    assert.ok(recovered - uploaded <= 3, `${recovered - uploaded} requests for one short failure`);
+
+    // A long outage ends the retries; the connection coming back starts one renewal.
+    answer('offline');
+    for (let minute = 0; minute < 10; minute++) await page.clock.runFor(60_000);
+    await missing.waitFor();
+    const outage = previews();
+    assert.ok(outage - recovered <= 4, `${outage - recovered} requests during one outage`);
+    answer('fresh');
+    await page.clock.runFor(60_000);
+    assert.equal(previews(), outage, 'retries are bounded');
+    await ui.locator('body').evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.clock.runFor(100);
+    await placed.waitFor();
+    assert.equal(previews(), outage + 1);
+  });
+});
+
+test('choosing the same artwork again recovers from an image that failed to load on a movable placement', async () => {
+  await withUploadedArtwork(async ({ page, ui, images }) => {
+    const missing = ui.locator('.inline-artwork__fallback');
+    images(false);
+    // The browser drops the decoded image and cannot load it again.
+    await ui.locator('.inline-artwork img').evaluate((image) => {
+      image.setAttribute('src', 'https://preview.example/artwork-lost.png');
+    });
+    await missing.waitFor();
+    const next = ui.getByRole('button', { name: 'Choose quantities', exact: true });
+    await next.click();
+    assert.equal(await ui.locator('.app').getAttribute('data-step'), '0', 'a missing preview holds the step');
+    images(true);
+    await ui.getByRole('button', { name: 'logo.png Change', exact: true }).click();
+    await ui.getByRole('dialog').locator('.artwork-file button').first().click();
+    await page.clock.runFor(100);
+    await ui.locator('.inline-artwork img').waitFor();
+    await next.click();
+    await ui.locator('.app[data-step="1"]').waitFor();
+  });
+});
+
 test('reopening resumes the selected Designer without a developer host page', async () => {
   await withProductDesigner(config, async ({ page, ui, trigger }) => {
     // Start from the eager review's held proposal every time instead of racing the close against it.
