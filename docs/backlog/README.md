@@ -14,13 +14,12 @@ Other deferred issues carry the [`after-review` label](https://github.com/Optidi
 
 ## Dependency updates
 
-Updated 14 December 2026. Renovate opens dependency PRs daily (lock file maintenance weekly) under the
+Updated 18 December 2026. Renovate opens dependency PRs daily (lock file maintenance weekly) under the
 [shared preset](https://github.com/Optidigi/renovate-config/blob/main/default.json) and [`renovate.json`](../../renovate.json).
 PRs that pass CI merge automatically, majors after a 14-day wait. Node majors, the Shopify Function build (Rust toolchain
 and crates) and pg-boss wait for approval on the [Dependency Dashboard](https://github.com/Optidigi/insignia/issues/728) and never auto-merge; database engine
-majors are not proposed. The [release workflow](../../.github/workflows/release.yml) moves `:stable` by itself on weekdays
-only when every commit since the last release came from Renovate, CI is green and none of its manual paths changed
-([operating model](../delivery/operating-model.md#effective-resource-scope)).
+majors are not proposed. Merged updates reach staging by themselves; production gets them with the next
+[release by hand](../../deployment/m5-runtime/README.md#promote-to-production).
 
 ## Admin rough edges from the fresh-store walkthroughs
 
