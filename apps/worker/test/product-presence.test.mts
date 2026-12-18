@@ -120,13 +120,14 @@ test(
           [shopId, credentialState, credentialState === 'reauth-required' ? null : '{}'],
         );
         const products: string[] = [];
-        for (let i = 0; i < count; i++) {
+        // A pass takes unchecked setups in config ID order, so the first product is always in the first pass.
+        for (const configId of Array.from({ length: count }, () => randomUUID()).sort()) {
           const number = String(product++);
           products.push(number);
           await pool.query(
             `INSERT INTO product_configs(shop_id,config_id,external_product_id,draft_schema_version,draft_value)
            VALUES($1,$2,$3,'m5-merchant-draft-v1','{}')`,
-            [shopId, randomUUID(), number],
+            [shopId, configId, number],
           );
         }
         const entry = { shopId, domain, gid: `gid://shopify/Shop/${shopifyShopId}`, products };
