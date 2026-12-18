@@ -181,10 +181,8 @@ async function waitForRedShare(page: Page, test: (share: number) => boolean, mes
   assert.fail(`${message} (red share ${share})`);
 }
 
-test('#454: Calibrate image in the publish checklist measures the base image, not the active appearance photo', {
-  timeout: 45000,
-}, async (t) => {
-  const f = await fixture(t, { initialDraft: appearanceDraft() });
+/** Opens an appearance draft with its Navy and Red variants, then chooses Red, which has its own photo. */
+async function openRedAppearance(f: Awaited<ReturnType<typeof fixture>>) {
   await f.page.route(redImageUrl, (route) =>
     route.fulfill({ body: redPng(), contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' } }),
   );
@@ -209,11 +207,18 @@ test('#454: Calibrate image in the publish checklist measures the base image, no
     });
   });
   await f.open();
-  // Choose the Red appearance: the canvas now shows its own photo.
   await f.page.locator('.variant-photo-selector s-select').evaluate((select: HTMLSelectElement, key) => {
     select.value = key;
     select.dispatchEvent(new Event('change', { bubbles: true }));
   }, redKey);
+}
+
+test('#454: Calibrate image in the publish checklist measures the base image, not the active appearance photo', {
+  timeout: 45000,
+}, async (t) => {
+  const f = await fixture(t, { initialDraft: appearanceDraft() });
+  // Choose the Red appearance: the canvas now shows its own photo.
+  await openRedAppearance(f);
   await waitForRedShare(f.page, (share) => share > 0.3, 'The Red appearance photo is shown');
   await (await checklistListsCalibration(f)).click();
   await f.page.getByText('Choose two points along a length you know.').waitFor();
@@ -230,4 +235,34 @@ test('#454: Calibrate image in the publish checklist measures the base image, no
   while (!stored() && Date.now() < deadline) await f.page.waitForTimeout(100);
   assert.equal(stored()?.imageUrl, imageUrl);
   assert.equal(stored()?.distanceCm, 40);
+});
+
+test('Ctrl+S inside an artwork area field saves the value to the appearance being edited', {
+  timeout: 30000,
+}, async (t) => {
+  const initialDraft = appearanceDraft();
+  const red = required(required(initialDraft.selectedSetup).product.variantPhotos?.assignments[1]);
+  red.placementRects = { chest: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.2 } };
+  const f = await fixture(t, { initialDraft });
+  await openRedAppearance(f);
+  const width = f.page.getByRole('textbox', { name: 'Width', exact: true });
+  await f.page.waitForFunction(
+    () => document.querySelector<HTMLElementTagNameMap['s-text-field']>('[name="area-width"]')?.value === '30',
+  );
+  await width.fill('40');
+  await width.press('Control+s');
+  const deadline = Date.now() + 8000;
+  while (!f.mutations.length && Date.now() < deadline) await f.page.waitForTimeout(50);
+  const saved = MerchantDraftSchema.parse(JSON.parse(required(f.mutations[0]).body).draft).selectedSetup?.product;
+  assert.deepEqual(
+    saved?.views[0]?.placements[0]?.rect,
+    { centerX: 0.38, centerY: 0.315, width: 0.18, height: 0.15 },
+    'The area shared by the other appearances is unchanged',
+  );
+  assert.deepEqual(saved?.variantPhotos?.assignments[1]?.placementRects, {
+    chest: { centerX: 0.5, centerY: 0.5, width: 0.4, height: 0.2 },
+  });
+  await f.page.waitForFunction(
+    () => document.querySelector<HTMLElementTagNameMap['s-text-field']>('[name="area-width"]')?.value === '40',
+  );
 });

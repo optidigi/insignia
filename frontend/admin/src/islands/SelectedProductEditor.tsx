@@ -2270,6 +2270,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       </>
     );
   }
+  /** The product with the typed, not yet committed area value, on the area being edited (shared or per appearance). */
+  function geometryInputCandidate(input: NonNullable<typeof geometryInput>, typed: number): PlacementProduct | null {
+    const area = product.views
+      .find((item) => item.id === input.viewId)
+      ?.placements.find((item) => item.id === input.placementId);
+    if (!area) return null;
+    const rect = groupAreaScope && displayedRect ? displayedRect : area.rect;
+    return artworkRectCandidate(product, input.viewId, input.placementId, { ...rect, [input.key]: typed / 100 });
+  }
   function prepareSelectionChange(): PlacementProduct | null {
     if (movementEditing) {
       setNotice({ kind: 'message', reason: 'movement-edit-before-selection' });
@@ -2291,15 +2300,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       );
       return null;
     }
-    const currentArea = product.views
-      .find((item) => item.id === geometryInput.viewId)
-      ?.placements.find((item) => item.id === geometryInput.placementId);
-    if (!currentArea) return null;
-    const currentRect = groupAreaScope && displayedRect ? displayedRect : currentArea.rect;
-    const candidate = artworkRectCandidate(product, geometryInput.viewId, geometryInput.placementId, {
-      ...currentRect,
-      [geometryInput.key]: typedGeometry / 100,
-    });
+    const candidate = geometryInputCandidate(geometryInput, typedGeometry);
+    if (!candidate) return null;
     setProduct(candidate);
     setGeometryInput(null);
     return candidate;
@@ -2399,21 +2401,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         setNotice({ kind: 'message', reason: 'invalid-setup' });
         return false;
       }
-      candidate = {
-        ...product,
-        views: product.views.map((item) =>
-          item.id === targetView
-            ? {
-                ...item,
-                placements: item.placements.map((area) =>
-                  area.id === placementId
-                    ? { ...area, rect: clampPlacementRect({ ...area.rect, [key]: typedValue / 100 }) }
-                    : area,
-                ),
-              }
-            : item,
-        ),
-      };
+      candidate = geometryInputCandidate(geometryInput, typedValue) ?? product;
+      // The value was refused for this appearance and the notice says why: don't save without it.
+      if (candidate === product) return false;
     }
     const problems: Record<string, PlacementValidationError> = validatePlacementProduct(candidate);
     // Incomplete setup is a valid draft. Input errors such as invalid dimensions still block saving.
