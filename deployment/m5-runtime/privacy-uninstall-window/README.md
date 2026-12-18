@@ -22,7 +22,7 @@ owner() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -At -U insignia 
 - `verdict|SELECTED_BY_CURRENT_RULE|0`. Otherwise the shipped rule already has work to do: let it finish first.
 - `selected|latest_generation|1`, and every `selected|earlier_generation_…` line says `ready` or `drained`. `active` or `without_authority` means the drain could not finish.
 - The `rows|…` lines match the reviewed inventory of the case. An unexpected table or count means stop.
-- `held_only|GRACE_NOT_ELAPSED|0`. These cases wait only for their 48 hours, and the worker then erases each one without another check. If it is not `0`, the owner's go must cover them too.
+- `held_for_now|0`. These cases wait only for their 48 hours or an open customer data request, and the worker then erases each one without another check. If it is not `0`, the owner's go must cover them too.
 
 | `held` reason | Meaning |
 | --- | --- |
@@ -59,7 +59,31 @@ While paused, the worker logs `UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE` on every 
 
 ## 4. Checkpoint and isolated rehearsal
 
-Take the [checkpoint](../README.md#apply-a-migration-through-the-guarded-schema-owner) as `pre-20261218000100.dump`. Restore it into an isolated PostgreSQL 18 without network access, run steps 5 to 8 there, and compare the counts with step 1.
+Take the [checkpoint](../README.md#apply-a-migration-through-the-guarded-schema-owner) as `pre-20261218000100.dump`. It is taken after the pause, so the copy starts paused too. Then practise steps 5 to 8 on a copy, on the host, so the data never leaves it.
+
+**`owner` and `migrate` run on whatever `DB` names.** Do the whole practice in the subshell below, so `DB` cannot stay changed or point at production by accident:
+
+```sh
+(
+  set -eu
+  LIVE=$DB DB=insignia-erasure-practice DUMP='<absolute path of the checkpoint on the host>'
+  on_host() { ssh -o BatchMode=yes prod "$@"; }
+  trap 'on_host "docker rm -fv $DB"' EXIT
+  on_host "docker run -d --name $DB --network none -e POSTGRES_USER=insignia -e POSTGRES_DB=insignia -e POSTGRES_HOST_AUTH_METHOD=trust \$(docker inspect -f '{{.Config.Image}}' $LIVE)"
+  # During its first start the server answers on the local socket only, so wait for TCP.
+  until on_host "docker exec $DB pg_isready -q -h 127.0.0.1"; do sleep 1; done
+  # Role names and memberships only, no passwords. One error is expected: role "insignia" already exists.
+  on_host "docker exec $LIVE pg_dumpall -U insignia --roles-only --no-role-passwords | docker exec -i $DB psql -X -q -U insignia -d insignia"
+  on_host "docker exec -i $DB pg_restore -e -U insignia -d insignia < '$DUMP'"
+  migrate 87 20261215000300 --allow-manual
+  owner < preflight.sql       # step 6
+  owner < resume.sql          # step 7, in the copy
+  owner < practice-run.sql    # plays the worker, because none runs here
+  owner < verify.sql          # step 8
+)
+```
+
+`practice-run.sql` refuses a database that a runtime login is connected to. The output must match steps 6 and 8. An `artwork_assets` row cannot drain here, because no storage worker runs. The container and its copy of the data are removed at the end; check with `docker ps -a`. On any difference, stop and stay paused.
 
 ## 5. Guarded apply (production write)
 
@@ -95,7 +119,7 @@ Possible only until the first erasure is decided under the new rule. Pause, then
 sh previous-rule.sh | owner
 ```
 
-It runs the migration's down block and returns the ledger to `87 | 20261215000300`. The database refuses with `shop erasure under the uninstall window has started` once a case was decided. Check with `preflight.sql`, then run `resume.sql`. Also revert the merge: later releases expect migration 88, and every staging deploy stops while it is pending.
+It runs the migration's down block and returns the ledger to `87 | 20261215000300`. It works only while 88 is the last migration applied. The database refuses with `shop erasure under the uninstall window has started` once a case was decided. Check with `preflight.sql`, then run `resume.sql`. Also revert the merge: later releases expect migration 88, and every staging deploy stops while it is pending.
 
 ## What cannot be undone
 
@@ -105,11 +129,11 @@ It runs the migration's down block and returns the ledger to `87 | 2026121500030
 
 ## Staging
 
-**Applying it on staging also needs the owner's go**, because the staging worker erases what the rule selects there. The [standing permission](../../../docs/delivery/operating-model.md#effective-resource-scope) to finish marked migrations on staging does not cover this one.
+**Applying it on staging also needs the owner's go**, because the staging worker erases what the rule selects there. The [standing permission](../../../docs/delivery/operating-model.md#effective-resource-scope) to finish marked migrations on staging excludes this one.
 
 **Every staging deploy waits from the merge until 88 is applied there**, including deploys of later, unrelated commits: the deploy refuses the marked file and the old containers keep serving. So merge only when both the owner's go and the time of the staging apply are planned.
 
-1. Before the merge, with the owner's go to read staging and `DB=insignia-staging-db-1`, run `owner < preflight.sql` and give the owner the `SELECTED…` and `held_only|…` counts. If a selected shop must stay, do not merge.
+1. Before the merge, with the owner's go to read staging and `DB=insignia-staging-db-1`, run `owner < preflight.sql` and give the owner the `SELECTED…` and `held_for_now` counts. If a selected shop must stay, do not merge.
 2. After the merge and the owner's go, set `IMG` to the merged commit's image and run steps 3 to 8 against staging. The expected counts are those of step 1 on staging, not the production ones.
 3. Rerun the stopped deploy ([staging steps](../README.md#release-channels)) after step 5 has applied the migration.
 

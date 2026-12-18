@@ -47,14 +47,14 @@ function psql(input: string, database = name) {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 }
-const file = (path: string) => psql(readFileSync(join(runbook, path), 'utf8'));
+const file = (path: string, database = name) => psql(readFileSync(join(runbook, path), 'utf8'), database);
 const guarded = (dryRun = false, database = name) =>
   psql(guardedMigrationSql(migrations, { ...before, dryRun, allowManual: true }).sql, database);
 const previousRule = () => psql(execFileSync('sh', [join(runbook, 'previous-rule.sh')], { encoding: 'utf8' }));
 /** A report's `a|b|n` lines as a map. */
-const report = (path = 'preflight.sql') =>
+const report = (path = 'preflight.sql', database = name) =>
   Object.fromEntries(
-    file(path)
+    file(path, database)
       .split('\n')
       .filter((line) => line.includes('|'))
       .map((line) => [line.slice(0, line.lastIndexOf('|')), line.slice(line.lastIndexOf('|') + 1)]),
@@ -133,7 +133,7 @@ afterAll(async () => {
   if (!tools) return;
   await worker?.destroy();
   await db?.destroy();
-  for (const database of [name, `${name}_restored`])
+  for (const database of [name, `${name}_restored`, `${name}_practice`])
     await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
   for (const role of created.reverse()) await admin.query(`DROP ROLE ${role}`);
   await admin.end();
@@ -147,7 +147,7 @@ const isHeld = {
   'held|GENERIC_UNINSTALL_MISSING': '2',
   'held|GRACE_NOT_ELAPSED': '2',
   'held|PRIVATE_PROOF_TOO_LATE': '1',
-  'held_only|GRACE_NOT_ELAPSED': '1',
+  held_for_now: '1',
   'selected|shops': '1',
   'selected|latest_generation': '1',
   'selected|earlier_generation_ready': '1',
@@ -158,6 +158,23 @@ const isHeld = {
   'rows|merchant_preferences': '1',
   'rows|idempotency_records': '8',
   'rows|installation_generations': '2',
+};
+/** Only proof and accounting rows are left; every table that held merchant data is gone from this list. */
+const finished = {
+  'decided|shops': '1',
+  'generations|drained': '2',
+  'identity|erased': '1',
+  'rows|customer_privacy_receipts': '1',
+  'rows|generic_uninstall_scopes': '2',
+  'rows|inbox_messages': '2',
+  'rows|installation_generations': '2',
+  'rows|shop_privacy_fences': '2',
+  'rows|shop_privacy_finalization': '2',
+  'rows|shop_privacy_identity': '1',
+  'rows|shop_privacy_successor_decisions': '1',
+  'rows|shops': '1',
+  'rows|uninstall_privacy_recoveries': '1',
+  'rows|uninstall_privacy_scopes': '1',
 };
 const functions = async () =>
   (
@@ -231,6 +248,41 @@ rehearse('4b. the pause does not stop direct staging for a shop uninstalled in i
   }
 });
 
+rehearse('4c. the practice run erases the case in an isolated copy and refuses a live database', async () => {
+  const copy = `${name}_practice`;
+  await admin.query(`CREATE DATABASE ${copy}`);
+  execFileSync(join(tools!, 'pg_restore'), ['-e', '-d', address(copy), join(directory, 'before.dump')]);
+  file('pause.sql', copy);
+  expect(guarded(false, copy)).toContain(`88|${version}`);
+  expect(report('preflight.sql', copy)).toMatchObject({ ...isHeld, rule_agrees: 'true' });
+  file('resume.sql', copy);
+
+  const login = `practice_${randomUUID().replaceAll('-', '')}`;
+  await admin.query(`CREATE ROLE ${login} LOGIN`);
+  const url = new URL(address(copy));
+  url.username = login;
+  const live = new Pool({ connectionString: url.href, max: 1 });
+  const copied = new Pool({ connectionString: address(copy), max: 1 });
+  try {
+    // An open data request also ends on its own, so the case that only waits still counts.
+    await uninstallWindowFixture(createDatabase(copied)).receive(held[2]!.shop, 'customers/data_request');
+    expect(report('preflight.sql', copy)).toMatchObject({ ...isHeld, 'held|OPEN_DATA_REQUEST': '1' });
+    await live.query('SELECT 1');
+    expect(() => file('practice-run.sql', copy)).toThrow('this is a live database');
+    expect(report('verify.sql', copy)).toEqual({ 'decided|shops': '0' });
+  } finally {
+    await copied.end();
+    await live.end();
+    await admin.query(`DROP ROLE ${login}`);
+  }
+
+  file('practice-run.sql', copy);
+  expect(report('verify.sql', copy)).toEqual(finished);
+  // The database the copy was taken from is untouched.
+  expect(await f.decisions(selected.shop.shopId)).toEqual([]);
+  expect(await f.merchantRows(selected.shop.shopId)).toEqual(seededRows);
+});
+
 rehearse('5. after the resume one pass decides one shop and the finalizer drains both generations', async () => {
   const others = await otherRows();
   file('resume.sql');
@@ -247,23 +299,7 @@ rehearse('5. after the resume one pass decides one shop and the finalizer drains
   expect(await f.merchantRows(selected.shop.shopId)).toEqual(erasedRows);
   const verified = file('verify.sql');
   for (const identifier of identifiers) expect(verified).not.toContain(identifier);
-  // Only proof and accounting rows are left; every table that held merchant data is gone from this list.
-  expect(report('verify.sql')).toEqual({
-    'decided|shops': '1',
-    'generations|drained': '2',
-    'identity|erased': '1',
-    'rows|customer_privacy_receipts': '1',
-    'rows|generic_uninstall_scopes': '2',
-    'rows|inbox_messages': '2',
-    'rows|installation_generations': '2',
-    'rows|shop_privacy_fences': '2',
-    'rows|shop_privacy_finalization': '2',
-    'rows|shop_privacy_identity': '1',
-    'rows|shop_privacy_successor_decisions': '1',
-    'rows|shops': '1',
-    'rows|uninstall_privacy_recoveries': '1',
-    'rows|uninstall_privacy_scopes': '1',
-  });
+  expect(report('verify.sql')).toEqual(finished);
   expect(await recover()).toBe(0);
   for (const item of held) {
     expect(await f.decisions(item.shop.shopId)).toEqual([]);
@@ -273,7 +309,7 @@ rehearse('5. after the resume one pass decides one shop and the finalizer drains
   expect(report()).toMatchObject({
     'verdict|SELECTED_BY_NEW_RULE': '0',
     'verdict|HELD': '4',
-    'held_only|GRACE_NOT_ELAPSED': '1',
+    held_for_now: '1',
     'selected|shops': '0',
     rule_agrees: 'true',
   });
