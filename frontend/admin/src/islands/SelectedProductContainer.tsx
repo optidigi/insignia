@@ -554,6 +554,7 @@ function SelectedProductContainer({
     if (!client.current) return;
     const owned = client.current;
     const publishing = owned.hasPendingPublication();
+    const draftVersion = owned.view()?.config?.draftVersion;
     activity.current++;
     try {
       setRemote('pending');
@@ -564,8 +565,10 @@ function SelectedProductContainer({
     } catch (error) {
       if (client.current !== owned) return;
       setFollowUntil(0);
-      // As for a save: someone else's draft won, so say that instead of leaving the outcome unknown.
-      setRemote(failedRemote(owned, error, !publishing && isDraftConflict(error) ? 'conflict' : 'failed'));
+      // As for a save: someone else's draft won, so say that instead of leaving the outcome unknown. A newer draft
+      // version here means this retry did save, so the refusal was for publishing.
+      const unsaved = !publishing && owned.view()?.config?.draftVersion === draftVersion;
+      setRemote(failedRemote(owned, error, unsaved && isDraftConflict(error) ? 'conflict' : 'failed'));
     }
   }
   function isDraftConflict(error: unknown): boolean {

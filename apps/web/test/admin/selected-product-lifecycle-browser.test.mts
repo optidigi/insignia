@@ -676,6 +676,35 @@ test('Retry of an unconfirmed save reports a draft someone else saved meanwhile'
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'My unconfirmed name');
 });
 
+test('Retry that confirms the save does not report a refused publish as saved elsewhere', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { loseSaveReply: true });
+  let publishes = 0;
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().action !== 'publish') return route.fallback();
+    publishes++;
+    return route.fulfill({
+      status: 409,
+      json: { error: 'Another publication is already in progress.', noEffect: true },
+    });
+  });
+  await f.open();
+  await editName(f.page, 'Saved, then refused');
+  const modal = await openPublication(f.page);
+  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  assert.equal(publishes, 0, 'The save reply was lost before publishing');
+  await f.page.keyboard.press('Escape');
+  await modal.waitFor({ state: 'hidden', timeout: 3000 });
+  await retry.click();
+  await f.page.getByText(nothingToRetryText).waitFor({ timeout: 5000 });
+  assert.equal(publishes, 1);
+  assert.equal((await f.page.locator('body').innerText()).includes(draftConflictText), false);
+});
+
 // App Store requirement 1.1.1: Chrome denies Web Storage to the embedded admin when third-party cookies are
 // blocked. The editor then keeps its write custody in page memory instead of refusing to load.
 test('session storage denial still opens selected authoring with page-only custody', { timeout: 20000 }, async (t) => {
