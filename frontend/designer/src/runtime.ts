@@ -78,9 +78,18 @@ export interface CartReceipt {
   operation: 'added' | 'updated';
   authority: 'local-preview' | 'shopify';
 }
-/** Editing intent only; changing the viewed photo does not invalidate a quote. */
+/**
+ * Editing intent only; changing the viewed photo does not invalidate a quote. Neither does availability, which the
+ * quote's own preparation refreshes: the server decides it for the selection.
+ */
 export const designerIntentKey = (state: DesignerState) =>
-  JSON.stringify([state.editing, state.prints, state.quantities, state.rules.variantMatrix, state.productionChoices]);
+  JSON.stringify([
+    state.editing,
+    state.prints,
+    state.quantities,
+    state.rules.variantMatrix?.map((cell) => cell.variantId),
+    state.productionChoices,
+  ]);
 export interface DesignerPorts {
   review?: { prepare(request: CartRequest): Promise<void | { expiresAt: string }> };
   artwork: {

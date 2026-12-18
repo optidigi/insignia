@@ -3120,6 +3120,88 @@ test('an expired product preview renews only media from the same publication wit
   });
 });
 
+/** Two sizes whose Shopify availability the test changes; each quote preparation re-reads it. */
+async function withSizes(
+  available: { M: boolean; L: boolean },
+  run: (context: { page: Page; ui: FrameLocator; proposals: ProposalRequest[] }) => Promise<void>,
+) {
+  const sized = (): BuyerConfig => ({
+    ...structuredClone(config),
+    variants: (['M', 'L'] as const).map((size, index) => ({
+      id: String(222 + index),
+      label: `Blue / ${size}`,
+      available: available[size],
+      selectedOptions: [
+        { name: 'Color', value: 'Blue' },
+        { name: 'Size', value: size },
+      ],
+      baseUnitMinor: '2000',
+    })),
+  });
+  await withProductDesigner(sized(), async ({ page, ui }) => {
+    const proposals: ProposalRequest[] = [];
+    await page.route('**/apps/insignia/v1/config*', (route) => route.fulfill({ json: sized() }));
+    // Like the server (spec §8.4): a selection that is not for sale now is refused for review.
+    await page.route('**/apps/insignia/v1/quote-proposals', (route) => {
+      const proposal = BuyerProposalRequestSchema.parse(route.request().postDataJSON());
+      proposals.push(proposal);
+      const soldOut = proposal.groups.some((group) =>
+        group.variants.some(({ variantId }) => !available[variantId === '222' ? 'M' : 'L']),
+      );
+      return soldOut
+        ? route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED', message: 'Sold out', requestId: 'r' } })
+        : new Promise<void>(() => {});
+    });
+    await addDeferred(ui, 'Front');
+    await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await run({ page, ui, proposals });
+  });
+}
+const sizeField = (ui: FrameLocator, size: string) =>
+  ui.locator(`.compact-quantity-row:has(strong:text-is("Blue / ${size}")) input`);
+
+test('a size that comes back in stock while the Designer is open takes a quantity', async () => {
+  const available = { M: true, L: false };
+  await withSizes(available, async ({ page, ui, proposals }) => {
+    await sizeField(ui, 'M').waitFor();
+    assert.equal(await sizeField(ui, 'L').count(), 0);
+    available.L = true;
+    await sizeField(ui, 'M').fill('1');
+    await sizeField(ui, 'L').waitFor();
+    await sizeField(ui, 'L').fill('2');
+    await ui.locator('.footer-price').getByText('3 items', { exact: true }).waitFor();
+    assert.equal(await sizeField(ui, 'L').inputValue(), '2');
+    const before = proposals.length;
+    await ui.getByRole('button', { name: 'Review', exact: true }).last().click();
+    while (proposals.length === before) await page.waitForTimeout(10);
+    assert.deepEqual(proposals.at(-1)?.groups[0]?.variants, [
+      { variantId: '222', quantity: 1 },
+      { variantId: '223', quantity: 2 },
+    ]);
+  });
+});
+
+test('a chosen size that sells out while the Designer is open leads back to Quantities and is never proposed again', async () => {
+  const available = { M: true, L: true };
+  await withSizes(available, async ({ page, ui, proposals }) => {
+    await sizeField(ui, 'M').fill('1');
+    await sizeField(ui, 'L').fill('2');
+    available.L = false;
+    await ui.getByRole('button', { name: 'Review', exact: true }).last().click();
+    // Retrying the same selection cannot help: the one action is to change it.
+    await ui.locator('.panel-footer .primary-button').getByText('Edit quantities', { exact: true }).waitFor();
+    assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
+    await ui.getByRole('alert').getByText('Remove unavailable selections to continue.', { exact: true }).waitFor();
+    const refused = proposals.length;
+    await ui.locator('.panel-footer .primary-button').click();
+    await ui.locator('.quantity-recovery-row button').click();
+    await ui.getByRole('button', { name: 'Review', exact: true }).last().click();
+    while (proposals.length === refused) await page.waitForTimeout(10);
+    for (const proposal of proposals.slice(refused))
+      assert.deepEqual(proposal.groups[0]?.variants, [{ variantId: '222', quantity: 1 }]);
+  });
+});
+
 test('opening immediately shows a cancellable modal and reconnecting during configuration can open again', async () => {
   await withProductDesigner(config, async ({ page, ui, trigger }) => {
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();

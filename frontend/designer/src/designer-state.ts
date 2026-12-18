@@ -1169,20 +1169,17 @@ export function buildDraftDesign(state: DesignerState, id: string): Design | nul
         state.artworks.some((artwork) => artwork.id === print.artworkId)),
   );
   if (!prints.length) return null;
-  const available = new Set(
-    state.colorRows.flatMap((color) =>
-      state.rules.sizeIds.filter((size) => isAvailableSize(state, color, size)).map((size) => `${color}:${size}`),
-    ),
-  );
+  // Sold-out sizes stay: one may be back when the buyer continues, and until then the Designer asks to remove it.
+  const known = new Set(state.colorRows.flatMap((color) => state.rules.sizeIds.map((size) => `${color}:${size}`)));
   const quantities = Object.fromEntries(
     Object.entries(state.quantities).filter(
-      ([key, value]) => available.has(key) && isValidQuantity(value ?? 0, state.rules.maxQuantity),
+      ([key, value]) => known.has(key) && isValidQuantity(value ?? 0, state.rules.maxQuantity),
     ),
   );
   const variants = state.rules.variantMatrix?.flatMap((cell) => {
     const key = `${cell.rowId}:${cell.columnId}`;
     const quantity = quantities[key] ?? 0;
-    return cell.available && quantity > 0 ? [{ variantId: cell.variantId, quantity }] : [];
+    return quantity > 0 ? [{ variantId: cell.variantId, quantity }] : [];
   });
   return {
     id,

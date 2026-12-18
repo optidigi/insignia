@@ -1996,6 +1996,22 @@ function draftReports() {
   return { events, ports };
 }
 
+test('a chosen size that sells out stays in the draft, so it is there when it returns, but is never committed', () => {
+  const reported: CartRequest['design'][] = [];
+  const ports = {
+    ...draftReports().ports,
+    draft: { changed: (design: CartRequest['design']) => reported.push(design), reverted: () => {} },
+  } as unknown as DesignerPorts;
+  // `m` was chosen while it was for sale; the refreshed configuration says it no longer is.
+  const state: DesignerState = { ...matrixReady(), step: 2, quantities: { 'white:s': 1, 'white:m': 2 } };
+  createDesignerRuntime(ports, () => state, () => {}).reportDraft();
+  assert.deepEqual(reported[0]?.variants, [
+    { variantId: '9007199254740993123', quantity: 1 },
+    { variantId: '1002', quantity: 2 },
+  ]);
+  assert.equal(canCommitDesign(state), false);
+});
+
 test('a reported design that is emptied again tells the host, so a reload does not offer what was removed (#366)', () => {
   const { events, ports } = draftReports();
   let state = designerReducer(ready(), { type: 'quantity-entered', color: 'white', size: 's', value: 0 });
