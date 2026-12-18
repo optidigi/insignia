@@ -39,6 +39,21 @@ function uploadFailure(
   return { reason: phase === 'uploading' ? 'upload-failed' : 'read-failed' };
 }
 
+/** Waits before an expired preview is asked for again after a transient failure; then only the host's retry helps. */
+const RENEWAL_BACKOFF_MS = [2_000, 8_000, 30_000];
+/** Resolves after `ms`, or at once when aborted. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
 export interface UploadRequest {
   onProgress?: (phase: UploadPhase) => void;
   requestId: string;
@@ -160,6 +175,10 @@ export function createDesignerRuntime(
     uploadController?.abort();
     uploadController = null;
     dispatch({ type: 'upload-canceled' });
+  }
+  function cancelRenewals() {
+    for (const controller of renewing.values()) controller.abort();
+    renewing.clear();
   }
   function cancelCommit() {
     commitController?.abort();
@@ -351,49 +370,66 @@ export function createDesignerRuntime(
       reviewController?.abort();
       reviewController = undefined;
       cancelCommit();
-      for (const controller of renewing.values()) controller.abort();
-      renewing.clear();
+      cancelRenewals();
     },
+    cancelRenewals,
     async renew(artwork: Artwork) {
-      if (!ports.artwork.renew || renewing.has(artwork.id)) return false;
+      const renewPreview = ports.artwork.renew;
+      if (!renewPreview || renewing.has(artwork.id)) return false;
       const controller = new AbortController();
       renewing.set(artwork.id, controller);
       const expectedExpiry = artwork.previewExpiresAt;
       dispatch({ type: 'artwork-preview-expired', id: artwork.id, expectedExpiry });
+      const current = () =>
+        !controller.signal.aborted &&
+        getState().artworks.find((entry) => entry.id === artwork.id)?.previewExpiresAt === expectedExpiry;
       try {
-        const fresh = await ports.artwork.renew(artwork, {
-          target: getState().active ?? getState().rules.positions[0]?.id ?? '',
-          requestId: crypto.randomUUID(),
-          signal: controller.signal,
-        });
-        if (
-          controller.signal.aborted ||
-          fresh.id !== artwork.id ||
-          !fresh.url ||
-          !Number.isFinite(fresh.width) ||
-          !Number.isFinite(fresh.height) ||
-          fresh.width <= 0 ||
-          fresh.height <= 0 ||
-          !fresh.previewExpiresAt ||
-          !Number.isFinite(Date.parse(fresh.previewExpiresAt)) ||
-          Date.parse(fresh.previewExpiresAt) <= Date.now()
-        )
-          return false;
-        dispatch({ type: 'artwork-preview-refreshed', artwork: fresh, expectedExpiry });
-        return true;
-      } catch (error) {
-        const { status } = portFailure(error);
-        if (!controller.signal.aborted && (status === 403 || status === 404 || status === 410))
-          dispatch({ type: 'artwork-unavailable', id: artwork.id, expectedExpiry });
+        for (let failures = 0; current(); failures++) {
+          try {
+            const fresh = await renewPreview(artwork, {
+              target: getState().active ?? getState().rules.positions[0]?.id ?? '',
+              requestId: crypto.randomUUID(),
+              signal: controller.signal,
+            });
+            if (
+              !current() ||
+              fresh.id !== artwork.id ||
+              !fresh.url ||
+              !Number.isFinite(fresh.width) ||
+              !Number.isFinite(fresh.height) ||
+              fresh.width <= 0 ||
+              fresh.height <= 0 ||
+              !fresh.previewExpiresAt ||
+              !Number.isFinite(Date.parse(fresh.previewExpiresAt)) ||
+              Date.parse(fresh.previewExpiresAt) <= Date.now()
+            )
+              return false;
+            dispatch({ type: 'artwork-preview-refreshed', artwork: fresh, expectedExpiry });
+            return true;
+          } catch (error) {
+            if (!current()) return false;
+            const { status, retryAfter = 0 } = portFailure(error);
+            if (status === 403 || status === 404 || status === 410) {
+              dispatch({ type: 'artwork-unavailable', id: artwork.id, expectedExpiry });
+              return false;
+            }
+            const backoff = RENEWAL_BACKOFF_MS[failures];
+            // A longer Retry-After than the last wait (an exhausted quota) is not worth holding a timer for.
+            if (backoff === undefined || retryAfter * 1000 > 30_000) return false;
+            await pause(Math.max(backoff, retryAfter * 1000), controller.signal);
+          }
+        }
         return false;
       } finally {
         if (renewing.get(artwork.id) === controller) renewing.delete(artwork.id);
       }
     },
-    async apply(artworkId: string, target: PositionId) {
+    /** `reload`: the artwork's image failed to load, so its URL is replaced even when it has not expired. */
+    async apply(artworkId: string, target: PositionId, reload = false) {
       const artwork = getState().artworks.find((artwork) => artwork.id === artworkId);
       if (!artwork || !ports.artwork.apply) return;
       if (
+        !reload &&
         getState().prints.find((print) => print.id === target)?.artworkId === artworkId &&
         artwork.url &&
         (!artwork.previewExpiresAt || Date.parse(artwork.previewExpiresAt) > Date.now())
@@ -412,6 +448,8 @@ export function createDesignerRuntime(
         return;
       }
       dispatch(started);
+      if (reload)
+        dispatch({ type: 'artwork-preview-expired', id: artworkId, expectedExpiry: artwork.previewExpiresAt });
       try {
         const applied = await ports.artwork.apply(artwork, {
           target,

@@ -958,6 +958,87 @@ test('preview renewal updates media without changing intent or dialogs, and term
   assert.deepEqual(state.prints, prints);
 });
 
+/** One expired artwork preview whose renewals answer from a list: an error status, a network failure, or a fresh URL. */
+function expiredPreview(answers: ('network' | 'fresh' | { status: number; retryAfter?: number })[]) {
+  let state = ready();
+  state.artworks = state.artworks.map((artwork) => ({ ...artwork, previewExpiresAt: new Date(Date.now() - 1).toISOString() }));
+  const requests: UploadRequest[] = [];
+  const dispatch = (event: DesignerEvent) => { state = designerReducer(state, event); };
+  const runtime = createDesignerRuntime({ artwork: {
+    upload: async () => { throw Error('unused'); },
+    renew: async (artwork, request) => {
+      requests.push(request);
+      const answer = answers[requests.length - 1] ?? 'network';
+      if (answer === 'network') throw TypeError('Failed to fetch');
+      if (answer !== 'fresh') throw Object.assign(Error('refused'), answer);
+      return { ...artwork, url: '/renewed.png', previewExpiresAt: new Date(Date.now() + 300_000).toISOString() };
+    },
+  }, cart: { commit: async () => { throw Error('unused'); } } }, () => state, dispatch);
+  return { runtime, requests, dispatch, get artwork() { return state.artworks[0]; } };
+}
+const settle = async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
+
+test('an expired preview returns by itself after a transient renewal failure, with a bounded number of requests', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-18T12:00:00Z') });
+  const recovering = expiredPreview(['network', { status: 503 }, 'fresh']);
+  const renewed = recovering.runtime.renew(recovering.artwork!);
+  await settle();
+  assert.equal(recovering.requests.length, 1);
+  assert.equal(recovering.artwork?.url, '', 'the expired URL is not shown meanwhile');
+  t.mock.timers.tick(1_000);
+  await settle();
+  assert.equal(recovering.requests.length, 1, 'a failure is not retried at once');
+  t.mock.timers.tick(60_000);
+  await settle();
+  t.mock.timers.tick(60_000);
+  assert.equal(await renewed, true);
+  assert.equal(recovering.requests.length, 3);
+  assert.equal(recovering.artwork?.url, '/renewed.png');
+
+  const offline = expiredPreview([]);
+  const abandoned = offline.runtime.renew(offline.artwork!);
+  for (let minute = 0; minute < 30; minute++) { await settle(); t.mock.timers.tick(60_000); }
+  assert.equal(await abandoned, false);
+  assert.equal(offline.requests.length, 4);
+  assert.equal(offline.artwork?.url, '', 'the artwork itself is kept');
+});
+
+test('a preview renewal stops at a final refusal, a long rate limit, a replaced preview and a closed Designer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-18T12:00:00Z') });
+  const elapse = async () => { for (let minute = 0; minute < 5; minute++) { await settle(); t.mock.timers.tick(60_000); } };
+  for (const status of [403, 404, 410]) {
+    const gone = expiredPreview(['network', { status }, 'fresh']);
+    const renewed = gone.runtime.renew(gone.artwork!);
+    await elapse();
+    assert.equal(await renewed, false);
+    assert.equal(gone.requests.length, 2);
+    assert.equal(gone.artwork, undefined);
+  }
+  const limited = expiredPreview([{ status: 429, retryAfter: 3600 }, 'fresh']);
+  const refused = limited.runtime.renew(limited.artwork!);
+  await elapse();
+  assert.equal(await refused, false);
+  assert.equal(limited.requests.length, 1);
+
+  const replaced = expiredPreview(['network', 'fresh']);
+  const superseded = replaced.runtime.renew(replaced.artwork!);
+  await settle();
+  const current = { ...replaced.artwork!, url: '/picked-again.png', previewExpiresAt: new Date(Date.now() + 300_000).toISOString() };
+  replaced.dispatch({ type: 'artwork-preview-refreshed', artwork: current, expectedExpiry: replaced.artwork!.previewExpiresAt });
+  await elapse();
+  assert.equal(await superseded, false);
+  assert.equal(replaced.requests.length, 1);
+  assert.equal(replaced.artwork?.url, '/picked-again.png');
+
+  const closed = expiredPreview(['network', 'fresh']);
+  const canceled = closed.runtime.renew(closed.artwork!);
+  await settle();
+  closed.runtime.cancel();
+  assert.equal(await canceled, false);
+  await elapse();
+  assert.equal(closed.requests.length, 1);
+});
+
  test('required quote review is not edited content and same-design editing never discards a draft', () => {
   let state = ready();
   state = { ...state, editing: 'saved', requiresCartReview: true, baseline: { id: 'saved', prints: structuredClone(state.prints), quantities: structuredClone(state.quantities), variants: [] } };

@@ -504,6 +504,23 @@ function DesignerSession({
   }, [step, reviewIntent, designerOpen, suspended, runtime]);
 
   const previewRenewals = useRef(new Set<string>());
+  const [renewalRound, restartRenewals] = useState(0);
+  // Back online or back on this tab: a renewal that gave up, or is waiting to retry, starts again now.
+  useEffect(() => {
+    if (!ports.artwork.renew || !designerOpen || suspended) return;
+    const resume = () => {
+      if (document.visibilityState !== 'visible') return;
+      runtime.cancelRenewals();
+      previewRenewals.current.clear();
+      restartRenewals((round) => round + 1);
+    };
+    window.addEventListener('online', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [designerOpen, suspended, runtime, ports]);
   const artworkUrls = useRef(new Map<string, string>());
   useEffect(() => {
     const changed = artworks.filter(
@@ -547,7 +564,7 @@ function DesignerSession({
       );
     }
     return () => timers.forEach(clearTimeout);
-  }, [artworks, designerOpen, suspended, modal.kind, prints, view, runtime, ports]);
+  }, [artworks, designerOpen, suspended, modal.kind, prints, view, runtime, ports, renewalRound]);
 
   function uploadFailureMessage(reason: UploadFailureReason, retryAfterSeconds?: number): string {
     switch (reason) {
@@ -1041,7 +1058,7 @@ function DesignerSession({
   function applyArtwork(id: string, positionId: PositionId = active) {
     if (id === 'later' && !canDeferArtwork(positionId)) return;
     if (ports.artwork.apply && id !== 'later') {
-      void runtime.apply(id, positionId).then(() => {
+      void runtime.apply(id, positionId, failedArtworks.has(id)).then(() => {
         if (workflowRef.current.open && workflowRef.current.modal.kind === 'closed') restoreFocus();
       });
       return;
