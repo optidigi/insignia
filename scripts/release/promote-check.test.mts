@@ -24,7 +24,7 @@ const input = () => ({
   commit,
   migrations: ['20261208000100_a.sql', '20261208000200_b.sql'],
   ledger: ['20261208000100', '20261208000200'],
-  queueVersion: 48,
+  queueVersion: 49,
   releaseProfile: productionProfile,
   eurQualification: goodEur,
   images: allImages(),
@@ -51,7 +51,7 @@ test('a consistent promotion passes and prints the exact pins to set', () => {
 });
 
 test('a different queue schema blocks promotion even when all other checks pass', () => {
-  for (const queueVersion of [47, 49, 50]) {
+  for (const queueVersion of [47, 48, 50]) {
     const result = checkPromotion({ ...input(), queueVersion });
     assert.deepEqual(
       result.checks.filter((check) => !check.ok).map((check) => check.label),
@@ -62,8 +62,8 @@ test('a different queue schema blocks promotion even when all other checks pass'
 });
 
 test('promotion requires exactly one version from PostgreSQL', () => {
-  for (const output of ['48', '48\n', '48\r\n']) assert.equal(parseQueueVersion(output), 48);
-  for (const output of ['', '\n', '48\n48\n', '48\n\n', '48\n(1 row)\n', '2147483648\n'])
+  for (const output of ['49', '49\n', '49\r\n']) assert.equal(parseQueueVersion(output), 49);
+  for (const output of ['', '\n', '48\n49\n', '49\n\n', '49\n(1 row)\n', '0', '-1', '4.9', ' 49 ', '2147483648\n'])
     assert.throws(() => parseQueueVersion(output), /Expected one queue version/);
 });
 
@@ -74,6 +74,7 @@ test('every mismatch is listed and no pins are printed', () => {
     ...input(),
     // One migration not applied yet, one applied that this commit does not know.
     ledger: ['20261208000100', '20990101000000'],
+    queueVersion: 48,
     // A staging profile can never be promoted to production.
     releaseProfile: 'staging-insignia-staging-4',
     eurQualification: eur('1274776518657', '4991bcf9043764aabf28b0c040d5b71609c7a8c0'),
@@ -90,6 +91,7 @@ test('every mismatch is listed and no pins are printed', () => {
         'production ledger',
         ['not applied (apply in this order): 20261208000200_b.sql', 'applied but not in this commit: 20990101000000'],
       ],
+      ['production queue schema', ['production has 48, this commit requires 49']],
       ['release profile', ['staging-insignia-staging-4 belongs to the staging app, not production']],
       [
         'EUR qualification',

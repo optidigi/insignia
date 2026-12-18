@@ -123,7 +123,7 @@ const FAILED_START_STOP_TIMEOUT_MS = 35_000;
 const HEALTH_CLOSE_TIMEOUT_MS = 5_000;
 const CLEANUP_TIMEOUT_MS = 10_000;
 
-/** pg-boss 12.41 emits `error` for failures it heals itself: a worker's failed fetch (it polls again), a failed
+/** pg-boss 12.42 emits `error` for failures it heals itself: a worker's failed fetch (it polls again), a failed
  * maintenance or supervise pass (its timer runs it again) and an idle pool client the server dropped (the pool opens
  * a new one). `useListenNotify` stays off, so there is no LISTEN connection to lose. Exiting on each would churn the
  * worker, so a fault is probed instead. The first probe waits 5 s, long enough for the pool to replace a dropped connection and a

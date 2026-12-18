@@ -1,5 +1,7 @@
 # pg-boss schema 48 upgrade and recovery
 
+**Historical.** This is the record of the 26 November 2026 upgrade from schema 43 to 48. With pg-boss 12.42.1 (schema 49), `install-queue.mts` no longer has `--upgrade-from-43`. The current procedure is [Upgrade the queue schema from 48 to 49](README.md#upgrade-the-queue-schema-from-48-to-49).
+
 Issue [#670](https://github.com/Optidigi/insignia/issues/670) tracks the owner-approved queue migration.
 The candidate upgrades schema 43 (pg-boss 12.35.1) directly to schema 48 (first 12.40.0, now pinned at 12.41.0). The application
 migration ledger is independent.
@@ -119,44 +121,3 @@ is disabled. Queue pause authority stays with the owner.
   have resumed or an external action could have happened, preserve the current data and reconcile
   those effects. An older checkpoint can lose newer business facts and replay settled work.
 - Use the existing checkpoint custody and deletion window. No pg-boss down migration is part of this procedure.
-
-## Schema 49 qualification
-
-[#1019](https://github.com/Optidigi/insignia/pull/1019) proposes pg-boss 12.42.1 with schema 49.
-Schema 48 with 12.41.0 is the only qualified pair for the current queue runtime. A 12.41.0
-warning about a newer schema establishes that pg-boss proceeded past its own version check.
-Insignia also requires reviewed queue policy, restricted runtime privileges and working maintenance
-and recovery. The [promote check](README.md#promote-to-production) compares the queue ledger to
-the candidate commit's exact runtime requirement. Run it before moving the release tag.
-
-The exact-package review, isolated schema 49 rehearsal and cutover are pending until
-**18 December 2026 at 01:10 UTC** or later. Keep the three-day dependency age gate in force.
-The queue cutover has its own owner window, separate from the Shopify app version 11 release.
-
-1. Reconcile #1019 with current main and review the exact 12.42.1 package and lockfile after
-   the age gate. Compare the package's forward and reverse SQL with the guarded owner commands.
-   Verify transaction boundaries, bounded lock waits, the complete reviewed queue policy and the
-   permissions on `pgboss.create_queue`. Review the definition and validity of `job_common_i18` and
-   verify that DDL, index and version commit or roll back together.
-2. Rehearse on isolated PostgreSQL 18 with the matched enqueue and consume roles. Compare
-   the queue ledger, queue policy, jobs by ID and state, queue and application ACLs, application
-   ledger and protected facts across a dry run, an injected failure, apply and rollback.
-   Include pending and retry jobs. Confirm the runtime still lacks queue DDL, policy and
-   version updates, and application payload and erasure-state updates. Exercise restore and
-   privacy tooling for each schema involved under the existing restore and erasure rules.
-3. Qualify 12.42.1 on 49 and verify it refuses 48. A temporary bridge would also need the
-   exact 12.41.0 web and worker artifacts to pass on both the untouched 48 and the genuinely
-   upgraded 49. Exercise built webhook ingress, enqueue and deduplication, consume and retry,
-   supervision, restart, readiness and fault recovery with the production-equivalent roles.
-   Verify the full queue contract and the expected 49 catalog before admitting 49.
-   Keep unknown schema versions and invalid queue contracts denied at startup, in readiness and
-   during recovery. Use the same admitted versions in promotion.
-4. Require passing rehearsal, CI and review before planning an owner cutover. If the bridge
-   qualifies, deploy and verify the paired bridge images on 48 before entering the owner window.
-   Otherwise plan a paired exact-schema cutover with ingress and restarts held. In either
-   case stop queue clients, quiesce other writers and verify their PostgreSQL sessions have
-   closed before the checkpoint and DDL. Existing workers can keep processing after a failed
-   readiness check. Keep the hold through catalog, ACL and job readback and readiness on the
-   chosen pair. Verify the retained
-   rollback artifacts against the schema they will actually meet. Reconcile writes and external
-   effects before considering checkpoint recovery after writers resume.

@@ -34,7 +34,7 @@ The normal backup and v2 restore use application schema 87. The detached
 PostgreSQL 18 operator fixture also uses that ledger, through
 `20261215000300`. Its private namespace identifies
 `insignia-shop-erasure-rehearsal-v1`. The [v3 adapter](../../test-fixtures/shop-erasure-operator/restore-exclusions.mts)
-requires the fixture's private SCRAM socket, schema-owner login and queue 48.
+requires the fixture's private SCRAM socket, schema-owner login and queue 49.
 It stays outside the shipped operations package.
 
 The v3 bundle covers the one synthetic operator case. It authenticates the

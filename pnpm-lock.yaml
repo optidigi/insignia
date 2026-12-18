@@ -222,8 +222,8 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
       pg-boss:
-        specifier: 12.41.0
-        version: 12.41.0(@opentelemetry/api@1.10.0)
+        specifier: 12.42.1
+        version: 12.42.1(@opentelemetry/api@1.10.0)
       tar-stream:
         specifier: 3.3.0
         version: 3.3.0(bare-buffer@3.7.4)
@@ -316,8 +316,8 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
       pg-boss:
-        specifier: 12.41.0
-        version: 12.41.0(@opentelemetry/api@1.10.0)
+        specifier: 12.42.1
+        version: 12.42.1(@opentelemetry/api@1.10.0)
       preact:
         specifier: 11.3.0
         version: 11.3.0(preact-render-to-string@6.8.3)
@@ -340,9 +340,9 @@ importers:
       axe-core:
         specifier: 4.14.1
         version: 4.14.1
-      pg-boss-v43:
-        specifier: npm:pg-boss@12.35.1
-        version: pg-boss@12.35.1
+      pg-boss-v48:
+        specifier: npm:pg-boss@12.41.0
+        version: pg-boss@12.41.0(@opentelemetry/api@1.10.0)
       playwright:
         specifier: 1.66.0
         version: 1.66.0
@@ -374,8 +374,8 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
       pg-boss:
-        specifier: 12.41.0
-        version: 12.41.0(@opentelemetry/api@1.10.0)
+        specifier: 12.42.1
+        version: 12.42.1(@opentelemetry/api@1.10.0)
       saxes:
         specifier: 6.0.0
         version: 6.0.0
@@ -3048,13 +3048,15 @@ packages:
   pdf-lib@1.17.1:
     resolution: {integrity: sha512-V/mpyJAoTsN4cnP31vc0wfNA1+p20evqqnap0KLoRUN0Yk/p3wN52DOEsL4oBFcLdb76hlpKPtzJIgo67j/XLw==}
 
-  pg-boss@12.35.1:
-    resolution: {integrity: sha512-2eGu2HhelLE0jaifdEMMtuy1pgoF9fycs5deHEwQiaXUcxuPQ9udNxb27VquNO8XgYTM3b1cWnsfSuc8RzXuWw==}
-    engines: {node: '>=22.12.0'}
-    hasBin: true
-
   pg-boss@12.41.0:
     resolution: {integrity: sha512-ZYkxHbBmgMOD7WnTtkJFAQmHJa9B8DPy2zJdLCiiXH1Q0Cw+EdbQcosMzg8ElI+Y4+PAiOFaRvn+6A7YpDD4Cg==}
+    engines: {node: '>=22.12.0'}
+    hasBin: true
+    peerDependencies:
+      '@opentelemetry/api': ^1.9.0
+
+  pg-boss@12.42.1:
+    resolution: {integrity: sha512-5W2PDxCy/zlrUC/uX8Zpa4uLxymnA3M4dgjVmVL6QyuQJM6fMjBIFiZNaqDEeERRsQK9s5Zmk9MoSEZdeF4oTw==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -6015,8 +6017,9 @@ snapshots:
       pako: 1.0.11
       tslib: 1.14.1
 
-  pg-boss@12.35.1:
+  pg-boss@12.41.0(@opentelemetry/api@1.10.0):
     dependencies:
+      '@opentelemetry/api': 1.10.0
       cron-parser: 5.10.7
       pg: 8.23.1
       rrule-temporal: 2.3.1
@@ -6024,7 +6027,7 @@ snapshots:
     transitivePeerDependencies:
       - pg-native
 
-  pg-boss@12.41.0(@opentelemetry/api@1.10.0):
+  pg-boss@12.42.1(@opentelemetry/api@1.10.0):
     dependencies:
       '@opentelemetry/api': 1.10.0
       cron-parser: 5.10.7
