@@ -703,7 +703,11 @@ test('one release workflow releases the app and the site together', () => {
   assert.match(release, /\n {2}COMMIT_TAG: sha-\{sha\}\n/);
   assert.match(release, /\n {2}APP_PATHS: ""\n/);
   assert.match(release, /\n {2}STABLE_GIT_TAG: stable\n/);
-  assert.match(release, /\n {4}tags: \["v\*"\]\n/);
+  // Only a person or a v* tag releases. A schedule would release past a rollback and skip the promote check.
+  assert.match(
+    release,
+    /\non:\n {2}workflow_dispatch:\n {4}inputs:\n {6}commit:\n(?: {8}.+\n)+ {2}push:\n {4}tags: \["v\*"\]\n\npermissions:\n/,
+  );
   assert.match(release, /\n {2}group: release\n/);
   // Walking back needs the whole set: a commit missing any image (or its sha- tag) is skipped.
   assert.match(release, /has_all\(\) \{\n {12}local image repo code\n {12}for image in \$IMAGES; do/);

@@ -2,9 +2,10 @@ name: release
 
 # Insignia variant of the shared Optidigi release template. One product, one release, one git tag:
 # the Shopify app's five images and the marketing site (apps/site, insignia-site) are released
-# together from one commit, and an older commit rolls both back. Extras over the template: APP_PATHS
-# and STABLE_GIT_TAG (here the whole repository and `stable`), MANUAL_PATHS for Shopify app changes,
-# and walking back to the newest commit that has all images when the chosen one lacks any.
+# together from one commit, and an older commit rolls both back. Differences from the template: APP_PATHS
+# and STABLE_GIT_TAG (here the whole repository and `stable`), walking back to the newest commit that
+# has all images when the chosen one lacks any, and no scheduled release: a schedule would undo a
+# rollback and skip the migration and queue-schema promote check (deployment/m5-runtime/README.md).
 #
 # Moves the :stable channel to the images CI already built for one commit. Staging follows :main.
 # Prod follows :stable while its infra env tracks it (Optidigi/infra README, "Release
@@ -16,8 +17,6 @@ name: release
 #   Actions → release                 release current main
 #   Actions → release, commit=<sha>   release that commit (an older one = rollback)
 #   git push origin v1.2.3            release the tagged commit
-#   weekdays 09:00 UTC                release main by itself, but only when every commit since the last
-#                                     release came from Renovate and CI on it is green
 on:
   workflow_dispatch:
     inputs:
@@ -27,13 +26,10 @@ on:
         default: ""
   push:
     tags: ["v*"]
-  schedule:
-    - cron: "0 9 * * 1-5"
 
 permissions:
   contents: write # move the STABLE_GIT_TAG git tag
   packages: write # tag images in GHCR
-  checks: read
 
 concurrency:
   group: release
@@ -50,9 +46,6 @@ env:
     ghcr.io/optidigi/insignia-site
   # Tag CI puts on each image for a commit (images.yml): {sha} = full commit sha.
   COMMIT_TAG: sha-{sha}
-  # Changes under these paths (extended regex) are never released automatically: they need a Shopify
-  # app version deploy (Functions, their toolchain and pins, extensions, app config) before the server.
-  MANUAL_PATHS: ^(crates/|extensions/|apps/storefront/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts/release/profiles\.mts$|packages/shopify/src/runtime-release-profile\.ts$|shopify\.app\..*\.toml$)
   # Only commits touching these paths count for this app (empty = the whole repository).
   APP_PATHS: ""
   # Git tag marking the released commit.
@@ -74,39 +67,17 @@ jobs:
         run: |
           set -euo pipefail
           say() { echo "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
-          renovate='29139614+renovate[bot]@users.noreply.github.com'
 
           case $GITHUB_EVENT_NAME in
-            schedule) auto=1; commit=$(git rev-parse origin/main) ;;
-            push) auto=0; commit=$GITHUB_SHA ;;
-            *) auto=0; commit=$(git rev-parse "${INPUT_COMMIT:-origin/main}^{commit}") ;;
+            push) commit=$GITHUB_SHA ;;
+            *) commit=$(git rev-parse "${INPUT_COMMIT:-origin/main}^{commit}") ;;
           esac
-          prev=$(git rev-parse -q --verify "refs/tags/$STABLE_GIT_TAG^{commit}" || true)
-
-          if ((auto)); then
-            [[ -n $prev ]] || { say "No release yet: the first one is manual."; exit 0; }
-            [[ $prev != "$commit" ]] || { say "Nothing new since the last release (${prev:0:7})."; exit 0; }
-            git merge-base --is-ancestor "$prev" "$commit" || { say "main does not contain the last release: release by hand."; exit 0; }
-            # shellcheck disable=SC2086 # APP_PATHS is a list of paths
-            changed=$(git diff --name-only "$prev" "$commit" -- $APP_PATHS)
-            [[ -n $changed ]] || { say "Nothing for this app since the last release (${prev:0:7})."; exit 0; }
-            # shellcheck disable=SC2086
-            others=$(git log --format='%ae' "$prev..$commit" -- $APP_PATHS | grep -vxF "$renovate" || true)
-            [[ -z $others ]] || { say "Not only Renovate updates since ${prev:0:7}: release by hand."; exit 0; }
-            if [[ -n $MANUAL_PATHS ]] && grep -qE "$MANUAL_PATHS" <<<"$changed"; then
-              say "Changes under MANUAL_PATHS since ${prev:0:7}: release by hand."; exit 0
-            fi
-            # Every check on the commit must have finished green (this release job itself excluded).
-            not_green=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs" \
-              --jq ".check_runs[] | select(.name != \"$GITHUB_JOB\") | select(.status != \"completed\" or (.conclusion | IN(\"success\",\"skipped\",\"neutral\") | not)) | .name")
-            [[ -z $not_green ]] || { say "CI on ${commit:0:7} is not green yet: $(tr '\n' ' ' <<<"$not_green")"; exit 0; }
-          fi
 
           accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
           # CI builds images only for commits it qualifies (a docs-only commit has none, and commits
           # from before app and site were published together lack some), so release the images of the
           # newest commit at or before the chosen one that has every image. The git tag still marks the
-          # chosen commit, so later automatic runs compare against it; the summary names both.
+          # chosen commit; the summary names both.
           declare -A pull; found=
           for image in $IMAGES; do
             repo=${image#ghcr.io/}
@@ -133,7 +104,6 @@ jobs:
           done
           [[ -n $found ]] || { say "No complete image set for ${commit:0:7} or the 100 commits before it."; exit 1; }
           [[ $found == "$commit" ]] || say "${commit:0:7} has no complete image set of its own: releasing that of ${found:0:7}, the newest commit before it."
-          if ((auto)) && git merge-base --is-ancestor "$found" "$prev"; then say "No new images since the last release (${prev:0:7})."; exit 0; fi
 
           # Re-tag in the registry (no rebuild; the digest stays identical, which the server relies on).
           tag=${COMMIT_TAG//\{sha\}/$found}
@@ -157,5 +127,5 @@ jobs:
 
           git tag -f "$STABLE_GIT_TAG" "$commit"
           git push -fq origin "refs/tags/$STABLE_GIT_TAG"
-          say "Released ${commit:0:7} (images of ${found:0:7}) as :stable$( ((auto)) && echo ' (automatic: Renovate updates only)'). Prod follows :stable through its infra tracker:"
+          say "Released ${commit:0:7} (images of ${found:0:7}) as :stable. Prod follows :stable through its infra tracker:"
           sed 's/^/- /' released >> "$GITHUB_STEP_SUMMARY"
