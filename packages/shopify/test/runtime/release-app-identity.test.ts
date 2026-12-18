@@ -39,6 +39,18 @@ describe('release profile app identity', () => {
     ).toThrow();
   });
 
+  it('refuses a verification target that no reviewed profile names', () => {
+    // An unknown version, and the NEVER_RELEASE versions without a profile. 1198938357761 and 1248762724353
+    // are not listed: historical profiles name them, so this parser accepts them.
+    for (const version of ['1', '1158837927937', '1199165767681'])
+      expect(() =>
+        parseReleaseVerificationRequest(
+          { ...request(SHOPIFY_APPS.production.appClientId), expectedActiveAppVersionRef: version },
+          version,
+        ),
+      ).toThrow('Reviewed runtime release version required');
+  });
+
   it('refuses a deployment whose Shopify app is not the profile app', () => {
     assertRuntimeAppIdentity(profile, {
       SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId,
