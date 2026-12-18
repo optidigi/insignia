@@ -878,6 +878,69 @@ test(
   },
 );
 
+for (const [stalled, lockMode] of [
+  ['lookup', 'ACCESS EXCLUSIVE'],
+  ['send', 'SHARE'],
+] as const) {
+  test(
+    `a queue ${stalled} that stalls ends within its limit, releases the application connection and is recovered`,
+    postgres,
+    async () => {
+      const f = await fixture();
+      const corePool = new Pool({ connectionString: f.connectionString, max: 1 });
+      const core = createDurableCore(corePool);
+      const queue = createPgBossRuntime({
+        connectionString: f.connectionString,
+        schema: f.schema,
+        webhookHandoff: core.webhooks,
+        timeouts: { connectionTimeoutMillis: 1000, statement_timeout: 500, query_timeout: 1000 },
+      });
+      const blocker = await f.pool.connect();
+      try {
+        await queue.start();
+        await blocker.query('BEGIN');
+        await blocker.query(`LOCK TABLE ${f.schema}.job_common IN ${lockMode} MODE`);
+        let outcome: unknown = 'still holding the application connection';
+        const handoff = queue.ensureWebhookEnqueued(f.receipt.id).then(
+          () => {
+            outcome = 'acknowledged';
+          },
+          (error: unknown) => {
+            outcome = error;
+          },
+        );
+        await Promise.race([handoff, new Promise((resolve) => setTimeout(resolve, 3000))]);
+        const afterLimit = outcome;
+        const idle = corePool.idleCount;
+        await blocker.query('ROLLBACK');
+        await handoff;
+        assert.ok(afterLimit instanceof Error, String(afterLimit));
+        assert.equal(idle, 1);
+        const state = async () =>
+          (
+            await f.pool.query(
+              `SELECT delivery.queue_handoff_state,inbox.state FROM shopify_webhook_deliveries delivery
+              JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id WHERE inbox.id=$1`,
+              [f.receipt.id],
+            )
+          ).rows[0];
+        // PostgreSQL cancelled the statement, so no job exists and the next delivery may send it.
+        assert.deepEqual(await state(), { queue_handoff_state: 'unconfirmed', state: 'pending' });
+        assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), []);
+        assert.equal((await queue.ensureWebhookEnqueued(f.receipt.id)).status, 'enqueued');
+        assert.equal((await queue.ensureWebhookEnqueued(f.receipt.id)).status, 'already_enqueued');
+        assert.deepEqual(await state(), { queue_handoff_state: 'confirmed', state: 'pending' });
+      } finally {
+        await blocker.query('ROLLBACK');
+        blocker.release();
+        await queue.stop();
+        await core.close();
+        await f.close();
+      }
+    },
+  );
+}
+
 test(
   'real pg-boss expiry maintenance preserves sole facts and removes only exact associated jobs',
   postgres,

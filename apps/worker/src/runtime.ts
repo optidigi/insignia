@@ -55,6 +55,9 @@ export interface PgBossRuntimeOptions {
   connectionString?: string;
   /** Owner-specific queue pool budget; omitted producers retain pg-boss defaults. */
   max?: number;
+  /** Queue pool limits. The web bounds its handoff with them; the worker leaves them out, because pg-boss
+   * maintenance on that pool has no known upper bound. */
+  timeouts?: { connectionTimeoutMillis: number; statement_timeout: number; query_timeout: number };
   schema?: string;
   /** Test seam. Production constructs its own pg-boss instance. */
   boss?: QueueAdapter;
@@ -106,6 +109,8 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     : new PgBoss({
         connectionString: options.connectionString,
         ...(options.max === undefined ? {} : { max: options.max }),
+        // pg-boss passes every connection option on to its pg.Pool.
+        ...options.timeouts,
         schema,
         migrate: false,
         createSchema: false,
@@ -199,15 +204,31 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     requireStarted();
     assertUuid(inboxId, 'inbox ID');
     let jobFailed = false;
+    let undispatched: unknown;
     async function confirm(state: WebhookQueueHandoffState): Promise<WebhookQueueHandoffOutcome> {
       jobFailed = false;
-      let existing = await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId });
+      let existing: Awaited<ReturnType<typeof boss.findJobs>>;
+      try {
+        existing = await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId });
+      } catch (error) {
+        if (state !== 'unconfirmed') throw error;
+        undispatched = error;
+        return 'undispatched';
+      }
       if (existing.length === 0 && state === 'unconfirmed') {
-        const sent = await boss.send(
-          WEBHOOK_QUEUE,
-          { inboxId },
-          { id: inboxId, retryDelay: WEBHOOK_JOB_RETRY_DELAY_SECONDS },
-        );
+        let sent: string | null;
+        try {
+          sent = await boss.send(
+            WEBHOOK_QUEUE,
+            { inboxId },
+            { id: inboxId, retryDelay: WEBHOOK_JOB_RETRY_DELAY_SECONDS },
+          );
+        } catch (error) {
+          // PostgreSQL cancelled the single insert, so it wrote no job. Any other failure leaves the send unknown.
+          if ((error as { code?: unknown } | null)?.code !== '57014') throw error;
+          undispatched = error;
+          return 'undispatched';
+        }
         if (sent === inboxId) return 'enqueued';
         if (sent !== null) throw new Error('Queue returned mismatched inbox job ID');
         // A null ACK is not absence: resolve the pinned exact singleton.
@@ -229,6 +250,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     }
     if (!options.webhookHandoff) throw new Error('Durable webhook queue handoff is unavailable');
     const status = await options.webhookHandoff.withQueueHandoff(inboxId, confirm);
+    if (status === 'undispatched') throw undispatched;
     if (status !== 'enqueued' && status !== 'already_enqueued') {
       observability.metrics.queue('failure');
       throw new Error(`Webhook queue handoff ${status}; work remains unresolved`);

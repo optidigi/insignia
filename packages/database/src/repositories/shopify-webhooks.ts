@@ -9,7 +9,8 @@ const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]{0,61}\.myshopify\.com$/;
 const PRIVACY_TOPICS = ['customers/data_request', 'customers/redact', 'shop/redact'];
 
 export type WebhookQueueHandoffState = 'unknown' | 'unconfirmed' | 'confirmed' | 'exhausted';
-export type WebhookQueueHandoffOutcome = 'enqueued' | 'already_enqueued' | 'exhausted' | 'missing';
+/** `undispatched`: this first attempt certainly sent no job, so a later one may still send it. */
+export type WebhookQueueHandoffOutcome = 'enqueued' | 'already_enqueued' | 'exhausted' | 'missing' | 'undispatched';
 export type WebhookPayloadErasure = {
   erasedIds: string[];
   unresolvedExpiredIds: string[];
@@ -371,9 +372,22 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
           return 'expired';
         }
         if (state === 'exhausted') return 'exhausted';
-        const outcome = await confirm(firstAttempt && state === 'unknown' ? 'unconfirmed' : state);
-        if (!['enqueued', 'already_enqueued', 'exhausted', 'missing'].includes(outcome))
+        const sendable = firstAttempt && state === 'unknown';
+        const outcome = await confirm(sendable ? 'unconfirmed' : state);
+        if (
+          !['enqueued', 'already_enqueued', 'exhausted', 'missing'].includes(outcome) &&
+          !(outcome === 'undispatched' && sendable)
+        )
           throw new TypeError('Invalid webhook queue acknowledgement');
+        if (outcome === 'undispatched') {
+          // Only the attempt that reserved the one-shot send may give it back.
+          await tx
+            .updateTable('shopify_webhook_deliveries')
+            .set({ queue_handoff_state: 'unconfirmed' })
+            .where('inbox_id', '=', id)
+            .execute();
+          return outcome;
+        }
         // A failed job does not exhaust an order receipt with attempts left: the purchase recovery pass
         // owns them (#903), so the handoff stays confirmed and the duplicate delivery is acknowledged.
         const handedOver = outcome === 'exhausted' && (await purchaseReceiptOutlastsQueueJob(tx, id));

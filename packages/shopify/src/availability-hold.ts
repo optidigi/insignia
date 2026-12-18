@@ -409,7 +409,7 @@ export function createShopifyAvailabilityHoldPort(config: {
           } catch {
             return fail('provider_shape');
           }
-        }
+        } else await response.body?.cancel().catch(() => {});
         const currentToken = await credential(scope);
         if (currentToken.shopDomain !== token.shopDomain || currentToken.accessToken !== token.accessToken)
           return fail('credential_inactive');
