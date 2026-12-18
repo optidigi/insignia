@@ -612,6 +612,70 @@ test('unknown save results retain immutable custody across malformed success and
   );
 });
 
+/** A status check at once, with its product read answered and rendered. */
+async function checkStatus(page: Page) {
+  const read = page.waitForResponse(
+    (response) => response.request().method() === 'GET' && response.url().endsWith('/api/admin/products/111/config'),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await (await read).finished();
+  await page.waitForTimeout(200);
+}
+
+test('a committed save whose reply was lost is not reported as saved elsewhere by a status check', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { loseSaveReply: true });
+  await f.open();
+  await editName(f.page, 'Saved but unconfirmed');
+  await hostSave(f.page);
+  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  await checkStatus(f.page);
+  const body = await f.page.locator('body').innerText();
+  assert.equal(body.includes(draftConflictText), false, body);
+  assert.ok(body.includes('Retry the original request before saving different changes.'), body);
+  await retry.click();
+  await retry.waitFor({ state: 'detached' });
+  assert.equal(f.mutations.length, 2);
+  assert.deepEqual(f.mutations[1], f.mutations[0], 'Retry replays the original save');
+  assert.equal(await storedIntent(f.page), null);
+  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Saved but unconfirmed');
+  await checkStatus(f.page);
+  assert.equal((await f.page.locator('body').innerText()).includes(draftConflictText), false);
+});
+
+test('Retry of an unconfirmed save reports a draft someone else saved meanwhile', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t);
+  let writes = 0;
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const method = route.request().method();
+    if (method === 'PUT')
+      // The first save never reached the server; someone else saved before the retry.
+      return ++writes === 1
+        ? route.abort('failed')
+        : route.fulfill({
+            status: 409,
+            json: { error: 'Draft changed. Reload and review the current version.', noEffect: true },
+          });
+    if (method !== 'GET' || !writes) return route.fallback();
+    const view = f.view();
+    required(view.config).draftVersion = '2';
+    return route.fulfill({ json: view });
+  });
+  await f.open();
+  await editName(f.page, 'My unconfirmed name');
+  await hostSave(f.page);
+  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  await checkStatus(f.page);
+  await retry.click();
+  await retry.waitFor({ state: 'detached' });
+  await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 3000 });
+  assert.equal(await storedIntent(f.page), null);
+  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'My unconfirmed name');
+});
+
 // App Store requirement 1.1.1: Chrome denies Web Storage to the embedded admin when third-party cookies are
 // blocked. The editor then keeps its write custody in page memory instead of refusing to load.
 test('session storage denial still opens selected authoring with page-only custody', { timeout: 20000 }, async (t) => {

@@ -187,7 +187,8 @@ function SelectedProductContainer({
           return;
         const publishing = owned.hasPendingPublication();
         if (!owned.adoptObservation(fresh)) {
-          setRemote('conflict');
+          // An unconfirmed create or save may itself have made this version: only Retry can tell.
+          if (!owned.hasPending() || owned.hasPendingPublication()) setRemote('conflict');
           return;
         }
         if (publishing && !owned.hasPending()) {
@@ -552,6 +553,7 @@ function SelectedProductContainer({
   async function retry() {
     if (!client.current) return;
     const owned = client.current;
+    const publishing = owned.hasPendingPublication();
     activity.current++;
     try {
       setRemote('pending');
@@ -562,7 +564,8 @@ function SelectedProductContainer({
     } catch (error) {
       if (client.current !== owned) return;
       setFollowUntil(0);
-      setRemote(failedRemote(owned, error, 'failed'));
+      // As for a save: someone else's draft won, so say that instead of leaving the outcome unknown.
+      setRemote(failedRemote(owned, error, !publishing && isDraftConflict(error) ? 'conflict' : 'failed'));
     }
   }
   function isDraftConflict(error: unknown): boolean {
