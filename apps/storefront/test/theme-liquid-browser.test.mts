@@ -548,7 +548,8 @@ test('removing the reviewed product with the theme control leaves one review ent
   }
 });
 
-test('a cart change behind an open review Designer keeps it open and moves the entry on once it closes', async (t) => {
+/** The review Designer of product 222 open over a cart that `setItems` changes behind it. */
+async function openReviewDesigner(t: TestContext) {
   const html = await renderTheme(t, null);
   const page = await browserFixture(t, [selectedFrameAssets()]);
   let items = [reviewLine(222), reviewLine(111)];
@@ -562,12 +563,19 @@ test('a cart change behind an open review Designer keeps it open and moves the e
   await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
   const close = page.frameLocator('iframe:not([hidden])').getByRole('button', { name: 'Close', exact: true });
   await close.waitFor({ timeout: 30_000 });
+  const setItems = async (next: typeof items) => {
+    items = next;
+    const read = page.waitForResponse((response) => response.url().endsWith('/cart.js'));
+    await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+    await read;
+    await page.waitForTimeout(200);
+  };
+  return { page, repair, close, setItems };
+}
 
-  items = [reviewLine(111)];
-  const read = page.waitForResponse((response) => response.url().endsWith('/cart.js'));
-  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
-  await read;
-  await page.waitForTimeout(200);
+test('a cart change behind an open review Designer keeps it open and moves the entry on once it closes', async (t) => {
+  const { page, repair, close, setItems } = await openReviewDesigner(t);
+  await setItems([reviewLine(111)]);
   assert.deepEqual(await reviewedProducts(repair), ['222'], 'the open Designer keeps its own entry');
   assert.equal(await close.isVisible(), true);
 
@@ -581,6 +589,16 @@ test('a cart change behind an open review Designer keeps it open and moves the e
       .evaluate((button) => button === document.activeElement),
     true,
   );
+});
+
+test('a cart emptied behind an open review Designer keeps it open and removes the entry once it closes', async (t) => {
+  const { page, repair, close, setItems } = await openReviewDesigner(t);
+  await setItems([]);
+  assert.deepEqual(await reviewedProducts(repair), ['222'], 'the open Designer keeps its own entry');
+  assert.equal(await close.isVisible(), true);
+  await close.click();
+  await repair.locator('insignia-buyer').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('dialog').count(), 0, 'the removed entry leaves no Designer behind');
 });
 
 test('the embed marks a cart with no designed line clean, so cart repair skips its first read and reads after any cart change', async (t) => {

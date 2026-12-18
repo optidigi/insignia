@@ -854,7 +854,7 @@ export class InsigniaCartRepair extends HTMLElement {
   private lines: CartJsLine[] = [];
   /** The review entry. On the cart page it sits above the theme's checkout controls, outside this element. */
   private notice?: HTMLElement;
-  /** The entry's Designer is open for a product the review has moved on from. */
+  /** The entry's Designer is open for a product the review has moved on from, or that left the cart. */
   private entryOutdated = false;
   private renewing = false;
   private renewFailed = false;
@@ -965,6 +965,9 @@ export class InsigniaCartRepair extends HTMLElement {
             });
           return;
         }
+        // As in render(): an open Designer keeps its entry until the buyer leaves it.
+        this.entryOutdated = !!this.notice?.querySelector<InsigniaBuyer>('insignia-buyer')?.inUse;
+        if (this.entryOutdated) return;
         this.clearNotice();
         if (cart.attributes?._insignia_quote_v2) this.clearStaleQuote(cartRoot, controller.signal);
       })
