@@ -35,8 +35,8 @@ Definition of done for any code or app change: at least two independent approval
 
 [One CI workflow](../../.github/workflows/ci.yml) runs for every pull request, merge group and
 push to `main`. Its first job routes the change and, on the full route, builds the workspace once.
-The suites, database (PostgreSQL 18), qualification, web-backend, packages, web-images and site jobs
-then run in parallel. One required check, `ci`, passes only when every job the route selected succeeded.
+The suites, database (PostgreSQL 18), postgres-tools, qualification, web-backend, packages, web-images
+and site jobs then run in parallel. One required check, `ci`, passes only when every job the route selected succeeded.
 Pull requests merge through the merge queue as squash commits. A newer push to a PR cancels its
 older run.
 

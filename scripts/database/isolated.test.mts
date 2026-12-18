@@ -8,10 +8,12 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 test('default isolated database loop discards auxiliary endpoint and opt-in selectors', {
-  skip: !process.env.INSIGNIA_PG_BIN
-    ? 'Set INSIGNIA_PG_BIN to installed PostgreSQL18 tools for actual fixture qualification'
-    : false,
-  timeout: 120000,
+  // CI sets INSIGNIA_REQUIRE_PG_TOOLS_TEST so that missing tools fail instead of skipping.
+  skip:
+    !process.env.INSIGNIA_PG_BIN && process.env.INSIGNIA_REQUIRE_PG_TOOLS_TEST !== '1'
+      ? 'Set INSIGNIA_PG_BIN to installed PostgreSQL18 tools for actual fixture qualification'
+      : false,
+  timeout: 360_000,
 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'insignia-isolation-control-'));
   let connections = 0;
@@ -43,8 +45,8 @@ test('default isolated database loop discards auxiliary endpoint and opt-in sele
           M4_PERSISTED_VECTOR_OUTPUT: join(directory, 'must-not-write-vector.json'),
           M5_RECOVERY_EXAMPLE_PATH: join(directory, 'must-not-write-recovery.json'),
         },
-        stdio: 'ignore',
-        timeout: 100000,
+        stdio: ['ignore', 'inherit', 'inherit'],
+        timeout: 330_000, // the default command is the whole database suite, over two minutes in CI
         killSignal: 'SIGTERM',
       });
       child.once('error', reject);

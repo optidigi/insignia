@@ -131,7 +131,7 @@ if (args[0] === '--help') {
       '-l',
       join(root, 'postgres.log'),
       '-o',
-      `-k ${quote(socket)} -h '' -p 5432`,
+      `-k ${quote(socket)} -h '' -p 5432 -F`, // -F: no fsync, the cluster is thrown away
       '-w',
       'start',
     ]);

@@ -310,6 +310,56 @@ jobs:
           INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
         run: node --test scripts/operations/guarded-migration.test.mts
 
+  postgres-tools:
+    name: Durable core / ${{ matrix.check }}
+    needs: build
+    if: needs.build.outputs.route == 'full'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [restore rehearsals, isolated database launcher]
+    env:
+      # These tests start their own clusters, so they need the PostgreSQL 18 server and client programs,
+      # not a service container. The pinned runner image ships them.
+      BACKUP_PG_TOOLS: /usr/lib/postgresql/18/bin
+      INSIGNIA_PG_BIN: /usr/lib/postgresql/18/bin
+      # Missing tools fail these tests instead of skipping them.
+      INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
+      - run: corepack pnpm install --frozen-lockfile
+      - name: Download workspace build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: workspace-build-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - name: PostgreSQL 18 programs on the runner
+        run: |
+          "$INSIGNIA_PG_BIN/initdb" --version | tee /dev/stderr | grep -q '(PostgreSQL) 18\.'
+          "$INSIGNIA_PG_BIN/pg_dump" --version | tee /dev/stderr | grep -q '(PostgreSQL) 18\.'
+      - name: Encrypted backup, restore and privacy exclusions
+        if: matrix.check == 'restore rehearsals'
+        run: node --test scripts/operations/backup-integration.test.mts
+      - name: Operator shop erasure admission
+        if: matrix.check == 'restore rehearsals'
+        run: node test-fixtures/shop-erasure-operator/rehearse.mts
+      - name: Operator shop erasure restore, cancellation and connection controls
+        if: matrix.check == 'restore rehearsals'
+        run: node --test test-fixtures/shop-erasure-operator/*.test.mts
+      - name: Default database suite in the isolated launcher
+        if: matrix.check == 'isolated database launcher'
+        run: node --test scripts/database/isolated.test.mts
+
   qualification:
     name: Runtime / qualification
     needs: build
@@ -743,7 +793,7 @@ jobs:
 
   ci:
     name: ci
-    needs: [build, suites, database, qualification, web-backend, packages, web-images, site]
+    needs: [build, suites, database, postgres-tools, qualification, web-backend, packages, web-images, site]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -768,14 +818,14 @@ jobs:
           fi
           want() {
             case "$ROUTE:$1" in
-              *:build | full:suites | full:database | full:qualification | full:web-backend | full:site) echo success ;;
+              *:build | full:suites | full:database | full:postgres-tools | full:qualification | full:web-backend | full:site) echo success ;;
               full:packages | full:web-images) if [ "$RELEASE" = true ]; then echo success; else echo skipped; fi ;;
               *) echo skipped ;;
             esac
           }
           bad=0
           # A fixed list: a job missing from NEEDS (or unreadable NEEDS) fails instead of being skipped over.
-          for job in build suites database qualification web-backend packages web-images site; do
+          for job in build suites database postgres-tools qualification web-backend packages web-images site; do
             expected=$(want "$job")
             result=$(jq -er --arg job "$job" '.[$job].result' <<<"$NEEDS") || result=missing
             echo "$job: $result (route $ROUTE expects $expected)"

@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { reviewedLedger } from './reviewed-ledger.mts';
 
 export const OPERATOR_FORMAT = 'insignia-privacy-erasure-exclusions-v3';
 const operatorSocketPolicy = `current_setting('server_version_num')::int/10000=18
@@ -16,16 +17,16 @@ export async function requireOperatorFixture(client: PoolClient, direction: 'exp
     `SELECT current_user=session_user AND current_user='insignia_local' AND ${operatorSocketPolicy}
       AND CASE WHEN $1='export' THEN current_database()='insignia_local'
         ELSE current_database() ~ '^insignia_recovery_[a-z0-9_]{1,40}$' END
-      AND (SELECT count(*)=87 AND max(version)='20261215000300' FROM public.schema_migrations)
+      AND (SELECT count(*)=$2 AND max(version)=$3 FROM public.schema_migrations)
       AND EXISTS(SELECT 1 FROM pg_catalog.pg_namespace n WHERE n.nspname='shop_erasure_operator'
         AND n.nspowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user))
       AND (SELECT count(*)=3 AND bool_and(c.relowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user))
         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
         WHERE n.nspname='shop_erasure_operator' AND c.relname IN ('decisions','approvals','requests') AND c.relkind='r')
       AS allowed`,
-    [direction],
+    [direction, reviewedLedger.count, reviewedLedger.last],
   );
-  if (!identity.rows[0]?.allowed) hold('isolated schema-87 operator fixture required');
+  if (!identity.rows[0]?.allowed) hold(`isolated schema-${reviewedLedger.count} operator fixture required`);
   const fixture = await client.query("SELECT to_regprocedure('shop_erasure_operator.fixture_version()') AS version");
   if (
     !fixture.rows[0]?.version ||

@@ -242,7 +242,16 @@ function workflowSafety(source: string) {
     assert.match(step, /^ {8}if: steps\.route\.outputs\.route == 'full'$/m);
   }
   assert.match(build.block, /bash scripts\/ci\/check-workspace\.sh build\n/);
-  for (const name of ['suites', 'database', 'qualification', 'web-backend', 'packages', 'web-images', 'site']) {
+  for (const name of [
+    'suites',
+    'database',
+    'postgres-tools',
+    'qualification',
+    'web-backend',
+    'packages',
+    'web-images',
+    'site',
+  ]) {
     const { block } = stepsOf(source, name);
     assert.match(
       block,
@@ -255,7 +264,7 @@ function workflowSafety(source: string) {
       assert.match(block, /name: workspace-build-\$\{\{ github\.sha \}\}\n/, name);
       assert.match(block, /run: tar -xzf "\$RUNNER_TEMP\/workspace-build\.tar\.gz"\n/, name);
     }
-    if (!['suites', 'site'].includes(name)) assert.match(block, ciPostgres, name);
+    if (!['suites', 'postgres-tools', 'site'].includes(name)) assert.match(block, ciPostgres, name);
   }
   assert.match(stepsOf(source, 'suites').block, /run: bash scripts\/ci\/check-workspace\.sh "\$SUITE"/);
   assert.match(stepsOf(source, 'web-backend').block, /node --test --test-concurrency=4 --test-shard="\$SHARD"/);
@@ -266,6 +275,22 @@ function workflowSafety(source: string) {
     database,
     /INSIGNIA_REQUIRE_POSTGRES_TEST: '1'\n {8}run: node --test scripts\/operations\/guarded-migration\.test\.mts\n/,
   );
+  // These tests skip without PostgreSQL 18 programs; the required flag makes a missing tool fail instead.
+  const tools = stepsOf(source, 'postgres-tools').block;
+  for (const name of ['BACKUP_PG_TOOLS', 'INSIGNIA_PG_BIN'])
+    assert.ok(tools.includes(`\n      ${name}: /usr/lib/postgresql/18/bin\n`), name);
+  assert.match(tools, /\n {6}INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'\n/);
+  const checks = /\n {8}check: \[(.+)\]\n/.exec(tools)?.[1]?.split(', ') ?? [];
+  for (const command of [
+    'node --test scripts/operations/backup-integration.test.mts',
+    'node test-fixtures/shop-erasure-operator/rehearse.mts',
+    'node --test test-fixtures/shop-erasure-operator/*.test.mts',
+    'node --test scripts/database/isolated.test.mts',
+  ]) {
+    const step = stepsOf(source, 'postgres-tools').steps.find((item) => item.includes(`        run: ${command}\n`));
+    const check = /^ {8}if: matrix\.check == '(.+)'$/m.exec(step ?? '')?.[1];
+    assert.ok(check && checks.includes(check), command);
+  }
   const packages = stepsOf(source, 'packages').block;
   assert.match(packages, /--entrypoint \/srv\/insignia\/bin\/dbmate "\$image_id" --version \| grep -qx/);
   assert.match(packages, /scripts\/operations\/guarded-migration\.mts 1 "\$first" --dry-run \| grep -qx 'ROLLBACK;'/);
@@ -300,6 +325,9 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
     source.replace('run: corepack pnpm --filter @insignia/worker test', 'run: true'),
     source.replace('run: corepack pnpm db:migrate\n', 'run: true\n'),
     source.replace('      - run: corepack pnpm check:database\n', ''),
+    source.replace('run: node --test scripts/operations/backup-integration.test.mts', 'run: true'),
+    source.replace('check: [restore rehearsals, isolated database launcher]', 'check: [isolated database launcher]'),
+    source.replace("INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'", "INSIGNIA_REQUIRE_PG_TOOLS_TEST: '0'"),
     source.replaceAll("if: needs.build.outputs.route == 'full'", 'if: false'),
     source.replaceAll("if: steps.route.outputs.route == 'full'", 'if: false'),
     source.replace('push:full ]; then', 'push:docs ]; then'),
@@ -389,10 +417,17 @@ test('the ci gate passes only when every job the route selected succeeded and th
   const command = runOf(readFileSync(ciPath, 'utf8'), 'Require every job the route selected');
   const all = (result: string) =>
     Object.fromEntries(
-      ['build', 'suites', 'database', 'qualification', 'web-backend', 'packages', 'web-images', 'site'].map((job) => [
-        job,
-        { result: job === 'build' ? 'success' : result },
-      ]),
+      [
+        'build',
+        'suites',
+        'database',
+        'postgres-tools',
+        'qualification',
+        'web-backend',
+        'packages',
+        'web-images',
+        'site',
+      ].map((job) => [job, { result: job === 'build' ? 'success' : result }]),
     );
   const full = (packages: string, changes: Record<string, string> = {}) => {
     const needs = { ...all('success'), packages: { result: packages }, 'web-images': { result: packages } } as Record<
@@ -416,6 +451,7 @@ test('the ci gate passes only when every job the route selected succeeded and th
     ['push', 'full', 'true', full('success', { site: 'skipped' }), 1],
     ['pull_request', 'full', 'false', full('skipped', { suites: 'cancelled' }), 1],
     ['pull_request', 'full', 'false', full('skipped', { database: 'failure' }), 1],
+    ['pull_request', 'full', 'false', full('skipped', { 'postgres-tools': 'failure' }), 1],
     ['pull_request', 'full', 'false', full('success'), 1],
     ['pull_request', 'full', 'false', full('skipped', { build: 'failure' }), 1],
     ['pull_request', 'docs', 'false', all('skipped'), 0],
