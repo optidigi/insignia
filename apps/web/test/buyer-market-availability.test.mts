@@ -9,6 +9,7 @@ import {
 import {
   createMarketAvailability,
   type MarketDiagnostic,
+  type MarketRequestBudget,
   type StorefrontTokenStore,
 } from '../src/server/buyer/market-availability.ts';
 
@@ -99,7 +100,8 @@ function harness(initial: Stored | null, options: { budgetMs?: number } = {}) {
     },
   };
   return {
-    observe: () => market.observe({ target, shopDomain: 'owned.myshopify.com', admin }),
+    observe: (requestBudget?: MarketRequestBudget) =>
+      market.observe({ target, shopDomain: 'owned.myshopify.com', admin, ...(requestBudget && { requestBudget }) }),
     setAnswers: (value: typeof answers) => {
       answers = value;
     },
@@ -315,6 +317,29 @@ test('one budget bounds the whole branch: past it the Admin check decides and th
   assert.ok(performance.now() - started < 1000);
   assert.equal(h.signals[0]?.aborted, true);
   assert.deepEqual(h.notes, [{ market: 'budget', token: 'stored' }]);
+});
+
+test('a product that outlasts its budget leaves no Market time for the next one in the same stock check', async () => {
+  const h = harness({ granted: true, token: 'token', expected: 'sealed' }, { budgetMs: 20 });
+  h.setAnswers({ token: () => new Promise<MarketAvailabilityRead>(() => {}) });
+  const stockCheck = { remainingMs: 60_000 };
+  assert.equal(await h.observe(stockCheck), null);
+  h.setAnswers({});
+  assert.equal(await h.observe(stockCheck), null);
+  assert.deepEqual(h.reads, ['token'], 'no second Storefront read');
+  assert.deepEqual(h.notes, [{ market: 'budget', token: 'stored' }, { market: 'budget' }]);
+  assert.deepEqual(await h.observe({ remainingMs: 60_000 }), snapshot, 'another stock check is unaffected');
+});
+
+test('slow answers count together and fast ones keep the Market check for every product', async () => {
+  const h = harness({ granted: true, token: 'token', expected: 'sealed' });
+  const slow = { remainingMs: 100 };
+  h.setAnswers({ token: () => new Promise((resolve) => setTimeout(() => resolve(observed), 70)) });
+  assert.deepEqual(await h.observe(slow), snapshot);
+  assert.equal(await h.observe(slow), null, 'the second read had only what the first one left');
+  h.setAnswers({});
+  const fast = { remainingMs: 5000 };
+  for (let product = 0; product < 32; product++) assert.deepEqual(await h.observe(fast), snapshot);
 });
 
 test('a definite stock refusal survives a slow token diagnostics probe', async () => {

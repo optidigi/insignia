@@ -2276,6 +2276,7 @@ function marketProposalFixture(
   options: {
     storefront?: (url: string, init: RequestInit) => Response | Promise<Response>;
     variantIds?: string[];
+    productIds?: string[];
   } = {},
 ) {
   const { input } = catalogFixture();
@@ -2296,8 +2297,10 @@ function marketProposalFixture(
   };
   input.core.acceptedQuotes.getEffective = async () => ({ config, configId: 'config', operationId: 'publication' });
   const adminStock: (readonly string[])[] = [];
+  const adminProducts: string[] = [];
   input.readVariantAvailability = async (target) => {
     adminStock.push(target.variantIds);
+    adminProducts.push(target.productId);
     return {
       ...target,
       observedAt: input.clock().toISOString(),
@@ -2313,7 +2316,7 @@ function marketProposalFixture(
       return Response.json({
         data: {
           product: {
-            id: 'gid://shopify/Product/111',
+            id: record(body.variables).id,
             status: 'ACTIVE',
             variants: {
               nodes: variantIds.map((id) => ({ id: `gid://shopify/ProductVariant/${id}` })),
@@ -2329,28 +2332,80 @@ function marketProposalFixture(
     country: 'NL',
     marketId: '42',
     capacity: { ordinaryLineCount: 0, inputBytes: 100 },
-    groups: [
-      {
-        productId: '111',
-        configRevisionId: 'revision',
-        revisionContentHash: hash,
-        design: {
-          placements: [
-            {
-              placementId: 'front',
-              methodId: 'print',
-              stepId: 'small',
-              artwork: { kind: 'revision' as const, revisionId: 'original-art' },
-            },
-          ],
-          options: [],
-        },
-        variants: variantIds.map((variantId) => ({ variantId, quantity: 1 })),
+    groups: (options.productIds ?? ['111']).map((productId) => ({
+      productId,
+      configRevisionId: 'revision',
+      revisionContentHash: hash,
+      design: {
+        placements: [
+          {
+            placementId: 'front',
+            methodId: 'print',
+            stepId: 'small',
+            artwork: { kind: 'revision' as const, revisionId: 'original-art' },
+          },
+        ],
+        options: [],
       },
-    ],
+      variants: variantIds.map((variantId) => ({ variantId, quantity: 1 })),
+    })),
   };
-  return { input, scope, desired, adminStock };
+  return { input, scope, desired, adminStock, adminProducts };
 }
+
+test('a hanging Storefront API costs a cart of several products one Market budget, then the Admin check decides each', async (t) => {
+  const productIds = ['111', '112', '113', '114', '115'];
+  let storefrontReads = 0;
+  const { input, scope, desired, adminProducts } = marketProposalFixture({
+    productIds,
+    storefront: (_url, init) => {
+      storefrontReads++;
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      });
+    },
+  });
+  input.core.credentials.readStorefrontToken = async () => ({ granted: true, token: 'stored-token', expected: null });
+  const adminStock = required(input.readVariantAvailability);
+  // Only the last product is sold out: its refusal proves the Admin check ran for every product.
+  input.readVariantAvailability = async (target) => {
+    const inventory = await adminStock(target);
+    const available = target.productId !== 'gid://shopify/Product/115';
+    return { ...inventory, variants: inventory.variants.map(({ id }) => ({ id, available })) };
+  };
+  const flush = async () => {
+    for (let turn = 0; turn < 50; turn++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let outcome: unknown = 'pending';
+  const proposal = createProductionBuyerServices(input)
+    .propose(scope, desired)
+    .then(
+      () => {
+        outcome = 'proposed';
+      },
+      (error: unknown) => {
+        outcome = (error as { code?: unknown }).code;
+      },
+    );
+  await flush();
+  assert.equal(storefrontReads, 1);
+  t.mock.timers.tick(3000);
+  await flush();
+  const afterOneBudget = outcome;
+  // Let an unfixed proposal finish too, so nothing outlives the test.
+  for (const _ of productIds) {
+    t.mock.timers.tick(3000);
+    await flush();
+  }
+  await proposal;
+  assert.equal(afterOneBudget, 'REVIEW_REQUIRED', 'the stock decision needed more than one 3 s Market budget');
+  assert.equal(storefrontReads, 1);
+  assert.deepEqual(
+    adminProducts,
+    productIds.map((id) => `gid://shopify/Product/${id}`),
+  );
+});
 
 test("a proposal reads the variant's availability in the buyer's country before quoting (#962)", async () => {
   const { input, scope, desired, adminStock } = marketProposalFixture();
