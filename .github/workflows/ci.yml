@@ -349,6 +349,8 @@ jobs:
         run: node test-fixtures/shop-erasure-operator/rehearse.mts
       - name: Operator shop erasure restore, cancellation and connection controls
         run: node --test test-fixtures/shop-erasure-operator/*.test.mts
+      - name: Uninstall-window erasure runbook (migration 88)
+        run: node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/shop-privacy-uninstall-window-rehearsal.test.ts
       - name: Isolated database launcher
         run: node --test scripts/database/isolated.test.mts
 

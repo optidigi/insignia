@@ -211,14 +211,16 @@ for generation *N* ≥ 2 is allowed when all of these hold:
    callback can be retried, so there may be several authority rows; one that precedes the request
    is enough. This accepts the immediate-redact race. A request collected while *N* was installed
    and before any uninstall callback for *N* never grants *N*, even after *N* deactivates.
+   Migration 88 adds one exception: the [uninstall window](#uninstall-window-migration-88).
 4. *N* is not above the request's frozen generation ceiling. The request must already have an
    `uninstall_privacy_scopes` row; a successor decision never snapshots a new one.
 5. No customer data request is open (unchanged).
 6. If generation *N* already has a fence, it names the same request (all six production shops do).
    Otherwise the candidate is skipped rather than failing the batch.
 
-Liveness: if the callback for *N* arrives only after the request (reversed order), or never, the
-receipt stays held. That hold remains visible: `uninstall_privacy_status()` keeps counting the
+Liveness: if the callback for *N* arrives only after the request (reversed order) and outside the
+[uninstall window](#uninstall-window-migration-88), or never, the receipt stays held. That hold
+remains visible: `uninstall_privacy_status()` keeps counting the
 receipt in `unrecoveredBlockedReceiptCount`, which drives the `ShopPrivacyAuthorityRequired`
 alert. The operator fallback for such a hold is design C (§5C), decided per case.
 
@@ -276,6 +278,37 @@ Changes:
 - **No staging change.** Receipts stay BLOCKED. The decision table is the grant, the same pattern
   as generation 1. No worker code change is needed: the worker already calls
   `recover_pending_uninstall_privacy` and `finalize_pending_shop_privacy` every reconciliation.
+
+### Uninstall window (migration 88)
+
+Owner decision of 18 December 2026 ([record](../delivery/shop-erasure-operator-decision.md)). Shopify
+sends one uninstall to two addresses, and `shop/redact` can arrive between them (#1032). Condition 3
+is therefore also met when both of these hold. The other conditions are unchanged.
+
+- The private proof for *N* was collected after the request and at most 5 minutes after it.
+- Every generation from 1 to *N* has its own generic uninstall: a `generic_uninstall_scopes` row whose
+  ceiling is that generation, collected at or after its activation and at or before the request, on a
+  receipt that was never bound to a private address.
+
+`shop_redact_follows_uninstall` holds this rule for both callers, the candidate query and
+`recover_successor_shop_privacy`.
+
+**What proves the generic uninstall.** Only `snapshot_generic_uninstall_scope` writes a scope row. The
+webhook ingress calls it after the HMAC check, and it requires an `app/uninstalled` delivery whose
+signed body names the shop's Shopify ID. The row is immutable and freezes the shop's current generation
+under the shop lock. `collected_at` is immutable too. Payload expiry, obligation-fact erasure and routing
+compaction remove none of this, so the rule gives the same answer weeks later. Shopify's trigger time is
+outside the HMAC and is lost at compaction, so it is not used.
+
+**Why every earlier generation counts.** The ceiling says which generation was current when the delivery
+arrived, not which one it was about. A late retry for *N−1* can arrive after *N* was installed and would
+look like *N*'s. Shopify sends one generic delivery per uninstall, and a retry reuses its delivery ID, so
+once each earlier generation has its own, the one counted for *N* is *N*'s. If any is missing, the request
+stays held. This is stricter than the owner's wording, on purpose.
+
+**What is not proven.** No stored flag says "HMAC verified"; that only the verified ingress can write these
+rows is the proof. The topic header is outside the HMAC as well; the shop-object body and the exact private
+proof, still mandatory within 5 minutes, back it up.
 
 ### B. Erase on uninstall age, not on the request
 

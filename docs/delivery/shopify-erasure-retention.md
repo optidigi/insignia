@@ -75,8 +75,11 @@ A previously seen installation ID is rejected. A signed shop-redact body
 identifies the shop only. After a reinstall, a request erases a successor
 installation only when that installation's own generation-private uninstall
 callback was collected at or before the request and the installation has been
-inactive for 48 hours. A request collected before any such callback stays on
-hold, even if the successor has since deactivated. Existing exact recovery
+inactive for 48 hours. From migration 88, that callback may also follow the
+request by up to 5 minutes, if every installation up to that one has its own
+verified generic uninstall collected before the request. Any other request
+collected before such a callback stays on hold, even if the successor has since
+deactivated. Existing exact recovery
 decisions for the first installation remain valid. Historical successor fences
 grant nothing by themselves; the successor must qualify under the rule above.
 Shared generationless rows, unresolved routing or customer obligations, and

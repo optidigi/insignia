@@ -14,7 +14,7 @@ BEGIN
     OR current_setting('server_version_num')::integer/10000<>18
     OR current_setting('listen_addresses')<>'' OR inet_server_addr() IS NOT NULL
     OR current_setting('unix_socket_directories') !~ '^/[^,]*/insignia-isolated-pg-[a-zA-Z0-9]+/socket$'
-    OR (SELECT count(*)<>87 OR max(version)<>'20261215000300' FROM public.schema_migrations)
+    OR (SELECT count(*)<>88 OR max(version)<>'20261218000100' FROM public.schema_migrations)
     OR shop_erasure_operator.fixture_version()<>'insignia-shop-erasure-rehearsal-v1'
  THEN RAISE EXCEPTION 'isolated PostgreSQL rehearsal required'; END IF;
  -- Named operator and owner must authenticate independently, even in a fixture.
@@ -147,7 +147,7 @@ BEGIN
     JOIN public.inbox_messages u ON u.id=a.inbox_id
     WHERE d.shop_id=target.shop_id AND d.installation_generation=installed.generation
       AND d.external_installation_id=installed.external_installation_id AND d.state IN ('dispatched','registered','retired')
-      AND u.collected_at<=request.collected_at)
+      AND public.shop_redact_follows_uninstall(p_privacy,u.id,target.shop_id,installed.generation))
  THEN RAISE EXCEPTION 'normal successor collection order qualifies'; END IF;
  IF EXISTS (
     SELECT 1 FROM public.customer_privacy_receipts r JOIN public.inbox_messages e ON e.id=r.inbox_id
