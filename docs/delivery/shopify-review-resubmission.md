@@ -144,6 +144,7 @@ instructions saved in Shopify at that time.
    the evidence is complete and the owner has reviewed it.
 
 Automatic shop erasure is live. The [delivery state](state.md#deployed-identities) records live
-completion and isolated restore evidence. Three historical drafts remain on hold because later
-installations share those rows. The [retention decision](shopify-erasure-retention.md) defines
+completion and isolated restore evidence. On 23 November 2026, three historical drafts were on hold
+because later installations shared those rows ([record](../history/delivery-2026-11-12-to-2026-12-09.md#submission-and-release-evidence));
+their state now has not been read back. The [retention decision](shopify-erasure-retention.md) defines
 what may remain.

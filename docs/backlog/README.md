@@ -19,6 +19,10 @@ The owner plans a server-wide refactor of app and database naming after the App 
 - **Fixed address `10.0.7.250`** (staging `10.250.7.250`). The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/<env>.files/`. Keep a fixed address or give the inspector another route.
 - **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 
+## Rehearsed live restore
+
+Production has no rehearsed way to put a database copy back in service ([what is known](../../deployment/m5-runtime/README.md#restore-the-production-database)). Write the procedure and rehearse it on an isolated copy. Done when it covers stopping the writers, saving the current database first, choosing a deploy snapshot or an encrypted backup, the queue schema step, repeating every erasure and expiry since the copy, reconciling artwork objects and Shopify orders, the checks before going live again, and a measured duration.
+
 ## Technical audit items
 
 IDs are from the 26 November audit; the [record](../history/technical-audit-2026-11-26.md) holds the measurements behind each. INS-11, 15, 26, 39 and 43 were decided as "keep as is" there: check that decision before changing the signing freshness, historical economics, Rust v2 fixtures, safe-read retries or the calibration basis.

@@ -12,7 +12,8 @@
 | Understand a log line or a worker switch | [Worker switches and triage](#worker-switches-and-triage) |
 | Apply a migration | [Guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) |
 | Change the queue schema, or abort that | [Queue schema 48 and 49](#upgrade-the-queue-schema-from-48-to-49) · [Abort](#abort-the-new-images-do-not-start) |
-| Recover from a failed deploy or restore a database | [Deployment and recovery sequence](#bounded-deployment-and-recovery-sequence) · [Backup runbook](../backup/README.md) |
+| Recover from a failed deploy | [Deployment and recovery sequence](#bounded-deployment-and-recovery-sequence) |
+| Restore the production database | [Read this first](#restore-the-production-database): there is no rehearsed procedure |
 | Rotate credentials | [Credential rotation](#credential-rotation-procedure) |
 | Change EUR admission | [EUR admission](#eur-admission) |
 
@@ -28,8 +29,15 @@
   ```sh
   export APP=insignia ENV=prod DATA_DIR=/srv/data/insignia/prod SECRETS_DIR=/srv/secrets/insignia/prod
   D=/srv/stacks/apps/insignia
-  dc() { docker compose -p insignia-prod --project-directory "$D" -f "$D/compose.yaml" --env-file "$D/prod.env" --env-file "$SECRETS_DIR/app.env" "$@"; }
+  dc() {
+    local files=(-f "$D/compose.yaml")
+    if grep -qxF 'INSIGNIA_SHOPIFY_RELEASE_HOLD=1' "$D/prod.env"; then
+      files+=(-f /srv/stacks/bin/insignia-prod-shopify-hold.yaml)
+    fi
+    docker compose -p insignia-prod --project-directory "$D" "${files[@]}" --env-file "$D/prod.env" --env-file "$SECRETS_DIR/app.env" "$@"
+  }
   ```
+  The hold file keeps buyer issuance and purchase processing paused during a Shopify version switch; without it, a recreated service would resume them.
   Never print `dc config` without `-q`: it renders the secrets. Never run `down -v` or change the project name.
 - **Shopify Admin API by hand.** Shopify accepts only `65.109.22.104/32` for both apps and the host prefers IPv6, so force IPv4 (`curl -4`). The app's own traffic is unaffected.
 - **Logs.** Web and worker write to the host's persistent journal: `journalctl CONTAINER_NAME=insignia-prod-web-1 --since '48 hours ago'`. Entries survive container replacement. Keep the host's size and access limits, and the application's redaction when you aggregate.
@@ -290,7 +298,7 @@ Infra writes the key file from its encrypted copy on every deploy, so change it 
 1. In infra, edit `secrets/insignia/prod.files/signing-wrap-keys.json.sops` with `sops`: add the new key and name it as `currentKeyId`, and keep the old key in `keys`. Merge it and wait until infra-sync has installed the file (owner 10101, mode 0400).
 2. Recreate the signer, which otherwise keeps the old file open. As root, with `dc` from [Compose by hand](#live-layout): `dc up -d --no-deps --force-recreate signer`.
 3. Re-seal: `dc run --rm --no-deps signer /usr/local/bin/node /srv/insignia/worker/dist/signer-main.js --rewrap`. It re-seals every pending or active envelope under the current key and prints `signer_rewrap` counts. Retired keys have no envelope and are skipped.
-4. Confirm that every remaining `wrapping_key_id` is the new id.
+4. Confirm that every remaining `wrapping_key_id` is the new id, for every shop.
 5. Remove the old key from the encrypted file the same way, and recreate the signer again.
 
 ### Arm and disarm an owner signing run
@@ -308,10 +316,55 @@ A rotation and an emergency run need the [signing-owner overlay](signing-owner-c
 
 **Disarm:** `dc up -d --no-deps web`. Check that the new container has neither mount.
 
+### Write the plan file
+
+One plan covers one shop. Its JSON has exactly `version`, `plan` and `binding`, and the binding has exactly the seven fields shown in the examples below. Any extra or missing field, or a value that differs from the live installation, stops the run. Read the binding and the shop's keys with this read-only query; it selects no credential, token or envelope:
+
+```sh
+docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' insignia-prod-db-1 \
+  psql -X -At -F ' | ' -v ON_ERROR_STOP=1 -v shop='<shop>.myshopify.com' -U insignia -d insignia <<'SQL'
+SELECT json_build_object(
+         'shop', s.shop_domain,
+         'shopId', 'gid://shopify/Shop/' || s.shopify_shop_id,
+         'installationId', i.external_installation_id,
+         'tenantShopId', s.shop_id,
+         'installationGeneration', i.generation::text,
+         'authorizationGeneration', i.authorization_generation,
+         'authorizationEpoch', i.authorization_epoch) AS binding,
+       (SELECT json_agg(json_build_object('keyId', k.key_id, 'state', k.state,
+                 'firstDay', k.first_valid_day, 'lastDay', k.last_valid_day) ORDER BY k.key_id)
+          FROM signing_keys k
+         WHERE k.shop_id = s.shop_id AND k.installation_generation = i.generation) AS keys
+  FROM shops s
+  JOIN installation_generations i ON i.shop_id = s.shop_id AND i.generation = s.current_generation
+ WHERE s.shop_domain = :'shop' AND i.deactivated_at IS NULL;
+SQL
+```
+
+The first value is the binding, ready to paste; the second lists the keys. Leave out the `s.shop_domain` condition to list every active shop.
+
 ### Rotate a key (owner action)
 
-1. [Arm](#arm-and-disarm-an-owner-signing-run) with a plan of `{keyId, firstDay: shop-local today, lastDay: 2147483647}`.
-2. Start the action from the embedded admin. The flow runs:
+1. Write the plan file from the [current binding](#write-the-plan-file) and [arm](#arm-and-disarm-an-owner-signing-run) with it:
+   ```json
+   {
+     "version": "m5-signing-owner-plan-v1",
+     "plan": { "keyId": 2, "firstDay": 20806, "lastDay": 2147483647 },
+     "binding": {
+       "shop": "example-shop.myshopify.com",
+       "shopId": "gid://shopify/Shop/1234567890",
+       "installationId": "gid://shopify/AppInstallation/9876543210",
+       "tenantShopId": "00000000-0000-4000-8000-000000000001",
+       "installationGeneration": "1",
+       "authorizationGeneration": "00000000-0000-4000-8000-000000000002",
+       "authorizationEpoch": 0
+     }
+   }
+   ```
+   - `keyId`: a number from 1 to 65535 that this installation generation has never used.
+   - `firstDay` and `lastDay` are days since 1 January 1970, in the shop's time zone. `firstDay` is today (20806 is 19 December 2026); `lastDay` 2147483647 means no expiry. For today: `echo $(( $(date -ud "$(TZ=<shop time zone> date +%F)" +%s) / 86400 ))`.
+   - At most four keys fit, the new one included. Every key that is not yet `destroyed` counts, retired and revoked ones too. With four others the run stops before any write; wait until the worker has destroyed one whose window has closed.
+2. Open the app's `/admin/signing` page in that shop's Shopify Admin, as staff who can edit, and start the action. `WAITING_FOR_VERIFICATION` means the shop has no fresh verifier record yet. The flow runs:
    1. the signer creates the pending key and web receives only its public half;
    2. the outgoing key is scheduled to today + 3;
    3. both Functions are published;
@@ -327,15 +380,31 @@ A rotation and an emergency run need the [signing-owner overlay](signing-owner-c
 ### Emergency run
 
 For a suspected leak, one owner run. The emergency plan revokes the named keys, optionally bumps the authorization epoch, and publishes the resulting stricter config by compare-and-set with an exact readback (`signing-emergency.ts`, #375).
-1. Write the plan file and [arm](#arm-and-disarm-an-owner-signing-run) with it and a new empty run root:
+1. Write the plan file from the [current binding](#write-the-plan-file) and [arm](#arm-and-disarm-an-owner-signing-run) with it and a new empty run root:
    ```json
-   {"version":"m5-signing-emergency-plan-v1",
-    "plan":{"revokeKeyIds":[1,2],"bumpEpoch":true,"allowNoActiveKey":true,"reason":"suspected leak <date>"},
-    "binding":{ ... the current binding, authorizationEpoch before the bump ... }}
+   {
+     "version": "m5-signing-emergency-plan-v1",
+     "plan": {
+       "revokeKeyIds": [1, 2],
+       "bumpEpoch": true,
+       "allowNoActiveKey": true,
+       "reason": "suspected leak 19 December 2026"
+     },
+     "binding": {
+       "shop": "example-shop.myshopify.com",
+       "shopId": "gid://shopify/Shop/1234567890",
+       "installationId": "gid://shopify/AppInstallation/9876543210",
+       "tenantShopId": "00000000-0000-4000-8000-000000000001",
+       "installationGeneration": "1",
+       "authorizationGeneration": "00000000-0000-4000-8000-000000000002",
+       "authorizationEpoch": 0
+     }
+   }
    ```
-   - List every leaked key, including any pending key of a stopped rotation.
+   - `authorizationEpoch` is the value before the bump.
+   - `revokeKeyIds`: every leaked key, including any pending key of a stopped rotation; at most four, and each must exist in this installation generation.
    - `allowNoActiveKey: true` is required when the plan revokes the active key. Issuance then stops: Add to cart fails until the rotation in step 3. That is the intended emergency result. Without it, a plan that would leave no active key stops before any write.
-2. Start the action from the embedded admin's signing page, as for a rotation. `PROVISIONED` means the run published and read back the stricter config. The run:
+2. Start the action on the app's `/admin/signing` page, as for a rotation. `PROVISIONED` means the run published and read back the stricter config. The run:
    1. reads the published config and checks that it differs from the stored one only by tightening. A pending key that the plan does not revoke and that is not published yet stops the run, because publishing would make it verifiable;
    2. bumps the epoch (if planned);
    3. revokes the listed keys;
@@ -376,7 +445,16 @@ Bumping the epoch without revoking the leaked key is not enough: the following r
 | KEK file only | Nothing without the envelopes. |
 | Worker compromise | No KEK and no envelope access; no seed. |
 | Web or host-login (uid 1000) compromise | No KEK and no envelope access. It can request signatures for real v3 headers of the active key, within the signer's rate limits and audit, for as long as it is compromised. Respond with the [emergency run](#emergency-run), which revokes the active (and any pending) key and bumps the epoch, then rotate. |
-| Signer compromise | KEK plus envelopes, so the active (and any pending) seed. Retired keys have no envelope. Run the emergency plan for the active and any pending key with an epoch bump; install a new KEK ([re-wrap](#replace-the-wrapping-key-re-wrap) steps 1–2; revoked keys have nothing to re-wrap); then rotate the key. |
+| Signer compromise | KEK plus envelopes, so the active (and any pending) seed of **every shop**. Retired keys have no envelope. Follow [signer compromise](#signer-compromise). |
+
+#### Signer compromise
+
+One wrapping key protects the keys of every shop in the environment, so treat every shop with a pending or active key as affected ([query](#write-the-plan-file) without the shop condition).
+
+1. **Every affected shop:** an [emergency run](#emergency-run) that revokes its active and any pending key and bumps the epoch. Each shop needs its own plan, run root and staff session.
+2. **Once:** install a new wrapping key, [re-wrap](#replace-the-wrapping-key-re-wrap) steps 1 and 2. Do this before any rotation, or the new signing keys are sealed under the leaked key.
+3. **Every affected shop:** [rotate](#rotate-a-key-owner-action) to a fresh key with the bumped epoch. Its Add to cart fails from step 1 until this is done.
+4. **Once, after the last shop:** finish the re-wrap, steps 3 to 5. Drop the old wrapping key only when step 4 there shows that no envelope still uses it; a key left under it could no longer sign.
 
 An HSM- or KMS-held KEK remains a recommendation for a later change.
 
@@ -401,18 +479,18 @@ App and marketing site are one product with one release and one git tag, the sam
 
 - **Staging (`:main`).** After each custody run, a serialized `main` job finds the newest main commit (first-parent, last 50) whose six `sha-<commit>` images all exist, checks all six first and then moves `:main` for all six to that commit, so staging app and site come from the same commit. The job converges: it always aims at the newest complete commit, so overlapping runs cannot move `:main` back, and if a move fails partway (some images moved, others not) the next run finishes it. On the host, the infra tracker checks `:main` every 5 minutes and infra-sync runs every minute, so a merge runs on staging about 12 minutes later.
 - **Production (`:stable`).** [release.yml](../../.github/workflows/release.yml) re-tags the six `sha-<commit>` images of one commit as `:stable` (no rebuild) and moves the git tag `stable` to it. When the chosen commit has no full set (a docs-only commit, or one from before 11 December 2026), it releases the newest earlier commit that has all six. It runs only when started by hand or by a `v*` tag, so a rollback stays in place until someone releases again. Changes to Shopify Functions, extensions, app config or release profiles need their Shopify app version deployed before the server release.
-- **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); the app and the site roll back together. Only commits published with all six `sha-` images qualify, so `release.yml` cannot go back further than `bcd0565` (11 December 2026). Check the [rollback limits](#rollback-limits) and run the [promote check](#promote-to-production) for the older commit first: it refuses a wrong ledger, queue schema or profile.
+- **Rollback.** Release an older commit (Actions → release, `commit=<sha>`); the app and the site roll back together. Only commits published with all six `sha-` images qualify, so `release.yml` cannot go back further than `bcd0565` (11 December 2026). Check the [rollback limits](#rollback-limits) and run the [promote check](#promote-to-production) for the older commit first, reading its result [as for a rollback](#promote-check-for-a-rollback).
 - **`site-stable`.** The old site release is gone. Its git tag still exists, nothing reads it, and the operator deletes it after the Shopify App Store review.
 
 **Migrations.** Moving `:main` or `:stable` changes images only; migrations are applied separately, in timestamp order, on staging before production. Write them by the [migration rules](../../packages/database/README.md#writing-a-migration).
 
 - **Staging applies them automatically on deploy**, through infra `bin/insignia-migrate` ([infra#58](https://github.com/optidigi/infra/pull/58)). Before the new images start, it runs the [migrator](#apply-a-migration-through-the-guarded-schema-owner) once per pending file, so each migration runs while the previous release still serves. The first refusal or error stops the deploy and the old containers keep running.
-- **Production stays manual**: apply each migration by hand ([commands](#apply-a-migration-through-the-guarded-schema-owner)), before or after the images as its own section says.
+- **Production stays manual**: apply each migration by hand ([commands](#apply-a-migration-through-the-guarded-schema-owner)), before or after the images as its own notes say ([where they go](#notes-for-a-new-migration)).
 - **Migrations marked `-- insignia:manual-apply`, or using `transaction:false`,** merge normally, and the automatic staging deploy refuses them before start; the old containers keep serving and every later deploy waits. **Not migration 88:** it erases shops, so it has its [own runbook](privacy-uninstall-window/README.md) instead of these steps. For any other, on staging only:
-  1. Apply the file with the [commands](#apply-a-migration-through-the-guarded-schema-owner) below, using the merged commit's image and the staging database: `IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<merged commit>` and `DB=insignia-staging-db-1`. Run `migrate <rows> <last> --allow-manual --dry-run` first, then `migrate <rows> <last> --allow-manual`. A `transaction:false` file is refused even then and needs its own procedure in its section.
-  2. Apply any separate grants file its section names.
+  1. Apply the file with the [commands](#apply-a-migration-through-the-guarded-schema-owner) below, using the merged commit's image and the staging database: `IMG=ghcr.io/optidigi/insignia-heartbeat:sha-<merged commit>` and `DB=insignia-staging-db-1`. Run `migrate <rows> <last> --allow-manual --dry-run` first, then `migrate <rows> <last> --allow-manual`. A `transaction:false` file is refused even then and needs its own procedure in its notes.
+  2. Apply any separate grants file its notes name.
   3. Rerun the stopped deploy: `infra-sync --only insignia staging`, as root on the host. It redeploys only Insignia staging, from the infra checkout as it stands, without fetching it, and applies any later pending migrations first. Do not use `infra-sync --all`: it redeploys every app on the host, production included.
-  4. Do any "after the images" step its section names.
+  4. Do any "after the images" step its notes name.
 
 A production apply that the running worker does not know yet shows as [`schema_ledger_drift`](#worker-switches-and-triage).
 
@@ -455,9 +533,19 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
      --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification '<INSIGNIA_EUR_NL_QUALIFICATION, or "" for EUR off>' \
      --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt
    ```
-3. Apply any missing application migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's section says whether it goes before or after the images. If the queue version differs, hold promotion and follow the [queue upgrade or rollback](#upgrade-the-queue-schema-from-48-to-49). Refresh both readbacks before rerunning the check.
+3. Apply any missing application migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's [notes](#notes-for-a-new-migration) say whether it goes before or after the images. If the queue version differs, hold promotion and follow the [queue upgrade or rollback](#upgrade-the-queue-schema-from-48-to-49). Refresh both readbacks before rerunning the check.
 4. Set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
 5. Verify production after the release: read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). A new production Shopify version has its [own steps](#activate-a-production-shopify-version).
+
+#### Promote check for a rollback
+
+Additive migrations stay applied when images roll back, so for an older commit the `production ledger` line normally fails with `applied but not in this commit: …`. The check then exits 1 and prints no pins. That one failure is expected, and the rollback may go on, only when:
+
+- every migration it lists may stay applied under the [rollback limits](#rollback-limits), with the steps in its row done;
+- the line does not also say `not applied`;
+- every other line passes, the queue schema included.
+
+The digests to release are then in the check's own `images` and `verifier manifest` lines.
 
 ### Activate a production Shopify version
 
@@ -567,6 +655,10 @@ guarded() {
 DB=insignia-staging-db-1   # production: insignia-prod-db-1
 psql_owner() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c lock_timeout=5s' $DB psql -X -U insignia -d insignia"; }
 ```
+
+### Notes for a new migration
+
+Most migrations need none. One that needs steps beyond the commands above gets a short subsection here, named after it: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Give a longer procedure its own file and link it here. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on staging and production, move the steps to the history and keep the row.
 
 A migration with its own runbook: [88, the shop erasure window](privacy-uninstall-window/README.md). Values for a database that still needs an [earlier one](../../docs/history/runbook-through-2026-12-19.md#applied-migrations) are in the history. The [Staging 5 renewal grant](../../docs/history/runbook-through-2026-12-19.md#quote-renewal-grant-on-staging-5) is applied; a fresh installation gets it from [web role provisioning](../m8-journey/web-runtime-grants.sql).
 
@@ -713,6 +805,18 @@ The upgrade changes no data, so a checkpoint restore is only for an unexpected f
 3. Through the existing private channel, supply only independently qualified runtime identity, webhook/wrapping keys, scoped storage profile, Partner reads, signing/public configuration and current recurring-only entitlement mapping. Historical JSON is evidence/configuration for its actual consumer, not new provider/commercial authority. Verify effective values privately, including scopes/expiry; presence of keys is insufficient.
 4. Render/compare the real host model, then perform only the allocated service recreation (`--no-deps` for a web-only change). Verify exact image/configuration, restricted roles, private readiness, current independent release/installation/Function admission, protected facts/services and graceful stop/restart. Stop on drift, failed readiness or unresolved external effect.
 5. If qualification fails, quiesce affected consumers and reconcile effects before restoring prior compatible images/configuration. Preserve append migrations, immutable records, inbox/queues and sealed evidence. Database restoration is a separately qualified operation, never automatic down migration. Remove owned temporary artifacts and superseded Insignia tags after verification. Preserve active custody and shared networks.
+
+### Restore the production database
+
+**No live restore of production has been rehearsed, and there is no approved procedure for it** ([backlog](../../docs/backlog/README.md#rehearsed-live-restore)). Everything written after the copy was taken is lost: orders, accepted quotes, artwork records and erasures. Treat it as the last resort, with a plan of its own.
+
+**What exists.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, and infra keeps the newest three. A dump holds the database only, not the artwork objects. `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env` stops a failed deploy from restoring one by itself: the deploy tries the last good images, and if those fail too it stops and keeps the dump for you.
+
+**Known to be safe:**
+- Leave the live database as it is and [roll the images back](#rollback-limits) or fix forward. A failed release needs no restore for this.
+- Restore a backup archive into an isolated database, kept on HOLD, with the [backup runbook](../backup/README.md#isolated-restore-and-mandatory-hold). It never touches production.
+
+**Never** restore a snapshot from before 14:36 UTC on 19 December 2026 without repeating the erasure: it contains the shop erased that day. Its copy first needs [migration 88 and the restore exclusions](privacy-uninstall-window/README.md#2-backups-and-dumps). Delete those snapshots by their [deadline](../../docs/delivery/state.md#active-assignment). The same goes for any later erasure that a copy predates. A copy from queue schema 48 also needs [its own step](#restore-an-archive-taken-on-queue-48).
 
 ## Credential rotation procedure
 
