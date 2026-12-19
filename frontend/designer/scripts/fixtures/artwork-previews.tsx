@@ -33,7 +33,8 @@ const config = configSchema.parse({
   methods: [{ id: 'screen', label: 'Screen printing', surcharge: 0 }],
 });
 
-const expiresInMs = Number(new URLSearchParams(location.search).get('expiresInMs') ?? 0);
+const search = new URLSearchParams(location.search);
+const expiresInMs = Number(search.get('expiresInMs') ?? 0);
 const artwork = (id: string): Artwork => ({
   id, name: `${id}.svg`, width: 10, height: 10,
   url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill='red' d='M0 0h10v10H0z'/%3E%3C/svg%3E",
@@ -59,12 +60,15 @@ const ports: DesignerPorts = {
       new Promise((resolve, reject) =>
         fixture.uploads.push({ name: file.name, progress: onProgress, resolve, reject, signal }),
       ),
+    apply: async ({ id }) => artwork(id),
     renew: ({ id }, { signal }) =>
       new Promise((resolve, reject) => fixture.renewals.push({ id, resolve, reject, signal })),
   },
   cart: { commit: () => Promise.reject(new Error('Not used by artwork preview checks')) },
 };
 const initialArtworks = ['front-art', 'back-art', 'spare-art'].map(artwork);
+const frontUrl = search.get('frontUrl');
+if (frontUrl && initialArtworks[0]) initialArtworks[0].url = frontUrl;
 const initialPrints = [print('front', 'front-art'), print('back', 'back-art')];
 const root = document.getElementById('root') as HTMLElement;
 fixture.show = ({ suspended = false, isOpen = true }) =>

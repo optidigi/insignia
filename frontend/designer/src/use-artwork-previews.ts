@@ -5,8 +5,10 @@ import type { createDesignerRuntime, DesignerPorts } from './runtime';
 
 /**
  * Keeps the previews of the artwork on screen loadable: each is renewed once when its signed URL expires, and one
- * whose image did not load is remembered as failed until it has another URL. While the Designer is closed or behind
- * a host dialog nothing of it keeps running.
+ * whose image did not load is remembered as failed until it has another URL.
+ *
+ * Closing the Designer, or suspending it behind a host dialog, stops more than renewals: `runtime.cancel()` also
+ * cancels a running upload and the cart preparation. Keep that call; `cancelRenewals()` would leave those running.
  */
 export function useArtworkPreviews({
   workflow: { artworks, prints, view, modal, open: designerOpen },

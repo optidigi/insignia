@@ -44,7 +44,7 @@ after(async () => {
 
 async function withDesigner(
   run: (page: Page) => Promise<void>,
-  options: { expiresInMs?: number; missingPhotos?: string } = {},
+  options: { expiresInMs?: number; missingPhotos?: string; frontUrl?: string } = {},
 ) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(5_000);
@@ -66,7 +66,10 @@ async function withDesigner(
         }
       };
     });
-    await page.goto(`${origin}/scripts/fixtures/artwork-previews.html?expiresInMs=${options.expiresInMs ?? 0}`);
+    const { expiresInMs = 0, frontUrl = '' } = options;
+    await page.goto(
+      `${origin}/scripts/fixtures/artwork-previews.html?${new URLSearchParams({ expiresInMs: `${expiresInMs}`, frontUrl })}`,
+    );
     await page.locator('.app').waitFor();
     await run(page);
   } finally {
@@ -108,7 +111,31 @@ test('only artwork the buyer can see gets a new preview when its own expires, an
   );
 });
 
-test('a Designer behind a host dialog or closed stops renewing, and starts again when it is back', async () => {
+test('an artwork image that does not load holds the step until a renewal or another URL replaces it', async () => {
+  const renewed = async (page: Page) => {
+    await page.clock.runFor(61_000);
+    await renewAll(page);
+  };
+  const chosenAgain = async (page: Page) => {
+    await page.locator('.artwork-choice').first().click();
+    await page.getByRole('dialog').locator('.artwork-file button').first().click();
+  };
+  for (const recover of [renewed, chosenAgain])
+    await withDesigner(
+      async (page) => {
+        await page.locator('.inline-artwork__fallback').waitFor();
+        await page.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+        assert.equal(await page.locator('.app').getAttribute('data-step'), '0');
+        await recover(page);
+        await page.locator('.inline-artwork img').waitFor();
+        await page.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+        await page.locator('.app[data-step="1"]').waitFor();
+      },
+      { expiresInMs: 60_000, frontUrl: 'https://photos.test/broken-art.png', missingPhotos: 'broken-art' },
+    );
+});
+
+test('a Designer behind a host dialog or closed stops renewing and uploading, and renews again when it is back', async () => {
   for (const away of [{ suspended: true }, { isOpen: false }])
     await withDesigner(
       async (page) => {
@@ -121,6 +148,12 @@ test('a Designer behind a host dialog or closed stops renewing, and starts again
         await page.evaluate(() => window.fixture.show({}));
         await page.clock.runFor(100);
         assert.deepEqual(await renewals(page), ['front-art', 'front-art']);
+        await page.locator('.artwork-choice').first().click();
+        const logo = { name: 'logo.png', mimeType: 'image/png', buffer: PIXEL };
+        await page.getByRole('dialog').locator('input[type=file]').setInputFiles(logo);
+        await page.waitForFunction(() => window.fixture.uploads[0]?.signal.aborted === false);
+        await page.evaluate((props) => window.fixture.show(props), away);
+        await page.waitForFunction(() => window.fixture.uploads[0]?.signal.aborted);
       },
       { expiresInMs: 60_000 },
     );
@@ -132,16 +165,25 @@ test('a renewal that gave up is asked for again when the buyer is back online or
       await page.clock.runFor(61_000);
       const giveUp = () =>
         page.evaluate(() => window.fixture.renewals.at(-1)?.reject({ status: 429, retryAfter: 3_600 }));
+      const asked = async () => (await renewals(page)).filter((id) => id === 'front-art').length;
       await giveUp();
+      await showView(page, 'Back');
+      await showView(page, 'Front');
       await page.clock.runFor(120_000);
-      assert.equal((await renewals(page)).length, 1);
+      assert.equal(await asked(), 1, 'looking at it again does not ask again');
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await page.clock.runFor(100);
-      assert.equal((await renewals(page)).length, 2);
+      assert.equal(await asked(), 2);
       await giveUp();
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await page.clock.runFor(100);
-      assert.equal((await renewals(page)).length, 3);
+      assert.equal(await asked(), 3);
+      // A renewal still waiting for its answer is replaced too.
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.clock.runFor(100);
+      assert.equal(await asked(), 4);
+      const aborted = await page.evaluate(() => window.fixture.renewals.slice(-2).map(({ signal }) => signal.aborted));
+      assert.deepEqual(aborted, [true, false]);
       await renewAll(page);
       await page.locator('.inline-artwork img').waitFor();
     },
@@ -180,6 +222,23 @@ test('a photo that does not load is reported, replaces the preview with a messag
       await page.locator('.app[data-step="1"]').waitFor();
     },
     { missingPhotos: 'white-front' },
+  );
+});
+
+test('a photo that fails while it is only measured is reported once and stays unavailable', async () => {
+  await withDesigner(
+    async (page) => {
+      const failures = () => page.evaluate(() => window.fixture.failures);
+      await showView(page, 'Back');
+      await page.getByRole('button', { name: 'Choose Navy', exact: true }).click();
+      await page.waitForFunction(() => window.fixture.failures.length);
+      await page.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+      assert.equal(await page.locator('.app').getAttribute('data-step'), '0');
+      await showView(page, 'Front');
+      await page.locator('.garment-stage').getByRole('status').waitFor();
+      assert.deepEqual(await failures(), ['https://photos.test/navy-front.png'], 'it is not loaded again to be shown');
+    },
+    { missingPhotos: 'navy-front' },
   );
 });
 
@@ -234,10 +293,11 @@ test('the artwork dialog announces each phase of an upload and keeps the keyboar
     // Leaving during the upload asks first; keeping it returns to the same upload, which still finishes.
     await page.keyboard.press('Enter');
     await phase.waitFor();
-    assert.deepEqual(
-      await page.evaluate(() => window.fixture.uploads.map((upload) => upload.name)),
-      ['logo.png', 'crest.png', 'crest.png'],
-    );
+    assert.deepEqual(await page.evaluate(() => window.fixture.uploads.map((upload) => upload.name)), [
+      'logo.png',
+      'crest.png',
+      'crest.png',
+    ]);
     await page.keyboard.press('Escape');
     await focusReaches('Keep uploading');
     assert.equal(await dialog.getAttribute('aria-describedby'), 'close-dialog-help');
