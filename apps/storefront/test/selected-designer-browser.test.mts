@@ -218,6 +218,8 @@ for (const engine of [chromium, firefox]) {
     await quantity.fill('0');
     await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
     await frame.locator('.validation-return').waitFor();
+    // The refused review moves focus to its summary in the next frame; text typed before that lands there.
+    await frame.locator('.validation-summary:focus').waitFor();
     const footerLayout = await frame.locator('.panel-footer').evaluate((element) => {
       const link = element.querySelector('.validation-return')!.getBoundingClientRect();
       const price = element.querySelector('.footer-price')!.getBoundingClientRect();
