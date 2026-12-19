@@ -69,12 +69,13 @@ Take the [checkpoint](../README.md#apply-a-migration-through-the-guarded-schema-
   LIVE=$DB DB=insignia-erasure-practice DUMP='<absolute path of the checkpoint on the host>'
   on_host() { ssh -o BatchMode=yes prod "$@"; }
   trap 'on_host "docker rm -fv $DB"' EXIT
-  on_host "docker run -d --name $DB --network none -e POSTGRES_USER=insignia -e POSTGRES_DB=insignia -e POSTGRES_HOST_AUTH_METHOD=trust \$(docker inspect -f '{{.Config.Image}}' $LIVE)"
+  on_host "docker run -d --name $DB --network none --tmpfs /var/lib/postgresql -e POSTGRES_USER=insignia -e POSTGRES_DB=insignia -e POSTGRES_HOST_AUTH_METHOD=trust \$(docker inspect -f '{{.Config.Image}}' $LIVE) -c insignia.practice_copy=on"
   # During its first start the server answers on the local socket only, so wait for TCP.
-  until on_host "docker exec $DB pg_isready -q -h 127.0.0.1"; do sleep 1; done
+  for _ in $(seq 60); do on_host "docker exec $DB pg_isready -q -h 127.0.0.1" && break; sleep 1; done
   # Role names and memberships only, no passwords. One error is expected: role "insignia" already exists.
   on_host "docker exec $LIVE pg_dumpall -U insignia --roles-only --no-role-passwords | docker exec -i $DB psql -X -q -U insignia -d insignia"
-  on_host "docker exec -i $DB pg_restore -e -U insignia -d insignia < '$DUMP'"
+  # A restore error can quote a row, so it goes to a file beside the checkpoint, never to this terminal.
+  on_host "docker exec -i $DB pg_restore -e -U insignia -d insignia < '$DUMP' 2> '$DUMP.restore.log'"
   migrate 87 20261215000300 --allow-manual
   owner < preflight.sql       # step 6
   owner < resume.sql          # step 7, in the copy
@@ -83,7 +84,7 @@ Take the [checkpoint](../README.md#apply-a-migration-through-the-guarded-schema-
 )
 ```
 
-`practice-run.sql` refuses a database that a runtime login is connected to. The output must match steps 6 and 8. An `artwork_assets` row cannot drain here, because no storage worker runs. The container and its copy of the data are removed at the end; check with `docker ps -a`. On any difference, stop and stay paused.
+`practice-run.sql` runs only on a server started with `insignia.practice_copy=on`, and refuses one that a runtime login is connected to. The copy lives in memory only. Delete `.restore.log` with the checkpoint. The output must match steps 6 and 8. An `artwork_assets` row cannot drain here, because no storage worker runs. The container and its copy of the data are removed at the end; check with `docker ps -a`. On any difference, stop and stay paused.
 
 ## 5. Guarded apply (production write)
 

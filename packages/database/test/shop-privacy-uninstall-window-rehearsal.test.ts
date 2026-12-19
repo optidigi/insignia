@@ -248,7 +248,7 @@ rehearse('4b. the pause does not stop direct staging for a shop uninstalled in i
   }
 });
 
-rehearse('4c. the practice run erases the case in an isolated copy and refuses a live database', async () => {
+rehearse('4c. the practice run erases the case in an isolated copy and refuses any other database', async () => {
   const copy = `${name}_practice`;
   await admin.query(`CREATE DATABASE ${copy}`);
   execFileSync(join(tools!, 'pg_restore'), ['-e', '-d', address(copy), join(directory, 'before.dump')]);
@@ -267,6 +267,8 @@ rehearse('4c. the practice run erases the case in an isolated copy and refuses a
     // An open data request also ends on its own, so the case that only waits still counts.
     await uninstallWindowFixture(createDatabase(copied)).receive(held[2]!.shop, 'customers/data_request');
     expect(report('preflight.sql', copy)).toMatchObject({ ...isHeld, 'held|OPEN_DATA_REQUEST': '1' });
+    expect(() => file('practice-run.sql', copy)).toThrow('not started as a practice copy');
+    await admin.query(`ALTER DATABASE ${copy} SET insignia.practice_copy='on'`); // the runbook sets it for the server
     await live.query('SELECT 1');
     expect(() => file('practice-run.sql', copy)).toThrow('this is a live database');
     expect(report('verify.sql', copy)).toEqual({ 'decided|shops': '0' });
