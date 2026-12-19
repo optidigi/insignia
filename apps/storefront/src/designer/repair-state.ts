@@ -24,7 +24,8 @@ export type RepairState =
    */
   | { cause: 'unsupported-context'; canRemoveAll: boolean }
   /**
-   * The publication or this design's cart line changed, or Shopify declined the acceptance: the buyer chooses.
+   * The publication or this design's cart line changed, or the acceptance was declined for more than a sold-out
+   * selection the buyer can change in Quantities: the buyer chooses.
    * `canRemoveGroup`: this design's own cart line is still there.
    */
   | { cause: 'review-required'; canStart: boolean; canRemoveGroup: boolean; canRemoveAll: boolean };

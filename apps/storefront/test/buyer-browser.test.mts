@@ -3231,6 +3231,104 @@ test('a chosen size that sells out while the Designer is open leads back to Quan
   });
 });
 
+/** An edited cart line (3 x M) whose first Add to cart is declined because `soldOut` sizes sold out during Review. */
+async function withDeclinedEdit(
+  soldOut: readonly ('M' | 'L')[],
+  run: (
+    context: RetainedScenario & {
+      declined: AcceptanceRequest[];
+      cart(): Promise<unknown>;
+      before: unknown;
+    },
+  ) => Promise<void>,
+) {
+  const sized = (unavailable: readonly string[]): BuyerConfig => ({
+    ...structuredClone(config),
+    variants: ['M', 'L'].map((size, index) => ({
+      id: String(222 + index),
+      label: `Blue / ${size}`,
+      available: !unavailable.includes(size),
+      selectedOptions: [
+        { name: 'Color', value: 'Blue' },
+        { name: 'Size', value: size },
+      ],
+      baseUnitMinor: '2000',
+    })),
+  });
+  await withRetainedBuyer(async (context) => {
+    const { page, host, trigger, configure } = context;
+    configure(sized([]));
+    await reopenOwned(page, trigger, host);
+    const cart = () => page.evaluate(async () => (await (await fetch('/cart.js')).json()).items);
+    const before = await cart();
+    const declined: AcceptanceRequest[] = [];
+    await page.route('**/quote-proposals/*/accept', (route) => {
+      if (declined.length) return route.fallback();
+      declined.push(BuyerAcceptanceSchema.parse(route.request().postDataJSON()));
+      configure(sized(soldOut));
+      return route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED', acceptanceOutcome: 'declined' } });
+    });
+    await reviewRetained(host);
+    await applyButton(host).click();
+    await run({ ...context, declined, cart, before });
+  });
+}
+const soldOutAlert = (host: FrameLocator) =>
+  host.getByRole('alert').getByText('Remove unavailable selections to continue.', { exact: true });
+
+test('an edited cart line declined with every size sold out offers its removal', async () => {
+  await withDeclinedEdit(['M', 'L'], async ({ host, proposals, accepts, mutations, cart, before }) => {
+    await host.getByRole('button', { name: 'Review removing this customization', exact: true }).waitFor();
+    assert.equal(await soldOutAlert(host).count(), 0);
+    assert.deepEqual(await cart(), before, 'the old line is untouched');
+    assert.equal(mutations(), 0);
+    assert.equal(proposals.length, 1);
+    assert.equal(accepts.length, 0, 'the declined acceptance is not resent');
+  });
+});
+
+test('an edited cart line declined with another size for sale is replaced once the buyer switches size', async () => {
+  await withDeclinedEdit(['M'], async (context) => {
+    const { page, host, proposals, proposalIds, accepts, declined, mutations, cart, before } = context;
+    await soldOutAlert(host).waitFor();
+    assert.deepEqual(await cart(), before, 'the old line is untouched');
+    assert.equal(mutations(), 0);
+    const writes: ReturnType<typeof ajaxBody>[] = [];
+    const accepted: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/\/cart\/\w+\.js$/.test(path)) writes.push(ajaxBody(request.postDataJSON()));
+      if (path.endsWith('/accept')) accepted.push(required(path.split('/').at(-2)));
+    });
+    await host.locator('.panel-footer .primary-button').getByText('Edit quantities', { exact: true }).click();
+    await host.locator('.quantity-recovery-row button').click();
+    await sizeField(host, 'L').fill('2');
+    await host.getByRole('button', { name: 'Review', exact: true }).last().click();
+    const handoff = nativeCartHandoff(page);
+    await applyButton(host).click();
+    await handoff;
+    assert.deepEqual(
+      proposals.at(-1)?.groups.map((group) => group.variants),
+      [[{ variantId: '223', quantity: 2 }]],
+    );
+    assert.deepEqual(accepted, [proposalIds.at(-1)], 'only a new proposal is accepted');
+    assert.notEqual(accepted[0], proposalIds[0]);
+    assert.equal(accepts.length, 1);
+    assert.notEqual(accepts[0]?.idempotencyKey, declined[0]?.idempotencyKey);
+    assert.deepEqual(
+      writes.flatMap((body) => (body.items ?? []).map((item) => [String(item.id), item.quantity])),
+      [['223', 2]],
+      'one add',
+    );
+    assert.deepEqual(
+      writes.flatMap((body) => (body.updates ? [body.updates] : [])),
+      [{ custom: 0 }],
+      'one removal, of the old line',
+    );
+    assert.equal(mutations(), 2);
+  });
+});
+
 test('opening immediately shows a cancellable modal and reconnecting during configuration can open again', async () => {
   await withProductDesigner(config, async ({ page, ui, trigger }) => {
     await ui.getByRole('button', { name: 'Close customizer', exact: true }).click();

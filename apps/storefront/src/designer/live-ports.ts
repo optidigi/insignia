@@ -642,12 +642,13 @@ export function createLiveDesignerPorts(input: {
                   );
                 buildBuyerDesigner(latest, { locale: input.locale, storeName: input.storeName });
                 canStart = latest.ready;
-                // Only with the same publication and cart line is the sold-out selection all there is to review.
+                // Only with the same publication and cart line is the sold-out selection all there is to review. A cart
+                // line with no size left to switch to keeps the repair view, which offers its removal.
                 if (
                   canStart &&
                   latest.revisionId === source.revisionId &&
                   latest.contentHash === source.contentHash &&
-                  (!original || targetAvailable) &&
+                  (!original || (targetAvailable && latest.variants.some((variant) => variant.available))) &&
                   hasSoldOutVariant(review.group, latest)
                 )
                   soldOut = latest;
