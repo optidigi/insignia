@@ -165,17 +165,15 @@ test('getting-started steps are observed from the published product, a fully con
 });
 
 test('the setup status is a strict database-only boolean', async () => {
-  const { homeHasPublishedProductFromSetupStatus } = await import('../../src/shared/merchant-home-source.ts');
-  assert.equal(homeHasPublishedProductFromSetupStatus({ hasPublishedProduct: true }), true);
-  assert.equal(homeHasPublishedProductFromSetupStatus({ hasPublishedProduct: false }), false);
-  assert.throws(() => homeHasPublishedProductFromSetupStatus({ hasPublishedProduct: 'yes' }));
-  assert.throws(() => homeHasPublishedProductFromSetupStatus({ hasPublishedProduct: true, extra: 1 }));
   const { homeSetupStatusFromResponse } = await import('../../src/shared/merchant-home-source.ts');
   assert.deepEqual(
     homeSetupStatusFromResponse({ hasPublishedProduct: false, storePreparingUntil: '2026-12-13T17:14:27.000Z' }),
     { hasPublishedProduct: false, storePreparingUntil: '2026-12-13T17:14:27.000Z' },
   );
-  assert.deepEqual(homeSetupStatusFromResponse({ hasPublishedProduct: true }), { hasPublishedProduct: true });
+  for (const hasPublishedProduct of [true, false])
+    assert.deepEqual(homeSetupStatusFromResponse({ hasPublishedProduct }), { hasPublishedProduct });
+  assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: 'yes' }));
+  assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: true, extra: 1 }));
   for (const storePreparingUntil of [1, 'soon', '2026-12-13'])
     assert.throws(() => homeSetupStatusFromResponse({ hasPublishedProduct: false, storePreparingUntil }));
 });

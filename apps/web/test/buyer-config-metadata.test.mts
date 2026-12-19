@@ -125,7 +125,7 @@ function fixture(
     ports: () => {
       throw new Error('Config metadata cannot authorize a quote');
     },
-    catalog: async (target, productId, _phase, context) => {
+    catalog: async (target, productId, context) => {
       await gates.catalog?.();
       assert.deepEqual(target, scope);
       assert.equal(productId, scope.productId);

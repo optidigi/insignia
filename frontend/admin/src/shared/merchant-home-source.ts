@@ -158,11 +158,6 @@ export function homeSetupStatusFromResponse(input: unknown): z.infer<typeof Setu
   return SetupStatusSchema.parse(input);
 }
 
-/** Store-wide publication fact from Insignia's own database (`/api/admin/setup-status`). */
-export function homeHasPublishedProductFromSetupStatus(input: unknown): boolean {
-  return homeSetupStatusFromResponse(input).hasPublishedProduct;
-}
-
 /** Getting-started steps the store itself proves done; an unknown observation never counts. The test step is
  * done once the store has recorded a customized order, test orders included (owner, 18 November 2026). */
 export function homeObservedGuidanceSteps(
