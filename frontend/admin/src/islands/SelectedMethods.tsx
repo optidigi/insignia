@@ -315,7 +315,7 @@ export default function SelectedMethods({
       requestAnimationFrame(() => {
         const field = main.current?.querySelector<HTMLElement>('[data-invalid="true"]');
         scrollInPage(field, 'center');
-        field?.focus();
+        field?.focus({ preventScroll: true });
       });
       return;
     }

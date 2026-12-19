@@ -10,17 +10,22 @@ export function scrollInPage(element: Element | null | undefined, block: 'start'
   if (!target) return;
   const item = target;
   const { scrollMarginTop } = getComputedStyle(item);
-  const distance = (top: number, height: number) => {
+  // Like scrollIntoView, keep clear of a pinned header or canvas that the scroller reserves with scroll-padding.
+  const distance = (scroller: Element, edge: number, size: number) => {
+    const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(scroller);
+    const top = edge + (Number.parseFloat(scrollPaddingTop) || 0);
+    const height = edge + size - (Number.parseFloat(scrollPaddingBottom) || 0) - top;
     const bounds = item.getBoundingClientRect();
     return block === 'start'
       ? bounds.top - (Number.parseFloat(scrollMarginTop) || 0) - top
       : bounds.top + bounds.height / 2 - (top + height / 2);
   };
   const page = document.scrollingElement;
+  const root = document.documentElement;
   for (let parent = item.parentElement; parent && parent !== page; parent = parent.parentElement) {
     if (!/auto|scroll/.test(getComputedStyle(parent).overflowY)) continue;
     const top = parent.getBoundingClientRect().top + parent.clientTop;
-    parent.scrollBy({ top: distance(top, parent.clientHeight), behavior: 'instant' });
+    parent.scrollBy({ top: distance(parent, top, parent.clientHeight), behavior: 'instant' });
   }
-  window.scrollBy({ top: distance(0, document.documentElement.clientHeight), behavior: 'instant' });
+  window.scrollBy({ top: distance(root, 0, root.clientHeight), behavior: 'instant' });
 }

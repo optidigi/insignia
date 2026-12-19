@@ -151,7 +151,7 @@ function MerchantTranslations({
     const frame = requestAnimationFrame(() => {
       const field = document.getElementById(focusField);
       if (field?.localName === 's-text-area') focusTextArea(field);
-      else field?.focus();
+      else field?.focus({ preventScroll: true });
       scrollInPage(field, 'center');
       setFocusField(null);
     });

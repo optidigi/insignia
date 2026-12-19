@@ -1531,7 +1531,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         const disclosure = target?.closest('details');
         if (disclosure) disclosure.open = true;
         scrollInPage(target, 'center');
-        target?.focus();
+        target?.focus({ preventScroll: true });
       });
       return false;
     }

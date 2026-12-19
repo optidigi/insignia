@@ -82,6 +82,26 @@ test('a German price edited in place and saved without leaving the field keeps i
   assert.equal(f.size().prices[methodId], '5.05');
 });
 
+test('retyping the same German number leaves nothing to save', { timeout: 30000 }, async (t) => {
+  const f = await openGerman(t);
+  const saveBar = (state: 'show' | 'hide') =>
+    f.page.waitForFunction((last) => window.saveBarEvents.at(-1)?.[0] === last, state, { timeout: 5000 });
+  for (const [field, digit] of [
+    [f.price, '0'],
+    [f.scale, '5'],
+  ] as const) {
+    await field.click();
+    await field.press('End');
+    await field.press('Backspace');
+    await saveBar('show');
+    await field.press(digit);
+    await field.blur();
+    await saveBar('hide');
+  }
+  assert.equal(await f.price.inputValue(), '5,00');
+  assert.equal(await f.scale.inputValue(), '62,5');
+});
+
 test('German scale and position fields accept either separator', { timeout: 30000 }, async (t) => {
   const f = await openGerman(t);
   await f.scale.fill('47.5');
@@ -100,6 +120,9 @@ test('an unreadable German price is left as typed and cannot be saved', { timeou
   await f.price.fill('1.234,5');
   await f.price.blur();
   assert.equal(await f.price.inputValue(), '1.234,5');
+  await f.price.fill('1.234');
+  await f.price.blur();
+  assert.equal(await f.price.inputValue(), '1.234', 'A refused price is not rewritten');
   await hostSave(f.page);
   await f.page.locator('[data-field-invalid="true"]').first().waitFor({ state: 'attached' });
   assert.equal(f.mutations.length, 0);

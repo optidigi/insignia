@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { canonicalPriceText } from '../methods/method-workflow-prices.mts';
+import { canonicalPriceText, parsePrice } from '../methods/method-workflow-prices.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { canonicalDecimalText, localizedDecimalText } from '../shared/decimal-input.mts';
 
@@ -25,21 +25,27 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   const { formatLocale } = useAdminLocale();
   // While the merchant types, the field keeps their exact text; rewriting it would move the caret.
   const [typing, setTyping] = useState<string | null>(null);
+  // The value before the current edit. Typing back what the field showed for it is no change.
+  const before = useRef(value);
   const host = useRef<HTMLElementTagNameMap['s-text-field']>(null);
   useLayoutEffect(() => {
     const input = host.current?.shadowRoot?.querySelector('input');
     if (input) input.inputMode = 'decimal';
   }, []);
+  // Text that will be refused is kept exactly as typed.
+  const shown = (text: string) =>
+    kind === 'price' && parsePrice(text).kind === 'invalid' ? text : localizedDecimalText(text, formatLocale);
   const settle = kind === 'price' ? canonicalPriceText : canonicalDecimalText;
   return (
     <s-text-field
       {...field}
       ref={host}
-      value={typing === value ? value : localizedDecimalText(value, formatLocale)}
+      value={typing === value ? value : shown(value)}
       onInput={(event) => {
         const typed = event.currentTarget.value;
+        if (typing !== value) before.current = value;
         setTyping(typed);
-        onValue(typed);
+        onValue(typed === shown(before.current) ? before.current : typed);
       }}
       onChange={(event) => {
         const typed = event.currentTarget.value;
