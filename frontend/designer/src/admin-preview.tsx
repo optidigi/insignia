@@ -96,7 +96,6 @@ function previewFailureMessage(
     case 'draft-did-not-arrive':
       return t('admin-preview:preview.draftDidNotArrive');
     case 'draft-could-not-be-previewed':
-    case 'invalid-image-source':
       return t('admin-preview:preview.draftCouldNotBePreviewed');
     case 'unrepresentable-draft-data':
       return t('admin-preview:preview.unrepresentableDraftData');
@@ -121,12 +120,26 @@ function previewFailureMessage(
   }
 }
 
+/** The editor demo serves its sample photos itself; this preview runs on another origin, without its service worker. */
+function withDemoPhotos(product: PlacementProductSnapshot, adminOrigin: string): PlacementProductSnapshot {
+  const demo = 'https://insignia-order-demo.invalid/';
+  return {
+    ...product,
+    views: product.views.map((view) => ({
+      ...view,
+      imageUrl: view.imageUrl.startsWith(demo)
+        ? `${adminOrigin}/__preview/demo/${view.imageUrl.slice(demo.length)}`
+        : view.imageUrl,
+    })),
+  };
+}
+
 function buildReadyPreview(
   product: PlacementProductSnapshot,
   adminOrigin: string,
   productImageLabel: string,
 ): Extract<PreviewState, { status: 'ready' }> {
-  const config = buildCustomerPreviewConfig(product, adminOrigin, productImageLabel);
+  const config = buildCustomerPreviewConfig(withDemoPhotos(product, adminOrigin), productImageLabel);
   return {
     status: 'ready',
     config,

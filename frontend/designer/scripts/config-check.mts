@@ -362,8 +362,8 @@ test("customer preview includes ready placements and discloses omitted draft pla
       ],
     }],
   };
-  const config = buildCustomerPreviewConfig(product, "http://127.0.0.1:62168");
-  const retainedChoices = buildCustomerPreviewConfig({...product,productionChoices:{definitions:[{id:"thread",allowedValueIds:["blue"]}],labels:{options:{thread:"Thread colour"},values:{thread:{blue:"Blue"}}}}}, "http://127.0.0.1:62168");
+  const config = buildCustomerPreviewConfig(product);
+  const retainedChoices = buildCustomerPreviewConfig({...product,productionChoices:{definitions:[{id:"thread",allowedValueIds:["blue"]}],labels:{options:{thread:"Thread colour"},values:{thread:{blue:"Blue"}}}}});
   assert.deepEqual(retainedChoices,config,"retained production metadata is accepted without altering artwork-only preview geometry or inventing commerce");
   assert.equal(config.positions.length, 1);
   assert.equal(config.positions[0].name, "Front");

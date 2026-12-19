@@ -51,7 +51,7 @@ export function mountMerchantDesignerPreview() {
     if (received || event.source !== opener || event.origin !== origin) return;
     const message = readArtworkPreviewMessage(event.data, nonce!);
     if (message.status !== 'ready') return;
-    const config = buildCustomerPreviewConfig(message.product, origin!, undefined, message.currency ?? 'EUR');
+    const config = buildCustomerPreviewConfig(message.product, undefined, message.currency ?? 'EUR');
     received = true;
     render(
       <Designer
