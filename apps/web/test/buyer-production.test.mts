@@ -625,6 +625,52 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         advance(9_999);
         assert.deepEqual((await accept('eur')).buckets, accepted.buckets);
         assert.deepEqual((await renew()).buckets, accepted.buckets);
+        // The deadline also holds while the response leaves: the middleware sets its last header, then decides.
+        input.core.buyers.finishApplication = async () => ({ applicationId: randomUUID() });
+        const verify = async () => ({ ...scope, kind: 'guest' as const, productId: '111' });
+        const outcomes: string[] = [];
+        const replay = async (route: string, body: object) => {
+          const url = `https://app.invalid/api/artwork/v1/${route}`;
+          const request = new Request(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...body, capability: 'synthetic.test' }),
+          });
+          const buyer = { ...services, guest: { ...services.guest, verify } };
+          const response = await onRequest(createContext({ request, defaultLocale: 'en' }), () =>
+            handleBuyerRequest(request, buyer, route, assert.fail, (timing) => outcomes.push(timing.outcome)),
+          );
+          assert.ok(response);
+          return { status: response.status, body: record(await response.json()) };
+        };
+        const replays = [
+          [`quote-proposals/${reviewed.proposalId}/accept`, { hash: reviewed.hash, idempotencyKey: randomUUID() }],
+          [`quotes/${original.quoteId}/renew`, { ...desired, idempotencyKey: randomUUID() }],
+        ] as const;
+        for (const [route, body] of replays) {
+          const open = await replay(route, body);
+          assert.equal(open.status, 200, route);
+          assert.deepEqual(open.body.buckets, accepted.buckets);
+        }
+        const setHeader = Headers.prototype.set;
+        const lastHeader = t.mock.method(
+          Headers.prototype,
+          'set',
+          function (this: Headers, name: string, value: string) {
+            setHeader.call(this, name, value);
+            if (name === 'Strict-Transport-Security') advance(1);
+          },
+        );
+        for (const [route, body] of replays) {
+          const late = await replay(route, body);
+          assert.equal(late.status, 422, route);
+          assert.equal(late.body.code, 'UNSUPPORTED_MARKET');
+          assert.equal(late.body.buckets, undefined);
+          advance(-1);
+        }
+        lastHeader.mock.restore();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(outcomes, ['success', 'success', 'failure', 'failure']);
         for (const ms of [1, 1]) {
           advance(ms);
           await assert.rejects(() => accept('eur'), unavailable);
