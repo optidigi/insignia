@@ -1,6 +1,6 @@
 # Shopify monthly plans
 
-The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps three Shopify App Pricing handles. It is a release input. The production Compose file records the deployed policy.
+The [entitlement candidate](monthly-plan-entitlement-policy-candidate.json) maps three Shopify App Pricing handles. It is a release input. The deployed policy is `INSIGNIA_M5_ENTITLEMENT_POLICY_JSON` in infra's [Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml).
 
 | Shopify handle | Display name | Provider billing | Insignia access |
 | --- | --- | --- | --- |

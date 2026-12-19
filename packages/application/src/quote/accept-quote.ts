@@ -560,13 +560,6 @@ export async function proposeQuote(request: QuoteRequest, ports: QuoteAuthorityP
   return { quote: prepared.quote, requestDigest: prepared.requestDigest };
 }
 
-/** Candidate plus complete signing readiness at once. */
-export async function prepareQuote(request: QuoteRequest, ports: QuoteAuthorityPorts): Promise<PreparedQuote> {
-  const prepared = await proposeQuote(request, ports);
-  await ports.readiness.assertReady({ quote: prepared.quote });
-  return prepared;
-}
-
 /** One fresh provider pass (including the one contextual price lookup per signing) runs before the
  * signing fence. The store's fence re-checks stored facts: installation, authorization epoch,
  * effective publication, idempotency and buyer command; stored artwork usability is re-read;

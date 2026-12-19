@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { hasControlCharacters } from '@insignia/application';
 
 /** Matches the durable inbox payload bound. The HTTP reader must enforce it while streaming too. */
 export const MAX_SHOPIFY_WEBHOOK_BODY_BYTES = 8 * 1024 * 1024;
@@ -21,14 +22,6 @@ export class InvalidShopifyWebhookError extends Error {
     super('Invalid Shopify webhook');
     this.name = 'InvalidShopifyWebhookError';
   }
-}
-
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
 }
 
 function normalizedHeaders(input: HeaderInput): Map<string, string> {

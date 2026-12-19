@@ -2,10 +2,10 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   type ExpiringOfflineTokenPair,
   InvalidOfflineCredentialError,
-  installExpiringOfflineCredentials,
   type OfflineCredentialLifecyclePort,
   REFRESH_BLOCKED_BACKOFF_MS,
   refreshExpiringOfflineCredentials,
+  validateExpiringOfflineTokenPair,
 } from '../src/shopify/offline-credentials.js';
 
 const now = new Date('2026-09-29T12:00:00Z');
@@ -40,22 +40,18 @@ function credentials(overrides: Partial<OfflineCredentialLifecyclePort> = {}): O
 }
 
 describe('expiring offline credential lifecycle', () => {
-  test('validates complete pair before delegating atomic encrypted install', async () => {
-    const port = credentials();
-    await installExpiringOfflineCredentials(
-      port,
-      { shopId: target.shopId, installationGeneration: '2', pair: pair() },
-      now,
-    );
-    expect(port.install).toHaveBeenCalledTimes(1);
-    await expect(
-      installExpiringOfflineCredentials(
-        port,
-        { shopId: target.shopId, installationGeneration: '1', pair: { ...pair(), refreshExpiresAt: now } },
-        now,
-      ),
-    ).rejects.toBeInstanceOf(InvalidOfflineCredentialError);
-    expect(port.install).toHaveBeenCalledTimes(1);
+  test('refuses an incomplete or expired pair before anything stores it', () => {
+    expect(() => validateExpiringOfflineTokenPair(pair(), now)).not.toThrow();
+    for (const change of [
+      { refreshExpiresAt: now },
+      { accessExpiresAt: now },
+      { accessToken: '' },
+      { refreshToken: 'a\nb' },
+      { scopes: 'a\nb' },
+    ])
+      expect(() => validateExpiringOfflineTokenPair({ ...pair(), ...change }, now)).toThrow(
+        InvalidOfflineCredentialError,
+      );
   });
 
   test('network response loss releases claim and next attempt reuses stored old refresh token', async () => {

@@ -1,5 +1,7 @@
 # Storefront modal startup and theme presentation
 
+**Historical record** (moved from `docs/architecture` on 19 December 2026). It explains the November startup and theme-style corrections; requirements are in the [specification](../architecture/implementation-plan.md).
+
 The merchant's product and product-card surfaces remain Shopify theme UI. The selected Designer runs in its isolated frame inside one owned modal. Startup, failure and recovery are states of that modal, not separate product-page compositions.
 
 ## Reported defects and correction

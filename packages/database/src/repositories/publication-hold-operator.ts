@@ -8,6 +8,7 @@ import {
   type AvailabilityScope,
   activationDigest,
   availabilitySnapshotIdentityDigest,
+  CREDENTIAL_MARGIN_MS,
   isAvailabilityV3,
   OPERATOR_INSPECT_MAX_AGE_MS,
   type OperatorHoldFacts,
@@ -170,7 +171,9 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
     if (!generation) return null;
     try {
       const acquired = await options.acquireToken({ shopId, installationGeneration: generation });
-      return acquired.kind === 'usable' && acquired.accessExpiresAt.getTime() > Date.now() + 30_000 ? acquired : null;
+      return acquired.kind === 'usable' && acquired.accessExpiresAt.getTime() > Date.now() + CREDENTIAL_MARGIN_MS
+        ? acquired
+        : null;
     } catch {
       return null;
     }

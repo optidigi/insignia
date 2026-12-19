@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { type AcceptedShopifyApiVersion, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import {
+  type AcceptedShopifyApiVersion,
+  hasControlCharacters,
+  isUsableCredential,
+  SHOPIFY_ADMIN_API_VERSION,
+} from '@insignia/application';
 import { withAdminDeadline } from '../admin-deadline.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 
@@ -118,11 +123,6 @@ function date(value: unknown): string {
   if (canonical.slice(0, 19) !== value.slice(0, 19)) return fail();
   return canonical;
 }
-function hasControlCharacters(value: string, space = false): boolean {
-  return [...value].some(
-    (character) => character.charCodeAt(0) <= (space ? 32 : 31) || character.charCodeAt(0) === 127,
-  );
-}
 function text(value: unknown, max: number): string {
   if (typeof value !== 'string' || value.length > max || hasControlCharacters(value)) return fail();
   return value;
@@ -164,17 +164,7 @@ async function createOrderReadClient(
     shopId: target.shopId,
     installationGeneration: target.installationGeneration,
   });
-  if (
-    credential.kind !== 'usable' ||
-    !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(credential.shopDomain) ||
-    !credential.accessToken ||
-    credential.accessToken.length > 8192 ||
-    hasControlCharacters(credential.accessToken, true) ||
-    !Number.isFinite(+clock()) ||
-    !(credential.accessExpiresAt instanceof Date) ||
-    !Number.isFinite(+credential.accessExpiresAt) ||
-    +credential.accessExpiresAt <= +clock() + 30000
-  )
+  if (!Number.isFinite(+clock()) || !isUsableCredential(credential, +clock()) || credential.accessToken.includes(' '))
     return fail('credential_unavailable');
   let requests = 0;
   async function query(queryText: string, variables: Record<string, unknown>): Promise<Record<string, unknown>> {

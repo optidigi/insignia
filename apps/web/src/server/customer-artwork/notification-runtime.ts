@@ -1,4 +1,8 @@
-import { createCustomerArtworkLinks, createCustomerArtworkNotificationDelivery } from '@insignia/application';
+import {
+  CREDENTIAL_MARGIN_MS,
+  createCustomerArtworkLinks,
+  createCustomerArtworkNotificationDelivery,
+} from '@insignia/application';
 import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
 import { databasePoolErrorReporter } from '@insignia/observability';
 import { createCustomerArtworkRecipientReader } from '@insignia/shopify';
@@ -112,7 +116,10 @@ export function ensureCustomerArtworkNotificationRuntime(env: NodeJS.ProcessEnv 
           async acquire(target) {
             const scope = await owned.tenants.getActiveAuthorizationScope(target);
             if (!scope) return { kind: 'inactive' };
-            const credential = await owned.credentials.readUsable({ ...scope, minimumRemainingMs: 30000 });
+            const credential = await owned.credentials.readUsable({
+              ...scope,
+              minimumRemainingMs: CREDENTIAL_MARGIN_MS,
+            });
             const metadata = await owned.credentials.metadata(target);
             if (!credential || !metadata?.scopes || !new Set(metadata.scopes.split(/[ ,]+/)).has('read_orders'))
               return { kind: 'temporarily_unavailable' };

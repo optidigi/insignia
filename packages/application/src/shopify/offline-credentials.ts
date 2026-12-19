@@ -1,3 +1,5 @@
+import { hasControlCharacters, isCredentialText } from './usable-credential.js';
+
 /** A validated pair still has to be encrypted and generation-checked by the durable port. */
 export type ExpiringOfflineTokenPair = {
   schemaVersion: 'm3-offline-credential-v1';
@@ -136,24 +138,12 @@ export class InvalidOfflineCredentialError extends Error {
   }
 }
 
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
-function credential(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= 8192 && !hasControlCharacters(value);
-}
-
 export function validateExpiringOfflineTokenPair(pair: ExpiringOfflineTokenPair, now: Date): void {
   if (!pair) throw new InvalidOfflineCredentialError();
   if (
     pair.schemaVersion !== 'm3-offline-credential-v1' ||
-    !credential(pair.accessToken) ||
-    !credential(pair.refreshToken) ||
+    !isCredentialText(pair.accessToken) ||
+    !isCredentialText(pair.refreshToken) ||
     !(pair.accessExpiresAt instanceof Date) ||
     !(pair.refreshExpiresAt instanceof Date) ||
     !Number.isFinite(now.getTime()) ||
@@ -170,16 +160,6 @@ export function validateExpiringOfflineTokenPair(pair: ExpiringOfflineTokenPair,
 
 function validGeneration(value: string): boolean {
   return /^[1-9][0-9]*$/.test(value);
-}
-
-export async function installExpiringOfflineCredentials(
-  credentials: OfflineCredentialLifecyclePort,
-  input: { shopId: string; installationGeneration: string; pair: ExpiringOfflineTokenPair },
-  now = new Date(),
-): Promise<void> {
-  if (!input.shopId || !validGeneration(input.installationGeneration)) throw new InvalidOfflineCredentialError();
-  validateExpiringOfflineTokenPair(input.pair, now);
-  await credentials.install(input);
 }
 
 function refreshFailureKind(error: unknown): string | null {
@@ -245,7 +225,7 @@ export async function refreshExpiringOfflineCredentials(
     credentialVersion: acquired.credentialVersion,
   };
   if (
-    !credential(acquired.refreshToken) ||
+    !isCredentialText(acquired.refreshToken) ||
     !Number.isFinite(acquired.refreshExpiresAt.getTime()) ||
     acquired.refreshExpiresAt <= now()
   ) {

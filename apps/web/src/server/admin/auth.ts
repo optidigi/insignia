@@ -1,3 +1,4 @@
+import { CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import type { AdminAuthenticationStage, AdminProviderDiagnosticCode } from '@insignia/observability';
 import { AdminOnlineIdentityError, INSTALLATION_READ_BUDGET_MS, MIN_INSTALLATION_ATTEMPT_MS } from '@insignia/shopify';
 import type { AdminActor } from './contracts.js';
@@ -93,16 +94,10 @@ export const ADMIN_INSTALLATION_REUSE_MS = 30_000;
  * The admin editor's IDLE_POLL_MS (frontend/admin/src/islands/selected-product-polling.ts) is tuned to
  * fall between this and the reuse limit; test/admin/editor-idle-poll-auth.test.mts pins that (#964). */
 export const ADMIN_INSTALLATION_REFRESH_AHEAD_MS = 20_000;
-/** Online grants are reused only while at least this much lifetime remains, the
- * same margin publication and Shopify reads already require of a grant. */
-const ADMIN_GRANT_REUSE_MARGIN_MS = 30_000;
 /** Owner decision (14 Nov 2026): a remembered online grant is reused for at most five
  * minutes, so staff permission changes in Shopify apply within that time even on
  * non-sensitive actions. */
 export const ADMIN_GRANT_REUSE_MAX_MS = 5 * 60_000;
-/** A publication write needs its online staff grant to outlast it by this much (production.ts
- * `grant()`), so a publish's authority ends this long before the grant does. */
-export const PUBLICATION_GRANT_MARGIN_MS = 30_000;
 
 /** Options of one authentication. */
 export interface AdminAuthenticationOptions {
@@ -113,7 +108,7 @@ export interface AdminAuthenticationOptions {
   /** Owner decision (25 Nov 2026), publish only: with `fresh`, the actor's authority
    * (`expiresAtMs`) runs until this time instead of ending with the App Bridge session token.
    * The token must still be valid when the request authenticates, and the authority never
-   * outlasts the online staff grant (less PUBLICATION_GRANT_MARGIN_MS) its writes use. */
+   * outlasts the online staff grant (less CREDENTIAL_MARGIN_MS) its writes use. */
   authorityUntilMs?: number;
 }
 
@@ -129,7 +124,7 @@ export function adminAuthorityExpiry(
   options: AdminAuthenticationOptions = {},
 ): number {
   return options.fresh && options.authorityUntilMs !== undefined
-    ? Math.min(options.authorityUntilMs, grantExpiresAtMs - PUBLICATION_GRANT_MARGIN_MS)
+    ? Math.min(options.authorityUntilMs, grantExpiresAtMs - CREDENTIAL_MARGIN_MS)
     : Math.min(identityExpiresAtMs, grantExpiresAtMs);
 }
 
@@ -468,7 +463,7 @@ export function createAdminGrantAuthenticator<G extends OnlineAdminGrant>(
     }
     const grantKey = adminGrantKey(identity);
     const reusable = (cached: { grant: G; rememberedAtMs: number }, at: number) =>
-      cached.grant.expiresAtMs - ADMIN_GRANT_REUSE_MARGIN_MS > at &&
+      cached.grant.expiresAtMs - CREDENTIAL_MARGIN_MS > at &&
       at >= cached.rememberedAtMs &&
       at - cached.rememberedAtMs < ADMIN_GRANT_REUSE_MAX_MS;
     let grant: G | undefined;

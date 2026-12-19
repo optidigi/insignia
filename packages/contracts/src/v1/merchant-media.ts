@@ -8,5 +8,4 @@ export const MerchantMediaDescriptorSchema = z.strictObject({
   previewUrl: z.url().refine((value) => value.startsWith('https://')),
   expiresAt: z.iso.datetime(),
 });
-export const MerchantMediaViewSchema = z.strictObject({ media: z.array(MerchantMediaDescriptorSchema).max(100) });
 export type MerchantMediaDescriptor = z.infer<typeof MerchantMediaDescriptorSchema>;

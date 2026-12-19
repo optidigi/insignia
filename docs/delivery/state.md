@@ -1,51 +1,42 @@
 # Current state and owner/operator checklist
 
-This file owns current status, deployed identities, known limits and open owner/operator actions. Permissions and standing approvals are in the [operating model](operating-model.md#effective-resource-scope). Dated records are in the delivery history for [12 November to 11 December](../history/delivery-2026-11-12-to-2026-12-09.md), [12 to 14 December](../history/delivery-2026-12-12-to-2026-12-14.md), [15 December](../history/delivery-2026-12-15.md), [16 December](../history/delivery-2026-12-16.md) and [19 December](../history/delivery-2026-12-19.md).
+This file owns current status, deployed identities, known limits and open owner/operator actions. Permissions and standing approvals are in the [operating model](operating-model.md#effective-resource-scope). Dated records are in the [history](../history/README.md), which is evidence, not instruction.
 
 ## Active assignment
 
-Updated 19 December 2026. **Full hardening and optimization before Shopify App Store resubmission.** The owner approved the full hardening round on 16 December and set no resubmission deadline. The last resubmission was on 30 November. **Production runs server commit `9b68c5ea`; staging follows `:main`. Both use Shopify v12 (Staging 12). Production v12 passed its buyer checks, [with some gaps](../history/delivery-2026-12-19.md#production-staging-12-activation).** No hardening work is open. The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission, within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance. Next, the owner will paste the reviewed private v5 instructions into Shopify, verify reviewer access and decide when to resubmit. Reviewer-equivalent login and the independent walkthrough remain unverified. See the [Shopify review checklist](shopify-review-resubmission.md).
+Updated 19 December 2026.
 
-- **5.1.2 storefront localization.** Staging 11 passed Philippines → US → Belgium → Spain → US in the signed-in storefront. Unsupported countries got the explanation before artwork with an empty cart. The final US visit reached USD checkout with a signed line, then the cart was emptied. On production v11, Shopify Theme Preview supplied the Belgium and Spain contexts. Both were refused with an empty cart. The return to US/USD reached checkout. A Philippines start on production remains unverified. [Staging 11 buyer checks](shopify-review-resubmission.md#16-december-staging-11-buyer-checks) · [Production v11 checks](shopify-review-resubmission.md#16-december-production-v11-release-readback).
-- **2.1.1 artwork chooser.** Staging 11 passed chooser cancellation and retry in the signed-in browser. The native Safari file panel on macOS/iOS is unverified. The owner chose to skip it unless a Mac or iPhone check becomes available. The [13 December WebKit check](shopify-review-resubmission.md#13-december-webkit-chooser-check) passed.
-- **4.5.4 and 4.5.5 reviewer access.** The Staging 11 USD incognito attempt stopped at the storefront password gate. Reviewer-equivalent login and the independent walkthrough remain pending. [Private reviewer instructions and access status](shopify-review-resubmission.md#private-reviewer-instructions).
-- **Performance.** Production v11 completed 60 accepted mobile Lighthouse runs. Weighted loaded minus blocked was −0.34 points on EUR and −1.00 on USD, within Shopify's 10-point benchmark on both test stores. Five pairs per page and Home outliers limit what the run says about small changes. [v11 method, results and limits](shopify-review-resubmission.md#16-december-production-lighthouse-version-11).
-- **Hardening baseline.** Staging v10 timings from 16 December: [baseline](../history/delivery-2026-12-16.md#staging-v10-hardening-baseline) · [performance follow-up](../history/delivery-2026-12-16.md#performance-follow-up).
-- **3.2.1 order permissions.** Production v11 kept the v10 scope declaration. At 21:21 UTC on 16 December, the updated public reviewer page and screenshot returned HTTP 200 and matched the released source hashes. [Public proof](shopify-review-resubmission.md#16-december-public-order-scope-proof).
+1. **Owner, next:** paste the reviewed private v5 instructions into Shopify, verify reviewer access, and decide when to resubmit to the Shopify App Store. There is no deadline; the last resubmission was on 30 November. See the [Shopify review checklist](shopify-review-resubmission.md).
+2. **Current work: cleanup without regressions.** On 19 December the owner approved making code, tests, deployment files and documents simpler (KISS, DRY, YAGNI, cohesion). The hard rule: nothing breaks, and features, completeness, performance and stability stay as they are. The hardening round of 16 December has no open work.
+3. **Before 7 January 2027, 17:19 UTC: delete the last copies of the erased shop.** Someone with root lists infra's production deploy snapshots and deletes whatever is left from before 14:36 UTC on 19 December, a leftover `.dump.tmp` included ([how](../../deployment/m5-runtime/privacy-uninstall-window/README.md#2-backups-and-dumps)). Infra keeps the newest three; the [fifth release](../history/delivery-2026-12-19.md#fifth-production-server-release) was the first deploy since, so the next two production deploys, which the cleanup releases are expected to be, replace them. That never removes a leftover `.dump.tmp`, so the check by root stays required. The shop itself was [erased in production](../history/delivery-2026-12-19.md#migration-88-and-the-erasure-on-production) ([#1032](https://github.com/optidigi/insignia/issues/1032), closed).
 
-**Shopify version 12.** [#1092](https://github.com/optidigi/insignia/pull/1092), [#1093](https://github.com/optidigi/insignia/pull/1093), [#1094](https://github.com/optidigi/insignia/pull/1094) and [#1116](https://github.com/optidigi/insignia/pull/1116) ([#1115](https://github.com/optidigi/insignia/issues/1115), focus when the Designer reopens) change the storefront, as does the Designer cleanup in [#1105](https://github.com/optidigi/insignia/pull/1105) and [#1106](https://github.com/optidigi/insignia/pull/1106). Staging 12 (`1302893035521`, theme source `4b9fb6c7`) is active on staging since 02:55 UTC on 19 December and passed its buyer checks, [with some gaps](../history/delivery-2026-12-19.md#staging-12-activation). Production's v12 `1303231791105` has the same theme source and is active since 12:37 UTC on 19 December ([activation](../history/delivery-2026-12-19.md#production-staging-12-activation)). [#1127](https://github.com/optidigi/insignia/pull/1127), a clearer first sold-out message, merged after that source and waits for the next storefront change: a version for this wording alone would repeat the candidate, activation and buyer checks on both environments. Current and rollback versions are in [Deployed identities](#deployed-identities).
+The [engineering lead decides](operating-model.md#effective-resource-scope) everything except the resubmission, within the limits listed there. Checklist rows that name the owner need the owner's access, custody or acceptance. Production runs a [named commit](#deployed-identities); staging follows `:main`. Both use Shopify v12 (Staging 12).
 
-Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public English and Dutch Terms were [read back on 10 December](shopify-review-resubmission.md#10-december-production-pricing-and-terms). Production checkout and order scopes were [read back on 11 December](shopify-review-resubmission.md#11-december-production-checkout-and-order-scopes).
+**Unverified.**
+- **Reviewer access (4.5.4, 4.5.5):** reviewer-equivalent login and the independent walkthrough. A USD incognito attempt stopped at the storefront password gate ([status](shopify-review-resubmission.md#private-reviewer-instructions)).
+- **Localization (5.1.2):** a Philippines start on production. Staging 11 passed the full path, and production v11 refused Belgium and Spain correctly ([staging](shopify-review-resubmission.md#16-december-staging-11-buyer-checks), [production](shopify-review-resubmission.md#16-december-production-v11-release-readback)).
+- **Artwork chooser (2.1.1):** the native Safari file panel on macOS and iOS. The owner chose to skip it unless a Mac or iPhone check becomes available. The [WebKit check](shopify-review-resubmission.md#13-december-webkit-chooser-check) passed.
+- **Shopify v12:** the gaps listed with the [staging](../history/delivery-2026-12-19.md#staging-12-activation) and [production](../history/delivery-2026-12-19.md#production-staging-12-activation) buyer checks.
+- **Accessibility ([#978](https://github.com/optidigi/insignia/issues/978), closed by [#1143](https://github.com/optidigi/insignia/pull/1143)):** spoken output, because no real screen reader was available; the accessibility tree was checked instead. Focus after returning from the Free confirmation, a full Shopify page, is Shopify's. On live staging, a configured sold-out product and missing variant-cell descriptions.
 
-**Shop erasure.** [#1032](https://github.com/optidigi/insignia/issues/1032) is closed: migration 88 is on both environments and the held shop was [erased in production](../history/delivery-2026-12-19.md#migration-88-and-the-erasure-on-production) at 14:35 UTC on 19 December. One thing is left. Infra's production deploy snapshots from before 14:36 UTC still contain that shop, in a folder only root can read. Infra keeps the newest three, and the [fifth release](../history/delivery-2026-12-19.md#fifth-production-server-release) was the first deploy since. Two more production deploys replace them, but not a leftover `.dump.tmp`. So **before 7 January 2027 at 17:19 UTC** someone with root lists the folder and deletes whatever is left from before the erasure ([how](../../deployment/m5-runtime/privacy-uninstall-window/README.md#2-backups-and-dumps)).
+**Waiting for the next storefront change.** [#1127](https://github.com/optidigi/insignia/pull/1127), a clearer first sold-out message, merged after the v12 source. A version for this wording alone would repeat the candidate, activation and buyer checks on both environments.
 
-**Purchase discovery.** [#790](https://github.com/Optidigi/insignia/issues/790) closed after the Dashboard readback found shop-wide 404s consistent with teardown. See the [next-review watch and reopen criteria](shopify-review-resubmission.md#9-december-review-feedback).
+**Next Shopify review.** Watch purchase discovery as the [#790 reopen criteria](shopify-review-resubmission.md#9-december-review-feedback) say.
 
-**Open issues and PRs** (19 December). Only Renovate's: the dashboard [#728](https://github.com/optidigi/insignia/issues/728), with a three-day dependency age gate, and its PRs.
+**Open issues and PRs** (19 December). Renovate's dashboard [#728](https://github.com/optidigi/insignia/issues/728), with a three-day dependency age gate, its PRs, and the cleanup's. Deferred work is in the [backlog](../backlog/README.md).
 
-**Accessibility ([#978](https://github.com/optidigi/insignia/issues/978), closed by [#1143](https://github.com/optidigi/insignia/pull/1143)).** Not verified, because no real screen reader was available: spoken output. The accessibility tree was checked instead. Focus after returning from the Free confirmation, a full Shopify page, is Shopify's. A configured sold-out product and missing variant-cell descriptions remain unverified on live staging.
-
-**Test stores stay** (owner, 14 December) on both environments until after the resubmission and its final confirmation. One cleanup follows then; don't remove test stores before it. Stores from 14 December to remove in it:
-- Production: `insignia-produsd-1214`, `insignia-prodfresh-1214`.
-- Staging: `insignia-blind-1214`, `insignia-reg-a-1214`, `insignia-reg-e-1214`, `insignia-v992-1214`, `insignia-embed-1214`, `insignia-s8fresh-1214`, `insignia-free958-1214`.
-
-`insignia-hardening-eu-1125` is the EUR/two-Market fixture; its test orders stay until the same cleanup, along with the 15 December test orders on both environments. New bugs from testing follow the [workflow](operating-model.md#work-in-verifiable-increments).
-
-**Recent test orders.** The 16 December ones stay for that cleanup.
-- Staging 11 EUR, 16 December: one paid test-gateway order and its artwork. Order reference in `~/tmp/insignia-version11/staging/eur/REPORT.md` (operator host, outside Git). [Buyer verification](shopify-review-resubmission.md#16-december-staging-11-buyer-checks).
-- Staging 12 EUR, 19 December: one test-gateway order (#1010 on the EUR staging store), plus test uploads and drafts on both long-lived staging stores, which stay for the same cleanup ([record](../history/delivery-2026-12-19.md#staging-12-activation)).
-- Production v11 EUR, 16 December: one paid test-gateway order and its artwork. Order reference in `~/tmp/insignia-version11/prod/eur/REPORT.md` (same custody). [Record](../history/delivery-2026-12-16.md#production-eur-verification).
-- Production v12 EUR, 19 December: one paid test-gateway order (#1001 on `insignia-prodfresh-1214`, unfulfilled), plus test uploads and drafts on both production development stores, which stay for the same cleanup ([record](../history/delivery-2026-12-19.md#production-staging-12-activation)).
-- Staging `us-review`, 19 December: test-gateway order #1001, which stays for the same cleanup ([release check](../history/delivery-2026-12-19.md#staging-verification)).
-
-**After App Store approval.** Listing visibility, the Dutch listing, the unused billing event and the old review fixtures are tracked in the [submission record](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records).
+**Test stores and test orders stay** (owner, 14 December) on both environments until after the resubmission and its final confirmation. One cleanup follows then; don't remove any before it. It covers:
+- **Production stores:** `insignia-produsd-1214`, `insignia-prodfresh-1214`.
+- **Staging stores:** `insignia-blind-1214`, `insignia-reg-a-1214`, `insignia-reg-e-1214`, `insignia-v992-1214`, `insignia-embed-1214`, `insignia-s8fresh-1214`, `insignia-free958-1214`.
+- **Orders:** those on `insignia-hardening-eu-1125` (the EUR/two-Market fixture), the 15 December ones on both environments, and the [16 and 19 December ones](../history/delivery-2026-12-19.md#active-assignment-until-the-cleanup), with their test uploads and drafts.
 
 **Standing owner decisions** (the [dated decision records](../history/delivery-2026-12-12-to-2026-12-14.md#owner-decisions-12-and-14-december-2026) hold the closed ones).
-- #790: fresh installs, creating and allocating development stores, and complete testing are allowed (12 December).
+- Fresh installs, creating and allocating development stores, and complete testing are allowed (#790, 12 December).
 - The infra CI runner work is owned by another agent. Don't touch it (12 December).
 - Keep the free Pro test plan on `insignia-790-repro-1212`: it costs nothing and keeps Pro features testable in production (14 December).
 - Test orders on production development stores are allowed, as many as needed, with the test payment method only ([operating model](operating-model.md#effective-resource-scope), 14 December).
-- Test stores on both environments stay until after the resubmission and its final confirmation, then one cleanup (14 December).
+
+**After App Store approval.** Listing visibility, the Dutch listing, the unused billing event and the old review fixtures are tracked in the [submission record](../history/delivery-2026-11-12-to-2026-12-09.md#historical-submission-and-release-records).
 
 ### Picking this up
 
@@ -56,7 +47,7 @@ Pricing (Free, Standard, Pro; 0-day default Standard trial) and the public Engli
    - [Operating model](operating-model.md): workflow, permissions, standing approvals and protected resources.
    - [Specification](../architecture/implementation-plan.md): requirements and the owner decisions behind them.
    - [Runtime README](../../deployment/m5-runtime/README.md): deploy mechanics, [release channels](../../deployment/m5-runtime/README.md#release-channels) and the [guarded schema owner](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner).
-   - Delivery history ([12 November to 11 December](../history/delivery-2026-11-12-to-2026-12-09.md), [12 to 14 December](../history/delivery-2026-12-12-to-2026-12-14.md), [15 December](../history/delivery-2026-12-15.md), [16 December](../history/delivery-2026-12-16.md), [19 December](../history/delivery-2026-12-19.md)): dated roadmaps, review rounds, releases, deployments and evidence.
+   - [History](../history/README.md): dated releases, review rounds, deployments, applied migrations and evidence.
 5. **Local tests on the dev host:** use the toolchain pins in the [README](../../README.md). For `TMPDIR`, see [Dev host](#known-behaviour-limits-and-open-follow-ups).
 6. **Native QA on the dev host:** `~/insignia-qa/RECIPE.md` (outside the repo) drives the Designer iframe with T3 preview tools. `~/insignia-qa/load/loadtest.mjs` is a bounded scripted-buyer load test. All browsers on the host share one visitor address, so new buyer sessions count against the 60-per-hour per-visitor limit. Leave headroom, empty every cart and place no orders unless a task needs a test order.
 
@@ -96,7 +87,7 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 - Optidigi/infra holds the live configuration: `apps/insignia/compose.yaml`, `prod.env` and `staging.env`, deployed as Compose project `insignia-<env>`. Secrets are under `/srv/secrets/insignia/<env>` (`app.env`, `files/`), data under `/srv/data/insignia/<env>`. The database and its owner role are `insignia`.
 - Infra's `bin/insignia-inspector` installs the artwork inspector as the user unit `insignia-<env>-inspector.service`.
 - The encrypted volume holds `postgres/`, `runtime-state/`, `monitor/`, and the active artwork inspector package and `inspection.env`. The former `releases/` directory is empty.
-- Older docs name release directories on `prod`. Those files are now in the encrypted archive `~/.local/share/insignia/deployment-archive/prod-cleanup-20261127.tEgvx4` on the operator host, under their original paths.
+- Older docs name release directories on `prod` and the encrypted archive `prod-cleanup-20261127`. Neither exists any more on either machine. Files that were in Git are only in Git history; the rest is gone.
 - Run deployment tools from the canonical checkout. See the [artifact custody procedure](../../deployment/m5-runtime/README.md#production-artifact-custody).
 - The host has no mutable checkout; services use immutable images and packages.
 - The [production cutover record](../history/delivery-2026-11-12-to-2026-12-09.md#production-cutover-16-november-2026) covers the encrypted volume, storage and credentials.
@@ -132,13 +123,13 @@ Long-lived staging development stores: `insignia-staging-us-review` and `insigni
 - The protected VAT installation (`stitchs-vat-verification`) has no stored credential. The worker logs `lifecycle_credential_unavailable` at warn, once per process start and then at most hourly. It stays `UNRESOLVED_NO_RETRY`. Its leftover per-shop uninstall subscription stays by owner decision.
 - Rollback limits are in the [runtime README](../../deployment/m5-runtime/README.md#current-state).
 - Production artwork bucket `insignia-production` (EU jurisdiction): CORS allows any origin for GET/PUT/HEAD with `Content-Type`; signed URLs authorize each request. Objects under `artwork/quarantine/` are deleted 1 day after upload, and unfinished multipart uploads after 7 days.
-- The `app.insigniacustomizer.com` certificate (Let's Encrypt, HTTP-01 through Cloudflare) expires 9 Feb 2027 and renews the same way. The origin admits only Cloudflare ranges ([runtime README](../../deployment/m5-runtime/README.md#cloudflare-only-origin)).
+- Cloudflare ends TLS for `app.insigniacustomizer.com` at its edge and reaches the host through its tunnel, which carries plain HTTP to Traefik. Infra's Traefik configuration has no certificate resolver, so the earlier Let's Encrypt certificate (expiry 9 Feb 2027) no longer serves traffic; read from the configuration, not on the host ([runtime README](../../deployment/m5-runtime/README.md#cloudflare-only-origin)).
 
 **Dev host.**
 - `frontend/designer/scripts/customer-localization-browser-check.mts` fails two tests locally on this host only (Chromium crash or timeout). They pass in CI.
-- `/tmp` is a nearly full per-user tmpfs. Point `TMPDIR` for isolated PostgreSQL and test temp directories at a directory under your home.
+- `/tmp` is a 10 GB tmpfs in RAM, shared by every agent on the host. Point `TMPDIR` for isolated PostgreSQL and test temp directories at a directory under your home.
 
-Older observations and limits are in the [delivery history](../history/delivery-2026-11-12-to-2026-12-09.md#earlier-continuing-limits), the [deploy history](history-2026-11-12-bug-batch.md) and the [rewrite-dev UI review notes](../history/rewrite-dev-through-2026-11-15.md#rewrite-dev-ui-review-notes-november-2026).
+Older observations and limits are in the [delivery history](../history/delivery-2026-11-12-to-2026-12-09.md#earlier-continuing-limits), the [deploy history](../history/delivery-2026-11-10-to-2026-11-13.md) and the [rewrite-dev UI review notes](../history/rewrite-dev-through-2026-11-15.md#rewrite-dev-ui-review-notes-november-2026).
 
 ## Owner/operator checklist
 

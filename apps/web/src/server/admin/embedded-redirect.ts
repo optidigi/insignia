@@ -1,3 +1,5 @@
+import { SHOP_DOMAIN } from '@insignia/application';
+
 /**
  * Bounded Shopify host hints a server redirect between admin routes may keep. App Bridge needs `shop`/`host`
  * (and `embedded`) when the browser denies it session storage; bearer and session material (`id_token`, `hmac`,
@@ -5,7 +7,7 @@
  */
 const EMBEDDED_HINTS = {
   host: /^[A-Za-z0-9+/_=-]{1,1024}$/,
-  shop: /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/,
+  shop: SHOP_DOMAIN,
   embedded: /^1$/,
   locale: /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/,
 } as const;

@@ -1,6 +1,7 @@
-import { type AcceptedShopifyApiVersion, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import { type AcceptedShopifyApiVersion, isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlTransient, transientStatus } from './admin-deadline.js';
 import type { AdminCredentialSource } from './contextual-pricing.js';
+import { jsonObject } from './json-object.js';
 
 export const SHOP_CONTEXT_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export const SHOP_CONTEXT_FRESHNESS_MS = 5 * 60 * 1000;
@@ -38,20 +39,6 @@ export class ShopContextError extends Error {
   }
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
 /** Credential acquisition must already fence the exact M3 active installation. */
 export async function readShopContext(
   target: { shopId: string; installationGeneration: string; shopifyShopId: string },
@@ -78,16 +65,7 @@ export async function readShopContext(
   }
   const now = dependencies.now ?? (() => new Date());
   const current = now().getTime();
-  if (
-    credential.kind !== 'usable' ||
-    !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(credential.shopDomain) ||
-    !credential.accessToken ||
-    credential.accessToken.length > 8192 ||
-    hasControlCharacters(credential.accessToken) ||
-    !Number.isFinite(current) ||
-    !Number.isFinite(credential.accessExpiresAt.getTime()) ||
-    credential.accessExpiresAt.getTime() <= current + 30_000
-  )
+  if (!Number.isFinite(current) || !isUsableCredential(credential, current))
     throw new ShopContextError('credential_unavailable');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), dependencies.timeoutMs ?? 8_000);
@@ -129,10 +107,10 @@ export async function readShopContext(
     } catch {
       throw new ShopContextError('invalid_shape');
     }
-    const result = record(body);
+    const result = jsonObject(body);
     if (graphqlTransient(result?.errors)) throw new ShopContextError('provider_unavailable');
     if (!result || result.errors !== undefined) throw new ShopContextError('provider_error');
-    const shop = record(record(result.data)?.shop);
+    const shop = jsonObject(jsonObject(result.data)?.shop);
     if (!shop || typeof shop.id !== 'string' || !/^gid:\/\/shopify\/Shop\/[1-9][0-9]*$/.test(shop.id))
       throw new ShopContextError('invalid_shape');
     if (shop.id !== `gid://shopify/Shop/${target.shopifyShopId}`) throw new ShopContextError('wrong_shop');

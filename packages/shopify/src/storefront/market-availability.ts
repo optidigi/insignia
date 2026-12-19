@@ -1,6 +1,7 @@
-import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import { CREDENTIAL_MARGIN_MS, isCredentialText, SHOP_DOMAIN, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlThrottled, graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
+import { jsonObject } from '../json-object.js';
 import {
   VariantAvailabilityError,
   type VariantAvailabilitySnapshot,
@@ -66,26 +67,18 @@ const CHANNEL_LOCKED = /\blocked\b/i;
 const tokenGid = /^gid:\/\/shopify\/StorefrontAccessToken\/[1-9][0-9]{0,19}$/;
 const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]{0,19}$/;
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]{0,19}$/;
-const shopDomain = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
 const MAX_BODY = 128 * 1024;
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-}
+/** Stricter than `isCredentialText`: a space is refused too. */
 function usableToken(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length < 1 || value.length > 8192) return false;
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 33 || code === 127) return false;
-  }
-  return true;
+  return isCredentialText(value) && !value.includes(' ');
 }
 function errorCodes(errors: unknown): unknown[] {
-  return Array.isArray(errors) ? errors.map((error) => record(record(error)?.extensions)?.code) : [];
+  return Array.isArray(errors) ? errors.map((error) => jsonObject(jsonObject(error)?.extensions)?.code) : [];
 }
 function channelLocked(payload: Record<string, unknown> | null): boolean {
   const messages = [payload?.error, payload?.errors].flatMap((value) =>
-    Array.isArray(value) ? value.map((error) => record(error)?.message) : [value],
+    Array.isArray(value) ? value.map((error) => jsonObject(error)?.message) : [value],
   );
   return messages.some((message) => typeof message === 'string' && CHANNEL_LOCKED.test(message));
 }
@@ -112,7 +105,7 @@ async function boundedJson(response: Response, track: (reader: ReadableStreamDef
     reader.releaseLock();
   }
   try {
-    return record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))));
+    return jsonObject(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))));
   } catch {
     throw new VariantAvailabilityError('invalid_provider_shape');
   }
@@ -148,7 +141,7 @@ export async function readMarketVariantAvailability(
     target.variantIds.length > 250 ||
     target.variantIds.some((id) => !variantGid.test(id)) ||
     new Set(target.variantIds).size !== target.variantIds.length ||
-    !shopDomain.test(storefront?.shopDomain ?? '') ||
+    !SHOP_DOMAIN.test(storefront?.shopDomain ?? '') ||
     !usableToken(storefront?.accessToken)
   )
     throw new VariantAvailabilityError('invalid_request');
@@ -196,7 +189,7 @@ export async function readMarketVariantAvailability(
           if (errorCodes(payload?.errors).includes('ACCESS_DENIED')) return { kind: 'token_rejected' };
           if (payload?.errors !== undefined) throw new VariantAvailabilityError('provider_error');
           const ids = variables.ids as readonly string[];
-          const nodes = record(payload?.data)?.nodes;
+          const nodes = jsonObject(payload?.data)?.nodes;
           if (!Array.isArray(nodes) || nodes.length !== ids.length)
             throw new VariantAvailabilityError('invalid_provider_shape');
           const byId = new Map<string, boolean | null>();
@@ -205,13 +198,13 @@ export async function readMarketVariantAvailability(
               byId.set(ids[index] as string, null);
               return;
             }
-            const node = record(raw);
+            const node = jsonObject(raw);
             if (
               !node ||
               typeof node.id !== 'string' ||
               !ids.includes(node.id) ||
               byId.has(node.id) ||
-              record(node.product)?.id !== target.productId
+              jsonObject(node.product)?.id !== target.productId
             )
               throw new VariantAvailabilityError('wrong_identity');
             if (typeof node.availableForSale !== 'boolean')
@@ -275,7 +268,7 @@ export async function probeStorefrontProducts(
   storefront: StorefrontAccess,
   dependencies: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {},
 ): Promise<boolean | null> {
-  if (!shopDomain.test(storefront?.shopDomain ?? '') || !usableToken(storefront?.accessToken)) return null;
+  if (!SHOP_DOMAIN.test(storefront?.shopDomain ?? '') || !usableToken(storefront?.accessToken)) return null;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     return await withAdminDeadline(
@@ -302,7 +295,7 @@ export async function probeStorefrontProducts(
           reader = value;
         });
         if (payload?.errors !== undefined) return null;
-        const nodes = record(record(payload?.data)?.products)?.nodes;
+        const nodes = jsonObject(jsonObject(payload?.data)?.products)?.nodes;
         return Array.isArray(nodes) ? nodes.length > 0 : null;
       },
       'Storefront product probe',
@@ -336,10 +329,10 @@ async function adminRequest(
         });
         if (
           credential.kind !== 'usable' ||
-          !shopDomain.test(credential.shopDomain) ||
+          !SHOP_DOMAIN.test(credential.shopDomain) ||
           !usableToken(credential.accessToken) ||
           !(credential.accessExpiresAt instanceof Date) ||
-          +credential.accessExpiresAt <= +clock() + 30000
+          +credential.accessExpiresAt <= +clock() + CREDENTIAL_MARGIN_MS
         )
           return null;
         const response = await (dependencies.fetchImpl ?? fetch)(
@@ -359,7 +352,7 @@ async function adminRequest(
         const payload = await boundedJson(response, (value) => {
           reader = value;
         });
-        return payload?.errors === undefined ? record(payload?.data) : null;
+        return payload?.errors === undefined ? jsonObject(payload?.data) : null;
       },
       label,
       () => {
@@ -372,7 +365,7 @@ async function adminRequest(
 }
 
 function hasProductScope(scopes: unknown): boolean {
-  return Array.isArray(scopes) && scopes.some((scope) => record(scope)?.handle === STOREFRONT_PRODUCT_SCOPE);
+  return Array.isArray(scopes) && scopes.some((scope) => jsonObject(scope)?.handle === STOREFRONT_PRODUCT_SCOPE);
 }
 
 /**
@@ -389,8 +382,8 @@ export async function createStorefrontAccessToken(
   const data = await adminRequest(target, dependencies, 'Storefront token creation', CREATE, {
     input: { title: STOREFRONT_TOKEN_TITLE },
   });
-  const result = record(data?.storefrontAccessTokenCreate);
-  const token = record(result?.storefrontAccessToken);
+  const result = jsonObject(data?.storefrontAccessTokenCreate);
+  const token = jsonObject(result?.storefrontAccessToken);
   if (
     !Array.isArray(result?.userErrors) ||
     result.userErrors.length > 0 ||
@@ -416,11 +409,11 @@ export async function listStorefrontAccessTokens(
   dependencies: AdminDependencies,
 ): Promise<ListedStorefrontToken[] | null> {
   const data = await adminRequest(target, dependencies, 'Storefront token list', LIST);
-  const nodes = record(record(data?.shop)?.storefrontAccessTokens)?.nodes;
+  const nodes = jsonObject(jsonObject(data?.shop)?.storefrontAccessTokens)?.nodes;
   if (!Array.isArray(nodes)) return null;
   const listed: ListedStorefrontToken[] = [];
   for (const raw of nodes) {
-    const node = record(raw);
+    const node = jsonObject(raw);
     if (
       typeof node?.id !== 'string' ||
       !tokenGid.test(node.id) ||
@@ -452,8 +445,8 @@ export async function deleteStorefrontAccessToken(
 ): Promise<boolean> {
   if (!tokenGid.test(id)) return false;
   const data = await adminRequest(target, dependencies, 'Storefront token deletion', DELETE, { input: { id } });
-  const result = record(data?.storefrontAccessTokenDelete);
+  const result = jsonObject(data?.storefrontAccessTokenDelete);
   if (!result || !Array.isArray(result.userErrors)) return false;
   if (result.deletedStorefrontAccessTokenId === id && result.userErrors.length === 0) return true;
-  return result.userErrors.some((error) => /does not exist/i.test(String(record(error)?.message ?? '')));
+  return result.userErrors.some((error) => /does not exist/i.test(String(jsonObject(error)?.message ?? '')));
 }

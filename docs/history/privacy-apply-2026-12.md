@@ -1,9 +1,11 @@
 # Production apply: three database-only privacy migrations (December 2026)
 
-This runbook applies migrations 77–79 to the production database before shop `9931aca5` reaches its erasure deadline (19 December 2026, 02:12Z). The owner chose this path (P2) on 8 December 2026. The apply must finish by **17 December 2026, 12:00Z**. The [current state](../../../docs/delivery/state.md#active-assignment) owns the schedule and the gates.
+**Historical record.** Completed on 10 December 2026. Moved from `deployment/m5-runtime/privacy-apply-2026-12/README.md` on 19 December; the SQL files it names stay in that directory.
+
+This runbook applies migrations 77–79 to the production database before shop `9931aca5` reaches its erasure deadline (19 December 2026, 02:12Z). The owner chose this path (P2) on 8 December 2026. The apply must finish by **17 December 2026, 12:00Z**. The [current state](../delivery/state.md#active-assignment) owns the schedule and the gates.
 
 - **Scope:** database only. The production images stay on `7dc2d982`. Its worker already calls every function these migrations replace, with unchanged signatures.
-- **Writes:** this is a production database write. It needs the owner's explicit go under the [operating model](../../../docs/delivery/operating-model.md#effective-resource-scope); run it only after that go for this window.
+- **Writes:** this is a production database write. It needs the owner's explicit go under the [operating model](../delivery/operating-model.md#effective-resource-scope); run it only after that go for this window.
 - **Not included:** migration 80 (`20261208000300`, [#814](https://github.com/Optidigi/insignia/pull/814)) and the alert change in [#815](https://github.com/Optidigi/insignia/pull/815). They ship with the next full production release. The alert expectations below are for the `7dc2d982` worker.
 - **Evidence:** rehearsed twice on an isolated restore of a production checkpoint on 8 December 2026 (76 → 78, then 76 → 79). Staging has run schema 79 since 12:14:45Z on 8 December and schema 80 since 12:35:49Z. The rehearsal records stay with the operator, outside the repository.
 
@@ -17,9 +19,9 @@ This runbook applies migrations 77–79 to the production database before shop `
 
 Operator machine: a checkout of `origin/main` at or after `37269fba` (#810). Check the three sha256 values above with `sha256sum packages/database/migrations/2026120*`.
 
-Load `guarded` and `psql_owner` from the runtime README's [guarded schema owner section](../README.md#apply-a-migration-through-the-guarded-schema-owner), with `DB=insignia-prod-db-1`. `psql_owner` sets `lock_timeout=5s`. Note the UTC time of every step.
+Load `guarded` and `psql_owner` from the runtime README's [guarded schema owner section](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner), with `DB=insignia-prod-db-1`. `psql_owner` sets `lock_timeout=5s`. Note the UTC time of every step.
 
-Shorthands used below (`R` is this directory):
+Shorthands used below (`R` is the directory of the SQL files):
 
 ```sh
 M=packages/database/migrations
@@ -27,11 +29,11 @@ R=deployment/m5-runtime/privacy-apply-2026-12
 RO() { ssh -o BatchMode=yes prod "docker exec -i insignia-prod-db-1 psql -X -At -U insignia -d insignia"; }   # feed only read-only SQL
 ```
 
-The three SQL files here are read-only. Each starts with `SET default_transaction_read_only=on`:
+The three SQL files are read-only. Each starts with `SET default_transaction_read_only=on`:
 
-- [`state.sql`](state.sql): ledger, per-shop and total row counts, shop and generation identity flags, uninstall and privacy receipts, finalizer state, ACL digests and privileges.
-- [`readback.sql`](readback.sql): ledger, the compaction function, ACL digests, privileges, expired-transport rows and the facts gap check `gap_i`.
-- [`six.sql`](six.sql): erasure state of the six shops the drain erases.
+- [`state.sql`](../../deployment/m5-runtime/privacy-apply-2026-12/state.sql): ledger, per-shop and total row counts, shop and generation identity flags, uninstall and privacy receipts, finalizer state, ACL digests and privileges.
+- [`readback.sql`](../../deployment/m5-runtime/privacy-apply-2026-12/readback.sql): ledger, the compaction function, ACL digests, privileges, expired-transport rows and the facts gap check `gap_i`.
+- [`six.sql`](../../deployment/m5-runtime/privacy-apply-2026-12/six.sql): erasure state of the six shops the drain erases.
 
 ## 0. Preconditions (read-only)
 
@@ -52,7 +54,7 @@ If production has moved on (new installs, uninstalls or redacts), stop and compa
 
 ## 1. Checkpoint
 
-Take the checkpoint as in step 2 of the [guarded schema owner section](../README.md#apply-a-migration-through-the-guarded-schema-owner):
+Take the checkpoint as in step 2 of the [guarded schema owner section](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner):
 
 ```sh
 ssh -o BatchMode=yes prod 'umask 077; d=$HOME/tmp/insignia-prod-checkpoint-<date>; mkdir -p -m 0700 "$d"
@@ -184,7 +186,7 @@ On the next worker pass, `TransientPayloadExpiredUnresolved` should clear if `aa
 
 ## Pause switch
 
-To stop shop erasure without a restore, revoke the finalizer's rollout grant. This is a production write; the [operating model](../../../docs/delivery/operating-model.md#effective-resource-scope) says who may do it:
+To stop shop erasure without a restore, revoke the finalizer's rollout grant. This is a production write; the [operating model](../delivery/operating-model.md#effective-resource-scope) says who may do it:
 
 ```sql
 REVOKE EXECUTE ON FUNCTION public.finalize_pending_shop_privacy(integer) FROM insignia_queue_consume;
@@ -204,5 +206,5 @@ REVOKE EXECUTE ON FUNCTION public.finalize_pending_shop_privacy(integer) FROM in
   - The `20261208000200` down only restores the old compaction body. It brings back the `UnknownPayloadRetentionBlocked` noise for future compactions; the topic rows it wrote stay.
   - The `20261123000100` down guard refuses once transport or finalization rows exist.
 - **Restore point.** The pre-apply checkpoint is the only one. Restoring it after the drain brings back the six shops' erased data and discards every other production write since the checkpoint.
-- **Exclusions tool.** On the `7dc2d982` tree, [`restore-exclusions`](../../../scripts/privacy/restore-exclusions.md) holds on the 109 retained facts rows, so it cannot protect such a restore. [#812](https://github.com/Optidigi/insignia/pull/812) narrows the export on `main`; check that it exports from production before relying on it.
+- **Exclusions tool.** On the `7dc2d982` tree, [`restore-exclusions`](../../scripts/privacy/restore-exclusions.md) holds on the 109 retained facts rows, so it cannot protect such a restore. [#812](https://github.com/Optidigi/insignia/pull/812) narrows the export on `main`; check that it exports from production before relying on it.
 - **After any restore:** re-apply all three files and let the worker drain again before the 19 December 02:12Z deadline.

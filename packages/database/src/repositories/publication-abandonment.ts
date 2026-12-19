@@ -11,6 +11,7 @@ import {
   abandonmentRearmable,
   abandonmentReceiptReason,
   activationDigest,
+  CREDENTIAL_MARGIN_MS,
   decideAbandonment,
   isAvailabilityV3,
   type ProductAvailabilityHoldV3Port,
@@ -197,7 +198,9 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
         shopId: row.shopId,
         installationGeneration: row.operationGeneration,
       });
-      return acquired.kind === 'usable' && acquired.accessExpiresAt.getTime() > clock() + 30_000 ? acquired : null;
+      return acquired.kind === 'usable' && acquired.accessExpiresAt.getTime() > clock() + CREDENTIAL_MARGIN_MS
+        ? acquired
+        : null;
     } catch {
       return null;
     }
@@ -349,7 +352,7 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
         open &&
         scope.shopId === row.shopId &&
         scope.installationGeneration === row.operationGeneration &&
-        bound.accessExpiresAt.getTime() > clock() + 30_000;
+        bound.accessExpiresAt.getTime() > clock() + CREDENTIAL_MARGIN_MS;
       let outcome: Awaited<ReturnType<ProductAvailabilityHoldV3Port['restore']>>;
       try {
         outcome = await portFor(row, bound).restore(scope, hold, hold.held!, beforeSend);
