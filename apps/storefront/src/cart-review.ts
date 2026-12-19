@@ -14,7 +14,6 @@ export type CartJsLine = {
  * Nothing is verified here: Shopify Functions remain the price/checkout authority. */
 type SignedLine = {
   prefix: string;
-  index: number;
   unitMinor: bigint;
   currency: string;
   country: string;
@@ -33,7 +32,6 @@ function signedLine(carrier: unknown): SignedLine | undefined {
     const view = new DataView(bytes.buffer);
     return {
       prefix: carrier.slice(0, PREFIX_CHARS),
-      index: bytes[177] ?? 0,
       unitMinor: view.getBigUint64(186),
       currency: ascii(62, 65),
       country: ascii(66, 68),
