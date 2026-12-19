@@ -20,6 +20,8 @@ Version1 bundles are rejected by this reader; export a fresh version2 bundle fro
 
 From migration 88 the fingerprint includes `shop_redact_follows_uninstall`; the version2 format is unchanged. A schema without that function is refused with `schema owner required`. To restore a backup taken before migration 88, apply 88 to the isolated copy with the [guarded migrator](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner) and `--allow-manual`, then import a bundle exported from schema 88. Import never evaluates the erasure rule: it replays committed decisions only.
 
+Import accepts a backup on queue schema 48 or 49 and does not change it. A copy on 48 needs [`queue-49.sql`](../../deployment/m5-runtime/README.md#restore-an-archive-taken-on-queue-48) before the new web and worker start.
+
 The focused test uses a fresh private PostgreSQL18 cluster and an actual pre-request `pg_dump` restored into a different disposable database. Enable only with identical explicit `PRIVACY_RESTORE_TEST_URL` and `DATABASE_URL` pointing to that owned Unix socket, plus `PRIVACY_PG_TOOLS` pointing to the existing matching `pg_dump`/`pg_restore` tools. Ordinary/native database settings never opt this test in.
 
 Compacted shop receipts carry keyed replay digests and detached tenant identity
