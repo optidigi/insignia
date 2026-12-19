@@ -12,10 +12,11 @@ describe('closed server release targets', () => {
     }
   });
   it('rejects arbitrary versions, JSON, inherited names, retired profiles and missing values', () => {
-    const [first] = RUNTIME_RELEASE_PROFILES;
+    const versions = RUNTIME_RELEASE_PROFILES.map((profile) => profile.activeVersionRef);
+    expect(versions).not.toHaveLength(0);
     for (const value of [
-      first.activeVersionRef,
-      JSON.stringify({ version: first.activeVersionRef }),
+      ...versions,
+      JSON.stringify({ version: versions[0] }),
       'm5-functions-9c2e56b42fbf',
       'toString',
       '',
