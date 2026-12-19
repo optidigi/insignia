@@ -2,16 +2,6 @@
 .header-actions {
   gap: 8px;
 }
-.store-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.store-header > span {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
 .validation-summary {
   border: 1px solid var(--danger);
   border-inline-start-width: 3px;
