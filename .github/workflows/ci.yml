@@ -46,7 +46,7 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: |
-          node --test scripts/ci/status-docs.test.mts scripts/ci/release-scope.test.mts scripts/ci/release-source.test.mts
+          node --test scripts/ci/status-docs.test.mts scripts/ci/release-scope.test.mts scripts/ci/release-source.test.mts scripts/ci/docker-build.test.mts
           node scripts/ci/status-docs.mts
           # Pull requests outside the release path skip packaging and images; merge groups and pushes never do.
           node scripts/ci/release-scope.mts
@@ -547,7 +547,7 @@ jobs:
           cp "$RUNNER_TEMP/insignia-operations-package/receipt.json" "$RUNNER_TEMP/insignia-operations-artifact/receipt.json"
           mkdir -m 700 "$RUNNER_TEMP/insignia-operations-context"
           cp -a "$RUNNER_TEMP/insignia-operations-package" "$RUNNER_TEMP/insignia-operations-context/operations-package"
-          docker build --file deployment/alerts/Dockerfile.heartbeat --iidfile "$RUNNER_TEMP/insignia-operations-artifact/image.id" "$RUNNER_TEMP/insignia-operations-context"
+          bash scripts/ci/docker-build.sh --file deployment/alerts/Dockerfile.heartbeat --iidfile "$RUNNER_TEMP/insignia-operations-artifact/image.id" "$RUNNER_TEMP/insignia-operations-context"
           image_id=$(cat "$RUNNER_TEMP/insignia-operations-artifact/image.id")
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 32 --memory 128m --entrypoint /srv/insignia/bin/node "$image_id" --input-type=module -e "import {createRequire} from 'node:module';import {collectDatabaseSnapshot} from './scripts/operations/heartbeat-snapshot.mts';import {databaseSnapshot} from './scripts/operations/backup-snapshot.mts';import {createR2ArtworkStorage} from './packages/storage/dist/index.js';const require=createRequire(new URL('./apps/worker/package.json',import.meta.url));require('pg');if(typeof collectDatabaseSnapshot!=='function'||typeof databaseSnapshot!=='function'||typeof createR2ArtworkStorage!=='function')throw Error('Operations dependency closure missing');console.log(JSON.stringify({classification:'OFFLINE_IMAGE_IMPORTS_QUALIFIED_NOT_NATIVE',providerCalls:0}));" > "$RUNNER_TEMP/insignia-operations-artifact/offline-image-probe.json"
           # The image is also the migrator: the pinned dbmate and the guarded migration command run offline.
@@ -572,7 +572,7 @@ jobs:
           mkdir -m 700 "$RUNNER_TEMP/insignia-verifier-context" "$RUNNER_TEMP/insignia-verifier-artifact"
           node scripts/ci/package-release-verifier.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-verifier-context/verifier-package"
           cp deployment/release-verifier/Dockerfile "$RUNNER_TEMP/insignia-verifier-context/Dockerfile"
-          docker build --network none --iidfile "$RUNNER_TEMP/insignia-verifier-artifact/image.id" "$RUNNER_TEMP/insignia-verifier-context"
+          bash scripts/ci/docker-build.sh --network none --iidfile "$RUNNER_TEMP/insignia-verifier-artifact/image.id" "$RUNNER_TEMP/insignia-verifier-context"
           image_id=$(cat "$RUNNER_TEMP/insignia-verifier-artifact/image.id")
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --entrypoint /srv/insignia/verifier/bin/node "$image_id" --input-type=module -e "import {readFile} from 'node:fs/promises';import {assertFixedRuntime,qualifyLaunchInputs} from './scripts/release/launch.mts';assertFixedRuntime();const result=await qualifyLaunchInputs(JSON.parse(await readFile('identity.json','utf8')));console.log(JSON.stringify({classification:'OFFLINE_IMAGE_CODE_QUALIFIED_NOT_NATIVE',...result,providerCalls:0}));" > "$RUNNER_TEMP/insignia-verifier-artifact/offline-image-probe.json"
           cp "$RUNNER_TEMP/insignia-verifier-context/verifier-package/receipt.json" "$RUNNER_TEMP/insignia-verifier-artifact/receipt.json"
@@ -745,7 +745,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/insignia-site-artifact"
           mkdir -m 700 "$out"
-          docker build --iidfile "$out/image.id" apps/site
+          bash scripts/ci/docker-build.sh --iidfile "$out/image.id" apps/site
           image_id=$(cat "$out/image.id")
           docker run -d --name site -p 8080:8080 "$image_id"
           healthy=

@@ -135,9 +135,10 @@ test('actual built worker image qualifies OS isolation, frozen inventory, readin
     // No attestations: the image must stay one platform manifest, so its native ID is a digest
     // that the exported archive contains. Without attestations BuildKit defaults to Docker
     // media types, so request the OCI manifest that qualification reads.
-    await docker(
+    await run(
+      'bash',
       [
-        'build',
+        'scripts/ci/docker-build.sh',
         '--network=none',
         '--provenance=false',
         '--sbom=false',
