@@ -113,7 +113,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 
 ## Release a held product
 
-A held product (`OPERATOR_HOLD`) is one that automatic recovery leaves alone (#466 part A). This command handles one shop and config per run, over SSH on the host, by the owner or by the lead or agents on the owner's instruction. There is no admin UI. It is infra's [`/srv/stacks/bin/insignia-publication-hold`](https://github.com/Optidigi/infra/blob/main/bin/insignia-publication-hold), which runs `dist/publication-hold-main.js` in a one-off container of the deployed worker. The [design record](../../docs/architecture/design-466-abandoned-hold-release.md#9-part-a-operator-command-built-after-b) holds the rules.
+A held product (`OPERATOR_HOLD`) is one that automatic recovery leaves alone (#466 part A). This command handles one shop and config per run, over SSH on the host, by the owner or by the lead or agents on the owner's instruction. There is no admin UI. It is infra's [`/srv/stacks/bin/insignia-publication-hold`](https://github.com/Optidigi/infra/blob/main/bin/insignia-publication-hold), which runs `dist/publication-hold-main.js` in a one-off container of the deployed worker. [Publication flow](../../docs/architecture/publication-flow.md#how-a-product-leaves-operator_hold) explains how a product gets here and which way out applies; the [design record](../../docs/architecture/design-466-abandoned-hold-release.md#9-part-a-operator-command-built-after-b) holds the rules.
 
 Set this up in your own Bash (it quotes the arguments for the remote shell):
 
