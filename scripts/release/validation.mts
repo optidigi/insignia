@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { releaseProfile } from './profiles.mts';
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -29,9 +28,6 @@ export function required<T>(value: T | null | undefined): T {
 }
 export function json(value: string): unknown {
   return JSON.parse(value);
-}
-export function expectedVersion(profileName?: string): string {
-  return releaseProfile(profileName).versionId;
 }
 /** SDK code is independently byte-pinned; observations still enter as unknown.
  * Keep original method receivers rather than copying class methods out of their client. */

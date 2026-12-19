@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { resolveRuntimeReleaseProfile } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import {
   lastingReleaseRecords,
   PUBLICATION_RELEASE_REFRESH_AFTER_MS,
@@ -75,6 +75,7 @@ function release(input: { recordAgeMs: number | null; raw?: boolean }) {
     },
   };
   const reader = createDemandDrivenReleaseReader({
+    releaseProfile: PRODUCTION.name,
     records: input.raw ? source : lastingReleaseRecords(source),
     binding,
     collector,
@@ -88,7 +89,7 @@ function release(input: { recordAgeMs: number | null; raw?: boolean }) {
     installationGeneration: binding.installationGeneration,
     appClientId: binding.appClientId,
   };
-  const expectedActiveAppVersionRef = resolveRuntimeReleaseProfile().activeVersionRef;
+  const expectedActiveAppVersionRef = PRODUCTION.activeVersionRef;
   return {
     stats,
     inFlight,

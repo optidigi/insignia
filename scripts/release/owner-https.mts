@@ -44,7 +44,7 @@ export function createOwnerHttps({
   functionQuery: string;
   now?: () => number;
   deadline: number;
-  profileName?: string;
+  profileName: string;
 }) {
   releaseProfile(profileName);
   assert.ok(typeof shop === 'string' && SHOP_DOMAIN.test(shop));

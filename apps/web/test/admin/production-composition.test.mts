@@ -9,13 +9,14 @@ import { createDurableCore, createSignerKeyStore, sha256CanonicalJson } from '@i
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { build } from 'esbuild';
 import { Pool } from 'pg';
-import moduleBaseline from '../../../../deployment/m5-runtime/native-function-module-baseline.json' with {
-  type: 'json',
-};
-import binding from '../../../../deployment/m5-runtime/native-function-module-binding.json' with { type: 'json' };
 import { qualifyReleaseAppendInput } from '../../../../scripts/release/append.mts';
 import { collectFreshTrustedRelease } from '../../../../scripts/release/collector.mts';
 import { fixture as collectorFixture } from '../../../../scripts/release/collector-fixture.mts';
+import {
+  PRODUCTION,
+  PRODUCTION_FUNCTIONS,
+  PRODUCTION_QUERIES as queries,
+} from '../../../../scripts/release/profile-fixture.mts';
 import { createReleaseVerificationServer } from '../../../../scripts/release/server.mts';
 import { createSignerServer } from '../../../worker/dist/signer/server.js';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
@@ -27,23 +28,10 @@ import { record as object, required, text } from './support/fixtures.mts';
 import { captureSyntheticPublicationPreviews } from './support/publication-previews.mts';
 
 const database = process.env.DATABASE_URL;
-const client = binding.appClientId;
+const client = PRODUCTION.app.appClientId;
 const secret = 'synthetic-m5-composition-secret';
 const productId = 'gid://shopify/Product/555';
-const appId = `gid://shopify/App/${binding.appId}`;
-// The synthetic Admin API serves the queries the active app version's Function
-// artifacts actually run (native module projection), not the working-tree source:
-// a reviewed source change must not be mistaken for the deployed Function.
-function deployedQuery(handle: string) {
-  const module = moduleBaseline.find((item) => item.handle === handle);
-  const query = (module?.config as { targets?: { input_query?: unknown }[] } | undefined)?.targets?.[0]?.input_query;
-  assert.equal(typeof query, 'string');
-  return query as string;
-}
-const queries = {
-  transform: deployedQuery('insignia-experimental-v2-transform'),
-  validation: deployedQuery('insignia-experimental-v2-validation'),
-};
+const appId = `gid://shopify/App/${PRODUCTION.app.appId}`;
 function staffToken(shop: string) {
   const now = Math.floor(Date.now() / 1000);
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -239,14 +227,14 @@ for (const releaseMode of [
           shopId: tenantId,
           installationGeneration: '1',
           appClientId: client,
-          appVersionRef: '1163229200385',
+          appVersionRef: PRODUCTION.activeVersionRef,
           devPreviewRef: null,
-          sourceCommit: '9b94149272d1b62c34f44dda3bde209e80b4ae22',
+          sourceCommit: PRODUCTION.functionsSourceCommit,
           transform: {
             functionId: 'expected-transform',
             handle: 'insignia-experimental-v2-transform',
             apiType: 'cart_transform',
-            apiVersion: '2026-07',
+            apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
             inputQuerySha256: createHash('sha256').update(queries.transform).digest('hex'),
             wasmSha256: 'c'.repeat(64),
           },
@@ -254,7 +242,7 @@ for (const releaseMode of [
             functionId: 'expected-validation',
             handle: 'insignia-experimental-v2-validation',
             apiType: 'cart_checkout_validation',
-            apiVersion: '2026-07',
+            apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
             inputQuerySha256: createHash('sha256').update(queries.validation).digest('hex'),
             wasmSha256: 'e'.repeat(64),
           },
@@ -324,6 +312,7 @@ for (const releaseMode of [
             externalInstallationId: 'gid://shopify/AppInstallation/9',
           };
           verificationServer = createReleaseVerificationServer({
+            profileName: PRODUCTION.name,
             readBinding: async () => requestBinding,
             records: { read: async () => null },
             async collect(request) {
@@ -392,7 +381,7 @@ for (const releaseMode of [
                   };
                 };
                 f.ports.append = async (input) => {
-                  const q = qualifyReleaseAppendInput(input, Date.now());
+                  const q = qualifyReleaseAppendInput(input, Date.now(), PRODUCTION.name);
                   const recordId = text(object(input).recordId);
                   await required(writerPool).query(
                     'INSERT INTO trusted_release_records(record_id,shop_id,installation_generation,app_client_id,active_app_version_ref,expected_build,trusted_record,active_version_observed_at,active_version_evidence_sha256,evidence_digest) VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,$9)',
@@ -421,7 +410,7 @@ for (const releaseMode of [
                     writeAcknowledged: true,
                   };
                 };
-                const result = await collectFreshTrustedRelease(f.config, f.ports);
+                const result = await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name);
                 if (lostAcknowledgement && collected === 1) throw new Error('Synthetic collector completion lost');
                 return { ...result, recordId: f.config.recordId };
               }
@@ -437,7 +426,7 @@ for (const releaseMode of [
             },
           });
           await new Promise<void>((resolve) => required(verificationServer).listen(socketPath, resolve));
-          const transport = createReleaseVerificationClient(socketPath);
+          const transport = createReleaseVerificationClient(socketPath, PRODUCTION.activeVersionRef);
           verificationClient = {
             async collect(request) {
               const initiating = requestScope.getStore();
@@ -566,7 +555,7 @@ for (const releaseMode of [
             const input = variables.metafields[0];
             const field = {
               owner: { id: input.ownerId },
-              namespace: `app--${binding.appId}`,
+              namespace: `app--${PRODUCTION.app.appId}`,
               key: input.key,
               type: input.type,
               value: input.value,
@@ -616,7 +605,7 @@ for (const releaseMode of [
                     ? null
                     : {
                         owner: { id: shopId },
-                        namespace: `app--${binding.appId}`,
+                        namespace: `app--${PRODUCTION.app.appId}`,
                         key: 'insignia_public_config_v2',
                         type: 'json',
                         value: publicConfig,
@@ -633,7 +622,7 @@ for (const releaseMode of [
                 id: 'expected-transform',
                 handle: 'insignia-experimental-v2-transform',
                 apiType: 'cart_transform',
-                apiVersion: '2026-07',
+                apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
                 appKey: client,
                 inputQuery: queries.transform,
               },
@@ -641,7 +630,7 @@ for (const releaseMode of [
                 id: 'expected-validation',
                 handle: 'insignia-experimental-v2-validation',
                 apiType: 'cart_checkout_validation',
-                apiVersion: '2026-07',
+                apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
                 appKey: client,
                 inputQuery: queries.validation,
               },
@@ -679,7 +668,7 @@ for (const releaseMode of [
                     title: 'Synthetic',
                     handle: 'insignia-experimental-v2-transform',
                     apiType: 'cart_transform',
-                    apiVersion: '2026-07',
+                    apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
                     appKey: client,
                   },
                   {
@@ -687,7 +676,7 @@ for (const releaseMode of [
                     title: 'Synthetic',
                     handle: 'insignia-experimental-v2-validation',
                     apiType: 'cart_checkout_validation',
-                    apiVersion: '2026-07',
+                    apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
                     appKey: client,
                   },
                 ],
@@ -760,7 +749,8 @@ for (const releaseMode of [
             SHOPIFY_CLIENT_ID: client,
             SHOPIFY_CLIENT_SECRET: secret,
             APP_URL: origin,
-            INSIGNIA_SHOPIFY_APP_ID: binding.appId,
+            INSIGNIA_SHOPIFY_APP_ID: PRODUCTION.app.appId,
+            INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
             INSIGNIA_PARTNER_ORGANIZATION_ID: '12345',
             INSIGNIA_PARTNER_ACCESS_TOKEN: 'synthetic-partner-grant',
             INSIGNIA_PUBLICATION_RELEASE_REFRESH: '0',

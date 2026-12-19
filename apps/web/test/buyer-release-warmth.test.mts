@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { assertProductionFunctionArtifactReady } from '../../../packages/application/src/keys/artifact-attestation.ts';
+import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { RELEASE_REFRESH_LEAD_MS } from '../src/server/admin/release-verification.ts';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
 import { RELEASE_FRESHNESS_MS, RELEASE_REFRESH_AFTER_MS } from '../src/server/buyer/release-refresh.ts';
@@ -32,6 +33,7 @@ function environment() {
     APP_URL: 'https://app.invalid',
     ARTWORK_PROXY_PATH_PREFIX: '/apps/insignia',
     INSIGNIA_SHOPIFY_APP_ID: '7',
+    INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
     INSIGNIA_CREDENTIAL_KEY_ID: 'synthetic',
     INSIGNIA_CREDENTIAL_KEY_BASE64: Buffer.alloc(32, 1).toString('base64'),
     INSIGNIA_PARTNER_ORGANIZATION_ID: '9',

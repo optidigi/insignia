@@ -1,5 +1,6 @@
 import type {
   AcceptedQuote,
+  AcceptedQuoteResult,
   ExpectedFunctionBuild,
   FunctionArtifactAttestation,
   QuoteRequest,
@@ -19,9 +20,9 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
-import { resolveRuntimeReleaseProfile } from '@insignia/shopify';
 import { createRequestFromNodeRequest, writeResponse } from 'astro/app/node';
 import { createContext } from 'astro/middleware';
+import { PRODUCTION, STAGING } from '../../../scripts/release/profile-fixture.mts';
 import { onRequest } from '../src/middleware.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from '../src/server/buyer/production.ts';
@@ -123,6 +124,7 @@ function fixture(authority?: {
       APP_URL: 'https://app.invalid',
       ARTWORK_PROXY_PATH_PREFIX: '/apps/insignia',
       INSIGNIA_SHOPIFY_APP_ID: '7',
+      INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
     },
     signer: testSigner(),
     entitlementPolicy: { policyVersion: 'synthetic', maxAgeMs: 300000, plans: [] },
@@ -182,26 +184,11 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     'inventory-scope',
     'inventory-product',
     'inventory-stale',
-    'staging-eur',
-    'staging-usd-corrupt-eur',
+    'eur',
   ] as const) {
-    const staging = drift === 'staging-eur';
-    const stagingRelease = staging || drift === 'staging-usd-corrupt-eur';
-    const { input, authority, advance } = catalogFixture(
-      [],
-      staging
-        ? {
-            shopId: 'f750a99a-ae30-43b6-94d8-ed4d40cf7d27',
-            installationGeneration: '3',
-            authorizationGeneration: '5a03a522-7c13-426a-bc72-5beff0c161ea',
-            authorizationEpoch: 0,
-            shopifyShopId: '105755738489',
-          }
-        : undefined,
-    );
-    if (staging) advance(Date.parse('2026-12-10T12:00:00Z') - +input.clock());
+    const eur = drift === 'eur';
+    const { input, authority, advance } = catalogFixture([]);
     const now = input.clock();
-    const deadline = +now + 10_000;
     const { shopId, installationGeneration, authorizationGeneration, authorizationEpoch, shopifyShopId } = authority;
     const shopGid = `gid://shopify/Shop/${shopifyShopId}`;
     const scope = { shopId, installationGeneration, ownerHash: 'f'.repeat(64) };
@@ -211,29 +198,18 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       authorizationGeneration,
       authorizationEpoch,
     };
-    const country = staging ? 'NL' : 'US';
-    const currency = staging ? 'EUR' : 'USD';
-    const marketId = staging ? '115496583545' : '42';
-    const release = resolveRuntimeReleaseProfile('staging-insignia-staging-5-6a32f870');
-    const provisional = {
-      ...keyScope,
-      version: 'eur-nl-qualification-v1',
-      activeVersionRef: release.activeVersionRef,
-      functionsSourceCommit: release.functionsSourceCommit,
-      shopifyShopGid: shopGid,
-      primaryMarketGid: `gid://shopify/Market/${marketId}`,
-      qualifiedAt: new Date(deadline - 45 * 60_000).toISOString(),
-      expiresAt: new Date(deadline).toISOString(),
-      evidenceRef: 'staging-5-provisional',
+    const country = eur ? 'NL' : 'US';
+    const currency = eur ? 'EUR' : 'USD';
+    const marketId = '42';
+    const qualification = {
+      version: 'eur-qualification-v2',
+      activeVersionRef: PRODUCTION.activeVersionRef,
+      functionsSourceCommit: PRODUCTION.functionsSourceCommit,
+      countries: ['NL'],
+      qualifiedAt: new Date(+now - 60_000).toISOString(),
+      evidenceRef: 'synthetic-eur-checkout',
     };
-    if (stagingRelease) {
-      input.env.INSIGNIA_RELEASE_PROFILE = release.name;
-      input.env.INSIGNIA_EUR_NL_QUALIFICATION = staging ? JSON.stringify(provisional) : '{';
-      input.env.SHOPIFY_CLIENT_ID = release.app.appClientId;
-      input.env.INSIGNIA_SHOPIFY_APP_ID = release.app.appId;
-      input.env.APP_URL = release.app.appOrigin;
-      input.expectedFunctions = { appKey: release.app.appClientId };
-    }
+    if (eur) input.env.INSIGNIA_EUR_NL_QUALIFICATION = JSON.stringify(qualification);
     const appId = required(input.env.INSIGNIA_SHOPIFY_APP_ID);
     const appKey = input.expectedFunctions.appKey;
     const publicKey = publicKeyFromSeed(signerSeed);
@@ -280,6 +256,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       artifactCollectionStarted = false,
       acceptancePrimaryReads = 0,
       refreshReadsInsideLock = 0,
+      storedAcceptance: AcceptedQuoteResult | undefined,
       proposal: Awaited<ReturnType<MutableCore['buyers']['getProposal']>> = null;
     const originalCredential = input.credentials.acquire;
     input.credentials.acquire = async (target) => {
@@ -298,6 +275,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         try {
           const result = await commit();
           facts++;
+          storedAcceptance = result;
           return result;
         } finally {
           insideLock = false;
@@ -362,8 +340,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       shopId,
       installationGeneration,
       appClientId: appKey,
-      sourceCommit: stagingRelease ? release.functionsSourceCommit : 'a'.repeat(40),
-      appVersionRef: stagingRelease ? release.activeVersionRef : '100',
+      sourceCommit: PRODUCTION.functionsSourceCommit,
+      appVersionRef: PRODUCTION.activeVersionRef,
       devPreviewRef: null,
       transform: {
         functionId: 'transform',
@@ -392,7 +370,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     };
     const attestation: FunctionArtifactAttestation = {
       ...build,
-      appVersionRef: stagingRelease ? release.activeVersionRef : '100',
+      appVersionRef: PRODUCTION.activeVersionRef,
       devPreviewRef: null,
       evidenceKind: 'RELEASE_BOUND',
       observedAt: now.toISOString(),
@@ -594,368 +572,65 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         },
       ],
     };
-    if (staging) {
-      await t.test('Staging 5 EUR carriers can be issued and replayed only inside the window', async (stagingCase) => {
-        const acceptInFence = input.core.acceptedQuotes.accept;
-        const acceptances = new Map<string, Awaited<ReturnType<typeof acceptInFence>>>();
-        let crossDeadlineInPersistence = false;
-        const persist = async <T extends Awaited<ReturnType<typeof acceptInFence>>>(commit: () => Promise<T>) => {
-          const result = await commit();
-          // The store receives the real assembly's result, then time advances before its write.
-          if (crossDeadlineInPersistence) advance(1);
-          result.persistenceDeadline?.assertOpen();
-          return result;
-        };
-        input.core.acceptedQuotes.findCompleted = async ({ idempotencyKey }) => acceptances.get(idempotencyKey) ?? null;
-        input.core.acceptedQuotes.accept = async (command, commit) => {
-          const result = await acceptInFence(command, () => persist(commit));
-          acceptances.set(command.idempotencyKey, {
-            quote: result.quote,
-            authorization: result.authorization,
-            provisionalIssuanceExpiresAt: result.persistenceDeadline?.expiresAt,
-          });
-          return result;
-        };
-        let signerRequests = 0;
-        let crossDeadlineInSigner = false;
-        let crossDeadlineInSelection = false;
-        let inSigner = false;
-        const listKeys = input.core.signingKeys.list;
-        input.core.signingKeys.list = async (target) => {
-          const keys = await listKeys(target);
-          if (crossDeadlineInSelection && insideLock && inSigner) advance(1);
-          return keys;
-        };
-        const createSigner = input.signer.authorizationSigner;
-        input.signer.authorizationSigner = (scope, beforeSign) => {
-          const signer = createSigner(scope, async (statement) => {
-            await beforeSign?.(statement);
-            signerRequests++;
-          });
-          return {
-            async signWholeQuote(statement) {
-              inSigner = true;
-              try {
-                const signed = await signer.signWholeQuote(statement);
-                if (crossDeadlineInSigner) advance(1);
-                return signed;
-              } finally {
-                inSigner = false;
-              }
-            },
-          };
-        };
-
-        for (const change of [
-          { INSIGNIA_RELEASE_PROFILE: 'staging-insignia-staging-4' },
-          { SHOPIFY_CLIENT_ID: 'wrong-client-id' },
-          { INSIGNIA_SHOPIFY_APP_ID: '7' },
-          { APP_URL: 'https://app.insigniacustomizer.com' },
-        ]) {
-          const mismatched = createProductionBuyerServices({
-            ...input,
-            env: { ...input.env, ...change },
-            expectedFunctions: { appKey: change.SHOPIFY_CLIENT_ID ?? appKey },
-            readSubscription: async (target) => ({ ...(await input.readSubscription(target)), appId: target.appId }),
-          });
-          await assert.rejects(() => mismatched.propose(scope, desired), /qualification/);
-        }
-
-        const reviewed = await services.propose(scope, desired);
-        assert.equal(reviewed.currency, 'EUR');
-        assert.equal(reviewed.totalMinor, '1300');
-        const accept = (idempotencyKey: string, buyer = services) =>
-          buyer.accept(scope, reviewed.proposalId, { hash: reviewed.hash, idempotencyKey });
-        advance(deadline - 1 - +input.clock());
-        const acceptKey = randomUUID();
-        const accepted = await accept(acceptKey);
-        const carrier = decodeLineCarrierV3(required(accepted.buckets[0]).properties._insignia_line_v3);
-        assert.equal(carrier.header.currency, 'EUR');
-        assert.equal(carrier.record.unitMinor, '1300');
-        assert.equal(facts, 1);
-        assert.equal(signerRequests, 1);
-
-        const original = required(acceptances.get(`m7:${reviewed.proposalId}:${acceptKey}`)).quote;
+    if (eur) {
+      const unavailable = { name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKET' };
+      const configured = (change: NodeJS.ProcessEnv) =>
+        createProductionBuyerServices({ ...input, env: { ...input.env, ...change } });
+      await t.test('EUR is sold only under the release its qualification names', async () => {
+        // Off without a qualification; a qualification for another release is an outage, not a refusal.
+        await assert.rejects(
+          () => configured({ INSIGNIA_EUR_NL_QUALIFICATION: undefined }).propose(scope, desired),
+          unavailable,
+        );
+        await assert.rejects(
+          () => configured({ INSIGNIA_RELEASE_PROFILE: STAGING.name }).propose(scope, desired),
+          /EUR qualification unavailable/,
+        );
+        for (const raw of ['{', JSON.stringify({ ...qualification, expiresAt: qualification.qualifiedAt })])
+          assert.throws(() => configured({ INSIGNIA_EUR_NL_QUALIFICATION: raw }), /Invalid EUR/);
+      });
+      const reviewed = await services.propose(scope, desired);
+      assert.equal(reviewed.currency, 'EUR');
+      assert.equal(reviewed.totalMinor, '1300');
+      const accept = (idempotencyKey: string) =>
+        services.accept(scope, reviewed.proposalId, { hash: reviewed.hash, idempotencyKey });
+      const accepted = await accept('eur');
+      const carrier = decodeLineCarrierV3(required(accepted.buckets[0]).properties._insignia_line_v3);
+      assert.equal(carrier.header.currency, 'EUR');
+      assert.equal(carrier.record.unitMinor, '1300');
+      assert.equal(facts, 1);
+      await t.test('a stored provisional set is replayed until its deadline, never after it', async () => {
+        const provisionalIssuanceExpiresAt = new Date(+input.clock() + 10_000);
+        const stored = required(storedAcceptance);
+        input.core.acceptedQuotes.findCompleted = async () => ({ ...stored, provisionalIssuanceExpiresAt });
+        const original = stored.quote;
         const ownedRequest = required(proposal).request;
         input.core.buyers.getOwnedRequest = async () => ({ quote: original, request: ownedRequest });
-        const renewals = new Map<string, Awaited<ReturnType<MutableCore['renewalQuotes']['renew']>>>();
         input.core.renewalQuotes = {
           getOwned: async () => original,
-          findCompleted: async ({ idempotencyKey }) => renewals.get(idempotencyKey) ?? null,
-          renew: async ({ idempotencyKey }, commit) => {
-            const result = await persist(commit);
-            renewals.set(idempotencyKey, {
-              quote: result.quote,
-              authorization: result.authorization,
-              issuance: result.issuance,
-              provisionalIssuanceExpiresAt: result.persistenceDeadline?.expiresAt,
-            });
-            return result;
-          },
-        };
-        const renew = (idempotencyKey: string, buyer = services) =>
-          buyer.renew(scope, original.quoteId, { ...desired, idempotencyKey });
-        const renewKey = randomUUID();
-        const renewal = await renew(renewKey);
-        assert.notEqual(renewal.setId, accepted.setId);
-        assert.equal(signerRequests, 2);
-
-        assert.deepEqual((await accept(acceptKey)).buckets, accepted.buckets);
-        assert.deepEqual((await renew(renewKey)).buckets, renewal.buckets);
-        const unavailable = { name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKET' };
-        crossDeadlineInSelection = true;
-        await assert.rejects(() => accept('slow-selection'), unavailable);
-        crossDeadlineInSelection = false;
-        assert.equal(+input.clock(), deadline);
-        assert.equal(signerRequests, 2, 'elapsed key selection never dispatches a signer request');
-        await assert.rejects(() => services.propose(scope, desired), unavailable);
-        await assert.rejects(() => accept('at'), unavailable);
-        await assert.rejects(() => renew('renew-at'), unavailable);
-        await assert.rejects(() => accept(acceptKey), unavailable);
-        await assert.rejects(() => renew(renewKey), unavailable);
-
-        // A request sent within the window may finish late. Its response must not become a stored set.
-        advance(-1);
-        crossDeadlineInSigner = true;
-        await assert.rejects(() => accept('slow-signer'), unavailable);
-        crossDeadlineInSigner = false;
-        assert.equal(+input.clock(), deadline);
-        assert.equal(signerRequests, 3);
-        advance(1);
-        const reloaded = createProductionBuyerServices(input);
-        await assert.rejects(() => accept('slow-signer', reloaded), unavailable);
-        await assert.rejects(() => accept('after', reloaded), unavailable);
-        await assert.rejects(() => renew('renew-after', reloaded), unavailable);
-        await assert.rejects(() => accept(acceptKey, reloaded), unavailable);
-        await assert.rejects(() => renew(renewKey, reloaded), unavailable);
-        assert.equal(facts, 1);
-        assert.equal(signerRequests, 3);
-
-        for (const [kind, issue] of [
-          ['acceptance', accept],
-          ['renewal', renew],
-        ] as const) {
-          await stagingCase.test(`${kind} crossing cutoff after signing cannot persist or replay`, async () => {
-            advance(deadline - 1 - +input.clock());
-            crossDeadlineInPersistence = true;
-            try {
-              await assert.rejects(() => issue('slow-persistence'), unavailable);
-            } finally {
-              crossDeadlineInPersistence = false;
-            }
-            assert.equal(+input.clock(), deadline);
-            await assert.rejects(() => issue('slow-persistence', reloaded), unavailable);
-          });
-        }
-        assert.equal(acceptances.size, 1);
-        assert.equal(renewals.size, 1);
-
-        const finishApplication = input.core.buyers.finishApplication;
-        for (const issue of [accept, renew]) {
-          advance(-1);
-          input.core.buyers.finishApplication = async (...args) => {
-            const application = await finishApplication(...args);
-            advance(1);
-            return application;
-          };
-          try {
-            await assert.rejects(() => issue('slow-buyer-response'), unavailable);
-          } finally {
-            input.core.buyers.finishApplication = finishApplication;
-          }
-          assert.equal(+input.clock(), deadline);
-          await assert.rejects(() => issue('slow-buyer-response', reloaded), unavailable);
-        }
-
-        const delayResponse =
-          <Args extends unknown[], Result>(issue: (...args: Args) => Promise<Result>) =>
-          async (...args: Args) => {
-            const accepted = await issue(...args);
-            advance(1);
-            return accepted;
-          };
-        const buyer = {
-          ...services,
-          guest: {
-            ...services.guest,
-            verify: async () => ({ ...scope, kind: 'guest' as const, productId: '111' }),
-          },
-          accept: delayResponse(services.accept),
-          renew: delayResponse(services.renew),
-        };
-        for (const [path, body, idempotencyKey] of [
-          [`quote-proposals/${reviewed.proposalId}/accept`, { hash: reviewed.hash }, randomUUID()],
-          [`quotes/${original.quoteId}/renew`, desired, randomUUID()],
-          [`quote-proposals/${reviewed.proposalId}/accept`, { hash: reviewed.hash }, acceptKey],
-          [`quotes/${original.quoteId}/renew`, desired, renewKey],
-        ] as const) {
-          advance(-1);
-          input.core.buyers.finishApplication = async () => ({ applicationId: randomUUID() });
-          try {
-            const response = await handleBuyerRequest(
-              new Request('https://app.invalid', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...body, capability: 'synthetic.test', idempotencyKey }),
-              }),
-              buyer,
-              path,
-              () => {},
-              () => {},
-            );
-            const failure = record(await response.json());
-            assert.equal(response.status, 422);
-            assert.equal(failure.code, 'UNSUPPORTED_MARKET');
-            assert.equal(failure.buckets, undefined);
-            assert.equal(failure.setId, undefined);
-            assert.equal(+input.clock(), deadline);
-          } finally {
-            input.core.buyers.finishApplication = finishApplication;
-          }
-        }
-
-        advance(-1);
-        const timingKey = randomUUID();
-        const timingOutcomes: string[] = [];
-        const setHeader = Headers.prototype.set;
-        const timingHeader = stagingCase.mock.method(
-          Headers.prototype,
-          'set',
-          function (this: Headers, name: string, value: string) {
-            setHeader.call(this, name, value);
-            if (name === 'Server-Timing' && +input.clock() < deadline) advance(1);
-          },
-        );
-        input.core.buyers.finishApplication = async () => ({ applicationId: randomUUID() });
-        try {
-          const response = await handleBuyerRequest(
-            new Request('https://app.invalid', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ hash: reviewed.hash, capability: 'synthetic.test', idempotencyKey: timingKey }),
-            }),
-            { ...buyer, accept: services.accept },
-            `quote-proposals/${reviewed.proposalId}/accept`,
-            () => {},
-            (timing) => timingOutcomes.push(timing.outcome),
-          );
-          await new Promise<void>((resolve) => setImmediate(resolve));
-          assert.deepEqual(timingOutcomes, ['failure']);
-          assert.equal(+input.clock(), deadline);
-          assert.equal(response.status, 422);
-          assert.equal(record(await response.json()).buckets, undefined);
-          await assert.rejects(() => accept(timingKey, reloaded), unavailable);
-        } finally {
-          timingHeader.mock.restore();
-          input.core.buyers.finishApplication = finishApplication;
-        }
-
-        await stagingCase.test(
-          'Astro hands the Node adapter no carriers when HSTS reaches cutoff',
-          async (adapterCase) => {
-            const timingOutcomes: string[] = [];
-            adapterCase.mock.method(input.core.buyers, 'finishApplication', async () => ({
-              applicationId: randomUUID(),
-            }));
-            const server = createServer(async (incoming, outgoing) => {
-              const request = createRequestFromNodeRequest(incoming);
-              const route = new URL(request.url).pathname.slice('/api/artwork/v1/'.length);
-              const response = await onRequest(createContext({ request, defaultLocale: 'en' }), () =>
-                handleBuyerRequest(
-                  request,
-                  { ...buyer, accept: services.accept, renew: services.renew },
-                  route,
-                  () => {},
-                  (timing) => timingOutcomes.push(timing.outcome),
-                ),
-              );
-              assert.ok(response);
-              await writeResponse(response, outgoing);
-            });
-            server.listen(0, '127.0.0.1');
-            adapterCase.after(
-              () =>
-                new Promise<void>((resolve, reject) => {
-                  server.close((error) => (error ? reject(error) : resolve()));
-                }),
-            );
-            await once(server, 'listening');
-            const address = server.address();
-            assert.ok(address && typeof address !== 'string');
-            const send = (path: string, body: object, idempotencyKey: string) =>
-              fetch(`http://127.0.0.1:${address.port}/api/artwork/v1/${path}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...body, capability: 'synthetic.test', idempotencyKey }),
-              });
-            const acceptPath = `quote-proposals/${reviewed.proposalId}/accept`;
-            const acceptBody = { hash: reviewed.hash };
-            const renewPath = `quotes/${original.quoteId}/renew`;
-            advance(-1);
-            const open = await send(acceptPath, acceptBody, acceptKey);
-            assert.equal(open.status, 200);
-            assert.deepEqual(record(await open.json()).buckets, accepted.buckets);
-            assert.equal(open.headers.get('Strict-Transport-Security'), 'max-age=31536000');
-            adapterCase.mock.method(Headers.prototype, 'set', function (this: Headers, name: string, value: string) {
-              setHeader.call(this, name, value);
-              if (name === 'Strict-Transport-Security' && +input.clock() < deadline) advance(1);
-            });
-            for (const [label, path, body, key] of [
-              ['first acceptance', acceptPath, acceptBody, randomUUID()],
-              ['first renewal', renewPath, desired, randomUUID()],
-              ['acceptance replay', acceptPath, acceptBody, acceptKey],
-              ['renewal replay', renewPath, desired, renewKey],
-            ] as const) {
-              await adapterCase.test(label, async () => {
-                advance(deadline - 1 - +input.clock());
-                const response = await send(path, body, key);
-                const failure = record(await response.json());
-                assert.equal(+input.clock(), deadline);
-                assert.equal(response.status, 422);
-                assert.equal(failure.code, 'UNSUPPORTED_MARKET');
-                assert.equal(failure.buckets, undefined);
-                assert.equal(failure.quoteId, undefined);
-                assert.equal(failure.setId, undefined);
-                assert.equal(failure.applicationId, undefined);
-                assert.equal(response.headers.get('Strict-Transport-Security'), 'max-age=31536000');
-                assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
-                assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
-                // Acceptance and, since #962, renewal both carry the timing line's request id.
-                assert.equal(response.headers.get('X-Insignia-Request-Id'), failure.requestId);
-              });
-            }
-            // The open acceptance, then the four refused requests: renewals log timing too (#962).
-            assert.deepEqual(timingOutcomes, ['success', 'failure', 'failure', 'failure', 'failure']);
-          },
-        );
-
-        for (const raw of [
-          JSON.stringify({
-            version: 'eur-qualification-v2',
-            activeVersionRef: release.activeVersionRef,
-            functionsSourceCommit: release.functionsSourceCommit,
-            qualifiedAt: provisional.qualifiedAt,
-            evidenceRef: provisional.evidenceRef,
-            countries: ['NL'],
+          findCompleted: async () => ({
+            quote: original,
+            authorization: stored.authorization,
+            issuance: {
+              issuedAt: original.acceptedAt,
+              issuedDay: original.acceptedDay,
+              validThroughDay: original.validThroughDay,
+              shopTimezone: 'Europe/Amsterdam',
+            },
+            provisionalIssuanceExpiresAt,
           }),
-          undefined,
-          '{',
-          JSON.stringify({ ...provisional, expiresAt: undefined }),
-          JSON.stringify({ ...provisional, authorizationEpoch: '0' }),
-          JSON.stringify({ ...provisional, authorizationEpoch: -1 }),
-          JSON.stringify({ ...provisional, unknown: true }),
-          JSON.stringify({ ...provisional, evidenceRef: '' }),
-          JSON.stringify({ ...provisional, shopifyShopGid: 'gid://shopify/Shop/999' }),
-        ]) {
-          const restarted = createProductionBuyerServices({
-            ...input,
-            env: { ...input.env, INSIGNIA_EUR_NL_QUALIFICATION: raw },
-          });
-          await assert.rejects(() => accept('bad-config', restarted), unavailable);
-          await assert.rejects(() => renew('renew-bad-config', restarted), unavailable);
-          await assert.rejects(() => accept(acceptKey, restarted), unavailable);
-          await assert.rejects(() => renew(renewKey, restarted), unavailable);
+          renew: async () => assert.fail('a completed renewal is replayed'),
+        };
+        const renew = () => services.renew(scope, original.quoteId, { ...desired, idempotencyKey: 'eur-renewal' });
+        advance(9_999);
+        assert.deepEqual((await accept('eur')).buckets, accepted.buckets);
+        assert.deepEqual((await renew()).buckets, accepted.buckets);
+        for (const ms of [1, 1]) {
+          advance(ms);
+          await assert.rejects(() => accept('eur'), unavailable);
+          await assert.rejects(renew, unavailable);
         }
+        assert.equal(facts, 1);
       });
       continue;
     }

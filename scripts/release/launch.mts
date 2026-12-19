@@ -577,11 +577,11 @@ export async function runBoundedCollectorProcess({
     executable: string;
     script: string;
     env: NodeJS.ProcessEnv;
-    profileName?: string;
+    profileName: string;
   }) => ChildProcess;
   timeoutMs?: number;
   maximumBytes?: number;
-  profileName?: string;
+  profileName: string;
 }): Promise<LauncherReceipt> {
   releaseProfile(profileName);
   assert.ok(timeoutMs > 0 && timeoutMs <= 300000 && maximumBytes > 0 && maximumBytes <= 1048576);
@@ -596,8 +596,8 @@ export async function runBoundedCollectorProcess({
     ...(verificationRequest ? { INSIGNIA_RELEASE_VERIFICATION_FD: '3' } : {}),
   };
   const child = spawnChild
-    ? spawnChild({ executable: EXECUTABLE, script: SCRIPT, env, ...(profileName ? { profileName } : {}) })
-    : spawn(EXECUTABLE, [SCRIPT, ...(profileName ? [profileName] : [])], {
+    ? spawnChild({ executable: EXECUTABLE, script: SCRIPT, env, profileName })
+    : spawn(EXECUTABLE, [SCRIPT, profileName], {
         cwd: REPOSITORY,
         env,
         detached: true,
@@ -712,6 +712,7 @@ export const SOURCE_PATHS = [
   'scripts/release/validation.mts',
   'scripts/release/collector-fixture.mts',
   'scripts/release/boundary-fixture.mts',
+  'scripts/release/profile-fixture.mts',
   'scripts/release/serve.mts',
   'scripts/release/server.mts',
   'apps/web/src/server/admin/release-verification.ts',
@@ -728,13 +729,7 @@ export const SOURCE_PATHS = [
   ].map((name) => `scripts/release/${name}.mts`),
   'scripts/release/append.mts',
   'scripts/release/profiles.mts',
-  'deployment/m8-journey/release-binding.json',
-  'deployment/m8-journey/app-proxy-release-binding.json',
-  'deployment/m8-journey/theme-release-binding.json',
-  'deployment/m8-journey/cookie-theme-release-binding.json',
-  'deployment/m8-journey/preview-theme-release-binding.json',
-  'deployment/m8-journey/lean-markets-release-binding.json',
-  'deployment/m8-journey/lean-privacy-release-binding.json',
+  'packages/shopify/src/runtime-release-profile.ts',
   'apps/web/package.json',
   'pnpm-lock.yaml',
 ];
@@ -808,11 +803,11 @@ export async function createQualifiedReleaseLauncher({ onTiming }: { onTiming?: 
   };
   const before = await boundary();
   if (!before)
-    return (packet: Buffer, request?: ReleaseVerificationRequest, profileName?: string) =>
+    return (packet: Buffer, request: ReleaseVerificationRequest | undefined, profileName: string) =>
       launch(packet, request, profileName, undefined, onTiming);
   const qualified = await qualifyLaunchInputs(await privateJson(join(REPOSITORY, 'identity.json'), 16384));
   assert.equal(await boundary(), before, 'immutable_code_boundary_changed');
-  return (packet: Buffer, request?: ReleaseVerificationRequest, profileName?: string) =>
+  return (packet: Buffer, request: ReleaseVerificationRequest | undefined, profileName: string) =>
     launch(
       packet,
       request,
@@ -826,16 +821,16 @@ export async function createQualifiedReleaseLauncher({ onTiming }: { onTiming?: 
 }
 export function launchQualifiedTrustedRelease(
   packet: Buffer,
-  request?: ReleaseVerificationRequest,
-  profileName?: string,
+  request: ReleaseVerificationRequest | undefined,
+  profileName: string,
 ) {
   return launch(packet, request, profileName);
 }
 
 async function launch(
   packetBytes: Buffer,
-  verificationRequest?: ReleaseVerificationRequest,
-  profileName?: string,
+  verificationRequest: ReleaseVerificationRequest | undefined,
+  profileName: string,
   code?: { qualified: Awaited<ReturnType<typeof qualifyLaunchInputs>>; current(): Promise<void> },
   onTiming?: ReleaseLaunchTimingObserver,
 ) {

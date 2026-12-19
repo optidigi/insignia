@@ -1,20 +1,10 @@
-import { createHash } from 'node:crypto';
 import {
   BuyerRejectedError,
   isAcceptedShopifyApiVersion,
   type MarketRefusalReason,
   type QuoteAuthorityPorts,
 } from '@insignia/application';
-import {
-  PRIMARY_MARKET_FRESHNESS_MS,
-  type PrimaryMarketSnapshot,
-  resolveRuntimeReleaseProfile,
-} from '@insignia/shopify';
-
-export const STAGING_5_EUR_RELEASE = resolveRuntimeReleaseProfile('staging-insignia-staging-5-6a32f870');
-const STAGING_5_EUR_MAX_WINDOW_MS = 45 * 60 * 1000;
-// SHA-256 of the parsed v2 record for staging-insignia-staging-5-eur-nl-checkout-20261210.
-const staging5QualifiedEurDigest = 'cd45658225262bfdf71cec9f8e21039b80251f47aa7d8ee91369d0ee0b9cd645';
+import { PRIMARY_MARKET_FRESHNESS_MS, type PrimaryMarketSnapshot } from '@insignia/shopify';
 
 export type LeanMarketAuthority = {
   shopId: string;
@@ -35,7 +25,6 @@ export type EurNetherlandsQualification = {
   primaryMarketGid: string;
   qualifiedAt: string;
   evidenceRef: string;
-  expiresAt?: string;
 };
 /**
  * Release-level EUR qualification (owner decision D4, 16 Nov 2026): EUR is sold by any shop whose shop
@@ -114,7 +103,7 @@ function parseEurReleaseQualification(value: Record<string, unknown>): EurReleas
 /**
  * Operator-owned qualified evidence selector, not a currency-name enable flag. Absent means EUR is disabled.
  * `eur-qualification-v2` (release-level, any EUR shop) is preferred; `eur-nl-qualification-v1` (one shop,
- * Netherlands only) remains available, with a bounded provisional window for Staging 5.
+ * Netherlands only) remains available.
  */
 export function parseEurQualification(raw: string | undefined): EurQualification | null {
   if (raw === undefined || raw === '') return null;
@@ -125,13 +114,7 @@ export function parseEurQualification(raw: string | undefined): EurQualification
     throw new Error('Invalid EUR qualification profile');
   }
   if (record(value) && value.version === 'eur-qualification-v2') {
-    const profile = parseEurReleaseQualification(value);
-    if (
-      profile.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef &&
-      createHash('sha256').update(JSON.stringify(profile)).digest('hex') !== staging5QualifiedEurDigest
-    )
-      return null;
-    return profile;
+    return parseEurReleaseQualification(value);
   }
   return parseEurNetherlandsQualification(raw);
 }
@@ -144,24 +127,6 @@ export function parseEurNetherlandsQualification(raw: string | undefined): EurNe
     value = JSON.parse(raw);
   } catch {
     throw new Error('Invalid EUR Netherlands qualification profile');
-  }
-  let expiresAt: string | undefined;
-  if (
-    record(value) &&
-    value.version === 'eur-nl-qualification-v1' &&
-    value.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef
-  ) {
-    // A retained or invalid provisional window keeps EUR off while web can still serve USD and ordinary replay.
-    if (
-      !qualifiedAtValid(value.qualifiedAt) ||
-      !qualifiedAtValid(value.expiresAt) ||
-      value.shopId !== 'f750a99a-ae30-43b6-94d8-ed4d40cf7d27' ||
-      value.shopifyShopGid !== 'gid://shopify/Shop/105755738489'
-    )
-      return null;
-    const duration = Date.parse(value.expiresAt) - Date.parse(value.qualifiedAt);
-    if (duration <= 0 || duration > STAGING_5_EUR_MAX_WINDOW_MS) return null;
-    expiresAt = value.expiresAt;
   }
   const keys = [
     'version',
@@ -176,7 +141,6 @@ export function parseEurNetherlandsQualification(raw: string | undefined): EurNe
     'qualifiedAt',
     'evidenceRef',
   ];
-  if (expiresAt !== undefined) keys.push('expiresAt');
   if (
     !record(value) ||
     Object.keys(value).sort().join(',') !== keys.sort().join(',') ||
@@ -217,20 +181,7 @@ export function parseEurNetherlandsQualification(raw: string | undefined): EurNe
     primaryMarketGid: value.primaryMarketGid,
     qualifiedAt: value.qualifiedAt,
     evidenceRef: value.evidenceRef,
-    ...(expiresAt !== undefined && { expiresAt }),
   };
-}
-
-export function assertStagingEurWindow(
-  profile: EurNetherlandsQualification | null,
-  at: number,
-  marketId: string,
-): asserts profile is EurNetherlandsQualification & { expiresAt: string } {
-  if (!profile?.expiresAt || !(Date.parse(profile.qualifiedAt) <= at && at < Date.parse(profile.expiresAt)))
-    throw new BuyerRejectedError('UNSUPPORTED_MARKET', 'EUR Netherlands qualification window is closed', undefined, {
-      reason: 'EUR_PROFILE_UNAVAILABLE',
-      storefrontMarketId: marketId,
-    });
 }
 
 /** Reused by the real quote composition; keeps independent primary-Market and tenant checks for both currencies. */
@@ -290,9 +241,7 @@ export function createLeanPrimaryMarketAdmission(input: {
             v1.authorizationEpoch !== target.tenant.authorizationEpoch)
         )
           throw new Error('EUR Netherlands qualification unavailable');
-        if (v1?.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef)
-          assertStagingEurWindow(v1, now(), storefrontMarketId);
-        else if (v1 && Date.parse(v1.qualifiedAt) > now()) throw new Error('EUR Netherlands qualification unavailable');
+        if (v1 && Date.parse(v1.qualifiedAt) > now()) throw new Error('EUR Netherlands qualification unavailable');
       }
       const matches = (current: LeanMarketAuthority) =>
         target.tenant.shopId === input.scope.shopId &&
@@ -325,12 +274,8 @@ export function createLeanPrimaryMarketAdmission(input: {
         at >= freshUntil
       )
         throw new Error('Lean primary-Market context unavailable');
-      if (profile?.version === 'eur-nl-qualification-v1') {
-        if (profile.primaryMarketGid !== observed.primaryMarketId)
-          throw new Error('EUR Netherlands qualification unavailable');
-        if (profile.activeVersionRef === STAGING_5_EUR_RELEASE.activeVersionRef)
-          assertStagingEurWindow(profile, at, storefrontMarketId);
-      }
+      if (profile?.version === 'eur-nl-qualification-v1' && profile.primaryMarketGid !== observed.primaryMarketId)
+        throw new Error('EUR Netherlands qualification unavailable');
       // The storefront can legitimately select a different Market or a country outside the primary Market.
       const primaryMarketId = /^gid:\/\/shopify\/Market\/([1-9][0-9]*)$/.exec(observed.primaryMarketId)?.[1];
       if (observed.primaryMarketId !== `gid://shopify/Market/${target.marketId}`)

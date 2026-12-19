@@ -134,7 +134,7 @@ const reply = (
   deployedWasmServerDigest: 'UNAVAILABLE_NOT_ASSERTED',
 });
 
-export async function collectFreshTrustedRelease(config: unknown, ports: CollectorPorts, profileName?: string) {
+export async function collectFreshTrustedRelease(config: unknown, ports: CollectorPorts, profileName: string) {
   const profile = releaseProfile(profileName);
   let directory: string | undefined;
   let phaseOwned = false,
