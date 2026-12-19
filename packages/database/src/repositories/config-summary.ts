@@ -1,7 +1,13 @@
 import { sql } from 'kysely';
 import type { DatabaseExecutor } from '../client/database.js';
 
-export type ConfigSummaryRecord = { productId: string; draft: unknown; published: boolean };
+export type ConfigSummaryRecord = {
+  productId: string;
+  draft: unknown;
+  published: boolean;
+  /** What buyers see now, only when the draft was saved again after it was published; otherwise null. */
+  publishedPresentation: unknown;
+};
 
 /** The one definition of "published": the effective activation is current for the installation and its observed projection matches. */
 const publishedProjection = sql`(p.operation_id IS NOT NULL AND p.status='activated' AND p.installation_generation=s.current_generation
@@ -28,14 +34,23 @@ export async function readConfigSummaries(
   if (productIds.length > 100 || productIds.some((id) => !/^[1-9][0-9]{0,24}$/.test(id)))
     throw new Error('Invalid product summary identities');
   if (!productIds.length) return [];
-  const rows = await sql<{ product_id: string; draft_value: unknown; published: boolean }>`
-    SELECT c.external_product_id AS product_id, c.draft_value, ${publishedProjection} AS published
+  const rows = await sql<{
+    product_id: string;
+    draft_value: unknown;
+    published: boolean;
+    published_presentation: unknown;
+  }>`
+    SELECT c.external_product_id AS product_id, c.draft_value, ${publishedProjection} AS published,
+      CASE WHEN ${publishedProjection} AND r.source_draft_version IS DISTINCT FROM c.draft_version
+        THEN r.presentation_value END AS published_presentation
     ${configsWithPublication}
+    LEFT JOIN config_revision_presentation r ON r.shop_id=c.shop_id AND r.revision_id=c.effective_revision_id
     WHERE c.shop_id=${shopId} AND c.external_product_id IN (${sql.join(productIds)})
   `.execute(db);
   return rows.rows.map((row) => ({
     productId: row.product_id,
     draft: row.draft_value,
     published: row.published === true,
+    publishedPresentation: row.published_presentation,
   }));
 }
