@@ -47,3 +47,11 @@ export function scrollInPage(element: Element | null | undefined, block: 'start'
   }
   window.scrollBy({ top: distance(root, 0, root.clientHeight), behavior: 'instant' });
 }
+
+/** Takes the merchant to a control: opens the closed list it may sit in, brings it into view and focuses it. */
+export function goToControl(control: HTMLElement | null | undefined): void {
+  const list = control?.closest('details');
+  if (list) list.open = true;
+  scrollInPage(control, 'center');
+  control?.focus({ preventScroll: true });
+}

@@ -103,7 +103,7 @@ import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { logoLaterSetting } from '../shared/plan-features.js';
 import { productEditorReturnPath } from '../shared/products-return-path.ts';
-import { scrollInPage } from '../shared/scroll-in-page.ts';
+import { goToControl, scrollInPage } from '../shared/scroll-in-page.ts';
 import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
 
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
@@ -1535,11 +1535,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         select(firstView, firstArea?.id ?? null, true, false);
       }
       requestAnimationFrame(() => {
-        const target = document.querySelector<HTMLElement>('[data-field-invalid="true"]');
-        const disclosure = target?.closest('details');
-        if (disclosure) disclosure.open = true;
-        scrollInPage(target, 'center');
-        target?.focus({ preventScroll: true });
+        goToControl(document.querySelector<HTMLElement>('[data-field-invalid="true"]'));
       });
       return false;
     }
@@ -1709,17 +1705,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setNotice({ kind: 'publication-issue', issue });
     requestAnimationFrame(() => {
       const field = main.current?.querySelector<HTMLElement>('[data-field-invalid="true"]');
-      scrollInPage(field, 'center');
-      field?.focus({ preventScroll: true });
+      goToControl(field);
       if (!field && issue.key.endsWith('.placements')) {
         const addPlacement = main.current?.querySelector<HTMLElement>('[data-add-placement]');
         scrollInPage(addPlacement, 'center');
         addPlacement?.focus({ preventScroll: true });
-      }
-      if (!field && issue.key.endsWith('.sizes')) {
-        const addSize = main.current?.querySelector<HTMLElement>('[data-add-size]');
-        scrollInPage(addSize, 'center');
-        addSize?.focus({ preventScroll: true });
       }
       if (!field && issue.key.endsWith('.methods')) {
         const methods = main.current?.querySelector<HTMLElement>('[data-placement-methods]');
@@ -1728,8 +1718,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       }
       if (!field && issue.key.endsWith('.prices')) {
         const methods = main.current?.querySelector<HTMLElement>('[data-placement-methods]');
-        scrollInPage(methods, 'start');
-        methods?.querySelector<HTMLElement>('s-text-field,s-button')?.focus({ preventScroll: true });
+        // A selector list matches in document order, where the section's Manage button precedes every price.
+        goToControl(
+          methods?.querySelector<HTMLElement>('.placement-price-row s-text-field') ??
+            methods?.querySelector<HTMLElement>('s-button'),
+        );
       }
     });
   }
@@ -2665,7 +2658,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 ) : null}
                 <span class="placement-expand">
                   <s-button
-                    data-add-size
                     variant="tertiary"
                     icon={expandedCanvas ? 'minimize' : 'maximize'}
                     accessibilityLabel={translateUi(
