@@ -2025,7 +2025,7 @@ test('a reported design that is emptied again tells the host, so a reload does n
   runtime.reportDraft();
   assert.deepEqual(events, [`changed ${id} 1`, `reverted ${id}`], 'reported once');
   // Placed again, it is reported again under the same draft.
-  state = designerReducer(state, { type: 'position-restored' });
+  state = designerReducer(state, { type: 'recovery-undone' });
   runtime.reportDraft();
   assert.deepEqual(events.at(-1), `changed ${id} 1`);
 });

@@ -149,8 +149,6 @@ export interface CreateDesignerStateInput {
 
 export type DesignerEvent =
   | { type: 'production-option-selected'; optionId: string; valueId: string }
-  | { type: 'review-navigation-failed' }
-  | { type: 'cart-review-satisfied' }
   | { type: 'step-selected'; step: DesignerStep }
   | { type: 'step-advanced' }
   | { type: 'validation-attempted'; step: DesignerStep }
@@ -166,7 +164,6 @@ export type DesignerEvent =
       name: string;
       nameSource?: 'generic-selection';
     }
-  | { type: 'color-row-restored' }
   | { type: 'quantity-entered'; color: ColorId; size: string; value: number }
   | { type: 'quantity-focused'; color: ColorId }
   | { type: 'quantity-removed'; key: string }
@@ -176,7 +173,6 @@ export type DesignerEvent =
   | { type: 'position-expanded'; positionId: PositionId | null }
   | { type: 'position-added'; print: Print }
   | { type: 'position-removed'; positionId: PositionId }
-  | { type: 'position-restored' }
   | { type: 'print-size-selected'; positionId: PositionId; size: number }
   | { type: 'print-method-selected'; positionId: PositionId; method: string }
   | {
@@ -186,7 +182,6 @@ export type DesignerEvent =
       position: PercentPoint | undefined;
     }
   | { type: 'position-undone'; positionId: PositionId }
-  | { type: 'position-undo-cleared'; positionId: PositionId }
   | { type: 'artwork-preview-expired'; id: string; expectedExpiry: string | undefined }
   | { type: 'artwork-preview-refreshed'; artwork: Artwork; expectedExpiry: string | undefined }
   | { type: 'artwork-unavailable'; id: string; expectedExpiry: string | undefined }
@@ -369,8 +364,6 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       };
     case 'color-row-removed':
       return removeColorRow(state, event.color, event.name, event.nameSource);
-    case 'color-row-restored':
-      return restoreColorRow(state);
     case 'quantity-entered': {
       if (!isAvailableSize(state, event.color, event.size)) return state;
       // Invalid drafts remain ineligible. The input boundary sends zero only for a deliberate empty field.
@@ -417,8 +410,6 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     }
     case 'position-removed':
       return removePosition(state, event.positionId);
-    case 'position-restored':
-      return restorePosition(state);
     case 'print-size-selected':
       return selectPrintSize(state, event.positionId, event.size);
     case 'print-method-selected':
@@ -434,14 +425,8 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     }
     case 'position-undone':
       return undoPosition(state, event.positionId);
-    case 'position-undo-cleared':
-      return clearPositionUndo(state, event.positionId);
     case 'artwork-applied':
       return applyArtwork(state, event.positionId, event.artworkId);
-    case 'cart-review-satisfied':
-      return { ...state, requiresCartReview: false };
-    case 'review-navigation-failed':
-      return { ...state, commit: { kind: 'failed', cause: 'unknown', preparation: false } };
     case 'cart-commit-requested': {
       const design = buildCommitDesign(event.preparation ? { ...state, step: 2 } : state, event.design.id);
       const kind = !event.preparation ? 'pending' : event.refresh ? 'refreshing' : 'preparing';

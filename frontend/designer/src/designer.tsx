@@ -87,8 +87,6 @@ export interface DesignerProps {
    * design starts on that variant's colour; sizes and quantities stay empty (#499).
    */
   productVariantSignal?: { variantId: string };
-  hostErrorSignal?: number;
-  cartReviewedSignal?: number;
   /** The host observed this design's cart line change outside the Designer; each new object applies once. */
   observedCartLine?: { design: Design };
   requiresCartReview?: boolean;
@@ -216,11 +214,9 @@ function DesignerSession({
   suspended = false,
   onSelectQuoteGroup,
   onPreviewFailure,
-  hostErrorSignal,
   requestCloseSignal,
   entryFocusSignal,
   productVariantSignal,
-  cartReviewedSignal,
   observedCartLine,
   initialPrints = [],
   initialArtworks = [],
@@ -417,16 +413,10 @@ function DesignerSession({
       ),
     [ports],
   );
-  useLayoutEffect(() => {
-    if (cartReviewedSignal) dispatch({ type: 'cart-review-satisfied' });
-  }, [cartReviewedSignal]);
   // The host saves the unfinished design shortly after it changes, not only at Review (#366).
   useEffect(() => {
     runtime.reportDraft();
   }, [workflow, runtime]);
-  useLayoutEffect(() => {
-    if (hostErrorSignal) dispatch({ type: 'review-navigation-failed' });
-  }, [hostErrorSignal]);
   useLayoutEffect(() => {
     if (observedCartLine) dispatch({ type: 'cart-line-observed', design: observedCartLine.design });
   }, [observedCartLine]);
