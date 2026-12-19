@@ -783,7 +783,7 @@ pg-boss 12.42.1 ([#1019](https://github.com/Optidigi/insignia/pull/1019)) needs 
 | New, on 48 | As old web on 49 | As old worker on 49 |
 | New, waiting on 48 when 49 is applied | Recovers on the next request, without a restart | Starts on Docker's next retry (at most 1 minute apart) |
 
-So the upgrade itself costs no downtime. The exposure is the time between the apply and the image switch, up to about 6 minutes: the old images must not restart in it. Jobs stay queued while no worker runs, and Shopify retries a webhook that got 503. Starting the new images before the apply is the order to avoid, because webhooks and buyer artwork then fail until 49 is applied.
+So the upgrade itself costs no downtime. The exposure is the time between the apply and the image switch, usually about 6 minutes, sometimes 12: the old images must not restart in it. Jobs stay queued while no worker runs, and Shopify retries a webhook that got 503. Starting the new images before the apply is the order to avoid, because webhooks and buyer artwork then fail until 49 is applied.
 
 **Locks.** The transaction locks `pgboss.version` and builds the index under a `SHARE` lock on `pgboss.job_common`. It waits at most 5 seconds for each lock and then stops with `canceling statement due to lock timeout` (SQLSTATE `55P03`) and nothing applied: run the same file again. A running `pg_dump` causes this, so don't apply during a backup.
 
@@ -854,17 +854,26 @@ The old worker checks the schema before it recovers from a pg-boss `error`, so o
 Abort as soon as the deploy is known to have failed or stopped. When web and worker still run the old images 10 minutes after the apply, look first; the tracker alone can take that long:
 
 ```sh
-ssh -o BatchMode=yes prod "docker inspect -f '{{.Name}} {{.Config.Image}} {{.State.Status}}' $WEB ${WEB/web/worker}; pgrep -af '[b]in/deploy'"
+ssh -o BatchMode=yes prod "date -u; docker inspect -f '{{.Name}} {{.Config.Image}} {{.State.Status}} created={{.Created}}' $WEB ${WEB/web/worker}; pgrep -af '[b]in/deploy'"
 gh api 'repos/optidigi/infra/commits?per_page=5' -q '.[]|.commit.committer.date+" "+(.commit.message|split("\n")[0])'
 ```
 
-- **The tracker has pinned the new images or a deploy is running:** wait for its result. Putting 48 back now would break the new images as they start.
-- **Neither:** abort.
+Take the first line that applies. All times are UTC.
+
+1. **The old containers were created after the apply, or an infra commit since then says `back to last good images for` this environment:** the deploy failed. Abort now, even if a deploy is still running.
+2. **A deploy is running:** look again every minute. Putting 48 back now would break the new images as they start.
+3. **The new images were pinned (`newest images for` this environment) less than 3 minutes ago:** look again every minute.
+4. **They were pinned longer ago:** the deploy failed or never started. Abort.
+5. **They are not pinned:** look again every minute, and abort 15 minutes after the apply.
+
+To abort:
 
 1. `queue_psql < queue-48.sql` at once. The last version shown is 48. Until then one pg-boss `error` or restart stops the old worker for good.
 2. An old worker that still runs returns 200 on `/ready` again without a restart. One that exited starts on Docker's next retry. The old web recovers on the next request. Check that a new webhook is processed.
 3. Keep the new images away from 48, where their webhooks and buyer artwork fail until infra puts the old images back. On production, run `release.yml` for the commit that still runs, so `:stable` points back to it. On staging, apply 49 as soon as the new images do arrive ([step 4](#staging-queue-49)).
-4. Find the cause before you apply 49 again, with the whole preparation. A failed deploy also rejects its images, and the tracker never pins those again. If the cause was outside the images and is fixed, have root remove `/var/lib/infra/rejected/insignia-prod` (or `insignia-staging`) on the host before you apply. Otherwise release a new commit.
+4. Find the cause before you apply 49 again, with the whole preparation.
+   - **The new containers had started:** the deploy also rejected its images, and the tracker never pins those again. If the cause was outside the images and is fixed, wait until infra has a commit that pins the old images again (`back to last good images for` this environment, or on production the pin from step 3). Only then have root remove `/var/lib/infra/rejected/insignia-prod` (or `insignia-staging`) on the host. Removed earlier, the new images stay pinned and nothing deploys them. On production, remove it before you apply; on staging, continue with [step 4](#staging-queue-49). If the images were the cause, release a new commit.
+   - **They never started:** nothing is rejected. On production, start again from [step 1](#production-queue-49). On staging the new images are still pinned and nothing retries them: apply 49, then at once have root run `/srv/stacks/bin/infra-sync --only insignia staging` on the host.
 
 ### Staging: queue 49
 
@@ -872,14 +881,14 @@ Staging follows `:main`, so its trigger is the merge:
 
 1. Before merging, `baseline` must show `ledger|88|20261218000100` on staging; with 88 pending, the deploy refuses to start. Staging must run the newest `main` commit with images and #1019 must be alone in the merge queue. A deploy of an earlier commit after the apply would start old images on 49. Do the preparation above with the SQL from the PR head.
 2. Merge. Wait until the [image custody](../../.github/workflows/images.yml) run for the merged commit has moved `:main`, then check the SQL hashes from that commit and apply at once. Applying earlier is not safer: if custody fails, staging stays on 49 with old images that cannot restart.
-3. The tracker and infra-sync usually deploy the new images within about 6 minutes, sometimes 12. If they were faster than you, check which images run. Apply only if the new ones started less than 3 minutes ago: the deploy gives up after 5 minutes and puts the old images back. Later than that, wait for that and follow step 4.
-4. If that deploy failed first, infra put the old images back on 48 and rejected the new ones. As root on the host, remove `/var/lib/infra/rejected/insignia-staging`, wait for the tracker to pin the new images again, and apply then.
+3. The tracker and infra-sync usually deploy the new images within about 6 minutes, sometimes 12. If they were faster than you, run the `docker inspect` from [abort](#abort-the-new-images-do-not-start). Apply only if web runs the new image and its `created=` time is less than 3 minutes ago. Ignore the worker's uptime: it restarts in a loop on 48. The deploy gives up after 5 minutes and puts the old images back, so when it is later than that, don't apply; wait for the old images and follow step 4.
+4. If that deploy failed first, infra put the old images back on 48 and rejected the new ones. Wait for the infra commit `back to last good images for insignia-staging`. Only then, as root on the host, remove `/var/lib/infra/rejected/insignia-staging`. Wait for the next commit `newest images for insignia-staging` and apply then. If there is no rejected file, or it was removed too early, the new images are still pinned and nothing retries them: apply 49, then at once run `/srv/stacks/bin/infra-sync --only insignia staging` as root.
 
 ### Production: queue 49
 
 Production needs the owner's go, after staging is read back. Until then the [promote check](#promote-to-production) refuses every commit that contains #1019. Those commits also contain migration 88, which has its [own runbook](privacy-uninstall-window/README.md) and go: finish it first. Production must also already run a commit that contains migration 88 but not #1019. Without one there is no older commit that passes the promote check for a rollback.
 
-1. On the host, check that `/var/lib/infra/rejected/insignia-prod` is absent or does not list the new images ([abort step 4](#abort-the-new-images-do-not-start)). Check `grep -x AUTO_RESTORE_DB_SNAPSHOT=0 /srv/stacks/apps/insignia/prod.env` on the host, so that a failed deploy never restores the database. Do the preparation above.
+1. On the host, check that `/var/lib/infra/rejected/insignia-prod` is absent or does not list the new images, which the promote check prints under `images` ([abort step 4](#abort-the-new-images-do-not-start)). Check `grep -x AUTO_RESTORE_DB_SNAPSHOT=0 /srv/stacks/apps/insignia/prod.env` on the host, so that a failed deploy never restores the database. Do the preparation above.
 2. Run the promote check for the commit. Only `production queue schema` may fail.
 3. Apply, read the queue version again and rerun the promote check. When it passes, run `release.yml` for that commit at once. The tracker and infra-sync usually deploy within about 6 minutes, sometimes 12, plus the deploy's own database snapshot. The heartbeat and the 15-minute health check may report the worker in that time.
 4. Read back. Delete the checkpoint when everything matches.
