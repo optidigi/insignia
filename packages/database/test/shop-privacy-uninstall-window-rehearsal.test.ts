@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Kysely, sql } from 'kysely';
-import { Pool } from 'pg';
+import { Pool, type PoolConfig } from 'pg';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { guardedMigrationSql, readMigrations } from '../../../scripts/operations/guarded-migration.mts';
 import { exportErasureExclusions, importErasureExclusions } from '../../../scripts/privacy/restore-exclusions.mts';
 import { createDatabase, type Database } from '../src/client/database.js';
+import { reportPoolClientErrors } from '../src/client/pool-errors.js';
 import { createCustomerPrivacyRepository } from '../src/repositories/customer-privacy.js';
 import { createUninstallPrivacyRepository } from '../src/repositories/uninstall-privacy.js';
 import {
@@ -40,6 +41,8 @@ const address = (database: string) => {
   url.pathname = `/${database}`;
   return url.href;
 };
+/** Dropping a database ends connections that a closed pool is still closing; without a listener that fails the run. */
+const connect = (config: PoolConfig) => reportPoolClientErrors(new Pool(config), () => undefined);
 function psql(input: string, database = name) {
   return execFileSync(join(tools!, 'psql'), ['-X', '-At', '-d', address(database)], {
     input,
@@ -78,7 +81,7 @@ beforeAll(async () => {
     if (required) throw new Error('INSIGNIA_PG_BIN must name the PostgreSQL 18 programs');
     return;
   }
-  admin = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  admin = connect({ connectionString: process.env.DATABASE_URL, max: 1 });
   for (const role of ['insignia_worker', 'insignia_queue_consume'])
     if (!(await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [role])).rowCount) {
       await admin.query(`CREATE ROLE ${role} NOLOGIN`);
@@ -87,7 +90,7 @@ beforeAll(async () => {
   if (created.length === 2) await admin.query('GRANT insignia_queue_consume TO insignia_worker');
   await admin.query(`CREATE DATABASE ${name}`);
   directory = await mkdtemp(join(tmpdir(), 'ew-'));
-  owner = new Pool({ connectionString: address(name), max: 4 });
+  owner = connect({ connectionString: address(name), max: 4 });
   await owner.query(
     'CREATE TABLE public.schema_migrations(version character varying NOT NULL,CONSTRAINT schema_migrations_pkey PRIMARY KEY(version))',
   );
@@ -105,7 +108,7 @@ beforeAll(async () => {
   );
   db = createDatabase(owner);
   worker = createDatabase(
-    new Pool({ connectionString: address(name), max: 1, options: '-c role=insignia_worker -c search_path=public' }),
+    connect({ connectionString: address(name), max: 1, options: '-c role=insignia_worker -c search_path=public' }),
   );
   f = uninstallWindowFixture(db);
   selected = await f.window();
@@ -294,8 +297,8 @@ rehearse('4c. the practice run erases the case in an isolated copy and refuses a
   await admin.query(`CREATE ROLE ${login} LOGIN`);
   const url = new URL(address(copy));
   url.username = login;
-  const live = new Pool({ connectionString: url.href, max: 1 });
-  const copied = new Pool({ connectionString: address(copy), max: 1 });
+  const live = connect({ connectionString: url.href, max: 1 });
+  const copied = connect({ connectionString: address(copy), max: 1 });
   try {
     // An open data request also ends on its own, so the case that only waits still counts.
     await uninstallWindowFixture(createDatabase(copied)).receive(held[2]!.shop, 'customers/data_request');
@@ -358,7 +361,7 @@ rehearse('6. a backup from before the migration takes 88 first and then replays 
   await admin.query(`CREATE DATABASE ${restored}`);
   execFileSync(join(tools!, 'pg_restore'), ['-e', '-d', address(restored), join(directory, 'before.dump')]);
   const use = async <T>(run: (pool: Pool) => Promise<T>) => {
-    const pool = new Pool({ connectionString: address(restored), max: 4 });
+    const pool = connect({ connectionString: address(restored), max: 4 });
     try {
       return await run(pool);
     } finally {
