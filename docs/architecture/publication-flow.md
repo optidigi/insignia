@@ -55,7 +55,7 @@ stateDiagram-v2
 | --- | --- |
 | Publish command commits, `prepare` not reached | Nothing was written. After 10 minutes the request counts as abandoned and the merchant can publish again |
 | `prepare` | Writes only to the database. It refuses while another publish or hold is open, and with `PUBLICATION_ANCHOR_CONFLICT` when the product's fields are not the ones Insignia last wrote |
-| A field write | The phase moves only after an exact read-back. The write compares with the earlier value, so repeating it is safe: the next step reads first and skips a write that already landed. The third unclear answer gives `operator-hold` |
+| A field write | The phase moves only after an exact read-back. The write compares with the earlier value, so repeating it is safe: the next step reads first and skips a write that already landed. The third unclear or network error gives `operator-hold`; any other refusal does so at once |
 | The field has an unexpected value | `conflict`, without a write |
 | Changed fields found after `active` | The phase stays `active` with an operator mark (`adminReconciliation`), and the editor asks for support |
 | Keys, installation or a newer publish changed | `operator-hold`, without a write |
@@ -73,54 +73,68 @@ stateDiagram-v2
   HELD --> RESTORATION_PENDING: web, activation commits
   WAITING_RELEASE --> RESTORED: web, same mode
   RESTORATION_PENDING --> RESTORATION_CLAIMED: web
-  RESTORATION_CLAIMED --> RESTORED: web, original status back
+  RESTORATION_CLAIMED --> RESTORED: web, original status back, or operator resolve, publish is live
   HELD --> ABANDON_CLAIMED: worker
   ABANDON_CLAIMED --> ABANDON_RESTORED: worker or operator, original status back
   OPERATOR_HOLD --> ABANDON_CLAIMED: operator restore
-  OPERATOR_HOLD --> RESOLVED: operator resolve
+  OPERATOR_HOLD --> RESOLVED: operator resolve, publish is not live
   OPERATOR_HOLD --> RESTORED: operator resolve, publish is live
-  RESTORATION_CLAIMED --> RESOLVED: operator resolve
+  RESTORATION_CLAIMED --> RESOLVED: operator resolve, publish is not live
 ```
 
 Every state except `RESTORED`, `RESOLVED` and `ABANDON_RESTORED` can also go to `OPERATOR_HOLD`; those arrows are in the table. Triggers also allow `WAITING_HOLD`, which the code returns as an answer but never stores.
 
 Before each status write its claim commits in its own transaction. After a crash, the claim proves a write **may** have been sent, so nobody sends it again.
 
-| State | Product | If the publish stops here | Goes to `OPERATOR_HOLD` when |
+| State | Product status | If the publish stops here | Goes to `OPERATOR_HOLD` when |
 | --- | --- | --- | --- |
-| `WAITING_RELEASE`, no hold | Unchanged | Waits for the same request | The publish was superseded or the installation changed |
-| `HOLD_INTENT` | Unchanged | Waits for the same request | As above |
+| `WAITING_RELEASE`, no hold | Unchanged | Waits for the same request | Only in a race (see below) |
+| `HOLD_INTENT` | Unchanged | Waits for the same request | Only in a race |
 | `ACQUISITION_PENDING` | Unknown: the DRAFT write may have been sent | Worker flags it after 10 quiet minutes (`acquisition_unsettled`) | The next step finds it, or the read-back is not a clean hold. A product that was DRAFT already needs no write and becomes `HELD` |
 | `HELD`, phase `prepared` | DRAFT | Worker claims and restores it after 10 quiet minutes | The product is not exactly as held (`product_changed`) or Insignia cannot prove it took the hold (`hold_not_owned`) |
 | `HELD`, later phase | DRAFT | Worker flags it after 10 quiet minutes (`fields_written`) | As above, or the fields no longer match at activation |
 | `WAITING_RELEASE`, with hold | DRAFT | Worker flags it after 24 hours (`release_wait_after_writes`) | As above |
-| `RESTORATION_PENDING` | DRAFT, new revision live | Waits for the same request | The publish was superseded or the installation changed |
-| `RESTORATION_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) if no receipt followed the last try | The fields or product changed, or the restored product is not exactly the original. In that last case one write sets it back to DRAFT first |
+| `RESTORATION_PENDING` | DRAFT, new revision live | Waits for the same request | Only in a race |
+| `RESTORATION_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) if no receipt followed the last try. With an unused or unclear receipt it never does | The Shopify read right after the claim fails, the fields or product changed, or the restored product is not exactly the original. In that last case one write sets it back to DRAFT first |
 | `ABANDON_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) | The restore was unclear (`restore_ambiguous`) or did not match (`restore_conflict`), or the publish changed (`claim_fenced`) |
 | `ABANDON_RESTORED` | Original | Worker finishes it: phase `abandoned`, operation `failed` | Never |
 
+**Race:** an uninstall, key change or newer publish that lands between two steps of a running publish makes the next activation step record `OPERATOR_HOLD`. A request sent after a reinstall does not get that far: it is refused with `INSTALLATION_CHANGED`, and the state stays as it was.
+
 The result of a restore is stored as a receipt in the hold:
 
-- `NOT_DISPATCHED` proves nothing was sent. It allows exactly one more try; using it is recorded before that try.
-- `RESTORATION_PENDING` means the answer was unclear. After activation the state stays `RESTORATION_CLAIMED`; the same request looks again but never writes, and `resolve` also works from this state.
+- `NOT_DISPATCHED` proves nothing was sent. It allows exactly one more try; using it is recorded before that try. After activation only the same request can use it.
+- `RESTORATION_PENDING` means the answer was unclear. After activation the state stays `RESTORATION_CLAIMED`; the same request looks again but never writes.
 
-The worker does this only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) or `restore` (flags and restores); see the [runbook](../../deployment/m5-runtime/README.md#worker-switches-and-triage).
+With either receipt on a `RESTORATION_CLAIMED` hold, an operator can also put the product back by hand and run `resolve`, which accepts this state.
+
+The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) or `restore` (flags and restores); see the [runbook](../../deployment/m5-runtime/README.md#worker-switches-and-triage).
 
 ## How a product leaves OPERATOR_HOLD
 
 | Situation | Way out | Result |
 | --- | --- | --- |
 | Phase `prepared`, hold owned, no restore started, same installation, product and fields unchanged | `restore`, with the digest from a recent `inspect` | `ABANDON_RESTORED`; the merchant can publish again |
-| Any other hold | Put the product back by hand in Shopify admin, then `resolve`. It only reads Shopify and refuses until the product equals its original state | `RESTORED` if this publish is the live one, otherwise `RESOLVED`, operation `failed`, and the product is open for a new publish |
-| The app was uninstalled | Reinstall first: `resolve` needs the current installation's token, and `restore` refuses a hold from an earlier one | As above |
+| Any other hold, unless the phase is `conflict` | Put the product back by hand in Shopify admin, then `resolve`. It only reads Shopify and refuses until the product equals its original state | `RESTORED` if this publish is the live one, otherwise `RESOLVED`, operation `failed`, and the product is open for a new publish |
+| Phase `conflict` | None today. `resolve` fails because the progress trigger lets nothing follow `conflict` | The hold stays `OPERATOR_HOLD` (gap below) |
+| The app was uninstalled | Reinstall first: `resolve` needs the current installation's token, and `restore` refuses a hold from an earlier one | Then put it back by hand and `resolve`, as above |
 | `OPERATOR_HOLD` without a hold (`no_operator_hold`) | No command. Insignia never took the product offline | Support |
 
 `resolve` does not touch Insignia's fields. If field writes had started, the next publish can be refused with `PUBLICATION_ANCHOR_CONFLICT` until support corrects them.
 
 ## Known gaps
 
-Three stopped states have no way out except the same request, so closing the browser tab leaves them open. The worker skips them, `restore` and `resolve` refuse them, and a new publish of that product is blocked:
+The server finishes a publish even when the merchant closes the tab. A publish stops mainly when web restarts, because web does not wait for running publishes on SIGTERM. It also stops when a step fails or the admin session ends between steps, and the tab does not send it again.
 
-- `RESTORATION_PENDING`: the new revision is live, but the product stays DRAFT.
-- `HELD` from an earlier installation, when the app was uninstalled before the worker acted: the product stays DRAFT, and the old request is refused too.
-- `HOLD_INTENT`, or `WAITING_RELEASE` without a hold: the product is unchanged.
+These stops have no way out, or only the same request from the same tab. A new publish of the product is blocked:
+
+| Stopped at | Product status | Way out today |
+| --- | --- | --- |
+| `RESTORATION_PENDING` | DRAFT, although the new revision is live | The same request |
+| `HOLD_INTENT`, `ACQUISITION_PENDING`, `HELD`, `RESTORATION_PENDING` or `WAITING_RELEASE` with a hold, then a reinstall | DRAFT, or unchanged if the hold was not taken yet | None: the old request is refused |
+| A hold whose phase is `conflict` | DRAFT | None |
+| `HOLD_INTENT`, or `WAITING_RELEASE` without a hold | Unchanged | The same request |
+| A publish in the same mode, after `prepare` | Unchanged, but its fields can be half-written | The same request |
+| `prepared`, before the first activation step | Unchanged | The same request |
+
+The fixes are tracked in [#1161](https://github.com/Optidigi/insignia/issues/1161).

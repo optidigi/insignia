@@ -127,7 +127,7 @@ H() { ssh -t prod "sudo /srv/stacks/bin/insignia-publication-hold prod $(printf 
    Choose a new key per command, for example `owner-20261114-qa-cover-b`; a key is single-use per shop. It re-reads the product and fields first; any difference refuses with nothing claimed. Then it makes one status-only write to Shopify. `outcome: restored` ends with `ABANDON_RESTORED`; the merchant sees "your product is back as it was" and can publish again. If the command dies, the worker applies its stale rule after 2 minutes (back to `OPERATOR_HOLD`, `claim_unsettled`, never a write), so the merchant is never left on "restoring".
 3. **Resolve**, when Shopify already shows the original (`before`) state:
    `H resolve --shop <shopId> --config <configId> --operation <operationId> --command-key <key> --confirm`.
-   It never writes to Shopify. It records the resolution and fails the request as `availability-resolved`.
+   It never writes to Shopify. It records the resolution and fails the request as `availability-resolved`. If `inspect` shows phase `conflict`, `resolve` fails with reason `error` and changes nothing: the product can be put back by hand, but the hold stays and blocks publishing it ([#1161](https://github.com/Optidigi/insignia/issues/1161)).
 
 **When restore refuses or stops** (exit 1; `outcome` and `reasons` in the line):
 - `product_changed`, `registration_changed`, `policy_changed`, `fields_written` (a later-phase hold), `installation_changed` (reinstalled store), `restoration_started`, `hold_not_owned`, `superseded`: restore the product by hand in Shopify admin to its `before` state (the status inspect shows), confirm with `inspect` that `equalsBefore` is true, then run `resolve`.
