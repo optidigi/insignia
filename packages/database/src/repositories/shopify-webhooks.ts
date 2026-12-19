@@ -171,8 +171,8 @@ export async function lockById(tx: Transaction<Database>, id: string): Promise<L
     .forUpdate()
     .executeTakeFirst();
   if (!inbox) return null;
-  // Read routing AFTER the inbox lock; a pre-wait snapshot could repeat an
-  // already committed queue reservation or overlook durable exhaustion.
+  // Read routing AFTER the inbox lock; a pre-wait snapshot could miss a
+  // handoff that was just confirmed or overlook durable exhaustion.
   const routing = await tx
     .selectFrom('shopify_webhook_deliveries')
     .selectAll()
