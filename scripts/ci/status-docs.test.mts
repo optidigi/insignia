@@ -490,7 +490,7 @@ test('every full route builds the site image and main pushes keep its archive', 
   assert.match(site, /\n {4}needs: build\n/);
   // Pull requests that touch only apps/site still build and smoke-test it: no release-scope gate.
   assert.match(site, /\n {4}if: needs\.build\.outputs\.route == 'full'\n/);
-  assert.match(site, /docker build --iidfile "\$out\/image\.id" apps\/site\n/);
+  assert.match(site, /bash scripts\/ci\/docker-build\.sh --iidfile "\$out\/image\.id" apps\/site\n/);
   assert.match(site, /skopeo copy --quiet --preserve-digests "oci-archive:/);
   assert.match(
     site,

@@ -86,7 +86,9 @@ test('actual disposable web image serves HTTP, stops, restarts and exports exact
     });
     await cp(join(root, 'scripts/runtime/Dockerfile.web'), join(context, 'Dockerfile'));
     cleanup.push(['image', 'rm', '--force', imageTag]);
-    await docker(['build', '--network=none', '--tag', imageTag, context], { timeout: 180_000 });
+    await run('bash', ['scripts/ci/docker-build.sh', '--network=none', '--tag', imageTag, context], {
+      timeout: 180_000,
+    });
     const image = object(required(array(JSON.parse(await docker(['image', 'inspect', imageTag])))[0]));
     receipt.imageId = text(image.Id);
     assert.equal(object(image.Config).User, 'node');
