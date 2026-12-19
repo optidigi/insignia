@@ -1,7 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type ArtworkSelection, createArtworkUpload, type JsonApi } from '../../src/islands/artwork-upload.ts';
-import { artworkFixture, artworkStatus, required } from '../http-fixtures.mts';
+import { createArtworkUpload, type JsonApi } from '../../src/islands/artwork-upload.ts';
+import { artworkFixture, artworkStatus } from '../http-fixtures.mts';
+
+/** Uploads a file over private storage that accepts it, so that `status` and `preview` reads decide what follows. */
+function upload(
+  api: JsonApi,
+  options: Partial<Parameters<typeof createArtworkUpload>[0]> & { signal?: AbortSignal } = {},
+) {
+  const { signal, ...input } = options;
+  return createArtworkUpload({
+    put: async () => new Response(null, { status: 200 }),
+    pause: async () => {},
+    ...input,
+    api: async (path, init) => {
+      if (path === '/api/artwork')
+        return {
+          assetId: 'retained',
+          expiresAt: '2099-01-08T00:00:00Z',
+          upload: { url: 'https://private.example/q', headers: {} },
+        };
+      if (path.endsWith('/complete')) return {};
+      return api(path, init);
+    },
+  }).upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {}, signal);
+}
 
 test('malformed admission never dispatches private bytes or a completion command', async () => {
   for (const admission of [
@@ -195,71 +218,31 @@ test('renewal refuses erased artwork and preserves authorization failures', asyn
   );
 });
 
-test('processing timeout retains the completed upload and resumes the same asset without another PUT', async () => {
-  let queued = true,
-    admissions = 0,
-    puts = 0;
-  const retained: { pending?: ArtworkSelection } = {};
-  const flow = createArtworkUpload({
-    api: async (path) => {
-      if (path === '/api/artwork') {
-        admissions++;
-        return {
-          assetId: 'retained',
-          expiresAt: '2099-01-08T00:00:00Z',
-          upload: { url: 'https://private.example/q', headers: {} },
-        };
-      }
-      if (path.endsWith('/status')) return { state: queued ? 'QUEUED' : 'USABLE', expiresAt: '2099-01-08T00:00:00Z' };
-      if (path.endsWith('/preview'))
-        return {
-          url: 'https://private.example/verified.png',
-          width: 10,
-          height: 10,
-          expiresAt: '2099-01-01T00:05:00Z',
-        };
-      return {};
-    },
-    put: async () => {
-      puts++;
-      return new Response(null, { status: 200 });
-    },
-    pause: async () => {},
-    onPending: (value) => {
-      retained.pending = value;
-    },
-  });
-  await assert.rejects(
-    flow.upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {}),
-    /still processing/,
-  );
-  assert.equal(retained.pending?.assetId, 'retained');
-  queued = false;
-  const resumed = await flow.resume(required(retained.pending), () => {});
-  assert.equal(resumed.assetId, 'retained');
-  assert.equal(admissions, 1);
-  assert.equal(puts, 1);
-});
-
-test('resuming an acknowledged PUT reconciles an unqueued completion and refuses terminal artwork', async () => {
-  const retained = { assetId: 'retained', assetExpiresAt: '2099-01-08T00:00:00Z' };
+test('an acknowledged PUT reconciles an unqueued completion and refuses terminal artwork', async () => {
+  const expiresAt = '2099-01-08T00:00:00Z';
   const calls: string[] = [];
-  let completed = false;
+  let completions = 0;
   const flow = createArtworkUpload({
     api: async (path) => {
       calls.push(path);
+      if (path === '/api/artwork')
+        return { assetId: 'retained', expiresAt, upload: { url: 'https://private.example/q', headers: {} } };
       if (path.endsWith('/complete')) {
-        completed = true;
+        completions++;
         return {};
       }
-      if (path.endsWith('/status'))
-        return { state: completed ? 'USABLE' : 'UPLOADING', expiresAt: retained.assetExpiresAt };
+      // The first completion after the PUT never reached the queue.
+      if (path.endsWith('/status')) return { state: completions < 2 ? 'UPLOADING' : 'USABLE', expiresAt };
       return { url: 'https://private.example/verified.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' };
     },
+    put: async () => new Response(null, { status: 200 }),
     pause: async () => {},
   });
-  assert.equal((await flow.resume(retained, () => {})).assetId, 'retained');
+  const result = await flow.upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {});
+  assert.equal(result.assetId, 'retained');
   assert.deepEqual(calls, [
+    '/api/artwork',
+    '/api/artwork/retained/complete',
     '/api/artwork/retained/status',
     '/api/artwork/retained/complete',
     '/api/artwork/retained/status',
@@ -270,52 +253,50 @@ test('resuming an acknowledged PUT reconciles an unqueued completion and refuses
     ['DELETED', 410],
     ['DELETING', 410],
   ]) {
-    const terminal = createArtworkUpload({
-      api: async (path) => {
-        assert.ok(path.endsWith('/status'), 'terminal artwork must not complete or obtain a preview');
-        return { state, expiresAt: retained.assetExpiresAt };
-      },
-    });
     await assert.rejects(
-      terminal.resume(retained, () => {}),
+      upload(async (path) => {
+        assert.ok(path.endsWith('/status'), 'terminal artwork must not obtain a preview');
+        return { state, expiresAt };
+      }),
       { status },
     );
   }
 });
 
-test('cancelling a pending resume prevents stale status from obtaining or exposing a preview', async () => {
+test('cancelling a pending upload prevents stale status from obtaining or exposing a preview', async () => {
   const controller = new AbortController();
-  let release: (value: unknown) => void = () => {
-    throw new Error('Fixture not started');
-  };
+  let requested: () => void = () => {};
+  const started = new Promise<void>((resolve) => {
+    requested = resolve;
+  });
+  let release: (value: unknown) => void = () => {};
   const delayed = new Promise<unknown>((resolve) => {
     release = resolve;
   });
   let previews = 0;
-  const flow = createArtworkUpload({
-    includeStatusPreview: true,
-    api: async (path) => {
-      if (path.endsWith('/status?includePreview=1')) return delayed;
+  const pending = upload(
+    async (path) => {
+      if (path.endsWith('/status?includePreview=1')) {
+        requested();
+        return delayed;
+      }
       previews++;
       return { url: 'https://private.example/stale.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' };
     },
-  });
-  const resumed = flow.resume(
-    { assetId: 'old-file', assetExpiresAt: '2099-01-08T00:00:00Z' },
-    () => {},
-    controller.signal,
+    { includeStatusPreview: true, signal: controller.signal },
   );
+  await started;
   controller.abort();
   release({
     state: 'USABLE',
     expiresAt: '2099-01-08T00:00:00Z',
     preview: { url: 'https://private.example/stale.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' },
   });
-  await assert.rejects(resumed, { name: 'AbortError' });
+  await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(previews, 0);
 });
 
-test('merchant upload and pending completion cross the HTTPS proxy origin gate without relaxing authentication or CSRF', async () => {
+test('merchant upload and repeated completion cross the HTTPS proxy origin gate without relaxing authentication or CSRF', async () => {
   const { createRequire } = await import('node:module');
   const { dirname, join } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
@@ -341,15 +322,13 @@ test('merchant upload and pending completion cross the HTTPS proxy origin gate w
     canUploadArtwork: true,
   };
   let completionHeaders: HeadersInit | undefined;
-  let completed = 0,
-    uploading = true;
+  let completed = 0;
   const services = {
     appOrigin: 'https://app.example.test',
     authenticate: async () => actor,
     artwork: artworkFixture({
       complete: async () => {
         completed++;
-        uploading = false;
         return artworkStatus({ state: 'QUEUED' });
       },
     }),
@@ -382,17 +361,15 @@ test('merchant upload and pending completion cross the HTTPS proxy origin gate w
         assert.equal(response.status, 202, 'empty JSON completion must reach the authenticated handler behind HTTPS');
         return response.json();
       }
+      // Still uploading after the first completion, so the client completes again while polling.
       if (path.endsWith('/status'))
-        return { state: uploading ? 'UPLOADING' : 'USABLE', expiresAt: '2099-01-01T00:00:00Z' };
+        return { state: completed < 2 ? 'UPLOADING' : 'USABLE', expiresAt: '2099-01-01T00:00:00Z' };
       return { url: 'https://private.example/preview.png', width: 20, height: 10, expiresAt: '2099-01-01T00:00:00Z' };
     },
     put: async () => new Response(null, { status: 200 }),
     pause: async () => {},
   });
   await flow.upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {});
-  assert.equal(completed, 1);
-  uploading = true;
-  await flow.resume({ assetId: id, assetExpiresAt: '2099-01-01T00:00:00Z' }, () => {});
   assert.equal(completed, 2);
   assert.equal((await complete(completionHeaders, 'https://foreign.example')).status, 403);
   assert.equal((await complete(completionHeaders, services.appOrigin, false)).status, 401);
@@ -402,22 +379,21 @@ test('merchant upload and pending completion cross the HTTPS proxy origin gate w
 test('processing checks discover a verified image within half a second of completion during the first six seconds', async () => {
   let elapsed = 0;
   const observed: number[] = [];
-  const flow = createArtworkUpload({
-    api: async (path) => {
+  const result = await upload(
+    async (path) => {
       if (path.endsWith('/status')) {
         observed.push(elapsed);
         return { state: elapsed >= 3200 ? 'USABLE' : 'PROMOTING', expiresAt: '2099-01-08T00:00:00Z' };
       }
       return { url: 'https://private.example/verified.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' };
     },
-    pause: async (ms) => {
-      elapsed += ms;
+    {
+      pause: async (ms) => {
+        elapsed += ms;
+      },
     },
-  });
-  assert.equal(
-    (await flow.resume({ assetId: 'ready-soon', assetExpiresAt: '2099-01-08T00:00:00Z' }, () => {})).assetId,
-    'ready-soon',
   );
+  assert.equal(result.assetId, 'retained');
   assert.equal(elapsed, 3500);
   assert.equal(observed.length, 8, 'Brief fast checks remain bounded rather than polling continuously');
 });
@@ -425,19 +401,20 @@ test('processing checks discover a verified image within half a second of comple
 test('longer processing backs off after the bounded fast-check window', async () => {
   let elapsed = 0;
   const observed: number[] = [];
-  const flow = createArtworkUpload({
-    api: async (path) => {
+  await upload(
+    async (path) => {
       if (path.endsWith('/status')) {
         observed.push(elapsed);
         return { state: elapsed >= 10000 ? 'USABLE' : 'INSPECTING', expiresAt: '2099-01-08T00:00:00Z' };
       }
       return { url: 'https://private.example/verified.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' };
     },
-    pause: async (ms) => {
-      elapsed += ms;
+    {
+      pause: async (ms) => {
+        elapsed += ms;
+      },
     },
-  });
-  await flow.resume({ assetId: 'slower', assetExpiresAt: '2099-01-08T00:00:00Z' }, () => {});
+  );
   assert.equal(elapsed, 10000);
   assert.equal(observed.length, 15);
   assert.deepEqual(
@@ -449,36 +426,35 @@ test('longer processing backs off after the bounded fast-check window', async ()
 test('faster polling retains the complete processing wait budget and cancellation prevents the next read', async () => {
   let waited = 0,
     totalReads = 0;
-  const flow = createArtworkUpload({
-    api: async () => {
+  const slow = upload(
+    async () => {
       totalReads++;
       return { state: 'QUEUED', expiresAt: '2099-01-08T00:00:00Z' };
     },
-    pause: async (ms) => {
-      waited += ms;
+    {
+      pause: async (ms) => {
+        waited += ms;
+      },
     },
-  });
-  await assert.rejects(
-    flow.resume({ assetId: 'slow', assetExpiresAt: '2099-01-08T00:00:00Z' }, () => {}),
-    /still processing/,
   );
+  await assert.rejects(slow, /still processing/);
   assert.equal(waited, 240000);
   assert.ok(totalReads <= 129, 'The fast window must not become sustained high-frequency polling');
   const controller = new AbortController();
   let reads = 0;
-  const cancelled = createArtworkUpload({
-    api: async () => {
+  const cancelled = upload(
+    async () => {
       reads++;
       return { state: 'QUEUED', expiresAt: '2099-01-08T00:00:00Z' };
     },
-    pause: async () => {
-      controller.abort();
+    {
+      signal: controller.signal,
+      pause: async () => {
+        controller.abort();
+      },
     },
-  });
-  await assert.rejects(
-    cancelled.resume({ assetId: 'cancelled', assetExpiresAt: '2099-01-08T00:00:00Z' }, () => {}, controller.signal),
-    { name: 'AbortError' },
   );
+  await assert.rejects(cancelled, { name: 'AbortError' });
   assert.equal(reads, 1);
 });
 

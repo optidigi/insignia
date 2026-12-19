@@ -41,8 +41,8 @@ declare global {
     saveBarEvents: [string, string][];
     /** `saveBarEvents` of the page this tab last left; `['navigate', pathname]` marks when it started leaving. */
     previousPageSaveBarEvents: [string, string][];
+    created: string[];
     revoked: string[];
     erasurePrivacyGap: boolean;
-    show(src: string | null): void;
   }
 }
