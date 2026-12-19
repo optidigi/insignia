@@ -86,24 +86,9 @@
       "automerge": false
     },
     {
-      "description": "Preserve historical Compose pins after the production move to Optidigi/infra",
-      "matchDatasources": ["docker"],
-      "matchManagers": ["docker-compose"],
-      "matchFileNames": [
-        "deployment/m5-019/compose.yaml",
-        "deployment/m5-019r/compose.yaml",
-        "deployment/production/compose.yaml"
-      ],
-      "enabled": false
-    },
-    {
-      "description": "Retained m5-019 record: never built or run (deployment/m5-019/README.md, excluded from node-runtime-pins)",
-      "matchFileNames": ["deployment/m5-019/Dockerfile"],
-      "enabled": false
-    },
-    {
-      "description": "astro check does not support TypeScript 7 yet: hold TypeScript below 7. Remove this rule when Astro supports TypeScript 7.",
+      "description": "astro check does not support TypeScript 7 yet: hold TypeScript below 7 in the two packages that run it on 6.x. Remove this rule when Astro supports TypeScript 7.",
       "matchManagers": ["npm"],
+      "matchFileNames": ["apps/web/package.json", "frontend/admin/package.json"],
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
     },
