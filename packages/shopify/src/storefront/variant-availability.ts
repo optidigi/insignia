@@ -1,6 +1,7 @@
 import { isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
+import { jsonObject } from '../json-object.js';
 
 export type VariantAvailabilityTarget = {
   shopId: string;
@@ -40,9 +41,6 @@ const QUERY = `query InsigniaVariantAvailability($ids: [ID!]!) {
 const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]{0,19}$/;
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]{0,19}$/;
 const MAX_BODY = 128 * 1024;
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-}
 
 /** Fixed Admin 2026-10 read_products query. This observation is selection availability, not a
  * Market/quantity/order promise; native cart mutation and checkout remain authoritative.
@@ -114,13 +112,13 @@ export async function readVariantAvailability(
         const buffer = Buffer.concat(chunks);
         let payload: Record<string, unknown> | null;
         try {
-          payload = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer)));
+          payload = jsonObject(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer)));
         } catch {
           throw new VariantAvailabilityError('invalid_provider_shape');
         }
         if (graphqlTransient(payload?.errors)) throw new VariantAvailabilityError('provider_unavailable');
         if (payload?.errors !== undefined) throw new VariantAvailabilityError('provider_error');
-        const nodes = record(payload?.data)?.nodes;
+        const nodes = jsonObject(payload?.data)?.nodes;
         if (
           !payload ||
           payload.errors !== undefined ||
@@ -130,8 +128,8 @@ export async function readVariantAvailability(
           throw new VariantAvailabilityError('invalid_provider_shape');
         const byId = new Map<string, boolean>();
         for (const raw of nodes) {
-          const node = record(raw),
-            product = record(node?.product);
+          const node = jsonObject(raw),
+            product = jsonObject(node?.product);
           if (
             !node ||
             typeof node.id !== 'string' ||

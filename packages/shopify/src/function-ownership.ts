@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { type ExpectedFunctionBuild, isAcceptedShopifyApiVersion } from '@insignia/application';
+import { jsonObject } from './json-object.js';
 import {
   FUNCTION_OWNERSHIP_QUERY,
   PublicationAdminError,
@@ -86,8 +87,6 @@ export function expectedFunctionOwnership(appKey: string, build: ExpectedFunctio
     apiVersions: { transform: build.transform.apiVersion, validation: build.validation.apiVersion },
   };
 }
-const record = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 const unknown: FunctionOwnership = {
   transform: 'unknown',
   validation: 'unknown',
@@ -100,13 +99,13 @@ const handles = {
   validation: 'insignia-experimental-v2-validation',
 } as const;
 function nodes(value: unknown): Record<string, unknown>[] | null {
-  const connection = record(value);
+  const connection = jsonObject(value);
   const entries = connection?.nodes;
   if (
     !Array.isArray(entries) ||
-    record(connection?.pageInfo)?.hasNextPage !== false ||
+    jsonObject(connection?.pageInfo)?.hasNextPage !== false ||
     entries.length > 25 ||
-    !entries.every((entry: unknown) => record(entry))
+    !entries.every((entry: unknown) => jsonObject(entry))
   )
     return null;
   return entries as Record<string, unknown>[];
@@ -167,11 +166,11 @@ export function createFunctionOwnershipReconciler(config: {
       if (response.status === 429) throw new PublicationAdminError('throttled');
       if (response.status >= 500) throw new PublicationAdminError('provider_unavailable');
       if (response.status !== 200) throw new PublicationAdminError('graphql_error');
-      const envelope = record(response.body);
+      const envelope = jsonObject(response.body);
       if (!envelope) throw new PublicationAdminError('provider_shape');
       if (envelope.errors !== undefined) throw new PublicationAdminError('graphql_error');
-      const data = record(envelope.data);
-      if (!data || record(data.shop)?.id !== tenant.shopifyShopId) return { ...unknown, deployments: null };
+      const data = jsonObject(envelope.data);
+      if (!data || jsonObject(data.shop)?.id !== tenant.shopifyShopId) return { ...unknown, deployments: null };
       const functions = nodes(data.shopifyFunctions);
       const transforms = nodes(data.cartTransforms);
       const validations = nodes(data.validations);
@@ -251,7 +250,7 @@ export function createFunctionOwnershipReconciler(config: {
         const deployments =
           kind === 'transform'
             ? transforms.filter((item) => item.functionId === found.id)
-            : validations.filter((item) => record(item.shopifyFunction)?.id === found.id);
+            : validations.filter((item) => jsonObject(item.shopifyFunction)?.id === found.id);
         // Complete deployment absence is independently known even when the
         // nullable legacy query cannot establish artifact identity. Never
         // manufacture an observed query digest from the expected build.
@@ -265,7 +264,7 @@ export function createFunctionOwnershipReconciler(config: {
         const deployment = deployments[0];
         if (!deployment) return 'missing';
         if (kind === 'validation') {
-          const functionRef = record(deployment.shopifyFunction);
+          const functionRef = jsonObject(deployment.shopifyFunction);
           if (
             functionRef?.appKey !== expected.appKey ||
             functionRef.handle !== handles.validation ||
@@ -291,7 +290,7 @@ export function createFunctionOwnershipReconciler(config: {
             (item) => !owned(handles.transform).some((fn) => fn.id === item.functionId),
           ).length,
           otherValidations: validations.filter(
-            (item) => !owned(handles.validation).some((fn) => fn.id === record(item.shopifyFunction)?.id),
+            (item) => !owned(handles.validation).some((fn) => fn.id === jsonObject(item.shopifyFunction)?.id),
           ).length,
         }),
       };

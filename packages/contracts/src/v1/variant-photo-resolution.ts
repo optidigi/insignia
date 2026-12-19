@@ -1,7 +1,8 @@
 /** Canonical appearance grouping and alignment; shared by authoring and publication. */
 import type { EditorView, PlacementProduct, PlacementRect, VariantPhotoSetup } from './selected-product.js';
 
-function rectInImage(rect: PlacementRect): boolean {
+/** Allows for rounding in stored fractions. */
+export function rectInImage(rect: PlacementRect): boolean {
   return (
     rect.centerX - rect.width / 2 >= -1e-9 &&
     rect.centerX + rect.width / 2 <= 1 + 1e-9 &&

@@ -6,6 +6,7 @@ import {
 } from '@insignia/application';
 import { graphqlTransient, transientStatus, withAdminDeadline } from './admin-deadline.js';
 import type { AdminCredentialSource } from './contextual-pricing.js';
+import { jsonObject } from './json-object.js';
 
 export const PRIMARY_MARKET_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export const PRIMARY_MARKET_FRESHNESS_MS = 5 * 60 * 1000;
@@ -19,8 +20,6 @@ const QUERY = `query LeanPrimaryMarket($after: String) {
     } } }
   }
 }`;
-const record = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 export type PrimaryMarketSnapshot = {
   shopId: string;
   installationGeneration: string;
@@ -154,12 +153,12 @@ export async function readPrimaryMarketContext(
           } catch {
             return fail('invalid_shape');
           }
-          const body = record(parsed);
+          const body = jsonObject(parsed);
           if (graphqlTransient(body?.errors)) fail('provider_unavailable');
           if (!body || body.errors !== undefined) fail('provider_error');
-          const data = record(body.data);
-          const shop = record(data?.shop);
-          const market = record(data?.primaryMarket);
+          const data = jsonObject(body.data);
+          const shop = jsonObject(data?.shop);
+          const market = jsonObject(data?.primaryMarket);
           if (!shop || shop.id !== `gid://shopify/Shop/${scope.shopifyShopId}`) fail('wrong_shop');
           if (
             typeof shop.currencyCode !== 'string' ||
@@ -173,8 +172,8 @@ export async function readPrimaryMarketContext(
           if (identity && (identity.shopCurrency !== shop.currencyCode || identity.primaryMarketId !== market.id))
             fail('invalid_shape');
           identity = { shopCurrency: shop.currencyCode, primaryMarketId: market.id };
-          const regions = record(record(record(market.conditions)?.regionsCondition)?.regions);
-          const info = record(regions?.pageInfo);
+          const regions = jsonObject(jsonObject(jsonObject(market.conditions)?.regionsCondition)?.regions);
+          const info = jsonObject(regions?.pageInfo);
           if (
             !regions ||
             !Array.isArray(regions.nodes) ||
@@ -184,7 +183,7 @@ export async function readPrimaryMarketContext(
           )
             fail('incomplete_membership');
           for (const value of regions.nodes) {
-            const node = record(value);
+            const node = jsonObject(value);
             if (
               !node ||
               node.__typename !== 'MarketRegionCountry' ||

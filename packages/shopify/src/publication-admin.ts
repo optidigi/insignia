@@ -1,6 +1,8 @@
 /** Fixed Admin documents (API 2026-10, spec §6.10) for the app-owned fields consumed by both v2 Functions. */
+
 import { isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import type { AdminCredentialSource } from './contextual-pricing.js';
+import { jsonObject } from './json-object.js';
 
 export const PUBLICATION_ADMIN_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export type PublicationField = 'public_config' | 'registration' | 'policy';
@@ -155,8 +157,6 @@ const FIELDS = {
   registration: { key: 'insignia_registration_v2', type: 'single_line_text_field', read: READ_REGISTRATION },
   policy: { key: 'insignia_policy_v2', type: 'single_line_text_field', read: READ_POLICY },
 } as const;
-const record = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 const fail = (kind: PublicationFailureKind): never => {
   throw new PublicationAdminError(kind);
 };
@@ -165,7 +165,7 @@ const gid = (type: string, value: unknown): boolean =>
 function validPolicyValue(field: PublicationField, value: string): boolean {
   if (field === 'public_config') {
     try {
-      return record(JSON.parse(value)) !== null;
+      return jsonObject(JSON.parse(value)) !== null;
     } catch {
       return false;
     }
@@ -204,23 +204,23 @@ function unwrap(response: { status: number; body: unknown }): Record<string, unk
   if (response.status === 429) return fail('throttled');
   if (response.status >= 500) return fail('provider_unavailable');
   if (response.status !== 200) return fail('graphql_error');
-  const body = record(response.body);
+  const body = jsonObject(response.body);
   if (!body) return fail('provider_shape');
   if (body.errors !== undefined) {
     if (!Array.isArray(body.errors) || body.errors.length === 0) return fail('provider_shape');
-    const codes = body.errors.map((error: unknown) => record(record(error)?.extensions)?.code);
+    const codes = body.errors.map((error: unknown) => jsonObject(jsonObject(error)?.extensions)?.code);
     if (codes.includes('THROTTLED') || codes.includes('MAX_COST_EXCEEDED')) return fail('throttled');
     if (codes.includes('ACCESS_DENIED')) return fail('forbidden');
     return fail('graphql_error');
   }
-  return record(body.data) ?? fail('provider_shape');
+  return jsonObject(body.data) ?? fail('provider_shape');
 }
 
 function observed(raw: unknown, target: PublicationTarget, ownerId: string): PublicationObserved {
-  const field = record(raw);
+  const field = jsonObject(raw);
   const definition = FIELDS[target.field];
   if (!field) return fail('provider_shape');
-  const actualOwner = record(field.owner)?.id;
+  const actualOwner = jsonObject(field.owner)?.id;
   if (actualOwner !== ownerId) return fail('owner_mismatch');
   const expectedNamespace = `app--${target.appId}`;
   if (
@@ -268,7 +268,7 @@ export function createPublicationAdminAdapter(config: { transport: PublicationAd
       variables: target.field === 'public_config' ? {} : { productId: target.productId },
     });
     const data = unwrap(response);
-    const resource = record(target.field === 'public_config' ? data.shop : data.node);
+    const resource = jsonObject(target.field === 'public_config' ? data.shop : data.node);
     if (!resource) return fail('provider_shape');
     if (target.field !== 'public_config' && resource.__typename !== 'Product') return fail('owner_mismatch');
     if (resource.id !== ownerId) return fail('owner_mismatch');
@@ -314,12 +314,12 @@ export function createPublicationAdminAdapter(config: { transport: PublicationAd
       let acknowledged: PublicationObserved | null = null;
       try {
         const data = unwrap(await execute(transport, request, beforeSend));
-        const result = record(data.metafieldsSet) ?? fail('provider_shape');
+        const result = jsonObject(data.metafieldsSet) ?? fail('provider_shape');
         const errors = result.userErrors;
         const fields = result.metafields;
         if (!Array.isArray(errors) || !Array.isArray(fields)) return fail('provider_shape');
         if (errors.length) {
-          const codes = errors.map((entry: unknown) => record(entry)?.code);
+          const codes = errors.map((entry: unknown) => jsonObject(entry)?.code);
           if (codes.includes('STALE_OBJECT') || codes.includes('INVALID_COMPARE_DIGEST')) fail('cas_conflict');
           if (codes.includes('APP_NOT_AUTHORIZED')) fail('forbidden');
           fail('user_error');
@@ -372,7 +372,7 @@ const DOCUMENTS = new Set([
 const MAX_RESPONSE_BYTES = 128 * 1024;
 function validWireVariables(request: PublicationAdminRequest): boolean {
   if (!request.tenant) return false;
-  const variables = record(request.variables);
+  const variables = jsonObject(request.variables);
   if (!variables) return false;
   if (
     ['read_shop', 'function_ownership', 'function_transform_create', 'function_validation_create'].includes(
@@ -390,7 +390,7 @@ function validWireVariables(request: PublicationAdminRequest): boolean {
     return Object.keys(variables).length === 1 && gid('Product', variables.productId);
   if (Object.keys(variables).length !== 1 || !Array.isArray(variables.metafields) || variables.metafields.length !== 1)
     return false;
-  const field = record(variables.metafields[0]);
+  const field = jsonObject(variables.metafields[0]);
   if (
     !field ||
     Object.keys(field).sort().join(',') !== 'compareDigest,key,namespace,ownerId,type,value' ||

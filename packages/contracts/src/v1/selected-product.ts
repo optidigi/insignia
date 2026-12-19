@@ -3,6 +3,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { z } from 'zod';
 import { PublishedConfigSchema } from './pricing-config.js';
+import { rectInImage } from './variant-photo-resolution.js';
 
 const normalizedPointSchema = z
   .object({
@@ -40,15 +41,6 @@ export const photoRectSchema = z
   })
   .strict()
   .refine(rectInImage, 'Keep the artwork area inside the image.');
-
-function rectInImage(rect: PlacementRect): boolean {
-  return (
-    rect.centerX - rect.width / 2 >= -1e-9 &&
-    rect.centerX + rect.width / 2 <= 1 + 1e-9 &&
-    rect.centerY - rect.height / 2 >= -1e-9 &&
-    rect.centerY + rect.height / 2 <= 1 + 1e-9
-  );
-}
 
 const assignmentSchema = z
   .object({

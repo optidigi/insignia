@@ -1,3 +1,4 @@
+import { jsonObject } from './json-object.js';
 import {
   FUNCTION_TRANSFORM_CREATE,
   FUNCTION_TRANSFORM_CREATE_BLOCKING,
@@ -11,8 +12,6 @@ import {
   type PublicationTenant,
 } from './publication-admin.js';
 
-const record = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 const fail = (kind: 'invalid_request' | 'not_dispatched' | 'user_error' | 'ambiguous_write'): never => {
   throw new PublicationAdminError(kind);
 };
@@ -62,7 +61,7 @@ export function createFunctionProvisioningPort(config: {
   const appKey = config.appKey;
   const attempted = new Set<string>();
   const ownedValidation = (item: Record<string, unknown>) => {
-    const ref = record(item.shopifyFunction);
+    const ref = jsonObject(item.shopifyFunction);
     return (
       item.enabled === true &&
       ref?.id === ids.validation &&
@@ -90,9 +89,9 @@ export function createFunctionProvisioningPort(config: {
         return true;
       });
       if (!dispatched || response.status !== 200) return fail(dispatched ? 'ambiguous_write' : 'not_dispatched');
-      const envelope = record(response.body);
+      const envelope = jsonObject(response.body);
       if (!envelope || envelope.errors !== undefined) return fail('ambiguous_write');
-      const payload = record(record(envelope.data)?.[field]);
+      const payload = jsonObject(jsonObject(envelope.data)?.[field]);
       if (!payload || !Array.isArray(payload.userErrors)) return fail('ambiguous_write');
       return acknowledge(payload);
     } catch (error) {
@@ -105,7 +104,7 @@ export function createFunctionProvisioningPort(config: {
   function item(payload: Record<string, unknown>, key: string): Record<string, unknown> {
     const raw = payload[key];
     if ((payload.userErrors as unknown[]).length) return fail(raw === null ? 'user_error' : 'ambiguous_write');
-    return record(raw) ?? fail('ambiguous_write');
+    return jsonObject(raw) ?? fail('ambiguous_write');
   }
   return {
     /** Creates a new store's deployment without blockOnFailure (fail open until ready). */

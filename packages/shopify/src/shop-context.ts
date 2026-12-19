@@ -1,6 +1,7 @@
 import { type AcceptedShopifyApiVersion, isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlTransient, transientStatus } from './admin-deadline.js';
 import type { AdminCredentialSource } from './contextual-pricing.js';
+import { jsonObject } from './json-object.js';
 
 export const SHOP_CONTEXT_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export const SHOP_CONTEXT_FRESHNESS_MS = 5 * 60 * 1000;
@@ -36,12 +37,6 @@ export class ShopContextError extends Error {
   get transient(): boolean {
     return this.kind === 'network' || this.kind === 'provider_unavailable';
   }
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 /** Credential acquisition must already fence the exact M3 active installation. */
@@ -112,10 +107,10 @@ export async function readShopContext(
     } catch {
       throw new ShopContextError('invalid_shape');
     }
-    const result = record(body);
+    const result = jsonObject(body);
     if (graphqlTransient(result?.errors)) throw new ShopContextError('provider_unavailable');
     if (!result || result.errors !== undefined) throw new ShopContextError('provider_error');
-    const shop = record(record(result.data)?.shop);
+    const shop = jsonObject(jsonObject(result.data)?.shop);
     if (!shop || typeof shop.id !== 'string' || !/^gid:\/\/shopify\/Shop\/[1-9][0-9]*$/.test(shop.id))
       throw new ShopContextError('invalid_shape');
     if (shop.id !== `gid://shopify/Shop/${target.shopifyShopId}`) throw new ShopContextError('wrong_shop');
