@@ -68,9 +68,6 @@ html[data-admin-ready="true"] #admin-route-skeleton {
   border-block-start: 1px solid transparent;
   padding-block: 12px;
 }
-.admin-skeleton-divider {
-  border-block-start: 1px solid #e3e3e3;
-}
 .admin-skeleton-stack,
 .admin-skeleton-grid {
   display: grid;
@@ -496,37 +493,6 @@ html[data-admin-ready="true"] #admin-route-skeleton {
   align-items: center;
   min-height: 20px;
   min-width: 0;
-}
-.admin-skeleton-field {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.admin-skeleton-choice {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-}
-.admin-skeleton-choice-copy {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-@media (max-width: 600px) {
-  .method-skeleton-name-help,
-  .method-skeleton-pricing-intro,
-  .method-skeleton-choice-description {
-    min-height: 40px;
-  }
-  .method-skeleton-dependent-controls {
-    padding-block-end: 24px;
-  }
-}
-@media (max-width: 350px) {
-  .method-skeleton-pricing-intro {
-    min-height: 60px;
-  }
 }
 .admin-skeleton-bar {
   max-width: 100%;

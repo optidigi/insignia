@@ -367,13 +367,14 @@ const server = createServer(async (request, reply) => {
         reply.setHeader('content-type', 'text/css');
         const sheets = await Promise.all(
           [
-            'placement-workflow-preview.css',
-            'placement-variant-photo-panel.css',
-            'placement-method-manager.css',
-            'placement-image-picker.css',
-            'placement-setup-copy-dialog.css',
-            'placement-setup-copy-review.css',
-          ].map((name) => readFile(new URL(`../../src/placement/${name}`, import.meta.url), 'utf8')),
+            '../../src/placement/placement-workflow-preview.css',
+            './support/placement-skeleton.css',
+            '../../src/placement/placement-variant-photo-panel.css',
+            '../../src/placement/placement-method-manager.css',
+            '../../src/placement/placement-image-picker.css',
+            '../../src/placement/placement-setup-copy-dialog.css',
+            '../../src/placement/placement-setup-copy-review.css',
+          ].map((path) => readFile(new URL(path, import.meta.url), 'utf8')),
         );
         reply.end(sheets.join('\n'));
       } else {
@@ -391,7 +392,12 @@ const server = createServer(async (request, reply) => {
         reply.end(methodBundle?.outputFiles?.[0]?.text);
       } else if (url.pathname.endsWith('/style.css')) {
         reply.setHeader('content-type', 'text/css');
-        reply.end(await readFile(new URL('../../src/methods/method-workflow-preview.css', import.meta.url), 'utf8'));
+        const sheets = await Promise.all(
+          ['../../src/methods/method-workflow-preview.css', './support/method-skeletons.css'].map((path) =>
+            readFile(new URL(path, import.meta.url), 'utf8'),
+          ),
+        );
+        reply.end(sheets.join('\n'));
       } else {
         reply.statusCode = 404;
         reply.end('Preview resource unavailable');

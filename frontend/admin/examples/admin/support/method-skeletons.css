@@ -1,0 +1,35 @@
+/* Only the preview host's Method loading shells (method-skeletons.mts) use these. */
+.admin-skeleton-divider {
+  border-block-start: 1px solid #e3e3e3;
+}
+.admin-skeleton-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.admin-skeleton-choice {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.admin-skeleton-choice-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .method-skeleton-name-help,
+  .method-skeleton-pricing-intro,
+  .method-skeleton-choice-description {
+    min-height: 40px;
+  }
+  .method-skeleton-dependent-controls {
+    padding-block-end: 24px;
+  }
+}
+@media (max-width: 350px) {
+  .method-skeleton-pricing-intro {
+    min-height: 60px;
+  }
+}

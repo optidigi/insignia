@@ -25,6 +25,6 @@ export function currencyPrefix(currency: string): string {
 }
 
 export function formatPrice(minor: bigint, locale = 'en-GB', currency = 'EUR'): string {
-  if (minor < 0n || minor > 9_999_999n) throw new RangeError('Price is outside the demo limit');
+  if (minor < 0n || minor > 9_999_999n) throw new RangeError('Price is outside the supported range');
   return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(Number(minor) / 100);
 }
