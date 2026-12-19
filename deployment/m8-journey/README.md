@@ -1,6 +1,6 @@
-# Release profiles and database grants
+# Entitlement policies and database grants
 
-This directory supplies the immutable release bindings consumed by `scripts/release/profiles.mts` and `scripts/release/launch.mts`. Historical profiles remain necessary to identify and reject drift in recorded releases; their presence authorizes no release or mutation. `standard-entitlement-policy-candidate.json` is a historical single-plan policy (Standard only, before the three monthly plans); the entitlement contract tests consume it, and it remains separate from financial authority. The current handle-to-feature mapping is [monthly-plan-entitlement-policy-candidate.json](monthly-plan-entitlement-policy-candidate.json).
+The running and rollback releases are listed in `packages/shopify/src/runtime-release-profile.ts` ([adding one](../release-verifier/README.md#adding-a-release-profile)). `standard-entitlement-policy-candidate.json` is a historical single-plan policy (Standard only, before the three monthly plans); the entitlement contract tests consume it, and it remains separate from financial authority. The current handle-to-feature mapping is [monthly-plan-entitlement-policy-candidate.json](monthly-plan-entitlement-policy-candidate.json).
 
 `web-base-runtime-grants.sql` gives a new web login its first permissions; `web-runtime-grants.sql` extends them. These files and `merchant-preview-runtime-grants.sql` supply restricted database-role responsibilities, exercised by the actual PostgreSQL role tests. Preserve those permissions and applied-schema identities.
 
