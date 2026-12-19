@@ -469,6 +469,12 @@ for (const [previousName, nextName, previousDigest, nextDigest] of [
     '55d03aef834c080b7d2f90abcb4e3ffff0f0f270b2b47f4f8bce61ba12d8e9c5',
     'c8ffd6bf69bffff5773d1a44332a49c4a7d6b27eaada87dd2aeea916bc5075d4',
   ],
+  [
+    'prod-staging11-f6b20fe9-20261216',
+    'prod-staging12-4b9fb6c7-20261219',
+    'c8ffd6bf69bffff5773d1a44332a49c4a7d6b27eaada87dd2aeea916bc5075d4',
+    '87c7152b63f518ca5b2155577f8d8f2d381a3b3454458bcfccad7288a80f166f',
+  ],
 ] as const) {
   test(`${nextName} admits EUR with the version-only rebind of the previous release record`, async () => {
     const previous = resolveRuntimeReleaseProfile(previousName);
