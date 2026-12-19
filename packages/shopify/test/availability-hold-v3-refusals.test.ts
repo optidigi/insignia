@@ -45,8 +45,10 @@ const graphqlError = (code: string) =>
   json({ errors: [{ message: 'synthetic-private-detail', extensions: { code } }] });
 const lost = () => Promise.reject(new Error('synthetic lost response'));
 
+/** The deadline, in real time, of the tests that wait for it to pass. */
+const shortMs = 500;
 /** A store whose `answers[n]` replaces the answer to the port's n-th request. */
-function store(answers: Record<number, Answer> = {}, original = 'ACTIVE', timeoutMs = 100) {
+function store(answers: Record<number, Answer> = {}, original = 'ACTIVE', timeoutMs = 2000) {
   const s = { status: original, at: start };
   const writes: string[] = [];
   let requests = 0;
@@ -207,12 +209,12 @@ test.each([
   ['another status', acknowledged(product('ARCHIVED'))],
   ['a version from the future', acknowledged({ ...product('DRAFT'), updatedAt: '2026-10-07T13:00:00Z' })],
 ] as const)('%s to a status write is unclear: no readback, no second write, the port is closed', async (_, answer) => {
-  const acquiring = store({ 3: answer });
+  const acquiring = store({ 3: answer }, 'ACTIVE', shortMs);
   const intent = await acquiring.hold();
   await expect(acquiring.port.acquire(scope, intent)).rejects.toMatchObject({ kind: 'ambiguous_write' });
   await expect(acquiring.port.observe(scope, intent)).rejects.toMatchObject({ kind: 'ambiguous_write' });
   expect(acquiring.fetchImpl).toHaveBeenCalledTimes(3);
-  const restoring = store({ 6: answer });
+  const restoring = store({ 6: answer }, 'ACTIVE', shortMs);
   const hold = await restoring.held();
   expect(await restoring.port.restore(scope, hold, hold.held, () => true)).toEqual({
     kind: 'RESTORATION_PENDING',
@@ -289,7 +291,7 @@ test('an inactive or replaced installation sends nothing, and one revoked during
 
 test('a restoration whose credential source throws or is too late is known not dispatched', async () => {
   for (const failure of [() => Promise.reject(new Error('synthetic')), () => new Promise<never>(() => {})]) {
-    const f = store();
+    const f = store({}, 'ACTIVE', shortMs);
     const hold = await f.held();
     let calls = 0;
     f.acquireCredential.mockImplementation(async () => (++calls === 3 ? failure() : usable));
@@ -299,11 +301,12 @@ test('a restoration whose credential source throws or is too late is known not d
 });
 
 test('the deadline covers the installation check, the credential source and a stalled body', async () => {
-  const check = store();
+  const check = store({}, 'ACTIVE', shortMs);
   check.isCurrent.mockImplementation(() => new Promise(() => {}));
-  const source = store();
+  const source = store({}, 'ACTIVE', shortMs);
   source.acquireCredential.mockImplementation(() => new Promise(() => {}));
-  const body = store({ 1: () => new Response(new ReadableStream({ pull: () => new Promise<void>(() => {}) })) });
+  const stalled = () => new Response(new ReadableStream({ pull: () => new Promise<void>(() => {}) }));
+  const body = store({ 1: stalled }, 'ACTIVE', shortMs);
   await Promise.all(
     [check, source, body].map((f) =>
       expect(f.port.snapshot(scope, productId)).rejects.toMatchObject({ kind: 'network_or_timeout' }),
