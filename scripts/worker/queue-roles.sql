@@ -31,7 +31,7 @@ GRANT USAGE ON TYPE pgboss.job_state TO insignia_queue_enqueue, insignia_queue_c
 GRANT EXECUTE ON FUNCTION pgboss.job_now() TO insignia_queue_enqueue, insignia_queue_consume;
 GRANT SELECT ON pgboss.version, pgboss.queue, pgboss.job, pgboss.job_common TO insignia_queue_enqueue, insignia_queue_consume;
 -- Retain the existing queue-schema capability boundary. Runtime never retries a
--- terminal job explicitly; application durable reservation prevents new budgets.
+-- terminal job explicitly; the fixed job ID and the confirmed handoff prevent new budgets.
 -- This is a queue-schema capability boundary, not per-operation or per-job row isolation.
 GRANT INSERT, UPDATE ON pgboss.job, pgboss.job_common TO insignia_queue_enqueue;
 GRANT INSERT, UPDATE, DELETE ON pgboss.job, pgboss.job_common TO insignia_queue_consume;
