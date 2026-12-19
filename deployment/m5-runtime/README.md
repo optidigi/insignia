@@ -851,38 +851,42 @@ The old worker checks the schema before it recovers from a pg-boss `error`, so o
 
 ### Abort: the new images do not start
 
-Abort as soon as the deploy is known to have failed or stopped, or when web and worker still run the old images 10 minutes after the apply:
+Abort as soon as the deploy is known to have failed or stopped. When web and worker still run the old images 10 minutes after the apply, look first; the tracker alone can take that long:
 
 ```sh
-ssh -o BatchMode=yes prod "docker inspect -f '{{.Name}} {{.Config.Image}} {{.State.Status}}' $WEB ${WEB/web/worker}"
+ssh -o BatchMode=yes prod "docker inspect -f '{{.Name}} {{.Config.Image}} {{.State.Status}}' $WEB ${WEB/web/worker}; pgrep -af '[b]in/deploy'"
+gh api 'repos/optidigi/infra/commits?per_page=5' -q '.[]|.commit.committer.date+" "+(.commit.message|split("\n")[0])'
 ```
+
+- **The tracker has pinned the new images or a deploy is running:** wait for its result. Putting 48 back now would break the new images as they start.
+- **Neither:** abort.
 
 1. `queue_psql < queue-48.sql` at once. The last version shown is 48. Until then one pg-boss `error` or restart stops the old worker for good.
 2. An old worker that still runs returns 200 on `/ready` again without a restart. One that exited starts on Docker's next retry. The old web recovers on the next request. Check that a new webhook is processed.
 3. Keep the new images away from 48, where their webhooks and buyer artwork fail until infra puts the old images back. On production, run `release.yml` for the commit that still runs, so `:stable` points back to it. On staging, apply 49 as soon as the new images do arrive ([step 4](#staging-queue-49)).
-4. Find the cause before you apply 49 again, with the whole preparation.
+4. Find the cause before you apply 49 again, with the whole preparation. A failed deploy also rejects its images, and the tracker never pins those again. If the cause was outside the images and is fixed, have root remove `/var/lib/infra/rejected/insignia-prod` (or `insignia-staging`) on the host before you apply. Otherwise release a new commit.
 
 ### Staging: queue 49
 
 Staging follows `:main`, so its trigger is the merge:
 
-1. Before merging, staging must run the newest `main` commit with images and #1019 must be alone in the merge queue. A deploy of an earlier commit after the apply would start old images on 49. Do the preparation above with the SQL from the PR head.
+1. Before merging, `baseline` must show `ledger|88|20261218000100` on staging; with 88 pending, the deploy refuses to start. Staging must run the newest `main` commit with images and #1019 must be alone in the merge queue. A deploy of an earlier commit after the apply would start old images on 49. Do the preparation above with the SQL from the PR head.
 2. Merge. Wait until the [image custody](../../.github/workflows/images.yml) run for the merged commit has moved `:main`, then check the SQL hashes from that commit and apply at once. Applying earlier is not safer: if custody fails, staging stays on 49 with old images that cannot restart.
-3. The tracker and infra-sync deploy the new images within about 6 minutes. If they were faster than you, still apply at once: the deploy waits 5 minutes for healthy containers.
+3. The tracker and infra-sync usually deploy the new images within about 6 minutes, sometimes 12. If they were faster than you, check which images run. Apply only if the new ones started less than 3 minutes ago: the deploy gives up after 5 minutes and puts the old images back. Later than that, wait for that and follow step 4.
 4. If that deploy failed first, infra put the old images back on 48 and rejected the new ones. As root on the host, remove `/var/lib/infra/rejected/insignia-staging`, wait for the tracker to pin the new images again, and apply then.
 
 ### Production: queue 49
 
-Production needs the owner's go, after staging is read back. Until then the [promote check](#promote-to-production) refuses every commit that contains #1019. Those commits also contain migration 88, which has its [own runbook](privacy-uninstall-window/README.md) and go: finish it first.
+Production needs the owner's go, after staging is read back. Until then the [promote check](#promote-to-production) refuses every commit that contains #1019. Those commits also contain migration 88, which has its [own runbook](privacy-uninstall-window/README.md) and go: finish it first. Production must also already run a commit that contains migration 88 but not #1019. Without one there is no older commit that passes the promote check for a rollback.
 
-1. Check `grep -x AUTO_RESTORE_DB_SNAPSHOT=0 /srv/stacks/apps/insignia/prod.env` on the host, so that a failed deploy never restores the database. Do the preparation above.
+1. On the host, check that `/var/lib/infra/rejected/insignia-prod` is absent or does not list the new images ([abort step 4](#abort-the-new-images-do-not-start)). Check `grep -x AUTO_RESTORE_DB_SNAPSHOT=0 /srv/stacks/apps/insignia/prod.env` on the host, so that a failed deploy never restores the database. Do the preparation above.
 2. Run the promote check for the commit. Only `production queue schema` may fail.
-3. Apply, read the queue version again and rerun the promote check. When it passes, run `release.yml` for that commit at once. The tracker and infra-sync deploy within about 6 minutes, plus the deploy's own database snapshot. The heartbeat and the 15-minute health check may report the worker in that time.
+3. Apply, read the queue version again and rerun the promote check. When it passes, run `release.yml` for that commit at once. The tracker and infra-sync usually deploy within about 6 minutes, sometimes 12, plus the deploy's own database snapshot. The heartbeat and the 15-minute health check may report the worker in that time.
 4. Read back. Delete the checkpoint when everything matches.
 
 ### Roll back from queue 49 to 48
 
-For new images that run; if they never started, [abort](#abort-the-new-images-do-not-start) instead. It is the same step in reverse, also without stopping anything: running new images keep working on 48 but cannot restart on it. Prepare as above with a `queue-48.sql` dry run (it shows 49). Then apply `queue-48.sql` (48, and no index) and deploy the previous images at once. On production, run the promote check for the older commit, which passes only on 48, then `release.yml`. On staging, apply when `:main` has moved to the merged revert.
+For new images that run; if they never started, [abort](#abort-the-new-images-do-not-start) instead. It is the same step in reverse, also without stopping anything: running new images keep working on 48, but they cannot restart on it and a new worker exits 45 seconds after any pg-boss `error`. Prepare as above with a `queue-48.sql` dry run (it shows 49). Then apply `queue-48.sql` (48, and no index) and deploy the previous images at once. On production, run the promote check for the older commit, which must contain migration 88 and passes only on 48, then `release.yml`. On staging, apply when `:main` has moved to the merged revert.
 
 ### Restore an archive taken on queue 48
 
