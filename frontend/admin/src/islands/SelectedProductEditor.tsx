@@ -12,14 +12,12 @@ import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
 import { DecimalField } from '../components/DecimalField.tsx';
 import Dialog from '../methods/method-dialog.tsx';
-import { currencyPrefix, formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
 import {
   approximatePlacementDimensions,
   calibrationMatchesImage,
   placementCalibrationSchema,
 } from '../placement/placement-calibration.mts';
 import { placementColor } from '../placement/placement-canvas-tools.mts';
-import type { CustomerPreviewFailure } from '../placement/placement-customer-preview.mts';
 import {
   commitPlacementDraftChange,
   createPlacementHistory,
@@ -29,9 +27,10 @@ import {
   resetPlacementHistory,
   undoPlacementHistory,
 } from '../placement/placement-history.mts';
-import ImagePicker from '../placement/placement-image-picker.tsx';
-import { getProductImageUsage } from '../placement/placement-image-usage.mts';
+import { PlacementImageScale, PlacementMeasurementControls } from '../placement/placement-measurement.tsx';
 import PlacementMethodManager from '../placement/placement-method-manager.tsx';
+import PlacementMethodSettings from '../placement/placement-method-settings.tsx';
+import { locateOutlineItem, type OutlineItem, useOutlineSort } from '../placement/placement-outline-sort.mts';
 import {
   closedPlacementPhotoPicker,
   confirmPlacementPhotoPicker,
@@ -40,6 +39,7 @@ import {
 } from '../placement/placement-photo-assignment.mts';
 import type { PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import PlacementSetupCopyDialog from '../placement/placement-setup-copy-dialog.tsx';
+import PlacementSizeSettings from '../placement/placement-size-settings.tsx';
 import {
   type PlacementVariantEditorSelection,
   parsePlacementVariantEditorSelection,
@@ -57,6 +57,7 @@ import {
   setVariantPhotoImage,
   setVariantPhotoPlacementRect,
 } from '../placement/placement-variant-photos.mts';
+import PlacementViewImageDialog from '../placement/placement-view-image-dialog.tsx';
 import PlacementCanvas, { type CanvasDrawFailure } from '../placement/placement-workflow-canvas.tsx';
 import {
   addPlacement,
@@ -65,7 +66,6 @@ import {
   clampPlacementRect,
   cloneProductView,
   copyPlacementToView,
-  defaultNewSizeScale,
   duplicateProductPlacement,
   type EditorPlacement,
   type EditorView,
@@ -75,7 +75,6 @@ import {
   nextItemName,
   type PlacementProduct,
   type PlacementRect,
-  type PlacementSetupIssue,
   type PlacementValidationError,
   placementSetupIssue,
   validatePlacementProduct,
@@ -100,12 +99,19 @@ import { storefrontProductTestSetupHref } from '../shared/storefront-product-tes
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
 import {
+  type PlacementIssueReason,
+  type PlacementNotice,
+  placementIssueProblem,
+  placementNoticeText,
+  placementSetupIssueText,
+} from './selected-product-notices.ts';
+import {
   type PlacementPublicationIssue,
-  type PlacementPublicationReason,
   type PlacementPublicationState,
   type PlacementPublishResult,
   placementPublicationIssues,
 } from './selected-product-publication.ts';
+import ProductPublishDialog from './selected-product-publish-dialog.tsx';
 
 /** Typed decimal text as a number; NaN keeps schema checks failing for text the shared parser rejects. */
 const decimalOrNaN = (text: string): number => parseDecimalNumber(text) ?? Number.NaN;
@@ -167,285 +173,7 @@ export interface ProductEditorAdapter {
   priceEdited?(placementId: string, sizeId: string, methodId: string, amount: string): void;
 }
 
-type OutlineItem = { kind: 'view'; id: string } | { kind: 'placement'; id: string; viewId: string };
 type PlacementOutlineItem = Extract<OutlineItem, { kind: 'placement' }>;
-type OutlineDropTarget = { item: OutlineItem; edge: 'before' | 'after' };
-type PointerSortSession = {
-  pointerId: number;
-  item: OutlineItem;
-  handle: HTMLButtonElement;
-  row: HTMLElement;
-  scrollContainer: HTMLElement | null;
-  scrollsDocument: boolean;
-  startX: number;
-  startY: number;
-  lastX: number;
-  lastY: number;
-  grabOffsetY: number;
-  ghost: HTMLElement | null;
-  target: OutlineDropTarget | null;
-  frame: number | null;
-};
-
-type PlacementIssueReason = PlacementPublicationReason | PlacementValidationError | 'geometry-input-required';
-type Translate = ReturnType<typeof useAdminLocale>['t'];
-type PlacementNotice =
-  | {
-      kind: 'message';
-      reason:
-        | 'invalid-method-return'
-        | 'image-assigned'
-        | 'image-changed'
-        | 'areas-outside-image'
-        | 'placement-duplicated'
-        | 'view-duplicated'
-        | 'order-updated'
-        | 'movement-edit-before-selection'
-        | 'movement-edit-before-save'
-        | 'movement-edit-before-publish'
-        | 'movement-edit-before-preview'
-        | 'shared-image-required'
-        | 'copy-validation-failed'
-        | 'geometry-input-before-selection'
-        | 'geometry-input-required'
-        | 'invalid-setup'
-        | 'draft-changed'
-        | 'storage-save-failed'
-        | 'draft-saved'
-        | 'publish-succeeded'
-        | 'publish-failed'
-        | 'changes-discarded'
-        | 'position-reverted'
-        | 'placement-copied';
-    }
-  | { kind: 'item-edge'; itemKind: 'view' | 'placement'; edge: 'first' | 'last' }
-  | { kind: 'item-moved'; itemKind: 'view' | 'placement'; direction: 'up' | 'down' }
-  | { kind: 'item-removed'; itemKind: 'view' | 'placement' }
-  | { kind: 'publication-issue'; issue: PlacementPublicationIssue }
-  | { kind: 'customer-preview-failed'; reason: CustomerPreviewFailure }
-  | null;
-
-function placementIssueProblem(reason: PlacementIssueReason, t: Translate): string {
-  switch (reason) {
-    case 'capacity-exceeded':
-      return t('editor:placementWorkflowPreview.realCapacityExceeded');
-    case 'production-dimensions-required':
-      return t('editor:placementWorkflowPreview.realDimensionsRequired');
-    case 'method-review-required':
-      return t('editor:placementWorkflowPreview.realReviewMethods');
-    case 'product-name-required':
-      return t('editor:placementValidation.errors.productNameRequired');
-    case 'method-name-required':
-      return t('editor:placementValidation.errors.methodNameRequired');
-    case 'method-ids-not-unique':
-      return t('editor:placementValidation.errors.methodIdsNotUnique');
-    case 'fixed-price-invalid':
-      return t('editor:placementValidation.errors.fixedPriceInvalid');
-    case 'view-required':
-      return t('editor:placementValidation.errors.viewRequired');
-    case 'view-name-required':
-      return t('editor:placementValidation.errors.viewNameRequired');
-    case 'placement-required':
-      return t('editor:placementValidation.errors.placementRequired');
-    case 'placement-name-required':
-      return t('editor:placementValidation.errors.placementNameRequired');
-    case 'artwork-area-invalid':
-      return t('editor:placementValidation.errors.artworkAreaInvalid');
-    case 'movement-area-invalid':
-      return t('editor:canvas.drawFeedback.movement-must-contain-artwork');
-    case 'method-required':
-      return t('editor:placementValidation.errors.methodRequired');
-    case 'method-unavailable':
-      return t('editor:placementValidation.errors.methodUnavailable');
-    case 'size-required':
-      return t('editor:placementValidation.errors.sizeRequired');
-    case 'physical-width-invalid':
-      return t('editor:placementValidation.errors.physicalWidthInvalid');
-    case 'physical-height-invalid':
-      return t('editor:placementValidation.errors.physicalHeightInvalid');
-    case 'physical-dimensions-required':
-      return t('editor:placementValidation.errors.physicalDimensionsRequired');
-    case 'size-name-required':
-      return t('editor:placementValidation.errors.sizeNameRequired');
-    case 'size-factor-invalid':
-      return t('editor:placementValidation.errors.sizeFactorInvalid');
-    case 'size-unavailable':
-      return t('editor:placementValidation.errors.sizeUnavailable');
-    case 'price-invalid':
-      return t('editor:placementValidation.errors.priceInvalid');
-    case 'image-required':
-      return t('editor:placementValidation.errors.imageRequired');
-    case 'alignment-review':
-      return t('editor:placementValidation.errors.alignmentReview');
-    case 'movement-area-required':
-      return t('editor:placementValidation.errors.movementAreaRequired');
-    case 'price-required':
-      return t('editor:placementValidation.errors.priceRequired');
-    case 'invalid-schema':
-      return t('editor:placementValidation.errors.invalidSchema');
-    case 'geometry-input-required':
-      return t('editor:placementValidation.errors.geometryInputRequired');
-    case 'variant-image-required':
-      return t('editor:placementValidation.errors.variantImageRequiredGeneric');
-    case 'variant-alignment-review':
-      return t('editor:placementValidation.errors.variantAlignmentReviewGeneric');
-    case 'image-loading':
-      return t('editor:placementValidation.errors.imageLoadingGeneric');
-    case 'image-unavailable':
-      return t('editor:placementValidation.errors.imageUnavailableGeneric');
-  }
-}
-
-function placementSetupIssueText(reason: PlacementSetupIssue, t: Translate): string {
-  if (reason === 'name-required') return t('editor:placementValidation.errors.placementNameRequired');
-  return placementIssueProblem(reason, t);
-}
-
-function publicationIssueText(issue: PlacementPublicationIssue, product: PlacementProduct, t: Translate): string {
-  const view = issue.viewId ? product.views.find((candidate) => candidate.id === issue.viewId) : undefined;
-  const viewName = view?.name.trim() || t('editor:placementWorkflowPreview.unnamedView');
-  if (issue.groupKey && issue.viewId) {
-    const groupName =
-      getVariantPhotoGroups(product).find((group) => group.key === issue.groupKey)?.label ??
-      t('editor:placementWorkflowPreview.variantGroupFallback');
-    const key =
-      issue.reason === 'variant-image-required'
-        ? 'editor:placementValidation.errors.variantImageRequired'
-        : issue.reason === 'variant-alignment-review'
-          ? 'editor:placementValidation.errors.variantAlignmentReview'
-          : issue.reason === 'image-loading'
-            ? 'editor:placementValidation.errors.imageLoading'
-            : 'editor:placementValidation.errors.imageUnavailable';
-    return t(key, { groupName, viewName });
-  }
-  const problem = placementIssueProblem(issue.reason, t);
-  if (issue.viewId && issue.placementId) {
-    const placementName =
-      view?.placements.find((candidate) => candidate.id === issue.placementId)?.name.trim() ||
-      t('editor:placementWorkflowPreview.unnamedPlacement');
-    return t('editor:placementValidation.context.placement', { viewName, placementName, problem });
-  }
-  return issue.viewId ? t('editor:placementValidation.context.view', { viewName, problem }) : problem;
-}
-
-function placementNoticeText(
-  notice: PlacementNotice,
-  product: PlacementProduct,
-  t: Translate,
-  production = false,
-): string {
-  if (!notice) return '';
-  if (notice.kind === 'publication-issue') return publicationIssueText(notice.issue, product, t);
-  if (notice.kind === 'customer-preview-failed') {
-    switch (notice.reason) {
-      case 'appearance-unavailable':
-        return t('editor:placementWorkflowPreview.customerPreview.appearanceUnavailable');
-      case 'assigned-images-required':
-        return t('editor:placementWorkflowPreview.customerPreview.assignedImagesRequired');
-      case 'draft-invalid':
-        return t('editor:placementWorkflowPreview.customerPreview.draftInvalid');
-      case 'product-name-required':
-        return t('editor:placementWorkflowPreview.customerPreview.productNameRequired');
-      case 'view-required':
-        return t('editor:placementWorkflowPreview.customerPreview.viewRequired');
-      case 'product-image-required':
-        return t('editor:placementWorkflowPreview.customerPreview.productImageRequired');
-      case 'images-for-placement-views-required':
-        return t('editor:placementWorkflowPreview.customerPreview.imagesForPlacementViewsRequired');
-      case 'view-name-required':
-        return t('editor:placementWorkflowPreview.customerPreview.viewNameRequired');
-      case 'priced-placement-required':
-        return t('editor:placementWorkflowPreview.customerPreview.pricedPlacementRequired');
-      case 'placement-limit-exceeded':
-        return t('editor:placementWorkflowPreview.customerPreview.placementLimitExceeded');
-      case 'snapshot-copy-failed':
-        return t('editor:placementWorkflowPreview.customerPreview.snapshotCopyFailed');
-      case 'draft-load-failed':
-        return t('editor:placementWorkflowPreview.customerPreview.draftLoadFailed');
-      case 'preview-open-failed':
-        return t('editor:placementWorkflowPreview.customerPreview.previewOpenFailed');
-      case 'preview-send-failed':
-        return t('editor:placementWorkflowPreview.customerPreview.previewSendFailed');
-    }
-  }
-  if (notice.kind === 'item-edge') {
-    if (notice.itemKind === 'view' && notice.edge === 'first')
-      return t('editor:placementWorkflowPreview.notices.viewAlreadyFirst');
-    if (notice.itemKind === 'view') return t('editor:placementWorkflowPreview.notices.viewAlreadyLast');
-    if (notice.edge === 'first') return t('editor:placementWorkflowPreview.notices.placementAlreadyFirst');
-    return t('editor:placementWorkflowPreview.notices.placementAlreadyLast');
-  }
-  if (notice.kind === 'item-moved') {
-    if (notice.itemKind === 'view' && notice.direction === 'up')
-      return t('editor:placementWorkflowPreview.notices.viewMovedUp');
-    if (notice.itemKind === 'view') return t('editor:placementWorkflowPreview.notices.viewMovedDown');
-    if (notice.direction === 'up') return t('editor:placementWorkflowPreview.notices.placementMovedUp');
-    return t('editor:placementWorkflowPreview.notices.placementMovedDown');
-  }
-  if (notice.kind === 'item-removed')
-    return notice.itemKind === 'view'
-      ? t('editor:placementWorkflowPreview.notices.viewRemoved')
-      : t('editor:placementWorkflowPreview.notices.placementRemoved');
-  if (notice.kind !== 'message') return '';
-  switch (notice.reason) {
-    case 'invalid-method-return':
-      return t('editor:placementWorkflowPreview.notices.invalidMethodReturn');
-    case 'image-assigned':
-      return t('editor:placementWorkflowPreview.notices.imageAssigned');
-    case 'image-changed':
-      return t('editor:placementWorkflowPreview.notices.imageChanged');
-    case 'areas-outside-image':
-      return t('editor:placementWorkflowPreview.notices.areasOutsideImage');
-    case 'placement-duplicated':
-      return t('editor:placementWorkflowPreview.notices.placementDuplicated');
-    case 'view-duplicated':
-      return t('editor:placementWorkflowPreview.notices.viewDuplicated');
-    case 'order-updated':
-      return t('editor:placementWorkflowPreview.notices.orderUpdated');
-    case 'movement-edit-before-selection':
-      return t('editor:placementWorkflowPreview.notices.movementEditBeforeSelection');
-    case 'movement-edit-before-save':
-      return t('editor:placementWorkflowPreview.notices.movementEditBeforeSave');
-    case 'movement-edit-before-publish':
-      return t('editor:placementWorkflowPreview.notices.movementEditBeforePublish');
-    case 'movement-edit-before-preview':
-      return t('editor:placementWorkflowPreview.notices.movementEditBeforePreview');
-    case 'shared-image-required':
-      return t('editor:placementWorkflowPreview.notices.sharedImageRequired');
-    case 'copy-validation-failed':
-      return t('editor:placementWorkflowPreview.notices.copyValidationFailed');
-    case 'geometry-input-before-selection':
-      return t('editor:placementWorkflowPreview.notices.geometryInputBeforeSelection');
-    case 'geometry-input-required':
-      return t('editor:placementWorkflowPreview.notices.geometryInputRequired');
-    case 'invalid-setup':
-      return t('editor:placementWorkflowPreview.notices.invalidSetup');
-    case 'draft-changed':
-      return t('editor:placementWorkflowPreview.realDraftChanged');
-    case 'storage-save-failed':
-      return t('editor:placementWorkflowPreview.notices.storageSaveFailed');
-    case 'draft-saved':
-      return t(
-        production
-          ? 'editor:placementWorkflowPreview.realDraftSaved'
-          : 'editor:placementWorkflowPreview.notices.draftSaved',
-      );
-    case 'publish-failed':
-      return t('editor:placementWorkflowPreview.realPublicationFailed');
-    case 'publish-succeeded':
-      return t(
-        production
-          ? 'editor:placementWorkflowPreview.realPublished'
-          : 'editor:placementWorkflowPreview.notices.publishSucceeded',
-      );
-    case 'changes-discarded':
-      return t('editor:placementWorkflowPreview.notices.changesDiscarded');
-    case 'position-reverted':
-      return t('editor:placementWorkflowPreview.notices.positionReverted');
-    case 'placement-copied':
-      return t('editor:placementWorkflowPreview.notices.placementCopied');
-  }
-}
 const uid = () => crypto.randomUUID();
 
 /** Long enough to read a sentence; the host toast and the in-page fallback use the same time. */
@@ -458,6 +186,25 @@ function finishNameEdit(event: KeyboardEvent) {
   event.preventDefault();
   const input = event.composedPath().find((target) => target instanceof HTMLInputElement);
   if (input instanceof HTMLInputElement) input.blur();
+}
+
+/**
+ * Problems that block saving. Incomplete setup is a valid draft; input errors such as invalid dimensions still block.
+ */
+function draftSaveProblems(product: PlacementProduct): Record<string, PlacementValidationError> {
+  const problems: Record<string, PlacementValidationError> = validatePlacementProduct(product);
+  return Object.fromEntries(
+    Object.entries(problems).filter(
+      ([key]) =>
+        !key.endsWith('.widthCm') &&
+        !key.endsWith('.heightCm') &&
+        key !== 'views' &&
+        !key.endsWith('.placements') &&
+        !key.endsWith('.methods') &&
+        !key.endsWith('.sizes') &&
+        !key.endsWith('.unavailable'),
+    ),
+  );
 }
 
 export function PlacementEditor({ initial, adapter }: { initial: PlacementProduct; adapter: ProductEditorAdapter }) {
@@ -601,19 +348,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     } else if (dialog.kind === 'publish' && dialog.error === 'pending' && adapter.publicationNeedsReview)
       dispatchDialog({ type: 'dialog-closed', id: dialog.id });
   }, [adapter.publication, adapter.publicationNeedsReview]);
-  const publishError = publishReview?.error
-    ? translateUi(
-        publishReview.error === 'pending'
-          ? adapter.publicationProgressing
-            ? 'editor:placementWorkflowPreview.realPublicationProgress'
-            : 'editor:placementWorkflowPreview.realPublicationPending'
-          : publishReview.error === 'conflict'
-            ? 'editor:placementWorkflowPreview.publishErrors.conflict'
-            : publishReview.error === 'busy'
-              ? 'editor:placementWorkflowPreview.publishErrors.shopifyBusy'
-              : 'editor:placementWorkflowPreview.publishErrors.storageError',
-      )
-    : '';
   const removing = dialog.kind === 'remove' ? dialog.target : null;
   const removingOrigin = dialog.kind === 'remove' ? dialog.origin : 'outline';
   const leaving = dialog.kind === 'leave' ? dialog.href : null;
@@ -638,13 +372,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     : '';
   const calibrationEditing = workspaceMode.kind === 'measuring';
   const measurementLine = workspaceMode.kind === 'measuring' ? workspaceMode.line : null;
-  const measurementDistance = workspaceMode.kind === 'measuring' ? workspaceMode.distance : '';
   const measurementCoordinates = workspaceMode.kind === 'measuring' && workspaceMode.coordinatesOpen;
-  const measurementPointInputs = workspaceMode.kind === 'measuring' ? workspaceMode.pointInputs : {};
-  const measurementError =
-    workspaceMode.kind === 'measuring' && workspaceMode.error
-      ? translateUi('editor:placementWorkflowPreview.measurementInvalid')
-      : '';
   const groupAreaEditing = workspaceMode.kind === 'group-area-edit';
   const [expandedCanvas, setExpandedCanvas] = useState(false);
   const [outlineHidden, setOutlineHidden] = useState(false);
@@ -676,12 +404,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     url.searchParams.delete('chooseMethods');
     window.history.replaceState(window.history.state, '', url);
   }, []);
-  const [methodErrors, setMethodErrors] = useState<Record<string, string>>({});
-  const [methodQuery, setMethodQuery] = useState('');
-  const [methodFilter, setMethodFilter] = useState('all');
   const [expandedMethodIds, setExpandedMethodIds] = useState<string[]>([]);
-  const [draggingItem, setDraggingItem] = useState<OutlineItem | null>(null);
-  const [dropTarget, setDropTarget] = useState<OutlineDropTarget | null>(null);
   const [notice, setNotice] = useState<PlacementNotice>(
     invalidMethodReturn ? { kind: 'message', reason: 'invalid-method-return' } : null,
   );
@@ -692,11 +415,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const noticeText = placementNoticeText(notice, product, translateUi, adapter.kind === 'production');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const addingView = photoPicker.status === 'editing';
-  const replacingImage = addingView && photoPicker.intent === 'replace-view';
-  const choosingSingleImage = addingView && photoPicker.intent !== 'add-views';
   const variantImageTargets =
     addingView && photoPicker.intent === 'assign-variant-groups' ? photoPicker.groupKeys : null;
-  const imageSelectionReady = addingView && photoPicker.selectionReady;
   const imageProcessing = addingView && photoPicker.processing;
   const [activePhotoGroup, setActivePhotoGroupState] = useState<string | null>(initialEditorSelection.appearanceKey);
   selections.current.set(product, { viewId, selectedId, appearanceKey: activePhotoGroup });
@@ -751,10 +471,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   const [pickerImages, setPickerImages] = useState(initial.images);
   const [interactionRevision, setInteractionRevision] = useState(0);
-  const viewImages = addingView && photoPicker.intent === 'add-views' ? photoPicker.imageIds : [];
-  const viewImage = addingView && photoPicker.intent !== 'add-views' ? (photoPicker.imageIds[0] ?? '') : '';
   const main = useRef<HTMLDivElement>(null);
-  const pointerSort = useRef<PointerSortSession | null>(null);
   const view = product.views.find((item) => item.id === viewId) ?? product.views[0];
   const placement = view?.placements.find((item) => item.id === selectedId);
   const logoLater = logoLaterSetting(adapter.logoLaterAllowed ?? null, !!placement?.logoLaterAllowed);
@@ -767,8 +484,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     planLink.current?.focus();
   });
   const photoGroups = getVariantPhotoGroups(product);
-  const photoTargetGroups = photoGroups.filter((group) => variantImageTargets?.includes(group.key));
-  const photoTargetVariantCount = photoTargetGroups.reduce((sum, group) => sum + group.variantIds.length, 0);
   const nextPhotoTarget =
     variantImageTargets?.length === 1 && view
       ? nextUnassignedPhotoGroup(product, view.id, variantImageTargets[0] ?? '')
@@ -837,15 +552,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     for (const claim of claimedPhotoSubmissions.current)
       if (claim.startsWith(`${sessionId}:`)) claimedPhotoSubmissions.current.delete(claim);
     dispatchPhotoPicker({ type: 'closed', sessionId });
-  }
-  function recordPickerSelection(sessionId: string, pickerRevision: number, imageIds: string[]) {
-    dispatchPhotoPicker({ type: 'selection-changed', sessionId, pickerRevision, imageIds });
-  }
-  function recordPickerReadiness(sessionId: string, pickerRevision: number, ready: boolean, imageIds: string[]) {
-    dispatchPhotoPicker({ type: 'selection-ready', sessionId, pickerRevision, imageIds, ready });
-  }
-  function recordPickerProcessing(sessionId: string, pickerRevision: number, processing: boolean) {
-    dispatchPhotoPicker({ type: 'processing-changed', sessionId, pickerRevision, processing });
   }
   function recordPickerUpload(sessionId: string, pickerRevision: number, image: PlacementProduct['images'][number]) {
     if (
@@ -1076,7 +782,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     canvasView?.calibration && calibrationMatchesImage(canvasView.calibration, canvasView)
       ? canvasView.calibration
       : null;
-  const estimatedSize = calibration && placement ? approximatePlacementDimensions(calibration, placement.rect) : null;
   function cancelCalibration() {
     if (workspaceMode.kind === 'measuring') dispatchWorkspace({ type: 'mode-canceled' });
   }
@@ -1101,22 +806,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         : 'editor:placementWorkflowPreview.status.draftChanges'
       : 'editor:placementWorkflowPreview.status.draft',
   );
-  const publishViewCount = publishReview?.product.views.length ?? 0;
-  const publishPlacementCount =
-    publishReview?.product.views.reduce((sum, item) => sum + item.placements.length, 0) ?? 0;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const outlineSearch = outlineQuery.trim().toLocaleLowerCase(formatLocale);
   const returnTo = productEditorReturnPath(new URLSearchParams(location.search).get('returnTo'));
-  const methodPlacement = methodDraft ?? placement;
-  const enabledMethods = product.methods.filter((method) => placement?.methodIds.includes(method.id));
   const movementNeedsReview = !!(
     placement?.movementRect && !movementRectContainsPlacementRect(placement.movementRect, placement.rect)
-  );
-  const visibleMethods = product.methods.filter(
-    (method) =>
-      (methodFilter !== 'enabled' || methodPlacement?.methodIds.includes(method.id)) &&
-      method.name.toLocaleLowerCase(formatLocale).includes(methodQuery.trim().toLocaleLowerCase(formatLocale)),
   );
   const count = product.views.reduce((sum, item) => sum + item.placements.length, 0);
   const outlineItems = product.views.flatMap((item) => {
@@ -1145,14 +840,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   function rename(nextView: EditorView, id: string | null) {
     if (select(nextView, id, true)) focusName();
-  }
-  function locateOutlineItem(base: PlacementProduct, item: OutlineItem) {
-    const targetViewId = item.kind === 'view' ? item.id : item.viewId;
-    const targetView = base.views.find((candidate) => candidate.id === targetViewId);
-    if (!targetView) return null;
-    if (item.kind === 'view') return { view: targetView, placement: null };
-    const targetPlacement = targetView.placements.find((candidate) => candidate.id === item.id);
-    return targetPlacement ? { view: targetView, placement: targetPlacement } : null;
   }
   function duplicatePlacementItem(item: PlacementOutlineItem) {
     const base = prepareSelectionChange();
@@ -1205,26 +892,17 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (!base || !locateOutlineItem(base, item)) return;
     dispatchDialog({ type: 'remove-requested', id: uid(), target: item, origin });
   }
-  function clearDragStateForViews(viewIds: readonly string[]) {
-    const collapsed = new Set(viewIds);
-    const belongsToView = (candidate: OutlineItem) =>
-      candidate.kind === 'view' ? collapsed.has(candidate.id) : collapsed.has(candidate.viewId);
-    const session = pointerSort.current;
-    if (session && belongsToView(session.item)) cancelPointerSort();
-    setDraggingItem((current) => (current && belongsToView(current) ? null : current));
-    setDropTarget((current) => (current && belongsToView(current.item) ? null : current));
-  }
   function collapseOtherViews() {
     const expanded = view ? [view.id] : [];
     setExpandedViews(expanded);
-    clearDragStateForViews(expandedViews.filter((id) => !expanded.includes(id)));
+    outlineSort.cancelForViews(expandedViews.filter((id) => !expanded.includes(id)));
   }
   function toggleViewExpansion(item: EditorView) {
     const collapsing = expandedViews.includes(item.id);
     setExpandedViews((current) =>
       collapsing ? current.filter((id) => id !== item.id) : current.includes(item.id) ? current : [...current, item.id],
     );
-    if (collapsing) clearDragStateForViews([item.id]);
+    if (collapsing) outlineSort.cancelForViews([item.id]);
   }
   function moveOutlineItem(item: OutlineItem, direction: -1 | 1) {
     const base = prepareSelectionChange();
@@ -1334,19 +1012,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         requestAnimationFrame(() => main.current?.querySelector<HTMLElement>('[data-outline-add-view]')?.focus()),
       );
   }
-  function sameOutlineItem(first: OutlineItem, second: OutlineItem) {
-    return first.kind === second.kind && first.id === second.id;
-  }
-  function canDrop(source: OutlineItem, target: OutlineItem) {
-    return (
-      !outlineSearch &&
-      !sameOutlineItem(source, target) &&
-      source.kind === target.kind &&
-      (source.kind !== 'placement' || (target.kind === 'placement' && source.viewId === target.viewId))
-    );
-  }
   function reorderOutline(source: OutlineItem, target: OutlineItem, edge: 'before' | 'after') {
-    if (!canDrop(source, target)) return;
     const base = prepareSelectionChange();
     const located = base && locateOutlineItem(base, source);
     if (!base || !located || !locateOutlineItem(base, target)) return;
@@ -1444,189 +1110,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       </div>
     );
   }
-  function createSortGhost(session: PointerSortSession) {
-    const clone = session.row.cloneNode(true) as HTMLElement;
-    clone.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after');
-    clone.removeAttribute('id');
-    const identityAttributes = [
-      'data-outline-select-view-id',
-      'data-outline-select-placement-id',
-      'data-outline-remove-view-id',
-      'data-outline-remove-placement-id',
-      'data-outline-sort-kind',
-      'data-outline-sort-id',
-      'data-outline-sort-view-id',
-      'data-placement-row-more',
-    ];
-    identityAttributes.forEach((attribute) => {
-      clone.removeAttribute(attribute);
-    });
-    const sourceIdentitySelector =
-      '[data-outline-select-view-id], [data-outline-select-placement-id], [data-outline-remove-view-id], [data-outline-remove-placement-id], [data-outline-sort-kind], [data-outline-sort-id], [data-outline-sort-view-id], [data-placement-row-more]';
-    clone.querySelectorAll(sourceIdentitySelector).forEach((element) => {
-      identityAttributes.forEach((attribute) => {
-        element.removeAttribute(attribute);
-      });
-    });
-    clone.querySelectorAll('[id]').forEach((element) => {
-      element.removeAttribute('id');
-    });
-    clone.querySelector('.placement-drag-handle')?.remove();
-    clone.querySelector('s-menu')?.remove();
-    const actions = clone.querySelector<HTMLElement>('.placement-outline-actions');
-    if (actions) actions.style.opacity = '1';
-    const wrapper = document.createElement('div');
-    wrapper.className = 'placement-workflow placement-sort-ghost';
-    wrapper.setAttribute('aria-hidden', 'true');
-    wrapper.inert = true;
-    wrapper.style.width = `${session.row.getBoundingClientRect().width}px`;
-    wrapper.style.height = `${session.row.getBoundingClientRect().height}px`;
-    wrapper.style.left = `${session.row.getBoundingClientRect().left}px`;
-    wrapper.style.top = `${session.lastY - session.grabOffsetY}px`;
-    clone.style.width = '100%';
-    clone.style.margin = '0';
-    wrapper.append(clone);
-    document.body.append(wrapper);
-    return wrapper;
-  }
-  function updatePointerDropTarget(session: PointerSortSession) {
-    const element = document.elementFromPoint(session.lastX, session.lastY);
-    const row = element?.closest<HTMLElement>('[data-outline-sort-kind]');
-    const kind = row?.dataset.outlineSortKind;
-    const id = row?.dataset.outlineSortId;
-    const viewId = row?.dataset.outlineSortViewId;
-    if (!row || !id || (kind !== 'view' && kind !== 'placement')) {
-      session.target = null;
-      setDropTarget(null);
-      return;
-    }
-    const target: OutlineItem = kind === 'view' ? { kind, id } : { kind, id, viewId: viewId ?? '' };
-    if (!canDrop(session.item, target)) {
-      session.target = null;
-      setDropTarget(null);
-      return;
-    }
-    const bounds = row.getBoundingClientRect();
-    const next = { item: target, edge: session.lastY > bounds.top + bounds.height / 2 ? 'after' : 'before' } as const;
-    if (session.target && sameOutlineItem(session.target.item, next.item) && session.target.edge === next.edge) return;
-    session.target = next;
-    setDropTarget(next);
-  }
-  function autoScrollPointerSort() {
-    const session = pointerSort.current;
-    const container = session?.scrollContainer;
-    if (!session?.ghost || !container) return;
-    const bounds = session.scrollsDocument
-      ? { top: 0, bottom: window.innerHeight, height: window.innerHeight }
-      : container.getBoundingClientRect();
-    const edge = Math.min(48, bounds.height / 3);
-    const distanceFromTop = session.lastY - bounds.top;
-    const distanceFromBottom = bounds.bottom - session.lastY;
-    const proximity = distanceFromTop < edge ? distanceFromTop : Math.min(distanceFromBottom, edge);
-    const direction = distanceFromTop < edge ? -1 : distanceFromBottom < edge ? 1 : 0;
-    if (!direction || proximity < 0) {
-      session.frame = null;
-      return;
-    }
-    const amount = Math.max(1, Math.ceil(14 * (1 - proximity / edge)));
-    const previous = container.scrollTop;
-    container.scrollTop += direction * amount;
-    if (container.scrollTop === previous) {
-      session.frame = null;
-      return;
-    }
-    updatePointerDropTarget(session);
-    session.frame = requestAnimationFrame(autoScrollPointerSort);
-  }
-  function requestPointerAutoScroll(session: PointerSortSession) {
-    if (session.frame === null) session.frame = requestAnimationFrame(autoScrollPointerSort);
-  }
-  function clearPointerSort() {
-    const session = pointerSort.current;
-    pointerSort.current = null;
-    if (!session) return;
-    if (session.frame !== null) cancelAnimationFrame(session.frame);
-    session.ghost?.remove();
-    if (session.handle.hasPointerCapture(session.pointerId)) {
-      try {
-        session.handle.releasePointerCapture(session.pointerId);
-      } catch {
-        // The browser may already have released capture during cancellation.
-      }
-    }
-    setDraggingItem(null);
-    setDropTarget(null);
-  }
-  function cancelPointerSort() {
-    clearPointerSort();
-  }
-  function finishPointerSort(commit: boolean) {
-    const session = pointerSort.current;
-    if (!session) return;
-    const source = session.item;
-    const target = session.target;
-    const shouldReorder = commit && !!session.ghost && !!target;
-    clearPointerSort();
-    if (shouldReorder && target) reorderOutline(source, target.item, target.edge);
-  }
-  function pointerSortStart(event: PointerEvent, item: OutlineItem) {
-    if (outlineSearch || event.button !== 0 || pointerSort.current) return;
-    const handle = event.currentTarget;
-    if (!(handle instanceof HTMLButtonElement)) return;
-    const row = handle.closest<HTMLElement>('[data-outline-sort-kind]');
-    if (!row) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const bounds = row.getBoundingClientRect();
-    const outlineBody = main.current?.querySelector<HTMLElement>('.placement-outline-body') ?? null;
-    const scrollsDocument = !outlineBody || getComputedStyle(outlineBody).overflowY === 'visible';
-    const session: PointerSortSession = {
-      pointerId: event.pointerId,
-      item,
-      handle,
-      row,
-      scrollContainer: scrollsDocument ? (document.scrollingElement as HTMLElement | null) : outlineBody,
-      scrollsDocument,
-      startX: event.clientX,
-      startY: event.clientY,
-      lastX: event.clientX,
-      lastY: event.clientY,
-      grabOffsetY: event.clientY - bounds.top,
-      ghost: null,
-      target: null,
-      frame: null,
-    };
-    pointerSort.current = session;
-    handle.focus({ preventScroll: true });
-    try {
-      handle.setPointerCapture(event.pointerId);
-    } catch {
-      pointerSort.current = null;
-    }
-  }
-  function pointerSortMove(event: PointerEvent) {
-    const session = pointerSort.current;
-    if (!session || session.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    session.lastX = event.clientX;
-    session.lastY = event.clientY;
-    if (!session.ghost && Math.hypot(event.clientX - session.startX, event.clientY - session.startY) >= 5) {
-      session.ghost = createSortGhost(session);
-      setDraggingItem(session.item);
-    }
-    if (!session.ghost) return;
-    session.ghost.style.top = `${session.lastY - session.grabOffsetY}px`;
-    updatePointerDropTarget(session);
-    requestPointerAutoScroll(session);
-  }
-  function pointerSortEnd(event: PointerEvent) {
-    const session = pointerSort.current;
-    if (!session || session.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    finishPointerSort(true);
-  }
   function dragHandle(item: OutlineItem, label: string) {
     return (
       <button
@@ -1635,18 +1118,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         disabled={!!outlineSearch}
         aria-label={translateUi('editor:placementWorkflowPreview.reorderNamedItem', { itemName: label })}
         title={translateUi('editor:placementWorkflowPreview.dragToReorderUseArrowKeysToMoveUpOrDown')}
-        onPointerDown={(event) => pointerSortStart(event, item)}
-        onPointerMove={pointerSortMove}
-        onPointerUp={pointerSortEnd}
-        onPointerCancel={() => finishPointerSort(false)}
-        onLostPointerCapture={() => finishPointerSort(false)}
+        onPointerDown={(event) => outlineSort.start(event, item)}
+        onPointerMove={outlineSort.move}
+        onPointerUp={outlineSort.end}
+        onPointerCancel={() => outlineSort.finish(false)}
+        onLostPointerCapture={() => outlineSort.finish(false)}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && pointerSort.current) {
-            event.preventDefault();
-            event.stopPropagation();
-            cancelPointerSort();
-            return;
-          }
           if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
           event.preventDefault();
           const direction = event.key === 'ArrowUp' ? -1 : 1;
@@ -1677,12 +1154,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       </button>
     );
   }
-  function dropClass(item: OutlineItem) {
-    return dropTarget && sameOutlineItem(dropTarget.item, item) ? ` is-drop-${dropTarget.edge}` : '';
-  }
-  function draggingClass(item: OutlineItem) {
-    return draggingItem && sameOutlineItem(draggingItem, item) ? ' is-dragging' : '';
-  }
   function openViewDialog(replace = false) {
     const imageId = replace ? product.images.find((image) => image.url === view?.imageUrl)?.id : undefined;
     if (!startPhotoPicker(replace ? 'replace-view' : 'add-views', [], imageId ? [imageId] : [])) return;
@@ -1695,22 +1166,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     return () => query.removeEventListener('change', update);
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !pointerSort.current) return;
-      event.preventDefault();
-      event.stopPropagation();
-      cancelPointerSort();
-    };
-    const onBlur = () => cancelPointerSort();
-    document.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('blur', onBlur);
-      cancelPointerSort();
-    };
-  }, []);
+  const outlineSort = useOutlineSort({ disabled: !!outlineSearch, onReorder: reorderOutline });
 
   useEffect(() => {
     document.documentElement.dataset.adminContentReady = 'true';
@@ -1827,19 +1283,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (adapter.setupCopyAllowed === false) return;
     const candidate = prepareSelectionChange();
     if (!candidate) return;
-    const problems: Record<string, PlacementValidationError> = validatePlacementProduct(candidate);
-    const blocking = Object.fromEntries(
-      Object.entries(problems).filter(
-        ([key]) =>
-          !key.endsWith('.widthCm') &&
-          !key.endsWith('.heightCm') &&
-          key !== 'views' &&
-          !key.endsWith('.placements') &&
-          !key.endsWith('.methods') &&
-          !key.endsWith('.sizes') &&
-          !key.endsWith('.unavailable'),
-      ),
-    );
+    const blocking = draftSaveProblems(candidate);
     if (Object.keys(blocking).length) {
       setErrors(blocking);
       setNotice({ kind: 'message', reason: 'copy-validation-failed' });
@@ -1891,12 +1335,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       imageUrl: view.imageUrl,
       imageWidth: view.imageWidth,
       imageHeight: view.imageHeight,
-      ...measurementLine,
-      distanceCm: decimalOrNaN(measurementDistance),
+      ...workspaceMode.line,
+      distanceCm: decimalOrNaN(workspaceMode.distance),
     });
     if (
       !parsed.success ||
-      Object.values(measurementPointInputs).some(
+      Object.values(workspaceMode.pointInputs).some(
         (value) => typeof value !== 'string' || parseDecimalNumber(value) === null,
       )
     ) {
@@ -1911,180 +1355,16 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     endHistoryGroup();
     dispatchWorkspace({ type: 'measurement-committed', viewId: view.id, imageUrl: view.imageUrl });
   }
-  function renderMeasurementControls() {
-    if (!calibrationEditing || (!measurementLine && !measurementCoordinates)) return null;
-    return (
-      <section
-        class="placement-calibration-form placement-measure-controls"
-        aria-label={translateUi('editor:placementWorkflowPreview.imageMeasurement')}
-      >
-        <div class="placement-measure-heading">
-          <div>
-            <s-text type="strong">{translateUi('editor:placementWorkflowPreview.measureImage')}</s-text>
-          </div>
-          <div class="placement-measure-actions">
-            <s-button
-              variant="tertiary"
-              icon="x"
-              accessibilityLabel={translateUi('editor:placementWorkflowPreview.cancel')}
-              onClick={cancelCalibration}
-            />
-          </div>
-        </div>
-        <form
-          class="placement-measure-field-row"
-          onSubmit={(event) => {
-            event.preventDefault();
-            applyMeasurement();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.isComposing) {
-              event.preventDefault();
-              applyMeasurement();
-            }
-          }}
-        >
-          <div>
-            <DecimalField
-              label={translateUi('editor:placementWorkflowPreview.knownLength')}
-              name="reference-length"
-              suffix="cm"
-              value={measurementDistance}
-              error={measurementError}
-              onValue={(value) => dispatchWorkspace({ type: 'measurement-distance-changed', value })}
-            />
-          </div>
-          <div>
-            <s-button variant="primary" disabled={!measurementLine} onClick={applyMeasurement}>
-              {translateUi('editor:placementWorkflowPreview.apply')}
-            </s-button>
-          </div>
-        </form>
-        <details
-          class="placement-details"
-          open={measurementCoordinates}
-          onToggle={(event) =>
-            dispatchWorkspace({ type: 'measurement-coordinates-toggled', open: event.currentTarget.open })
-          }
-        >
-          <summary>{translateUi('editor:placementWorkflowPreview.enterPointCoordinates')}</summary>
-          <div class="placement-fields-grid">
-            {(['a', 'b'] as const).flatMap((point) =>
-              (['x', 'y'] as const).map((axis) => (
-                <DecimalField
-                  key={`${point}-${axis}`}
-                  name={`measurement-${point}-${axis}`}
-                  label={translateUi('editor:placementWorkflowPreview.pointCoordinate', {
-                    point: point.toUpperCase(),
-                    axis: axis.toUpperCase(),
-                  })}
-                  suffix="%"
-                  value={
-                    measurementPointInputs[`${point}-${axis}`] ??
-                    (measurementLine ? String(Math.round(measurementLine[point][axis] * 1000) / 10) : '')
-                  }
-                  onValue={(value) =>
-                    dispatchWorkspace({
-                      type: 'measurement-point-changed',
-                      point,
-                      axis,
-                      value,
-                    })
-                  }
-                />
-              )),
-            )}
-          </div>
-        </details>
-
-        <div class="placement-measure-footer">
-          {calibration && (
-            <s-button
-              variant="tertiary"
-              onClick={() => {
-                endHistoryGroup();
-                patchView({ calibration: undefined });
-                endHistoryGroup();
-                cancelCalibration();
-              }}
-            >
-              {translateUi('editor:placementWorkflowPreview.clearMeasurement')}
-            </s-button>
-          )}
-          {measurementLine && (
-            <s-button variant="tertiary" onClick={() => dispatchWorkspace({ type: 'measurement-redraw-requested' })}>
-              {translateUi('editor:placementWorkflowPreview.redrawLine')}
-            </s-button>
-          )}
-        </div>
-      </section>
-    );
-  }
-  function renderImageScale() {
-    if (!calibration || !view) return null;
-    return (
-      <div class="placement-image-scale">
-        <div class="placement-estimate-row">
-          <s-text>
-            {estimatedSize
-              ? translateUi('editor:placementWorkflowPreview.estimatedSize', {
-                  width: new Intl.NumberFormat(formatLocale, {
-                    minimumFractionDigits: 1,
-                    maximumFractionDigits: 1,
-                  }).format(estimatedSize.widthCm),
-                  height: new Intl.NumberFormat(formatLocale, {
-                    minimumFractionDigits: 1,
-                    maximumFractionDigits: 1,
-                  }).format(estimatedSize.heightCm),
-                })
-              : translateUi('editor:placementWorkflowPreview.imageMeasured')}
-          </s-text>
-          <s-button
-            variant="tertiary"
-            icon="info"
-            accessibilityLabel={translateUi('editor:placementWorkflowPreview.aboutEstimatedDimensions')}
-            commandFor="placement-estimate-info"
-          />
-        </div>
-        <div class="placement-control-overlays">
-          <s-popover id="placement-estimate-info" inlineSize="280px">
-            <s-box padding="base">
-              <s-stack gap="small">
-                <s-text type="strong">
-                  {translateUi('editor:placementWorkflowPreview.basedOnYourImageMeasurement')}
-                </s-text>
-                <s-paragraph>
-                  {translateUi('editor:placementWorkflowPreview.measurementExplanation', {
-                    imageName: view.name || translateUi('editor:placementWorkflowPreview.selectedImage'),
-                    distance: new Intl.NumberFormat(formatLocale, { maximumFractionDigits: 2 }).format(
-                      calibration.distanceCm,
-                    ),
-                  })}{' '}
-                  {estimatedSize && translateUi('editor:placementWorkflowPreview.estimatedAreaExplanation')}
-                </s-paragraph>
-                <s-paragraph>
-                  {translateUi(
-                    'editor:placementWorkflowPreview.photoPerspectiveAndFabricCanAffectTheEstimateCheckDimensionsBeforeProduction',
-                  )}
-                </s-paragraph>
-              </s-stack>
-            </s-box>
-          </s-popover>
-        </div>
-      </div>
-    );
-  }
-  function patchMethodSettings(change: Partial<Pick<EditorPlacement, 'methodIds' | 'sizes'>>) {
-    if (methodDraft) return;
-    patchPlacement(change);
+  function clearMeasurement() {
+    endHistoryGroup();
+    patchView({ calibration: undefined });
+    endHistoryGroup();
+    cancelCalibration();
   }
   function openMethodEditor(methodId?: string) {
     if (!placement || !prepareSelectionChange()) return;
     endHistoryGroup();
-    setMethodQuery('');
-    setMethodFilter('all');
     setExpandedMethodIds([]);
-    setMethodErrors({});
     dispatchDialog({
       type: 'method-manager-opened',
       id: uid(),
@@ -2094,181 +1374,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       ...(methodId ? { initialMethodId: methodId } : {}),
       draft: structuredClone({ methodIds: placement.methodIds, sizes: placement.sizes }),
     });
-  }
-  function renderMethodSettings() {
-    if (!methodPlacement) return null;
-    return (
-      <>
-        {product.methods.length > 6 && (
-          <div class="placement-method-editor-controls">
-            <s-search-field
-              label={translateUi('editor:placementWorkflowPreview.searchDecorationMethods')}
-              labelAccessibilityVisibility="exclusive"
-              placeholder={translateUi('editor:placementWorkflowPreview.searchMethods')}
-              value={methodQuery}
-              onInput={(event) => setMethodQuery(event.currentTarget.value)}
-            />
-            <s-select
-              label={translateUi('editor:placementWorkflowPreview.showMethods')}
-              labelAccessibilityVisibility="exclusive"
-              name="placement-method-filter"
-              value={methodFilter}
-              onChange={(event) => setMethodFilter(event.currentTarget.value)}
-            >
-              <s-option value="all">
-                {translateUi('editor:placementWorkflowPreview.allMethodsCount', {
-                  formattedCount: new Intl.NumberFormat(formatLocale).format(product.methods.length),
-                })}
-              </s-option>
-              <s-option value="enabled">
-                {translateUi('editor:placementWorkflowPreview.enabledMethodsCount', {
-                  formattedCount: new Intl.NumberFormat(formatLocale).format(methodPlacement.methodIds.length),
-                })}
-              </s-option>
-            </s-select>
-          </div>
-        )}
-        {product.methods.length > 6 && (
-          <div class="placement-method-table-heading" aria-hidden="true">
-            <span>{translateUi('editor:placementWorkflowPreview.method')}</span>
-            <span>{translateUi('editor:placementWorkflowPreview.perItem')}</span>
-          </div>
-        )}
-        <div class="placement-method-editor-results">
-          <div
-            class={`placement-method-list ${product.methods.length > 6 ? 'is-large' : ''} ${methodPlacement.sizes.length > 6 ? 'has-many-sizes' : ''}`}
-          >
-            {visibleMethods.map((method) => (
-              <fieldset
-                class={`placement-method ${method.pricing === 'product' ? 'is-product-method' : ''}`}
-                aria-label={method.name}
-                key={method.id}
-              >
-                <s-checkbox
-                  label={method.name}
-                  checked={methodPlacement.methodIds.includes(method.id)}
-                  onChange={(event) =>
-                    patchMethodSettings({
-                      methodIds: event.currentTarget.checked
-                        ? [...methodPlacement.methodIds, method.id]
-                        : methodPlacement.methodIds.filter((id) => id !== method.id),
-                    })
-                  }
-                />
-                {method.pricing === 'fixed' ? (
-                  <div class="placement-method-price">
-                    <s-text color="subdued">{translateUi('editor:placementWorkflowPreview.perLocationPerItem')}</s-text>
-                    <s-button
-                      variant="tertiary"
-                      icon="edit"
-                      accessibilityLabel={translateUi('editor:placementWorkflowPreview.editMethodPrice', {
-                        methodName: method.name,
-                      })}
-                      disabled={!methodPlacement.methodIds.includes(method.id)}
-                      onClick={() => openMethodEditor(method.id)}
-                    >
-                      {(() => {
-                        const price = parsePrice(method.amount);
-                        return price.kind === 'valid'
-                          ? formatPrice(price.minor, formatLocale, adapter.currency)
-                          : translateUi('editor:placementWorkflowPreview.priceUnavailable');
-                      })()}
-                    </s-button>
-                  </div>
-                ) : methodPlacement.methodIds.includes(method.id) ? (
-                  <details
-                    class="placement-method-size-prices"
-                    open={
-                      (product.methods.length <= 6 && methodPlacement.sizes.length <= 6) ||
-                      expandedMethodIds.includes(method.id)
-                    }
-                    onToggle={(event) => {
-                      const open = event.currentTarget.open;
-                      setExpandedMethodIds((current) =>
-                        open
-                          ? current.includes(method.id)
-                            ? current
-                            : [...current, method.id]
-                          : current.filter((id) => id !== method.id),
-                      );
-                    }}
-                  >
-                    <summary>{translateUi('editor:placementWorkflowPreview.sizePrices')}</summary>
-                    <div class="placement-method-prices">
-                      {methodPlacement.sizes.map((size) => (
-                        <div class="placement-price-row" key={size.id}>
-                          <span>{size.name || translateUi('editor:placementWorkflowPreview.unnamedSize')}</span>
-                          {/* Polaris money and number fields are number inputs, which discard a typed comma. */}
-                          <DecimalField
-                            kind="price"
-                            label={translateUi('editor:placementWorkflowPreview.priceForSize', {
-                              sizeName: size.name || translateUi('editor:placementWorkflowPreview.unnamedSize'),
-                            })}
-                            labelAccessibilityVisibility="exclusive"
-                            prefix={currencyPrefix(adapter.currency)}
-                            value={size.prices[method.id] ?? ''}
-                            placeholder={translateUi('editor:placementWorkflowPreview.notOffered')}
-                            error={
-                              methodErrors[`${size.id}:${method.id}`] ??
-                              fieldError(`sizes.${size.id}.prices.${method.id}`)
-                            }
-                            data-field-invalid={!!fieldError(`sizes.${size.id}.prices.${method.id}`)}
-                            data-method-invalid={!!methodErrors[`${size.id}:${method.id}`]}
-                            onValue={(text) => {
-                              if (!placement) return;
-                              adapter.priceEdited?.(placement.id, size.id, method.id, text);
-                              patchMethodSettings({
-                                sizes: methodPlacement.sizes.map((entry) =>
-                                  entry.id === size.id
-                                    ? {
-                                        ...entry,
-                                        prices: { ...entry.prices, [method.id]: text },
-                                      }
-                                    : entry,
-                                ),
-                              });
-                            }}
-                          />
-                        </div>
-                      ))}
-                      <s-text color="subdued">
-                        {translateUi(
-                          'editor:placementWorkflowPreview.perItemAtThisPlacementLeaveBlankToExcludeASizeEnter0ForFree',
-                        )}
-                      </s-text>
-                    </div>
-                  </details>
-                ) : (
-                  <span class="placement-method-type">
-                    <s-text color="subdued">
-                      {translateUi(
-                        product.methods.length <= 6
-                          ? 'editor:placementWorkflowPreview.setPricesForEachSize'
-                          : 'editor:placementWorkflowPreview.perSize',
-                      )}
-                    </s-text>
-                  </span>
-                )}
-              </fieldset>
-            ))}
-          </div>
-          {product.methods.length > 6 && !visibleMethods.length && (
-            <s-paragraph>
-              {translateUi('editor:placementWorkflowPreview.noMethodsMatchFilters')}{' '}
-              <s-button
-                variant="tertiary"
-                onClick={() => {
-                  setMethodQuery('');
-                  setMethodFilter('all');
-                }}
-              >
-                {translateUi('editor:placementWorkflowPreview.showAllMethods')}
-              </s-button>
-            </s-paragraph>
-          )}
-        </div>
-      </>
-    );
   }
   /** The product with the typed, not yet committed area value, on the area being edited (shared or per appearance). */
   function geometryInputCandidate(input: NonNullable<typeof geometryInput>, typed: number): PlacementProduct | null {
@@ -2324,7 +1429,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       current?.kind === 'message' && current.reason === 'invalid-method-return' ? null : current,
     );
     if (id === null) exitSizePreview();
-    setMethodQuery('');
     cancelDrawingTask();
     if (openSettings) {
       setPanel('settings');
@@ -2405,20 +1509,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       // The value was refused for this appearance and the notice says why: don't save without it.
       if (candidate === product) return false;
     }
-    const problems: Record<string, PlacementValidationError> = validatePlacementProduct(candidate);
-    // Incomplete setup is a valid draft. Input errors such as invalid dimensions still block saving.
-    const blocking = Object.fromEntries(
-      Object.entries(problems).filter(
-        ([key]) =>
-          !key.endsWith('.widthCm') &&
-          !key.endsWith('.heightCm') &&
-          key !== 'views' &&
-          !key.endsWith('.placements') &&
-          !key.endsWith('.methods') &&
-          !key.endsWith('.sizes') &&
-          !key.endsWith('.unavailable'),
-      ),
-    );
+    const blocking = draftSaveProblems(candidate);
     if (Object.keys(blocking).length) {
       setErrors(blocking);
       setNotice({ kind: 'message', reason: 'invalid-setup' });
@@ -2582,53 +1673,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setErrors({});
     dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
     setNotice({ kind: 'message', reason: 'publish-succeeded' });
-  }
-  function publicationIssueAction(issue: PlacementPublicationIssue): string {
-    const { key } = issue;
-    if (key.endsWith('.calibration')) return translateUi('editor:placementWorkflowPreview.realCalibrateImage');
-    if (key.endsWith('.review')) return translateUi('editor:placementWorkflowPreview.realReviewMethods');
-    if (key.endsWith('.placements'))
-      return translateUi('editor:placementWorkflowPreview.publicationActions.addPlacement');
-    if (key.endsWith('.imageUrl')) return translateUi('editor:placementWorkflowPreview.publicationActions.chooseImage');
-    if (key.endsWith('.alignment'))
-      return translateUi('editor:placementWorkflowPreview.publicationActions.reviewAlignment');
-    if (key.endsWith('.movementRect'))
-      return translateUi('editor:placementWorkflowPreview.publicationActions.setMovementArea');
-    if (key.endsWith('.prices')) return translateUi('editor:placementWorkflowPreview.publicationActions.addPrice');
-    if (key.includes('.prices.')) return translateUi('editor:placementWorkflowPreview.publicationActions.reviewPrices');
-    if (key.endsWith('.methods'))
-      return translateUi(
-        product.methods.length
-          ? 'editor:placementWorkflowPreview.publicationActions.manageMethods'
-          : 'editor:placementWorkflowPreview.publicationActions.chooseMethods',
-      );
-    if (key.endsWith('.sizes')) return translateUi('editor:placementWorkflowPreview.publicationActions.addSize');
-    if (key.includes('.sizes.'))
-      return translateUi(
-        key.endsWith('.name')
-          ? 'editor:placementWorkflowPreview.publicationActions.editSizeName'
-          : key.endsWith('.widthPercent') || key.endsWith('.heightPercent')
-            ? 'editor:placementWorkflowPreview.publicationActions.editSizeFactor'
-            : 'editor:placementWorkflowPreview.publicationActions.reviewSize',
-      );
-    if (key.startsWith('methods.'))
-      return translateUi('editor:placementWorkflowPreview.publicationActions.reviewMethod');
-    if (key.endsWith('.rect'))
-      return translateUi('editor:placementWorkflowPreview.publicationActions.reviewArtworkArea');
-    if (key.endsWith('.name'))
-      return translateUi(
-        issue.placementId
-          ? 'editor:placementWorkflowPreview.publicationActions.editPlacementName'
-          : 'editor:placementWorkflowPreview.publicationActions.editViewName',
-      );
-    if (key === 'title') return translateUi('editor:placementWorkflowPreview.publicationActions.reviewProductName');
-    return translateUi(
-      issue.placementId
-        ? 'editor:placementWorkflowPreview.publicationActions.reviewPlacement'
-        : issue.viewId
-          ? 'editor:placementWorkflowPreview.publicationActions.reviewView'
-          : 'editor:placementWorkflowPreview.publicationActions.reviewSetup',
-    );
   }
   function reviewPublishIssue(issue: PlacementPublicationIssue) {
     if (dialog.kind === 'publish') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
@@ -3160,7 +2204,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     })}
                     data-outline-sort-kind="view"
                     data-outline-sort-id={item.id}
-                    class={`placement-view-heading ${view?.id === item.id && !placement ? 'is-selected' : ''}${dropClass({ kind: 'view', id: item.id })}${draggingClass({ kind: 'view', id: item.id })}`}
+                    class={`placement-view-heading ${view?.id === item.id && !placement ? 'is-selected' : ''}${outlineSort.dropClass({ kind: 'view', id: item.id })}${outlineSort.draggingClass({ kind: 'view', id: item.id })}`}
                   >
                     <button
                       type="button"
@@ -3267,7 +2311,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                           data-outline-sort-kind="placement"
                           data-outline-sort-id={area.id}
                           data-outline-sort-view-id={item.id}
-                          class={`placement-row-shell${view?.id === item.id && selectedId === area.id ? ' is-selected' : ''}${dropClass({ kind: 'placement', id: area.id, viewId: item.id })}${draggingClass({ kind: 'placement', id: area.id, viewId: item.id })}`}
+                          class={`placement-row-shell${view?.id === item.id && selectedId === area.id ? ' is-selected' : ''}${outlineSort.dropClass({ kind: 'placement', id: area.id, viewId: item.id })}${outlineSort.draggingClass({ kind: 'placement', id: area.id, viewId: item.id })}`}
                           key={area.id}
                         >
                           <button
@@ -3672,7 +2716,18 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 drawTarget={drawingTarget === 'movement' ? 'movement' : 'artwork'}
                 measuring={calibrationEditing}
                 measurementLine={calibrationEditing ? measurementLine : null}
-                measurementControls={renderMeasurementControls()}
+                measurementControls={
+                  workspaceMode.kind === 'measuring' && (measurementLine || measurementCoordinates) ? (
+                    <PlacementMeasurementControls
+                      measurement={workspaceMode}
+                      calibrated={!!calibration}
+                      dispatch={dispatchWorkspace}
+                      onApply={applyMeasurement}
+                      onCancel={cancelCalibration}
+                      onClear={clearMeasurement}
+                    />
+                  ) : null
+                }
                 measurementCoordinates={measurementCoordinates}
                 onEnterMeasureCoordinates={() => {
                   dispatchWorkspace({ type: 'measurement-coordinates-toggled', open: true });
@@ -4011,7 +3066,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       />
                     ))}
                   </div>
-                  {renderImageScale()}
+                  {calibration && <PlacementImageScale view={view} calibration={calibration} placement={placement} />}
                   <s-divider />
                   <div data-placement-positioning>
                     <s-stack gap="base">
@@ -4122,228 +3177,30 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     </s-stack>
                   </div>
                 </section>
-                <section class="placement-property-section">
-                  <div class="placement-section-label">
-                    <s-heading>{translateUi('editor:placementWorkflowPreview.decorationSizes')}</s-heading>
-                  </div>
-                  <s-text color="subdued">
-                    {translateUi('editor:placementWorkflowPreview.maxArtworkSizeGuidance')}
-                  </s-text>
-                  <div class="placement-size-headings" aria-hidden="true">
-                    <span>{translateUi('editor:placementWorkflowPreview.sizeName')}</span>
-                    <span>{translateUi('editor:placementWorkflowPreview.scale')}</span>
-                  </div>
-                  {placement.sizes.map((size) => (
-                    <div class="placement-size-row" key={size.id}>
-                      <s-text-field
-                        label={translateUi('editor:placementWorkflowPreview.sizeName')}
-                        data-editor-name-field
-                        labelAccessibilityVisibility="exclusive"
-                        value={size.name}
-                        error={fieldError(`sizes.${size.id}.name`)}
-                        data-field-invalid={!!fieldError(`sizes.${size.id}.name`)}
-                        onInput={(event) =>
-                          patchPlacement({
-                            sizes: placement.sizes.map((entry) =>
-                              entry.id === size.id ? { ...entry, name: event.currentTarget.value } : entry,
-                            ),
-                          })
-                        }
-                      />
-                      <DecimalField
-                        label={translateUi(
-                          size.heightPercent !== undefined
-                            ? 'editor:placementWorkflowPreview.legacyWidthScale'
-                            : 'editor:placementWorkflowPreview.areaScale',
-                        )}
-                        labelAccessibilityVisibility="exclusive"
-                        value={size.widthPercent}
-                        error={fieldError(`sizes.${size.id}.widthPercent`)}
-                        data-field-invalid={!!fieldError(`sizes.${size.id}.widthPercent`)}
-                        onValue={(value) =>
-                          patchPlacement({
-                            sizes: placement.sizes.map((entry) =>
-                              entry.id === size.id ? { ...entry, widthPercent: value } : entry,
-                            ),
-                          })
-                        }
-                      />
-                      {size.heightPercent !== undefined && (
-                        <DecimalField
-                          label={translateUi('editor:placementWorkflowPreview.legacyHeightScale')}
-                          value={size.heightPercent}
-                          error={fieldError(`sizes.${size.id}.heightPercent`)}
-                          data-field-invalid={!!fieldError(`sizes.${size.id}.heightPercent`)}
-                          onValue={(value) =>
-                            patchPlacement({
-                              sizes: placement.sizes.map((entry) =>
-                                entry.id === size.id ? { ...entry, heightPercent: value } : entry,
-                              ),
-                            })
-                          }
-                        />
-                      )}
-                      <s-button
-                        icon="view"
-                        variant={preview && previewSize?.id === size.id ? 'secondary' : 'tertiary'}
-                        accessibilityLabel={translateUi(
-                          preview && previewSize?.id === size.id
-                            ? 'editor:placementWorkflowPreview.exitPreviewForSize'
-                            : 'editor:placementWorkflowPreview.previewSizeNamed',
-                          {
-                            sizeName: size.name || translateUi('editor:placementWorkflowPreview.unnamedSize'),
-                          },
-                        )}
-                        disabled={movementEditing || drawing || calibrationEditing}
-                        onClick={() => showSize(size.id)}
-                      />
-                      <s-button
-                        icon="delete"
-                        variant="tertiary"
-                        accessibilityLabel={translateUi('editor:placementWorkflowPreview.removeSizeNamed', {
-                          sizeName: size.name || translateUi('editor:placementWorkflowPreview.unnamedSize'),
-                        })}
-                        disabled={placement.sizes.length === 1}
-                        onClick={() =>
-                          patchPlacement({ sizes: placement.sizes.filter((entry) => entry.id !== size.id) })
-                        }
-                      />
-                    </div>
-                  ))}
-                  <s-button
-                    variant="tertiary"
-                    icon="plus"
-                    onClick={() =>
-                      patchPlacement({
-                        sizes: [
-                          ...placement.sizes,
-                          {
-                            id: uid(),
-                            name: nextItemName(
-                              translateUi('editor:placementWorkflowPreview.defaultNames.size'),
-                              placement.sizes.map((size) => size.name),
-                            ),
-                            widthPercent: defaultNewSizeScale(placement.sizes),
-                            prices: {},
-                          },
-                        ],
-                      })
-                    }
-                  >
-                    {translateUi('editor:placementWorkflowPreview.addSize')}
-                  </s-button>
-                </section>
-                <section class="placement-property-section" data-placement-methods>
-                  <div class="placement-section-label">
-                    <s-heading>{translateUi('editor:placementWorkflowPreview.decorationMethods')}</s-heading>
-                    <s-button
-                      variant="tertiary"
-                      accessibilityLabel={translateUi(
-                        product.methods.length
-                          ? 'editor:placementWorkflowPreview.manageMethods'
-                          : 'editor:placementWorkflowPreview.chooseMethods',
-                      )}
-                      onClick={() => openMethodEditor()}
-                    >
-                      {translateUi(
-                        product.methods.length
-                          ? 'editor:placementWorkflowPreview.manage'
-                          : 'editor:placementWorkflowPreview.chooseMethods',
-                      )}
-                    </s-button>
-                  </div>
-                  <s-text color="subdued">
-                    {translateUi(
-                      product.methods.length > 6
-                        ? 'editor:placementWorkflowPreview.pricesPerItemAtPlacement'
-                        : 'editor:placementWorkflowPreview.chooseCustomerOptionsForPlacement',
-                    )}
-                  </s-text>
-                  {!product.methods.length && (
-                    <s-paragraph>
-                      {translateUi(
-                        'editor:placementWorkflowPreview.noDecorationMethodsSelectedChooseAMethodFromYourLibraryToOfferThisPlacement',
-                      )}
-                    </s-paragraph>
-                  )}
-                  {product.methods.length > 6 ? (
-                    <div class="placement-method-summary">
-                      <s-stack direction="inline">
-                        <s-badge>
-                          {translateUi('editor:placementWorkflowPreview.enabledMethodCount', {
-                            count: enabledMethods.length,
-                            formattedCount: new Intl.NumberFormat(formatLocale).format(enabledMethods.length),
-                          })}
-                        </s-badge>
-                      </s-stack>
-                      {!!enabledMethods.length && (
-                        <ul>
-                          {enabledMethods.slice(0, 3).map((method) => (
-                            <li key={method.id}>
-                              <span class="placement-method-summary-name">{method.name}</span>
-                              {method.pricing === 'fixed' ? (
-                                <s-button
-                                  variant="tertiary"
-                                  icon="edit"
-                                  accessibilityLabel={translateUi('editor:placementWorkflowPreview.editMethodPrice', {
-                                    methodName: method.name,
-                                  })}
-                                  onClick={() => openMethodEditor(method.id)}
-                                >
-                                  {(() => {
-                                    const price = parsePrice(method.amount);
-                                    return price.kind === 'valid'
-                                      ? formatPrice(price.minor, formatLocale, adapter.currency)
-                                      : translateUi('editor:placementWorkflowPreview.priceUnavailable');
-                                  })()}
-                                </s-button>
-                              ) : (
-                                <s-button
-                                  variant="tertiary"
-                                  accessibilityLabel={translateUi('editor:placementWorkflowPreview.editMethodPrices', {
-                                    methodName: method.name,
-                                  })}
-                                  onClick={() => openMethodEditor(method.id)}
-                                >
-                                  {(() => {
-                                    const priced = placement.sizes.filter(
-                                      (size) => parsePrice(size.prices[method.id] ?? '').kind === 'valid',
-                                    ).length;
-                                    return translateUi('editor:placementWorkflowPreview.pricedSizeCount', {
-                                      count: placement.sizes.length,
-                                      formattedPricedCount: new Intl.NumberFormat(formatLocale).format(priced),
-                                      formattedTotalCount: new Intl.NumberFormat(formatLocale).format(
-                                        placement.sizes.length,
-                                      ),
-                                    });
-                                  })()}
-                                </s-button>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {enabledMethods.length > 3 && (
-                        <s-text color="subdued">
-                          {translateUi('editor:placementWorkflowPreview.moreEnabledMethods', {
-                            count: enabledMethods.length - 3,
-                            formattedCount: new Intl.NumberFormat(formatLocale).format(enabledMethods.length - 3),
-                          })}
-                        </s-text>
-                      )}
-                    </div>
-                  ) : (
-                    renderMethodSettings()
-                  )}
-                  {placementSetupIssue(product, placement) === 'price-required' && (
-                    <s-text tone="warning">{placementSetupIssueText('price-required', translateUi)}</s-text>
-                  )}
-                  {!!product.methods.length && !placement.methodIds.length && (
-                    <s-text tone="warning">
-                      {translateUi('editor:placementWorkflowPreview.chooseAMethodBeforeOfferingThisPlacement')}
-                    </s-text>
-                  )}
-                </section>
+                <PlacementSizeSettings
+                  sizes={placement.sizes}
+                  previewedSizeId={preview ? previewSize?.id : undefined}
+                  previewDisabled={movementEditing || drawing || calibrationEditing}
+                  fieldError={fieldError}
+                  onChange={(sizes) => patchPlacement({ sizes })}
+                  onPreview={showSize}
+                />
+                <PlacementMethodSettings
+                  product={product}
+                  placement={placement}
+                  settings={methodDraft ?? placement}
+                  currency={adapter.currency}
+                  expandedMethodIds={expandedMethodIds}
+                  onExpandedMethodIds={setExpandedMethodIds}
+                  fieldError={fieldError}
+                  onChange={(change) => {
+                    if (!methodDraft) patchPlacement(change);
+                  }}
+                  onPriceEdited={(sizeId, methodId, amount) =>
+                    adapter.priceEdited?.(placement.id, sizeId, methodId, amount)
+                  }
+                  onManage={openMethodEditor}
+                />
                 <section class="placement-property-section">
                   <s-heading>{translateUi('editor:placementWorkflowPreview.customerOptions')}</s-heading>
                   <s-switch
@@ -4458,7 +3315,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     />
                   </section>
                 )}
-                {calibration && <section class="placement-property-section">{renderImageScale()}</section>}
+                {calibration && (
+                  <section class="placement-property-section">
+                    <PlacementImageScale view={view} calibration={calibration} />
+                  </section>
+                )}
                 <div class="placement-property-section placement-remove-action">
                   <s-button
                     variant="tertiary"
@@ -4476,90 +3337,18 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         </main>
       </div>
       {publishReview && (
-        <Dialog
-          heading={
-            publishReview.issues.length
-              ? translateUi('editor:placementWorkflowPreview.publishHeadings.finishSetup')
-              : translateUi('editor:placementWorkflowPreview.publishHeadings.publishSetup')
-          }
-          size={!publishReview.issues.length ? 'small-100' : 'base'}
+        <ProductPublishDialog
+          review={publishReview}
+          production={production}
+          published={!!publication?.published}
+          hasMethods={!!product.methods.length}
+          busy={writeBusy}
+          pending={adapter.pending()}
+          progressing={!!adapter.publicationProgressing}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: publishReview.id })}
-          actions={
-            publishReview.issues.length ? null : (
-              <s-button
-                slot="primary-action"
-                variant="primary"
-                disabled={writeBusy || adapter.pending()}
-                loading={writeBusy || adapter.pending()}
-                onClick={confirmPublish}
-              >
-                {translateUi(
-                  production
-                    ? 'editor:placementWorkflowPreview.realPublish'
-                    : 'editor:placementWorkflowPreview.publishPreview',
-                )}
-              </s-button>
-            )
-          }
-        >
-          <s-stack gap="base">
-            {publishReview.issues.length ? (
-              <div class="placement-publication-issues">
-                {publishReview.issues.map((issue) => (
-                  <div class="placement-publication-issue" key={issue.key}>
-                    <s-text>{publicationIssueText(issue, publishReview.product, translateUi)}</s-text>
-                    <s-button variant="secondary" onClick={() => reviewPublishIssue(issue)}>
-                      {publicationIssueAction(issue)}
-                    </s-button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <>
-                <div class="placement-publish-summary">
-                  {publishReview.product.views[0]?.imageUrl && (
-                    <s-thumbnail src={publishReview.product.views[0].imageUrl} size="small" alt="" />
-                  )}
-                  <div class="placement-publish-summary-copy">
-                    <s-text type="strong">{publishReview.product.title}</s-text>
-                    <s-text color="subdued">
-                      {translateUi('editor:placementWorkflowPreview.publishSummary', {
-                        views: new Intl.NumberFormat(formatLocale).format(publishViewCount),
-                        placements: new Intl.NumberFormat(formatLocale).format(publishPlacementCount),
-                      })}
-                    </s-text>
-                  </div>
-                </div>
-                <s-paragraph>
-                  {translateUi(
-                    publication?.published
-                      ? production
-                        ? 'editor:placementWorkflowPreview.realReplacePublishedQuestion'
-                        : 'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview'
-                      : production
-                        ? 'editor:placementWorkflowPreview.realPublishQuestion'
-                        : 'editor:placementWorkflowPreview.publishQuestions.publishPreview',
-                  )}
-                </s-paragraph>
-              </>
-            )}
-            {writeBusy && !publishReview.error && adapter.kind === 'production' && (
-              <s-banner tone="info">{translateUi('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
-            )}
-            {publishError && (
-              <s-banner tone={publishReview.error === 'pending' ? 'info' : 'critical'}>{publishError}</s-banner>
-            )}
-            {!publishReview.issues.length && (
-              <s-text color="subdued">
-                {translateUi(
-                  adapter.kind === 'demo'
-                    ? 'editor:placementWorkflowPreview.localPreviewOnlyShopifyIsnTUpdated'
-                    : 'editor:placementWorkflowPreview.realPublicationNotice',
-                )}
-              </s-text>
-            )}
-          </s-stack>
-        </Dialog>
+          onConfirm={confirmPublish}
+          onReviewIssue={reviewPublishIssue}
+        />
       )}
       {removing && removal && (
         <Dialog
@@ -4776,154 +3565,21 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         </Dialog>
       )}
       {addingView && (
-        <Dialog
-          heading={
-            variantImageTargets
-              ? photoTargetGroups.length === 1
-                ? translateUi('editor:placementWorkflowPreview.chooseImageForViewAppearance', {
-                    viewName: view?.name || translateUi('editor:placementWorkflowPreview.viewNameFallback'),
-                    appearanceName: photoTargetGroups[0]?.label ?? '',
-                  })
-                : translateUi('editor:placementWorkflowPreview.chooseImageForView', {
-                    viewName: view?.name || translateUi('editor:placementWorkflowPreview.viewNameFallback'),
-                  })
-              : replacingImage
-                ? translateUi('editor:placementWorkflowPreview.changeViewImage')
-                : translateUi('editor:placementWorkflowPreview.addViews')
-          }
-          padding={pickerImages.length ? 'none' : 'base'}
-          size={pickerImages.length ? 'large' : 'base'}
+        <PlacementViewImageDialog
+          picker={photoPicker}
+          images={pickerImages}
+          product={product}
+          view={view}
+          nextTarget={nextPhotoTarget}
+          dispatch={dispatchPhotoPicker}
+          upload={adapter.upload}
+          onUpload={recordPickerUpload}
+          onConfirm={(continueAdding) => {
+            if (variantImageTargets) assignVariantImage(continueAdding);
+            else confirmViewImagePicker();
+          }}
           onClose={closePhotoPicker}
-          actions={
-            <>
-              {nextPhotoTarget && (
-                <s-button
-                  slot="secondary-actions"
-                  variant="secondary"
-                  disabled={imageProcessing || !imageSelectionReady}
-                  accessibilityLabel={translateUi('editor:placementWorkflowPreview.useImageAndChooseAppearanceImage', {
-                    viewName: view?.name || translateUi('editor:placementWorkflowPreview.viewNameFallback'),
-                    appearanceName: nextPhotoTarget.label,
-                  })}
-                  onClick={() => assignVariantImage(true)}
-                >
-                  {translateUi('editor:placementWorkflowPreview.useAndNext')}
-                </s-button>
-              )}
-              <s-button
-                slot="primary-action"
-                variant="primary"
-                loading={imageProcessing}
-                disabled={
-                  imageProcessing ||
-                  !imageSelectionReady ||
-                  (choosingSingleImage
-                    ? !pickerImages.some(
-                        (image) =>
-                          image.id === viewImage && (variantImageTargets !== null || image.url !== view?.imageUrl),
-                      )
-                    : !viewImages.length)
-                }
-                onClick={() => {
-                  if (variantImageTargets) {
-                    assignVariantImage();
-                    return;
-                  }
-                  confirmViewImagePicker();
-                }}
-              >
-                {variantImageTargets
-                  ? variantImageTargets.length === 1
-                    ? translateUi('editor:placementWorkflowPreview.useImage')
-                    : translateUi('editor:placementWorkflowPreview.useForGroups', {
-                        count: variantImageTargets.length,
-                        formattedCount: new Intl.NumberFormat(formatLocale).format(variantImageTargets.length),
-                      })
-                  : replacingImage
-                    ? translateUi('editor:placementWorkflowPreview.useImage')
-                    : viewImages.length > 1
-                      ? translateUi('editor:placementWorkflowPreview.addViewsCount', {
-                          formattedCount: new Intl.NumberFormat(formatLocale).format(viewImages.length),
-                          count: viewImages.length,
-                        })
-                      : translateUi('editor:placementWorkflowPreview.addView')}
-              </s-button>
-            </>
-          }
-        >
-          <div class={pickerImages.length ? 'placement-image-dialog' : ''}>
-            {variantImageTargets && (
-              <div class="variant-image-target-summary" data-photo-target tabIndex={-1}>
-                {photoPicker.assignmentRefused && (
-                  <s-banner tone="warning">
-                    {translateUi('editor:placementWorkflowPreview.imageNotAssigned', {
-                      appearanceName: new Intl.ListFormat(formatLocale, { style: 'long', type: 'conjunction' }).format(
-                        photoTargetGroups.map((group) => group.label),
-                      ),
-                    })}
-                  </s-banner>
-                )}
-                {variantImageTargets.length <= 3 ? (
-                  <s-paragraph>
-                    {translateUi(
-                      variantImageTargets.length > 1
-                        ? 'editor:placementWorkflowPreview.sameImageForGroupList'
-                        : 'editor:placementWorkflowPreview.imageForGroupList',
-                      {
-                        count: photoTargetVariantCount,
-                        groupNames: new Intl.ListFormat(formatLocale, { style: 'long', type: 'conjunction' }).format(
-                          photoTargetGroups.map((group) => group.label),
-                        ),
-                        formattedVariantCount: new Intl.NumberFormat(formatLocale).format(photoTargetVariantCount),
-                      },
-                    )}
-                  </s-paragraph>
-                ) : (
-                  <details>
-                    <summary>
-                      {translateUi('editor:placementWorkflowPreview.sameImageForGroupCount', {
-                        count: variantImageTargets.length,
-                        formattedCount: new Intl.NumberFormat(formatLocale).format(variantImageTargets.length),
-                      })}
-                    </summary>
-                    <s-paragraph>
-                      {new Intl.ListFormat(formatLocale, { style: 'long', type: 'conjunction' }).format(
-                        photoGroups
-                          .filter((group) => variantImageTargets.includes(group.key))
-                          .map((group) => group.label),
-                      )}
-                    </s-paragraph>
-                  </details>
-                )}
-              </div>
-            )}
-            <ImagePicker
-              key={`${photoPicker.sessionId}:${photoPicker.pickerRevision}`}
-              images={pickerImages}
-              onBusyChange={(busy) => recordPickerProcessing(photoPicker.sessionId, photoPicker.pickerRevision, busy)}
-              onSelectionReadyChange={(ready, imageIds) =>
-                recordPickerReadiness(photoPicker.sessionId, photoPicker.pickerRevision, ready, imageIds)
-              }
-              selection={
-                choosingSingleImage
-                  ? {
-                      kind: 'single',
-                      value: viewImage,
-                      onChange: (id) =>
-                        recordPickerSelection(photoPicker.sessionId, photoPicker.pickerRevision, id ? [id] : []),
-                    }
-                  : {
-                      kind: 'multiple',
-                      values: viewImages,
-                      onChange: (ids) => recordPickerSelection(photoPicker.sessionId, photoPicker.pickerRevision, ids),
-                    }
-              }
-              usedBy={getProductImageUsage(product)}
-              upload={adapter.upload}
-              onUpload={(image) => recordPickerUpload(photoPicker.sessionId, photoPicker.pickerRevision, image)}
-            />
-          </div>
-        </Dialog>
+        />
       )}
     </div>
   );

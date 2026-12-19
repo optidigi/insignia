@@ -1,0 +1,134 @@
+/** The product editor's publish review: what still needs attention, or what goes live. */
+import Dialog from '../methods/method-dialog.tsx';
+import type { PlacementDialogState } from '../placement/placement-workflow-state.mts';
+import { useAdminLocale } from '../shared/admin-i18n.js';
+import { publicationIssueAction, publicationIssueText } from './selected-product-notices.ts';
+import type { PlacementPublicationIssue } from './selected-product-publication.ts';
+
+export default function ProductPublishDialog({
+  review,
+  production,
+  published,
+  hasMethods,
+  busy,
+  pending,
+  progressing,
+  onClose,
+  onConfirm,
+  onReviewIssue,
+}: {
+  review: Extract<PlacementDialogState, { kind: 'publish' }>;
+  production: boolean;
+  /** A version is already live, so publishing replaces it. */
+  published: boolean;
+  hasMethods: boolean;
+  /** This editor's own save or publish request is running. */
+  busy: boolean;
+  /** An earlier write is still unresolved. */
+  pending: boolean;
+  /** A publish request that ended without an answer is being followed. */
+  progressing: boolean;
+  onClose(): void;
+  onConfirm(): void;
+  onReviewIssue(issue: PlacementPublicationIssue): void;
+}) {
+  const { t: translateUi, formatLocale } = useAdminLocale();
+  const error = review.error
+    ? translateUi(
+        review.error === 'pending'
+          ? progressing
+            ? 'editor:placementWorkflowPreview.realPublicationProgress'
+            : 'editor:placementWorkflowPreview.realPublicationPending'
+          : review.error === 'conflict'
+            ? 'editor:placementWorkflowPreview.publishErrors.conflict'
+            : review.error === 'busy'
+              ? 'editor:placementWorkflowPreview.publishErrors.shopifyBusy'
+              : 'editor:placementWorkflowPreview.publishErrors.storageError',
+      )
+    : '';
+  const placementCount = review.product.views.reduce((sum, item) => sum + item.placements.length, 0);
+  return (
+    <Dialog
+      heading={
+        review.issues.length
+          ? translateUi('editor:placementWorkflowPreview.publishHeadings.finishSetup')
+          : translateUi('editor:placementWorkflowPreview.publishHeadings.publishSetup')
+      }
+      size={!review.issues.length ? 'small-100' : 'base'}
+      onClose={onClose}
+      actions={
+        review.issues.length ? null : (
+          <s-button
+            slot="primary-action"
+            variant="primary"
+            disabled={busy || pending}
+            loading={busy || pending}
+            onClick={onConfirm}
+          >
+            {translateUi(
+              production
+                ? 'editor:placementWorkflowPreview.realPublish'
+                : 'editor:placementWorkflowPreview.publishPreview',
+            )}
+          </s-button>
+        )
+      }
+    >
+      <s-stack gap="base">
+        {review.issues.length ? (
+          <div class="placement-publication-issues">
+            {review.issues.map((issue) => (
+              <div class="placement-publication-issue" key={issue.key}>
+                <s-text>{publicationIssueText(issue, review.product, translateUi)}</s-text>
+                <s-button variant="secondary" onClick={() => onReviewIssue(issue)}>
+                  {publicationIssueAction(issue, hasMethods, translateUi)}
+                </s-button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>
+            <div class="placement-publish-summary">
+              {review.product.views[0]?.imageUrl && (
+                <s-thumbnail src={review.product.views[0].imageUrl} size="small" alt="" />
+              )}
+              <div class="placement-publish-summary-copy">
+                <s-text type="strong">{review.product.title}</s-text>
+                <s-text color="subdued">
+                  {translateUi('editor:placementWorkflowPreview.publishSummary', {
+                    views: new Intl.NumberFormat(formatLocale).format(review.product.views.length),
+                    placements: new Intl.NumberFormat(formatLocale).format(placementCount),
+                  })}
+                </s-text>
+              </div>
+            </div>
+            <s-paragraph>
+              {translateUi(
+                published
+                  ? production
+                    ? 'editor:placementWorkflowPreview.realReplacePublishedQuestion'
+                    : 'editor:placementWorkflowPreview.publishQuestions.replacePublishedPreview'
+                  : production
+                    ? 'editor:placementWorkflowPreview.realPublishQuestion'
+                    : 'editor:placementWorkflowPreview.publishQuestions.publishPreview',
+              )}
+            </s-paragraph>
+          </>
+        )}
+        {busy && !review.error && production && (
+          <s-banner tone="info">{translateUi('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
+        )}
+        {error && <s-banner tone={review.error === 'pending' ? 'info' : 'critical'}>{error}</s-banner>}
+        {!review.issues.length && (
+          <s-text color="subdued">
+            {translateUi(
+              production
+                ? 'editor:placementWorkflowPreview.realPublicationNotice'
+                : 'editor:placementWorkflowPreview.localPreviewOnlyShopifyIsnTUpdated',
+            )}
+          </s-text>
+        )}
+      </s-stack>
+    </Dialog>
+  );
+}
