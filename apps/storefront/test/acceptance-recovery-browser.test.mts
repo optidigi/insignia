@@ -24,6 +24,8 @@ for (const mode of [
   'delayed-decline',
   'delayed-observation',
   'declined-with-sibling',
+  'declined-sold-out',
+  'declined-sold-out-republished',
 ] as const)
   test(`acceptance recovery through controller/live ports/frame: ${mode}`, async (t) => {
     const source: BuyerConfig = {
@@ -193,7 +195,13 @@ for (const mode of [
                       contentHash: sibling.revisionContentHash,
                       variants: source.variants.map((v) => ({ ...v, id: '303' })),
                     }
-                  : source,
+                  : mode.startsWith('declined-sold-out') && attempts.length > 0
+                    ? {
+                        ...source,
+                        ...(mode === 'declined-sold-out-republished' ? { revisionId: 'x-republished' } : {}),
+                        variants: source.variants.map((v) => ({ ...v, available: false })),
+                      }
+                    : source,
             });
       if (/\/designs\/[^/]+$/.test(path))
         return route.fulfill({ json: { id: path.split('/').at(-1), version: 1, value: body.group } });
@@ -306,9 +314,34 @@ for (const mode of [
       assert.equal(writes, 0);
       return;
     }
+    if (mode === 'declined-sold-out') {
+      // The chosen size sold out while Review was open: the first refusal names it, without a Retry that cannot help.
+      await frame
+        .getByRole('alert')
+        .getByText('Remove unavailable selections to continue.', { exact: true })
+        .waitFor({ timeout: 5000 });
+      assert.equal(
+        await frame.getByRole('region', { name: 'Your customization needs review', exact: true }).count(),
+        0,
+      );
+      for (const name of ['Retry', 'Add to cart', 'Start a new customization'])
+        assert.equal(await frame.getByRole('button', { name, exact: true }).count(), 0, name);
+      await frame.locator('.panel-footer .primary-button').getByText('Edit quantities', { exact: true }).click();
+      await frame.locator('.quantity-recovery-row button').waitFor();
+      assert.equal(proposals.length, 1, 'the sold-out selection is not proposed again');
+      assert.equal(attempts.length, 1, 'the declined acceptance is not resent');
+      assert.equal(writes, 0);
+      return;
+    }
     await frame.getByRole('region', { name: 'Your customization needs review', exact: true }).waitFor();
     assert.equal(attempts.length, 1);
     assert.equal(writes, 0);
+    if (mode === 'declined-sold-out-republished') {
+      // A new publication still needs an explicit review, whatever sold out.
+      await frame.getByRole('button', { name: 'Start a new customization', exact: true }).waitFor();
+      assert.equal(proposals.length, 1);
+      return;
+    }
     if (mode === 'declined-with-sibling') {
       const observed = await page.evaluate(async () => (await fetch('/cart.js')).json());
       assert.deepEqual(observed.items, items, 'Terminal decline preserves sibling and ordinary cart lines exactly');
