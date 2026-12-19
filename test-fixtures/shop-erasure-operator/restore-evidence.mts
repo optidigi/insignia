@@ -37,7 +37,7 @@ export async function requireOperatorFixture(client: PoolClient, direction: 'exp
   if (await client.query("SELECT to_regclass('pgboss.version') AS name").then((r) => !r.rows[0]?.name))
     hold('reviewed queue schema required');
   const queue = await client.query('SELECT version FROM pgboss.version');
-  if (queue.rows.length !== 1 || queue.rows[0]?.version !== 48) hold('reviewed queue schema required');
+  if (queue.rows.length !== 1 || queue.rows[0]?.version !== 49) hold('reviewed queue schema required');
   if (
     direction === 'import' &&
     (

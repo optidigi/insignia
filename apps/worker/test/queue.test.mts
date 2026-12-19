@@ -101,7 +101,7 @@ function fakeBoss(): FakeBoss {
       calls.push(['offWork', name, options]);
     },
     async schemaVersion() {
-      return 48;
+      return 49;
     },
   };
 }
@@ -127,7 +127,7 @@ test('enqueue confirms exact inbox identity, including completed job replay', as
     ),
   );
   assert.deepEqual(required(boss.jobs.get(inboxId)).data, { inboxId });
-  assert.equal(await queue.schemaVersion(), 48);
+  assert.equal(await queue.schemaVersion(), 49);
   await queue.stop();
 });
 
@@ -601,7 +601,7 @@ test('queue policy drift, missing queue and wrong schema fail startup; later dri
   const boss = fakeBoss();
   boss.schemaVersion = async () => 42;
   await assert.rejects(createPgBossRuntime({ webhookHandoff: queueBoundaryHandoff, boss }).start(), /version differs/);
-  boss.schemaVersion = async () => 48;
+  boss.schemaVersion = async () => 49;
   const queue = createPgBossRuntime({ webhookHandoff: queueBoundaryHandoff, boss, credentialKeysReady: true });
   await queue.start();
   await queue.work({

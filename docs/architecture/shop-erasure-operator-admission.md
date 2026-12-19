@@ -4,7 +4,7 @@ The [owner's decision](../delivery/shop-erasure-operator-decision.md) authorizes
 implementation and detached synthetic rehearsal. The
 [fixture SQL](../../test-fixtures/shop-erasure-operator/authority.sql)
 overlays the ordinary 88-entry application ledger on PostgreSQL 18 with
-pg-boss schema 48. It runs outside dbmate and requires the rehearsal's
+pg-boss schema 49. It runs outside dbmate and requires the rehearsal's
 SCRAM-authenticated private Unix socket, TCP disabled, and the fixture
 identity `shop_erasure_operator.fixture_version() =
 'insignia-shop-erasure-rehearsal-v1'`. Shipped migrations and operation
@@ -124,7 +124,7 @@ node test-fixtures/shop-erasure-operator/rehearse.mts
 
 The runner builds the worker dependency closure, holds
 `~/tmp/insignia-1032-db.lock`, and starts a fresh private SCRAM cluster. It
-installs the ordinary schema and queue 48, checks the exact
+installs the ordinary schema and queue 49, checks the exact
 [reviewed migration ledger](../../test-fixtures/shop-erasure-operator/reviewed-ledger.mts)
 before and after applying the fixture, and fails if any operator test is
 skipped. A failed operation or expiry rolls back inside the transaction. The

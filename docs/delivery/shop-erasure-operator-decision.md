@@ -46,7 +46,7 @@ The [delivery state](state.md#active-assignment) records the 16 December read-on
 
 The exact 48-hour boundary, a backup taken before the callback, off-host recovery and the new operator authority still need separate proof.
 
-Use synthetic tenants, a disposable PostgreSQL 18 instance at application schema 88 and queue schema 48, and a disposable private object fixture. Pin the deployed-compatible source for the baseline and the separately reviewed candidate for the operator path. Keep application services detached from all real endpoints and buckets. Use the existing [successor tests](../../packages/database/test/shop-privacy-successor.test.ts), [finalizer tests](../../packages/database/test/shop-privacy-finalizer.test.ts) and [restore test](../../packages/database/test/privacy-restore.test.ts) as starting points.
+Use synthetic tenants, a disposable PostgreSQL 18 instance at application schema 88, and a disposable private object fixture. Pin the deployed-compatible source and queue schema 48 for the baseline. Use the separately reviewed candidate and its matching queue schema for the [operator rehearsal](../architecture/shop-erasure-operator-admission.md#rehearsal-entry-point). Keep application services detached from all real endpoints and buckets. Use the existing [successor tests](../../packages/database/test/shop-privacy-successor.test.ts), [finalizer tests](../../packages/database/test/shop-privacy-finalizer.test.ts) and [restore test](../../packages/database/test/privacy-restore.test.ts) as starting points.
 
 | Exercise | Required result |
 | --- | --- |

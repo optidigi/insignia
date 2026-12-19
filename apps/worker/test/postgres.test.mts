@@ -35,7 +35,7 @@ test('PostgreSQL pg-boss starts, retries, settles and replays after restart', {
   let attempts = 0;
   try {
     await queue.start();
-    assert.equal(await queue.schemaVersion(), 48);
+    assert.equal(await queue.schemaVersion(), 49);
     assert.deepEqual(await queue.ensureWebhookEnqueued(inboxId), { inboxId, status: 'enqueued' });
     assert.deepEqual(await queue.ensureWebhookEnqueued(inboxId), { inboxId, status: 'already_enqueued' });
     await queue.work({
@@ -73,7 +73,7 @@ test('PostgreSQL pg-boss starts, retries, settles and replays after restart', {
   const restarted = createPgBossRuntime({ boss: restartedBoss, webhookHandoff: queueBoundaryHandoff });
   try {
     await restarted.start();
-    assert.equal(await restarted.schemaVersion(), 48);
+    assert.equal(await restarted.schemaVersion(), 49);
     assert.deepEqual(await restarted.ensureWebhookEnqueued(inboxId), { inboxId, status: 'already_enqueued' });
     const [existing] = await restartedBoss.findJobs(WEBHOOK_QUEUE, { id: inboxId });
     assert.equal(existing?.state, 'completed');
@@ -176,7 +176,7 @@ test('pg-boss retry after quarantine retains pending receipt and active installa
   }
 });
 
-test('after dropped pg-boss connections, readiness and fault recovery require schema 48', {
+test('after dropped pg-boss connections, readiness and fault recovery require schema 49', {
   skip: !process.env.DATABASE_URL && process.env.INSIGNIA_REQUIRE_POSTGRES_TEST !== '1',
   timeout: 30_000,
 }, async () => {
@@ -223,14 +223,14 @@ test('after dropped pg-boss connections, readiness and fault recovery require sc
     // The pool reconnects, and recovery still needs the schema guard to pass.
     assert.equal(await queue.recoverFromFault(), false);
     assert.equal(queue.durableReady, false);
-    await admin.query(`update ${schema}.version set version=48`);
+    await admin.query(`update ${schema}.version set version=49`);
     assert.equal(await queue.recoverFromFault(), true);
     assert.equal(queue.durableReady, true);
     assert.equal(await queue.checkDurableReady(), true);
   } finally {
     try {
       await queue.stop();
-      await admin.query(`update ${schema}.version set version=48`);
+      await admin.query(`update ${schema}.version set version=49`);
     } finally {
       await admin.end();
     }

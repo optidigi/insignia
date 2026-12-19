@@ -1,8 +1,8 @@
--- Separate owner operation AFTER install-queue.mts. pg-boss 12.41.0 / schema 48 only.
+-- Separate owner operation AFTER install-queue.mts. pg-boss 12.42.1 / schema 49 only.
 -- No passwords, login provisioning, application-table grants, upgrades or destructive down.
 BEGIN;
 DO $$ BEGIN
-  IF (SELECT count(*) FROM pgboss.version) <> 1 OR (SELECT version FROM pgboss.version) <> 48 THEN
+  IF (SELECT count(*) FROM pgboss.version) <> 1 OR (SELECT version FROM pgboss.version) <> 49 THEN
     RAISE EXCEPTION 'unreviewed_queue_version';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspname='pgboss' AND n.nspowner <> (SELECT oid FROM pg_roles WHERE rolname=current_user)) THEN

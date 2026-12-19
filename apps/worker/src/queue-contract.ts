@@ -1,6 +1,6 @@
 import { PURCHASE_RECEIPT_RETRY_BASE_SECONDS } from '@insignia/database';
 
-export const QUEUE_SCHEMA_VERSION = 48;
+export const QUEUE_SCHEMA_VERSION = 49;
 export const WEBHOOK_QUEUE = 'insignia.shopify-webhook.v1';
 export const REFRESH_QUEUE = 'insignia.token-refresh.v1';
 export const QUEUE_POLICY = Object.freeze({
