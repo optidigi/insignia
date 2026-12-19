@@ -17,21 +17,11 @@ import {
 import { readBuyerSession, sharedBuyerStorage } from '../buyer-session';
 import { type CartSnapshot, createAjaxCartAdapter } from '../cart';
 import { createSelectedDesignCustody } from './design-custody';
+import { createDraftAutosave } from './draft-autosave';
 import { desiredGroupKey } from './group-key';
 import { buildBuyerDesigner } from './published';
 import type { RepairState } from './repair-state';
 
-/**
- * Autosave of the unfinished design (#366): this long after its last change, and at least this long after the
- * previous autosave began. A draft save costs two of the session's 60 writes a minute (request admission and the
- * save), so continuous editing spends about 12 of them.
- */
-const AUTOSAVE_DELAY_MS = 2_000;
-const AUTOSAVE_SPACING_MS = 10_000;
-/** A refused write that names no `Retry-After` is the session's per-minute limit: its window is a minute long. */
-const AUTOSAVE_PAUSE_DEFAULT_MS = 60_000;
-/** Longest pause for one refusal, whatever `Retry-After` asks: a shorter wait than a visit, never a lasting stop. */
-const AUTOSAVE_PAUSE_MAX_MS = 300_000;
 const ARTWORK_RESTORE_CONCURRENCY = 4;
 /** A review row's name only when the product has a real title; the Designer words the fallback itself (#424). */
 const labelled = (label: string | undefined) => (label ? { label } : {});
@@ -131,108 +121,32 @@ export function createLiveDesignerPorts(input: {
   const prepared = new Map<string, Prepared>();
   const reviewSelections = new Map<string, DesiredGroup>();
   const draftSaves = new Map<string, { group: DesiredGroup; original?: DesiredGroup }>();
-  /** The save waiting for its debounce: the design's draft group, computed when it is sent. */
-  type PendingAutosave = { id: string; group(): DesiredGroup; retried: boolean };
-  let autosave: (PendingAutosave & { timer: ReturnType<typeof setTimeout> }) | undefined;
-  const autosaving = new Set<AbortController>();
-  let lastAutosave = Number.NEGATIVE_INFINITY;
-  // The session's lifetime quota is exhausted (429 SESSION_QUOTA), or a 429 is not clearly the transient per-minute
-  // limit: further autosaves would only spend the writes a quote or Add to cart needs, so they stop for the rest of
-  // the page load. Review still saves the draft as before.
-  let autosaveStopped = false;
-  // The transient per-minute limit (429 RATE_LIMITED, normally with no Retry-After) only pauses autosave: nothing is
-  // sent before this time, then the latest pending design is saved (§8.2).
-  let autosaveNotBefore = Number.NEGATIVE_INFINITY;
-  // Counts the saves started. Saves of one draft run one after another, so an older one can still be waiting or failing
-  // when a newer one has started: only the newest started save recovers its design, or an older design would be saved
-  // last.
-  let autosaveStarted = 0;
-  /** Drop the pending autosave and fence any in flight: its late answer no longer sets a reopen pointer. */
-  function cancelAutosave() {
-    if (autosave) clearTimeout(autosave.timer);
-    autosave = undefined;
-    for (const controller of autosaving) controller.abort();
-    autosaving.clear();
-  }
-  function queueAutosave(pending: PendingAutosave) {
-    if (autosaveStopped) return;
-    if (autosave) clearTimeout(autosave.timer);
-    const now = Date.now();
-    const wait = Math.max(AUTOSAVE_DELAY_MS, lastAutosave + AUTOSAVE_SPACING_MS - now, autosaveNotBefore - now);
-    autosave = { ...pending, timer: setTimeout(() => void flushAutosave(), wait) };
-  }
-  function scheduleAutosave(design: Design) {
-    queueAutosave({
-      id: design.id,
-      group: () => buildBuyerDesigner(source, { locale: input.locale, storeName: input.storeName }).draft(design),
-      retried: false,
-    });
+  const autosave = createDraftAutosave((id, group: DesiredGroup, signal) => {
+    const original = designs.get(id);
+    draftSaves.set(id, { group, original });
+    // The same custody save as Review: same draft ID, CAS version and reopen pointers. Unchanged content writes nothing.
+    return custody.save(id, group, original, signal, { onlyChanges: true });
+  });
+  function draftChanged(design: Design) {
+    autosave.queue(design.id, () =>
+      buildBuyerDesigner(source, { locale: input.locale, storeName: input.storeName }).draft(design),
+    );
   }
   /**
    * A design saved earlier is empty again, or back at its cart line (#366). A new design is no longer offered after a
    * reload; a cart line's draft becomes the cart version again, so reopening the line starts from the cart.
    */
-  function revertDraft(id: string) {
-    cancelAutosave();
+  function draftReverted(id: string) {
+    autosave.cancel();
     const original = designs.get(id);
     if (original) {
-      queueAutosave({ id, group: () => original, retried: false });
+      autosave.queue(id, () => original);
       return;
     }
     const saved = draftSaves.get(id);
     draftSaves.delete(id);
     if (saved) void custody.forget(id, saved.group).catch(() => {});
     else custody.forgetLatest(input.productId, id);
-  }
-  /**
-   * How a failed draft write was refused with 429: `stop` for the lifetime session quota (nothing succeeds until the
-   * session expires) and for a 429 that is not clearly the transient limit; otherwise the pause until a retry can
-   * succeed, from `Retry-After` when sent. Not a rate limit: undefined.
-   */
-  function rateLimit(error: unknown): 'stop' | { pauseMs: number } | undefined {
-    if (!error || typeof error !== 'object' || !('status' in error) || error.status !== 429) return undefined;
-    const { code, reason, retryAfter } = error as { code?: unknown; reason?: unknown; retryAfter?: unknown };
-    const seconds = typeof retryAfter === 'number' && retryAfter > 0 ? retryAfter : 0;
-    if (reason === 'SESSION_QUOTA' || !(seconds || code === 'RATE_LIMITED' || code === 'SESSION_RATE_LIMITED'))
-      return 'stop';
-    return { pauseMs: Math.min(seconds ? seconds * 1000 : AUTOSAVE_PAUSE_DEFAULT_MS, AUTOSAVE_PAUSE_MAX_MS) };
-  }
-  async function flushAutosave() {
-    const pending = autosave;
-    autosave = undefined;
-    if (!pending || autosaveStopped) return;
-    let group: DesiredGroup;
-    try {
-      group = pending.group();
-    } catch {
-      return;
-    }
-    const original = designs.get(pending.id);
-    const controller = new AbortController();
-    const started = ++autosaveStarted;
-    autosaving.add(controller);
-    lastAutosave = Date.now();
-    draftSaves.set(pending.id, { group, original });
-    try {
-      // The same custody save as Review: same draft ID, CAS version and reopen pointers. Unchanged content writes nothing.
-      await custody.save(pending.id, group, original, controller.signal, { onlyChanges: true });
-    } catch (error) {
-      const refusal = rateLimit(error);
-      if (refusal === 'stop') autosaveStopped = true;
-      else if (refusal) {
-        // Pause, then send the latest design: a newer change already waiting is moved to after the pause, otherwise
-        // this refused one waits (its refusal does not use up the retry), unless a cancellation has dropped it or a
-        // newer save has started, which recovers its own design.
-        autosaveNotBefore = Date.now() + refusal.pauseMs;
-        const latest = autosave ?? (started === autosaveStarted && !controller.signal.aborted ? pending : undefined);
-        if (latest) queueAutosave(latest);
-      }
-      // Any other failure is retried once, unless a newer change, a newer save or a cancellation has replaced it.
-      else if (started === autosaveStarted && !controller.signal.aborted && !autosave && !pending.retried)
-        queueAutosave({ ...pending, retried: true });
-    } finally {
-      autosaving.delete(controller);
-    }
   }
   async function observe(signal?: AbortSignal) {
     const observed = await cart.read(signal);
@@ -532,7 +446,7 @@ export function createLiveDesignerPorts(input: {
   };
   const ports: DesignerPorts = {
     review: { prepare },
-    draft: { changed: scheduleAutosave, reverted: revertDraft },
+    draft: { changed: draftChanged, reverted: draftReverted },
     artwork: {
       renew: renewArtwork,
       apply: renewArtwork,
@@ -556,7 +470,7 @@ export function createLiveDesignerPorts(input: {
     cart: {
       async commit(request) {
         // Review saved this design; a late autosave must not race the cart write or re-point it as unfinished.
-        cancelAutosave();
+        autosave.cancel();
         const issuedSignature = issuedSignatures.get(request.idempotencyKey);
         if (issuedSignature !== undefined && issuedSignature !== signature(request))
           throw new Error(
@@ -951,7 +865,7 @@ export function createLiveDesignerPorts(input: {
       return latest;
     },
     async discardDrafts() {
-      cancelAutosave();
+      autosave.cancel();
       for (const [id, saved] of draftSaves) {
         await custody.forget(id, saved.group);
         if (saved.original) await custody.forget(id, saved.original);
