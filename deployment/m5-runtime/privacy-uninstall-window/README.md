@@ -4,7 +4,7 @@
 
 **The commit itself starts erasure.** The worker runs recovery every 30 seconds. Its first pass after the commit decides every case the rule selects and writes a fence, and the fence deletes rows in that same transaction. Pause first. The file is therefore marked `-- insignia:manual-apply`: the automatic staging deploy refuses it, and `migrate` needs `--allow-manual`.
 
-**Owner's go is needed four times on production:** pause (step 3), migration (step 5), erasure (step 7), and deleting or keeping each backup copy (step 2). [Staging](#staging) needs its own go. Migration 88 is [applied on staging](../../../docs/history/delivery-2026-12-19.md#migration-88-on-staging) since 19 December 2026 and not on production.
+**Done on both environments on 19 December 2026:** [staging](../../../docs/history/delivery-2026-12-19.md#migration-88-on-staging), [production and its erasure](../../../docs/history/delivery-2026-12-19.md#migration-88-and-the-erasure-on-production). The steps stay for a database that still needs 88, and for the pause and resume. Permission is in the [operating model](../../../docs/delivery/operating-model.md#effective-resource-scope).
 
 The commands use `migrate` from the [guarded schema owner section](../README.md#apply-a-migration-through-the-guarded-schema-owner), with `IMG` set to the merged commit's operations image and `DB=insignia-prod-db-1`, from a checkout of that commit. Use `314856f0` or later; the pause in older commits refuses:
 
@@ -39,7 +39,7 @@ If the #1032 case is `HELD`, stop and report the reason. Do not change the rule 
 
 List every copy that contains the shop: encrypted backups, the step 4 checkpoint, older checkpoints, replicas and isolated restores. Give each an expiry or deletion time before the case's deadline in the decision document, and delete it then. Restore exclusions stop a copy from bringing the data back; they do not delete the copy.
 
-**Infra's deploy snapshots count too.** Every production deploy writes one to `/srv/data/insignia/prod/_snapshots` and keeps the newest three. Only root can read that folder, so a search as another user misses it. Every snapshot taken before step 8 contains the shop. Include any leftover `.dump.tmp` file. After step 8, and before the deadline, the owner lists the folder as root and deletes those that are older than the verification. Deleting them needs the owner's go, like any other copy.
+**Infra's deploy snapshots count too.** Every production deploy writes one to `/srv/data/insignia/prod/_snapshots` and keeps the newest three. Only root can read that folder, so a search as another user misses it. Every snapshot taken before step 8 contains the shop. Include any leftover `.dump.tmp` file. After step 8, and before the deadline, someone with root lists the folder and deletes those that are older than the verification, unless three later deploys have already replaced them.
 
 A backup taken before migration 88 needs 88 applied to the isolated restored copy before the exclusions import ([restore exclusions](../../../scripts/privacy/restore-exclusions.md)). After step 8, take a new backup and export new exclusions with the same image.
 
@@ -136,12 +136,12 @@ It runs the migration's down block and returns the ledger to `87 | 2026121500030
 
 Done on 19 December 2026 ([record](../../../docs/history/delivery-2026-12-19.md#migration-88-on-staging)). These steps stay for a staging database that still needs 88.
 
-**Applying it on staging also needs the owner's go**, because the staging worker erases what the rule selects there. The [standing permission](../../../docs/delivery/operating-model.md#effective-resource-scope) to finish marked migrations on staging excludes this one.
+The staging worker erases what the rule selects there, so the [standing permission](../../../docs/delivery/operating-model.md#effective-resource-scope) to finish marked migrations on staging does not cover this one: decide it on the step 1 output.
 
-**Every staging deploy waits from the merge until 88 is applied there**, including deploys of later, unrelated commits: the deploy refuses the marked file and the old containers keep serving. So merge only when both the owner's go and the time of the staging apply are planned.
+**Every staging deploy waits from the merge until 88 is applied there**, including deploys of later, unrelated commits: the deploy refuses the marked file and the old containers keep serving. So merge only when the staging apply is planned.
 
-1. Before the merge, with the owner's go to read staging and `DB=insignia-staging-db-1`, run `owner < preflight.sql` and give the owner the `SELECTED…` and `held_for_now` counts. If a selected shop must stay, do not merge.
-2. After the merge and the owner's go, set `IMG` to the merged commit's image and run steps 3 to 8 against staging. The expected counts are those of step 1 on staging, not the production ones.
+1. Before the merge, with `DB=insignia-staging-db-1`, run `owner < preflight.sql` and record the `SELECTED…` and `held_for_now` counts. If a selected shop must stay, do not merge.
+2. After the merge, set `IMG` to the merged commit's image and run steps 3 to 8 against staging. The expected counts are those of step 1 on staging, not the production ones.
 3. Deploy. If 88 was applied before the tracker's deploy, that deploy runs by itself. If the tracker came first, it refused the file: rerun it as root ([staging steps](../README.md#release-channels)). Either way, confirm that the running images come from the merged commit.
 
 With no selected shop, step 6 shows `ledger|88|20261218000100`, `rule_installed|true`, `rule_agrees|true`, `selected|shops|0` and no `rows|…` line, and step 8 prints only `decided|shops|0`.
