@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import { createArtworkUpload, type JsonApi } from '../../src/islands/artwork-upload.ts';
 import { artworkFixture, artworkStatus } from '../http-fixtures.mts';
 
-/** Uploads a file over private storage that accepts it, so that `status` and `preview` reads decide what follows. */
+/** Uploads a file over private storage that accepts it; everything after the first completion reaches `api`. */
 function upload(
   api: JsonApi,
   options: Partial<Parameters<typeof createArtworkUpload>[0]> & { signal?: AbortSignal } = {},
 ) {
   const { signal, ...input } = options;
+  let completed = false;
   return createArtworkUpload({
     put: async () => new Response(null, { status: 200 }),
     pause: async () => {},
@@ -20,7 +21,10 @@ function upload(
           expiresAt: '2099-01-08T00:00:00Z',
           upload: { url: 'https://private.example/q', headers: {} },
         };
-      if (path.endsWith('/complete')) return {};
+      if (path.endsWith('/complete') && !completed) {
+        completed = true;
+        return {};
+      }
       return api(path, init);
     },
   }).upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {}, signal);
@@ -255,7 +259,7 @@ test('an acknowledged PUT reconciles an unqueued completion and refuses terminal
   ]) {
     await assert.rejects(
       upload(async (path) => {
-        assert.ok(path.endsWith('/status'), 'terminal artwork must not obtain a preview');
+        assert.ok(path.endsWith('/status'), 'terminal artwork must not obtain a preview or be completed again');
         return { state, expiresAt };
       }),
       { status },
