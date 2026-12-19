@@ -130,8 +130,10 @@ H() { ssh -t prod "sudo /srv/stacks/bin/insignia-publication-hold prod $(printf 
    It never writes to Shopify. It records the resolution and fails the request as `availability-resolved`. If `inspect` shows phase `conflict`, `resolve` fails with reason `error` and changes nothing: the product can be put back by hand, but the hold stays and blocks publishing it ([#1161](https://github.com/Optidigi/insignia/issues/1161)).
 
 **When restore refuses or stops** (exit 1; `outcome` and `reasons` in the line):
+- Check `hold.version` in the `inspect` output first. No environment had a v1 or v2 hold on 19 December 2026. No command can clear one, and `equalsBefore` is never true for it: stop and report it.
 - `product_changed`, `registration_changed`, `policy_changed`, `fields_written` (a later-phase hold), `installation_changed` (reinstalled store), `restoration_started`, `hold_not_owned`, `superseded`: restore the product by hand in Shopify admin to its `before` state (the status inspect shows), confirm with `inspect` that `equalsBefore` is true, then run `resolve`.
 - `inspection_stale`, `inspection_mismatch`, `claim_refused`: something moved since the inspection; inspect again and decide again.
+- `hold_version_unsupported` (from `resolve`): the stored hold is v1 or v2; see above.
 - `credential_unavailable`, `observation_unavailable`, `fields_unavailable`: Shopify or the offline token could not be read; nothing was claimed. Retry later.
 - `outcome: skipped`, `claim_in_flight`: an earlier run of this same command claimed and did not finish. `inspect` shows that claim's `commandKey` and `resumeInspectDigest`. Re-run the command with them after 2 minutes, or let the worker apply the stale rule. It either continues or hands the product back to `OPERATOR_HOLD` (`claim_unsettled`) because a crash may have dispatched; it never writes twice.
 - `outcome: flagged` (`restore_conflict`, `restore_ambiguous`, `claim_unsettled`, `claim_fenced`): back at `OPERATOR_HOLD` with a receipt. Check the product in Shopify admin, restore it by hand if needed, then `resolve` with a new key.

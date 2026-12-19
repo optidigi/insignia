@@ -1,28 +1,16 @@
 import {
-  type AnyAvailabilityRestoreResult,
-  type AnyProductAvailabilitySnapshot,
   AvailabilityProviderUnavailableError,
-  isAvailabilityV3,
+  type AvailabilityScope,
   type ProductAvailabilitySnapshotV3,
 } from '@insignia/application';
-import { aliased } from './aliased-reads.js';
-import { graphqlRequest, record, required, roundTripFixture, string } from './fixture-assertions.js';
-
-function compensation(value: AnyAvailabilityRestoreResult) {
-  return 'compensation' in value ? value.compensation : undefined;
-}
-function v3Snapshot(value: AnyProductAvailabilitySnapshot): ProductAvailabilitySnapshotV3 {
-  if (!isAvailabilityV3(value)) throw new Error('Expected v3 snapshot');
-  return value;
-}
-
-import type { AvailabilityScope } from '@insignia/application';
 import { expect, test, vi } from 'vitest';
 import {
   AVAILABILITY_READ_REUSE_MAX_AGE_MS,
   type AvailabilityCallKind,
   createShopifyAvailabilityHoldV3Port,
 } from '../src/availability-hold-v3.js';
+import { aliased } from './aliased-reads.js';
+import { graphqlRequest, record, required, roundTripFixture, string } from './fixture-assertions.js';
 
 const scope: AvailabilityScope = {
   shopId: 'synthetic-shop',
@@ -89,7 +77,7 @@ test('PR47 hidden effective Publication is qualified by direct anchor without ge
     now,
     timeoutMs: 10000,
   });
-  const before = v3Snapshot(await port.snapshot(scope, productId));
+  const before = await port.snapshot(scope, productId);
   expect(before).toMatchObject({
     version: 'm5-product-availability-snapshot-v3',
     state: 'available',
@@ -152,8 +140,7 @@ test('acquire preserves the hidden anchor and accepts distinct ACK/readback upda
     now,
     timeoutMs: 10000,
   });
-  const before = v3Snapshot(await port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+  const before = await port.snapshot(scope, productId);
   const result = await port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'operation-v3-1',
@@ -162,7 +149,7 @@ test('acquire preserves the hidden anchor and accepts distinct ACK/readback upda
   });
   expect(result.kind).toBe('HELD');
   expect(writes).toBe(1);
-  if (result.kind !== 'HELD' || result.hold.version !== 'm5-availability-hold-v3') throw new Error('not held');
+  if (result.kind !== 'HELD') throw new Error('not held');
   expect(result.hold.held?.effectiveAnchors).toEqual(before.effectiveAnchors);
   expect(result.hold.held?.effectiveVisibility.publishedPublicationIds).toEqual([]);
   expect(result.hold.acquisitionAcknowledgement?.providerUpdatedAt).toBe('2026-10-07T11:00:01.000Z');
@@ -228,8 +215,7 @@ test('#446: a briefly throttled read after the hold mutation is retried and yiel
   let throttledReads = 0;
   const store = throttledStore((_read, state) => state === 'DRAFT' && throttledReads++ < 1);
   const port = store.port();
-  const before = v3Snapshot(await port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+  const before = await port.snapshot(scope, productId);
   const result = await port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'op-446',
@@ -244,15 +230,14 @@ test('#446: a still-throttled hold observation is a retryable failure, not a con
   let throttling = false;
   const store = throttledStore(() => throttling);
   const port = store.port();
-  const before = v3Snapshot(await port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+  const before = await port.snapshot(scope, productId);
   const acquired = await port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'op-446',
     before,
     held: null,
   });
-  if (acquired.kind !== 'HELD' || acquired.hold.version !== 'm5-availability-hold-v3') throw new Error('not held');
+  if (acquired.kind !== 'HELD') throw new Error('not held');
   throttling = true;
   // Before the fix this resolved { kind: 'CONFLICT', current: null } and activation recorded OPERATOR_HOLD.
   const failure = store.port().observe(scope, acquired.hold);
@@ -267,14 +252,14 @@ test('#466: a failed pre-write restore read is NOT_DISPATCHED with no current an
   let throttling = false;
   const store = throttledStore(() => throttling);
   const port = store.port();
-  const before = v3Snapshot(await port.snapshot(scope, productId));
+  const before = await port.snapshot(scope, productId);
   const acquired = await port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'op-466',
     before,
     held: null,
   });
-  if (acquired.kind !== 'HELD' || acquired.hold.version !== 'm5-availability-hold-v3') throw new Error('not held');
+  if (acquired.kind !== 'HELD') throw new Error('not held');
   const hold = {
     ...acquired.hold,
     restorationClaim: {
@@ -303,15 +288,14 @@ test('#446 review: MAX_COST_EXCEEDED is not retried and an observation reports a
   let failing = false;
   const store = throttledStore(() => failing, 'MAX_COST_EXCEEDED');
   const port = store.port();
-  const before = v3Snapshot(await port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+  const before = await port.snapshot(scope, productId);
   const acquired = await port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'op-446-cost',
     before,
     held: null,
   });
-  if (acquired.kind !== 'HELD' || acquired.hold.version !== 'm5-availability-hold-v3') throw new Error('not held');
+  if (acquired.kind !== 'HELD') throw new Error('not held');
   failing = true;
   const reads = store.reads;
   await expect(store.port().observe(scope, acquired.hold)).resolves.toMatchObject({ kind: 'CONFLICT', current: null });
@@ -546,15 +530,14 @@ function lifecycle(options: Scenario = {}) {
 }
 async function acquiredFixture(options: Scenario = {}) {
   const f = lifecycle(options),
-    before = v3Snapshot(await f.port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+    before = await f.port.snapshot(scope, productId);
   const acquired = await f.port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'fixture-v3',
     before,
     held: null,
   });
-  if (acquired.kind !== 'HELD' || acquired.hold.version !== 'm5-availability-hold-v3') throw new Error('not held');
+  if (acquired.kind !== 'HELD') throw new Error('not held');
   const hold = {
     ...acquired.hold,
     restorationClaim: {
@@ -566,7 +549,7 @@ async function acquiredFixture(options: Scenario = {}) {
       compensationReserved: true as const,
     },
   };
-  return { ...f, hold, current: v3Snapshot(acquired.current) };
+  return { ...f, hold, current: acquired.current };
 }
 test('a proved pre-fetch denial does not consume the physical restoration write budget', async () => {
   let allowed = true;
@@ -582,15 +565,14 @@ test('a proved pre-fetch denial does not consume the physical restoration write 
 });
 test('restore returns exact original effective membership despite different diagnostic timestamps', async () => {
   const { port, writes } = lifecycle();
-  const before = v3Snapshot(await port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+  const before = await port.snapshot(scope, productId);
   const acquired = await port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'restore-1',
     before,
     held: null,
   });
-  if (acquired.kind !== 'HELD' || acquired.hold.version !== 'm5-availability-hold-v3') throw new Error('not held');
+  if (acquired.kind !== 'HELD') throw new Error('not held');
   const hold = {
     ...acquired.hold,
     restorationClaim: {
@@ -604,21 +586,20 @@ test('restore returns exact original effective membership despite different diag
   };
   const restored = await port.restore(scope, hold, acquired.current, () => true);
   expect(restored.kind).toBe('RESTORED');
-  expect(v3Snapshot(required(restored.current)).version).toBe('m5-product-availability-snapshot-v3');
+  expect(required(restored.current).version).toBe('m5-product-availability-snapshot-v3');
   expect(writes).toEqual(['DRAFT', 'ACTIVE']);
 });
 
 test('settled active restore with missing membership is compensated once and never restored again', async () => {
   const { port, writes } = lifecycle({ missingAfterRestore: true });
-  const before = v3Snapshot(await port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+  const before = await port.snapshot(scope, productId);
   const acquired = await port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'compensate-1',
     before,
     held: null,
   });
-  if (acquired.kind !== 'HELD' || acquired.hold.version !== 'm5-availability-hold-v3') throw new Error('not held');
+  if (acquired.kind !== 'HELD') throw new Error('not held');
   const hold = {
     ...acquired.hold,
     restorationClaim: {
@@ -632,11 +613,10 @@ test('settled active restore with missing membership is compensated once and nev
   };
   const result = await port.restore(scope, hold, acquired.current, () => true);
   expect(result.kind).toBe('REHELD_CONFLICT');
-  if (!isAvailabilityV3(result.current) || !('compensation' in result)) throw new Error('no audit');
-  expect(result.current.state).toBe('unavailable');
-  expect(compensation(result)?.mismatch).toContain('effective_publication_ids');
-  expect(compensation(result)?.restored.state).toBe('available');
-  expect(compensation(result)?.acknowledgement?.state).toBe('unavailable');
+  expect(result.current?.state).toBe('unavailable');
+  expect(result.compensation?.mismatch).toContain('effective_publication_ids');
+  expect(result.compensation?.restored.state).toBe('available');
+  expect(result.compensation?.acknowledgement?.state).toBe('unavailable');
   expect(writes).toEqual(['DRAFT', 'ACTIVE', 'DRAFT']);
   await expect(port.restore(scope, hold, acquired.current, () => true)).rejects.toMatchObject({
     kind: 'ambiguous_write',
@@ -669,14 +649,12 @@ test('lost compensation ACK preserves restore audit and returns pending without 
   const result = await f.port.restore(scope, f.hold, f.current, () => true);
   expect(result.kind).toBe('RESTORATION_PENDING');
   expect(f.writes).toEqual(['DRAFT', 'ACTIVE', 'DRAFT']);
-  if (!('compensation' in result)) throw new Error('missing compensation audit');
-  expect(compensation(result)?.restoreAcknowledgement.state).toBe('available');
-  expect(compensation(result)?.acknowledgement).toBeNull();
+  expect(result.compensation?.restoreAcknowledgement.state).toBe('available');
+  expect(result.compensation?.acknowledgement).toBeNull();
 });
 test('lost acquisition is unattributable and adapter is quarantined without another observation', async () => {
   const f = lifecycle({ ambiguous: 'acquire' }),
-    before = v3Snapshot(await f.port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+    before = await f.port.snapshot(scope, productId);
   const hold = { version: 'm5-availability-hold-v3' as const, operationId: 'lost-acquire', before, held: null };
   await expect(f.port.acquire(scope, hold)).rejects.toMatchObject({ kind: 'ambiguous_write' });
   const count = f.requests.length;
@@ -686,8 +664,7 @@ test('lost acquisition is unattributable and adapter is quarantined without anot
 });
 test('unsupported legacy false prestate blocks acquire with zero status writes', async () => {
   const f = lifecycle({ unsupportedBefore: true }),
-    before = v3Snapshot(await f.port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+    before = await f.port.snapshot(scope, productId);
   expect(
     (await f.port.acquire(scope, { version: 'm5-availability-hold-v3', operationId: 'scheduled', before, held: null }))
       .kind,
@@ -696,8 +673,7 @@ test('unsupported legacy false prestate blocks acquire with zero status writes',
 });
 test('removed original inclusion after ACK conflicts without another mutation', async () => {
   const f = lifecycle({ removedAfterAcquire: true }),
-    before = v3Snapshot(await f.port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong snapshot');
+    before = await f.port.snapshot(scope, productId);
   expect(
     (await f.port.acquire(scope, { version: 'm5-availability-hold-v3', operationId: 'removed', before, held: null }))
       .kind,
@@ -920,8 +896,7 @@ test('original exact DRAFT needs no acquire or restore mutation', async () => {
     now,
     fetchImpl: aliased(fetchImpl),
   });
-  const before = v3Snapshot(await port.snapshot(scope, productId));
-  if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong version');
+  const before = await port.snapshot(scope, productId);
   const result = await port.acquire(scope, {
     version: 'm5-availability-hold-v3',
     operationId: 'draft',
@@ -956,8 +931,7 @@ test('quiescent wall-clock deadline expiry also denies every later provider requ
 for (const phase of ['acquire', 'restore'] as const) {
   test(`ACK-only unsupported legacy false evidence during ${phase} blocks success while retaining the settled receipt`, async () => {
     const f = lifecycle({ ackNonEffective: phase });
-    const before = v3Snapshot(await f.port.snapshot(scope, productId));
-    if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong version');
+    const before = await f.port.snapshot(scope, productId);
     const acquired = await f.port.acquire(scope, {
       version: 'm5-availability-hold-v3',
       operationId: 'ack-schedule',
@@ -970,7 +944,7 @@ for (const phase of ['acquire', 'restore'] as const) {
       expect(acquired.acknowledgement?.effectiveVisibility.publicationEvidence.some((p) => !p.isPublished)).toBe(true);
       expect(f.writes).toEqual(['DRAFT']);
     } else {
-      if (acquired.kind !== 'HELD' || acquired.hold.version !== 'm5-availability-hold-v3') throw new Error('not held');
+      if (acquired.kind !== 'HELD') throw new Error('not held');
       const hold = {
         ...acquired.hold,
         restorationClaim: {
@@ -985,7 +959,7 @@ for (const phase of ['acquire', 'restore'] as const) {
       const restored = await f.port.restore(scope, hold, acquired.current, () => true);
       expect(restored.kind).toBe('CONFLICT');
       expect(restored.acknowledgement?.effectiveVisibility.publicationEvidence.some((p) => !p.isPublished)).toBe(true);
-      expect(compensation(restored)).toBeUndefined();
+      expect(restored.compensation).toBeUndefined();
       expect(f.writes).toEqual(['DRAFT', 'ACTIVE']);
     }
   });
@@ -995,7 +969,7 @@ test('ACK-only unsupported legacy false evidence during compensation retains pen
   const result = await f.port.restore(scope, f.hold, f.current, () => true);
   expect(result.kind).toBe('RESTORATION_PENDING');
   expect(
-    compensation(result)?.acknowledgement?.effectiveVisibility.publicationEvidence.some((p) => !p.isPublished),
+    result.compensation?.acknowledgement?.effectiveVisibility.publicationEvidence.some((p) => !p.isPublished),
   ).toBe(true);
   expect(f.writes).toEqual(['DRAFT', 'ACTIVE', 'DRAFT']);
 });
@@ -1143,8 +1117,7 @@ for (const [publishDate, blocking] of [
       fetchImpl: aliased(fetchImpl),
       now: () => clock,
     });
-    const current = v3Snapshot(await port.snapshot(scope, productId));
-    if (current.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong version');
+    const current = await port.snapshot(scope, productId);
     expect(current.observedAt).toBe('2026-10-07T12:09:54.968Z');
     expect(current.receivedAt).toBe('2026-10-07T12:09:57.978Z');
     expect(current.visibleScheduledOrStaged).toHaveLength(blocking ? 1 : 0);
@@ -1171,8 +1144,7 @@ for (const phase of ['acquire', 'restore', 'compensate'] as const) {
       };
       if (phase === 'acquire') {
         const f = lifecycle(options);
-        const before = v3Snapshot(await f.port.snapshot(scope, productId));
-        if (before.version !== 'm5-product-availability-snapshot-v3') throw new Error('wrong version');
+        const before = await f.port.snapshot(scope, productId);
         const acquired = await f.port.acquire(scope, {
           version: 'm5-availability-hold-v3',
           operationId: 'timed-acquire',
@@ -1194,7 +1166,7 @@ for (const phase of ['acquire', 'restore', 'compensate'] as const) {
               : 'RESTORATION_PENDING',
         );
         expect(f.writes).toEqual(phase === 'restore' ? ['DRAFT', 'ACTIVE'] : ['DRAFT', 'ACTIVE', 'DRAFT']);
-        if (phase === 'restore') expect(compensation(restored)).toBeUndefined();
+        if (phase === 'restore') expect(restored.compensation).toBeUndefined();
       }
     });
   }
@@ -1203,7 +1175,7 @@ for (const phase of ['acquire', 'restore', 'compensate'] as const) {
 test('expired request authority denies acquisition at the actual provider dispatch boundary', async () => {
   let allowed = true;
   const f = lifecycle({ beforeWrite: () => allowed });
-  const before = v3Snapshot(await f.port.snapshot(scope, productId));
+  const before = await f.port.snapshot(scope, productId);
   const hold = { version: 'm5-availability-hold-v3' as const, operationId: 'guarded-acquire', before, held: null };
   allowed = false;
   await expect(f.port.acquire(scope, hold)).rejects.toMatchObject({ kind: 'not_dispatched' });
@@ -1245,7 +1217,7 @@ test('#656: any status write since the read ends its reuse, even one refused bef
 });
 test('#656: a copy, a changed snapshot, a read of other anchors or another port read is read again', async () => {
   const f = await acquiredFixture();
-  const unanchored = v3Snapshot(await f.port.snapshot(scope, productId));
+  const unanchored = await f.port.snapshot(scope, productId);
   const supplied: [string, ProductAvailabilitySnapshotV3, ReturnType<typeof f.fresh>][] = [
     ['copy', structuredClone(f.current), f.port],
     ['other anchors', unanchored, f.port],
@@ -1257,7 +1229,7 @@ test('#656: a copy, a changed snapshot, a read of other anchors or another port 
     expect(productReads(f.requests), label).toBe(reads + 1);
   }
   // The port's own read, edited after it was returned, no longer matches what was read.
-  const own = v3Snapshot(await f.port.snapshot(scope, productId, 'v3', [publicationId]));
+  const own = await f.port.snapshot(scope, productId, [publicationId]);
   Object.assign(own, { observedAt: '2026-10-07T11:59:59.000Z' });
   const reads = productReads(f.requests);
   expect((await f.port.observe(scope, f.hold, own)).kind).toBe('HELD');
@@ -1273,7 +1245,7 @@ test('#656: a read of another product, store scope or installation is read again
     ['other installation', { ...scope, installationGeneration: '8' }, productId],
   ];
   for (const [label, readScope, readProduct] of supplied) {
-    const reuse = v3Snapshot(await f.port.snapshot(readScope, readProduct, 'v3', anchors));
+    const reuse = await f.port.snapshot(readScope, readProduct, anchors);
     expect(reuse.productId, label).toBe(readProduct);
     const reads = productReads(f.requests);
     const observed = await f.port.observe(scope, f.hold, reuse);
@@ -1291,7 +1263,7 @@ test('#656: the restore reuses the observation just before it; a product change 
   const reads = productReads(f.requests);
   const result = await f.port.restore(scope, f.hold, observed.current, () => true, observed.current);
   expect(result.kind).toBe('REHELD_CONFLICT');
-  expect(compensation(result)?.mismatch).toContain('effective_publication_ids');
+  expect(result.compensation?.mismatch).toContain('effective_publication_ids');
   expect(result.current?.state).toBe('unavailable');
   expect(f.writes).toEqual(['DRAFT', 'ACTIVE', 'DRAFT']);
   // No pre-write read: the readback after the restore and after the re-hold, one product read each.
@@ -1313,18 +1285,6 @@ test('#656: a read older than the reuse bound on the port clock is read again', 
   expect(observed.current).not.toBe(f.current);
   expect(productReads(f.requests)).toBe(reads + 1);
 });
-test('#656: a historical-version status write also ends every earlier read reuse', async () => {
-  const f = await acquiredFixture();
-  const historical = { ...f.hold, version: 'm5-availability-hold-v2' } as unknown as Parameters<
-    typeof f.port.restore
-  >[1];
-  // Refused or not, a historical restore counts as a started status write.
-  await f.port.restore(scope, historical, f.current).catch(() => undefined);
-  const reads = productReads(f.requests);
-  expect((await f.port.observe(scope, f.hold, f.current)).kind).toBe('HELD');
-  expect(productReads(f.requests)).toBe(reads + 1);
-});
-
 test('#656 O4: each Shopify request is timed once by kind; reads after a status write are readbacks', async () => {
   const calls: string[] = [];
   const f = await acquiredFixture({

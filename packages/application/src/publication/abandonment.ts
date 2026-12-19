@@ -3,15 +3,14 @@
  * database triggers are the authority (design-466 §3.1, §3.2) and tests compare the two tables.
  */
 import { type ActivationStateKind, activationDigest, restorationSettled } from './activation.js';
-import type { AvailabilityScope } from './availability.js';
 import {
-  type AnyAvailabilityHold,
-  type AnyAvailabilityObservation,
   type AvailabilityHoldV3,
+  type AvailabilityObservationV3,
   type AvailabilityRestorationClaimV3,
   type AvailabilityRestorationReceiptV3,
+  type AvailabilityScope,
   availabilityV3OwnedHeld,
-  isAvailabilityV3,
+  type StoredAvailabilityHold,
   sameAvailabilityV3,
 } from './availability-v3.js';
 
@@ -53,7 +52,7 @@ export type AbandonmentSkipReason =
 export type AbandonmentCandidate = Readonly<{
   operationId: string;
   kind: ActivationStateKind;
-  hold: AnyAvailabilityHold | null;
+  hold: StoredAvailabilityHold | null;
   evidenceDigest: string | null;
   resolutionDigest: string | null;
   phase: string;
@@ -65,7 +64,7 @@ export type AbandonmentCandidate = Readonly<{
   quietSince: Date;
   now: Date;
 }>;
-export type AbandonmentObservation = AnyAvailabilityObservation | Readonly<{ kind: 'UNAVAILABLE' }>;
+export type AbandonmentObservation = AvailabilityObservationV3 | Readonly<{ kind: 'UNAVAILABLE' }>;
 export type AbandonmentDecision =
   | Readonly<{
       kind: 'CLAIM';
@@ -77,7 +76,7 @@ export type AbandonmentDecision =
   /** Every fact but E8 holds: observe the product (read only) under the lock, then decide again. */
   | Readonly<{ kind: 'OBSERVE' }>;
 
-const ownedHold = (hold: AnyAvailabilityHold | null, operationId: string): hold is AvailabilityHoldV3 =>
+const ownedHold = (hold: StoredAvailabilityHold | null, operationId: string): hold is AvailabilityHoldV3 =>
   hold?.version === 'm5-availability-hold-v3' &&
   hold.operationId === operationId &&
   availabilityV3OwnedHeld(hold) &&
@@ -119,7 +118,6 @@ export function decideAbandonment(input: {
   const held = c.hold.held!;
   if (
     observation.kind !== 'HELD' ||
-    !isAvailabilityV3(observation.current) ||
     !sameAvailabilityV3(observation.current, held) ||
     observation.current.state !== 'unavailable'
   )

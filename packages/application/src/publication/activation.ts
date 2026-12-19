@@ -10,32 +10,17 @@ import {
 import type { KeyScope } from '../keys/crypto.js';
 import { type PublicConfig, requireIssuanceReady } from '../keys/public-config.js';
 import type { FunctionPresence } from '../keys/readiness.js';
-import type {
-  AvailabilityHold as AvailabilityHoldV1,
-  AvailabilityScope,
-  ProductAvailabilitySnapshot as ProductAvailabilitySnapshotV1,
-} from './availability.js';
-import {
-  type AvailabilityHoldV2,
-  isAvailabilityV2,
-  type ProductAvailabilitySnapshotV2,
-  sameAvailabilityV2,
-  validAvailabilityV2,
-} from './availability-v2.js';
-import type {
-  AnyAvailabilityHold as AvailabilityHold,
-  ProductAvailabilityHoldV3Port as ProductAvailabilityHoldPort,
-  AnyProductAvailabilitySnapshot as ProductAvailabilitySnapshot,
-} from './availability-v3.js';
 import {
   type AvailabilityHoldV3,
   AvailabilityProviderUnavailableError,
+  type AvailabilityScope,
   availabilityV3AcknowledgementQualified,
   availabilityV3HeldSafe,
   availabilityV3OwnedHeld,
   availabilityV3Qualified,
-  isAvailabilityV3,
+  type ProductAvailabilityHoldV3Port,
   type ProductAvailabilitySnapshotV3,
+  type StoredAvailabilityHold,
   sameAvailabilityV3,
   validAvailabilityV3,
 } from './availability-v3.js';
@@ -87,7 +72,7 @@ export type ActivationStateKind =
   | 'ABANDON_RESTORED';
 export type ActivationState = Readonly<{
   kind: ActivationStateKind;
-  hold: AvailabilityHold | null;
+  hold: StoredAvailabilityHold | null;
   evidenceDigest: string | null;
 }>;
 export type ActivationCandidate = ActivationIdentity &
@@ -109,10 +94,10 @@ export type ActivationCandidate = ActivationIdentity &
     selectedKeyId: number;
     state: ActivationState;
   }>;
-export type ActivationEvidenceV1 = ActivationIdentity &
+export type ActivationEvidence = ActivationIdentity &
   Readonly<{
-    version: 'm5-activation-evidence-v1';
-    decisionVersion: 1;
+    version: 'm5-activation-evidence-v3';
+    decisionVersion: 3;
     revisionId: string;
     revisionHash: string;
     operationSequence: string;
@@ -128,32 +113,11 @@ export type ActivationEvidenceV1 = ActivationIdentity &
     functionObservation: FunctionObjectObservation;
     functionPresence: { transform: 'present'; validation: 'present' };
     admissionClass: AdmissionClass;
-    hold: AvailabilityHoldV1 | null;
-    holdObservation: ProductAvailabilitySnapshotV1 | null;
+    hold: AvailabilityHoldV3 | null;
+    holdObservation: ProductAvailabilitySnapshotV3 | null;
     createdAt: string;
     projectionObservedAt: string;
   }>;
-export type ActivationEvidenceV2 = Omit<
-  ActivationEvidenceV1,
-  'version' | 'decisionVersion' | 'hold' | 'holdObservation'
-> &
-  Readonly<{
-    version: 'm5-activation-evidence-v2';
-    decisionVersion: 2;
-    hold: AvailabilityHoldV2 | null;
-    holdObservation: ProductAvailabilitySnapshotV2 | null;
-  }>;
-export type ActivationEvidenceV3 = Omit<
-  ActivationEvidenceV1,
-  'version' | 'decisionVersion' | 'hold' | 'holdObservation'
-> &
-  Readonly<{
-    version: 'm5-activation-evidence-v3';
-    decisionVersion: 3;
-    hold: AvailabilityHoldV3 | null;
-    holdObservation: ProductAvailabilitySnapshotV3 | null;
-  }>;
-export type ActivationEvidence = ActivationEvidenceV1 | ActivationEvidenceV2 | ActivationEvidenceV3;
 /** Server composition supplies trusted deployment provenance. Never construct from request bodies or unsigned env JSON. */
 export type ActivationReadinessPort = Readonly<{
   /** Ephemeral caller authority; never persisted into historical evidence. */
@@ -233,12 +197,10 @@ export function restorationSettled(
   const current = outcome.current;
   return (
     outcome.kind === 'RESTORED' &&
-    isAvailabilityV3(current) &&
     validAvailabilityV3(current) &&
     current.productId === productId &&
     activationDigest(current.scope) === activationDigest(scope) &&
     current.state === hold.before.state &&
-    isAvailabilityV3(hold.before) &&
     sameAvailabilityV3(current, hold.before) &&
     restorationAcknowledgementQualified(hold, outcome.acknowledgement, productId, scope)
   );
@@ -279,36 +241,6 @@ export function activationDigest(value: unknown): string {
   }
   return createHash('sha256').update(encode(value)).digest('hex');
 }
-function snapshotShape(snapshot: ProductAvailabilitySnapshot | null): snapshot is ProductAvailabilitySnapshot {
-  if (!snapshot) return false;
-  if (isAvailabilityV3(snapshot)) return validAvailabilityV3(snapshot);
-  if (isAvailabilityV2(snapshot)) return validAvailabilityV2(snapshot);
-  return Boolean(
-    snapshot &&
-      ['available', 'unavailable', 'archived', 'unlisted'].includes(snapshot.state) &&
-      typeof snapshot.providerVersion === 'string' &&
-      snapshot.providerVersion.length > 0 &&
-      snapshot.providerVersion.length <= 256 &&
-      typeof snapshot.visibilityDigest === 'string' &&
-      /^[a-f0-9]{64}$/.test(snapshot.visibilityDigest) &&
-      typeof snapshot.observedAt === 'string',
-  );
-}
-function exactSnapshot(a: ProductAvailabilitySnapshot, b: ProductAvailabilitySnapshot): boolean {
-  if (isAvailabilityV3(a) || isAvailabilityV3(b))
-    return isAvailabilityV3(a) && isAvailabilityV3(b) && sameAvailabilityV3(a, b);
-  if (isAvailabilityV2(a) || isAvailabilityV2(b))
-    return isAvailabilityV2(a) && isAvailabilityV2(b) && sameAvailabilityV2(a, b);
-  return (
-    snapshotShape(a) &&
-    snapshotShape(b) &&
-    a.productId === b.productId &&
-    activationDigest(a.scope) === activationDigest(b.scope) &&
-    a.state === b.state &&
-    a.providerVersion === b.providerVersion &&
-    a.visibilityDigest === b.visibilityDigest
-  );
-}
 /** Synchronous calendar work at an activation decision must finish within this
  * window. A merchant day is equal at both ends of it, and local days only move
  * forward, so the day also holds at every clock read inside it. Decisions in the
@@ -323,7 +255,7 @@ function fresh(observedAt: string, now: Date, age: number): void {
 /** Bounded retry entry point. Intent commits precede every availability mutation; recovery always observes first. */
 export function createPublicationActivation(input: {
   store: ActivationStore;
-  availability: ProductAvailabilityHoldPort;
+  availability: ProductAvailabilityHoldV3Port;
   readiness: ActivationReadinessPort;
   now?: () => Date;
   maxObservationAgeMs: number;
@@ -368,7 +300,7 @@ export function createPublicationActivation(input: {
     c: ActivationCandidate,
     artifact: Awaited<ReturnType<typeof release>>,
     remote: { projection: unknown; observedAt: string },
-    hold: ProductAvailabilitySnapshot | null,
+    hold: ProductAvailabilitySnapshotV3 | null,
   ) {
     writeAuthorized();
     const calendarStartedAt = now();
@@ -414,8 +346,8 @@ export function createPublicationActivation(input: {
   /** `reuse`: the port's own read of the hold earlier in this step, with no write since (#656). */
   async function held(
     session: ActivationSession,
-    reuse?: ProductAvailabilitySnapshot,
-  ): Promise<ProductAvailabilitySnapshot | null> {
+    reuse?: ProductAvailabilitySnapshotV3,
+  ): Promise<ProductAvailabilitySnapshotV3 | null> {
     const c = session.candidate;
     const hold = c.state.hold;
     if (!hold) return null;
@@ -437,16 +369,14 @@ export function createPublicationActivation(input: {
     if (
       observed.kind !== 'HELD' ||
       !observed.hold.held ||
-      !exactSnapshot(observed.current, observed.hold.held) ||
+      !sameAvailabilityV3(observed.current, observed.hold.held) ||
       activationDigest(observed.hold.before) !== activationDigest(hold.before) ||
       observed.hold.operationId !== c.operationId ||
-      observed.hold.version !== 'm5-availability-hold-v3' ||
-      !isAvailabilityV3(observed.current) ||
       !availabilityV3HeldSafe(observed.current, hold.before) ||
       observed.current.state !== 'unavailable' ||
       observed.current.productId !== c.productId ||
       activationDigest(observed.current.scope) !== activationDigest(c.availabilityScope) ||
-      (hold.held !== null && !exactSnapshot(hold.held, observed.current))
+      (hold.held !== null && !sameAvailabilityV3(hold.held, observed.current))
     ) {
       await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
       return null;
@@ -497,8 +427,7 @@ export function createPublicationActivation(input: {
               // A failed pre-write read observed nothing (current null); restore() rereads and
               // requires the owned held snapshot before any write, so it may rearm too (#466).
               (receipt.current === null ||
-                (isAvailabilityV3(receipt.current) &&
-                  exactSnapshot(receipt.current, hold.held) &&
+                (sameAvailabilityV3(receipt.current, hold.held) &&
                   receipt.current.state === 'unavailable' &&
                   receipt.current.productId === c.productId &&
                   activationDigest(receipt.current.scope) === activationDigest(c.availabilityScope))) &&
@@ -575,8 +504,7 @@ export function createPublicationActivation(input: {
           }
           if (snapshot.status === 'rejected') throw snapshot.reason;
           const before = structuredClone(snapshot.value);
-          if (!snapshotShape(before) || !isAvailabilityV3(before) || !availabilityV3Qualified(before))
-            throw new Error('Hold snapshot malformed or future intent unqualified');
+          if (!availabilityV3Qualified(before)) throw new Error('Hold snapshot malformed or future intent unqualified');
           if (
             before.productId !== c.productId ||
             activationDigest(before.scope) !== activationDigest(c.availabilityScope)
@@ -607,11 +535,12 @@ export function createPublicationActivation(input: {
               resumeAfterConcurrentActivation = true;
               return result('ACTIVATED_RESTORATION_PENDING', c);
             }
-            if (!c.state.hold?.held || c.state.kind !== 'RESTORATION_CLAIMED')
+            const hold = c.state.hold;
+            if (hold?.version !== 'm5-availability-hold-v3' || !hold.held || c.state.kind !== 'RESTORATION_CLAIMED')
               throw new Error('Missing restoration intent');
             if (!dispatchRestoration) {
-              const observed = await input.availability.observe(c.availabilityScope, c.state.hold);
-              if (observed.kind === 'HELD' && exactSnapshot(observed.current, c.state.hold.held)) {
+              const observed = await input.availability.observe(c.availabilityScope, hold);
+              if (observed.kind === 'HELD' && sameAvailabilityV3(observed.current, hold.held)) {
                 fresh(observed.current.observedAt, now(), input.maxObservationAgeMs);
                 return result('ACTIVATED_RESTORATION_PENDING', c);
               }
@@ -642,7 +571,7 @@ export function createPublicationActivation(input: {
             // A restore response may have been lost. Never overwrite a changed remote snapshot.
             let observation: Awaited<ReturnType<typeof input.availability.observe>>;
             try {
-              observation = await input.availability.observe(c.availabilityScope, c.state.hold);
+              observation = await input.availability.observe(c.availabilityScope, hold);
             } catch (error) {
               // The one-use claim is already committed; without this observation it cannot
               // dispatch, so make the stop visible exactly as an unobservable hold was before.
@@ -650,7 +579,7 @@ export function createPublicationActivation(input: {
               await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
               return result('OPERATOR_HOLD', c);
             }
-            if (observation.kind !== 'HELD' || !exactSnapshot(observation.current, c.state.hold.held)) {
+            if (observation.kind !== 'HELD' || !sameAvailabilityV3(observation.current, hold.held)) {
               await session.save({ ...c.state, kind: 'OPERATOR_HOLD' });
               return result('OPERATOR_HOLD', c);
             }
@@ -674,13 +603,13 @@ export function createPublicationActivation(input: {
             // The restore's exact-held pre-write check reuses this observation: nothing wrote since (#656).
             const response = await input.availability.restore(
               c.availabilityScope,
-              c.state.hold,
+              hold,
               observation.current,
               beforeSend,
               observation.current,
             );
             const acknowledgementQualified = restorationAcknowledgementQualified(
-              c.state.hold as AvailabilityHoldV3,
+              hold,
               response.acknowledgement,
               c.productId,
               c.availabilityScope,
@@ -690,36 +619,22 @@ export function createPublicationActivation(input: {
               response.kind === 'RESTORED' && !acknowledgementQualified
                 ? { ...response, kind: 'CONFLICT' as const }
                 : response;
-            if (c.state.hold.version === 'm5-availability-hold-v3') {
-              if (
-                (restored.acknowledgement && restored.acknowledgement.version !== 'm5-availability-mutation-ack-v3') ||
-                (restored.current && !isAvailabilityV3(restored.current))
-              )
-                throw new Error('V3 restoration returned legacy evidence');
-              await session.save({
-                ...session.candidate.state,
-                hold: {
-                  ...c.state.hold,
-                  restorationReceipt: {
-                    version: 'm5-availability-restoration-receipt-v3',
-                    kind: restored.kind,
-                    acknowledgement: restored.acknowledgement ?? null,
-                    current: restored.current as ProductAvailabilitySnapshotV3 | null,
-                    ...('compensation' in restored && restored.compensation
-                      ? { compensation: restored.compensation }
-                      : {}),
-                  },
+            await session.save({
+              ...session.candidate.state,
+              hold: {
+                ...hold,
+                restorationReceipt: {
+                  version: 'm5-availability-restoration-receipt-v3',
+                  kind: restored.kind,
+                  acknowledgement: restored.acknowledgement ?? null,
+                  current: restored.current,
+                  ...(restored.compensation ? { compensation: restored.compensation } : {}),
                 },
-              });
-            }
+              },
+            });
             if (restored.kind === 'RESTORATION_PENDING' || restored.kind === 'NOT_DISPATCHED')
               return result('ACTIVATED_RESTORATION_PENDING', c);
-            const valid = restorationSettled(
-              c.state.hold as AvailabilityHoldV3,
-              restored,
-              c.productId,
-              c.availabilityScope,
-            );
+            const valid = restorationSettled(hold, restored, c.productId, c.availabilityScope);
             if (valid && restored.current) fresh(restored.current.observedAt, now(), input.maxObservationAgeMs);
             await session.save({ ...session.candidate.state, kind: valid ? 'RESTORED' : 'OPERATOR_HOLD' });
             return result(valid ? 'ACTIVE' : 'OPERATOR_HOLD', c);
@@ -729,19 +644,23 @@ export function createPublicationActivation(input: {
             proposed: { mode: c.mode, installationGeneration: c.scope.installationGeneration },
             phase: c.phase,
           });
-          let holdObservation: ProductAvailabilitySnapshot | null = null;
+          let holdObservation: ProductAvailabilitySnapshotV3 | null = null;
           const deciding = c.phase === 'activation-pending' && c.status === 'observed';
           if (admission !== 'SAME_MODE') {
-            if (!c.state.hold) return result('WAITING_HOLD', c);
-            let acquired: ProductAvailabilitySnapshot | undefined;
-            if (dispatchAcquisition && c.state.kind === 'ACQUISITION_PENDING') {
+            const hold = c.state.hold;
+            if (!hold) return result('WAITING_HOLD', c);
+            let acquired: ProductAvailabilitySnapshotV3 | undefined;
+            if (
+              dispatchAcquisition &&
+              c.state.kind === 'ACQUISITION_PENDING' &&
+              hold.version === 'm5-availability-hold-v3'
+            ) {
               writeAuthorized();
-              const observed = await input.availability.acquire(c.availabilityScope, c.state.hold);
+              const observed = await input.availability.acquire(c.availabilityScope, hold);
               if (
                 observed.kind === 'HELD' &&
-                observed.hold.version === c.state.hold.version &&
                 observed.hold.operationId === c.operationId &&
-                activationDigest(observed.hold.before) === activationDigest(c.state.hold.before)
+                activationDigest(observed.hold.before) === activationDigest(hold.before)
               ) {
                 await session.save({ ...c.state, kind: 'HELD', hold: observed.hold });
                 acquired = observed.current;
@@ -750,11 +669,7 @@ export function createPublicationActivation(input: {
                 await session.save({
                   ...c.state,
                   kind: 'OPERATOR_HOLD',
-                  hold:
-                    c.state.hold.version === 'm5-availability-hold-v3' &&
-                    acknowledgement?.version === 'm5-availability-mutation-ack-v3'
-                      ? { ...c.state.hold, acquisitionAcknowledgement: acknowledgement }
-                      : c.state.hold,
+                  hold: acknowledgement ? { ...hold, acquisitionAcknowledgement: acknowledgement } : hold,
                 });
                 return result('OPERATOR_HOLD', c);
               }
@@ -842,12 +757,10 @@ export function createPublicationActivation(input: {
           const decisionAt = decisionReady(c, artifact, remote, holdObservation);
           if (
             admission !== 'SAME_MODE' &&
-            (session.candidate.state.hold?.version !== 'm5-availability-hold-v3' ||
-              !holdObservation ||
-              !isAvailabilityV3(holdObservation))
+            (session.candidate.state.hold?.version !== 'm5-availability-hold-v3' || !holdObservation)
           )
             throw new Error('V3 activation hold binding missing');
-          const evidence: ActivationEvidenceV3 = {
+          const evidence: ActivationEvidence = {
             ...identity,
             version: 'm5-activation-evidence-v3',
             decisionVersion: 3,
@@ -867,7 +780,7 @@ export function createPublicationActivation(input: {
             functionPresence: { transform: 'present', validation: 'present' },
             admissionClass: admission,
             hold: admission === 'SAME_MODE' ? null : (session.candidate.state.hold as AvailabilityHoldV3),
-            holdObservation: holdObservation as ProductAvailabilitySnapshotV3 | null,
+            holdObservation,
             createdAt: decisionAt.toISOString(),
             projectionObservedAt: remote.observedAt,
           };

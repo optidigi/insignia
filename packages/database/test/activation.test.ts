@@ -15,7 +15,6 @@ import {
 import {
   createPublicationAdminAdapter,
   createPublicationAdminHttpTransport,
-  createShopifyAvailabilityHoldPort,
   createShopifyAvailabilityHoldV3Port,
 } from '@insignia/shopify';
 import { type Kysely, sql } from 'kysely';
@@ -420,14 +419,11 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
           observeFailures--;
           throw new AvailabilityProviderUnavailableError('throttled');
         }
-        return current.state === 'unavailable' &&
-          hold.version === 'm5-availability-hold-v3' &&
-          current.anchorDigest === hold.before.anchorDigest
+        return current.state === 'unavailable' && current.anchorDigest === hold.before.anchorDigest
           ? { kind: 'HELD', current, hold: { ...hold, held: current } }
           : { kind: 'CONFLICT', current };
       },
       restore: async (_scope, hold) => {
-        if (hold.version !== 'm5-availability-hold-v3') throw new Error('new restoration requires v3');
         const record = await core.productionActivations
           .create(options)
           .read({ ...identity, operationId: hold.operationId });
@@ -682,6 +678,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       remote,
       providerWrites,
       providerMutations,
+      get availabilityReads() {
+        return availabilityReads;
+      },
       delayCalendar: (offsetMs: number, ms: number, call: number) => {
         calendarDelay = { at: providerClock.getTime() + offsetMs, ms, call, seen: 0 };
       },
@@ -724,12 +723,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       set restoreMismatch(value: boolean) {
         restoreMismatch = value;
       },
-      restartWithAvailability: (port: Pick<ProductAvailabilityHoldPort, 'snapshot'>) =>
-        core.productionActivations.create({
-          ...options,
-          availability: { ...availability, snapshot: port.snapshot },
-          recoveryAuthority,
-        }),
       prepareHold,
       publish,
       createRevision,
@@ -801,75 +794,79 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     };
   }
 
-  it('v1 JSONB remains unchanged through operator hold and exact historical trusted recovery', async () => {
-    const f = await fixture();
-    const legacyScope = {
-      shopId: f.identity.shopId,
-      installationGeneration: '1',
-      shopifyShopId: `gid://shopify/Shop/${f.scope.shopifyShopId}`,
-      appClientId: 'a'.repeat(32),
-    };
-    let requests = 0;
-    const legacyPort = createShopifyAvailabilityHoldPort({
-      now: () => now,
-      isCurrent: async () => true,
-      credentials: {
-        acquire: async () => ({
-          kind: 'usable',
-          shopDomain: 'synthetic.myshopify.com',
-          accessToken: 'synthetic-token',
-          accessExpiresAt: new Date('2099-01-01T00:00:00Z'),
+  it.each(['v1', 'v2'] as const)(
+    'a stored %s hold becomes OPERATOR_HOLD unchanged and is refused by every recovery, without a Shopify request',
+    async (retired) => {
+      const f = await fixture('required', 'ACTIVE');
+      const digest = 'b'.repeat(64);
+      const before = {
+        scope: {
+          shopId: f.identity.shopId,
+          installationGeneration: '1',
+          shopifyShopId: `gid://shopify/Shop/${f.scope.shopifyShopId}`,
+          appClientId: 'a'.repeat(32),
+        },
+        productId: 'gid://shopify/Product/42',
+        state: 'available',
+        observedAt: now.toISOString(),
+        ...(retired === 'v1'
+          ? { providerVersion: now.toISOString(), visibilityDigest: digest }
+          : {
+              version: 'm5-product-availability-snapshot-v2',
+              receivedAt: now.toISOString(),
+              providerUpdatedAt: now.toISOString(),
+              configuredIntent: { includedPublicationIds: [], publicationSettings: [], scheduled: [] },
+              intentDigest: digest,
+              effectiveVisibility: {
+                publishedPublicationIds: [],
+                onlineStore: { publishedAtPresent: false, urlPresent: false },
+                publicationEvidence: [],
+                publishedAt: null,
+                onlineStoreUrl: null,
+              },
+              effectiveDigest: digest,
+            }),
+      };
+      const version = `m5-availability-hold-${retired}`;
+      const hold = { version, operationId: f.identity.operationId, before, held: null };
+      await sql`INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold) VALUES (${f.identity.shopId},${f.identity.configId},${f.identity.operationId},'ACQUISITION_PENDING',${JSON.stringify(hold)}::jsonb)`.execute(
+        database,
+      );
+      expect((await f.restart().read(f.identity))?.state.hold).toEqual(hold);
+      const requests = f.availabilityReads;
+      expect((await f.restart().advance(f.identity)).kind).toBe('OPERATOR_HOLD');
+      f.recoveryAuthority = syntheticRecoveryAuthority();
+      await expect(f.restart().recover({ ...f.identity, commandKey: 'retired' })).rejects.toThrow(
+        'does not support this hold version',
+      );
+      await expect(f.operator().resolve({ ...f.identity, commandKey: 'retired' })).rejects.toThrow(
+        'does not support this hold version',
+      );
+      expect(f.availabilityReads).toBe(requests);
+      // The operator still sees the row and what Shopify shows (reads only), and cannot restore it.
+      const { holds } = await f.operator().inspect({ shopId: f.identity.shopId, configId: f.identity.configId });
+      expect(holds).toMatchObject([
+        {
+          activation: { kind: 'OPERATOR_HOLD' },
+          hold: { version, before: null, held: null },
+          shopify: { product: { state: 'available', equalsHeld: false, equalsBefore: false } },
+          safeToRestore: false,
+          inspectDigest: null,
+        },
+      ]);
+      expect(holds[0]?.reasons).toContain('hold_not_owned');
+      expect(
+        await f.operator().restore({
+          ...f.identity,
+          inspectDigest: `${Date.now()}.${digest}`,
+          commandKey: 'retired',
         }),
-      },
-      fetchImpl: (async (_url, init) => {
-        requests++;
-        expect(JSON.parse(String(init?.body)).query).not.toMatch(/^mutation/);
-        return Response.json({
-          data: {
-            shop: { id: legacyScope.shopifyShopId },
-            currentAppInstallation: {
-              app: { apiKey: legacyScope.appClientId },
-              accessScopes: ['read_products', 'write_products', 'read_publications', 'read_product_listings'].map(
-                (handle) => ({ handle }),
-              ),
-            },
-            node: {
-              __typename: 'Product',
-              id: 'gid://shopify/Product/42',
-              status: 'ACTIVE',
-              updatedAt: '2026-10-01T11:00:00Z',
-              publishedAt: null,
-              onlineStoreUrl: null,
-              resourcePublications: { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false } },
-              unpublishedPublications: { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false } },
-            },
-          },
-        });
-      }) as typeof fetch,
-    });
-    const before = await legacyPort.snapshot(legacyScope, 'gid://shopify/Product/42');
-    const legacy = { version: 'm5-availability-hold-v1', operationId: f.identity.operationId, before, held: null };
-    await sql`INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold) VALUES (${f.identity.shopId},${f.identity.configId},${f.identity.operationId},'ACQUISITION_PENDING',${JSON.stringify(legacy)}::jsonb)`.execute(
-      database,
-    );
-    expect((await f.restart().read(f.identity))?.state.hold).toEqual(legacy);
-    expect((await f.restart().advance(f.identity)).kind).toBe('OPERATOR_HOLD');
-    expect((await f.restart().read(f.identity))?.state.hold).toEqual(legacy);
-    expect(f.acquisitions).toBe(0);
-    expect(f.restores).toBe(0);
-    expect(f.remoteWrites).toBe(0);
-    f.recoveryAuthority = syntheticRecoveryAuthority();
-    const resolved = await f.restartWithAvailability(legacyPort).recover({ ...f.identity, commandKey: 'recover-v1' });
-    expect(resolved).toMatchObject({
-      version: 'm5-availability-resolution-v1',
-      originalHold: legacy,
-      decision: { version: 'm5-availability-recovery-decision-v1' },
-    });
-    expect((await f.restart().read(f.identity))?.state).toMatchObject({ kind: 'RESOLVED', hold: legacy });
-    expect(requests).toBe(3);
-    expect(f.acquisitions).toBe(0);
-    expect(f.restores).toBe(0);
-  });
+      ).toMatchObject({ outcome: 'refused', reasons: expect.arrayContaining(['hold_not_owned']) });
+      expect((await f.restart().read(f.identity))?.state).toMatchObject({ kind: 'OPERATOR_HOLD', hold });
+      expect(f.providerWrites).toEqual([]);
+      expect(f.acquisitions + f.restores + f.remoteWrites).toBe(0);
+    },
+  );
   it('request expiry during PostgreSQL acquisition lock wait preserves hold intent without a provider mutation', async () => {
     const f = await fixture('required', 'ACTIVE');
     expect((await f.restart().advance(f.identity)).kind).toBe('WAITING_HOLD');
@@ -981,76 +978,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     expect(f.providerWrites).toEqual(['DRAFT']);
   });
 
-  it('v2 JSONB remains unchanged through operator hold and exact historical trusted recovery', async () => {
-    const f = await fixture();
-    const legacyScope = {
-      shopId: f.identity.shopId,
-      installationGeneration: '1',
-      shopifyShopId: `gid://shopify/Shop/${f.scope.shopifyShopId}`,
-      appClientId: 'a'.repeat(32),
-    };
-    let requests = 0;
-    const legacyPort = createShopifyAvailabilityHoldV3Port({
-      now: () => now,
-      isCurrent: async () => true,
-      credentials: {
-        acquire: async () => ({
-          kind: 'usable',
-          shopDomain: 'synthetic.myshopify.com',
-          accessToken: 'synthetic-token',
-          accessExpiresAt: new Date('2099-01-01T00:00:00Z'),
-        }),
-      },
-      fetchImpl: (async (_url, init) => {
-        requests++;
-        expect(JSON.parse(String(init?.body)).query).not.toMatch(/^mutation/);
-        return Response.json({
-          data: {
-            shop: { id: legacyScope.shopifyShopId },
-            currentAppInstallation: {
-              app: { apiKey: legacyScope.appClientId },
-              accessScopes: ['read_products', 'write_products', 'read_publications', 'read_product_listings'].map(
-                (handle) => ({ handle }),
-              ),
-            },
-            publications: { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false, endCursor: null } },
-            node: {
-              __typename: 'Product',
-              id: 'gid://shopify/Product/42',
-              status: 'ACTIVE',
-              updatedAt: '2026-10-01T11:00:00Z',
-              publishedAt: null,
-              onlineStoreUrl: null,
-              resourcePublications: { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false } },
-              unpublishedPublications: { nodes: [], pageInfo: { hasNextPage: false, hasPreviousPage: false } },
-            },
-          },
-        });
-      }) as typeof fetch,
-    });
-    const before = await legacyPort.snapshot(legacyScope, 'gid://shopify/Product/42', 'v2');
-    const legacy = { version: 'm5-availability-hold-v2', operationId: f.identity.operationId, before, held: null };
-    await sql`INSERT INTO m5_activation_state(shop_id,config_id,operation_id,kind,hold) VALUES (${f.identity.shopId},${f.identity.configId},${f.identity.operationId},'ACQUISITION_PENDING',${JSON.stringify(legacy)}::jsonb)`.execute(
-      database,
-    );
-    expect((await f.restart().read(f.identity))?.state.hold).toEqual(legacy);
-    expect((await f.restart().advance(f.identity)).kind).toBe('OPERATOR_HOLD');
-    expect((await f.restart().read(f.identity))?.state.hold).toEqual(legacy);
-    expect(f.acquisitions).toBe(0);
-    expect(f.restores).toBe(0);
-    expect(f.remoteWrites).toBe(0);
-    f.recoveryAuthority = syntheticRecoveryAuthority();
-    const resolved = await f.restartWithAvailability(legacyPort).recover({ ...f.identity, commandKey: 'recover-v2' });
-    expect(resolved).toMatchObject({
-      version: 'm5-availability-resolution-v2',
-      originalHold: legacy,
-      decision: { version: 'm5-availability-recovery-decision-v2' },
-    });
-    expect((await f.restart().read(f.identity))?.state).toMatchObject({ kind: 'RESOLVED', hold: legacy });
-    expect(requests).toBe(3);
-    expect(f.acquisitions).toBe(0);
-    expect(f.restores).toBe(0);
-  });
   it('v3 one-shot compensating rehold persists OPERATOR_HOLD and immutable audit across fresh adapters', async () => {
     const f = await fixture('required', 'ACTIVE');
     await f.prepareHold();
@@ -2409,7 +2336,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       observedAt: now.toISOString(),
       receivedAt: now.toISOString(),
     });
-    expect(held?.state.hold?.held?.state).toBe('unavailable');
+    expect(held?.state.hold).toMatchObject({ held: { state: 'unavailable' } });
     await f.publish();
     expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVATED_RESTORATION_PENDING');
     const evidence = (await f.restart().read(f.identity))?.evidence;
@@ -3853,12 +3780,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
 function syntheticRecoveryAuthority(): import('@insignia/application').TrustedAvailabilityRecoveryAuthorityPort {
   return {
     read: async (context) => ({
-      version:
-        context.hold.version === 'm5-availability-hold-v3'
-          ? 'm5-availability-recovery-decision-v3'
-          : context.hold.version === 'm5-availability-hold-v2'
-            ? 'm5-availability-recovery-decision-v2'
-            : 'm5-availability-recovery-decision-v1',
+      version: 'm5-availability-recovery-decision-v3',
       shopId: context.shopId,
       configId: context.configId,
       operationId: context.operationId,

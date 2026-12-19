@@ -3,13 +3,11 @@ import {
   ABANDON_CLAIM_STALE_DEFAULT_MS,
   type AbandonedHold,
   type ActivationStateKind,
-  type AnyAvailabilityHold,
   type AvailabilityRecoveryResolution,
   type AvailabilityScope,
   activationDigest,
   availabilitySnapshotIdentityDigest,
   CREDENTIAL_MARGIN_MS,
-  isAvailabilityV3,
   OPERATOR_INSPECT_MAX_AGE_MS,
   type OperatorHoldFacts,
   type OperatorHoldLive,
@@ -23,6 +21,7 @@ import {
   type ProductAvailabilitySnapshotV3,
   parseOperatorInspectToken,
   RELEASE_WAIT_FLAG_DEFAULT_MS,
+  type StoredAvailabilityHold,
   sameAvailabilityV3,
 } from '@insignia/application';
 import { type Kysely, sql } from 'kysely';
@@ -184,7 +183,7 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
       operation_id: string;
       kind: ActivationStateKind;
       version: string;
-      hold: AnyAvailabilityHold | null;
+      hold: StoredAvailabilityHold | null;
       evidence_digest: string | null;
       resolution_digest: string | null;
       updated_at: Date;
@@ -253,8 +252,7 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
   /** Live reads with the current installation's offline token, outside every lock. */
   async function readLive(row: Row, bound: Usable | null) {
     const hold = row.hold;
-    if (!bound || !row.currentGeneration || !row.shopifyShopId || !hold || !('before' in hold))
-      return { live: null, publicConfig: null };
+    if (!bound || !row.currentGeneration || !row.shopifyShopId || !hold) return { live: null, publicConfig: null };
     const scope: AvailabilityScope = {
       shopId: row.shopId,
       installationGeneration: row.currentGeneration,
@@ -267,8 +265,8 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
     try {
       const anchors =
         hold.version === 'm5-availability-hold-v3' ? hold.before.effectiveAnchors.map((a) => a.publicationId) : [];
-      const snapshot = await options.availability(binding).snapshot(scope, productId, 'v3', anchors);
-      product = isAvailabilityV3(snapshot) ? { kind: 'read', snapshot } : { kind: 'unavailable' };
+      const snapshot = await options.availability(binding).snapshot(scope, productId, anchors);
+      product = { kind: 'read', snapshot };
     } catch {
       product = { kind: 'unavailable' };
     }
@@ -534,12 +532,7 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
           read: async (context) => {
             const reviewedAt = now();
             return {
-              version:
-                context.hold.version === 'm5-availability-hold-v3'
-                  ? 'm5-availability-recovery-decision-v3'
-                  : context.hold.version === 'm5-availability-hold-v2'
-                    ? 'm5-availability-recovery-decision-v2'
-                    : 'm5-availability-recovery-decision-v1',
+              version: 'm5-availability-recovery-decision-v3',
               shopId: context.shopId,
               configId: context.configId,
               operationId: context.operationId,

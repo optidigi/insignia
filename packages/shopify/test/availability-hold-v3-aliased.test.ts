@@ -1,11 +1,6 @@
 // #656 O2: one aliased document per availability read. These tests pin the document cost, the per-field
 // fail-closed checks, the follow-up documents and snapshot equality with the serial read.
-import {
-  type AvailabilityScope,
-  activationDigest,
-  isAvailabilityV3,
-  type ProductAvailabilitySnapshotV3,
-} from '@insignia/application';
+import { type AvailabilityScope, activationDigest, type ProductAvailabilitySnapshotV3 } from '@insignia/application';
 import { expect, test, vi } from 'vitest';
 import {
   AVAILABILITY_V3_ANCHORS_PER_DOCUMENT,
@@ -187,10 +182,6 @@ const portFor = (fetchImpl: typeof fetch, readMode?: 'serial') =>
     timeoutMs: 10000,
     ...(readMode ? { readMode } : {}),
   });
-const v3 = (value: unknown): ProductAvailabilitySnapshotV3 => {
-  if (!isAvailabilityV3(value as never)) throw new Error('Expected v3 snapshot');
-  return value as ProductAvailabilitySnapshotV3;
-};
 const channels = (count: number, from = 300, publishDate = '2026-10-07T10:00:00Z'): Channel[] =>
   Array.from({ length: count }, (_, i) => ({ id: publication(from + i), isPublished: true, publishDate }));
 const store = (overrides: Partial<Store> = {}): Store => ({
@@ -228,8 +219,8 @@ const scenarios: [string, Store, string[]][] = [
 test.each(scenarios)('serial and aliased reads give identical snapshots and digests: %s', async (_, state, anchors) => {
   const serial = shopify(state),
     aliased = shopify(state);
-  const a = v3(await portFor(serial.fetchImpl, 'serial').snapshot(scope, productId, 'v3', anchors));
-  const b = v3(await portFor(aliased.fetchImpl).snapshot(scope, productId, 'v3', anchors));
+  const a = await portFor(serial.fetchImpl, 'serial').snapshot(scope, productId, anchors);
+  const b = await portFor(aliased.fetchImpl).snapshot(scope, productId, anchors);
   expect(b).toEqual(a);
   expect(activationDigest(b)).toBe(activationDigest(a));
   expect(b.effectiveDigest).toBe(a.effectiveDigest);
@@ -252,8 +243,8 @@ test.each([
   const state = store({ channels: channels(count) });
   const serial = shopify(state),
     aliased = shopify(state);
-  await portFor(serial.fetchImpl, 'serial').snapshot(scope, productId, 'v3', [...anchors]);
-  await portFor(aliased.fetchImpl).snapshot(scope, productId, 'v3', [...anchors]);
+  await portFor(serial.fetchImpl, 'serial').snapshot(scope, productId, [...anchors]);
+  await portFor(aliased.fetchImpl).snapshot(scope, productId, [...anchors]);
   expect(serial.documents).toHaveLength(serialRequests);
   expect(aliased.documents).toHaveLength(aliasedDocuments);
 });
@@ -278,7 +269,7 @@ test('after follow-up documents the snapshot is the readback, as in the serial r
     const reads = shopify(state, (_body, document) => {
       if (document === 1) state.updatedAt = '2026-10-07T11:30:00Z';
     });
-    return v3(await portFor(reads.fetchImpl, readMode).snapshot(scope, productId));
+    return await portFor(reads.fetchImpl, readMode).snapshot(scope, productId);
   };
   const aliased = await snapshotAfterChange();
   expect(aliased.providerUpdatedAt).toBe('2026-10-07T11:30:00.000Z');
@@ -427,7 +418,7 @@ test.each(failures)('one field fails the whole aliased read closed: %s', async (
   const state = store();
   const aliasedFault = () => shopify(state, (body) => edit(body.data as Record<string, unknown>, body));
   const aliased = aliasedFault();
-  await expect(portFor(aliased.fetchImpl).snapshot(scope, productId, 'v3', ids(channels(4)))).rejects.toMatchObject({
+  await expect(portFor(aliased.fetchImpl).snapshot(scope, productId, ids(channels(4)))).rejects.toMatchObject({
     kind,
   });
   expect(aliased.documents).toHaveLength(1);
@@ -445,10 +436,10 @@ test.each(failures)('one field fails the whole aliased read closed: %s', async (
       }
     });
   await expect(
-    portFor(serialFault().fetchImpl, 'serial').snapshot(scope, productId, 'v3', ids(channels(4))),
+    portFor(serialFault().fetchImpl, 'serial').snapshot(scope, productId, ids(channels(4))),
   ).rejects.toMatchObject({ kind });
   // A hold check that meets the fault observes a conflict in either read mode; it never throws past it.
-  const before = v3(await portFor(shopify(state).fetchImpl).snapshot(scope, productId));
+  const before = await portFor(shopify(state).fetchImpl).snapshot(scope, productId);
   const hold = { version: 'm5-availability-hold-v3' as const, operationId: 'operation-o2', before, held: null };
   await expect(portFor(aliasedFault().fetchImpl).observe(scope, hold)).resolves.toEqual({
     kind: 'CONFLICT',

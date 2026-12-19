@@ -326,9 +326,11 @@ async function run(mode: string) {
       assert.equal((await activation.advance(identity)).kind, 'WAITING_HOLD');
       assert.equal((await activation.advance(identity)).kind, 'HELD');
       const held = required(await activation.read(identity));
-      assert.equal(required(held.state.hold).operationId, published.revisionId);
-      assert.equal(required(required(held.state.hold).held).productId, productId);
-      assert.equal(required(required(held.state.hold).held).state, 'unavailable');
+      const hold = required(held.state.hold);
+      assert.ok(hold.version === 'm5-availability-hold-v3');
+      assert.equal(hold.operationId, published.revisionId);
+      assert.equal(required(hold.held).productId, productId);
+      assert.equal(required(hold.held).state, 'unavailable');
       const resumed = await service.publish(actor, productId, {
         configId: created.configId,
         draftVersion: saved.draftVersion,

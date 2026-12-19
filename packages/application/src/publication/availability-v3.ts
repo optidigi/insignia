@@ -1,12 +1,21 @@
 import { activationDigest } from './activation.js';
-import type { AvailabilityScope, ProductAvailabilitySnapshot } from './availability.js';
-import type {
-  EffectiveProductVisibility,
-  VersionedAvailabilityHold,
-  VersionedAvailabilityObservation,
-  VersionedAvailabilityRestoreResult,
-  VersionedProductAvailabilitySnapshot,
-} from './availability-v2.js';
+
+/** Product-wide provider availability, not proof that in-flight checkout has drained. */
+export type AvailabilityScope = Readonly<{
+  shopId: string;
+  installationGeneration: string;
+  shopifyShopId: string;
+  appClientId: string;
+}>;
+export type ProductAvailabilityState = 'available' | 'unavailable' | 'archived' | 'unlisted';
+export type EffectiveProductVisibility = Readonly<{
+  publishedPublicationIds: readonly string[];
+  onlineStore: Readonly<{ publishedAtPresent: boolean; urlPresent: boolean }>;
+  /** Dates and URL are retained observations, not membership identity. */
+  publicationEvidence: readonly Readonly<{ publicationId: string; isPublished: boolean; publishDate: string }>[];
+  publishedAt: string | null;
+  onlineStoreUrl: string | null;
+}>;
 
 /** Port contract: a read observed nothing because the provider was throttling, timed
  * out or was unavailable. It is retryable and is never evidence of a conflict. Every
@@ -37,7 +46,7 @@ export type ProductAvailabilitySnapshotV3 = Readonly<{
   version: 'm5-product-availability-snapshot-v3';
   scope: AvailabilityScope;
   productId: string;
-  state: ProductAvailabilitySnapshot['state'];
+  state: ProductAvailabilityState;
   providerUpdatedAt: string;
   effectiveVisibility: EffectiveProductVisibility;
   /** Compatibility field name: true future schedules OR unsupported legacy false records; not V2 staged state. */
@@ -52,7 +61,7 @@ export type AvailabilityMutationAcknowledgementV3 = Readonly<{
   version: 'm5-availability-mutation-ack-v3';
   scope: AvailabilityScope;
   productId: string;
-  state: ProductAvailabilitySnapshot['state'];
+  state: ProductAvailabilityState;
   providerUpdatedAt: string;
   effectiveVisibility: EffectiveProductVisibility;
   observedAt: string;
@@ -98,8 +107,15 @@ export type AvailabilityHoldV3 = Readonly<{
   restorationClaim?: AvailabilityRestorationClaimV3;
   restorationReceipt?: AvailabilityRestorationReceiptV3;
 }>;
-export type AnyAvailabilityHold = VersionedAvailabilityHold | AvailabilityHoldV3;
-export type AnyProductAvailabilitySnapshot = VersionedProductAvailabilitySnapshot | ProductAvailabilitySnapshotV3;
+/** A hold as a row can store it. Every hold written since v3 is v3; the database constraints still admit the two
+ * retired versions, whose rows may only be named and refused, never acted on. */
+export type StoredAvailabilityHold =
+  | AvailabilityHoldV3
+  | Readonly<{
+      version: 'm5-availability-hold-v1' | 'm5-availability-hold-v2';
+      operationId: string;
+      before: Readonly<{ productId: string }>;
+    }>;
 export type AvailabilityObservationV3 =
   | Readonly<{ kind: 'HELD'; hold: AvailabilityHoldV3; current: ProductAvailabilitySnapshotV3 }>
   | Readonly<{
@@ -107,11 +123,9 @@ export type AvailabilityObservationV3 =
       current: ProductAvailabilitySnapshotV3 | null;
       acknowledgement?: AvailabilityMutationAcknowledgementV3;
     }>;
-export type AnyAvailabilityObservation = VersionedAvailabilityObservation | AvailabilityObservationV3;
-export type AnyAvailabilityRestoreResult = VersionedAvailabilityRestoreResult | AvailabilityRestoreResultV3;
-/** Historical versions remain explicit. New operations default to v3. Mutations require caller-owned durable one-use claims.
+/** Mutations require caller-owned durable one-use claims.
  *
- * `reuse` (#656): a v3 snapshot this same port returned within the caller's current step. The port
+ * `reuse` (#656): a snapshot this same port returned within the caller's current step. The port
  * uses it in place of the identical product read that `observe` or the restore's pre-write check
  * would make, only while it read that snapshot for the same scope, product and anchors, has started
  * no status write since, and the snapshot is unchanged. Otherwise it reads again. */
@@ -119,22 +133,21 @@ export interface ProductAvailabilityHoldV3Port {
   snapshot(
     scope: AvailabilityScope,
     productId: string,
-    version?: 'v1' | 'v2' | 'v3',
     anchorIds?: readonly string[],
-  ): Promise<AnyProductAvailabilitySnapshot>;
-  acquire(scope: AvailabilityScope, hold: AnyAvailabilityHold): Promise<AnyAvailabilityObservation>;
+  ): Promise<ProductAvailabilitySnapshotV3>;
+  acquire(scope: AvailabilityScope, hold: AvailabilityHoldV3): Promise<AvailabilityObservationV3>;
   observe(
     scope: AvailabilityScope,
-    hold: AnyAvailabilityHold,
-    reuse?: AnyProductAvailabilitySnapshot,
-  ): Promise<AnyAvailabilityObservation>;
+    hold: AvailabilityHoldV3,
+    reuse?: ProductAvailabilitySnapshotV3,
+  ): Promise<AvailabilityObservationV3>;
   restore(
     scope: AvailabilityScope,
-    hold: AnyAvailabilityHold,
-    expected: AnyProductAvailabilitySnapshot,
+    hold: AvailabilityHoldV3,
+    expected: ProductAvailabilitySnapshotV3,
     beforeSend?: () => boolean,
-    reuse?: AnyProductAvailabilitySnapshot,
-  ): Promise<AnyAvailabilityRestoreResult>;
+    reuse?: ProductAvailabilitySnapshotV3,
+  ): Promise<AvailabilityRestoreResultV3>;
 }
 export const isAvailabilityV3 = (value: unknown): value is ProductAvailabilitySnapshotV3 =>
   Boolean(

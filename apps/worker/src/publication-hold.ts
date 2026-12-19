@@ -10,6 +10,7 @@ const PUBLICATION_HOLD_USAGE = `usage:
 const FAILURES: readonly (readonly [RegExp, string])[] = [
   [/availability not observed; operator hold retained/, 'original_not_observed'],
   [/does not have an operator availability hold/, 'no_operator_hold'],
+  [/does not support this hold version/, 'hold_version_unsupported'],
   [/Recovery observation drift/, 'observation_drift'],
   [/Recovery idempotency conflict/, 'command_key_conflict'],
   [/Recovery installation inactive|Recovery shop unavailable/, 'installation_inactive'],

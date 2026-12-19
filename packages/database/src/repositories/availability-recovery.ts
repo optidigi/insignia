@@ -2,16 +2,10 @@ import {
   type AvailabilityRecoveryContext,
   type AvailabilityRecoveryRequest,
   type AvailabilityRecoveryResolution,
-  type AvailabilityRecoveryResolutionV1,
-  type AvailabilityRecoveryResolutionV2,
-  type AvailabilityRecoveryResolutionV3,
   activationDigest,
   assertOriginalAvailabilityObserved,
-  availabilitySnapshotIdentityDigest,
-  isAvailabilityV2,
-  isAvailabilityV3,
-  type ProductAvailabilityHoldV3Port as ProductAvailabilityHoldPort,
-  sameAvailabilityV2,
+  type ProductAvailabilityHoldV3Port,
+  type StoredAvailabilityHold,
   sameAvailabilityV3,
   type TrustedAvailabilityRecoveryAuthorityPort,
   validateAvailabilityRecoveryDecision,
@@ -26,7 +20,7 @@ export function createAvailabilityRecovery(
   database: Kysely<Database>,
   options: {
     appClientId: string;
-    availability: ProductAvailabilityHoldPort;
+    availability: ProductAvailabilityHoldV3Port;
     recoveryAuthority?: TrustedAvailabilityRecoveryAuthorityPort;
     now: () => Date;
     maxObservationAgeMs: number;
@@ -68,7 +62,7 @@ export function createAvailabilityRecovery(
       const state = (
         await sql<{
           kind: string;
-          hold: AvailabilityRecoveryContext['hold'] | null;
+          hold: StoredAvailabilityHold | null;
           evidence_digest: string | null;
           resolution_digest: string | null;
         }>`
@@ -98,110 +92,39 @@ export function createAvailabilityRecovery(
         state.hold.before.productId !== `gid://shopify/Product/${config.external_product_id}`
       )
         throw new Error('Publication does not have an operator availability hold');
+      const hold = state.hold;
+      // A retired version cannot be compared with what Shopify shows now: refuse before any read.
+      if (hold.version !== 'm5-availability-hold-v3') throw new Error('Recovery does not support this hold version');
       const currentScope = {
         shopId: request.shopId,
         installationGeneration: active.installationGeneration,
         shopifyShopId: `gid://shopify/Shop/${active.shopifyShopId}`,
         appClientId: options.appClientId,
       };
-      const version =
-        state.hold.version === 'm5-availability-hold-v3'
-          ? 'v3'
-          : state.hold.version === 'm5-availability-hold-v1'
-            ? 'v1'
-            : 'v2';
-      const anchors =
-        state.hold.version === 'm5-availability-hold-v3'
-          ? state.hold.before.effectiveAnchors.map((a) => a.publicationId)
-          : [];
-      const observed = await options.availability.snapshot(currentScope, state.hold.before.productId, version, anchors);
-      const context: AvailabilityRecoveryContext = { ...request, currentScope, hold: state.hold, observed };
+      const anchors = hold.before.effectiveAnchors.map((a) => a.publicationId);
+      const observed = await options.availability.snapshot(currentScope, hold.before.productId, anchors);
+      const context: AvailabilityRecoveryContext = { ...request, currentScope, hold, observed };
       assertOriginalAvailabilityObserved(context);
       // A separately reviewed settled-write decision is indispensable. Status alone
       // cannot clear an ambiguous write which may still be in flight.
       const authority = await recoveryAuthority.read(context);
-      const readback = await options.availability.snapshot(currentScope, state.hold.before.productId, version, anchors);
-      if (
-        version === 'v3'
-          ? !isAvailabilityV3(observed) || !isAvailabilityV3(readback) || !sameAvailabilityV3(observed, readback)
-          : version === 'v1'
-            ? availabilitySnapshotIdentityDigest(readback) !== availabilitySnapshotIdentityDigest(observed)
-            : isAvailabilityV3(observed) ||
-              isAvailabilityV3(readback) ||
-              !isAvailabilityV2(observed) ||
-              !isAvailabilityV2(readback) ||
-              !sameAvailabilityV2(observed, readback)
-      )
-        throw new Error('Recovery observation drift');
-      const finalContext = { ...context, observed: readback };
-      assertOriginalAvailabilityObserved(finalContext);
+      const readback = await options.availability.snapshot(currentScope, hold.before.productId, anchors);
+      if (!sameAvailabilityV3(observed, readback)) throw new Error('Recovery observation drift');
+      assertOriginalAvailabilityObserved({ ...context, observed: readback });
       const at = options.now();
-      const decision = validateAvailabilityRecoveryDecision(
-        authority,
-        version === 'v1' ? finalContext : context,
-        at,
-        options.maxObservationAgeMs,
-      );
-      const commonResolution = {
+      const decision = validateAvailabilityRecoveryDecision(authority, context, at, options.maxObservationAgeMs);
+      const resolution: AvailabilityRecoveryResolution = {
         ...request,
-        outcome: 'ORIGINAL_STATE_OBSERVED' as const,
+        outcome: 'ORIGINAL_STATE_OBSERVED',
         currentScope,
-        originalHold: state.hold,
+        originalHold: hold,
         observed: readback,
         decision,
         activationEvidenceDigest: state.evidence_digest,
         createdAt: at.toISOString(),
+        version: 'm5-availability-resolution-v3',
+        reviewedObservation: observed,
       };
-      let resolution: AvailabilityRecoveryResolution;
-      if (state.hold.version === 'm5-availability-hold-v3') {
-        if (
-          !isAvailabilityV3(observed) ||
-          !isAvailabilityV3(readback) ||
-          decision.version !== 'm5-availability-recovery-decision-v3'
-        )
-          throw new Error('V3 recovery evidence mismatch');
-        resolution = {
-          ...commonResolution,
-          version: 'm5-availability-resolution-v3',
-          originalHold: state.hold,
-          reviewedObservation: observed,
-          observed: readback,
-          decision,
-        } satisfies AvailabilityRecoveryResolutionV3;
-      } else if (state.hold.version === 'm5-availability-hold-v2') {
-        if (
-          isAvailabilityV3(observed) ||
-          isAvailabilityV3(readback) ||
-          !isAvailabilityV2(observed) ||
-          !isAvailabilityV2(readback) ||
-          decision.version !== 'm5-availability-recovery-decision-v2'
-        )
-          throw new Error('V2 recovery evidence mismatch');
-        resolution = {
-          ...commonResolution,
-          version: 'm5-availability-resolution-v2',
-          originalHold: state.hold,
-          reviewedObservation: observed,
-          observed: readback,
-          decision,
-        } satisfies AvailabilityRecoveryResolutionV2;
-      } else {
-        if (
-          isAvailabilityV3(observed) ||
-          isAvailabilityV3(readback) ||
-          isAvailabilityV2(observed) ||
-          isAvailabilityV2(readback) ||
-          decision.version !== 'm5-availability-recovery-decision-v1'
-        )
-          throw new Error('Historical recovery evidence mismatch');
-        resolution = {
-          ...commonResolution,
-          version: 'm5-availability-resolution-v1',
-          originalHold: state.hold,
-          observed: readback,
-          decision,
-        } satisfies AvailabilityRecoveryResolutionV1;
-      }
       const digest = activationDigest(resolution);
       await sql`INSERT INTO m5_availability_resolutions (shop_id,config_id,operation_id,command_key,resolution_digest,resolution)
         VALUES (${request.shopId},${request.configId},${request.operationId},${request.commandKey},${digest},${JSON.stringify(resolution)}::jsonb)`.execute(
