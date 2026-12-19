@@ -30,7 +30,9 @@ export function scrollInPage(element: Element | null | undefined, block: 'start'
       const visible = placedIn.getBoundingClientRect();
       const above = Math.max(bounds.top, visible.top) - top;
       const below = Math.min(bounds.bottom, visible.bottom) - (top + height);
-      return above < 0 ? above : Math.max(0, Math.min(above, below));
+      // Content meant to be read from its start is shown as soon as its top is: it may be taller than the window.
+      if (above < 0 || (block === 'start' && above < height)) return Math.min(above, 0);
+      return Math.max(0, Math.min(above, below));
     }
     return block === 'start'
       ? bounds.top - (Number.parseFloat(scrollMarginTop) || 0) - top

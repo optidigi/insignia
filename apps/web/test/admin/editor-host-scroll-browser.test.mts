@@ -11,13 +11,10 @@ import { draft, fixture } from './support/selected-browser.mts';
 const desktop = { width: 1280, height: 500, frame: 1040, colours: ['Navy', 'Red'], bottomInset: 0 };
 // The frame Shopify Admin gives the app in a 1280x800 window. The settings fit, so their panel cannot scroll far enough.
 const shopifyWindow = { width: 1216, height: 740, frame: 1216, colours: ['Navy', 'Red'], bottomInset: 66 };
-const phone = {
-  width: 390,
-  height: 844,
-  frame: 390,
-  colours: ['Navy', 'Red', 'Green', 'Black', 'White', 'Grey', 'Pink', 'Blue'],
-  bottomInset: 66,
-};
+const eightColours = ['Navy', 'Red', 'Green', 'Black', 'White', 'Grey', 'Pink', 'Blue'];
+// So short that eight images are taller than the settings panel.
+const shortWindow = { width: 1216, height: 440, frame: 1216, colours: eightColours, bottomInset: 66 };
+const phone = { width: 390, height: 844, frame: 390, colours: eightColours, bottomInset: 66 };
 
 async function openFramed(
   t: Parameters<typeof fixture>[0],
@@ -122,6 +119,28 @@ test('opening the variant images keeps the toolbar when the page itself can scro
   const opened = await scrolling();
   assert.equal(opened.page, 0, 'The page stays where it was');
   assert.equal(opened.toolbarTop, before.toolbarTop);
+});
+
+test('images taller than a short settings panel leave the page and the toolbar alone', {
+  timeout: 30000,
+}, async (t) => {
+  const { app } = await openFramed(t, shortWindow);
+  const positions = () =>
+    app.locator('body').evaluate(() => {
+      const top = (selector: string) => document.querySelector(selector)?.getBoundingClientRect().top ?? Number.NaN;
+      return {
+        page: scrollY,
+        toolbar: top('.placement-canvas-toolbar'),
+        images: top('[data-variant-photo-panel]') - top('.placement-properties-body'),
+      };
+    });
+  const before = await positions();
+  await app.locator('[data-variant-images-action]').click();
+  await app.locator('[data-variant-photo-panel]:focus').waitFor();
+  const opened = await positions();
+  assert.equal(opened.page, 0, 'The page stays where it was');
+  assert.equal(opened.toolbar, before.toolbar);
+  assert.ok(Math.abs(opened.images) <= 1, `The images start at the top of the panel (off by ${opened.images}px)`);
 });
 
 test('no other jump in the editor moves a page that can scroll', { timeout: 30000 }, async (t) => {

@@ -42,10 +42,9 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   const commit = (typed: string) => {
     const entered = unsettled.current;
     unsettled.current = null;
-    // An undo can replace the typed text while the field keeps focus. What it shows then may be rounded.
-    if (entered !== typed) return;
     setTyping(null);
-    onCommit?.(stored(typed));
+    // An undo can replace the typed text while the field keeps focus. What it shows then may be rounded.
+    if (entered === typed) onCommit?.(stored(typed));
   };
   return (
     <s-text-field

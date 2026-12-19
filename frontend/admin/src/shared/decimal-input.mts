@@ -30,9 +30,18 @@ export function percentText(fraction: number): string {
   return String(Math.round(fraction * 1000) / 10);
 }
 
-/** Text equal to what a percentage field already shows is not a new value; storing it would lose the exact one. */
-export function isShownPercent(value: string, fraction: number): boolean {
-  return canonicalDecimalText(value) === percentText(fraction);
+/** The exact fraction behind each text a percentage field showed, by field and text. */
+export type ShownPercents = Map<string, number>;
+
+/** Called on an edit, with the fraction the field showed: the browser's undo can bring that text back much later. */
+export function rememberShownPercent(shown: ShownPercents, field: string, fraction: number): void {
+  shown.set(`${field} ${percentText(fraction)}`, fraction);
+}
+
+/** Text the field showed means the exact fraction it stood for; any other text is the typed number. */
+export function percentFraction(shown: ShownPercents, field: string, text: string): number | null {
+  const number = parseDecimalNumber(text);
+  return number === null ? null : (shown.get(`${field} ${canonicalDecimalText(text)}`) ?? number / 100);
 }
 
 /** Readable decimal text with the separator of the app's number format. The digits never change, and invalid text is kept. */

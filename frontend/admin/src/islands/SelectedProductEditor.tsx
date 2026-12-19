@@ -91,7 +91,14 @@ import {
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { isShopifyBusy } from '../shared/admin-request.ts';
 import { configRejectionFrom } from '../shared/config-rejection.ts';
-import { isShownPercent, parseDecimalNumber, percentText } from '../shared/decimal-input.mts';
+import {
+  canonicalDecimalText,
+  parseDecimalNumber,
+  percentFraction,
+  percentText,
+  rememberShownPercent,
+  type ShownPercents,
+} from '../shared/decimal-input.mts';
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { logoLaterSetting } from '../shared/plan-features.js';
@@ -221,6 +228,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       { product: settled, bindings: confirmedBindings },
     );
     currentBindings.current = confirmedBindings;
+    shownPositions.current.clear();
     currentProduct.current = settled;
     renderProduct(settled);
     setSaved(settled);
@@ -294,10 +302,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function endHistoryGroup() {
     historyGroup.current = undefined;
     endPlacementHistoryGroup(history.current);
-  }
-  /** Releasing the pointer ends a drag or button press. Typing in a field that was just clicked stays one undo step. */
-  function endGesture() {
-    if (!historyGroup.current?.startsWith('field:')) endHistoryGroup();
   }
   const requestedSelection = new URLSearchParams(location.search);
   const requestedView = initial.views.find((item) => item.id === requestedSelection.get('view'));
@@ -390,6 +394,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     key: 'centerX' | 'centerY' | 'width' | 'height';
     value: string;
   } | null>(null);
+  const shownPositions = useRef<ShownPercents>(new Map());
   const [panel, setPanel] = useState<'placements' | 'settings'>(
     requestedSelection.get('chooseMethods') === '1' || requestedSelection.has('variantImages')
       ? 'settings'
@@ -1382,6 +1387,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       draft: structuredClone({ methodIds: placement.methodIds, sizes: placement.sizes }),
     });
   }
+  function positionField({ viewId, placementId, key }: NonNullable<typeof geometryInput>) {
+    return JSON.stringify([viewId, placementId, groupAreaScope ? activePhoto?.key : null, key]);
+  }
+  function positionFraction(input: NonNullable<typeof geometryInput>) {
+    return percentFraction(shownPositions.current, positionField(input), input.value);
+  }
   /** The product with the typed, not yet committed area value, on the area being edited (shared or per appearance). */
   function geometryInputCandidate(input: NonNullable<typeof geometryInput>, typed: number): PlacementProduct | null {
     const area = product.views
@@ -1389,7 +1400,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       ?.placements.find((item) => item.id === input.placementId);
     if (!area) return null;
     const rect = groupAreaScope && displayedRect ? displayedRect : area.rect;
-    return artworkRectCandidate(product, input.viewId, input.placementId, { ...rect, [input.key]: typed / 100 });
+    return artworkRectCandidate(product, input.viewId, input.placementId, { ...rect, [input.key]: typed });
   }
   function prepareSelectionChange(): PlacementProduct | null {
     if (movementEditing) {
@@ -1397,7 +1408,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return null;
     }
     if (!geometryInput) return product;
-    const typedGeometry = parseDecimalNumber(geometryInput.value);
+    const typedGeometry = positionFraction(geometryInput);
     if (typedGeometry === null) {
       setErrors({
         [`views.${geometryInput.viewId}.placements.${geometryInput.placementId}.rect.${geometryInput.key}`]:
@@ -1476,30 +1487,13 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     });
     focusName();
   }
-  /** The exact value a position field held when it got focus, which its text shows rounded. */
-  const focusedGeometry = useRef<{ group: string; value: number } | null>(null);
-  function geometry(
-    key: 'centerX' | 'centerY' | 'width' | 'height',
-    value: string,
-    targetViewId: string,
-    targetAreaId: string,
-  ) {
+  function geometry(input: NonNullable<typeof geometryInput>) {
     if (movementEditing) return;
-    const number = parseDecimalNumber(value);
-    if (number === null) return;
-    const currentRect = displayedRect ?? placement?.rect;
-    if (currentRect && !isShownPercent(value, currentRect[key])) {
-      const group = historyGroup.current;
-      if (group && focusedGeometry.current?.group !== group)
-        focusedGeometry.current = { group, value: currentRect[key] };
-      const focused = group ? focusedGeometry.current?.value : undefined;
-      // After Enter, the browser's undo can still bring back the text from before it.
-      const next = focused !== undefined && isShownPercent(value, focused) ? focused : number / 100;
-      changeArtworkRect(targetAreaId, { ...currentRect, [key]: next }, targetViewId);
-    }
-    setGeometryInput((current) =>
-      current?.viewId === targetViewId && current.placementId === targetAreaId && current.key === key ? null : current,
-    );
+    const fraction = positionFraction(input);
+    if (fraction === null) return;
+    if (displayedRect && displayedRect[input.key] !== fraction)
+      changeArtworkRect(input.placementId, { ...displayedRect, [input.key]: fraction }, input.viewId);
+    setGeometryInput((current) => (current && positionField(current) === positionField(input) ? null : current));
   }
   async function saveDraft(allowMethodDialog = false): Promise<boolean> {
     if (writeBusyRef.current || adapter.pending() || adapter.readOnly) return false;
@@ -1515,8 +1509,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return false;
     let candidate = product;
     if (geometryInput) {
-      const { key, value, viewId: targetView, placementId } = geometryInput;
-      const typedValue = parseDecimalNumber(value);
+      const { key, viewId: targetView, placementId } = geometryInput;
+      const typedValue = positionFraction(geometryInput);
       if (typedValue === null) {
         setErrors({ [`views.${targetView}.placements.${placementId}.rect.${key}`]: 'geometry-input-required' });
         setNotice({ kind: 'message', reason: 'invalid-setup' });
@@ -1750,6 +1744,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     interactionTargetRevision.current += 1;
     invalidatePhotoPickerContext(saved.id, selectedViewId.current, interactionTargetRevision.current);
     resetPlacementHistory(history.current);
+    shownPositions.current.clear();
     endHistoryGroup();
     dispatchWorkspace({ type: 'mode-canceled' });
     setGeometryInput(null);
@@ -1893,11 +1888,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     <div
       class="placement-workflow"
       ref={main}
-      onFocusIn={(event) => {
-        if (event.composedPath().some((node) => node instanceof HTMLElement && node.matches('input,textarea'))) {
-          endHistoryGroup();
-          historyGroup.current = `field:${++groupSequence.current}`;
-        }
+      onInputCapture={() => {
+        // Typing is one undo step until the field loses focus or the pointer is released, such as on a button.
+        historyGroup.current ??= `field:${++groupSequence.current}`;
       }}
       onFocusOut={endHistoryGroup}
       onPointerDownCapture={(event) => {
@@ -1906,8 +1899,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           historyGroup.current = `gesture:${++groupSequence.current}`;
         }
       }}
-      onPointerUpCapture={() => queueMicrotask(endGesture)}
-      onPointerCancelCapture={() => queueMicrotask(endGesture)}
+      onPointerUpCapture={() => queueMicrotask(endHistoryGroup)}
+      onPointerCancelCapture={() => queueMicrotask(endHistoryGroup)}
     >
       {/* Dialogs stay outside this inert region: a modal must not have an inert ancestor. */}
       <div class="placement-workflow-content" inert={writeBusy || adapter.pending() || adapter.readOnly}>
@@ -3066,14 +3059,13 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         }
                         error={fieldError(`rect.${key}`)}
                         data-field-invalid={!!fieldError(`rect.${key}`)}
-                        onValue={(value) =>
-                          setGeometryInput(
-                            isShownPercent(value, (displayedRect ?? placement.rect)[key])
-                              ? null
-                              : { viewId: view.id, placementId: placement.id, key, value },
-                          )
-                        }
-                        onCommit={(value) => geometry(key, value, view.id, placement.id)}
+                        onValue={(value) => {
+                          const input = { viewId: view.id, placementId: placement.id, key, value };
+                          const current = (displayedRect ?? placement.rect)[key];
+                          rememberShownPercent(shownPositions.current, positionField(input), current);
+                          setGeometryInput(canonicalDecimalText(value) === percentText(current) ? null : input);
+                        }}
+                        onCommit={(value) => geometry({ viewId: view.id, placementId: placement.id, key, value })}
                       />
                     ))}
                   </div>

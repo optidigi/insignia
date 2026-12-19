@@ -98,6 +98,34 @@ test('calibration started from the canvas still applies to the selected view', {
   assert.equal(await (await checklistListsCalibration(f)).count(), 0, 'Front is calibrated after Apply');
 });
 
+test("the browser's own undo in a measuring point restores the exact point", { timeout: 30000 }, async (t) => {
+  const initialDraft = structuredClone(draft);
+  const view = required(required(initialDraft.selectedSetup).product.views[0]);
+  required(view.calibration).a = { x: 0.43214, y: 0 };
+  const f = await fixture(t, { initialDraft });
+  await f.open();
+  await f.page.getByRole('button', { name: 'Measure image', exact: true }).click();
+  await f.page.getByText('Enter point coordinates').first().click();
+  const point = f.page.locator('s-text-field[name="measurement-a-x"]').getByRole('textbox');
+  assert.equal(await point.inputValue(), '43.2');
+  await point.click();
+  await point.press('Control+A');
+  await point.pressSequentially('60');
+  await point.blur();
+  await point.click();
+  for (let attempt = 0; attempt < 5 && (await point.inputValue()) !== '43.2'; attempt++) await point.press('Control+z');
+  assert.equal(await point.inputValue(), '43.2', 'The browser restored the text it showed');
+  await setField(f, 'reference-length', '40');
+  await f.page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await f.page.locator('.placement-measure-controls').waitFor({ state: 'detached' });
+  await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'show');
+  await hostSave(f.page);
+  await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
+  const saved = required(f.read().selectedSetup).product.views[0]?.calibration;
+  assert.equal(saved?.distanceCm, 40);
+  assert.equal(saved?.a.x, 0.43214);
+});
+
 const redImageUrl = 'https://cdn.shopify.com/synthetic-selected/hoodie-red-front.jpg';
 const navyKey = JSON.stringify([['colour', 'Navy']]);
 const redKey = JSON.stringify([['colour', 'Red']]);

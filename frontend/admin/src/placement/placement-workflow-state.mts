@@ -1,7 +1,6 @@
 /** Explicit interaction and dialog transitions for the local placement editor. */
 
 import type { PlacementPublicationIssue } from '../islands/selected-product-publication.ts';
-import { isShownPercent, parseDecimalNumber } from '../shared/decimal-input.mts';
 import type { EditorPlacement, PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
 
 export type PlacementWorkspaceMode =
@@ -21,8 +20,6 @@ export type PlacementWorkspaceMode =
       placementId: string | null;
       imageUrl: string;
       line: MeasurementLine | null;
-      /** The line before any typed coordinate. Fields show it rounded, so typing that text back restores the exact point. */
-      drawnLine: MeasurementLine | null;
       distance: string;
       coordinatesOpen: boolean;
       pointInputs: Partial<Record<`${'a' | 'b'}-${'x' | 'y'}`, string>>;
@@ -64,7 +61,7 @@ export type PlacementWorkspaceEvent =
   | { type: 'measurement-drawn'; line: MeasurementLine }
   | { type: 'measurement-redraw-requested' }
   | { type: 'measurement-coordinates-toggled'; open: boolean }
-  | { type: 'measurement-point-changed'; point: 'a' | 'b'; axis: 'x' | 'y'; value: string }
+  | { type: 'measurement-point-changed'; point: 'a' | 'b'; axis: 'x' | 'y'; value: string; fraction: number | null }
   | { type: 'measurement-error'; reason: 'measurement-invalid' }
   | { type: 'measurement-committed'; viewId: string; imageUrl: string }
   | { type: 'group-area-edit-started'; viewId: string; placementId: string; groupKey: string }
@@ -129,7 +126,6 @@ export function placementWorkspaceReducer(
           placementId: event.placementId,
           imageUrl: event.imageUrl,
           line: event.line ? { a: { ...event.line.a }, b: { ...event.line.b } } : null,
-          drawnLine: event.line,
           distance: event.distance,
           coordinatesOpen: false,
           pointInputs: {},
@@ -144,7 +140,6 @@ export function placementWorkspaceReducer(
             mode: {
               ...mode,
               line: { a: { ...event.line.a }, b: { ...event.line.b } },
-              drawnLine: event.line,
               pointInputs: {},
               error: null,
             },
@@ -152,7 +147,7 @@ export function placementWorkspaceReducer(
         : state;
     case 'measurement-redraw-requested':
       return mode.kind === 'measuring'
-        ? { mode: { ...mode, line: null, drawnLine: null, coordinatesOpen: false, pointInputs: {}, error: null } }
+        ? { mode: { ...mode, line: null, coordinatesOpen: false, pointInputs: {}, error: null } }
         : state;
     case 'measurement-coordinates-toggled':
       return mode.kind === 'measuring' ? { mode: { ...mode, coordinatesOpen: event.open } } : state;
@@ -160,24 +155,20 @@ export function placementWorkspaceReducer(
       if (mode.kind !== 'measuring') return state;
       {
         const key = `${event.point}-${event.axis}` as const;
-        const drawn = mode.drawnLine?.[event.point][event.axis];
-        const restored = drawn !== undefined && isShownPercent(event.value, drawn);
-        const input = parseDecimalNumber(event.value);
-        const { [key]: _previous, ...otherInputs } = mode.pointInputs;
         const line =
-          input !== null
+          event.fraction !== null
             ? {
                 ...(mode.line ?? { a: { x: 0, y: 0 }, b: { x: 0, y: 0 } }),
                 [event.point]: {
                   ...(mode.line?.[event.point] ?? { x: 0, y: 0 }),
-                  [event.axis]: restored ? drawn : input / 100,
+                  [event.axis]: event.fraction,
                 },
               }
             : mode.line;
         return {
           mode: {
             ...mode,
-            pointInputs: restored ? otherInputs : { ...otherInputs, [key]: event.value },
+            pointInputs: { ...mode.pointInputs, [key]: event.value },
             ...(line ? { line } : {}),
             error: null,
           },

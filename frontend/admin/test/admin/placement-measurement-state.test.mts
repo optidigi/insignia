@@ -44,19 +44,3 @@ test('a URL mismatch restarts measuring on the current image without the old lin
     reported,
   );
 });
-
-test('typing back the rounded coordinate on screen keeps the exact point', () => {
-  const exact = placementWorkspaceReducer(started, {
-    type: 'measurement-drawn',
-    line: { a: { x: 0.43214, y: 0.1 }, b: { x: 0.6, y: 0.1 } },
-  });
-  const typed = ['6', '60', '43,2'].reduce(
-    (state, value) =>
-      placementWorkspaceReducer(state, { type: 'measurement-point-changed', point: 'a', axis: 'x', value }),
-    exact,
-  );
-  assert.equal(typed.mode.kind, 'measuring');
-  if (typed.mode.kind !== 'measuring') return;
-  assert.equal(typed.mode.line?.a.x, 0.43214);
-  assert.deepEqual(typed.mode.pointInputs, {});
-});

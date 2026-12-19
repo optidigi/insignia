@@ -1,7 +1,8 @@
 /** Measuring the product image in the placement editor: the known-length form and the resulting size estimate. */
+import { useRef } from 'preact/hooks';
 import { DecimalField } from '../components/DecimalField.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
-import { percentText } from '../shared/decimal-input.mts';
+import { percentFraction, percentText, rememberShownPercent, type ShownPercents } from '../shared/decimal-input.mts';
 import { approximatePlacementDimensions, type PlacementCalibration } from './placement-calibration.mts';
 import type { EditorPlacement, EditorView } from './placement-workflow-model.mts';
 import type { PlacementWorkspaceEvent, PlacementWorkspaceMode } from './placement-workflow-state.mts';
@@ -22,6 +23,7 @@ export function PlacementMeasurementControls({
   onClear(): void;
 }) {
   const { t: translateUi } = useAdminLocale();
+  const shownPoints = useRef<ShownPercents>(new Map()).current;
   return (
     <section
       class="placement-calibration-form placement-measure-controls"
@@ -90,14 +92,13 @@ export function PlacementMeasurementControls({
                   measurement.pointInputs[`${point}-${axis}`] ??
                   (measurement.line ? percentText(measurement.line[point][axis]) : '')
                 }
-                onValue={(value) =>
-                  dispatch({
-                    type: 'measurement-point-changed',
-                    point,
-                    axis,
-                    value,
-                  })
-                }
+                onValue={(value) => {
+                  const field = `${point}-${axis}` as const;
+                  if (measurement.line && measurement.pointInputs[field] === undefined)
+                    rememberShownPercent(shownPoints, field, measurement.line[point][axis]);
+                  const fraction = percentFraction(shownPoints, field, value);
+                  dispatch({ type: 'measurement-point-changed', point, axis, value, fraction });
+                }}
               />
             )),
           )}

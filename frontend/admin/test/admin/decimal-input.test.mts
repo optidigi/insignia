@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { canonicalPriceText, parsePrice } from '../../src/methods/method-workflow-prices.mts';
-import { canonicalDecimalText, localizedDecimalText, parseDecimalNumber } from '../../src/shared/decimal-input.mts';
+import {
+  canonicalDecimalText,
+  localizedDecimalText,
+  parseDecimalNumber,
+  percentFraction,
+  rememberShownPercent,
+} from '../../src/shared/decimal-input.mts';
 
 const minor = (text: string) => {
   const result = parsePrice(text);
@@ -70,4 +76,15 @@ test('shown decimals change only the separator, so reading them back gives the s
     for (const text of ['0.00', '5.00', '5,00', '12345.60'])
       assert.equal(minor(localizedDecimalText(text, locale)), minor(text), `${text} in ${locale}`);
   for (const text of ['1.234,5', '7,5,0', 'abc', '7,', '']) assert.equal(localizedDecimalText(text, 'de'), text);
+});
+
+test('percentage text a field showed means the exact fraction behind it; any other text is the typed number', () => {
+  const shown = new Map<string, number>();
+  rememberShownPercent(shown, 'chest', 0.43214);
+  assert.equal(percentFraction(shown, 'chest', '43,2'), 0.43214);
+  assert.equal(percentFraction(shown, 'chest', '43.2'), 0.43214);
+  assert.equal(percentFraction(shown, 'chest', '62,5'), 0.625);
+  assert.equal(percentFraction(shown, 'chest', '43.20'), 43.2 / 100, 'A typed zero asks for the rounded number');
+  assert.equal(percentFraction(shown, 'sleeve', '43.2'), 43.2 / 100, 'Another field keeps its own texts');
+  assert.equal(percentFraction(shown, 'chest', '43.2.1'), null);
 });
