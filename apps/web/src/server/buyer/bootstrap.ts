@@ -318,16 +318,6 @@ export async function createBuyerBootstrap(
       signer,
       entitlementPolicy,
       credentials,
-      // Final pre-signing catalog and stock checks only. Never inside a signing fence, where production
-      // refuses every credential acquisition, so these reads need no fence routing (#390).
-      passiveCredentials: {
-        async acquire(scope) {
-          const current = await ownedCore.tenants.getActiveProviderScope(scope);
-          if (!current) return { kind: 'inactive' };
-          const pair = await ownedCore.credentials.readUsable({ ...scope, minimumRemainingMs: 30000 });
-          return pair ? { ...pair, shopDomain: current.shopDomain } : { kind: 'temporarily_unavailable' };
-        },
-      },
       readSubscription: createSubscriptionCache(
         (target) => partner.read(target),
         entitlementPolicy.maxAgeMs,

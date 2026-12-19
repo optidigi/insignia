@@ -23,7 +23,6 @@ export async function fixture(
     narrowAvailability?: (
       productId: string,
       selectedIds: readonly string[],
-      phase?: 'final',
       context?: { country: string },
     ) => Promise<{ variants: { id: string; available: boolean }[] }>;
     diagnostic?: (value: BuyerFailureDiagnostic) => void;
@@ -163,7 +162,7 @@ export async function fixture(
     signAttempts = 0,
     signerFault: Error | null = null,
     catalogUnavailable = false,
-    available: boolean | ((phase?: 'final') => boolean | Promise<boolean>) = true,
+    available: boolean | (() => boolean | Promise<boolean>) = true,
     qualified = true;
   const createGuest = () =>
     createArtworkGuestAuthority({
@@ -271,15 +270,15 @@ export async function fixture(
       releaseRefresh: options.releaseRefresh,
       clock: () => now,
       availability: options.narrowAvailability
-        ? async (_scope, productId, selectedIds, phase, context) =>
-            options.narrowAvailability!(productId, selectedIds, phase, context)
+        ? async (_scope, productId, selectedIds, context) =>
+            options.narrowAvailability!(productId, selectedIds, context)
         : undefined,
-      catalog: async (_scope, _productId, phase) => ({
+      catalog: async () => ({
         variants: [
           {
             id: '222',
             label: 'Blue M',
-            available: typeof available === 'function' ? await available(phase) : available,
+            available: typeof available === 'function' ? await available() : available,
             ...(options.selectedBrowser
               ? {
                   selectedOptions: [
@@ -418,7 +417,7 @@ export async function fixture(
     unavailable: (value: boolean) => {
       catalogUnavailable = value;
     },
-    availability: (value: boolean | ((phase?: 'final') => boolean | Promise<boolean>)) => {
+    availability: (value: boolean | (() => boolean | Promise<boolean>)) => {
       available = value;
     },
     advance: (ms: number) => {

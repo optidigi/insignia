@@ -163,7 +163,6 @@ export function createBuyerServices(input: {
   catalog(
     scope: { shopId: string; installationGeneration: string },
     productId: string,
-    phase?: 'final',
     context?: { country: string },
   ): Promise<{
     title?: string;
@@ -188,7 +187,6 @@ export function createBuyerServices(input: {
     scope: { shopId: string; installationGeneration: string },
     productId: string,
     variantIds: readonly string[],
-    phase?: 'final',
     context?: { country: string; marketBudget?: MarketRequestBudget },
   ): Promise<{ variants: readonly { id: string; available: boolean }[] }>;
   previewImages?: FrozenPreviewReader;
@@ -243,7 +241,7 @@ export function createBuyerServices(input: {
         ),
       ];
       const current = input.availability
-        ? await input.availability(scope, productId, selectedIds, undefined, { country, marketBudget })
+        ? await input.availability(scope, productId, selectedIds, { country, marketBudget })
         : await input.catalog(scope, productId);
       const available = new Map(current.variants.map((variant) => [variant.id, variant.available]));
       if (
@@ -524,7 +522,7 @@ export function createBuyerServices(input: {
             await proposalStage('primary-context', () => checkConfigMarket(scope, context));
           }
           const catalog = await proposalStage('variant', () =>
-            input.catalog(scope, scope.productId, undefined, country ? { country } : undefined),
+            input.catalog(scope, scope.productId, country ? { country } : undefined),
           );
           if (marketId && catalog.currency && catalog.currency !== config.shopCurrency)
             throw new BuyerRejectedError(
