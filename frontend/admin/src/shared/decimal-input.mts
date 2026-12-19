@@ -25,6 +25,16 @@ export function canonicalDecimalText(value: string): string {
   return parts ? (parts.fraction ? `${parts.integer}.${parts.fraction}` : parts.integer) : value;
 }
 
+/** The text a percentage field shows for a stored fraction: rounded to one decimal, so the fraction can be more exact. */
+export function percentText(fraction: number): string {
+  return String(Math.round(fraction * 1000) / 10);
+}
+
+/** Text equal to what a percentage field already shows is not a new value; storing it would lose the exact one. */
+export function isShownPercent(value: string, fraction: number): boolean {
+  return canonicalDecimalText(value) === percentText(fraction);
+}
+
 /** Readable decimal text with the separator of the app's number format. The digits never change, and invalid text is kept. */
 export function localizedDecimalText(value: string, formatLocale: string): string {
   if (!parseDecimalText(value)) return value;

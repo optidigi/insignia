@@ -86,16 +86,17 @@ test('retyping the same German number leaves nothing to save', { timeout: 30000 
   const f = await openGerman(t);
   const saveBar = (state: 'show' | 'hide') =>
     f.page.waitForFunction((last) => window.saveBarEvents.at(-1)?.[0] === last, state, { timeout: 5000 });
-  for (const [field, digit] of [
-    [f.price, '0'],
+  for (const [field, digits] of [
+    // One zero less is still the same price, so this removes both.
+    [f.price, '00'],
     [f.scale, '5'],
     [f.centerX, '8'],
   ] as const) {
     await field.click();
     await field.press('End');
-    await field.press('Backspace');
+    for (const _ of digits) await field.press('Backspace');
     await saveBar('show');
-    await field.press(digit);
+    await field.pressSequentially(digits);
     await field.blur();
     await saveBar('hide');
   }
@@ -129,6 +130,67 @@ test('undoing a typed position without leaving the field restores its exact valu
   await f.page.locator('s-button[data-editor-control="undo"]').evaluate((button: HTMLElement) => button.click());
   await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
   await centerX.blur();
+  await f.page.waitForTimeout(300);
+  assert.equal(await f.page.evaluate(() => window.saveBarEvents.at(-1)?.[0]), 'hide');
+});
+
+for (const [name, first, shown] of [
+  ['centerX', '43.21', '43,2'],
+  ['scale', '43.21', '43,21'],
+  ['price', '7.25', '7,25'],
+] as const)
+  test(`the browser's own undo in a German ${name} field stores nothing new`, { timeout: 30000 }, async (t) => {
+    const f = await openGerman(t);
+    const field = f[name];
+    const undo = f.page.locator('.placement-canvas-toolbar s-button[icon="undo"]').getByRole('button');
+    const original = await field.inputValue();
+    await field.click();
+    await field.press('Control+A');
+    await field.pressSequentially(first);
+    await field.blur();
+    assert.equal(await field.inputValue(), shown);
+    await field.click();
+    await field.press('Control+A');
+    await field.pressSequentially('60');
+    for (let attempt = 0; attempt < 5 && (await field.inputValue()) !== shown; attempt++)
+      await field.press('Control+z');
+    assert.equal(await field.inputValue(), shown, 'The browser restored the text it showed');
+    await field.blur();
+    assert.equal(await field.inputValue(), shown);
+    await undo.click();
+    await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide', null, { timeout: 5000 });
+    assert.equal(await field.inputValue(), original);
+  });
+
+test("the browser's own undo after Enter restores the exact German position", { timeout: 30000 }, async (t) => {
+  const f = await openGerman(t);
+  await f.centerX.fill('43.21');
+  await f.centerX.blur();
+  await f.save();
+  await f.centerX.click();
+  await f.centerX.press('Control+A');
+  await f.centerX.pressSequentially('60');
+  await f.centerX.press('Enter');
+  for (let attempt = 0; attempt < 5 && (await f.centerX.inputValue()) !== '43,2'; attempt++)
+    await f.centerX.press('Control+z');
+  assert.equal(await f.centerX.inputValue(), '43,2');
+  await f.centerX.blur();
+  await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide', null, { timeout: 5000 });
+});
+
+test('a stored price without decimals is not rewritten when it is typed back', { timeout: 30000 }, async (t) => {
+  const initialDraft = germanDraft();
+  const selected = required(initialDraft.selectedSetup);
+  required(selected.product.views[0]?.placements[0]?.sizes[0]).prices[methodId] = '5';
+  required(selected.methodBindings[methodId]).prices['["chest","small"]'] = { source: 'product', value: '5' };
+  const f = await fixture(t, { initialDraft });
+  await f.open('de');
+  const price = f.page.locator('.placement-price-row').getByRole('textbox');
+  assert.equal(await price.inputValue(), '5');
+  await price.fill('6');
+  await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'show');
+  await price.fill('5');
+  await price.blur();
   await f.page.waitForTimeout(300);
   assert.equal(await f.page.evaluate(() => window.saveBarEvents.at(-1)?.[0]), 'hide');
 });

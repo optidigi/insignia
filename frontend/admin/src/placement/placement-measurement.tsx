@@ -1,6 +1,7 @@
 /** Measuring the product image in the placement editor: the known-length form and the resulting size estimate. */
 import { DecimalField } from '../components/DecimalField.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import { percentText } from '../shared/decimal-input.mts';
 import { approximatePlacementDimensions, type PlacementCalibration } from './placement-calibration.mts';
 import type { EditorPlacement, EditorView } from './placement-workflow-model.mts';
 import type { PlacementWorkspaceEvent, PlacementWorkspaceMode } from './placement-workflow-state.mts';
@@ -87,7 +88,7 @@ export function PlacementMeasurementControls({
                 suffix="%"
                 value={
                   measurement.pointInputs[`${point}-${axis}`] ??
-                  (measurement.line ? String(Math.round(measurement.line[point][axis] * 1000) / 10) : '')
+                  (measurement.line ? percentText(measurement.line[point][axis]) : '')
                 }
                 onValue={(value) =>
                   dispatch({

@@ -54,6 +54,13 @@ export function commitPlacementDraftChange<T>(
   group?: string,
 ): boolean {
   if (placementDraftEqual(current, next)) return false;
+  if (group && history.group === group && placementDraftEqual(history.past.at(-1)?.state, next)) {
+    // The group is back where it started, such as after the browser's own undo: it leaves no step to undo.
+    history.past.pop();
+    history.future.length = 0;
+    history.group = null;
+    return true;
+  }
   commitPlacementHistory(history, current, next, group);
   return true;
 }

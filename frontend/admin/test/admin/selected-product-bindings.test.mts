@@ -145,3 +145,13 @@ test('every library method is offered on every product, whatever its legacy assi
     ['local', tagged.id],
   );
 });
+
+test('an edit that returns to its starting value leaves no undo step, so undo reaches the change before it', () => {
+  const history = createPlacementHistory<{ scale: string }>();
+  const change = (from: string, to: string, group: string) =>
+    assert.equal(commitPlacementDraftChange(history, { scale: from }, { scale: to }, group), true);
+  change('50', '43.21', 'field:1');
+  change('43.21', '60', 'field:2');
+  change('60', '43.21', 'field:2');
+  assert.deepEqual(undoPlacementHistory(history, { scale: '43.21' }).state, { scale: '50' });
+});

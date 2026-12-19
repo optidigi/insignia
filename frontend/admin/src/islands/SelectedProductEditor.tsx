@@ -91,7 +91,7 @@ import {
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { isShopifyBusy } from '../shared/admin-request.ts';
 import { configRejectionFrom } from '../shared/config-rejection.ts';
-import { parseDecimalNumber } from '../shared/decimal-input.mts';
+import { isShownPercent, parseDecimalNumber, percentText } from '../shared/decimal-input.mts';
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { logoLaterSetting } from '../shared/plan-features.js';
@@ -294,6 +294,10 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function endHistoryGroup() {
     historyGroup.current = undefined;
     endPlacementHistoryGroup(history.current);
+  }
+  /** Releasing the pointer ends a drag or button press. Typing in a field that was just clicked stays one undo step. */
+  function endGesture() {
+    if (!historyGroup.current?.startsWith('field:')) endHistoryGroup();
   }
   const requestedSelection = new URLSearchParams(location.search);
   const requestedView = initial.views.find((item) => item.id === requestedSelection.get('view'));
@@ -1472,6 +1476,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     });
     focusName();
   }
+  /** The exact value a position field held when it got focus, which its text shows rounded. */
+  const focusedGeometry = useRef<{ group: string; value: number } | null>(null);
   function geometry(
     key: 'centerX' | 'centerY' | 'width' | 'height',
     value: string,
@@ -1482,7 +1488,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     const number = parseDecimalNumber(value);
     if (number === null) return;
     const currentRect = displayedRect ?? placement?.rect;
-    if (currentRect) changeArtworkRect(targetAreaId, { ...currentRect, [key]: number / 100 }, targetViewId);
+    if (currentRect && !isShownPercent(value, currentRect[key])) {
+      const group = historyGroup.current;
+      if (group && focusedGeometry.current?.group !== group)
+        focusedGeometry.current = { group, value: currentRect[key] };
+      const focused = group ? focusedGeometry.current?.value : undefined;
+      // After Enter, the browser's undo can still bring back the text from before it.
+      const next = focused !== undefined && isShownPercent(value, focused) ? focused : number / 100;
+      changeArtworkRect(targetAreaId, { ...currentRect, [key]: next }, targetViewId);
+    }
     setGeometryInput((current) =>
       current?.viewId === targetViewId && current.placementId === targetAreaId && current.key === key ? null : current,
     );
@@ -1892,8 +1906,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           historyGroup.current = `gesture:${++groupSequence.current}`;
         }
       }}
-      onPointerUpCapture={() => queueMicrotask(endHistoryGroup)}
-      onPointerCancelCapture={() => queueMicrotask(endHistoryGroup)}
+      onPointerUpCapture={() => queueMicrotask(endGesture)}
+      onPointerCancelCapture={() => queueMicrotask(endGesture)}
     >
       {/* Dialogs stay outside this inert region: a modal must not have an inert ancestor. */}
       <div class="placement-workflow-content" inert={writeBusy || adapter.pending() || adapter.readOnly}>
@@ -3048,17 +3062,16 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         value={
                           geometryInput?.placementId === placement.id && geometryInput.key === key
                             ? geometryInput.value
-                            : String(Math.round((displayedRect ?? placement.rect)[key] * 1000) / 10)
+                            : percentText((displayedRect ?? placement.rect)[key])
                         }
                         error={fieldError(`rect.${key}`)}
                         data-field-invalid={!!fieldError(`rect.${key}`)}
                         onValue={(value) =>
-                          setGeometryInput({
-                            viewId: view.id,
-                            placementId: placement.id,
-                            key,
-                            value,
-                          })
+                          setGeometryInput(
+                            isShownPercent(value, (displayedRect ?? placement.rect)[key])
+                              ? null
+                              : { viewId: view.id, placementId: placement.id, key, value },
+                          )
                         }
                         onCommit={(value) => geometry(key, value, view.id, placement.id)}
                       />

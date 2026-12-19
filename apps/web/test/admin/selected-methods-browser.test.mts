@@ -378,10 +378,14 @@ test('the Methods pages log no Polaris warning about an unnamed choice list', { 
   assert.deepEqual(unnamed, []);
 });
 
-for (const height of [500, 664])
-  test(`a phone ${height}px high shows the empty Method name that stopped a save`, { timeout: 20000 }, async (t) => {
+for (const [width, height] of [
+  [390, 500],
+  [390, 664],
+  [1280, 500],
+] as const)
+  test(`a ${width}x${height} window shows the empty Method name that stopped a save`, { timeout: 20000 }, async (t) => {
     const f = await methodsFixture(t);
-    await f.page.setViewportSize({ width: 390, height });
+    await f.page.setViewportSize({ width, height });
     await f.open(`/admin/methods/${methodId}`);
     const name = f.page.locator('s-text-field[name="method-name"]').getByRole('textbox');
     const save = f.page.locator('ui-save-bar button[variant="primary"]');

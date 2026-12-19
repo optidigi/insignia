@@ -8,15 +8,21 @@ import { draft, fixture } from './support/selected-browser.mts';
 // container with 66px of hidden content: the app can scroll that container, but the merchant cannot scroll it back.
 // The container is a stand-in; Shopify's own markup is not reproduced here.
 
-const desktop = { width: 1280, height: 500, frame: 1040, colours: ['Navy', 'Red'] };
+const desktop = { width: 1280, height: 500, frame: 1040, colours: ['Navy', 'Red'], bottomInset: 0 };
+// The frame Shopify Admin gives the app in a 1280x800 window. The settings fit, so their panel cannot scroll far enough.
+const shopifyWindow = { width: 1216, height: 740, frame: 1216, colours: ['Navy', 'Red'], bottomInset: 66 };
 const phone = {
   width: 390,
   height: 844,
   frame: 390,
   colours: ['Navy', 'Red', 'Green', 'Black', 'White', 'Grey', 'Pink', 'Blue'],
+  bottomInset: 66,
 };
 
-async function openFramed(t: Parameters<typeof fixture>[0], { width, height, frame, colours }: typeof desktop) {
+async function openFramed(
+  t: Parameters<typeof fixture>[0],
+  { width, height, frame, colours, bottomInset }: typeof desktop,
+) {
   const initialDraft = structuredClone(draft);
   required(initialDraft.selectedSetup).product.variantPhotos = {
     options: [{ id: 'colour', name: 'Colour', values: colours.map((label) => ({ id: label, label })) }],
@@ -58,7 +64,10 @@ async function openFramed(t: Parameters<typeof fixture>[0], { width, height, fra
   await page.route(`${f.base}/admin/products/111/config*`, async (route) => {
     const response = await route.fetch();
     const { 'content-security-policy': _policy, ...headers } = response.headers();
-    await route.fulfill({ response, headers });
+    // App Bridge ends the app's own document with this spacer, as tall as Shopify's floating bottom bar.
+    const spacer = `<style>body::after{content:'';display:block;height:${bottomInset}px;visibility:hidden}</style>`;
+    const body = (await response.text()).replace('</head>', `${spacer}</head>`);
+    await route.fulfill({ response, headers, body });
   });
   const host = `${f.base.replace('127.0.0.1', 'localhost')}/synthetic-host`;
   await page.route(host, (route) =>
@@ -89,6 +98,76 @@ test('opening the variant images scrolls the settings panel, never the frame aro
     return body ? element.getBoundingClientRect().top - body.getBoundingClientRect().top : Number.NaN;
   });
   assert.ok(Math.abs(offset) <= 1, `The images start at the top of the settings panel (off by ${offset}px)`);
+});
+
+test('opening the variant images keeps the toolbar when the page itself can scroll', { timeout: 30000 }, async (t) => {
+  const { app } = await openFramed(t, shopifyWindow);
+  const scrolling = () =>
+    app.locator('.placement-properties-body').evaluate((body) => ({
+      page: scrollY,
+      pageRoom: document.documentElement.scrollHeight - innerHeight,
+      panelRoom: body.scrollHeight - body.clientHeight,
+      toolbarTop: document.querySelector('.placement-canvas-toolbar')?.getBoundingClientRect().top ?? Number.NaN,
+    }));
+  const before = await scrolling();
+  assert.equal(before.pageRoom, 66, 'The page must be able to scroll');
+  await app.locator('[data-variant-images-action]').click();
+  const panel = app.locator('[data-variant-photo-panel]');
+  await app.locator('[data-variant-photo-panel]:focus').waitFor();
+  const start = await panel.evaluate((element) => {
+    const body = element.closest('.placement-properties-body');
+    return body ? element.getBoundingClientRect().top - body.getBoundingClientRect().top : Number.NaN;
+  });
+  assert.ok(start > 1, `The panel must be too short to bring the images to its top (${start}px)`);
+  const opened = await scrolling();
+  assert.equal(opened.page, 0, 'The page stays where it was');
+  assert.equal(opened.toolbarTop, before.toolbarTop);
+});
+
+test('no other jump in the editor moves a page that can scroll', { timeout: 30000 }, async (t) => {
+  const { app } = await openFramed(t, shopifyWindow);
+  const pageScroll = () => app.locator('body').evaluate(() => scrollY);
+  const name = app.locator('#placement-properties [data-editor-name-field]').first().getByRole('textbox');
+  const focused = (value: string) =>
+    name.evaluate(
+      (input, expected) =>
+        new Promise<void>((resolve) => {
+          const check = () => {
+            const root = input.getRootNode();
+            if (
+              root instanceof ShadowRoot &&
+              root.activeElement === input &&
+              'value' in input &&
+              input.value === expected
+            )
+              resolve();
+            else requestAnimationFrame(check);
+          };
+          check();
+        }),
+      value,
+    );
+
+  await app.locator('[data-outline-select-view-id="front"]').dblclick();
+  await focused('Front');
+  assert.equal(await pageScroll(), 0, 'Renaming a view');
+
+  await app.locator('[data-outline-select-placement-id="chest"]').dblclick();
+  await focused('Right chest');
+  assert.equal(await pageScroll(), 0, 'Renaming a placement');
+
+  // The size name sits far down the settings; a refused save jumps to it.
+  const sizeName = app.locator('.placement-size-row').getByRole('textbox').first();
+  await sizeName.fill('');
+  await app.locator('.placement-properties-body').evaluate((body) => body.scrollTo(0, 0));
+  await app.locator('ui-save-bar button[variant="primary"]').evaluate((button: HTMLElement) => button.click());
+  await app.locator('[data-field-invalid="true"]:focus').first().waitFor({ state: 'attached' });
+  assert.equal(await pageScroll(), 0, 'A refused save');
+  const [field, body] = await Promise.all([
+    sizeName.boundingBox(),
+    app.locator('.placement-properties-body').boundingBox(),
+  ]);
+  assert.ok(field && body && field.y >= body.y && field.y + field.height <= body.y + body.height, 'The field shows');
 });
 
 test('on a phone the variant images open below the pinned canvas', { timeout: 30000 }, async (t) => {
