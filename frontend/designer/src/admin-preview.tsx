@@ -13,11 +13,7 @@ import type { ProductConfig } from './config';
 import { LocalDesigner } from './demo/local-designer';
 
 export type { AdminPreviewFailureReason } from './artwork-preview-config';
-export {
-  AdminPreviewBuildError,
-  buildCustomerPreviewConfig,
-  readArtworkPreviewMessage,
-} from './artwork-preview-config';
+export { buildCustomerPreviewConfig } from './artwork-preview-config';
 
 type PreviewState =
   | { status: 'loading' }

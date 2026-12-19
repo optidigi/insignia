@@ -5,15 +5,9 @@ import {
   productReadiness,
   productsUsing,
 } from './method-configuration.mts';
-import { formatPrice, parsePrice } from './method-workflow-prices.mts';
+import { parsePrice } from './method-workflow-prices.mts';
 
 export const methodPreviewLimit = 100;
-export function methodPriceLabel(method: MethodConfiguration): string {
-  if (method.pricing === 'product') return 'Product-specific prices';
-  const price = parsePrice(method.amount);
-  if (price.kind !== 'valid') return 'Price not set';
-  return price.minor === 0n ? 'Free decoration' : `${formatPrice(price.minor)} per placement, per garment`;
-}
 export function duplicateConfiguration(
   source: MethodConfiguration,
   methods: readonly MethodConfiguration[],

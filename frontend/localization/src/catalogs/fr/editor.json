@@ -881,7 +881,6 @@
     "unnamedPlacement": "Emplacement sans nom",
     "variantGroupFallback": "groupe d’images de produit",
     "notices": {
-      "invalidMethodReturn": "Cet emplacement n’est plus disponible. Choisissez-en un autre pour continuer.",
       "imageAssigned": "Image attribuée.",
       "imageChanged": "Image modifiée. Vérifiez l’alignement des emplacements de cette vue.",
       "areasOutsideImage": "Gardez les zones du visuel et de déplacement dans cette image.",

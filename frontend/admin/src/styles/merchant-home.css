@@ -8,7 +8,6 @@
 .merchant-home > *,
 .merchant-home__region,
 .merchant-home__task-copy,
-.merchant-home__order-copy,
 .merchant-home__draft-copy {
   min-inline-size: 0;
 }
@@ -36,7 +35,6 @@
   gap: 16px 24px;
 }
 .merchant-home__task-copy,
-.merchant-home__order-copy,
 .merchant-home__draft-copy {
   display: grid;
   gap: 4px;

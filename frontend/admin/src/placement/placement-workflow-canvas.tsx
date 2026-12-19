@@ -74,13 +74,6 @@ function canvasTask({
 const demoArtworkUrl = '/illustrations/editor-sample.png';
 const demoArtworkAspectRatio = 1;
 
-function renderableDemoUrl(url: string): string {
-  // Legacy demo images may use this loopback path. The reserved HTTPS origin is
-  // intercepted by the local preview service worker.
-  const match = /^\/__preview\/demo\/(files\/[a-z0-9-]+\.(?:jpg|png|svg))$/.exec(url);
-  return match ? `https://insignia-order-demo.invalid/${match[1]}` : url;
-}
-
 function renderStatus(status: RenderStatus, imageUrl: string): CanvasImageState {
   if (!imageUrl || status === 'missing-image') return 'missing-image';
   return status;
@@ -142,7 +135,7 @@ function sceneFor(
         : { artwork: { kind: 'none' as const } }),
     };
     const revisionId = `placement-preview:${view.id}`;
-    const scene = projectScene(state, viewport, { [revisionId]: renderableDemoUrl(view.imageUrl) });
+    const scene = projectScene(state, viewport, { [revisionId]: view.imageUrl });
     // Presentation never changes saved geometry. A view is the overview; an
     // individual placement focuses editing on that area alone.
     const placements =

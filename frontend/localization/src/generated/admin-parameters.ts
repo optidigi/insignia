@@ -998,7 +998,6 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.notices.geometryInputRequired': {},
   'editor:placementWorkflowPreview.notices.imageAssigned': {},
   'editor:placementWorkflowPreview.notices.imageChanged': {},
-  'editor:placementWorkflowPreview.notices.invalidMethodReturn': {},
   'editor:placementWorkflowPreview.notices.invalidSetup': {},
   'editor:placementWorkflowPreview.notices.movementEditBeforePreview': {},
   'editor:placementWorkflowPreview.notices.movementEditBeforePublish': {},

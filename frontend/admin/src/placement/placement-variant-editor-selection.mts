@@ -28,7 +28,6 @@ type ResolvePlacementVariantEditorSelectionInput = {
   requestedViewId?: string | null;
   requestedPlacementId?: string | null;
   hasExplicitViewOrPlacement?: boolean;
-  clearPlacement?: boolean;
 };
 
 const editorSelectionPrefix = 'insignia-placement-editor-selection-v1:';
@@ -67,7 +66,6 @@ export function resolvePlacementVariantEditorSelection({
   requestedViewId = null,
   requestedPlacementId = null,
   hasExplicitViewOrPlacement = false,
-  clearPlacement = false,
 }: ResolvePlacementVariantEditorSelectionInput): PlacementVariantEditorSelection {
   const defaultView = views[0];
   const defaultPlacement = (view: PlacementVariantEditorSelectionView | undefined) => view?.placementIds[0] ?? null;
@@ -88,9 +86,7 @@ export function resolvePlacementVariantEditorSelection({
 
   let placementId = defaultPlacement(view);
   if (hasExplicitViewOrPlacement) {
-    if (clearPlacement) {
-      placementId = null;
-    } else if (requestedPlacementId !== null) {
+    if (requestedPlacementId !== null) {
       placementId = view?.placementIds.includes(requestedPlacementId) ? requestedPlacementId : defaultPlacement(view);
     }
   } else if (canRestoreView && savedView?.id === view?.id) {

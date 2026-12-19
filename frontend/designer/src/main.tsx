@@ -5,5 +5,6 @@ import './style.css';
 import './theme.css';
 import './polish.css';
 import './review.css';
+import './preview-shell.css';
 
 render(<PreviewShell />, document.getElementById('root')!);
