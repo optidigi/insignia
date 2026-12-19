@@ -128,6 +128,25 @@ const transitions: [name: string, steps: Step[], saves: string[]][] = [
     ['2:a!'],
   ],
   [
+    'a refusal after a cancellation does not bring back the draft that was waiting',
+    [
+      [0, change('a')],
+      [3, change('b')],
+      [4, cancel],
+      [5, { refused: limited(30) }],
+    ],
+    ['2:a!'],
+  ],
+  [
+    'a design started after a cancellation waits its own delay',
+    [
+      [0, change('a')],
+      [1, cancel],
+      [1, change('b')],
+    ],
+    ['3:b'],
+  ],
+  [
     'a design started after a cancellation is saved',
     [
       [0, change('a')],
