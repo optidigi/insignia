@@ -340,6 +340,7 @@ for (const engine of [chromium, firefox]) {
     const page = await openProductPage(t, engine, { artwork: true });
     await openWithKeyboard(page);
     const frame = page.frameLocator('dialog > iframe');
+    await frame.locator('.skip-link:focus').waitFor();
     await frame.getByRole('button', { name: 'Choose quantities', exact: true }).focus();
     await page.keyboard.press('Enter');
     await frame.getByRole('textbox', { name: 'White Small quantity' }).waitFor();

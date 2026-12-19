@@ -122,6 +122,8 @@ for (const engine of [chromium, firefox])
         };
       });
 
+    // The opening focus must not take focus back from the skip link.
+    await frame.locator('.app:focus').waitFor({ timeout: 10000 });
     for (const activate of ['keyboard', 'mouse'] as const) {
       await frame.locator('.app').waitFor({ timeout: 10000 });
       await skip.focus();
