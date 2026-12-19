@@ -349,7 +349,8 @@ for (const engine of [chromium, firefox])
     const frame = page.frameLocator('dialog > iframe');
     // The loaded frame's script stops answering: no message reaches its handlers any more.
     const stopResponding = async () => {
-      await frame.locator('.app').waitFor({ timeout: 10000 });
+      // Its opening focus would otherwise take focus back from the host dialog.
+      await frame.locator('.app:focus, .skip-link:focus').waitFor({ timeout: 10000 });
       await page.evaluate(() => {
         const window = document.querySelector('iframe')?.contentWindow;
         if (window) Reflect.set(window, 'insigniaUnresponsive', true);
