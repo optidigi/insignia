@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { dirname, resolve } from 'node:path';
+import { readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { installQueue } from '../database/install-queue.mts';
 
 test('portable production entry boots in a fresh process, denies JS filesystem writes and stops cleanly', {
@@ -81,4 +83,15 @@ test('portable production entry boots in a fresh process, denies JS filesystem w
     if (child.exitCode === null) child.kill('SIGKILL');
   }
   assert.equal(child.exitCode, 0, stderr);
+});
+
+// #802: the worker compares the applied ledger with the migrations its own image carries.
+test('the worker package carries exactly the checkout migrations next to its entry', {
+  skip: !process.env.M5_WORKER_PACKAGE_ENTRY,
+}, () => {
+  const entry = process.env.M5_WORKER_PACKAGE_ENTRY;
+  assert(entry);
+  const packaged = join(dirname(dirname(entry)), 'migrations');
+  const source = fileURLToPath(new URL('../../packages/database/migrations/', import.meta.url));
+  assert.deepEqual(readdirSync(packaged).sort(), readdirSync(source).sort());
 });

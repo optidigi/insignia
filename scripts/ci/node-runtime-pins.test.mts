@@ -18,8 +18,6 @@ const RUNTIME_CONSTANTS = new Map([
   ['deployment/release-verifier/artifact.mts', 'VERIFIER_NODE_VERSION'],
   ['deployment/artwork-inspector/start.mts', 'INSPECTOR_NODE_VERSION'],
 ]);
-/** Retained historical deployment record; never built or run (see its README). */
-const RETAINED = ['deployment/m5-019/'];
 
 function grep(pattern: string, ...paths: string[]) {
   try {
@@ -29,8 +27,7 @@ function grep(pattern: string, ...paths: string[]) {
       .map((line) => {
         const [file, number, ...rest] = line.split(':');
         return { file: String(file), at: `${file}:${number}`, text: rest.join(':') };
-      })
-      .filter(({ file }) => !RETAINED.some((prefix) => file.startsWith(prefix)));
+      });
   } catch (error) {
     if ((error as { status?: unknown }).status === 1) return [];
     throw error;
