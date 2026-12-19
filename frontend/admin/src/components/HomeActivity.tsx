@@ -5,6 +5,7 @@ import { type HomeActivityRange, homeActivityChange, homeActivityPeriod } from '
 import { homeSparklinePoints } from '../shared/home-sparkline.js';
 import type { HomeStatistics } from '../shared/merchant-home.js';
 import '../styles/home-activity.css';
+import AdminMenuButton from './AdminMenuButton.js';
 
 export interface HomeActivityProps {
   statistics: HomeStatistics;
@@ -30,9 +31,9 @@ export default function HomeActivity({ statistics }: HomeActivityProps) {
     <div class="home-activity__period">
       {canChoosePeriod ? (
         <>
-          <s-button variant="tertiary" icon="calendar" commandFor={`${id}-period`}>
+          <AdminMenuButton variant="tertiary" icon="calendar" commandFor={`${id}-period`}>
             {periodLabel}
-          </s-button>
+          </AdminMenuButton>
           <s-menu id={`${id}-period`} accessibilityLabel={t('home:activity.period.menu')}>
             <s-button onClick={() => setRange(7)}>{t('home:activity.period.lastSevenDays')}</s-button>
             <s-button onClick={() => setRange(30)}>{t('home:activity.period.lastThirtyDays')}</s-button>

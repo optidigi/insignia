@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { PurchaseListViewSchema } from '@insignia/contracts';
 import type { Frame, Page } from 'playwright';
-import { assertAccessible } from './support/accessibility.mts';
+import { assertAccessible, assertMenusAnnounced } from './support/accessibility.mts';
 import { browserFixture, preferences, routePolaris } from './support/selected-browser.mts';
 
 /** Built Home and storefront-setup pages against synthetic Shopify theme and store reads. */
@@ -233,8 +233,7 @@ async function embedInAdmin(page: Page) {
   });
 }
 
-const focusedIn = (app: Frame) =>
-  app.evaluate(() => `focus is on ${document.activeElement?.outerHTML.slice(0, 120)}`);
+const focusedIn = (app: Frame) => app.evaluate(() => `focus is on ${document.activeElement?.outerHTML.slice(0, 120)}`);
 
 function appFrame(page: Page): Frame {
   const [frame] = page.mainFrame().childFrames();
@@ -410,6 +409,7 @@ test('a recorded order, even a test order, ticks the test step; without one it s
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', orders: 'test-only' });
   await page.getByRole('heading', { name: 'Setup guide complete' }).waitFor();
   await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+  await assertMenusAnnounced(page, ['Last 30 days']);
   await page.getByRole('button', { name: 'Show getting started guide' }).click();
   const test = stepCheckbox(page, 'Complete: customer test (detected from your store)');
   assert.equal(await test.isChecked(), true);

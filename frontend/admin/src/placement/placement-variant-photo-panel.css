@@ -177,6 +177,7 @@
 @media (max-width: 800px) {
   .has-variant-photos .variant-photo-selector__label,
   .has-variant-photos .placement-toolbar-action-label,
+  .has-variant-photos [data-toolbar-action-label],
   .has-variant-photos .placement-toolbar-caption {
     display: none;
   }

@@ -26,3 +26,27 @@ async function assertAccessible(page: Page) {
 }
 
 export { assertAccessible };
+
+/**
+ * Every Polaris button on the page that opens an `s-menu` says so in the browser's accessibility tree, which is what a
+ * screen reader reads. An attribute on the `s-button` host never reaches it. Shopify renders the title bar's buttons.
+ */
+export async function assertMenusAnnounced(page: Page, expected: string[]): Promise<void> {
+  const triggers = await page.locator('s-button:not([slot])').evaluateAll((buttons) =>
+    buttons
+      .filter((button) => {
+        const target = document.getElementById((button as HTMLElementTagNameMap['s-button']).commandFor ?? '');
+        return target?.localName === 's-menu';
+      })
+      .map((button) => button.getAttribute('accessibilitylabel') || button.textContent?.trim() || ''),
+  );
+  assert.deepEqual(triggers, expected, 'the menu buttons on this page');
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send('Accessibility.getFullAXTree');
+  await session.detach();
+  const announced = nodes
+    .filter(({ ignored, role }) => !ignored && role?.value === 'button')
+    .filter(({ properties }) => properties?.some(({ name, value }) => name === 'hasPopup' && value.value === 'menu'))
+    .map(({ name }) => name?.value);
+  for (const trigger of triggers) assert.ok(announced.includes(trigger), `"${trigger}" is announced as a menu button`);
+}

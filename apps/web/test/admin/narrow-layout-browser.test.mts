@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PurchaseListViewSchema } from '@insignia/contracts';
 import type { Locator, Page } from 'playwright';
-import { assertAccessible } from './support/accessibility.mts';
+import { assertAccessible, assertMenusAnnounced } from './support/accessibility.mts';
 import { fixture, product } from './support/selected-browser.mts';
 import { methodsFixture } from './support/selected-methods-browser.mts';
 
@@ -392,6 +392,25 @@ test('the mobile Orders actions button supports Escape and clears the selection 
   await page.getByText('1 selected', { exact: true }).click();
   await menu.waitFor({ state: 'hidden' });
   await trigger.and(page.getByRole('button', { expanded: false })).waitFor();
+});
+
+test('the menu buttons on Methods and in the editor are announced as menu buttons', { timeout: 30000 }, async (t) => {
+  const methods = await methodsFixture(t);
+  await methods.open();
+  const row = methods.page.getByRole('button', { name: 'Actions for Printing', exact: true });
+  await row.waitFor();
+  await assertMenusAnnounced(methods.page, ['Actions for Printing']);
+  // Opening and closing renders the button again.
+  await row.press('Enter');
+  await methods.page.getByRole('menuitem', { name: 'Delete method', exact: true }).waitFor();
+  await methods.page.keyboard.press('Escape');
+  await row.and(methods.page.getByRole('button', { expanded: false })).waitFor();
+  await assertMenusAnnounced(methods.page, ['Actions for Printing']);
+
+  const editor = await fixture(t);
+  await editor.open();
+  await editor.page.getByRole('button', { name: 'More actions for selected placement', exact: true }).waitFor();
+  await assertMenusAnnounced(editor.page, ['Outline actions', 'More actions for selected placement']);
 });
 
 test('the Methods selection menu stays operable on desktop and mobile', { timeout: 30000 }, async (t) => {
