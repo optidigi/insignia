@@ -96,7 +96,13 @@ beforeAll(async () => {
     await owner.query('INSERT INTO public.schema_migrations VALUES($1)', [migration.version]);
   }
   await owner.query('GRANT USAGE ON SCHEMA public TO insignia_worker');
-  file('resume.sql');
+  // The grants read on staging and production: recovery is granted to the worker and, again, to its parent role.
+  await owner.query(
+    'GRANT EXECUTE ON FUNCTION public.recover_pending_uninstall_privacy(integer) TO insignia_worker,insignia_queue_consume',
+  );
+  await owner.query(
+    'GRANT EXECUTE ON FUNCTION public.finalize_pending_shop_privacy(integer) TO insignia_queue_consume',
+  );
   db = createDatabase(owner);
   worker = createDatabase(
     new Pool({ connectionString: address(name), max: 1, options: '-c role=insignia_worker -c search_path=public' }),
@@ -224,6 +230,10 @@ rehearse('1b. the preflight warns about a proven uninstall whose deactivation ha
 
 rehearse('2. the pause stops recovery and the finalizer, and the dry run changes nothing', async () => {
   execFileSync(join(tools!, 'pg_dump'), ['-Fc', '-f', join(directory, 'before.dump'), '-d', address(name)]);
+  const granted = await functions();
+  expect(file('pause.sql')).toContain('running_erasure|0');
+  file('resume.sql');
+  expect(await functions()).toEqual(granted);
   expect(file('pause.sql')).toContain('running_erasure|0');
   const shipped = await functions();
   expect(() => guardedMigrationSql(migrations, before)).toThrow('is marked insignia:manual-apply');
