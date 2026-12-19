@@ -30,11 +30,12 @@ import {
   ActivationFenceError,
   type ActivationSession,
   type ActivationState,
+  type ActivationStateKind,
   activationDigest,
   createPublicationActivation,
 } from './activation.js';
-import type { AvailabilityScope } from './availability.js';
 import type {
+  AvailabilityScope,
   ProductAvailabilityHoldV3Port as ProductAvailabilityHoldPort,
   ProductAvailabilitySnapshotV3 as ProductAvailabilitySnapshot,
 } from './availability-v3.js';
@@ -499,50 +500,10 @@ function fixture(priorMode: 'required' | 'optional' | null = null, mode: 'requir
     set unsupportedRestorationAck(value: boolean) {
       unsupportedRestorationAck = value;
     },
-    persistLegacyHold: () => {
-      const before = {
-        scope: availabilityScope,
-        productId: candidate.productId,
-        state: 'available' as const,
-        providerVersion: 'historical-provider-version',
-        visibilityDigest: 'b'.repeat(64),
-        observedAt: now.toISOString(),
-      };
-      candidate = {
-        ...candidate,
-        state: {
-          kind: 'HOLD_INTENT',
-          evidenceDigest: null,
-          hold: { version: 'm5-availability-hold-v1', operationId: candidate.operationId, before, held: null },
-        },
-      };
-    },
-    persistV2Hold: () => {
-      candidate = {
-        ...candidate,
-        state: {
-          kind: 'RESTORATION_PENDING',
-          evidenceDigest: null,
-          hold: {
-            version: 'm5-availability-hold-v2',
-            operationId: candidate.operationId,
-            before: {
-              version: 'm5-product-availability-snapshot-v2',
-              scope: availabilityScope,
-              productId: candidate.productId,
-              state: 'available',
-              providerUpdatedAt: '2026-10-01T11:00:00.000Z',
-              configuredIntent: { includedPublicationIds: [], publicationSettings: [], scheduled: [] },
-              intentDigest: activationDigest({ includedPublicationIds: [], publicationSettings: [], scheduled: [] }),
-              effectiveVisibility: current.effectiveVisibility,
-              effectiveDigest: current.effectiveDigest,
-              observedAt: now.toISOString(),
-              receivedAt: now.toISOString(),
-            },
-            held: null,
-          },
-        },
-      };
+    persistRetiredHold: (version: 'm5-availability-hold-v1' | 'm5-availability-hold-v2', kind: ActivationStateKind) => {
+      const before = { scope: availabilityScope, productId: candidate.productId, state: 'available' };
+      const hold = { version, operationId: candidate.operationId, before, held: null };
+      candidate = { ...candidate, state: { kind, evidenceDigest: null, hold } };
     },
     advanceDiagnostic: () => {
       current = { ...current, providerUpdatedAt: '2026-10-01T11:03:00.000Z' };
@@ -1253,14 +1214,22 @@ it('new coordinator operations persist v3-only hold intents and explicit v3 acti
   expect(f.evidence).toMatchObject({ version: 'm5-activation-evidence-v3', decisionVersion: 3 });
 });
 
-it('unresolved historical v1 holds are operator-held without adoption or provider dispatch', async () => {
+it.each([
+  ['m5-availability-hold-v1', 'HOLD_INTENT'],
+  ['m5-availability-hold-v1', 'HELD'],
+  ['m5-availability-hold-v2', 'ACQUISITION_PENDING'],
+  ['m5-availability-hold-v2', 'RESTORATION_PENDING'],
+  ['m5-availability-hold-v2', 'RESTORATION_CLAIMED'],
+] as const)('a stored %s in %s becomes OPERATOR_HOLD unchanged, without any provider call', async (version, kind) => {
   const f = fixture();
-  f.persistLegacyHold();
-  const original = structuredClone(f.candidate.state.hold);
+  f.persistRetiredHold(version, kind);
+  const original = JSON.stringify(f.candidate.state.hold);
   expect((await f.advance()).kind).toBe('OPERATOR_HOLD');
-  expect(f.candidate.state.hold).toEqual(original);
-  expect(f.acquisitions).toBe(0);
-  expect(f.restores).toBe(0);
+  expect(f.candidate.state.kind).toBe('OPERATOR_HOLD');
+  expect(JSON.stringify(f.candidate.state.hold)).toBe(original);
+  expect(f.providerCalls).toEqual([]);
+  expect((await f.advance()).kind).toBe('OPERATOR_HOLD');
+  expect(f.providerCalls).toEqual([]);
 });
 it('unrelated provider updatedAt advance while held still permits v3 semantic activation and restore', async () => {
   const f = fixture();
@@ -1368,16 +1337,6 @@ it.each(['acknowledgement', 'compensation', 'scope', 'product', 'version', 'unse
     expect(f.restores).toBe(1);
   },
 );
-
-it('unresolved historical v2 remains byte-equivalent and operator-held without any provider dispatch', async () => {
-  const f = fixture();
-  f.persistV2Hold();
-  const original = JSON.stringify(f.candidate.state.hold);
-  expect((await f.advance()).kind).toBe('OPERATOR_HOLD');
-  expect(JSON.stringify(f.candidate.state.hold)).toBe(original);
-  expect(f.acquisitions).toBe(0);
-  expect(f.restores).toBe(0);
-});
 
 describe('#656 O4: an advance that commits the hold intent can go on to acquire the hold', () => {
   const through = { acquireAfterHoldIntent: true } as const;

@@ -117,7 +117,6 @@ export function createSyntheticActivation({
       return structuredClone(current);
     },
     async acquire(supplied, hold) {
-      if (hold.version !== 'm5-availability-hold-v3') throw new Error('Expected v3 synthetic hold');
       assert.deepEqual(supplied, availabilityScope);
       assert.deepEqual(hold.before, current);
       assert.equal(hold.held, null);
@@ -137,7 +136,6 @@ export function createSyntheticActivation({
       };
     },
     async observe(supplied, hold) {
-      if (hold.version !== 'm5-availability-hold-v3') throw new Error('Expected v3 synthetic hold');
       assert.deepEqual(supplied, availabilityScope);
       assert.deepEqual(hold.held, current);
       return { kind: 'HELD', hold, current: structuredClone(current) };

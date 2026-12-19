@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { createActiveSubscriptionClient, createPartnerGraphqlTransport } from '../src/active-subscription.js';
-import { createShopifyAvailabilityHoldPort } from '../src/availability-hold.js';
 import { createShopifyAvailabilityHoldV3Port } from '../src/availability-hold-v3.js';
 import { createCatalogReader, createCatalogTransport } from '../src/catalog.js';
 import { createShopifyAdminGraphqlReadTransport, resolveVariantContext } from '../src/contextual-pricing.js';
@@ -93,22 +92,6 @@ const transports: Record<string, (fetchImpl: typeof fetch) => Promise<unknown>> 
       field: 'registration',
       productId: 'gid://shopify/Product/202',
     }),
-  'availability hold v1': (fetchImpl) =>
-    createShopifyAvailabilityHoldPort({
-      credentials,
-      isCurrent: async () => true,
-      fetchImpl,
-      now,
-      timeoutMs: 10_000,
-    }).snapshot(
-      {
-        shopId: 'tenant-1',
-        installationGeneration: '7',
-        shopifyShopId: 'gid://shopify/Shop/101',
-        appClientId: 'a'.repeat(32),
-      },
-      'gid://shopify/Product/202',
-    ),
   'availability hold': (fetchImpl) =>
     createShopifyAvailabilityHoldV3Port({
       credentials,

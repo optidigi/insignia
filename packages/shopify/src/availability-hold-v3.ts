@@ -14,20 +14,44 @@ import {
   availabilityV3Qualified,
   canonicalPublicationIdsV3,
   effectiveSemanticsV3,
-  isAvailabilityV3,
+  isUsableCredential,
   type ProductAvailabilityHoldV3Port,
   type ProductAvailabilitySnapshotV3,
+  SHOPIFY_ADMIN_API_VERSION,
   sameAvailabilityV3,
   validAvailabilityAcknowledgementV3,
   validAvailabilityV3,
   visibleSchedulesV3,
 } from '@insignia/application';
-import {
-  AVAILABILITY_ADMIN_API_VERSION,
-  type createShopifyAvailabilityHoldPort,
-  ShopifyAvailabilityHoldError,
-} from './availability-hold.js';
-import { createShopifyAvailabilityHoldV2Port } from './availability-hold-v2.js';
+import type { AdminCredentialSource } from './contextual-pricing.js';
+import { jsonObject as record } from './json-object.js';
+
+export type AvailabilityHoldFailureKind =
+  | 'invalid_request'
+  | 'credential_missing'
+  | 'credential_inactive'
+  | 'reauth_required'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'throttled'
+  /** The query is over Shopify's cost limit; a retry cannot fix it. */
+  | 'query_cost_exceeded'
+  | 'not_dispatched'
+  | 'network_or_timeout'
+  | 'provider_unavailable'
+  | 'graphql_error'
+  | 'user_error'
+  | 'provider_shape'
+  | 'owner_mismatch'
+  | 'readback_mismatch'
+  | 'ambiguous_write';
+/** No remote messages, token, response body or merchant metadata in errors. */
+export class ShopifyAvailabilityHoldError extends Error {
+  constructor(readonly kind: AvailabilityHoldFailureKind) {
+    super(`Shopify availability hold failed: ${kind}`);
+    this.name = 'ShopifyAvailabilityHoldError';
+  }
+}
 
 /** Read failures that observed nothing and may succeed later. */
 const TRANSIENT_READ_FAILURES = new Set<ShopifyAvailabilityHoldError['kind']>([
@@ -44,20 +68,11 @@ const ANCHOR_READ_CONCURRENCY = 4;
  * a new read. Reuse spans no Shopify call, so a few milliseconds is typical; this bound is far under the
  * 30-second freshness rule and keeps a long-lived port from handing back an old read. */
 export const AVAILABILITY_READ_REUSE_MAX_AGE_MS = 5000;
-const fail = (kind: ConstructorParameters<typeof ShopifyAvailabilityHoldError>[0]): never => {
+const fail = (kind: AvailabilityHoldFailureKind): never => {
   throw new ShopifyAvailabilityHoldError(kind);
 };
-const record = (v: unknown): Record<string, unknown> | null =>
-  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 const gid = (kind: string, v: unknown) =>
   typeof v === 'string' && new RegExp(`^gid://shopify/${kind}/[1-9][0-9]{0,30}$`).test(v);
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
 function timestamp(value: unknown): string {
   if (
     typeof value !== 'string' ||
@@ -133,6 +148,9 @@ function unwrap(status: number, raw: unknown): Record<string, unknown> {
   }
   return record(body.data) ?? fail('provider_shape');
 }
+// Admin GraphQL contract references (documentation, not store evidence), under
+// https://shopify.dev/docs/api/admin-graphql/2026-10: objects/Product, objects/ResourcePublication,
+// mutations/productUpdate, enums/ProductStatus. onlyPublished:false includes scheduled publications.
 // Stable exact-ID documents; no generic Publication/Catalog discovery is authority.
 // nodes(ids:) was not qualified from pinned schema documentation, so use bounded serial exact resolution.
 const IDENTITY = `shop { id } currentAppInstallation { app { apiKey } accessScopes { handle } }`;
@@ -217,18 +235,38 @@ function productProjection(raw: unknown, productId: string) {
 /** #656 O4: what one Shopify request of the V3 port is. A readback is a read after a status write in the
  * same port operation (acquire, restore or its compensation). */
 export type AvailabilityCallKind = 'availability-read' | 'availability-readback' | 'status-write';
-export function createShopifyAvailabilityHoldV3Port(
-  config: Parameters<typeof createShopifyAvailabilityHoldPort>[0] & {
-    beforeWrite?: () => boolean;
-    /** #656 O4: wraps each Shopify request of a V3 operation (each throttled attempt too), for timing. It must
-     * run `run` once and return or throw what it does; it learns only the call's kind. */
-    timeCall?: <T>(kind: AvailabilityCallKind, run: () => Promise<T>) => Promise<T>;
-    /** 'serial' is the read before #656 O2 (one Shopify request per product read and per anchor). It is kept
-     * for the recorded production replay and the equivalence test; production uses the aliased default. */
-    readMode?: 'aliased' | 'serial';
-  },
-): ProductAvailabilityHoldV3Port {
-  const legacy = createShopifyAvailabilityHoldV2Port(config);
+/**
+ * isCurrent is server-owned and must bind all four scope fields to the active installation.
+ * Credentials acquire must independently fence shop/generation. The journal owns holds: persist the
+ * intent before acquire and the returned hold before activation.
+ *
+ * Shopify's status update has NO atomic version/CAS precondition. There is a real pre-read/write gap,
+ * including merchant changes and revocation after the final fence. Exact checks detect observed drift;
+ * they cannot prevent all races or prove drainage/propagation.
+ */
+export function createShopifyAvailabilityHoldV3Port(config: {
+  credentials: AdminCredentialSource;
+  isCurrent: (scope: AvailabilityScope) => Promise<boolean>;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  now?: () => Date;
+  beforeWrite?: () => boolean;
+  /** #656 O4: wraps each Shopify request of a V3 operation (each throttled attempt too), for timing. It must
+   * run `run` once and return or throw what it does; it learns only the call's kind. */
+  timeCall?: <T>(kind: AvailabilityCallKind, run: () => Promise<T>) => Promise<T>;
+  /** 'serial' is the read before #656 O2 (one Shopify request per product read and per anchor). It is kept
+   * for the recorded production replay and the equivalence test; production uses the aliased default. */
+  readMode?: 'aliased' | 'serial';
+}): ProductAvailabilityHoldV3Port {
+  const { timeoutMs = 8000 } = config ?? {};
+  if (
+    typeof config?.credentials?.acquire !== 'function' ||
+    typeof config.isCurrent !== 'function' ||
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 100 ||
+    timeoutMs > 30_000
+  )
+    fail('invalid_request');
   const now = config.now ?? (() => new Date());
   const time = () => {
     const date = now();
@@ -251,8 +289,7 @@ export function createShopifyAvailabilityHoldV3Port(
   // writes the port had started by then, its digest and when it was received. Operations never overlap
   // (`busy`), so no write runs during a read. A caller's `reuse` stands in for an identical read only
   // while the first three still match and it is at most AVAILABILITY_READ_REUSE_MAX_AGE_MS old; any
-  // status write, even one refused before dispatch or a historical-version write, ends every earlier
-  // read's reuse.
+  // status write, even one refused before dispatch, ends every earlier read's reuse.
   let statusWrites = 0;
   const reads = new WeakMap<object, { request: string; writes: number; digest: string; receivedAt: number }>();
   const readRequest = (scope: AvailabilityScope, productId: string, required: readonly string[]) =>
@@ -290,24 +327,17 @@ export function createShopifyAvailabilityHoldV3Port(
   };
   async function operation<T>(action: (budget: Budget) => Promise<T>): Promise<T> {
     if (busy || quarantined) return fail('ambiguous_write');
-    const ms = config.timeoutMs ?? 8000;
-    if (!Number.isFinite(ms) || ms <= 0 || ms > 30000) return fail('invalid_request');
     busy = true;
     operationWrote = false;
-    const budget = { expires: performance.now() + ms, clockExpires: Date.parse(time()) + ms, expired: false };
+    const budget = {
+      expires: performance.now() + timeoutMs,
+      clockExpires: Date.parse(time()) + timeoutMs,
+      expired: false,
+    };
     try {
       return await action(budget);
     } finally {
       if (budget.expired) quarantined = true;
-      busy = false;
-    }
-  }
-  async function historical<T>(action: () => Promise<T>): Promise<T> {
-    if (busy || quarantined) return fail('ambiguous_write');
-    busy = true;
-    try {
-      return await action();
-    } finally {
       busy = false;
     }
   }
@@ -330,18 +360,7 @@ export function createShopifyAvailabilityHoldV3Port(
               ? 'credential_inactive'
               : 'provider_unavailable',
       );
-    if (
-      typeof token.shopDomain !== 'string' ||
-      !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(token.shopDomain) ||
-      typeof token.accessToken !== 'string' ||
-      !token.accessToken ||
-      token.accessToken.length > 8192 ||
-      hasControlCharacters(token.accessToken) ||
-      !(token.accessExpiresAt instanceof Date) ||
-      !Number.isFinite(token.accessExpiresAt.getTime()) ||
-      token.accessExpiresAt.getTime() <= Date.parse(time()) + 30000
-    )
-      return fail('credential_inactive');
+    if (!isUsableCredential(token, Date.parse(time()))) return fail('credential_inactive');
     if ((await config.isCurrent(scope)) !== true) return fail('credential_inactive');
     check(budget);
     return token;
@@ -411,7 +430,7 @@ export function createShopifyAvailabilityHoldV3Port(
       // Only a status write that is actually sent makes the operation's later reads readbacks.
       if (query === UPDATE) operationWrote = true;
       const response = await (config.fetchImpl ?? fetch)(
-        `https://${token.shopDomain}/admin/api/${AVAILABILITY_ADMIN_API_VERSION}/graphql.json`,
+        `https://${token.shopDomain}/admin/api/${SHOPIFY_ADMIN_API_VERSION}/graphql.json`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-shopify-access-token': token.accessToken },
@@ -838,7 +857,7 @@ export function createShopifyAvailabilityHoldV3Port(
       return { kind: 'CONFLICT', current: null, acknowledgement: hold.acquisitionAcknowledgement };
     const key = attemptKey(scope, hold);
     if (restorationAttempts.has(key)) return fail('ambiguous_write');
-    if (!isAvailabilityV3(expected) || !validAvailabilityV3(expected)) return fail('invalid_request');
+    if (!validAvailabilityV3(expected)) return fail('invalid_request');
     const owned = hold.held ?? (hold.before.state === 'unavailable' ? hold.before : null);
     let current: ProductAvailabilitySnapshotV3;
     try {
@@ -957,27 +976,10 @@ export function createShopifyAvailabilityHoldV3Port(
     };
   }
   return {
-    snapshot: (scope, productId, version = 'v3', anchors = []) =>
-      version === 'v3'
-        ? operation((b) => read(scope, productId, b, anchors))
-        : historical(() => legacy.snapshot(scope, productId, version)),
-    acquire: (scope, hold) =>
-      hold.version === 'm5-availability-hold-v3'
-        ? operation((b) => acquire(scope, hold, b))
-        : historical(() => {
-            statusWrites++;
-            return legacy.acquire(scope, hold);
-          }),
-    observe: (scope, hold, reuse) =>
-      hold.version === 'm5-availability-hold-v3'
-        ? operation((b) => observe(scope, hold, b, reuse))
-        : historical(() => legacy.observe(scope, hold)),
+    snapshot: (scope, productId, anchors = []) => operation((b) => read(scope, productId, b, anchors)),
+    acquire: (scope, hold) => operation((b) => acquire(scope, hold, b)),
+    observe: (scope, hold, reuse) => operation((b) => observe(scope, hold, b, reuse)),
     restore: (scope, hold, expected, beforeSend, reuse) =>
-      hold.version === 'm5-availability-hold-v3'
-        ? operation((b) => restore(scope, hold, expected, beforeSend, b, reuse))
-        : historical(() => {
-            statusWrites++;
-            return legacy.restore(scope, hold, expected as Parameters<typeof legacy.restore>[2], beforeSend);
-          }),
+      operation((b) => restore(scope, hold, expected, beforeSend, b, reuse)),
   };
 }

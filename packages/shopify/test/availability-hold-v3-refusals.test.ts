@@ -1,4 +1,4 @@
-import type { AvailabilityHoldV3, AvailabilityScope, ProductAvailabilitySnapshotV3 } from '@insignia/application';
+import type { AvailabilityHoldV3, AvailabilityScope } from '@insignia/application';
 import { expect, test, vi } from 'vitest';
 import { createShopifyAvailabilityHoldV3Port } from '../src/availability-hold-v3.js';
 import type { AdminCredentialAcquire } from '../src/contextual-pricing.js';
@@ -49,14 +49,16 @@ const lost = () => Promise.reject(new Error('synthetic lost response'));
 function store(answers: Record<number, Answer> = {}, original = 'ACTIVE', timeoutMs = 100) {
   const s = { status: original, at: start };
   const writes: string[] = [];
-  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+  let requests = 0;
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init): Promise<Response> => {
+    requests++;
     const request = graphqlRequest(String(init?.body));
     const write = request.query.startsWith('mutation');
     if (write) {
       s.status = string(record(request.variables.product).status);
       writes.push(s.status);
     }
-    const answer = answers[fetchImpl.mock.calls.length];
+    const answer = answers[requests];
     if (answer) return answer();
     return Response.json({
       data: write
@@ -76,7 +78,7 @@ function store(answers: Record<number, Answer> = {}, original = 'ACTIVE', timeou
   const hold = async (): Promise<AvailabilityHoldV3> => ({
     version: 'm5-availability-hold-v3',
     operationId: 'op-1',
-    before: (await port.snapshot(scope, productId)) as ProductAvailabilitySnapshotV3,
+    before: await port.snapshot(scope, productId),
     held: null,
   });
   /** A claimed hold of the product, ready to restore. */
@@ -84,8 +86,8 @@ function store(answers: Record<number, Answer> = {}, original = 'ACTIVE', timeou
     const acquired = await port.acquire(scope, await hold());
     if (acquired.kind !== 'HELD') throw new Error('fixture did not acquire');
     return {
-      ...(acquired.hold as AvailabilityHoldV3),
-      held: acquired.current as ProductAvailabilitySnapshotV3,
+      ...acquired.hold,
+      held: acquired.current,
       restorationClaim: {
         version: 'm5-availability-restoration-claim-v3' as const,
         scope,
@@ -340,7 +342,7 @@ test('a product changed since the snapshot is not held; a DRAFT without held evi
   f.store.status = 'ARCHIVED';
   expect((await f.port.acquire(scope, intent)).kind).toBe('CONFLICT');
   f.store.status = 'DRAFT';
-  const draft = (await f.port.snapshot(scope, productId)) as ProductAvailabilitySnapshotV3;
+  const draft = await f.port.snapshot(scope, productId);
   expect((await f.port.observe(scope, intent)).kind).toBe('CONFLICT');
   expect((await f.port.restore(scope, intent, draft, () => true)).kind).toBe('CONFLICT');
   // The caller's expected state must be the held one too.
