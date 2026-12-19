@@ -448,6 +448,8 @@ async function openUploader(t: TestContext) {
   const asset = '0829a06c-e8c5-40aa-9167-4fb47e443231';
   const storage = {
     preview: 'ok' as 'ok' | 'outage' | 'denied',
+    /** Holds preview answers back until it resolves. */
+    previewGate: undefined as Promise<void> | undefined,
     originalLifetimeMs: 7 * 86400000,
     admissions: 0,
     puts: 0,
@@ -486,11 +488,12 @@ async function openUploader(t: TestContext) {
       },
     });
   });
-  await page.route(`**/api/artwork/${asset}/**`, (r) => {
+  await page.route(`**/api/artwork/${asset}/**`, async (r) => {
     const path = new URL(r.request().url()).pathname;
     if (path.endsWith('/status'))
       return r.fulfill({ json: { state: 'USABLE', expiresAt: after(storage.originalLifetimeMs) } });
     if (!path.endsWith('/preview')) return r.fulfill({ json: {} });
+    await storage.previewGate;
     if (storage.preview === 'outage') return r.fulfill({ status: 503, json: { error: 'UNAVAILABLE' } });
     if (storage.preview === 'denied') return r.fulfill({ status: 403, json: { error: 'DENIED' } });
     return r.fulfill({
@@ -554,9 +557,15 @@ test('an uploaded preview lease renews without reupload, and original expiry or 
   assert.equal(await attachable(), true);
 
   storage.preview = 'outage';
+  const gate = Promise.withResolvers<void>();
+  storage.previewGate = gate.promise;
+  const renewal = page.waitForRequest((request) => request.url().endsWith('/preview'));
   await advance(61000);
+  await renewal;
+  assert.equal(await image.count(), 0, 'an expired URL must leave the display while its renewal is pending');
+  gate.resolve();
   await page.getByText('Preview unavailable. Retry the preview.', { exact: true }).waitFor();
-  assert.equal(await image.count(), 0, 'an expired URL must leave the display');
+  assert.equal(await image.count(), 0, 'an expired URL stays gone after a failed renewal');
   assert.equal(await attachable(), true, 'a preview failure keeps the verified upload selected');
   storage.preview = 'ok';
   await page.getByRole('button', { name: retryPreview, exact: true }).click();
@@ -568,6 +577,7 @@ test('an uploaded preview lease renews without reupload, and original expiry or 
 
   storage.originalLifetimeMs = 30000;
   await choose('short-lived.svg');
+  assert.equal(await image.count(), 0, 'a new file replaces the earlier preview at once');
   await image.waitFor();
   await advance(31000);
   await page.getByText('Artwork expired. Upload it again.', { exact: true }).waitFor();
