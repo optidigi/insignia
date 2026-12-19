@@ -2,6 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>Optidigi/renovate-config"],
   "rebaseWhen": "conflicted",
+  "platformAutomerge": true,
   "lockFileMaintenance": {
     "description": "Refresh the lock file once a week instead of daily; every refresh runs the full CI route",
     "schedule": ["* 0-6 * * 1"]
