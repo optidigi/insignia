@@ -43,7 +43,7 @@ A backup taken before migration 88 needs 88 applied to the isolated restored cop
 
 ## 3. Pause (production write)
 
-`owner < pause.sql`. It revokes the worker's two grants and fails if any other role can still reach either function. Repeat its last query until it prints `running_erasure|0`.
+`owner < pause.sql`. It revokes the worker's three grants: recovery from `insignia_worker` and `insignia_queue_consume`, and the finalizer from `insignia_queue_consume`. It fails, and changes nothing, if any other role can still reach either function. Repeat its last query until it prints `running_erasure|0`.
 
 Paused, for every shop:
 
