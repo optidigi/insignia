@@ -39,6 +39,8 @@ If the #1032 case is `HELD`, stop and report the reason. Do not change the rule 
 
 List every copy that contains the shop: encrypted backups, the step 4 checkpoint, older checkpoints, replicas and isolated restores. Give each an expiry or deletion time before the case's deadline in the decision document, and delete it then. Restore exclusions stop a copy from bringing the data back; they do not delete the copy.
 
+**Infra's deploy snapshots count too.** Every production deploy writes one to `/srv/data/insignia/prod/_snapshots` and keeps the newest three. Only root can read that folder, so a search as another user misses it. Every snapshot taken before step 8 contains the shop. Include any leftover `.dump.tmp` file. After step 8, and before the deadline, the owner lists the folder as root and deletes those that are older than the verification. Deleting them needs the owner's go, like any other copy.
+
 A backup taken before migration 88 needs 88 applied to the isolated restored copy before the exclusions import ([restore exclusions](../../../scripts/privacy/restore-exclusions.md)). After step 8, take a new backup and export new exclusions with the same image.
 
 ## 3. Pause (production write)
@@ -95,7 +97,9 @@ Apply it before the new images start: their restore-exclusions tool refuses sche
 
 ## 6. Check before erasing
 
-`owner < preflight.sql` again. Expect `ledger|88|20261218000100`, `rule_installed|true`, `rule_agrees|true`, and otherwise the step 1 output. On any difference, stay paused.
+On production, first [release](../README.md#promote-to-production) a commit that contains the fix for [#1138](https://github.com/optidigi/insignia/issues/1138), while still paused. Without it, webhook cleanup can pass over a receipt once more than 100 expired ones exist, and production had 105 on 19 December 2026. Erasure of a generation cannot finish until that cleanup is done, so it could stall. A release does not change the pause. Do not run `scripts/privacy/runtime-grants.sql` or `deployment/lifecycle/runtime-grants.sql` while paused: they grant the paused functions again.
+
+After that release, and right before step 7, run `owner < pause.sql` again and expect `running_erasure|0`. Then run `owner < preflight.sql` again. Expect `ledger|88|20261218000100`, `rule_installed|true`, `rule_agrees|true`, and otherwise the step 1 output. On any difference, stay paused.
 
 ## 7. Resume (starts the erasure, irreversible)
 
