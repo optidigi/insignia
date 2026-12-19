@@ -227,7 +227,6 @@ export function journaledOperation<O extends string>(journal: Pick<SigningRunJou
 export function signingApp(profile?: RuntimeReleaseProfileName) {
   return resolveRuntimeReleaseProfile(profile).app;
 }
-/** A store domain as Shopify issues it; the verified session token names the store. */
 export function sameScope(actual: SigningApplication.KeyScope | null, expected: SigningApplication.KeyScope) {
   assert.ok(actual);
   for (const field of ['shopId', 'installationGeneration', 'authorizationGeneration', 'authorizationEpoch'] as const)

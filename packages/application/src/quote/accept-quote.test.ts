@@ -636,8 +636,9 @@ describe('acceptQuote', () => {
     vi.mocked(ports.readiness.assertReady).mockImplementation(async () => {
       expect(inside).toBe(true);
     });
-    await acceptQuote(request, ports);
+    const accepted = await acceptQuote(request, ports);
     expect(ports.readiness.assertReady).toHaveBeenCalledTimes(1);
+    expect(ports.readiness.assertReady).toHaveBeenCalledWith({ quote: accepted.quote });
   });
 
   it('fails closed inside the fence when the readiness observation is no longer current', async () => {
