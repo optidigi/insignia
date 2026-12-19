@@ -1,4 +1,3 @@
-import type { OutboxEvent, OutboxRepository } from '../delivery/outbox.js';
 import type { TransactionRunner } from '../transactions/transaction.js';
 
 export type CommandIdentity = {
@@ -23,13 +22,6 @@ export class CommandDigestConflictError extends Error {
   }
 }
 
-export class CommandOutboxTenantMismatchError extends Error {
-  constructor() {
-    super('Command and required outbox event belong to different shops');
-    this.name = 'CommandOutboxTenantMismatchError';
-  }
-}
-
 export async function executeCommand<Tx>(
   transactions: TransactionRunner<Tx>,
   commands: CommandRepository<Tx>,
@@ -47,21 +39,5 @@ export async function executeCommand<Tx>(
     if (!resultRef) throw new TypeError('Command mutation must return a durable result reference');
     await commands.complete(transaction, identity, resultRef);
     return { kind: 'executed', resultRef };
-  });
-}
-
-/** Use when the command's business mutation requires a downstream delivery. */
-export function executeCommandWithOutbox<Tx>(
-  transactions: TransactionRunner<Tx>,
-  commands: CommandRepository<Tx>,
-  outbox: OutboxRepository<Tx>,
-  identity: CommandIdentity,
-  mutate: (transaction: Tx) => Promise<{ resultRef: string; event: OutboxEvent }>,
-): Promise<{ kind: 'executed' | 'replayed'; resultRef: string }> {
-  return executeCommand(transactions, commands, identity, async (transaction) => {
-    const result = await mutate(transaction);
-    if (result.event.shopId !== identity.shopId) throw new CommandOutboxTenantMismatchError();
-    await outbox.add(transaction, result.event);
-    return result.resultRef;
   });
 }

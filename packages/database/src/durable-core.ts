@@ -3,7 +3,6 @@ import type {
   ArtworkStore,
   CommandRepository,
   EffectiveQuoteRevision,
-  InboxRepository,
   MerchantPreviewStore,
   OutboxRepository,
   QuoteAcceptanceStore,
@@ -38,7 +37,6 @@ import {
 import { type ConfigSummaryRecord, hasPublishedConfig, readConfigSummaries } from './repositories/config-summary.js';
 import { createCustomerArtworkRepository } from './repositories/customer-artwork.js';
 import { type CustomerPrivacyRepository, createCustomerPrivacyRepository } from './repositories/customer-privacy.js';
-import { PgInboxRepository } from './repositories/delivery/pg-inbox-repository.js';
 import { PgOutboxRepository } from './repositories/delivery/pg-outbox-repository.js';
 import { createMerchantPreferencesRepository } from './repositories/merchant-preferences.js';
 import { createMerchantPreviewRepository } from './repositories/merchant-preview.js';
@@ -200,7 +198,6 @@ export interface DurableCore {
       resultRef: string | null;
     } | null>;
   };
-  readonly inbox: InboxRepository<DurableTransaction>;
   readonly outbox: OutboxRepository<DurableTransaction> & {
     /** #963: erases up to `limit` (1-100) outbox payloads past purge_after; returns how many it erased. */
     eraseExpiredPayloads(limit: number): Promise<number>;
@@ -485,7 +482,6 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
   const commands = new PgCommandRepository();
   const acceptedQuotes = new PgAcceptedQuoteRepository(database);
   const signingKeys = new PgSigningKeyRepository(database);
-  const inbox = new PgInboxRepository(database);
   const outbox = new PgOutboxRepository(database);
   const configs = createConfigRepository(database);
   const tenants = createTenantRepository(database);
@@ -735,12 +731,6 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
           .executeTakeFirst();
         return row ? { requestDigest: row.request_digest, status: row.status, resultRef: row.result_ref } : null;
       },
-    },
-    inbox: {
-      receive: (message) => inbox.receive(message),
-      lockForProcessing: async (handle, shopId, id) => inbox.lockForProcessing(resolve(handle), shopId, id),
-      markProcessed: async (handle, shopId, id) => inbox.markProcessed(resolve(handle), shopId, id),
-      recordFailure: (shopId, id, failureClass) => inbox.recordFailure(shopId, id, failureClass),
     },
     outbox: {
       add: async (handle, event) => outbox.add(resolve(handle), event),

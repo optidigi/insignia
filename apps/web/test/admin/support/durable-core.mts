@@ -22,7 +22,6 @@ type Overrides = {
   acceptedQuotes?: Partial<DurableCore['acceptedQuotes']>;
   transactions?: Partial<DurableCore['transactions']>;
   commands?: Partial<DurableCore['commands']>;
-  inbox?: Partial<DurableCore['inbox']>;
   outbox?: Partial<DurableCore['outbox']>;
   configs?: Partial<DurableCore['configs']>;
   artwork?: Partial<DurableCore['artwork']>;
@@ -205,13 +204,6 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       complete: unexpected,
       lookup: unexpected,
       ...overrides.commands,
-    },
-    inbox: {
-      receive: unexpected,
-      lockForProcessing: unexpected,
-      markProcessed: unexpected,
-      recordFailure: unexpected,
-      ...overrides.inbox,
     },
     outbox: {
       add: unexpected,
