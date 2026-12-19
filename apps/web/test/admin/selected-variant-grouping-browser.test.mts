@@ -149,3 +149,30 @@ test('#1107: an additional grouping option can return to "Choose an option"', { 
   await save(1);
   assert.deepEqual(photos().groupingOptionIds, ['colour', 'size']);
 });
+
+test('"Use and next" assigns an image and moves to the next group without one; "Use image" finishes', {
+  timeout: 45000,
+}, async (t) => {
+  const { f, panel, photos, edit, varyBy, apply, save } = await openGroupedByColour(t);
+  // Grouping by size leaves both groups without an image.
+  await edit();
+  await varyBy.selectOption({ label: 'Size' });
+  await apply.click();
+  const groupKey = (size: string) => JSON.stringify([['size', size]]);
+  await panel.getByRole('button', { name: 'Choose image for M', exact: true }).click();
+
+  const dialog = (size: string) => f.page.locator(`s-modal[heading="Choose Front image for ${size}"]`);
+  const useNext = f.page.getByRole('button', { name: 'Use image and choose Front image for L', exact: true });
+  await dialog('M').getByRole('radio', { name: 'Red hoodie' }).click();
+  await useNext.click();
+  await dialog('L').getByRole('radio', { name: 'Synthetic owned hoodie' }).click();
+  assert.equal(await useNext.count(), 0, 'No further group needs an image');
+  await dialog('L').getByRole('button', { name: 'Use image', exact: true }).click();
+  await dialog('L').waitFor({ state: 'detached' });
+  assert.equal(await f.page.locator('s-modal[heading^="Choose Front image"]').count(), 0);
+  await save(1);
+  assert.deepEqual(
+    ['M', 'L'].map((size) => photos().assignments.find((item) => item.groupKey === groupKey(size))?.imageId),
+    [redImage.id, 'product_111'],
+  );
+});

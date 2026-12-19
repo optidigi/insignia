@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
-import { draft, editName, fixture, hostSave, routeMethodLibrary } from './support/selected-browser.mts';
+import { draft, editName, fixture, hostSave, methodId, routeMethodLibrary } from './support/selected-browser.mts';
 
 // Scope: real built UI/client/Polaris in an isolated browser with synthetic provider HTTP and App Bridge doubles (#442).
 // These are not native Shopify observations.
@@ -187,4 +187,45 @@ test('#442 item 3: Enter in the Add method name field adds exactly one method; a
   await dialog.getByRole('button', { name: 'Back to methods', exact: true }).click();
   assert.equal(await dialog.getByRole('checkbox', { name: 'Embroidery', exact: true }).count(), 1);
   assert.equal(library.posts.length, 1, 'one library create for repeated Enter');
+});
+
+test('with many sizes, an opened price list stays open across placements, and unticking a method is saved', {
+  timeout: 30000,
+}, async (t) => {
+  const initialDraft = structuredClone(draft);
+  const setup = required(initialDraft.selectedSetup);
+  const method = required(setup.product.methods[0]);
+  method.pricing = 'product';
+  method.amount = '';
+  initialDraft.pricingRules = [];
+  required(setup.methodBindings[methodId]).prices = {};
+  const front = required(setup.product.views[0]);
+  const chest = required(front.placements[0]);
+  // Price lists start closed only with more than six sizes.
+  chest.sizes = Array.from({ length: 7 }, (_, index) => ({
+    id: `size-${index}`,
+    name: `Size ${index}`,
+    widthPercent: `${10 + index}`,
+    prices: {},
+  }));
+  front.placements.push({ ...structuredClone(chest), id: 'left', name: 'Left chest' });
+  const f = await fixture(t, { initialDraft });
+  await f.open();
+  const list = f.page.locator('details.placement-method-size-prices');
+  assert.equal(await list.evaluate((details: HTMLDetailsElement) => details.open), false);
+  await list.locator('summary').click();
+  await f.page.getByRole('textbox', { name: 'Price for Size 0', exact: true }).waitFor();
+  await f.page.locator('[data-outline-select-placement-id="left"]').click();
+  await f.page.locator('[data-outline-select-placement-id="left"][aria-pressed="true"]').waitFor();
+  assert.equal(await list.evaluate((details: HTMLDetailsElement) => details.open), true);
+
+  await f.page.getByRole('checkbox', { name: 'Printing', exact: true }).click();
+  await list.waitFor({ state: 'detached' });
+  const saved = f.page.waitForResponse((response) => response.request().method() === 'PUT');
+  await hostSave(f.page);
+  assert.equal((await saved).status(), 200);
+  assert.deepEqual(
+    f.read().selectedSetup?.product.views[0]?.placements.map((placement) => placement.methodIds),
+    [[methodId], []],
+  );
 });
