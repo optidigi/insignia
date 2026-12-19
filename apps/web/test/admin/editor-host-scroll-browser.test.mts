@@ -207,11 +207,13 @@ test('on a phone the variant images open below the pinned canvas', { timeout: 30
   assert.ok(gap >= -1 && gap <= 40, `The images start just below the canvas (gap ${gap}px)`);
 });
 
-for (const [locale, addPlacement] of [
-  ['en', 'Add placement'],
-  ['de', 'Position hinzufügen'],
+// The label appears again above 960px.
+for (const [locale, addPlacement, widths] of [
+  ['en', 'Add placement', [320, 390]],
+  ['de', 'Position hinzufügen', [320, 390, 801]],
+  ['nl', 'Decoratieplek toevoegen', [801, 961]],
 ] as const)
-  for (const width of [390, 320])
+  for (const width of widths)
     test(`at ${width}px the ${locale} toolbar of a view without placements shows Undo and Redo in full`, {
       timeout: 30000,
     }, async (t) => {

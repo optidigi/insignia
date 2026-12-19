@@ -2574,7 +2574,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     accessibilityLabel={translateUi('editor:placementWorkflowPreview.addPlacement')}
                     onClick={() => add(view)}
                   >
-                    <s-text data-toolbar-action-label>
+                    <s-text fontSize="small" data-toolbar-action-label>
                       {translateUi('editor:placementWorkflowPreview.addPlacement')}
                     </s-text>
                   </s-button>
