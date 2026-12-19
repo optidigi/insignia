@@ -6,7 +6,7 @@ import {
   SelectedProductSetupSchema,
 } from '@insignia/contracts';
 import { z } from 'zod';
-import { placementDraftEqual } from '../placement/placement-history.mts';
+import { placementDraftEqual } from '../placement/placement-draft.mts';
 
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
