@@ -21,7 +21,7 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE type='local' AND auth_method='scram-sha-256')
     OR EXISTS (SELECT 1 FROM pg_catalog.pg_hba_file_rules WHERE error IS NOT NULL OR (type='local' AND auth_method<>'scram-sha-256'))
  THEN RAISE EXCEPTION 'SCRAM-authenticated rehearsal required'; END IF;
- IF to_regclass('pgboss.version') IS NULL OR (SELECT array_agg(version) FROM pgboss.version) IS DISTINCT FROM ARRAY[48]
+ IF to_regclass('pgboss.version') IS NULL OR (SELECT array_agg(version) FROM pgboss.version) IS DISTINCT FROM ARRAY[49]
  THEN RAISE EXCEPTION 'reviewed queue schema required'; END IF;
 END $$;
 

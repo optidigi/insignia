@@ -26,7 +26,7 @@
     "@insignia/shopify": "workspace:*",
     "@insignia/storage": "workspace:*",
     "pg": "8.23.1",
-    "pg-boss": "12.41.0",
+    "pg-boss": "12.42.1",
     "saxes": "6.0.0",
     "sharp": "0.35.6"
   },
