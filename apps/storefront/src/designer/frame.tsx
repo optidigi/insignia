@@ -105,7 +105,6 @@ type Initial = {
   initialArtworks?: Artwork[];
   resumeDraft?: Design;
   draftUnavailable?: boolean;
-  previewOnly?: boolean;
   requiresCartReview?: boolean;
 };
 function Closed({ completion }: { completion: CartReceipt | null }) {
@@ -145,11 +144,9 @@ function Frame({ initial }: { initial: Initial }) {
   const [visible, setVisible] = useState(true);
   const [pendingGroup, setPendingGroup] = useState<string | null>(null);
   const [quote, setQuote] = useState<DesignerQuoteReview>();
-  const [hostError, setHostError] = useState(0);
   const [requestClose, setRequestClose] = useState(0);
   const [entryFocus, setEntryFocus] = useState<{ keyboard: boolean }>();
   const [productVariant, setProductVariant] = useState<{ variantId: string }>();
-  const [reviewed, setReviewed] = useState(0);
   const [cartLine, setCartLine] = useState<{ design: Design }>();
   const [wording, setWording] = useState(initial.wording);
   const [language, setLanguage] = useState(readCustomerLanguagePreference());
@@ -161,18 +158,12 @@ function Frame({ initial }: { initial: Initial }) {
         renew: (artwork, request) => invoke<Artwork>('renew', request, undefined, artwork),
         apply: (artwork, request) => invoke<Artwork>('renew', request, undefined, artwork),
       },
-      review: initial.previewOnly
-        ? undefined
-        : { prepare: (request) => invoke<void | { expiresAt: string }>('prepare', request) },
+      review: { prepare: (request) => invoke<void | { expiresAt: string }>('prepare', request) },
       cart: { commit: (request) => invoke<CartReceipt>('commit', request) },
-      ...(initial.previewOnly
-        ? {}
-        : {
-            draft: {
-              changed: (design: Design) => send('insignia:designer:draft', { design }),
-              reverted: (id: string) => send('insignia:designer:draft-reverted', { id }),
-            },
-          }),
+      draft: {
+        changed: (design: Design) => send('insignia:designer:draft', { design }),
+        reverted: (id: string) => send('insignia:designer:draft-reverted', { id }),
+      },
     }),
     [],
   );
@@ -195,12 +186,7 @@ function Frame({ initial }: { initial: Initial }) {
         setRequestClose((value) => value + 1);
         setPendingGroup(null);
       }
-      if (event.data.type === 'insignia:designer:host-error') setHostError((value) => value + 1);
       if (event.data.type === 'insignia:designer:cart-line') setCartLine({ design: event.data.design });
-      if (event.data.type === 'insignia:designer:cart-reviewed') {
-        setQuote(undefined);
-        setReviewed((value) => value + 1);
-      }
       if (event.data.type === 'insignia:designer:prices') {
         setConfig(event.data.config);
         if (event.data.wording) setWording(event.data.wording);
@@ -252,21 +238,18 @@ function Frame({ initial }: { initial: Initial }) {
           resumeDraft={initial.resumeDraft}
           draftUnavailable={initial.draftUnavailable}
           onDraftDiscarded={() => send('insignia:designer:discard-drafts')}
-          previewOnly={initial.previewOnly}
           requiresCartReview={initial.requiresCartReview}
           quoteReview={quote}
           requestCloseSignal={requestClose}
           entryFocusSignal={entryFocus}
           productVariantSignal={productVariant}
-          hostErrorSignal={hostError}
-          cartReviewedSignal={reviewed}
           observedCartLine={cartLine}
           onSelectQuoteGroup={(id) => {
             setPendingGroup(id);
             setOpen(false);
           }}
           onOpenChange={setOpen}
-          retainViewForConfirmation={pendingGroup !== null || !initial.previewOnly}
+          retainViewForConfirmation
           ownsDocumentLanguage
           renderClosed={(state) => (
             <HostClosed
