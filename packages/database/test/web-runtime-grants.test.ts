@@ -369,7 +369,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       expect(trustedRelease).toBeGreaterThan(0);
       expect(issuance).toBeGreaterThan(trustedRelease);
       await applyMigrations(owner, names.slice(0, trustedRelease));
-      await owner.query((await runtimeSql('m5-019/runtime-grants.sql')).replace('insignia_rewrite', name));
+      await owner.query((await runtimeSql('m8-journey/web-base-runtime-grants.sql')).replace('insignia_rewrite', name));
       await applyMigrations(owner, names.slice(trustedRelease, issuance));
       for (const file of [
         'signing-key-runtime-grants.sql',

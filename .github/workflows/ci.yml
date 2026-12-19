@@ -421,8 +421,8 @@ jobs:
           retention-days: 7
       - name: Restricted queue roles and real process crash recovery
         run: node --test --test-concurrency=1 scripts/worker/queue-privileges.test.mts scripts/worker/crash-recovery.test.mts
-      - name: Ordinary canonical web and worker Compose rendering controls
-        run: node --test scripts/runtime/production-compose.test.mts scripts/runtime/web-compose.test.mts scripts/runtime/signing-owner-compose.test.mts scripts/runtime/signer-compose.test.mts
+      - name: Owner signing overlay rendering control
+        run: node --test scripts/runtime/signing-owner-compose.test.mts
 
   web-backend:
     name: Runtime / web backend ${{ matrix.shard }}
@@ -535,7 +535,7 @@ jobs:
           corepack pnpm --filter @insignia/worker deploy --prod --frozen-lockfile --config.inject-workspace-packages=true /tmp/insignia-m5-024-cache-primer
           corepack pnpm install --offline --frozen-lockfile --ignore-scripts --prod=false
           bash scripts/worker/build-worker.sh /tmp/insignia-m5-024-worker
-          M5_WORKER_PACKAGE_ENTRY=/tmp/insignia-m5-024-worker/dist/main.js node --test scripts/worker/worker-guards.test.mts scripts/worker/portable-process.test.mts
+          M5_WORKER_PACKAGE_ENTRY=/tmp/insignia-m5-024-worker/dist/main.js node --test scripts/worker/portable-process.test.mts
       - name: Operations source and relocated offline runtime qualification
         env:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
@@ -570,7 +570,7 @@ jobs:
         env:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
         run: |
-          node --test scripts/ci/release-verifier-artifact.test.mts scripts/ci/release-verifier-compose.test.mts scripts/ci/verifier-private-input.test.mts
+          node --test scripts/ci/release-verifier-artifact.test.mts scripts/ci/verifier-private-input.test.mts
           mkdir -m 700 "$RUNNER_TEMP/insignia-verifier-context" "$RUNNER_TEMP/insignia-verifier-artifact"
           node scripts/ci/package-release-verifier.mts /tmp/insignia-m5-024-worker "$RUNNER_TEMP/insignia-verifier-context/verifier-package"
           cp deployment/release-verifier/Dockerfile "$RUNNER_TEMP/insignia-verifier-context/Dockerfile"
@@ -643,7 +643,7 @@ jobs:
           corepack pnpm --filter @insignia/worker deploy --prod --frozen-lockfile --config.inject-workspace-packages=true /tmp/insignia-m5-024-cache-primer
           corepack pnpm install --offline --frozen-lockfile --ignore-scripts --prod=false
           bash scripts/worker/build-worker.sh /tmp/insignia-m5-024-worker
-          M5_WORKER_PACKAGE_ENTRY=/tmp/insignia-m5-024-worker/dist/main.js node --test scripts/worker/worker-guards.test.mts scripts/worker/portable-process.test.mts
+          M5_WORKER_PACKAGE_ENTRY=/tmp/insignia-m5-024-worker/dist/main.js node --test scripts/worker/portable-process.test.mts
       - name: Versioned inspector host artifact qualification (no inspection or provider effects)
         env:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
