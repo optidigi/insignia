@@ -25,7 +25,7 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   const { formatLocale } = useAdminLocale();
   // While the merchant types, the field keeps their exact text; rewriting it would move the caret.
   const [typing, setTyping] = useState<string | null>(null);
-  const edited = useRef(false);
+  const unsettled = useRef<string | null>(null);
   const host = useRef<HTMLElementTagNameMap['s-text-field']>(null);
   useLayoutEffect(() => {
     const input = host.current?.shadowRoot?.querySelector('input');
@@ -36,8 +36,10 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
     kind === 'price' && parsePrice(text).kind === 'invalid' ? text : localizedDecimalText(text, formatLocale);
   const settle = kind === 'price' ? canonicalPriceText : canonicalDecimalText;
   const commit = (typed: string) => {
-    if (!edited.current) return;
-    edited.current = false;
+    const entered = unsettled.current;
+    unsettled.current = null;
+    // An undo can replace the typed text while the field keeps focus. What it shows then may be rounded.
+    if (entered !== typed) return;
     const settled = settle(typed);
     setTyping(null);
     if (settled !== typed) onValue(settled);
@@ -50,7 +52,7 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
       value={typing === value ? value : shown(value)}
       onInput={(event) => {
         const typed = event.currentTarget.value;
-        edited.current = true;
+        unsettled.current = typed;
         setTyping(typed);
         onValue(typed);
       }}

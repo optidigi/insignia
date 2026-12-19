@@ -116,6 +116,23 @@ test('German scale and position fields accept either separator', { timeout: 3000
   assert.equal(f.read().selectedSetup?.product.views[0]?.placements[0]?.rect.centerX, 0.405);
 });
 
+test('undoing a typed position without leaving the field restores its exact value', { timeout: 30000 }, async (t) => {
+  const initialDraft = germanDraft();
+  const placement = required(required(initialDraft.selectedSetup).product.views[0]?.placements[0]);
+  placement.rect.centerX = 0.38047;
+  const f = await fixture(t, { initialDraft });
+  await f.open('en');
+  const centerX = f.page.locator('s-text-field[name="area-centerX"]').getByRole('textbox');
+  await centerX.fill('45');
+  await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'show');
+  // A touch can press the button while the field keeps focus.
+  await f.page.locator('s-button[data-editor-control="undo"]').evaluate((button: HTMLElement) => button.click());
+  await f.page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
+  await centerX.blur();
+  await f.page.waitForTimeout(300);
+  assert.equal(await f.page.evaluate(() => window.saveBarEvents.at(-1)?.[0]), 'hide');
+});
+
 test('an unreadable German price is left as typed and cannot be saved', { timeout: 30000 }, async (t) => {
   const f = await openGerman(t);
   await f.price.fill('1.234,5');
