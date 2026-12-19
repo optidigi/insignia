@@ -1,14 +1,10 @@
-import {
-  ARTWORK_MAX_EDGE_PX,
-  ARTWORK_MAX_MEGAPIXELS,
-  ARTWORK_MAX_MIB,
-  ARTWORK_UPLOAD_ACCEPT,
-} from '@insignia/contracts';
+import { ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_MEGAPIXELS, ARTWORK_MAX_MIB } from '@insignia/contracts';
 import type { SupportedLanguage } from '@insignia/ui-localization/core';
 import { selectedLanguagePreference } from '@insignia/ui-localization/core';
 import { type CustomerWordingOverlay, customerMessage } from '@insignia/ui-localization/customer';
-import type { ComponentChildren, TargetedDragEvent, TargetedEvent } from 'preact';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
+import { ArtworkDialogBody } from './artwork-dialog';
 import { ColorPicker } from './color-picker';
 import { commitFailureView } from './commit-failure';
 import { FloatingSelect } from './compact-fields';
@@ -27,14 +23,13 @@ import {
   productDesignEditRequiresConfirmation,
   type UploadFailureReason,
 } from './designer-state';
-import { ArtworkFile, FileName, useArtworkName } from './file-name';
+import { FileName, useArtworkName } from './file-name';
 import { GarmentIllustration, swatchInk } from './garment-preview';
 import { InlineArtwork, InlinePositionControls } from './inline-positioning';
 import { CustomerLanguagePicker } from './language-picker';
 import {
   IconAlertTriangle,
   IconArrowLeft,
-  IconArrowRight,
   IconCheck,
   IconChevronDown,
   IconChevronUp,
@@ -60,7 +55,9 @@ import { type DesignerQuoteReview, quoteReviewBreakdown, quoteReviewMoney } from
 import { ReviewPanel } from './review-panel';
 import { type CartReceipt, createDesignerRuntime, type DesignerPorts, designerIntentKey } from './runtime';
 import { ThemeControl } from './theme';
+import { useArtworkPreviews } from './use-artwork-previews';
 import { useCustomerLanguage } from './use-customer-language';
+import { usePhotoSizes } from './use-photo-sizes';
 import { type ValidationIssue, ValidationSummary } from './validation-summary';
 
 export interface ClosedDesignerProps {
@@ -396,11 +393,7 @@ function DesignerSession({
     () => !accordionExample && window.matchMedia('(max-width:780px)').matches,
   );
   const [previewExpanded, setPreviewExpanded] = useState(false);
-  const [failedArtworks, setFailedArtworks] = useState<ReadonlySet<string>>(new Set());
-  const [imageDimensions, setImageDimensions] = useState<Record<string, { width: number; height: number } | null>>({});
   const summaryRef = useRef<HTMLElement>(null);
-  const [dragging, setDragging] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<HTMLDivElement>(null);
   const skipLinkRef = useRef<HTMLAnchorElement>(null);
@@ -510,68 +503,7 @@ function DesignerSession({
     }
   }, [step, reviewIntent, designerOpen, suspended, runtime]);
 
-  const previewRenewals = useRef(new Set<string>());
-  const [renewalRound, restartRenewals] = useState(0);
-  // Back online or back on this tab: a renewal that gave up, or is waiting to retry, starts again now.
-  useEffect(() => {
-    if (!ports.artwork.renew || !designerOpen || suspended) return;
-    const resume = () => {
-      if (document.visibilityState !== 'visible') return;
-      runtime.cancelRenewals();
-      previewRenewals.current.clear();
-      restartRenewals((round) => round + 1);
-    };
-    window.addEventListener('online', resume);
-    document.addEventListener('visibilitychange', resume);
-    return () => {
-      window.removeEventListener('online', resume);
-      document.removeEventListener('visibilitychange', resume);
-    };
-  }, [designerOpen, suspended, runtime, ports]);
-  const artworkUrls = useRef(new Map<string, string>());
-  useEffect(() => {
-    const changed = artworks.filter(
-      (artwork) =>
-        artwork.url && artworkUrls.current.has(artwork.id) && artworkUrls.current.get(artwork.id) !== artwork.url,
-    );
-    artworkUrls.current = new Map(artworks.map((artwork) => [artwork.id, artwork.url]));
-    if (changed.length)
-      setFailedArtworks(
-        (current) => new Set([...current].filter((id) => !changed.some((artwork) => artwork.id === id))),
-      );
-  }, [artworks]);
-  useEffect(() => {
-    if (!designerOpen || suspended) {
-      previewRenewals.current.clear();
-      runtime.cancel();
-      return;
-    }
-    if (!ports.artwork.renew) return;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    for (const artwork of artworks) {
-      if (!artwork.previewExpiresAt || !Number.isFinite(Date.parse(artwork.previewExpiresAt))) continue;
-      const visible =
-        modal.kind === 'artwork' ||
-        prints.some(
-          (print) =>
-            print.artworkId === artwork.id && positions.find((position) => position.id === print.id)?.view === view,
-        );
-      const key = `${artwork.id}:${artwork.previewExpiresAt}`;
-      if (!visible || previewRenewals.current.has(key)) continue;
-      timers.push(
-        setTimeout(
-          () => {
-            previewRenewals.current.add(key);
-            void runtime.renew(artwork).then((renewed) => {
-              if (renewed) setFailedArtworks((current) => new Set([...current].filter((id) => id !== artwork.id)));
-            });
-          },
-          Math.max(0, Math.min(2147483647, Date.parse(artwork.previewExpiresAt) - Date.now())),
-        ),
-      );
-    }
-    return () => timers.forEach(clearTimeout);
-  }, [artworks, designerOpen, suspended, modal.kind, prints, view, runtime, ports, renewalRound]);
+  const { failedArtworks, artworkFailed } = useArtworkPreviews({ workflow, positions, suspended, runtime, ports });
 
   function uploadFailureMessage(reason: UploadFailureReason, retryAfterSeconds?: number): string {
     switch (reason) {
@@ -661,7 +593,7 @@ function DesignerSession({
   function imageAspectFor(position: Position, colorId = color): number | null {
     if (config.preview !== 'photo') return 1;
     const src = imageFor(colorId, position.view);
-    const dimensions = src ? imageDimensions[src] : undefined;
+    const dimensions = src ? photoSizes[src] : undefined;
     return dimensions
       ? dimensions.width / dimensions.height
       : (config.colors.find((row) => row.id === colorId)?.imageAspects?.[position.view] ?? null);
@@ -681,49 +613,7 @@ function DesignerSession({
     ],
     [model, positions, color, colorRows],
   );
-  useEffect(() => {
-    let live = true;
-    const images: HTMLImageElement[] = [];
-    void Promise.all(
-      movementImageSources.map(
-        (src) =>
-          new Promise<{
-            src: string;
-            dimensions: { width: number; height: number } | null;
-          }>((resolve) => {
-            const image = new Image();
-            images.push(image);
-            image.onload = () =>
-              resolve({
-                src,
-                dimensions:
-                  image.naturalWidth > 0 && image.naturalHeight > 0
-                    ? { width: image.naturalWidth, height: image.naturalHeight }
-                    : null,
-              });
-            image.onerror = () => {
-              onPreviewFailure?.(src);
-              resolve({ src, dimensions: null });
-            };
-            image.src = src;
-          }),
-      ),
-    ).then((results) => {
-      if (!live) return;
-      setImageDimensions((current) => {
-        const next = { ...current };
-        for (const result of results) next[result.src] = result.dimensions;
-        return next;
-      });
-    });
-    return () => {
-      live = false;
-      for (const image of images) {
-        image.onload = null;
-        image.onerror = null;
-      }
-    };
-  }, [movementImageSources]);
+  const { photoSizes, setPhotoSize } = usePhotoSizes(movementImageSources, onPreviewFailure);
   function positionImageConstraints(position: Position) {
     const colorIds = positioningColorIds();
     const aspects = colorIds.map((id) => imageAspectFor(position, id));
@@ -731,7 +621,7 @@ function DesignerSession({
       config.preview === 'photo' &&
       colorIds.some((id) => {
         const src = imageFor(id, position.view);
-        return !src || imageDimensions[src] === null;
+        return !src || photoSizes[src] === null;
       });
     const complete = aspects.every((aspect): aspect is number => aspect !== null);
     return {
@@ -1080,18 +970,11 @@ function DesignerSession({
     runtime.cancelUpload();
     window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.upload-zone button')?.focus());
   }
-  async function upload(file: File | undefined) {
-    if (!file) return;
+  async function upload(file: File) {
     const target = modal.kind === 'artwork' ? modal.positionId : active;
     retryFile.current = file;
-    if (fileRef.current) fileRef.current.value = '';
     await runtime.upload(file, target);
     if (workflowRef.current.open && workflowRef.current.modal.kind === 'closed') restoreFocus();
-  }
-  function onDrop(event: TargetedDragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setDragging(false);
-    if (!uploading) void upload(event.dataTransfer?.files[0]);
   }
   function changeQuantity(c: ColorId, size: string, value: number) {
     if (!isSizeAvailable(c, size)) return;
@@ -1522,7 +1405,7 @@ function DesignerSession({
               <div className="garment-image-wrap" style={focusStyle}>
                 {config.preview === 'photo' &&
                 imageFor(color, view) &&
-                imageDimensions[imageFor(color, view) ?? ''] !== null ? (
+                photoSizes[imageFor(color, view) ?? ''] !== null ? (
                   <img
                     className="garment-photo"
                     src={imageFor(color, view)}
@@ -1536,7 +1419,7 @@ function DesignerSession({
                     onError={() => {
                       const src = imageFor(color, view);
                       if (src) {
-                        setImageDimensions((current) => ({ ...current, [src]: null }));
+                        setPhotoSize(src, null);
                         onPreviewFailure?.(src);
                       }
                     }}
@@ -1544,13 +1427,7 @@ function DesignerSession({
                       const image = event.currentTarget;
                       const src = imageFor(color, view);
                       if (src && image.naturalWidth && image.naturalHeight)
-                        setImageDimensions((current) => ({
-                          ...current,
-                          [src]: {
-                            width: image.naturalWidth,
-                            height: image.naturalHeight,
-                          },
-                        }));
+                        setPhotoSize(src, { width: image.naturalWidth, height: image.naturalHeight });
                     }}
                   />
                 ) : config.preview === 'photo' && imageFor(color, view) ? (
@@ -1572,7 +1449,7 @@ function DesignerSession({
                 )}
                 {(config.preview === 'photo' &&
                 imageFor(color, view) &&
-                imageDimensions[imageFor(color, view) ?? ''] === null
+                photoSizes[imageFor(color, view) ?? ''] === null
                   ? []
                   : visiblePrints
                 ).map((p) => {
@@ -1602,7 +1479,7 @@ function DesignerSession({
                           dispatch({ type: 'step-selected', step: 0 });
                         }}
                         onChange={commitPosition}
-                        onArtworkError={() => setFailedArtworks((current) => new Set([...current, art.id]))}
+                        onArtworkError={() => artworkFailed(art.id)}
                       />
                     );
                   }
@@ -2407,181 +2284,48 @@ function DesignerSession({
               </button>
             </div>
             {modalKind === 'confirm-close' && (
-              <>
-                <p id="close-dialog-help" className="close-dialog-help">
-                  {t('customer:close.help')}
-                </p>
-                <div className="close-dialog-actions">
-                  <button type="button" className="secondary-button" onClick={returnToProduct}>
-                    {t('customer:close.leave')}
-                  </button>
-                  <button type="button" className="primary-button" data-keep-editing onClick={closeModal}>
-                    {t('customer:close.keepEditing')}
-                  </button>
-                </div>
-              </>
+              <DialogDecision
+                help={t('customer:close.help')}
+                leave={t('customer:close.leave')}
+                onLeave={returnToProduct}
+                keep={t('customer:close.keepEditing')}
+                onKeep={closeModal}
+              />
             )}
             {modalKind === 'resume-draft' && (
-              <>
-                <p id="close-dialog-help" className="close-dialog-help">
-                  {t('customer:resume.help')}
-                </p>
-                <div className="close-dialog-actions">
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => {
-                      newDesign();
-                      onDraftDiscarded?.();
-                    }}
-                  >
-                    {t('customer:resume.startNew')}
-                  </button>
-                  <button type="button" className="primary-button" data-keep-editing onClick={closeModal}>
-                    {t('customer:resume.continue')}
-                  </button>
-                </div>
-              </>
+              <DialogDecision
+                help={t('customer:resume.help')}
+                leave={t('customer:resume.startNew')}
+                onLeave={() => {
+                  newDesign();
+                  onDraftDiscarded?.();
+                }}
+                keep={t('customer:resume.continue')}
+                onKeep={closeModal}
+              />
             )}
             {modalKind === 'confirm-upload-cancel' && (
-              <>
-                {uploadFileName && (
-                  <div className="upload-filename">
-                    <FileName name={uploadFileName} />
-                  </div>
-                )}
-                <p id="close-dialog-help" className="close-dialog-help">
-                  {t('customer:artwork.cancelHelp')}
-                </p>
-                <div className="close-dialog-actions">
-                  <button type="button" className="secondary-button" onClick={confirmUploadCancellation}>
-                    {t('customer:artwork.cancelUpload')}
-                  </button>
-                  <button type="button" className="primary-button" data-keep-editing onClick={keepUploading}>
-                    {t('customer:artwork.keepUploading')}
-                  </button>
-                </div>
-              </>
+              <DialogDecision
+                fileName={uploadFileName}
+                help={t('customer:artwork.cancelHelp')}
+                leave={t('customer:artwork.cancelUpload')}
+                onLeave={confirmUploadCancellation}
+                keep={t('customer:artwork.keepUploading')}
+                onKeep={keepUploading}
+              />
             )}
             {modalKind === 'artwork' && (
-              <div className="artwork-dialog-body">
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: Keyboard users can open the file chooser with Browse files. */}
-                <div
-                  className={`upload-zone ${uploading ? 'is-uploading' : ''} ${error ? 'has-error' : ''} ${dragging ? 'dragging' : ''}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (!uploading) setDragging(true);
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={onDrop}
-                >
-                  {uploading ? (
-                    <span className="upload-spinner" aria-hidden="true" />
-                  ) : error ? (
-                    <IconAlertTriangle size={28} />
-                  ) : (
-                    <IconCloudUpload size={32} />
-                  )}
-                  <strong role={uploading ? 'status' : undefined} aria-live="polite">
-                    {error
-                      ? t('customer:artwork.uploadErrorTitle')
-                      : uploading
-                        ? workflow.upload.kind === 'reading' && workflow.upload.phase === 'processing'
-                          ? t('customer:artwork.processingFile')
-                          : workflow.upload.kind === 'reading' && workflow.upload.phase === 'uploading'
-                            ? t('customer:artwork.uploadingFile')
-                            : t('customer:artwork.openingFile')
-                        : t('customer:artwork.dropFile')}
-                  </strong>
-                  {uploadFileName && (
-                    <div className="upload-filename">
-                      <FileName name={uploadFileName} />
-                    </div>
-                  )}
-                  {error ? (
-                    <>
-                      <p className="upload-error" id="artwork-upload-error" role="alert">
-                        {error}
-                      </p>
-                      <div className="upload-failure-actions">
-                        {workflow.upload.kind === 'failed' &&
-                        (workflow.upload.reason === 'session-limited' || workflow.upload.reason === 'rate-limited') ? (
-                          <button type="button" className="secondary-button" onClick={closeModal}>
-                            {t('customer:artwork.closeUploadError')}
-                          </button>
-                        ) : (
-                          <>
-                            {workflow.upload.kind === 'failed' &&
-                              ['upload-failed', 'processing-failed', 'processing-timeout'].includes(
-                                workflow.upload.reason,
-                              ) &&
-                              retryFile.current?.name === uploadFileName && (
-                                <button
-                                  type="button"
-                                  className="primary-button"
-                                  onClick={() => void upload(retryFile.current ?? undefined)}
-                                >
-                                  {t('customer:artwork.retryUpload')}
-                                </button>
-                              )}
-                            <button type="button" className="secondary-button" onClick={() => fileRef.current?.click()}>
-                              {t('customer:artwork.chooseAnotherFile')}
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </>
-                  ) : uploading ? (
-                    <button type="button" className="upload-cancel" onClick={cancelArtworkUpload}>
-                      {t('customer:artwork.cancelUpload')}
-                    </button>
-                  ) : (
-                    <span>
-                      {t('customer:artwork.or')}{' '}
-                      <button
-                        type="button"
-                        aria-description={t('customer:artwork.uploadArtworkFile')}
-                        onClick={() => fileRef.current?.click()}
-                      >
-                        {t('customer:artwork.browseFiles')}
-                      </button>
-                    </span>
-                  )}
-                  <small>{t('customer:artwork.fileRequirements', { maxSizeMb: ARTWORK_MAX_MIB })}</small>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept={ARTWORK_UPLOAD_ACCEPT}
-                    hidden
-                    onChange={(e: TargetedEvent<HTMLInputElement>) => void upload(e.currentTarget.files?.[0])}
-                  />
-                </div>
-                {artworks.length > 0 && (
-                  <>
-                    <div className="section-label">
-                      <h3>
-                        {artworks.some((artwork) => !artwork.sample)
-                          ? t('customer:artwork.files')
-                          : t('customer:artwork.samples')}
-                      </h3>
-                    </div>
-                    <div className="artwork-library">
-                      {artworks.map((a) => (
-                        <ArtworkFile key={a.id} artwork={a} onChoose={(id) => applyArtwork(id, artworkTarget)} />
-                      ))}
-                    </div>
-                  </>
-                )}
-                {canDeferArtwork(artworkTarget) && (
-                  <button type="button" className="later-button" onClick={() => applyArtwork('later', artworkTarget)}>
-                    <IconCloudUpload size={18} />
-                    <span>
-                      <strong>{t('customer:artwork.provideArtworkLater')}</strong>
-                    </span>
-                    <IconArrowRight size={17} />
-                  </button>
-                )}
-              </div>
+              <ArtworkDialogBody
+                upload={workflow.upload}
+                error={error}
+                retryFile={retryFile.current}
+                artworks={artworks}
+                canDefer={canDeferArtwork(artworkTarget)}
+                onFile={(file) => void upload(file)}
+                onCancelUpload={cancelArtworkUpload}
+                onChoose={(id) => applyArtwork(id, artworkTarget)}
+                onClose={closeModal}
+              />
             )}
             {modalKind === 'colors' && (
               <ColorPicker
@@ -2629,5 +2373,36 @@ function PrintPanel({ expanded, id, labelledBy, children }: PrintPanelProps) {
     <section id={id} className="print-panel" hidden={!expanded} aria-labelledby={labelledBy}>
       <div className="print-card-body">{children}</div>
     </section>
+  );
+}
+
+/** The body of a dialog that asks before something is lost. Keeping it takes the focus when the dialog opens. */
+function DialogDecision(props: {
+  fileName?: string | undefined;
+  help: string;
+  leave: string;
+  onLeave: () => void;
+  keep: string;
+  onKeep: () => void;
+}) {
+  return (
+    <>
+      {props.fileName && (
+        <div className="upload-filename">
+          <FileName name={props.fileName} />
+        </div>
+      )}
+      <p id="close-dialog-help" className="close-dialog-help">
+        {props.help}
+      </p>
+      <div className="close-dialog-actions">
+        <button type="button" className="secondary-button" onClick={props.onLeave}>
+          {props.leave}
+        </button>
+        <button type="button" className="primary-button" data-keep-editing onClick={props.onKeep}>
+          {props.keep}
+        </button>
+      </div>
+    </>
   );
 }
