@@ -1,8 +1,7 @@
 /** Pointer sorting of views and placements in the product editor outline. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { PlacementProduct } from './placement-workflow-model.mts';
+import type { OutlineItem } from './placement-workflow-model.mts';
 
-export type OutlineItem = { kind: 'view'; id: string } | { kind: 'placement'; id: string; viewId: string };
 type OutlineDropTarget = { item: OutlineItem; edge: 'before' | 'after' };
 type PointerSortSession = {
   pointerId: number;
@@ -20,16 +19,6 @@ type PointerSortSession = {
   target: OutlineDropTarget | null;
   frame: number | null;
 };
-
-/** The item in this product, or null once it is gone. */
-export function locateOutlineItem(base: PlacementProduct, item: OutlineItem) {
-  const targetViewId = item.kind === 'view' ? item.id : item.viewId;
-  const targetView = base.views.find((candidate) => candidate.id === targetViewId);
-  if (!targetView) return null;
-  if (item.kind === 'view') return { view: targetView, placement: null };
-  const targetPlacement = targetView.placements.find((candidate) => candidate.id === item.id);
-  return targetPlacement ? { view: targetView, placement: targetPlacement } : null;
-}
 
 function sameOutlineItem(first: OutlineItem, second: OutlineItem) {
   return first.kind === second.kind && first.id === second.id;

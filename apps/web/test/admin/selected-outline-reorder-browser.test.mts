@@ -154,7 +154,7 @@ test('dragging a reorder handle moves placements and views, and the saved order 
   await assertSavedAndReloaded(f, expected);
 });
 
-test('Escape, a drop in another view and collapsing the view leave the order unchanged', {
+test('Escape, leaving the window, a drop in another view and collapsing the view leave the order unchanged', {
   timeout: 30000,
 }, async (t) => {
   const f = await openOutline(t);
@@ -166,6 +166,12 @@ test('Escape, a drop in another view and collapsing the view leave the order unc
   assert.equal(await dragMarks.count(), 3);
   await page.keyboard.press('Escape');
   assert.equal(await dragMarks.count(), 0);
+  await page.mouse.up();
+  await assertShown(page, unchanged);
+
+  await dragOver(page, 'Right chest', 'belly', 'after');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(await dragMarks.count(), 0, 'Leaving the window ends the drag');
   await page.mouse.up();
   await assertShown(page, unchanged);
 

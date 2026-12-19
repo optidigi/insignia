@@ -30,7 +30,7 @@ import {
 import { PlacementImageScale, PlacementMeasurementControls } from '../placement/placement-measurement.tsx';
 import PlacementMethodManager from '../placement/placement-method-manager.tsx';
 import PlacementMethodSettings from '../placement/placement-method-settings.tsx';
-import { locateOutlineItem, type OutlineItem, useOutlineSort } from '../placement/placement-outline-sort.mts';
+import { useOutlineSort } from '../placement/placement-outline-sort.mts';
 import {
   closedPlacementPhotoPicker,
   confirmPlacementPhotoPicker,
@@ -69,10 +69,12 @@ import {
   duplicateProductPlacement,
   type EditorPlacement,
   type EditorView,
+  locateOutlineItem,
   moveEditorItem,
   moveEditorItemTo,
   movementRectContainsPlacementRect,
   nextItemName,
+  type OutlineItem,
   type PlacementProduct,
   type PlacementRect,
   type PlacementValidationError,

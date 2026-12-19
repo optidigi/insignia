@@ -539,3 +539,16 @@ export function validatePlacementProduct(product: PlacementProduct): Record<stri
 
   return errors;
 }
+
+/** A view or placement as the outline names it. */
+export type OutlineItem = { kind: 'view'; id: string } | { kind: 'placement'; id: string; viewId: string };
+
+/** The item in this product, or null once it is gone. */
+export function locateOutlineItem(base: PlacementProduct, item: OutlineItem) {
+  const targetViewId = item.kind === 'view' ? item.id : item.viewId;
+  const targetView = base.views.find((candidate) => candidate.id === targetViewId);
+  if (!targetView) return null;
+  if (item.kind === 'view') return { view: targetView, placement: null };
+  const targetPlacement = targetView.placements.find((candidate) => candidate.id === item.id);
+  return targetPlacement ? { view: targetView, placement: targetPlacement } : null;
+}
