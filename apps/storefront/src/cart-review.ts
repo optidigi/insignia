@@ -1,0 +1,88 @@
+import { isCustomized, LINE, PREFIX_CHARS } from './cart-line.ts';
+
+/** A line of Shopify's `cart.js`. */
+export type CartJsLine = {
+  product_id?: number;
+  variant_id?: number;
+  quantity?: number;
+  original_price?: number;
+  properties?: Record<string, unknown>;
+};
+
+/** A per-line v3 carrier decoded for presentation only. Layout owner: packages/cart-authorization/src/line-v3.ts
+ * (113-byte header, 64-byte signature, 17-byte record: u8 index, u64 variant, u64 unit minor; then the proof).
+ * Nothing is verified here: Shopify Functions remain the price/checkout authority. */
+type SignedLine = {
+  prefix: string;
+  index: number;
+  unitMinor: bigint;
+  currency: string;
+  country: string;
+  marketId: string;
+  validThroughDay: number;
+};
+function signedLine(carrier: unknown): SignedLine | undefined {
+  if (typeof carrier !== 'string' || !/^[A-Za-z0-9_-]{259,472}$/.test(carrier)) return;
+  try {
+    const bytes = Uint8Array.from(atob(carrier.replace(/-/g, '+').replace(/_/g, '/')), (char) => char.charCodeAt(0));
+    const ascii = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end));
+    const count = bytes[60] ?? 0;
+    const depth = bytes[61] ?? 0;
+    if (ascii(0, 4) !== 'ISG3' || bytes[4] !== 3 || count < 1 || count > 32 || depth > 5) return;
+    if (bytes.length !== 194 + 32 * depth || (bytes[177] ?? 255) >= count) return;
+    const view = new DataView(bytes.buffer);
+    return {
+      prefix: carrier.slice(0, PREFIX_CHARS),
+      index: bytes[177] ?? 0,
+      unitMinor: view.getBigUint64(186),
+      currency: ascii(62, 65),
+      country: ascii(66, 68),
+      marketId: view.getBigUint64(68).toString(),
+      validThroughDay: view.getUint32(76),
+    };
+  } catch {
+    return;
+  }
+}
+
+export type CartReviewReason = 'changed' | 'context' | 'expired';
+/**
+ * Why designed lines no longer carry their signed prices, for presentation only. Native quantity changes and
+ * removed lines are never a reason: each v3 line carries its own authorization and quantity is not signed.
+ * - `context`: cart currency or the storefront country/Market differs from the signed context;
+ * - `expired`: the shared valid-through day may have passed. The day is shop-local and the browser cannot know
+ *   the shop zone, so this only excludes sets that are certainly still valid (any zone is within one day of
+ *   UTC). The server decides renewal;
+ * - `changed`: anything else (an undecodable or legacy v2 line, mixed sets, a different observed unit price).
+ */
+export function cartReviewReason(
+  lines: CartJsLine[],
+  context: { currency?: string; country?: string; marketId?: string },
+  utcDay = Math.floor(Date.now() / 86400000),
+): CartReviewReason | undefined {
+  const signed = lines.map((line) => signedLine(line.properties?.[LINE]));
+  const prefix = signed[0]?.prefix;
+  // Checkout accepts one signed set per cart, so lines from different sets need review too.
+  const oneSet = signed.every((line) => line?.prefix === prefix);
+  if (oneSet && !lines.some(customizedLineNeedsReview)) return;
+  const market = context.marketId?.replace(/^gid:\/\/shopify\/Market\//, '');
+  if (
+    signed.some(
+      (header) =>
+        header &&
+        ((!!context.currency && header.currency !== context.currency) ||
+          (!!context.country && header.country !== context.country) ||
+          (!!market && header.marketId !== market)),
+    )
+  )
+    return 'context';
+  const day = signed[0]?.validThroughDay;
+  return oneSet && day !== undefined && day <= utcDay ? 'expired' : 'changed';
+}
+
+/** A designed line no longer shows its signed customization price (quantity is never compared). */
+export function customizedLineNeedsReview(line: CartJsLine): boolean {
+  if (!isCustomized(line)) return false;
+  const signed = signedLine(line.properties?.[LINE]);
+  return !signed || typeof line.original_price !== 'number' || BigInt(line.original_price) !== signed.unitMinor;
+}

@@ -49,7 +49,7 @@ test('a buyer fetches only their own Designer language, with the open path, and 
       const name = url.pathname.slice('/cdn/'.length);
       try {
         const body = await readFile(join(directory, name));
-        if (!EAGER.has(name) && !name.startsWith('insignia-buyer-session-'))
+        if (!EAGER.has(name) && !name.startsWith('insignia-cart-line-'))
           await new Promise((resolve) => setTimeout(resolve, CHUNK_DELAY_MS));
         response.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
         response.end(body);
