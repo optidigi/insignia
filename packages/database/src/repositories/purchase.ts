@@ -3,8 +3,12 @@ import {
   ACCEPTED_SHOPIFY_API_VERSIONS,
   type AcceptedQuote,
   type HistoricalPurchaseOffer,
+  isOrdinaryOrder,
+  orderCarriesBinding,
   orderedGroups,
   type PurchaseObservation,
+  purchaseInstallation,
+  purchaseOutcome,
   type QuoteAuthorizationSet,
   type QuoteRequest,
 } from '@insignia/application';
@@ -598,13 +602,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             tx,
           );
         };
-        const hasMarkers = order.lines.some((line) =>
-          line.attributes.some((attribute) => attribute.key.startsWith('_insignia_')),
-        );
-        // An order without Insignia markers is ordinary commerce: verification exceptions about it
-        // (an edit, an unusual payment time) are not customization facts and must not create a record.
-        // A known purchase keeps reconciling, so it can still record lost markers or edits.
-        if (!previous && input.bindings.length === 0 && !hasMarkers) {
+        if (!previous && isOrdinaryOrder(input)) {
           await completeDelivery();
           return null;
         }
@@ -617,97 +615,50 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             tx,
           )
         ).rows[0]!;
-        const purchaseGeneration =
-          previous?.installation_generation ??
-          input.bindings[0]?.quote.installationGeneration ??
-          origin ??
-          order.installationGeneration;
-        // Falling back to the active installation would reimport pre-install or
-        // between-install orders after their former shop data was erased.
-        const originUnverified = !previous && input.bindings.length === 0 && !origin;
-        // An order created before the shop's first installation was never this app's to verify: its markers
-        // name quotes another environment issued, so first discovery's look-back must not record it (§6.5).
-        // Orders between two installations are not covered by this rule and still record unbound.
-        if (originUnverified && preInstall) {
+        const installation = purchaseInstallation({
+          recorded: previous?.installation_generation ?? null,
+          bound: input.bindings[0]?.quote.installationGeneration ?? null,
+          active: origin,
+          reading: order.installationGeneration,
+          preInstall,
+        });
+        if (!installation) {
           await completeDelivery();
           return null;
         }
+        const { generation: originalGeneration, originUnverified } = installation;
         const erasedGeneration = await sql`SELECT 1 FROM public.shop_privacy_fences
           WHERE shop_id=${order.shopId} AND
-            (${originUnverified} OR installation_generation IN (${purchaseGeneration}::bigint,${origin ?? null}::bigint))
+            (${originUnverified} OR installation_generation IN (${originalGeneration}::bigint,${origin}::bigint))
           LIMIT 1`.execute(tx);
         if (erasedGeneration.rows.length) {
           await completeDelivery();
           return null;
         }
         const purchaseId = previous?.purchase_id ?? randomUUID();
-        const changedOrder =
-          !!previous &&
-          (previous.currency !== order.currency ||
-            previous.original_total_minor !== order.totalPriceMinor ||
-            (previous.is_test !== null && previous.is_test !== order.test));
         if (!previous)
-          await sql`INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test) VALUES(${purchaseId}::uuid,${order.shopId},${purchaseGeneration}::bigint,${order.orderId},${new Date(order.createdAt)},${order.currency},${order.totalPriceMinor}::numeric,${order.test})`.execute(
+          await sql`INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test) VALUES(${purchaseId}::uuid,${order.shopId},${originalGeneration}::bigint,${order.orderId},${new Date(order.createdAt)},${order.currency},${order.totalPriceMinor}::numeric,${order.test})`.execute(
             tx,
           );
-        const originalGeneration = purchaseGeneration;
         const existing = (
           await sql<{
             set_id: string;
           }>`SELECT set_id::text FROM purchase_bindings WHERE purchase_id=${purchaseId}::uuid`.execute(tx)
         ).rows;
-        // An earlier installation already bound this order. A later installation's admission never vouches
-        // for that earlier checkout (§5.5), so its refusal adds nothing: the stored binding is kept, and
-        // edits, markers and payment are still checked below.
-        const keptBinding =
-          existing.length > 0 &&
-          originalGeneration !== order.installationGeneration &&
-          input.exception === 'CHECKOUT_ENFORCEMENT_UNVERIFIED';
-        let exception = changedOrder ? 'UNSUPPORTED_ORDER_EDIT' : keptBinding ? null : input.exception;
-        if (existing.length) {
-          if (!hasMarkers) exception = 'CUSTOMIZATION_MARKERS_MISSING';
-          const expected = await sql<{
-            line_id: string;
-            line_index: number;
-            variant_id: string;
-            quantity: number;
-            unit_price_minor: string;
-          }>`SELECT line_id,line_index,variant_id,quantity,unit_price_minor::text FROM purchase_lines WHERE purchase_id=${purchaseId}::uuid`.execute(
-            tx,
-          );
-          if (
-            expected.rows.some((l) => {
-              const line = order.lines.find((x) => x.lineId === l.line_id);
-              return (
-                !line ||
-                line.variantId?.split('/').at(-1) !== l.variant_id.split('/').at(-1) ||
-                line.quantity !== l.quantity ||
-                line.originalUnitPriceMinor !== l.unit_price_minor ||
-                line.sellingPlanId !== null
-              );
-            })
-          )
-            exception = 'UNSUPPORTED_ORDER_EDIT';
-          if (
-            input.bindings.length &&
-            (existing.length !== input.bindings.length ||
-              existing.some((e) => !input.bindings.some((b) => b.authorizationSetId === e.set_id)) ||
-              expected.rows.some(
-                (l) =>
-                  !input.bindings.some((b) =>
-                    b.lines.some(
-                      (x) =>
-                        x.orderLineId === l.line_id &&
-                        x.lineIndex === l.line_index &&
-                        x.variantId === l.variant_id &&
-                        x.quantity === l.quantity &&
-                        x.unitPriceMinor === l.unit_price_minor,
-                    ),
-                  ),
-              ))
-          )
-            exception = 'UNSUPPORTED_ORDER_EDIT';
-        } else if (input.bindings.length) {
+        const lines = existing.length
+          ? (
+              await sql<{
+                line_id: string;
+                line_index: number;
+                variant_id: string;
+                quantity: number;
+                unit_price_minor: string;
+              }>`SELECT line_id,line_index,variant_id,quantity,unit_price_minor::text FROM purchase_lines WHERE purchase_id=${purchaseId}::uuid`.execute(
+                tx,
+              )
+            ).rows
+          : [];
+        if (!existing.length) {
           for (const binding of input.bindings) {
             const quote = (
               await sql<{
@@ -718,20 +669,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             ).rows[0];
             if (!quote || sha256CanonicalJson(quote.quote_value) !== sha256CanonicalJson(binding.quote))
               fail('CONFLICT');
-            if (
-              binding.lines.some((line) => {
-                const actual = order.lines.find((item) => item.lineId === line.orderLineId);
-                return (
-                  !actual ||
-                  actual.productId?.split('/').at(-1) !== line.productId.split('/').at(-1) ||
-                  actual.variantId?.split('/').at(-1) !== line.variantId.split('/').at(-1) ||
-                  actual.quantity !== line.quantity ||
-                  actual.originalUnitPriceMinor !== line.unitPriceMinor ||
-                  actual.sellingPlanId !== null
-                );
-              })
-            )
-              fail('CONFLICT');
+            if (!orderCarriesBinding(order, binding)) fail('CONFLICT');
             const source = (
               await sql<{
                 collected_at: Date;
@@ -769,7 +707,25 @@ export function createPurchaseRepository(db: Kysely<Database>) {
             );
           }
         }
-        exception ??= input.paymentException ?? null;
+        const { exception, firstPaidAt } = purchaseOutcome(
+          input,
+          previous
+            ? {
+                installationGeneration: originalGeneration,
+                currency: previous.currency,
+                originalTotalMinor: previous.original_total_minor,
+                isTest: previous.is_test,
+                authorizationSetIds: existing.map((binding) => binding.set_id),
+                lines: lines.map((line) => ({
+                  orderLineId: line.line_id,
+                  lineIndex: line.line_index,
+                  variantId: line.variant_id,
+                  quantity: line.quantity,
+                  unitPriceMinor: line.unit_price_minor,
+                })),
+              }
+            : null,
+        );
         const { observedAt: _observedAt, ...source } = order;
         const digest = sha256CanonicalJson({
           ...source,
@@ -779,9 +735,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         await sql`INSERT INTO purchase_observations VALUES(${randomUUID()}::uuid,${order.shopId},${originalGeneration}::bigint,${purchaseId}::uuid,${new Date(order.updatedAt)},${new Date(order.observedAt)},${digest},${order.financialStatus},${order.cancelledAt ? new Date(order.cancelledAt) : null},${exception}) ON CONFLICT(purchase_id,digest) DO NOTHING`.execute(
           tx,
         );
-        // A paid fact records only Shopify's payment; a kept binding is as verified as a new one.
-        if (input.firstPaidAt && !exception && (input.bindings.length || keptBinding))
-          await sql`INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES(${purchaseId}::uuid,${order.shopId},${originalGeneration}::bigint,${new Date(input.firstPaidAt)}) ON CONFLICT DO NOTHING`.execute(
+        if (firstPaidAt)
+          await sql`INSERT INTO purchase_paid_facts(purchase_id,shop_id,installation_generation,occurred_at) VALUES(${purchaseId}::uuid,${order.shopId},${originalGeneration}::bigint,${new Date(firstPaidAt)}) ON CONFLICT DO NOTHING`.execute(
             tx,
           );
         for (const refund of order.refunds) {
