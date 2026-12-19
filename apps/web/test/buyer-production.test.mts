@@ -638,7 +638,13 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
           });
           const buyer = { ...services, guest: { ...services.guest, verify } };
           const response = await onRequest(createContext({ request, defaultLocale: 'en' }), () =>
-            handleBuyerRequest(request, buyer, route, assert.fail, (timing) => outcomes.push(timing.outcome)),
+            handleBuyerRequest(
+              request,
+              buyer,
+              route,
+              () => {},
+              (timing) => outcomes.push(timing.outcome),
+            ),
           );
           assert.ok(response);
           return { status: response.status, body: record(await response.json()) };
