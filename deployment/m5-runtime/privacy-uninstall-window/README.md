@@ -4,9 +4,9 @@
 
 **The commit itself starts erasure.** The worker runs recovery every 30 seconds. Its first pass after the commit decides every case the rule selects and writes a fence, and the fence deletes rows in that same transaction. Pause first. The file is therefore marked `-- insignia:manual-apply`: the automatic staging deploy refuses it, and `migrate` needs `--allow-manual`.
 
-**Owner's go is needed four times on production:** pause (step 3), migration (step 5), erasure (step 7), and deleting or keeping each backup copy (step 2). [Staging](#staging) needs its own go. Nothing here has been run on staging or production.
+**Owner's go is needed four times on production:** pause (step 3), migration (step 5), erasure (step 7), and deleting or keeping each backup copy (step 2). [Staging](#staging) needs its own go. Migration 88 is [applied on staging](../../../docs/history/delivery-2026-12-19.md#migration-88-on-staging) since 19 December 2026 and not on production.
 
-The commands use `migrate` from the [guarded schema owner section](../README.md#apply-a-migration-through-the-guarded-schema-owner), with `IMG` set to the merged commit's operations image and `DB=insignia-prod-db-1`, from a checkout of that commit:
+The commands use `migrate` from the [guarded schema owner section](../README.md#apply-a-migration-through-the-guarded-schema-owner), with `IMG` set to the merged commit's operations image and `DB=insignia-prod-db-1`, from a checkout of that commit. Use `314856f0` or later; the pause in older commits refuses:
 
 ```sh
 cd deployment/m5-runtime/privacy-uninstall-window
@@ -129,6 +129,8 @@ It runs the migration's down block and returns the ledger to `87 | 2026121500030
 - The decision and fence rows stay as proof. After the first decision, going back means a new forward migration.
 
 ## Staging
+
+Done on 19 December 2026 ([record](../../../docs/history/delivery-2026-12-19.md#migration-88-on-staging)). These steps stay for a staging database that still needs 88.
 
 **Applying it on staging also needs the owner's go**, because the staging worker erases what the rule selects there. The [standing permission](../../../docs/delivery/operating-model.md#effective-resource-scope) to finish marked migrations on staging excludes this one.
 
