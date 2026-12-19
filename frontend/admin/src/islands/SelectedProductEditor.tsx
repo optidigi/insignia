@@ -1716,11 +1716,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         scrollInPage(addPlacement, 'center');
         addPlacement?.focus({ preventScroll: true });
       }
-      if (!field && issue.key.endsWith('.sizes')) {
-        const addSize = main.current?.querySelector<HTMLElement>('[data-add-size]');
-        scrollInPage(addSize, 'center');
-        addSize?.focus({ preventScroll: true });
-      }
       if (!field && issue.key.endsWith('.methods')) {
         const methods = main.current?.querySelector<HTMLElement>('[data-placement-methods]');
         scrollInPage(methods, 'center');
@@ -1728,8 +1723,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       }
       if (!field && issue.key.endsWith('.prices')) {
         const methods = main.current?.querySelector<HTMLElement>('[data-placement-methods]');
-        scrollInPage(methods, 'start');
-        methods?.querySelector<HTMLElement>('s-text-field,s-button')?.focus({ preventScroll: true });
+        // A selector list matches in document order, where the section's Manage button precedes every price.
+        const price = methods?.querySelector<HTMLElement>('.placement-price-row s-text-field');
+        // A list of more than six sizes starts closed.
+        const list = price?.closest('details');
+        if (list) list.open = true;
+        const priceTarget = price ?? methods?.querySelector<HTMLElement>('s-button');
+        scrollInPage(priceTarget, 'center');
+        priceTarget?.focus({ preventScroll: true });
       }
     });
   }
@@ -2665,7 +2666,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 ) : null}
                 <span class="placement-expand">
                   <s-button
-                    data-add-size
                     variant="tertiary"
                     icon={expandedCanvas ? 'minimize' : 'maximize'}
                     accessibilityLabel={translateUi(
