@@ -19,13 +19,11 @@ export {
   type EditorPlacement,
   type EditorProductImage,
   type EditorView,
-  editorProductImageSchema,
   movementRectContainsPlacementRect,
   type PlacementProduct,
   type PlacementRect,
   type PlacementSize,
   placementProductSchema,
-  placementRectSchema,
 } from '@insignia/contracts';
 
 function clamp(value: number, minimum: number, maximum: number): number {
@@ -87,7 +85,7 @@ export function defaultNewSizeScale(sizes: readonly Pick<PlacementSize, 'widthPe
   return String(scale);
 }
 
-export function duplicatePlacement(view: EditorView, sourceId: string, id: string): EditorView {
+function duplicatePlacement(view: EditorView, sourceId: string, id: string): EditorView {
   const index = view.placements.findIndex((area) => area.id === sourceId);
   const source = view.placements[index];
   if (!source || !id || view.placements.some((area) => area.id === id))
