@@ -76,7 +76,7 @@
       "automerge": false
     },
     {
-      "description": "Rust toolchain and crates change the Shopify Function Wasm bytes (#756); a new build needs reviewed pins and an owner-authorized Function release, so wait for approval on the Dependency Dashboard and never auto-merge. Exception: security updates (vulnerabilityAlerts) open at once and may auto-merge per the shared preset; the #756 Wasm drift guard keeps any byte-changing one red until a reviewed build is pinned",
+      "description": "Rust toolchain and crates change the Shopify Function Wasm bytes (#756); a new build needs reviewed pins and an owner-authorized Function release, so wait for approval on the Dependency Dashboard and never auto-merge. A security update opens at once, without that approval, but a person still merges it; the #756 Wasm drift guard keeps any byte-changing one red until a reviewed build is pinned",
       "matchManagers": ["cargo", "rust-toolchain"],
       "groupName": "shopify function build",
       "groupSlug": "shopify-function-build",
@@ -107,7 +107,7 @@
       "allowedVersions": "<7"
     },
     {
-      "description": "pg-boss releases can change the queue migration plan, which scripts/database/install-queue.mts refuses until it is reviewed (deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49) and applied by hand on staging and production; it opens as its own PR, waits for approval on the Dependency Dashboard and never auto-merges",
+      "description": "pg-boss releases can change the queue migration plan, which scripts/database/install-queue.mts refuses until it is reviewed (deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49) and applied by hand on staging and production; it opens as its own PR, waits for approval on the Dependency Dashboard and never auto-merges. A security update opens at once, without that approval, but a person still merges it",
       "matchManagers": ["npm"],
       "matchDepNames": ["pg-boss"],
       "groupName": "pg-boss queue",
