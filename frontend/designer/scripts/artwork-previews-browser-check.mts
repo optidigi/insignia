@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { type Browser, chromium, type Page } from 'playwright';
+import { createServer, type ViteDevServer } from 'vite';
+import type { ArtworkPreviewFixture } from './fixtures/artwork-previews.tsx';
+
+/** What the Designer asks for and announces around its pictures: artwork previews, product photos and uploads. */
+declare global {
+  interface Window {
+    fixture: ArtworkPreviewFixture;
+    probes: string[];
+  }
+}
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
+  'base64',
+);
+let origin: string;
+let vite: ViteDevServer | undefined;
+let cacheDir: string;
+let browser: Browser;
+before(async () => {
+  // Concurrent suites must not replace each other's optimized dependency cache.
+  cacheDir = await mkdtemp(join(tmpdir(), 'insignia-artwork-previews-'));
+  vite = await createServer({
+    root: fileURLToPath(new URL('../', import.meta.url)),
+    cacheDir,
+    server: { host: '127.0.0.1', port: 0 },
+    logLevel: 'error',
+  });
+  await vite.listen();
+  origin = vite.resolvedUrls?.local[0]?.replace(/\/$/, '') ?? '';
+  browser = await chromium.launch({ headless: true });
+});
+after(async () => {
+  await browser?.close();
+  await vite?.close();
+  if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
+});
+
+async function withDesigner(
+  run: (page: Page) => Promise<void>,
+  options: { expiresInMs?: number; missingPhotos?: string } = {},
+) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(5_000);
+  try {
+    if (options.expiresInMs) await page.clock.install();
+    await page.route('https://photos.test/**', (route) =>
+      options.missingPhotos && route.request().url().includes(options.missingPhotos)
+        ? route.abort()
+        : route.fulfill({ contentType: 'image/png', body: PIXEL }),
+    );
+    await page.addInitScript(() => {
+      // The photos the Designer loads for their size, apart from the one it shows.
+      window.probes = [];
+      const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      window.Image = class extends Image {
+        override set src(value: string) {
+          window.probes.push(value.replace('https://photos.test/', ''));
+          source?.set?.call(this, value);
+        }
+      };
+    });
+    await page.goto(`${origin}/scripts/fixtures/artwork-previews.html?expiresInMs=${options.expiresInMs ?? 0}`);
+    await page.locator('.app').waitFor();
+    await run(page);
+  } finally {
+    await page.close();
+  }
+}
+const renewals = (page: Page) => page.evaluate(() => window.fixture.renewals.map((renewal) => renewal.id));
+/** Answers every renewal still open with a preview that lasts five minutes. */
+const renewAll = (page: Page) =>
+  page.evaluate(() => {
+    for (const { id, resolve } of window.fixture.renewals)
+      resolve({ ...window.fixture.artwork(id), previewExpiresAt: new Date(Date.now() + 300_000).toISOString() });
+  });
+const showView = (page: Page, name: string) =>
+  page.getByRole('group', { name: 'Product view', exact: true }).getByRole('button', { name }).click();
+
+test('only artwork the buyer can see gets a new preview when its own expires, and only once', async () => {
+  await withDesigner(
+    async (page) => {
+      await page.clock.runFor(58_000);
+      assert.deepEqual(await renewals(page), []);
+      await page.clock.runFor(5_000);
+      assert.deepEqual(await renewals(page), ['front-art'], 'the artwork on the other view is left alone');
+      await showView(page, 'Back');
+      await page.clock.runFor(100);
+      assert.deepEqual(await renewals(page), ['front-art', 'back-art']);
+      await showView(page, 'Front');
+      await page.clock.runFor(1_000);
+      assert.deepEqual(await renewals(page), ['front-art', 'back-art'], 'a renewal in flight is not repeated');
+      await renewAll(page);
+      await page.clock.runFor(290_000);
+      assert.equal((await renewals(page)).length, 2, 'fresh previews wait for their own expiry');
+      await page.locator('.artwork-choice').first().click();
+      await page.getByRole('dialog').waitFor();
+      await page.clock.runFor(100);
+      assert.deepEqual((await renewals(page)).slice(2), ['spare-art'], 'the artwork dialog shows every artwork');
+    },
+    { expiresInMs: 60_000 },
+  );
+});
+
+test('a Designer behind a host dialog or closed stops renewing, and starts again when it is back', async () => {
+  for (const away of [{ suspended: true }, { isOpen: false }])
+    await withDesigner(
+      async (page) => {
+        await page.clock.runFor(61_000);
+        assert.deepEqual(await renewals(page), ['front-art']);
+        await page.evaluate((props) => window.fixture.show(props), away);
+        await page.waitForFunction(() => window.fixture.renewals[0]?.signal.aborted);
+        await page.clock.runFor(60_000);
+        assert.equal((await renewals(page)).length, 1);
+        await page.evaluate(() => window.fixture.show({}));
+        await page.clock.runFor(100);
+        assert.deepEqual(await renewals(page), ['front-art', 'front-art']);
+      },
+      { expiresInMs: 60_000 },
+    );
+});
+
+test('a renewal that gave up is asked for again when the buyer is back online or on the tab', async () => {
+  await withDesigner(
+    async (page) => {
+      await page.clock.runFor(61_000);
+      const giveUp = () =>
+        page.evaluate(() => window.fixture.renewals.at(-1)?.reject({ status: 429, retryAfter: 3_600 }));
+      await giveUp();
+      await page.clock.runFor(120_000);
+      assert.equal((await renewals(page)).length, 1);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await page.clock.runFor(100);
+      assert.equal((await renewals(page)).length, 2);
+      await giveUp();
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.clock.runFor(100);
+      assert.equal((await renewals(page)).length, 3);
+      await renewAll(page);
+      await page.locator('.inline-artwork img').waitFor();
+    },
+    { expiresInMs: 60_000 },
+  );
+});
+
+test('the photos behind movable artwork are measured once per colour, without those of fixed placements', async () => {
+  await withDesigner(async (page) => {
+    await page.locator('.inline-artwork img').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.probes), ['white-front.png']);
+    await showView(page, 'Back');
+    await showView(page, 'Front');
+    assert.deepEqual(await page.evaluate(() => window.probes), ['white-front.png'], 'another view measures nothing');
+    await page.getByRole('button', { name: 'Choose Navy', exact: true }).click();
+    await page.waitForFunction(() => window.probes.length > 1);
+    assert.deepEqual((await page.evaluate(() => window.probes)).slice(1), ['navy-front.png']);
+    assert.deepEqual(await page.evaluate(() => window.fixture.failures), []);
+  });
+});
+
+test('a photo that does not load is reported, replaces the preview with a message and holds the step', async () => {
+  await withDesigner(
+    async (page) => {
+      const message = page.locator('.garment-stage').getByRole('status');
+      await message.waitFor();
+      assert.equal(await message.innerText(), 'A selected preview could not load. Choose another option.');
+      assert.equal(await page.locator('.inline-artwork').count(), 0, 'no artwork is placed on a missing photo');
+      const failures = await page.evaluate(() => window.fixture.failures);
+      assert.deepEqual([...new Set(failures)], ['https://photos.test/white-front.png']);
+      await page.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+      assert.equal(await page.locator('.app').getAttribute('data-step'), '0');
+      await page.getByRole('button', { name: 'Choose Navy', exact: true }).click();
+      await page.locator('.inline-artwork img').waitFor();
+      await page.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+      await page.locator('.app[data-step="1"]').waitFor();
+    },
+    { missingPhotos: 'white-front' },
+  );
+});
+
+test('the artwork dialog announces each phase of an upload and keeps the keyboard where the buyer needs it', async () => {
+  await withDesigner(async (page) => {
+    const opener = page.locator('.artwork-choice').first();
+    await opener.press('Enter');
+    const dialog = page.getByRole('dialog');
+    const zone = dialog.locator('.upload-zone');
+    const focusReaches = (text: string) =>
+      page.waitForFunction((expected) => document.activeElement?.textContent === expected, text);
+    /** Drags a file over the zone and drops it there. */
+    const drag = (type: 'dragover' | 'dragleave' | 'drop') =>
+      zone.evaluate((element, event) => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['x'], 'logo.png', { type: 'image/png' }));
+        element.dispatchEvent(new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer }));
+      }, type);
+    const progress = (phase: 'uploading' | 'processing') =>
+      page.evaluate((value) => window.fixture.uploads.at(-1)?.progress?.(value), phase);
+
+    await drag('dragover');
+    await dialog.locator('.upload-zone.dragging').waitFor();
+    await drag('dragleave');
+    await dialog.locator('.upload-zone:not(.dragging)').waitFor();
+    await drag('dragover');
+    await drag('drop');
+    const phase = zone.getByRole('status');
+    await phase.filter({ hasText: 'Opening file' }).waitFor();
+    assert.equal(await zone.getAttribute('class'), 'upload-zone is-uploading  ');
+    await progress('uploading');
+    await phase.filter({ hasText: 'Uploading artwork' }).waitFor();
+    await progress('processing');
+    await phase.filter({ hasText: 'Checking artwork' }).waitFor();
+    await drag('drop');
+    assert.equal(await page.evaluate(() => window.fixture.uploads.length), 1, 'a second file waits for the first');
+
+    // Cancelling returns to the file choice.
+    await dialog.getByRole('button', { name: 'Cancel upload', exact: true }).press('Enter');
+    await focusReaches('browse files');
+    assert.equal(await page.evaluate(() => window.fixture.uploads[0]?.signal.aborted), true);
+
+    // A failed upload is announced and its first recovery action takes focus; it sends the same file again.
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'crest.png', mimeType: 'image/png', buffer: PIXEL });
+    await phase.waitFor();
+    assert.equal(await dialog.locator('input[type=file]').inputValue(), '', 'the same file can be chosen again');
+    await progress('uploading');
+    await page.evaluate(() => window.fixture.uploads.at(-1)?.reject({ status: 503 }));
+    await zone.getByRole('alert').waitFor();
+    await focusReaches('Try again');
+
+    // Leaving during the upload asks first; keeping it returns to the same upload, which still finishes.
+    await page.keyboard.press('Enter');
+    await phase.waitFor();
+    assert.deepEqual(
+      await page.evaluate(() => window.fixture.uploads.map((upload) => upload.name)),
+      ['logo.png', 'crest.png', 'crest.png'],
+    );
+    await page.keyboard.press('Escape');
+    await focusReaches('Keep uploading');
+    assert.equal(await dialog.getAttribute('aria-describedby'), 'close-dialog-help');
+    assert.ok((await dialog.innerText()).includes('crest'), 'the question names the file');
+    await page.keyboard.press('Enter');
+    await focusReaches('Cancel upload');
+    assert.equal(await page.evaluate(() => window.fixture.uploads.at(-1)?.signal.aborted), false);
+    // A failure after that question still offers the same file.
+    await progress('uploading');
+    await page.evaluate(() => window.fixture.uploads.at(-1)?.reject({ status: 503 }));
+    await focusReaches('Try again');
+    await page.keyboard.press('Enter');
+    await phase.waitFor();
+    await page.evaluate(() => window.fixture.uploads.at(-1)?.resolve(window.fixture.artwork('crest')));
+    await dialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.classList.contains('artwork-choice'));
+  });
+});
