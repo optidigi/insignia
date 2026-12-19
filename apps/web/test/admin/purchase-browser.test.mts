@@ -440,6 +440,162 @@ test('merchant attaches verified upload, locks exact version, and permission los
   assert.equal(await page.getByRole('button', { name: 'Download file', exact: true }).count(), 0);
   assert.equal(await page.getByText('USD 90,071,992,547,409.93', { exact: true }).count(), 0);
 });
+/** The order page with its artwork uploader open, over private storage whose answers each test controls. */
+async function openUploader(t: TestContext) {
+  const { page, base } = await fixture(t);
+  await page.clock.install();
+  let skipped = 0;
+  const asset = '0829a06c-e8c5-40aa-9167-4fb47e443231';
+  const storage = {
+    preview: 'ok' as 'ok' | 'outage' | 'denied',
+    /** Holds preview answers back until it resolves. */
+    previewGate: undefined as Promise<void> | undefined,
+    originalLifetimeMs: 7 * 86400000,
+    admissions: 0,
+    puts: 0,
+    attachment: undefined as unknown,
+  };
+  // Leases are stamped on the page's clock, which `advance` moves ahead of this process.
+  const after = (ms: number) => new Date(Date.now() + skipped + ms).toISOString();
+  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: view() }));
+  await page.route(`**/api/purchases/v1/${id}/artwork`, (r) => {
+    storage.attachment = r.request().postDataJSON();
+    return r.fulfill({ json: view() });
+  });
+  await page.route('**/api/artwork', (r) => {
+    storage.admissions++;
+    return r.fulfill({
+      json: {
+        assetId: asset,
+        expiresAt: after(7 * 86400000),
+        upload: { url: 'https://private.example/q', headers: {} },
+      },
+    });
+  });
+  await page.route('https://private.example/**', (r) => {
+    if (r.request().method() === 'PUT') storage.puts++;
+    return r.fulfill({
+      status: 200,
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
+        'base64',
+      ),
+      contentType: 'image/png',
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'PUT, GET',
+        'Access-Control-Allow-Headers': '*',
+      },
+    });
+  });
+  await page.route(`**/api/artwork/${asset}/**`, async (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (path.endsWith('/status'))
+      return r.fulfill({ json: { state: 'USABLE', expiresAt: after(storage.originalLifetimeMs) } });
+    if (!path.endsWith('/preview')) return r.fulfill({ json: {} });
+    await storage.previewGate;
+    if (storage.preview === 'outage') return r.fulfill({ status: 503, json: { error: 'UNAVAILABLE' } });
+    if (storage.preview === 'denied') return r.fulfill({ status: 403, json: { error: 'DENIED' } });
+    return r.fulfill({
+      json: { url: 'https://private.example/preview.png', width: 10, height: 10, expiresAt: after(60000) },
+    });
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  const placement = page.getByRole('region', { name: 'Artwork Chest', exact: true });
+  await placement.getByRole('button', { name: 'Attach artwork', exact: true }).click();
+  const attach = placement.getByRole('button', { name: 'Attach artwork', exact: true });
+  return {
+    page,
+    storage,
+    asset,
+    attach,
+    image: page.getByRole('img', { name: 'Verified artwork preview', exact: true }),
+    /** Only a verified, still usable upload can be attached to the order. */
+    attachable: () =>
+      page
+        .locator('.purchase-artwork-replacement-actions s-button[variant="primary"]')
+        .evaluate((button: HTMLElementTagNameMap['s-button']) => !button.disabled),
+    choose: (name: string) =>
+      page
+        .locator('s-drop-zone input[type=file]')
+        .setInputFiles({ name, mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') }),
+    advance: async (ms: number) => {
+      skipped += ms;
+      await page.clock.fastForward(ms);
+    },
+  };
+}
+const retryUploaded = 'Retry uploaded artwork';
+const retryPreview = 'Retry artwork preview';
+
+test('a preview outage after upload keeps the completed upload for retry and does not offer it for attachment', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, storage, asset, attach, image, attachable, choose } = await openUploader(t);
+  storage.preview = 'outage';
+  await choose('logo.svg');
+  await page.getByText('Artwork upload could not be completed. Try again.', { exact: true }).waitFor();
+  assert.equal(await image.count(), 0);
+  assert.equal(await attachable(), false);
+  storage.preview = 'ok';
+  await page.getByRole('button', { name: retryUploaded, exact: true }).click();
+  await image.waitFor();
+  assert.equal(storage.admissions, 1, 'the retry reuses the admitted upload');
+  assert.equal(storage.puts, 1, 'the retry does not send the file again');
+  assert.equal(await page.getByRole('button', { name: retryUploaded, exact: true }).count(), 0);
+  await attach.click();
+  await page.waitForFunction(() => !document.querySelector('.purchase-artwork-replacement-actions'));
+  assert.deepEqual(storage.attachment, { expectedVersion: 0, groupIndex: 0, placementId: 'front', assetId: asset });
+});
+
+test('an uploaded preview lease renews without reupload, and original expiry or permission loss removes the upload', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, storage, image, attachable, choose, advance } = await openUploader(t);
+  await choose('logo.svg');
+  await image.waitFor();
+  assert.equal(await attachable(), true);
+
+  storage.preview = 'outage';
+  const gate = Promise.withResolvers<void>();
+  storage.previewGate = gate.promise;
+  const renewal = page.waitForRequest((request) => request.url().endsWith('/preview'));
+  await advance(61000);
+  await renewal;
+  assert.equal(await image.count(), 0, 'an expired URL must leave the display while its renewal is pending');
+  gate.resolve();
+  await page.getByText('Preview unavailable. Retry the preview.', { exact: true }).waitFor();
+  assert.equal(await image.count(), 0, 'an expired URL stays gone after a failed renewal');
+  assert.equal(await attachable(), true, 'a preview failure keeps the verified upload selected');
+  storage.preview = 'ok';
+  await page.getByRole('button', { name: retryPreview, exact: true }).click();
+  await page.getByText('Artwork preview renewed.', { exact: true }).waitFor();
+  await image.waitFor();
+  assert.match(required(await page.locator('s-image').getAttribute('src')), /^blob:/);
+  assert.equal(storage.admissions, 1);
+  assert.equal(storage.puts, 1);
+
+  storage.originalLifetimeMs = 30000;
+  await choose('short-lived.svg');
+  assert.equal(await image.count(), 0, 'a new file replaces the earlier preview at once');
+  await image.waitFor();
+  await advance(31000);
+  await page.getByText('Artwork expired. Upload it again.', { exact: true }).waitFor();
+  assert.equal(await image.count(), 0);
+  assert.equal(await attachable(), false);
+  assert.equal(await page.getByRole('button', { name: retryPreview, exact: true }).count(), 0);
+
+  storage.originalLifetimeMs = 7 * 86400000;
+  await choose('third.svg');
+  await image.waitFor();
+  storage.preview = 'denied';
+  await advance(61000);
+  await page
+    .getByText('Your Shopify identity or permission could not be verified. Reopen from Shopify Admin.', { exact: true })
+    .waitFor();
+  assert.equal(await image.count(), 0);
+  assert.equal(await page.locator('s-drop-zone').count(), 0, 'permission loss removes all private upload work');
+});
 test('stale lock stays READY and asks refresh without optimistic lock or fulfillment changes', {
   timeout: 15000,
 }, async (t) => {
