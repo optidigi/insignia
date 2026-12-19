@@ -283,7 +283,7 @@ function workflowSafety(source: string) {
   for (const command of [
     'node --test scripts/operations/backup-integration.test.mts',
     'node test-fixtures/shop-erasure-operator/rehearse.mts',
-    'node --test test-fixtures/shop-erasure-operator/*.test.mts',
+    'node --test --test-concurrency=1 test-fixtures/shop-erasure-operator/*.test.mts',
     'node --test scripts/database/isolated.test.mts',
   ]) {
     const step = stepsOf(source, 'postgres-tools').steps.find((item) => item.includes(`        run: ${command}\n`));

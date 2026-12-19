@@ -348,7 +348,8 @@ jobs:
       - name: Operator shop erasure admission
         run: node test-fixtures/shop-erasure-operator/rehearse.mts
       - name: Operator shop erasure restore, cancellation and connection controls
-        run: node --test test-fixtures/shop-erasure-operator/*.test.mts
+        # One file at a time: the rehearsal rebuilds the packages that the connection test imports.
+        run: node --test --test-concurrency=1 test-fixtures/shop-erasure-operator/*.test.mts
       - name: Isolated database launcher
         run: node --test scripts/database/isolated.test.mts
 
