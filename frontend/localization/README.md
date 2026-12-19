@@ -39,7 +39,7 @@ Store a domain reason or a typed message descriptor in state, then render it wit
 
 Use `count` for safe numeric plural selection and a separate `formattedCount` when a count needs locale formatting. `formatExactCount` preserves BigInt precision and distinguishes safe plural counts from values beyond the safe integer range. Money, dates, quantities and file sizes retain their source units and values; translation must not change arithmetic or input parsing.
 
-`corepack pnpm --filter @insignia/ui-localization typecheck` checks generated contracts and the target catalogs. The source-copy checks in [scripts/README.md](scripts/README.md) are not wired into a package script or CI job.
+`corepack pnpm --filter @insignia/ui-localization typecheck` checks generated contracts and the target catalogs. The package `test` script, which CI runs, also fails on visible text that bypasses the catalogs; see [scripts/README.md](scripts/README.md).
 
 ## Adding a language
 

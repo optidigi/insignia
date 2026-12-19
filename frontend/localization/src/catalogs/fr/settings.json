@@ -204,6 +204,33 @@
       "description": "Consulter les demandes de données clients et les données de commande conservées."
     }
   },
+  "privacyRequests": {
+    "title": "Demandes de confidentialité des clients",
+    "refresh": "Actualiser les demandes",
+    "heading": "Demandes de données",
+    "instructions": "Téléchargez chaque enregistrement de commande disponible et son visuel original, puis transmettez-les au client à l’origine de la demande selon la procédure de confidentialité de votre boutique. Le téléchargement effectué ici ne confirme pas la remise des données au client.",
+    "retention": "Les exports utilisent les données actuellement conservées. Les visuels effacés ou expirés restent indisponibles.",
+    "loading": "Chargement des demandes de confidentialité",
+    "unavailable": "Demandes de confidentialité indisponibles",
+    "loadFailed": "Impossible de charger les données de confidentialité. Réessayez.",
+    "emptyHeading": "Aucune demande de données en cours",
+    "empty": "Aucune demande de données n’est disponible actuellement.",
+    "request": "Demande",
+    "due": "Échéance",
+    "requestedOrders": "Commandes demandées",
+    "action": "Action",
+    "requestName": "Demande {{requestId}}",
+    "open": "Ouvrir la demande",
+    "next": "Demandes suivantes",
+    "downloadSummary": "Télécharger le résumé de la demande (JSON)",
+    "noOrders": "Aucune commande n’a été demandée. Insignia ne conserve pas de profil de contact client distinct.",
+    "orderName": "Commande demandée {{number}}",
+    "downloadOrder": "Télécharger les données de la commande",
+    "artworkLink": "Visuel original et aperçu conservé",
+    "noPurchase": "Insignia ne conserve aucun achat correspondant.",
+    "orderReference": "Référence de commande Shopify",
+    "downloadDesign": "Télécharger la personnalisation conservée {{number}}"
+  },
   "translations": {
     "title": "Traductions",
     "intro": "Modifiez uniquement les formulations nécessaires. Laissez les autres textes tels quels.",

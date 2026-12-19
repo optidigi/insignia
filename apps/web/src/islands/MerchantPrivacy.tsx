@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { useAdminLocale, withAdminLocale } from '../../../../frontend/admin/src/shared/admin-i18n';
 import AdminDisclosure from '../components/AdminDisclosure';
 import AdminSkeleton from '../components/AdminSkeleton';
 import { useAdminPageReady } from '../shared/admin-page-ready';
@@ -22,7 +23,8 @@ function download(value: unknown, name: string) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export default function MerchantPrivacy() {
+function MerchantPrivacy() {
+  const { t, formatLocale } = useAdminLocale();
   const [requests, setRequests] = useState<RequestView[]>([]);
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [designExports, setDesignExports] = useState<{ purchaseId: string; setId: string }[]>([]);
@@ -57,9 +59,9 @@ export default function MerchantPrivacy() {
     );
   }, []);
   return (
-    <s-page inlineSize="base" heading="Customer privacy requests">
+    <s-page inlineSize="base" heading={t('settings:privacyRequests.title')}>
       <s-link slot="breadcrumb-actions" href="/admin/settings">
-        Settings
+        {t('admin-shell:navigation.settings')}
       </s-link>
       <s-button
         disabled={busy}
@@ -71,54 +73,48 @@ export default function MerchantPrivacy() {
           })
         }
       >
-        Refresh requests
+        {t('settings:privacyRequests.refresh')}
       </s-button>
-      <s-section heading="Data requests">
+      <s-section heading={t('settings:privacyRequests.heading')}>
         <s-stack gap="base">
-          <s-paragraph>
-            Download each available order record and its original artwork, then provide them to the requesting customer
-            through your store’s privacy process. Downloading here does not confirm delivery to the customer.
-          </s-paragraph>
-          <s-paragraph>
-            Exports use currently retained records. Erased or expired artwork stays unavailable.
-          </s-paragraph>
-          {(!loaded || (busy && !requests.length)) && <AdminSkeleton label="Loading privacy requests" />}
+          <s-paragraph>{t('settings:privacyRequests.instructions')}</s-paragraph>
+          <s-paragraph>{t('settings:privacyRequests.retention')}</s-paragraph>
+          {(!loaded || (busy && !requests.length)) && <AdminSkeleton label={t('settings:privacyRequests.loading')} />}
           {error && (
-            <s-banner tone="critical" heading="Privacy requests unavailable">
-              {denied
-                ? 'Reopen Insignia from Shopify Admin to verify your access.'
-                : 'Privacy records could not be loaded. Try again.'}
+            <s-banner tone="critical" heading={t('settings:privacyRequests.unavailable')}>
+              {denied ? t('settings:merchantBilling.reopenAccess') : t('settings:privacyRequests.loadFailed')}
             </s-banner>
           )}
           {loaded && !busy && !error && !requests.length && (
-            <s-empty-state heading="No open data requests">
-              <s-paragraph slot="subheading">No data requests are currently available.</s-paragraph>
+            <s-empty-state heading={t('settings:privacyRequests.emptyHeading')}>
+              <s-paragraph slot="subheading">{t('settings:privacyRequests.empty')}</s-paragraph>
             </s-empty-state>
           )}
           {requests.length > 0 && (
             <s-table loading={busy}>
               <s-table-header-row>
-                <s-table-header listSlot="primary">Request</s-table-header>
-                <s-table-header listSlot="labeled">Due</s-table-header>
+                <s-table-header listSlot="primary">{t('settings:privacyRequests.request')}</s-table-header>
+                <s-table-header listSlot="labeled">{t('settings:privacyRequests.due')}</s-table-header>
                 <s-table-header listSlot="secondary" format="numeric">
-                  Requested orders
+                  {t('settings:privacyRequests.requestedOrders')}
                 </s-table-header>
-                <s-table-header listSlot="inline">Action</s-table-header>
+                <s-table-header listSlot="inline">{t('settings:privacyRequests.action')}</s-table-header>
               </s-table-header-row>
               <s-table-body>
                 {requests.map((request) => (
                   <s-table-row key={request.inboxId}>
                     <s-table-cell>
-                      <s-text>Request {request.requestId}</s-text>
+                      <s-text>{t('settings:privacyRequests.requestName', { requestId: request.requestId })}</s-text>
                     </s-table-cell>
                     <s-table-cell>
                       <s-text data-date-time={request.fulfillBy}>
-                        {new Intl.DateTimeFormat('en', {
-                          dateStyle: 'medium',
-                          timeStyle: 'short',
-                          timeZone: 'UTC',
-                        }).format(new Date(request.fulfillBy))}{' '}
-                        UTC
+                        {t('orders:artworkHistory.dateUtc', {
+                          date: new Intl.DateTimeFormat(formatLocale, {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                            timeZone: 'UTC',
+                          }).format(new Date(request.fulfillBy)),
+                        })}
                       </s-text>
                     </s-table-cell>
                     <s-table-cell>{request.requestedOrderCount}</s-table-cell>
@@ -132,7 +128,7 @@ export default function MerchantPrivacy() {
                           })
                         }
                       >
-                        Open request
+                        {t('settings:privacyRequests.open')}
                       </s-button>
                     </s-table-cell>
                   </s-table-row>
@@ -157,26 +153,22 @@ export default function MerchantPrivacy() {
                 })
               }
             >
-              Next requests
+              {t('settings:privacyRequests.next')}
             </s-button>
           )}
         </s-stack>
       </s-section>
       {manifest && (
-        <s-section heading={`Request ${manifest.requestId}`}>
+        <s-section heading={t('settings:privacyRequests.requestName', { requestId: manifest.requestId })}>
           <s-stack gap="base">
             <s-button disabled={busy} onClick={() => download(manifest, `insignia-request-${manifest.requestId}.json`)}>
-              Download request summary (JSON)
+              {t('settings:privacyRequests.downloadSummary')}
             </s-button>
-            {!manifest.orders.length && (
-              <s-paragraph>
-                No orders were requested. Insignia does not hold a separate customer contact profile.
-              </s-paragraph>
-            )}
+            {!manifest.orders.length && <s-paragraph>{t('settings:privacyRequests.noOrders')}</s-paragraph>}
             {manifest.orders.map((order, index) => (
               <s-stack key={order.orderId} gap="base">
                 <s-divider />
-                <s-heading>Requested order {index + 1}</s-heading>
+                <s-heading>{t('settings:privacyRequests.orderName', { number: String(index + 1) })}</s-heading>
                 {order.purchaseId ? (
                   <>
                     <s-button
@@ -195,14 +187,16 @@ export default function MerchantPrivacy() {
                         })
                       }
                     >
-                      Download order data
+                      {t('settings:privacyRequests.downloadOrder')}
                     </s-button>
-                    <s-link href={`/admin/orders/${order.purchaseId}`}>Original artwork and retained preview</s-link>
+                    <s-link href={`/admin/orders/${order.purchaseId}`}>
+                      {t('settings:privacyRequests.artworkLink')}
+                    </s-link>
                   </>
                 ) : (
-                  <s-paragraph>No matching Insignia purchase is held.</s-paragraph>
+                  <s-paragraph>{t('settings:privacyRequests.noPurchase')}</s-paragraph>
                 )}
-                <AdminDisclosure label="Shopify order reference">
+                <AdminDisclosure label={t('settings:privacyRequests.orderReference')}>
                   <s-paragraph>{order.orderId}</s-paragraph>
                 </AdminDisclosure>
               </s-stack>
@@ -222,7 +216,7 @@ export default function MerchantPrivacy() {
                     )
                   }
                 >
-                  Download retained design {index + 1}
+                  {t('settings:privacyRequests.downloadDesign', { number: String(index + 1) })}
                 </s-button>
               </s-paragraph>
             ))}
@@ -232,3 +226,5 @@ export default function MerchantPrivacy() {
     </s-page>
   );
 }
+
+export default withAdminLocale(MerchantPrivacy);
