@@ -22,7 +22,7 @@ import {
 
 const root = resolve(import.meta.dirname, '../..');
 const postgresImage =
-  'public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f';
+  'public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579';
 const health = `/usr/local/bin/node -e "fetch('http://127.0.0.1:4301/ready').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"`;
 
 // This script is sent over Docker exec stdin; no executable mount or image modification.
