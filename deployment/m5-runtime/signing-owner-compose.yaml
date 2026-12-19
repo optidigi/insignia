@@ -1,6 +1,5 @@
-# Explicit owner action allocation only; add after the production stack:
-#   docker compose --project-directory /srv/saas/infra/stacks/insignia \
-#     -f /srv/saas/infra/stacks/insignia/compose.yaml -f signing-owner-compose.yaml up -d --no-deps web
+# Explicit owner action allocation only. Add it after the live stack that Optidigi/infra owns
+# (apps/insignia/compose.yaml); the runtime README has the steps to arm and disarm it.
 # Plan contains nonsecret exact target/validity metadata. The wrapping key stays with
 # the signer only. No command, NODE_* override or code mount.
 # Retire this overlay after independently verified provisioning: ordinary web

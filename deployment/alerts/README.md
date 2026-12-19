@@ -106,8 +106,7 @@ historical evidence enter the artifact. Retain the external CI manifest digest.
 Build `Dockerfile.heartbeat` with that new directory as its context. It uses the
 same Node base digest pinned in the build source as the web/worker images and copies only the
 operations package, preserving complete module paths. Reference the resulting
-image in the `heartbeat` and `snapshot` services of [the production stack](../production/compose.yaml)
-(local tag `insignia/heartbeat:<commit>`; `compose.heartbeat.yaml` is the retired pre-AC template). The snapshot service executes
+image in the `heartbeat` and `snapshot` services of [the production stack](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml). The snapshot service executes
 the packaged Node binary and collector path. No mutable checkout or host
 application-service dependency is required. Linux host networking reaches the
 configured existing worker loopback `/ready` probe; this is a worker/durable
@@ -218,7 +217,7 @@ atomically replaces the marker (write a temporary file in the same directory, th
 
 On production the marker's host path is
 `/srv/data/saas/insignia/monitor/backup-marker/insignia-backup.json` (the snapshot service in
-[the production stack](../production/compose.yaml) mounts that directory read-only).
+[the production stack](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) mounts that directory read-only).
 `completedAt` is that backup's completion time in Unix milliseconds; `target` is a short label
 (1–64 of `A–Z a–z 0–9 . _ -`). The marker is a regular file (no symlink), owned by UID 1000,
 mode 0600, at most 512 bytes, in a directory mounted read-only into the snapshot container. A failed

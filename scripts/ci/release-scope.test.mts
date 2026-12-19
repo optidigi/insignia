@@ -8,7 +8,7 @@ import { classifyReleaseScope, touchesReleasePath } from './release-scope.mts';
 
 test('release-path changes select packaging and images on pull requests', () => {
   for (const file of [
-    'deployment/m5-runtime/compose.yml',
+    'deployment/m5-runtime/signing-owner-compose.yaml',
     'deployment/alerts/Dockerfile.heartbeat',
     'scripts/worker/build-worker.sh',
     'scripts/runtime/build-web.sh',
