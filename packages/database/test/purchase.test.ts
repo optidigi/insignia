@@ -2344,4 +2344,207 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       );
     });
   });
+  /** Runs `work` on its own connection and returns every statement it sent, as verb, first table and lock. */
+  async function statementsOf(work: (repo: ReturnType<typeof createPurchaseRepository>) => Promise<unknown>) {
+    const sent: string[] = [];
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+    pool.on('connect', (client) => {
+      const query = client.query.bind(client);
+      client.query = ((...args: unknown[]) => {
+        const input = args[0] as string | { text: string };
+        sent.push((typeof input === 'string' ? input : input.text).replace(/\s+/g, ' ').trim());
+        return Reflect.apply(query, client, args);
+      }) as typeof client.query;
+    });
+    const own = createDatabase(pool);
+    try {
+      await work(createPurchaseRepository(own));
+    } finally {
+      await own.destroy();
+    }
+    return sent.map((text) => {
+      if (/pg_advisory_xact_lock/.test(text)) return 'lock order';
+      const outer = text.replace(/EXISTS\(SELECT [^()]*\)/g, '');
+      const table = /(?:FROM|INTO|UPDATE)\s+(?:public\.)?(\w+)/i.exec(outer)?.[1];
+      const lock = /FOR (UPDATE|SHARE)\b/.exec(text)?.[0];
+      return [text.split(' ')[0]!.toLowerCase(), table, lock?.toLowerCase()].filter(Boolean).join(' ');
+    });
+  }
+  /** Read back of the recorded purchase after the commit. */
+  const READ_BACK = [
+    'select shops',
+    'select purchase_orders',
+    'select purchase_observations',
+    'select purchase_paid_facts',
+    'select purchase_refund_facts',
+    'select purchase_bindings',
+    'select purchase_lines',
+    'select purchase_artwork_events',
+  ];
+  const LOCKED = ['begin', 'select shops for share', 'lock order', 'select purchase_orders for update'];
+  it('reconcile sends the same statements in the same lock order for every outcome', async () => {
+    const { input, fixture } = await bound();
+    await installedSince(fixture.shopId, '2026-09-01T00:00:00Z');
+    input.firstPaidAt = '2026-10-13T10:00:00.000Z';
+    input.order.refunds = [
+      {
+        refundId: `gid://shopify/Refund/${BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`)}`,
+        occurredAt: '2026-10-13T10:00:30.000Z',
+        currency: 'EUR',
+        amountMinor: '100',
+        lines: [],
+      },
+    ];
+    const numeric = input.order.orderId.split('/').at(-1);
+    const order = (prefix: string, change: Partial<PurchaseObservation['order']> = {}) => ({
+      ...input.order,
+      orderId: `gid://shopify/Order/${prefix}${numeric}`,
+      refunds: [],
+      ...change,
+    });
+
+    // An ordinary order ends before the installation and erasure reads.
+    expect(
+      await statementsOf((repo) =>
+        repo.reconcile({ order: order('1', { lines: [] }), bindings: [], exception: null, firstPaidAt: null }),
+      ),
+    ).toEqual([...LOCKED, 'commit']);
+    // An order from before the first installation ends before the erasure read.
+    expect(
+      await statementsOf((repo) =>
+        repo.reconcile({
+          order: order('2', { createdAt: '2026-08-01T00:00:00.000Z' }),
+          bindings: [],
+          exception: 'AUTHORIZATION_HISTORY_UNAVAILABLE',
+          firstPaidAt: null,
+        }),
+      ),
+    ).toEqual([...LOCKED, 'select installation_generations', 'commit']);
+
+    const toRecord = [...LOCKED, 'select installation_generations', 'select shop_privacy_fences'];
+    // A first binding: one binding, two lines, one design payload, the payment and the refund.
+    expect(await statementsOf((repo) => repo.reconcile(input))).toEqual([
+      ...toRecord,
+      'insert purchase_orders',
+      'select purchase_bindings',
+      'select read_purchase_offer_history',
+      'select purchase_offer_payloads',
+      'insert purchase_bindings',
+      'insert purchase_lines',
+      'insert purchase_lines',
+      'insert purchase_design_payloads',
+      'insert purchase_observations',
+      'insert purchase_paid_facts',
+      'select purchase_refund_facts',
+      'insert purchase_refund_facts',
+      'commit',
+      ...READ_BACK,
+    ]);
+    // A re-read compares the stored lines and writes no binding again.
+    expect(await statementsOf((repo) => repo.reconcile(input))).toEqual([
+      ...toRecord,
+      'select purchase_bindings',
+      'select purchase_lines',
+      'insert purchase_observations',
+      'insert purchase_paid_facts',
+      'select purchase_refund_facts',
+      'commit',
+      ...READ_BACK,
+    ]);
+    // An edited order records its exception and no payment.
+    expect(
+      await statementsOf((repo) => repo.reconcile({ ...input, order: { ...input.order, totalPriceMinor: '9200' } })),
+    ).toEqual([
+      ...toRecord,
+      'select purchase_bindings',
+      'select purchase_lines',
+      'insert purchase_observations',
+      'select purchase_refund_facts',
+      'commit',
+      ...READ_BACK,
+    ]);
+    // An unverified order is recorded without a binding or a payment.
+    expect(
+      await statementsOf((repo) =>
+        repo.reconcile({ ...input, order: order('3'), bindings: [], exception: 'INVALID_ORDER_CARRIERS' }),
+      ),
+    ).toEqual([
+      ...toRecord,
+      'insert purchase_orders',
+      'select purchase_bindings',
+      'insert purchase_observations',
+      'commit',
+      ...READ_BACK,
+    ]);
+    // A binding whose line the order does not carry rolls back after the stored quote was read.
+    expect(
+      await statementsOf((repo) =>
+        expect(
+          repo.reconcile({
+            ...input,
+            order: order('4', { lines: input.order.lines.map((line) => ({ ...line, quantity: line.quantity + 1 })) }),
+          }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' }),
+      ),
+    ).toEqual([
+      ...toRecord,
+      'insert purchase_orders',
+      'select purchase_bindings',
+      'select read_purchase_offer_history',
+      'rollback',
+    ]);
+  });
+  it('ranks the recorded exception: changed merchandise, then lost markers, then verification, then payment', async () => {
+    const { input } = await bound(),
+      repo = createPurchaseRepository(db);
+    const first = requirePurchase(await repo.reconcile(input));
+    const binding = input.bindings[0]!;
+    const unmarked = input.order.lines.map((line) => ({ ...line, attributes: [] }));
+    const firstLine = (change: Partial<PurchaseObservation['order']['lines'][number]>) =>
+      input.order.lines.map((line, index) => (index ? line : { ...line, ...change }));
+    type Change = Partial<Omit<PurchaseObservation, 'order'>> & { order?: Partial<PurchaseObservation['order']> };
+    const cases: [string, Change, string | null][] = [
+      ['unchanged', {}, null],
+      ['unchanged, without a binding this time', { bindings: [] }, null],
+      ['verification refused', { bindings: [], exception: 'REFUSED' }, 'REFUSED'],
+      [
+        'verification and payment refused',
+        { bindings: [], exception: 'REFUSED', paymentException: 'UNPAID' },
+        'REFUSED',
+      ],
+      ['payment refused', { paymentException: 'UNPAID' }, 'UNPAID'],
+      ['total changed', { exception: 'REFUSED', order: { totalPriceMinor: '1' } }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['currency changed', { order: { currency: 'USD' } }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['markers lost', { bindings: [], order: { lines: unmarked } }, 'CUSTOMIZATION_MARKERS_MISSING'],
+      [
+        'total changed and markers lost',
+        { bindings: [], order: { lines: unmarked, totalPriceMinor: '1' } },
+        'CUSTOMIZATION_MARKERS_MISSING',
+      ],
+      ['every line lost', { bindings: [], order: { lines: [] } }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['variant changed', { order: { lines: firstLine({ variantId: '3' }) } }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['variant written as a GID', { order: { lines: firstLine({ variantId: 'gid://x/ProductVariant/1' }) } }, null],
+      ['variant gone', { order: { lines: firstLine({ variantId: null }) } }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['product changed', { order: { lines: firstLine({ productId: null }) } }, null],
+      ['quantity changed', { order: { lines: firstLine({ quantity: 2 }) } }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['price changed', { order: { lines: firstLine({ originalUnitPriceMinor: '1' }) } }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['selling plan added', { order: { lines: firstLine({ sellingPlanId: '1' }) } }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['another binding', { bindings: [{ ...binding, authorizationSetId: randomUUID() }] }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['a second binding', { bindings: [binding, binding] }, 'UNSUPPORTED_ORDER_EDIT'],
+      ['a bound line missing', { bindings: [{ ...binding, lines: binding.lines.slice(1) }] }, 'UNSUPPORTED_ORDER_EDIT'],
+    ];
+    for (const [index, [label, { order, ...change }, expected]] of cases.entries()) {
+      const at = new Date(Date.parse('2026-10-14T00:00:00.000Z') + index * 60000).toISOString();
+      const result = requirePurchase(
+        await repo.reconcile({
+          ...input,
+          ...change,
+          order: { ...input.order, updatedAt: at, observedAt: at, ...order },
+        }),
+      );
+      expect(result.purchaseId, label).toBe(first.purchaseId);
+      expect(result.observations, label).toHaveLength(index + 2);
+      expect(result.observations[0]?.exception, label).toBe(expected);
+    }
+  });
 });
