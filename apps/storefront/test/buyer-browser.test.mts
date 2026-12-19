@@ -1588,8 +1588,10 @@ test('selected acknowledgements rotate acceptance keys while uncertain API retri
     await host.locator('.cart-submit-error').waitFor();
     assert.equal(accepts.length, 1);
     failAcceptance(false);
+    const handoff = nativeCartHandoff(page);
     await applyButton(host).click();
     await host.getByRole('button', { name: 'View cart', exact: true }).waitFor();
+    await handoff;
     assert.equal(accepts.length, 2);
     assert.deepEqual(accepts[1], accepts[0]);
     assert.equal(proposals.length, 1, 'Unknown acceptance never prepares a new proposal');
