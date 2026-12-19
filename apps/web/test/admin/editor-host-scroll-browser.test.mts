@@ -14,13 +14,17 @@ const shopifyWindow = { width: 1216, height: 740, frame: 1216, colours: ['Navy',
 const eightColours = ['Navy', 'Red', 'Green', 'Black', 'White', 'Grey', 'Pink', 'Blue'];
 // So short that eight images are taller than the settings panel.
 const shortWindow = { width: 1216, height: 440, frame: 1216, colours: eightColours, bottomInset: 66 };
+// What a 1280x500 window leaves for the app: less than the editor's smallest height.
+const lowWindow = { width: 1216, height: 438, frame: 1216, colours: ['Navy', 'Red'], bottomInset: 66 };
 const phone = { width: 390, height: 844, frame: 390, colours: eightColours, bottomInset: 66 };
 
 async function openFramed(
   t: Parameters<typeof fixture>[0],
   { width, height, frame, colours, bottomInset }: typeof desktop,
+  { placements = true, locale = 'de' } = {},
 ) {
   const initialDraft = structuredClone(draft);
+  if (!placements) required(required(initialDraft.selectedSetup).product.views[0]).placements = [];
   required(initialDraft.selectedSetup).product.variantPhotos = {
     options: [{ id: 'colour', name: 'Colour', values: colours.map((label) => ({ id: label, label })) }],
     variants: colours.map((label, index) => ({
@@ -72,7 +76,7 @@ async function openFramed(
       contentType: 'text/html',
       body: `<body style="margin:0"><div id="host" style="height:${height}px;overflow:hidden">
         <iframe style="display:block;border:0;width:${frame}px;height:${height}px"
-          src="${f.base}/admin/products/111/config?locale=de"></iframe>
+          src="${f.base}/admin/products/111/config?locale=${locale}"></iframe>
         <div style="height:66px"></div></div>`,
     }),
   );
@@ -201,4 +205,57 @@ test('on a phone the variant images open below the pinned canvas', { timeout: 30
     return canvas ? panel.getBoundingClientRect().top - canvas.getBoundingClientRect().bottom : Number.NaN;
   });
   assert.ok(gap >= -1 && gap <= 40, `The images start just below the canvas (gap ${gap}px)`);
+});
+
+// The label appears again above 960px.
+for (const [locale, addPlacement, widths] of [
+  ['en', 'Add placement', [320, 390]],
+  ['de', 'Position hinzufügen', [320, 390, 801]],
+  ['nl', 'Decoratieplek toevoegen', [801, 961]],
+] as const)
+  for (const width of widths)
+    test(`at ${width}px the ${locale} toolbar of a view without placements shows Undo and Redo in full`, {
+      timeout: 30000,
+    }, async (t) => {
+      const { app } = await openFramed(t, { ...phone, width, frame: width }, { placements: false, locale });
+      const toolbar = app.locator('.placement-canvas-toolbar');
+      const edges = async (selector: string) => {
+        const box = required(await toolbar.locator(selector).first().boundingBox());
+        return { left: box.x, right: box.x + box.width };
+      };
+      const undo = await edges('s-button[icon="undo"] button');
+      const redo = await edges('s-button[icon="redo"] button');
+      // Undo and Redo sit in a box that clips them; the canvas controls start after it.
+      const clip = await edges(':scope > div:first-child');
+      const actions = await edges('.placement-canvas-actions');
+      const trace = JSON.stringify({ undo, redo, clip, actions });
+      assert.ok(undo.left >= clip.left && redo.right <= clip.right, `Redo is cut off: ${trace}`);
+      assert.ok(redo.right <= actions.left, `Redo is covered: ${trace}`);
+      assert.ok(actions.right <= width, `The canvas controls fit: ${trace}`);
+      await toolbar.getByRole('button', { name: addPlacement, exact: true }).click({ trial: true });
+    });
+
+test('in a low window the mouse wheel reaches Add view and Remove view', { timeout: 30000 }, async (t) => {
+  const { app, page } = await openFramed(t, lowWindow, { locale: 'en' });
+  await app.locator('[data-outline-select-view-id="front"]').click();
+  for (const [name, panel] of [
+    ['Add view', '#placement-outline'],
+    ['Remove view', '.placement-properties-body'],
+  ] as const) {
+    const button = app.locator('#placement-outline, #placement-properties').getByRole('button', { name, exact: true });
+    const hidden = async () => {
+      const box = required(await button.boundingBox());
+      return box.y + box.height > lowWindow.height;
+    };
+    await app.locator('body').evaluate(() => scrollTo(0, 0));
+    assert.equal(await hidden(), true, `${name} starts below the window`);
+    await app.locator(panel).hover();
+    for (let turn = 0; turn < 12 && (await hidden()); turn++) {
+      await page.mouse.wheel(0, 200);
+      await page.waitForTimeout(150);
+    }
+    assert.equal(await hidden(), false, `${name} scrolls into the window`);
+    await button.click({ trial: true });
+  }
+  assert.equal(await page.locator('#host').evaluate((element) => element.scrollTop), 0);
 });

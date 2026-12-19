@@ -7,6 +7,7 @@ import {
   minimumRectSize,
 } from '@insignia/contracts';
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminSaveBar, { productSaveBarId } from '../components/AdminSaveBar.tsx';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
@@ -2160,7 +2161,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 })}
               </span>
               {adapter.shopifyDraft && <s-badge>{translateUi('products:shopifyStatus.draft')}</s-badge>}
-              <s-button
+              <AdminMenuButton
                 variant="tertiary"
                 icon="menu-horizontal"
                 accessibilityLabel={translateUi('editor:placementWorkflowPreview.outlineActions')}
@@ -2567,8 +2568,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   </>
                 )}
                 {view && !view.placements.length && (
-                  <s-button icon="plus" variant="secondary" onClick={() => add(view)}>
-                    {translateUi('editor:placementWorkflowPreview.addPlacement')}
+                  <s-button
+                    icon="plus"
+                    variant="secondary"
+                    accessibilityLabel={translateUi('editor:placementWorkflowPreview.addPlacement')}
+                    onClick={() => add(view)}
+                  >
+                    <s-text fontSize="small" data-toolbar-action-label>
+                      {translateUi('editor:placementWorkflowPreview.addPlacement')}
+                    </s-text>
                   </s-button>
                 )}
                 {view && (placement || preview) && !movementEditing && !drawing && !calibrationEditing && (
@@ -2869,7 +2877,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       }
                     />
                   </button>
-                  <s-button
+                  <AdminMenuButton
                     data-inspector-actions
                     icon="menu-horizontal"
                     variant="tertiary"

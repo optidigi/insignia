@@ -73,7 +73,10 @@ function MerchantHomeContainer() {
     const controller = new AbortController();
     requests.current[panel] = controller;
     const update = panel === 'products' ? setProducts : setOrders;
-    update({ state: 'loading' });
+    // A re-read keeps the answer on screen. Home re-reads whenever focus enters the app's frame, so a loading state
+    // would remove the control that just received that focus (#978).
+    if (panel === 'products') setProducts((shown) => (shown.state === 'ready' ? shown : { state: 'loading' }));
+    else setOrders((shown) => (shown.state === 'ready' ? shown : { state: 'loading' }));
     try {
       const value = await authenticatedJson<unknown>(
         panel === 'products' ? '/api/admin/products' : '/api/purchases/v1?limit=5&sort=date-desc',
@@ -99,7 +102,7 @@ function MerchantHomeContainer() {
         setPublished(publication === true);
       } else {
         setOrders(homeOrdersFromResponse(value));
-        setStatistics(homeStatisticsFromResponse(value));
+        setStatistics((shown) => (shown?.state === 'ready' ? shown : homeStatisticsFromResponse(value)));
         try {
           const totals = await authenticatedJson<unknown>('/api/purchases/v1/statistics', {
             signal: controller.signal,
@@ -156,7 +159,6 @@ function MerchantHomeContainer() {
     async function theme() {
       const generation = ++themeGeneration;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      setTheme('unknown');
       if (!bridge?.app?.extensions) return;
       try {
         const result = await Promise.race([
@@ -170,7 +172,8 @@ function MerchantHomeContainer() {
           setTheme(themeSetupStatus(result));
         }
       } catch {
-        /* Unknown is displayed as unverified, never as missing. Setup owns recovery. */
+        // Unknown is displayed as unverified, never as missing. Setup owns recovery.
+        if (mounted.current && generation === themeGeneration) setTheme('unknown');
       } finally {
         clearTimeout(timer);
         if (timer) timers.delete(timer);

@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import AdminActionChip from '../components/AdminActionChip.tsx';
 import AdminIndexToolbar, { AdminFilterChip } from '../components/AdminIndexToolbar.tsx';
+import AdminMenuButton from '../components/AdminMenuButton.tsx';
 import AdminResourceName from '../components/AdminResourceName.tsx';
 import AdminResourceTable, {
   ResourceTableBody,
@@ -478,7 +479,7 @@ export default function MethodIndex({
                         </ResourceTableCell>
                         <ResourceTableCell>
                           <div class="method-row-actions">
-                            <s-button
+                            <AdminMenuButton
                               icon="menu-horizontal"
                               variant="tertiary"
                               accessibilityLabel={t('methods:index.actions.actionsForMethod', {

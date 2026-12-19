@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { PurchaseListViewSchema } from '@insignia/contracts';
-import type { Page } from 'playwright';
-import { assertAccessible } from './support/accessibility.mts';
+import type { Frame, Page } from 'playwright';
+import { assertAccessible, assertMenusAnnounced } from './support/accessibility.mts';
 import { browserFixture, preferences, routePolaris } from './support/selected-browser.mts';
 
 /** Built Home and storefront-setup pages against synthetic Shopify theme and store reads. */
@@ -110,6 +110,8 @@ async function openMerchantPage(
     billing?: Record<string, unknown> | 'fail';
     /** The setup-status read names a new store's Function wait (spec §6.2). */
     storePreparingUntil?: string;
+    /** Open the page in a frame of another origin, as Shopify Admin does. Read it through `appFrame`. */
+    embedded?: boolean;
   },
 ): Promise<Page> {
   const { source, server, browser } = await browserFixture(t);
@@ -141,6 +143,7 @@ async function openMerchantPage(
   await page.route('**/*', (route) =>
     new URL(route.request().url()).origin === server.base ? route.continue() : route.abort('blockedbyclient'),
   );
+  if (scenario.embedded) await embedInAdmin(page);
   await routePolaris(page, source);
   await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (route) => route.fulfill({ body: '' }));
   await page.route('https://cdn.shopify.com/static/fonts/**', (route) => route.fulfill({ body: '' }));
@@ -197,11 +200,48 @@ async function openMerchantPage(
     await page.route(/\/api\/(admin|purchases)\//, (route) =>
       route.fulfill({ status: 403, json: { error: 'Read permission required' } }),
     );
-  await page.goto(`${server.base}${path}${scenario.locale ? `?locale=${scenario.locale}` : ''}`);
+  const url = `${server.base}${path}${scenario.locale ? `?locale=${scenario.locale}` : ''}`;
+  await page.goto(scenario.embedded ? `${adminHost}?app=${encodeURIComponent(url)}` : url);
   return page;
 }
 
-const stepCheckbox = (page: Page, label: string) => page.getByRole('checkbox', { name: label });
+const adminHost = 'https://admin.shopify.com/store/example/apps/insignia';
+
+/**
+ * Serves a stand-in for Shopify Admin: a title bar in the parent page and the app in a frame of another origin. Like
+ * App Bridge, the title bar button only clicks the app's hidden `secondary-actions` button; focus stays in the parent.
+ */
+async function embedInAdmin(page: Page) {
+  // Chromium asks before a public origin may load this machine's server.
+  await page.context().grantPermissions(['local-network-access'], { origin: new URL(adminHost).origin });
+  await page.route(`${adminHost}*`, (route) => {
+    const app = new URL(route.request().url()).searchParams.get('app');
+    return route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><title>Shopify</title><button id="title-bar">Setup guide</button>
+        <iframe allow="local-network-access" src="${app}" width="1200" height="600"></iframe>
+        <script>document.getElementById('title-bar').addEventListener('click', () =>
+          document.querySelector('iframe').contentWindow.postMessage('title-bar-action', '*'));</script>`,
+    });
+  });
+  await page.addInitScript(() => {
+    if (window.top === window) return;
+    window.addEventListener('message', ({ data }) => {
+      if (data === 'title-bar-action')
+        document.querySelector<HTMLElement>('s-page > s-button[slot="secondary-actions"]')?.click();
+    });
+  });
+}
+
+const focusedIn = (app: Frame) => app.evaluate(() => `focus is on ${document.activeElement?.outerHTML.slice(0, 120)}`);
+
+function appFrame(page: Page): Frame {
+  const [frame] = page.mainFrame().childFrames();
+  assert.ok(frame, 'the app is open in the admin frame');
+  return frame;
+}
+
+const stepCheckbox = (page: Page | Frame, label: string) => page.getByRole('checkbox', { name: label });
 
 test('Home guide ticks the theme and published-product steps from the same store state the setup page reports', {
   timeout: 30000,
@@ -369,6 +409,7 @@ test('a recorded order, even a test order, ticks the test step; without one it s
   const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', orders: 'test-only' });
   await page.getByRole('heading', { name: 'Setup guide complete' }).waitFor();
   await page.getByText('3 of 3 complete', { exact: true }).waitFor();
+  await assertMenusAnnounced(page, ['Last 30 days']);
   await page.getByRole('button', { name: 'Show getting started guide' }).click();
   const test = stepCheckbox(page, 'Complete: customer test (detected from your store)');
   assert.equal(await test.isChecked(), true);
@@ -418,6 +459,59 @@ test('completing Home guidance with the keyboard saves the acknowledgement and r
   const [command] = saves as { action: string; guidance: { completedSteps: string[] } }[];
   assert.equal(command?.action, 'guidance');
   assert.deepEqual(command?.guidance.completedSteps, ['test']);
+});
+
+for (const press of ['keyboard', 'mouse'] as const)
+  test(`restoring the guide from Shopify's title bar with the ${press} moves focus to the guide's toggle`, {
+    timeout: 30000,
+  }, async (t) => {
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      product: 'published',
+      orders: 'test-only',
+      embedded: true,
+    });
+    const app = appFrame(page);
+    await app.getByText('3 of 3 complete', { exact: true }).waitFor();
+    await app.getByRole('button', { name: 'Dismiss getting started' }).focus();
+    await page.keyboard.press('Enter');
+    await app.getByRole('button', { name: 'Dismiss getting started' }).waitFor({ state: 'detached' });
+    await app.locator('s-page > s-button[slot="secondary-actions"]').waitFor({ state: 'attached' });
+
+    const titleBar = page.getByRole('button', { name: 'Setup guide' });
+    // Focus entering the app again makes Home read the store again; that read must not take the focus away.
+    const reread = page.waitForResponse(/\/api\/purchases\/v1\/statistics$/);
+    if (press === 'mouse') await titleBar.click();
+    else {
+      await titleBar.focus();
+      await page.keyboard.press('Enter');
+    }
+    await reread;
+    const toggle = app.getByRole('button', { name: 'Show getting started guide' });
+    await toggle.waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await toggle.and(app.locator(':focus')).count(), 1, await focusedIn(app));
+    await page.keyboard.press('Enter');
+    await app.getByRole('button', { name: 'Hide getting started guide' }).and(app.locator(':focus')).waitFor();
+  });
+
+test('completing the guide inside Shopify Admin keeps focus on the toggle, also after visiting the title bar', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'published', embedded: true });
+  const app = appFrame(page);
+  const check = stepCheckbox(app, 'Mark customer test as complete');
+  await check.click({ trial: true }); // preferences loaded
+  await check.focus();
+  await page.keyboard.press('Space');
+  const toggle = app.getByRole('button', { name: 'Show getting started guide' });
+  await toggle.and(app.locator(':focus')).waitFor();
+  await page.getByRole('button', { name: 'Setup guide' }).focus();
+  const reread = page.waitForResponse(/\/api\/purchases\/v1\/statistics$/);
+  await toggle.focus();
+  await reread;
+  await page.waitForTimeout(300);
+  assert.equal(await toggle.and(app.locator(':focus')).count(), 1, await focusedIn(app));
 });
 
 test('the test step offers an explicit Mark as done, and testing stays available once done', {
