@@ -43,7 +43,7 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 
 Some shared selected components remain beside example composition. Keep those components and their reducers; do not delete the whole support folder. The production routes use the selected placement/Methods composition identified above. The selected publication-state classifications remain in `admin/src/islands/publication-state.ts`. The replaced editor/workflows have been retired; accepted publication/history authority remains in the application/backend.
 
-See the [UI retirement record](../docs/architecture/selected-ui-retirement.md) for removed entrypoints, retained contracts and deployment status.
+See the [UI retirement record](../docs/history/selected-ui-retirement.md) for removed entrypoints, retained contracts and deployment status.
 
 ## State and implementation guidance
 
@@ -51,7 +51,7 @@ Follow the [UI state and effects guidance](../docs/delivery/operating-model.md#u
 
 ## Replaceable examples
 
-The demo order/catalog server, sample products, in-memory saves, browser-local drafts and simulated publication/upload/cart outcomes are examples. They do not authorize production operations. The [research action map](../docs/architecture/frontend-backend-map.md) and [confirmed target](../docs/architecture/implementation-plan.md#15-confirmed-selected-frontend-integration-target) define integration requirements. The preview server cannot forward writes to Shopify. Its child Astro process renders UI frames and has no API routes or server services.
+The demo order/catalog server, sample products, in-memory saves, browser-local drafts and simulated publication/upload/cart outcomes are examples. They do not authorize production operations. The [confirmed target](../docs/architecture/implementation-plan.md#15-confirmed-selected-frontend-integration-target) defines the integration requirements; its research is in the [action map](../docs/history/frontend-backend-map.md). The preview server cannot forward writes to Shopify. Its child Astro process renders UI frames and has no API routes or server services.
 
 The customer configurator has a separate embeddable entry, `designer/src/index.ts`. Run `corepack pnpm --filter @insignia/designer build:library` for its embeddable build. It produces JS, CSS and TypeScript declarations without importing the demo host, scenario catalog or fake upload/cart implementation. It requires host inputs and upload/cart ports. `apps/storefront/src/designer` supplies real session, upload, design restoration, quote-review and cart ports. The artwork-only portal uses its separate secure post-order capability; merchant preview cannot purchase or persist artwork. Use the stylesheet in an isolated modal document/iframe, not in the surrounding Shopify theme document.
 

@@ -1,5 +1,7 @@
 # Selected UI state, effect and motion audit
 
+**Historical record** (moved from `docs/architecture` on 19 December 2026). Current behavior is in the code and the [specification](../architecture/implementation-plan.md).
+
 Audit baseline: PR223, `d490e4d0e285b7b5be50da52cdf97474ff4a0e0f`. Integrated comparison: `897a44e48a715957881ca1117a7ba26c63da567a`. The performance branch is changing concurrently; the findings below describe that fixed integrated comparison unless a later qualification note says otherwise.
 
 This is a source audit of both customer and merchant flows. It identifies state owners and their real triggers, compares selected presentation/motion with the original source, and records qualification limits. It is not owner visual acceptance or proof that every state has run in Shopify.

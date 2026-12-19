@@ -24,7 +24,7 @@ stored locally; the provider subscription necessarily retains the private URI.
 
 The web service in infra's [live Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) has an exclusive
 canonical-host `/api/webhooks/uninstall/` router with priority1100, the existing
-web service/TLS resolver, and access logs/tracing disabled for that router.
+web service, and access logs/tracing disabled for that router.
 The base canonical router and global proxy settings remain unchanged. Verify
 the rendered Compose file, then prove suppression with a non-secret sentinel
 on the actual route before registering any private destination. A parsed Compose

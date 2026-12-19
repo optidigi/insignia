@@ -1,4 +1,6 @@
-# Technical audit checklist
+# Technical audit checklist, 26 November 2026
+
+**Historical record** as of 19 December 2026. Open items are in the [backlog](../backlog/README.md#technical-audit-items). Corrections since the last edit: #719 (INS-25) and #717 (INS-32) closed on 11 December, #656 (INS-36) on 13 December and #962 (INS-35) on 15 December.
 
 The 26 November 2026 audit attachment, `insignia-local-agent-review.md`, assigned these 48 IDs.
 The local review compared the attachment's source `f249353d` against `e7420b83`. This checklist
@@ -46,12 +48,12 @@ USD and EUR purchase checks, and the owner's submission step.
 | INS-32 | Deferred cleanup | [#717](https://github.com/Optidigi/insignia/issues/717) tracks live dependencies of `examples/admin/support` after Shopify review. Move shared code incrementally and preserve standalone examples. See [frontend ownership](../../frontend/README.md). |
 | INS-33 | Resolved | The [root commands](../../README.md) were corrected earlier. The [visualizer documentation](../../frontend/visualizer/README.md) now matches the pinned dependency. |
 | INS-34 | Deferred cleanup | [Verifier receipts](../../scripts/release/collector.mts) mark the deployed digest and SDK HTTP attempts unasserted. Clarify legacy OAuth counts without rewriting historical receipts. |
-| INS-35 | Partial | Intent-only Designer loading and scoped stock hints are live. [AW and AX validation](../delivery/shopify-review-resubmission.md#deploy-aw-validation) retains the observed limits. Keep independent Market stock and remaining performance evidence open. |
+| INS-35 | Partial | Intent-only Designer loading and scoped stock hints are live. [AW and AX validation](shopify-review-through-2026-12-16.md#deploy-aw-validation) retains the observed limits. Keep independent Market stock and remaining performance evidence open. |
 | INS-36 | Owner deferral | A fresh PostgreSQL fixture reached activation in 24.8 s with 69 serial Shopify rounds at 350 ms. The [registration-drift regression](../../apps/web/test/admin/publication-latency.test.mts) still passes. Keep the current hold checks through approval. Production first-publish p95 remains open against the 10-second target. |
 | INS-37 | Deployed on AY | [Artwork admission](../../packages/database/src/repositories/artwork.ts) bounds the storefront lock wait at two seconds. A timeout rolls back and returns a retryable 409. Post-order links keep their existing policy. |
 | INS-38 | Deployed on AZ | [Catalog transport](../../packages/shopify/src/catalog.ts) types connection and response-stream failures as transient. Safe reads use the existing busy response. Auth, parse and uncertain-write outcomes keep their existing paths. |
 | INS-39 | Retain retry contract | [Admin HTTP](../../apps/web/src/server/admin/http.ts) treats provider internal errors on safe reads as retryable. Judge persistent outage copy from bounded retries and telemetry. |
-| INS-40 | Measured | [48-hour readback](../delivery/shopify-review-resubmission.md#48-hour-journal-readback) verified persistent web and worker records across container replacements. Timing samples cover dev-store traffic. |
+| INS-40 | Measured | [48-hour readback](shopify-review-through-2026-12-16.md#48-hour-journal-readback) verified persistent web and worker records across container replacements. Timing samples cover dev-store traffic. |
 | INS-41 | Deployed on BA | The [Products view](../../frontend/admin/src/islands/ProductsOverview.tsx) displays Shopify status alongside Insignia configuration. A built browser regression checks an archived product with a Published configuration. |
 | INS-42 | Deployed on BA | The [Setup Copy picker](../../frontend/admin/src/placement/placement-setup-copy-dialog.tsx) keeps product numbers for duplicate titles through selection and confirmation, including accessible labels. |
 | INS-43 | Retain calibration basis | [Editor calibration](../../frontend/admin/src/islands/SelectedProductEditor.tsx) uses the base image. Explain the prerequisite where useful. |
@@ -59,4 +61,77 @@ USD and EUR purchase checks, and the owner's submission step.
 | INS-45 | Deferred cleanup | [Editor return handling](../../frontend/admin/src/islands/SelectedProductEditor.tsx) still consumes `chooseMethods`. Check saved links and preserve independent placement and image parameters. |
 | INS-46 | Passed BA round 1 native check | The [built editor fixture](../../apps/web/test/admin/selected-config-rejection-browser.test.mts) reproduces the first preflight refusal when its reconciliation request fails. The client clears unchanged custody for the definite new refusal. Prior, accepted and access-denied writes retain their reconciliation paths. BA showed the definite refusal without Retry or a new publication operation. |
 | INS-47 | Passed BA round 1 native check | [Built editor fixtures](../../apps/web/test/admin/selected-config-rejection-browser.test.mts) adopted the saved baseline after inherited defaults changed or eligibility paused publication. BA reproduced the inherited-defaults pause. The unsaved banner cleared and the saved draft survived reload. |
-| INS-48 | Owner deferral | [Server refactor inputs](README.md#server-refactor-input-insignia) cover aliases, database names and host inspector routing. Preserve deployment history and wait for the planned refactor. |
+| INS-48 | Owner deferral | [Server refactor inputs](../backlog/README.md#server-refactor-input-insignia) cover aliases, database names and host inspector routing. Preserve deployment history and wait for the planned refactor. |
+
+## Backlog notes closed by 19 December 2026
+
+Moved unchanged from the backlog.
+
+### After Shopify App Store review
+
+Since 11 December 2026 these may be worked on now where it makes sense ([operating model](../delivery/operating-model.md#engineering-ownership)).
+
+- [#962](https://github.com/Optidigi/insignia/issues/962) adds a Market-aware stock check before quoting (the part of [#637](https://github.com/Optidigi/insignia/issues/637) not built).
+
+Other deferred issues carry the [`after-review` label](https://github.com/Optidigi/insignia/issues?q=is%3Aopen+label%3Aafter-review).
+
+### Admin rough edges from the fresh-store walkthroughs
+
+The November 18 walkthroughs surfaced Shopify status, duplicate titles, calibration, and pricing guidance.
+BA shipped the status distinction, duplicate-title labels in Setup Copy and missing-price guidance.
+Calibration still uses the base image. The old `chooseMethods` URL parameter remains a cleanup item.
+See [technical audit items INS-41 to INS-45](#technical-audit-checklist-26-november-2026).
+
+### Server refactor input (Insignia)
+
+Added 19 Nov 2026. The owner plans a server-wide refactor of app and database naming after the App Store review. Insignia's
+leftovers to fold into it (each needs a restart, so they were not done during review):
+
+- **Old database alias `insignia-rewrite-m5-019-database`.** Pinned in `deployment/release-verifier/artifact.mts` (startup
+  file host), `scripts/release/collector-native.mts`, their tests (`scripts/ci/release-verifier-artifact.test.mts`,
+  `scripts/release/owner-boundaries.test.mts`, `scripts/runtime/production-compose.test.mts`) and the verifier README; the
+  live `secrets/verifier-startup.json` uses it. Change: code and tests to the new host name, new verifier image, startup file,
+  then remove the alias from `deployment/production/compose.yaml`. Removing an alias recreates the database container
+  (about one minute offline with its clients). The owner's `/srv/ops/infra/scripts/backup-server.sh` lists the alias only
+  in its Insignia skip rule.
+- **Database and role name `insignia_rewrite`**: done 30 November 2026. Infra runs the database and owner role as
+  `insignia`; the verifier and collector accept both names.
+- **Fixed address `10.0.7.250`**: the host artwork inspector reaches the database by IP. Infra keeps the address and
+  installs the inspector's `inspection.env` from `secrets/insignia/<env>.files/`; keep a fixed address or give the
+  inspector another route.
+- **Names (done 30 November 2026):** [Optidigi/infra](https://github.com/Optidigi/infra/tree/main/apps/insignia) runs
+  Compose projects `insignia-prod` and `insignia-staging`, with data under `/srv/data/insignia/<env>` and secrets under
+  `/srv/secrets/insignia/<env>`. Bucket `insignia-production` is unchanged. The repository folder `deployment/m5-runtime` and the retained `deployment/m5-019*` records are
+  historical names only.
+
+### AW validation findings
+
+BA verified that a duplicate with copied app-owned fields receives the support refusal and that the
+inherited-defaults review on a blank EUR setup leaves a clean saved draft. See
+[BA native validation](shopify-review-through-2026-12-16.md#ba-validation-round-1).
+
+### After the hardening pass (25 Nov 2026)
+
+Added 25 Nov 2026 from the 24–25 Nov hardening pass ([evidence](shopify-review-through-2026-12-16.md#remaining-hardening)).
+
+**Shipped fixes.**
+
+- [#637](https://github.com/Optidigi/insignia/issues/637) uses the native product page's Shopify
+  availability hint. AX verified the sold-out warning before artwork and cleared it after stock was restored.
+  The alternate Storefront API probe was blocked by the store's channel lock.
+- #643 Cart messages after compensated partial adds and throttled witness reads were fixed in #659 and released in AV.
+- #651 The selected-repair Escape test was fixed in #654 and released in AV.
+- [#653](https://github.com/Optidigi/insignia/issues/653) shipped intent-only Designer loading.
+  See the [AW USD measurements](shopify-review-through-2026-12-16.md#deploy-aw-validation) and
+  [BB isolated EUR results](shopify-review-through-2026-12-16.md#deploy-bb-isolated-eur-lighthouse).
+- Guest artwork upload admission uses a two-second shop-lock timeout on AY ([#683](https://github.com/Optidigi/insignia/pull/683)).
+
+**Fixed (owner approval 25 Nov 2026).** A publish step that started on a 25–30 s-old release record could be
+refused mid-step; #641 and #650 narrowed the window. PR #658 closes it: a step reuses a record only while it
+stays fresh for another 7 s (its measured write budget), otherwise it joins or runs a collection first.
+- [#656](https://github.com/Optidigi/insignia/issues/656) met the first-publish target of 10 s or less on production on 13 December
+  ([measurements](../delivery/state.md#active-assignment)).
+- AZ classifies catalog transport failures as retryable on safe reads ([#686](https://github.com/Optidigi/insignia/pull/686)).
+- A persistent Shopify INTERNAL_SERVER_ERROR now shows as BUSY (warn) rather than unavailable (error) since #647.
+- The [48-hour journal readback](shopify-review-through-2026-12-16.md#48-hour-journal-readback)
+  verified web and worker log retention across container replacements.
