@@ -199,6 +199,29 @@ rehearse('1. the shipped rule holds the case and the preflight names it on ledge
   expect(lines).not.toHaveProperty('rule_agrees');
 });
 
+rehearse('1b. the preflight warns about a proven uninstall whose deactivation has not run yet', async () => {
+  // The uninstall proof is stored, but the queue job that deactivates the installation is late.
+  const waiting = [held[2]!.shop.shopId, held[3]!.shop.shopId];
+  const { rows } = await owner.query(
+    'SELECT shop_id,generation,deactivated_at::text FROM installation_generations WHERE shop_id=ANY($1) AND generation=2',
+    [waiting],
+  );
+  await owner.query('UPDATE installation_generations SET deactivated_at=NULL WHERE shop_id=ANY($1) AND generation=2', [
+    waiting,
+  ]);
+  try {
+    expect(report()).toMatchObject({ 'held|STILL_ACTIVE': '2', held_for_now: '1', 'selected|shops': '1' });
+  } finally {
+    for (const row of rows)
+      await owner.query('UPDATE installation_generations SET deactivated_at=$3 WHERE shop_id=$1 AND generation=$2', [
+        row.shop_id,
+        row.generation,
+        row.deactivated_at,
+      ]);
+  }
+  expect(report()).toMatchObject(isHeld);
+});
+
 rehearse('2. the pause stops recovery and the finalizer, and the dry run changes nothing', async () => {
   execFileSync(join(tools!, 'pg_dump'), ['-Fc', '-f', join(directory, 'before.dump'), '-d', address(name)]);
   expect(file('pause.sql')).toContain('running_erasure|0');

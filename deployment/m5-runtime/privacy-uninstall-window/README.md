@@ -22,7 +22,7 @@ owner() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -At -U insignia 
 - `verdict|SELECTED_BY_CURRENT_RULE|0`. Otherwise the shipped rule already has work to do: let it finish first.
 - `selected|latest_generation|1`, and every `selected|earlier_generation_…` line says `ready` or `drained`. `active` or `without_authority` means the drain could not finish.
 - The `rows|…` lines match the reviewed inventory of the case. An unexpected table or count means stop.
-- `held_for_now|0`. These cases wait only for their 48 hours or an open customer data request, and the worker then erases each one without another check. If it is not `0`, the owner's go must cover them too.
+- `held_for_now|0`. These cases wait only for their 48 hours, an open customer data request, or the late deactivation job of a proven uninstall, and the worker then erases each one without another check. If it is not `0`, the owner's go must cover them too.
 
 | `held` reason | Meaning |
 | --- | --- |
@@ -136,7 +136,9 @@ It runs the migration's down block and returns the ledger to `87 | 2026121500030
 
 1. Before the merge, with the owner's go to read staging and `DB=insignia-staging-db-1`, run `owner < preflight.sql` and give the owner the `SELECTED…` and `held_for_now` counts. If a selected shop must stay, do not merge.
 2. After the merge and the owner's go, set `IMG` to the merged commit's image and run steps 3 to 8 against staging. The expected counts are those of step 1 on staging, not the production ones.
-3. Rerun the stopped deploy ([staging steps](../README.md#release-channels)) after step 5 has applied the migration.
+3. Deploy. If 88 was applied before the tracker's deploy, that deploy runs by itself. If the tracker came first, it refused the file: rerun it as root ([staging steps](../README.md#release-channels)). Either way, confirm that the running images come from the merged commit.
+
+With no selected shop, step 6 shows `ledger|88|20261218000100`, `rule_installed|true`, `rule_agrees|true`, `selected|shops|0` and no `rows|…` line, and step 8 prints only `decided|shops|0`.
 
 ## Rehearsal
 
