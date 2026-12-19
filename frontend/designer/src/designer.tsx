@@ -1,4 +1,9 @@
-import { ARTWORK_UPLOAD_ACCEPT } from '@insignia/contracts';
+import {
+  ARTWORK_MAX_EDGE_PX,
+  ARTWORK_MAX_MEGAPIXELS,
+  ARTWORK_MAX_MIB,
+  ARTWORK_UPLOAD_ACCEPT,
+} from '@insignia/contracts';
 import type { SupportedLanguage } from '@insignia/ui-localization/core';
 import { selectedLanguagePreference } from '@insignia/ui-localization/core';
 import { type CustomerWordingOverlay, customerMessage } from '@insignia/ui-localization/customer';
@@ -571,7 +576,7 @@ function DesignerSession({
   function uploadFailureMessage(reason: UploadFailureReason, retryAfterSeconds?: number): string {
     switch (reason) {
       case 'file-too-large':
-        return t('customer:artwork.uploadTooLarge', { maxSizeMb: 5 });
+        return t('customer:artwork.uploadTooLarge', { maxSizeMb: ARTWORK_MAX_MIB });
       case 'unsupported-file-type':
         return t('customer:artwork.uploadUnsupportedType');
       case 'upload-failed':
@@ -583,7 +588,10 @@ function DesignerSession({
       case 'inspection-rejected':
         return t('customer:artwork.inspectionRejected');
       case 'dimensions-too-large':
-        return t('customer:artwork.dimensionsTooLarge', { maxEdgePx: 12000, maxMegapixels: 40 });
+        return t('customer:artwork.dimensionsTooLarge', {
+          maxEdgePx: ARTWORK_MAX_EDGE_PX,
+          maxMegapixels: ARTWORK_MAX_MEGAPIXELS,
+        });
       case 'too-large-to-process':
         return t('customer:artwork.tooLargeToProcess');
       case 'artwork-expired':
@@ -2539,7 +2547,7 @@ function DesignerSession({
                       </button>
                     </span>
                   )}
-                  <small>{t('customer:artwork.fileRequirements', { maxSizeMb: 5 })}</small>
+                  <small>{t('customer:artwork.fileRequirements', { maxSizeMb: ARTWORK_MAX_MIB })}</small>
                   <input
                     ref={fileRef}
                     type="file"

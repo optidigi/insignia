@@ -2,7 +2,7 @@
   "upload": {
     "region": "Visuel privé",
     "action": "Importer un visuel",
-    "requirement": "Jusqu’à 5 Mio.",
+    "requirement": "Jusqu’à {{maxSizeMb}} Mio.",
     "verified": "Visuel vérifié. L’original est conservé jusqu’au {{expiry}}.",
     "previewRenewed": "Aperçu du visuel actualisé.",
     "downloadPrepared": "Téléchargement privé prêt. Utilisez « Télécharger l’original vérifié ».",
@@ -27,7 +27,9 @@
       "downloadVerifiedOriginal": "Télécharger l’original vérifié"
     },
     "invalidFormat": "Choisissez une image SVG, PNG ou JPEG.",
-    "tooLarge": "Choisissez une image de 5 Mio maximum."
+    "tooLarge": "Choisissez une image de {{maxSizeMb}} Mio maximum.",
+    "dimensionsTooLarge": "Cette image est trop grande (maximum {{maxEdgePx}} px par côté et {{maxMegapixels}} mégapixels). Redimensionnez-la et réessayez.",
+    "tooLargeToProcess": "Cette image est trop grande pour être vérifiée. Redimensionnez-la et réessayez."
   },
   "preview": {
     "imageUnavailable": "Image du visuel indisponible.",

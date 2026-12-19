@@ -450,6 +450,8 @@ async function openUploader(t: TestContext) {
     preview: 'ok' as 'ok' | 'outage' | 'denied',
     /** Holds preview answers back until it resolves. */
     previewGate: undefined as Promise<void> | undefined,
+    /** The reason the inspector stored when it refuses the next upload. */
+    rejection: undefined as string | undefined,
     originalLifetimeMs: 7 * 86400000,
     admissions: 0,
     puts: 0,
@@ -491,7 +493,13 @@ async function openUploader(t: TestContext) {
   await page.route(`**/api/artwork/${asset}/**`, async (r) => {
     const path = new URL(r.request().url()).pathname;
     if (path.endsWith('/status'))
-      return r.fulfill({ json: { state: 'USABLE', expiresAt: after(storage.originalLifetimeMs) } });
+      return r.fulfill({
+        json: {
+          state: storage.rejection ? 'REJECTED' : 'USABLE',
+          rejection: storage.rejection ?? null,
+          expiresAt: after(storage.originalLifetimeMs),
+        },
+      });
     if (!path.endsWith('/preview')) return r.fulfill({ json: {} });
     await storage.previewGate;
     if (storage.preview === 'outage') return r.fulfill({ status: 503, json: { error: 'UNAVAILABLE' } });
@@ -515,10 +523,8 @@ async function openUploader(t: TestContext) {
       page
         .locator('.purchase-artwork-replacement-actions s-button[variant="primary"]')
         .evaluate((button: HTMLElementTagNameMap['s-button']) => !button.disabled),
-    choose: (name: string) =>
-      page
-        .locator('s-drop-zone input[type=file]')
-        .setInputFiles({ name, mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') }),
+    choose: (name: string, buffer = Buffer.from('<svg/>')) =>
+      page.locator('s-drop-zone input[type=file]').setInputFiles({ name, mimeType: 'image/svg+xml', buffer }),
     advance: async (ms: number) => {
       skipped += ms;
       await page.clock.fastForward(ms);
@@ -527,6 +533,35 @@ async function openUploader(t: TestContext) {
 }
 const retryUploaded = 'Retry uploaded artwork';
 const retryPreview = 'Retry artwork preview';
+
+test('a refused artwork tells the merchant which limit it broke, and the next file can still be attached', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, storage, image, attachable, choose } = await openUploader(t);
+  const said = (text: string) => page.getByText(text, { exact: true }).waitFor();
+  await said('Up to 5 MiB.');
+  await choose('heavy.svg', Buffer.alloc(5 * 1024 * 1024 + 1));
+  await said('Choose an image no larger than 5 MiB.');
+  assert.equal(storage.admissions, 0, 'a file over the byte limit is never sent');
+  for (const [rejection, text] of [
+    [
+      'DIMENSIONS_TOO_LARGE',
+      'This image is too large (max 12000 px per side and 40 megapixels). Resize it and try again.',
+    ],
+    ['TOO_LARGE_TO_PROCESS', 'This image is too large to check. Resize it and try again.'],
+    ['INSPECTION_REJECTED', 'Artwork was rejected by inspection. Choose a supported, static image.'],
+  ] as const) {
+    storage.rejection = rejection;
+    await choose(`${rejection}.svg`);
+    await said(text);
+    assert.equal(await image.count(), 0);
+    assert.equal(await attachable(), false);
+  }
+  storage.rejection = undefined;
+  await choose('small.svg');
+  await image.waitFor();
+  assert.equal(await attachable(), true);
+});
 
 test('a preview outage after upload keeps the completed upload for retry and does not offer it for attachment', {
   timeout: 20000,

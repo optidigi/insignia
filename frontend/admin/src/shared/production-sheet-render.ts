@@ -1,4 +1,9 @@
-import { PurchasePrivateUrlSchema, type PurchaseView } from '@insignia/contracts';
+import {
+  ARTWORK_MAX_EDGE_PX,
+  ARTWORK_MAX_PIXELS,
+  PurchasePrivateUrlSchema,
+  type PurchaseView,
+} from '@insignia/contracts';
 import { type AdminLocaleSnapshot, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
 import { formatExactCount } from '@insignia/ui-localization/core';
 import { type GeometryV1, projectScene, validateGeometry } from '@insignia/ui-visualizer/geometry';
@@ -165,7 +170,11 @@ export async function renderProductionSheet(
       result.close();
       throw error;
     }
-    if (result.width > 12000 || result.height > 12000 || result.width * result.height > 40_000_000) {
+    if (
+      result.width > ARTWORK_MAX_EDGE_PX ||
+      result.height > ARTWORK_MAX_EDGE_PX ||
+      result.width * result.height > ARTWORK_MAX_PIXELS
+    ) {
       result.close();
       throw new ProductionSheetError(
         'imageDimensionsUnsupported',
