@@ -25,8 +25,7 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   const { formatLocale } = useAdminLocale();
   // While the merchant types, the field keeps their exact text; rewriting it would move the caret.
   const [typing, setTyping] = useState<string | null>(null);
-  // The value before the current edit. Typing back what the field showed for it is no change.
-  const before = useRef(value);
+  const edited = useRef(false);
   const host = useRef<HTMLElementTagNameMap['s-text-field']>(null);
   useLayoutEffect(() => {
     const input = host.current?.shadowRoot?.querySelector('input');
@@ -36,6 +35,14 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   const shown = (text: string) =>
     kind === 'price' && parsePrice(text).kind === 'invalid' ? text : localizedDecimalText(text, formatLocale);
   const settle = kind === 'price' ? canonicalPriceText : canonicalDecimalText;
+  const commit = (typed: string) => {
+    if (!edited.current) return;
+    edited.current = false;
+    const settled = settle(typed);
+    setTyping(null);
+    if (settled !== typed) onValue(settled);
+    onCommit?.(settled);
+  };
   return (
     <s-text-field
       {...field}
@@ -43,17 +50,13 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
       value={typing === value ? value : shown(value)}
       onInput={(event) => {
         const typed = event.currentTarget.value;
-        if (typing !== value) before.current = value;
+        edited.current = true;
         setTyping(typed);
-        onValue(typed === shown(before.current) ? before.current : typed);
+        onValue(typed);
       }}
-      onChange={(event) => {
-        const typed = event.currentTarget.value;
-        const settled = settle(typed);
-        setTyping(null);
-        if (settled !== typed) onValue(settled);
-        onCommit?.(settled);
-      }}
+      onChange={(event) => commit(event.currentTarget.value)}
+      // A number typed back to what it was sends no change event, so leaving the field settles it too.
+      onBlur={(event) => commit(event.currentTarget.value)}
     />
   );
 }

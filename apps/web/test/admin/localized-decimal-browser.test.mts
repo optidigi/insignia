@@ -89,6 +89,7 @@ test('retyping the same German number leaves nothing to save', { timeout: 30000 
   for (const [field, digit] of [
     [f.price, '0'],
     [f.scale, '5'],
+    [f.centerX, '8'],
   ] as const) {
     await field.click();
     await field.press('End');
