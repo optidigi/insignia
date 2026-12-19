@@ -978,7 +978,6 @@
     "unnamedPlacement": "Zona de diseño sin nombre",
     "variantGroupFallback": "grupo de imágenes del producto",
     "notices": {
-      "invalidMethodReturn": "Esa zona de diseño ya no está disponible. Elige una zona para continuar.",
       "imageAssigned": "Imagen asignada.",
       "imageChanged": "Imagen cambiada. Revisa la alineación de las zonas de diseño de esta vista.",
       "areasOutsideImage": "Mantén las áreas del diseño y de movimiento dentro de esta imagen.",

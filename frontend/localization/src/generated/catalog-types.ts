@@ -971,7 +971,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.notices.geometryInputRequired': object;
   'editor:placementWorkflowPreview.notices.imageAssigned': object;
   'editor:placementWorkflowPreview.notices.imageChanged': object;
-  'editor:placementWorkflowPreview.notices.invalidMethodReturn': object;
   'editor:placementWorkflowPreview.notices.invalidSetup': object;
   'editor:placementWorkflowPreview.notices.movementEditBeforePreview': object;
   'editor:placementWorkflowPreview.notices.movementEditBeforePublish': object;

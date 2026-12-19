@@ -856,7 +856,6 @@
     "unnamedPlacement": "Unnamed placement",
     "variantGroupFallback": "product image group",
     "notices": {
-      "invalidMethodReturn": "That placement is no longer available. Choose a placement to continue.",
       "imageAssigned": "Image assigned.",
       "imageChanged": "Image changed. Review this view’s placement alignment.",
       "areasOutsideImage": "Keep the artwork and movement areas inside this image.",
