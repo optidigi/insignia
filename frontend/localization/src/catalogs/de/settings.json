@@ -203,6 +203,33 @@
       "description": "Kundenanfragen zu personenbezogenen Daten und gespeicherte Bestelldaten ansehen."
     }
   },
+  "privacyRequests": {
+    "title": "Datenschutzanfragen von Kunden",
+    "refresh": "Anfragen aktualisieren",
+    "heading": "Datenanfragen",
+    "instructions": "Laden Sie jeden verfügbaren Bestelldatensatz und das zugehörige Originalmotiv herunter und stellen Sie sie anschließend der anfragenden Person über den Datenschutzprozess Ihres Shops bereit. Das Herunterladen hier bestätigt nicht, dass die Daten an die Person übermittelt wurden.",
+    "retention": "Exporte verwenden die derzeit aufbewahrten Daten. Gelöschte oder abgelaufene Motive bleiben nicht verfügbar.",
+    "loading": "Datenschutzanfragen werden geladen",
+    "unavailable": "Datenschutzanfragen nicht verfügbar",
+    "loadFailed": "Die Datenschutzdaten konnten nicht geladen werden. Versuchen Sie es erneut.",
+    "emptyHeading": "Keine offenen Datenanfragen",
+    "empty": "Derzeit sind keine Datenanfragen verfügbar.",
+    "request": "Anfrage",
+    "due": "Fällig",
+    "requestedOrders": "Angefragte Bestellungen",
+    "action": "Aktion",
+    "requestName": "Anfrage {{requestId}}",
+    "open": "Anfrage öffnen",
+    "next": "Nächste Anfragen",
+    "downloadSummary": "Zusammenfassung der Anfrage herunterladen (JSON)",
+    "noOrders": "Es wurden keine Bestellungen angefragt. Insignia speichert kein separates Kontaktprofil des Kunden.",
+    "orderName": "Angefragte Bestellung {{number}}",
+    "downloadOrder": "Bestelldaten herunterladen",
+    "artworkLink": "Originalmotiv und aufbewahrte Vorschau",
+    "noPurchase": "Insignia hat keinen zugehörigen Kauf gespeichert.",
+    "orderReference": "Shopify-Bestellreferenz",
+    "downloadDesign": "Aufbewahrte Gestaltung {{number}} herunterladen"
+  },
   "translations": {
     "title": "Übersetzungen",
     "intro": "Ändern Sie nur die Formulierungen, die Sie anpassen möchten. Alle anderen bleiben bei den Standardformulierungen.",

@@ -21,6 +21,6 @@ Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (!available) return new Response(null, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
 if (!apiKey || !/^[A-Za-z0-9_-]{1,128}$/.test(apiKey)) return Astro.rewrite('/admin/unavailable');
 ---
-<AdminLayout title="Signing setup" apiKey={apiKey}>
+<AdminLayout titleKey="admin-shell:titles.settings" apiKey={apiKey}>
 <SigningOperator client:polaris />
 </AdminLayout>
