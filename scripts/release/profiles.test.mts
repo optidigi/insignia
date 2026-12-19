@@ -58,6 +58,28 @@ test('every profile matches the binding file read back from Shopify, and every b
   assert.equal(new Set(RUNTIME_RELEASE_PROFILES.map((entry) => entry.activeVersionRef)).size, registered.length);
 });
 
+/** The hashes each released build was reviewed with, written out so that changing CURRENT_FUNCTION_BUILD for new source
+ * cannot give released profiles a Wasm they do not run. Never edit an entry: add one for a new build. */
+const RELEASED_FUNCTION_BUILDS: Record<string, Pick<typeof CURRENT_FUNCTION_BUILD, 'transform' | 'validation'>> = {
+  '959c997295e4a395192d77610bc30f29377b94ef': {
+    transform: {
+      inputQuerySha256: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
+      wasmSha256: '81b9730819d42db36de2befc5af143a037d96fef29f2f529976879dc9bd19aad',
+    },
+    validation: {
+      inputQuerySha256: '5867e61f07dbb4d6417df401b5ffbc47f0175eca1d00f7792621150713b18d7e',
+      wasmSha256: '909fb140331f9f83977a5237e490dce99d2f636298d86d0f6ee43a615cfffe4c',
+    },
+  },
+};
+
+test('every profile keeps the hashes its Function build was reviewed with', () => {
+  for (const { name } of RUNTIME_RELEASE_PROFILES) {
+    const { sourceCommit, transform, validation } = releaseProfile(name).functions;
+    assert.deepEqual({ transform, validation }, RELEASED_FUNCTION_BUILDS[sourceCommit], name);
+  }
+});
+
 test('a missing or unknown profile name is refused, never replaced by a default', () => {
   for (const name of [undefined, null, '', 'toString', 'm5-functions-9c2e56b42fbf', PRODUCTION.activeVersionRef]) {
     assert.throws(() => releaseProfile(name), /reviewed_release_profile_required/);
