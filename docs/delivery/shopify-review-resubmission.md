@@ -1,17 +1,23 @@
 # Shopify review resubmission
 
-The last resubmission was on 30 November 2026. The [active assignment](state.md#active-assignment)
-says when to resubmit. See the [deployed identities](state.md#deployed-identities) for live release status.
+This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases. Earlier rounds are in the [review evidence through 16 December](../history/shopify-review-through-2026-12-16.md).
+
+**Left to do:**
+1. **Owner:** paste the reviewed private v5 instructions into Shopify ([instructions](#private-reviewer-instructions)).
+2. **Owner:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
+3. **Owner:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
 
 ## 9 December review feedback
 
-Shopify reported the behavior below. The Market switch and Browse files fixes are active on staging and production.
-The [staging verification](../history/shopify-review-through-2026-12-16.md#10-december-staging-verification) covers part of the reviewer path.
-The [version 10 production rehearsal](../history/shopify-review-through-2026-12-16.md#15-december-version-10-reviewer-checks) covered the United States, Belgium and Spain.
-The [16 December Staging 11 qualification](#16-december-staging-11-buyer-checks) covered the Philippines start, USD checkout arrival and a paid EUR test order.
-The [production v11 release readback](#16-december-production-v11-release-readback) is complete. Production v11 passed the EUR test order and USD checkout checks.
-The [v11 Lighthouse checks](#16-december-production-lighthouse-version-11) passed the mobile benchmark on both test stores. The [updated public scope evidence](#16-december-public-order-scope-proof) was verified after the server-only rollout. Reviewer-equivalent login and the independent walkthrough remain unverified.
-[#835](https://github.com/Optidigi/insignia/pull/835) · [#834](https://github.com/Optidigi/insignia/pull/834)
+Shopify reported the behavior below. The Market switch ([#835](https://github.com/Optidigi/insignia/pull/835)) and Browse files ([#834](https://github.com/Optidigi/insignia/pull/834)) fixes are active on staging and production. Evidence for the current submission:
+
+- [Staging 11 buyer checks](#16-december-staging-11-buyer-checks): the Philippines start, USD checkout arrival and a paid EUR test order.
+- [Production v11 readback](#16-december-production-v11-release-readback): the EUR test order and USD checkout.
+- [Production v12 buyer checks](../history/delivery-2026-12-19.md#production-staging-12-activation), 19 December: USD and EUR quote, cart and checkout, and the Belgium refusal, with the gaps listed there.
+- [v11 Lighthouse checks](#16-december-production-lighthouse-version-11): within the mobile benchmark on both test stores.
+- [Public scope evidence](#16-december-public-order-scope-proof).
+
+Earlier checks of the same paths: [staging, 10 December](../history/shopify-review-through-2026-12-16.md#10-december-staging-verification) and [production v10](../history/shopify-review-through-2026-12-16.md#15-december-version-10-reviewer-checks).
 
 | Requirement | Reviewer finding and resubmission check |
 | --- | --- |
