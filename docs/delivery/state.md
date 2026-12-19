@@ -19,7 +19,7 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 - **Shopify v12:** the gaps listed with the [staging](../history/delivery-2026-12-19.md#staging-12-activation) and [production](../history/delivery-2026-12-19.md#production-staging-12-activation) buyer checks.
 - **Accessibility ([#978](https://github.com/optidigi/insignia/issues/978), closed by [#1143](https://github.com/optidigi/insignia/pull/1143)):** spoken output, because no real screen reader was available; the accessibility tree was checked instead. Focus after returning from the Free confirmation, a full Shopify page, is Shopify's. On live staging, a configured sold-out product and missing variant-cell descriptions.
 
-**Waiting for the next storefront change.** [#1127](https://github.com/optidigi/insignia/pull/1127), a clearer first sold-out message, merged after the v12 source. A version for this wording alone would repeat the candidate, activation and buyer checks on both environments.
+**Waiting for the next storefront change.** [#1127](https://github.com/optidigi/insignia/pull/1127), a clearer first sold-out message, merged after the v12 source, and so did the cleanup of the storefront and Designer code ([#1152](https://github.com/optidigi/insignia/pull/1152)), which changes nothing a buyer sees. A version for these alone would repeat the candidate, activation and buyer checks on both environments.
 
 **Next Shopify review.** Watch purchase discovery as the [#790 reopen criteria](shopify-review-resubmission.md#9-december-review-feedback) say.
 
