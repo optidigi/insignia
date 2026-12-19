@@ -27,6 +27,7 @@ export * from './purchase/customer-artwork-notifications.js';
 export * from './purchase/model.js';
 export * from './purchase/ordered-groups.js';
 export * from './purchase/reconcile.js';
+export * from './purchase/record.js';
 export * from './quote/accept-quote.js';
 export * from './quote/buyer-errors.js';
 export * from './quote/material.js';
