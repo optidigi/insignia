@@ -102,11 +102,17 @@ test('a migration marked for manual apply is refused unless the operator allows 
   }
 });
 
-test('no shipped migration carries the manual-apply marker, so staging applies them all automatically', () => {
+test('only migration 88 carries the manual-apply marker, so staging applies every other one automatically', () => {
+  // Applying it lets the running worker erase shops (deployment/m5-runtime/privacy-uninstall-window/README.md).
+  const file = '20261218000100_shop_redact_uninstall_window.sql';
   assert.deepEqual(
-    migrations.filter(({ source }) => marksManualApply(source)).map(({ file }) => file),
-    [],
+    migrations.filter(({ source }) => marksManualApply(source)).map((migration) => migration.file),
+    [file],
   );
+  const index = migrations.findIndex((migration) => migration.file === file);
+  const before = { rows: String(index), last: versions[index - 1] ?? '' };
+  assert.throws(() => guardedMigrationSql(migrations, before), /is marked insignia:manual-apply/);
+  assert.equal(guardedMigrationSql(migrations, { ...before, allowManual: true }).version, versions[index]);
 });
 
 test('the manual-apply marker fails closed: any spelling anywhere in the file is refused', () => {
@@ -273,7 +279,11 @@ test('on PostgreSQL the guarded path builds the same schema as dbmate up', {
     // Applied a second time, the guard refuses: the ledger no longer matches.
     const again = psql(
       viaGuard,
-      guardedMigrationSql(migrations, { rows: String(versions.length - 1), last: versions.at(-2) ?? '' }).sql,
+      guardedMigrationSql(migrations, {
+        rows: String(versions.length - 1),
+        last: versions.at(-2) ?? '',
+        allowManual: true,
+      }).sql,
     );
     assert.notEqual(again.status, 0);
     assert.match(again.stderr, /ledger guard/);

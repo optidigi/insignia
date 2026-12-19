@@ -3,7 +3,7 @@
 The [owner's decision](../delivery/shop-erasure-operator-decision.md) authorizes
 implementation and detached synthetic rehearsal. The
 [fixture SQL](../../test-fixtures/shop-erasure-operator/authority.sql)
-overlays the ordinary 87-entry application ledger on PostgreSQL 18 with
+overlays the ordinary 88-entry application ledger on PostgreSQL 18 with
 pg-boss schema 48. It runs outside dbmate and requires the rehearsal's
 SCRAM-authenticated private Unix socket, TCP disabled, and the fixture
 identity `shop_erasure_operator.fixture_version() =

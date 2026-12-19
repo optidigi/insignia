@@ -284,6 +284,7 @@ function workflowSafety(source: string) {
     'node --test scripts/operations/backup-integration.test.mts',
     'node test-fixtures/shop-erasure-operator/rehearse.mts',
     'node --test --test-concurrency=1 test-fixtures/shop-erasure-operator/*.test.mts',
+    'node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/shop-privacy-uninstall-window-rehearsal.test.ts',
     'node --test scripts/database/isolated.test.mts',
   ]) {
     const step = stepsOf(source, 'postgres-tools').steps.find((item) => item.includes(`        run: ${command}\n`));

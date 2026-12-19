@@ -64,7 +64,7 @@ describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 },
   async function fixture(
     order: 'early' | 'callback-first' = 'early',
     graceHours = 49,
-    options: { missingScope?: boolean; leavePredecessorUnqualified?: boolean } = {},
+    options: { missingScope?: boolean; leavePredecessorUnqualified?: boolean; genericUninstalls?: boolean } = {},
   ) {
     const shopId = randomUUID();
     const shopDomain = `synthetic-${shopId}.myshopify.com`;
@@ -131,6 +131,7 @@ describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 },
       .execute((tx) =>
         tenant.createShop(tx, { shopId, shopDomain, shopifyShopId, externalInstallationId: external(1) }),
       );
+    if (options.genericUninstalls) await receive('app/uninstalled');
     if (options.leavePredecessorUnqualified) {
       await db.transaction().execute((tx) => tenant.deactivateCurrent(tx, shopId, '1'));
     } else {
@@ -138,6 +139,7 @@ describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 },
     }
     await reinstall(2);
     const priorProof = order === 'callback-first' ? await uninstall(2) : undefined;
+    if (options.genericUninstalls) await receive('app/uninstalled');
     const earlyRequest = await request();
     const proof = priorProof ?? (await uninstall(2));
     // Age only the synthetic installation window and leave actual collection/provenance unchanged.
@@ -383,6 +385,17 @@ describe.runIf(rehearse)('operator shop erasure admission', { timeout: 60_000 },
     await expect(admit(approval)).rejects.toThrow('unresolved verified transport');
     await f.stage(later.id);
     await expect(admit(approval)).rejects.toThrow('another potentially qualifying shop receipt');
+    await createUninstallPrivacyRepository(db).recoverPending(1000);
+    expect(await snapshot(f)).toMatchObject({ targets: ['1', '2'], decisions: 0 });
+  });
+
+  it('leaves a request inside the five-minute uninstall window to normal recovery', async () => {
+    const f = await fixture('early', 47, { genericUninstalls: true });
+    await ownerPool.query(
+      "UPDATE installation_generations SET deactivated_at=clock_timestamp()-interval '49 hours' WHERE shop_id=$1 AND generation=2",
+      [f.shopId],
+    );
+    await expect(preflight(f)).rejects.toThrow('normal successor collection order qualifies');
     await createUninstallPrivacyRepository(db).recoverPending(1000);
     expect(await snapshot(f)).toMatchObject({ targets: ['1', '2'], decisions: 0 });
   });

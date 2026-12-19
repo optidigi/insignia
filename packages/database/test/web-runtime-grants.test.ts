@@ -456,9 +456,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(87);
+      expect(names).toHaveLength(88);
       expect(names.slice(-30)).toEqual([
-        '20261112000200_signing_scope_function.sql',
         '20261112000300_buyer_visitor_sliding_window.sql',
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
@@ -488,6 +487,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261215000100_outbox_payload_expiry.sql',
         '20261215000200_shop_volume_indexes.sql',
         '20261215000300_shop_credential_storefront_token.sql',
+        '20261218000100_shop_redact_uninstall_window.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
@@ -1416,8 +1416,36 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
           'SELECT * FROM shop_privacy_successor_decisions',
           'INSERT INTO shop_privacy_successor_decisions DEFAULT VALUES',
           "SELECT public.recover_successor_shop_privacy('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000')",
+          "SELECT public.shop_redact_follows_uninstall('00000000-0000-0000-0000-000000000000','00000000-0000-0000-0000-000000000000','missing',2)",
         ])
           await expect(runtime.query(query)).rejects.toMatchObject({ code: '42501' });
+      // Migration 88 counts these rows before it erases a shop. Only the intake's own function may add one.
+      for (const runtime of [web, purchaseWorker, inspectionWorker])
+        for (const query of [
+          'INSERT INTO generic_uninstall_scopes DEFAULT VALUES',
+          'UPDATE generic_uninstall_scopes SET generation_ceiling=generation_ceiling WHERE false',
+          'DELETE FROM generic_uninstall_scopes WHERE false',
+          'TRUNCATE generic_uninstall_scopes CASCADE',
+        ])
+          await expect(runtime.query(query)).rejects.toMatchObject({ code: '42501' });
+      for (const runtime of [purchaseWorker, inspectionWorker])
+        await expect(
+          runtime.query("SELECT public.snapshot_generic_uninstall_scope('00000000-0000-0000-0000-000000000000')"),
+        ).rejects.toMatchObject({ code: '42501' });
+      expect(
+        (
+          await owner.query(`SELECT r.rolname,has_function_privilege(r.oid,f.oid,'EXECUTE') AS snapshot,
+              has_table_privilege(r.oid,t.oid,'INSERT,UPDATE,DELETE,TRUNCATE')
+                OR has_any_column_privilege(r.oid,t.oid,'INSERT,UPDATE') AS writes
+            FROM pg_roles r, pg_class t, pg_proc f
+            WHERE t.oid='public.generic_uninstall_scopes'::regclass
+              AND f.oid='public.snapshot_generic_uninstall_scope(uuid)'::regprocedure
+              AND NOT r.rolsuper AND r.rolname !~ '^pg_' AND r.oid<>t.relowner
+              AND (has_function_privilege(r.oid,f.oid,'EXECUTE')
+                OR has_table_privilege(r.oid,t.oid,'INSERT,UPDATE,DELETE,TRUNCATE')
+                OR has_any_column_privilege(r.oid,t.oid,'INSERT,UPDATE'))`)
+        ).rows,
+      ).toEqual([{ rolname: login, snapshot: true, writes: false }]);
       for (const runtime of [web, purchaseWorker])
         for (const query of [
           'UPDATE uninstall_destinations SET shop_id=shop_id WHERE false',
