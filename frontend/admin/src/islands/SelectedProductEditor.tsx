@@ -38,6 +38,7 @@ import {
   nextUnassignedPhotoGroup,
   placementPhotoPickerReducer,
 } from '../placement/placement-photo-assignment.mts';
+import { photoLoadReducer } from '../placement/placement-photo-load.mts';
 import type { PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import PlacementSetupCopyDialog from '../placement/placement-setup-copy-dialog.tsx';
 import PlacementSizeSettings from '../placement/placement-size-settings.tsx';
@@ -405,46 +406,21 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [activePhotoGroup, setActivePhotoGroupState] = useState<string | null>(initialEditorSelection.appearanceKey);
   selections.current.set(product, { viewId, selectedId, appearanceKey: activePhotoGroup });
   const [alignmentFocusRequested, setAlignmentFocusRequested] = useState(false);
-  const [failedPhotoUrls, setFailedPhotoUrls] = useState<string[]>([]);
-  const [readyPhotoUrls, setReadyPhotoUrls] = useState<string[]>([]);
-  const [photoRetryRevisions, setPhotoRetryRevisions] = useState<Record<string, number>>({});
-  const [pendingPhotoUrls, setPendingPhotoUrls] = useState<string[]>([]);
-  function retryPhoto(url: string) {
-    setPendingPhotoUrls((current) => (current.includes(url) ? current : [...current, url]));
-    setReadyPhotoUrls((current) => current.filter((item) => item !== url));
-    setPhotoRetryRevisions((current) => ({ ...current, [url]: (current[url] ?? 0) + 1 }));
-  }
+  const [photoLoads, dispatchPhotoLoad] = useReducer(photoLoadReducer, {});
   function photoLoadStatus(url: string, failed: boolean, source: 'thumbnail' | 'canvas' = 'thumbnail') {
     if (!failed && source === 'thumbnail' && url === canvasView?.imageUrl) return;
-    setPendingPhotoUrls((current) => (current.includes(url) ? current.filter((item) => item !== url) : current));
-    setFailedPhotoUrls((current) =>
-      failed
-        ? current.includes(url)
-          ? current
-          : [...current, url]
-        : current.includes(url)
-          ? current.filter((item) => item !== url)
-          : current,
-    );
-    setReadyPhotoUrls((current) =>
-      failed
-        ? current.includes(url)
-          ? current.filter((value) => value !== url)
-          : current
-        : current.includes(url)
-          ? current
-          : [...current, url],
-    );
+    dispatchPhotoLoad({ type: failed ? 'failed' : 'ready', url });
   }
   function imageLoadIssues(candidate: PlacementProduct): PlacementPublicationIssue[] {
     return getVariantPhotoGroups(candidate).flatMap((group) =>
       candidate.views.flatMap((item) => {
         const resolved = resolveVariantPhotoView(candidate, item.id, group.key);
-        return failedPhotoUrls.includes(resolved.view.imageUrl) || pendingPhotoUrls.includes(resolved.view.imageUrl)
+        const status = photoLoads[resolved.view.imageUrl]?.status;
+        return status === 'failed' || status === 'retrying'
           ? [
               {
                 key: `variantPhotos.${item.id}.${group.key}.load`,
-                reason: pendingPhotoUrls.includes(resolved.view.imageUrl) ? 'image-loading' : 'image-unavailable',
+                reason: status === 'retrying' ? 'image-loading' : 'image-unavailable',
                 viewId: item.id,
                 groupKey: group.key,
               },
@@ -476,6 +452,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const activePhoto = photoGroups.find((group) => group.key === activePhotoGroup);
   const photoView = view ? resolveVariantPhotoView(product, view.id, activePhoto?.key) : null;
   const canvasView = photoView?.view ?? view;
+  const canvasPhotoLoad = canvasView && photoLoads[canvasView.imageUrl];
+  const canvasPhotoReady = canvasPhotoLoad?.status === 'ready';
   const photoAssignment = product.variantPhotos?.assignments.find(
     (item) => item.viewId === view?.id && item.groupKey === activePhoto?.key,
   );
@@ -574,12 +552,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     writeEditorSelection();
   }, [photoGroupSignature, selectionStorageKey]);
   useEffect(() => {
-    if (!alignmentFocusRequested || !canvasView || !readyPhotoUrls.includes(canvasView.imageUrl)) return;
+    if (!alignmentFocusRequested || !canvasPhotoReady) return;
     requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-confirm-variant-alignment]')?.focus({ preventScroll: true });
       setAlignmentFocusRequested(false);
     });
-  }, [alignmentFocusRequested, canvasView?.imageUrl, readyPhotoUrls]);
+  }, [alignmentFocusRequested, canvasView?.imageUrl, canvasPhotoReady]);
   function choosePhotoGroup(key: string | null) {
     if (!prepareSelectionChange()) return;
     setAlignmentFocusRequested(false);
@@ -2657,7 +2635,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   </s-text>
                   <s-button
                     data-confirm-variant-alignment
-                    disabled={!canvasView || !readyPhotoUrls.includes(canvasView.imageUrl)}
+                    disabled={!canvasPhotoReady}
                     onClick={() => {
                       setProduct((current) => confirmVariantPhotoAlignment(current, view.id, activePhoto.key));
                       requestAnimationFrame(() =>
@@ -2672,7 +2650,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             )}
             {view && canvasView?.imageUrl ? (
               <PlacementCanvas
-                key={`${canvasView.imageUrl}:${photoRetryRevisions[canvasView.imageUrl] ?? 0}`}
+                key={`${canvasView.imageUrl}:${canvasPhotoLoad?.retries ?? 0}`}
                 view={canvasView}
                 onImageStatus={(status) => {
                   if (status === 'ready' || status === 'image-error')
@@ -3271,10 +3249,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       onChange={setProduct}
                       onChooseImage={openVariantImagePicker}
                       onImageStatus={photoLoadStatus}
-                      failedImageUrls={failedPhotoUrls}
-                      pendingImageUrls={pendingPhotoUrls}
-                      imageRetryRevisions={photoRetryRevisions}
-                      onRetryImage={retryPhoto}
+                      imageLoads={photoLoads}
+                      onRetryImage={(url) => dispatchPhotoLoad({ type: 'retrying', url })}
                       onReviewAlignment={(key) => {
                         choosePhotoGroup(key);
                         if (matchMedia('(max-width: 800px)').matches) {
