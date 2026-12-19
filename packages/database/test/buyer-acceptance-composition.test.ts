@@ -194,6 +194,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             authorizationEpoch: scope.authorizationEpoch,
             externalInstallationId: 'synthetic-installation',
           },
+          releaseProfile: PRODUCTION.name,
           isCurrent: async () => {},
           deadline: () => Date.now() + 10000,
           collector: {
