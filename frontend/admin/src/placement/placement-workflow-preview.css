@@ -945,10 +945,6 @@
   .placement-workflow .placement-canvas {
     min-height: 120px;
   }
-  .placement-workflow .placement-canvas-caption {
-    padding: 0 16px 8px;
-    font-size: 11px;
-  }
   .placement-workflow .placement-toolbar-caption {
     max-width: 22ch;
   }
