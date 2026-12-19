@@ -856,7 +856,6 @@
     "unnamedPlacement": "Unbenannte Veredelungsposition",
     "variantGroupFallback": "Produktbildgruppe",
     "notices": {
-      "invalidMethodReturn": "Diese Veredelungsposition ist nicht mehr verfügbar. Wählen Sie eine Position aus, um fortzufahren.",
       "imageAssigned": "Bild zugewiesen.",
       "imageChanged": "Bild geändert. Prüfen Sie die Ausrichtung der Veredelungspositionen in dieser Ansicht.",
       "areasOutsideImage": "Motiv- und Bewegungsbereiche müssen innerhalb dieses Bildes liegen.",

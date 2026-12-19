@@ -1,8 +1,7 @@
 import { loadLegacyDemoCatalog } from './legacy-demo-catalog.mts';
-import { cellKey, formatPrice, parsePrice } from '../../../src/methods/method-workflow-prices.mts';
+import { cellKey, parsePrice } from '../../../src/methods/method-workflow-prices.mts';
 
-export type { PriceResult } from '../../../src/methods/method-workflow-prices.mts';
-export { cellKey, formatPrice, parsePrice };
+export { cellKey, parsePrice };
 
 export type DemoMethod = { id: string; name: string; explanation: string };
 type DemoSize = { id: string; label: string };

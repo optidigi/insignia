@@ -7,13 +7,6 @@ import {
   type VariantPhotoGroup,
 } from '@insignia/contracts';
 
-export {
-  type VariantPhotoAssignment,
-  type VariantPhotoSetup,
-  validateVariantPhotoReferences,
-  variantPhotoSetupSchema,
-} from '@insignia/contracts';
-
 import type { PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
 
 const variantPhotoDiagnostics = {
@@ -80,7 +73,6 @@ export function getRegroupedVariantPhotoGroupKey(
   );
 }
 
-export type { ResolvedVariantPhotoView } from '@insignia/contracts';
 export function resolveVariantPhotoView(product: PlacementProduct, viewId: string, groupKey?: string) {
   if (!product.views.some((view) => view.id === viewId)) throw new VariantPhotoError('view-required');
   return resolveSharedVariantPhotoView(product, viewId, groupKey);

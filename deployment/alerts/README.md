@@ -203,12 +203,12 @@ custody and the actual independent destination before admission.
 
 **Owner-run backups (external marker).** When backups are run by the owner's own tooling instead
 of Insignia's backup store (owner decision 16 Nov 2026: one backup job for all apps, Insignia's data
-in `/srv/data/saas/insignia` since deploy AC, 18 Nov 2026; `/srv/insignia` before), configure the snapshot with
+in `/srv/data/insignia/prod`), configure the snapshot with
 `"backupSource": {"kind": "external-marker", "markerFile": "/run/insignia/backup-marker/insignia-backup.json"}`
 and **omit** `backupStore`, `replicaRequired`, `replicaJournalDirectory` and `replicaRemoteIdentity`
 (mixing them is refused at startup); see
 [heartbeat-snapshot.external-marker.example.json](heartbeat-snapshot.external-marker.example.json).
-The owner's backup job, **only after a backup of `/srv/data/saas/insignia` completed and was verified**,
+The owner's backup job, **only after a backup of `/srv/data/insignia/prod` completed and was verified**,
 atomically replaces the marker (write a temporary file in the same directory, then rename) with exactly:
 
 ```json
@@ -216,7 +216,7 @@ atomically replaces the marker (write a temporary file in the same directory, th
 ```
 
 On production the marker's host path is
-`/srv/data/saas/insignia/monitor/backup-marker/insignia-backup.json` (the snapshot service in
+`/srv/data/insignia/prod/monitor/backup-marker/insignia-backup.json` (the snapshot service in
 [the production stack](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) mounts that directory read-only).
 `completedAt` is that backup's completion time in Unix milliseconds; `target` is a short label
 (1–64 of `A–Z a–z 0–9 . _ -`). The marker is a regular file (no symlink), owned by UID 1000,

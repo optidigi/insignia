@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ARTWORK_MAX_BYTES } from './artwork-file.js';
 import { MerchantPresentationSchema } from './merchant-draft.js';
 
 const id = z.string().min(1).max(128);
@@ -135,11 +136,7 @@ export const PurchaseReconcileSchema = z.strictObject({});
 
 export const PurchaseOriginalDownloadSchema = PurchasePrivateUrlSchema.extend({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  byteLength: z
-    .number()
-    .int()
-    .positive()
-    .max(5 * 1024 * 1024),
+  byteLength: z.number().int().positive().max(ARTWORK_MAX_BYTES),
   contentType: z.enum(['image/png', 'image/jpeg', 'image/svg+xml']),
 });
 export const PurchaseListQuerySchema = z

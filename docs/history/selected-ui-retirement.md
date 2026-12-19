@@ -1,5 +1,7 @@
 # Selected UI retirement
 
+**Historical record** (moved from `docs/architecture` on 19 December 2026). Current source owners are in the [frontend guide](../../frontend/README.md).
+
 7 November 2026. The owner authorized removal after native replacement qualification (§16 of the implementation plan). [PR240 activation evidence](../delivery/evidence/technical-merchant-completion/native-cart-activation-2026-11-07.json) records the live selected Designer, exact quote, automatic Shopify cart navigation and restored design. The earlier single paid test order#1005 remains the order/history proof; no second checkout was performed.
 
 ## Source changes

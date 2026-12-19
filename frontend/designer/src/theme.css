@@ -29,7 +29,6 @@
   --surface-badge: #f0f3f7;
   --surface-disabled: #f0f2f5;
   --surface-tabs: #eaeef2;
-  --surface-lab: #edf2f7;
   --surface-tabs-hover: #e0e6ee;
   --surface-selected: #eff6ff;
   --surface-hotspot: #eff6ffdd;
@@ -43,7 +42,6 @@
   --border-control: #dce2ea;
   --border-input: #838d9c;
   --border-action: #d4dbe5;
-  --border-lab: #cbd5e1;
   --border-subtle: #edf0f3;
   --border-card-detail: #edf0f4;
   --border-control-hover: #838d9c;
@@ -90,7 +88,6 @@
   --surface-badge: #303030;
   --surface-disabled: #292929;
   --surface-tabs: #262626;
-  --surface-lab: #262626;
   --surface-tabs-hover: #343434;
   --surface-selected: #323232;
   --surface-hotspot: #323232;
@@ -117,7 +114,6 @@
   --border-control: #565656;
   --border-input: #737373;
   --border-action: #565656;
-  --border-lab: #565656;
   --border-subtle: #333333;
   --border-card-detail: #373737;
   --border-control-hover: #7a7a7a;

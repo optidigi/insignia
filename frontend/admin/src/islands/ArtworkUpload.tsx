@@ -1,4 +1,9 @@
-import { ARTWORK_UPLOAD_ACCEPT } from '@insignia/contracts';
+import {
+  ARTWORK_MAX_EDGE_PX,
+  ARTWORK_MAX_MEGAPIXELS,
+  ARTWORK_MAX_MIB,
+  ARTWORK_UPLOAD_ACCEPT,
+} from '@insignia/contracts';
 import type { Ref } from 'preact';
 import AdminSkeleton from '../components/AdminSkeleton';
 import PrivatePreviewImage from '../components/PrivatePreviewImage';
@@ -12,7 +17,7 @@ type Props = Omit<ArtworkUploadStateProps, 'api'> & {
   allowOriginalDownload?: boolean;
   focusRef?: Ref<HTMLElement>;
 };
-/** Merchant upload controls use Polaris; the storefront has its own uploader in apps/web. */
+/** Merchant upload controls in Polaris, over the upload client the storefront also uses. */
 export default function ArtworkUpload({
   disabled = false,
   api = authenticatedJson,
@@ -37,9 +42,11 @@ export default function ArtworkUpload({
   const noticeCopy = (() => {
     switch (notice.kind) {
       case 'requirements':
-        return t('artwork:upload.requirement');
+        return t('artwork:upload.requirement', { maxSizeMb: ARTWORK_MAX_MIB });
       case 'file-rejected':
-        return notice.reason === 'format' ? t('artwork:upload.invalidFormat') : t('artwork:upload.tooLarge');
+        return notice.reason === 'format'
+          ? t('artwork:upload.invalidFormat')
+          : t('artwork:upload.tooLarge', { maxSizeMb: ARTWORK_MAX_MIB });
       case 'progress':
         return notice.stage === 'allocating'
           ? t('artwork:upload.progress.allocating')
@@ -60,6 +67,13 @@ export default function ArtworkUpload({
         return t('artwork:upload.expired');
       case 'inspection-rejected':
         return t('artwork:upload.inspectionRejected');
+      case 'dimensions-too-large':
+        return t('artwork:upload.dimensionsTooLarge', {
+          maxEdgePx: ARTWORK_MAX_EDGE_PX,
+          maxMegapixels: ARTWORK_MAX_MEGAPIXELS,
+        });
+      case 'too-large-to-process':
+        return t('artwork:upload.tooLargeToProcess');
       case 'processing-timeout':
         return t('artwork:upload.processingTimeout');
       case 'upload-failed':

@@ -47,10 +47,6 @@
   min-inline-size: 0;
 }
 
-.translations-category-heading {
-  min-inline-size: 0;
-}
-
 .translations-languages {
   display: grid;
   align-content: start;
@@ -117,13 +113,6 @@
 .translations-editor-heading {
   margin-block: 0 12px;
   overflow-wrap: anywhere;
-}
-
-.translations-editor-search {
-  display: block;
-  inline-size: 100%;
-  min-inline-size: 0;
-  margin-block-end: 12px;
 }
 
 .translations-editor-main > s-search-field {

@@ -126,6 +126,7 @@ export interface AdminMessageTable {
   'artwork:upload.actions.prepareDownload': object;
   'artwork:upload.actions.retryPreview': object;
   'artwork:upload.actions.retryUploaded': object;
+  'artwork:upload.dimensionsTooLarge': { maxEdgePx: number; maxMegapixels: number };
   'artwork:upload.downloadFailed': object;
   'artwork:upload.downloadPrepared': object;
   'artwork:upload.expired': object;
@@ -138,9 +139,10 @@ export interface AdminMessageTable {
   'artwork:upload.progress.processing': object;
   'artwork:upload.progress.uploading': object;
   'artwork:upload.region': object;
-  'artwork:upload.requirement': object;
+  'artwork:upload.requirement': { maxSizeMb: number };
   'artwork:upload.resumeFailed': object;
-  'artwork:upload.tooLarge': object;
+  'artwork:upload.tooLarge': { maxSizeMb: number };
+  'artwork:upload.tooLargeToProcess': object;
   'artwork:upload.uploadFailed': object;
   'artwork:upload.verified': { expiry: string };
   'artwork:upload.verifiedPreviewAlt': object;
@@ -971,7 +973,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.notices.geometryInputRequired': object;
   'editor:placementWorkflowPreview.notices.imageAssigned': object;
   'editor:placementWorkflowPreview.notices.imageChanged': object;
-  'editor:placementWorkflowPreview.notices.invalidMethodReturn': object;
   'editor:placementWorkflowPreview.notices.invalidSetup': object;
   'editor:placementWorkflowPreview.notices.movementEditBeforePreview': object;
   'editor:placementWorkflowPreview.notices.movementEditBeforePublish': object;

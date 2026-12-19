@@ -1,6 +1,6 @@
 # pg-boss schema 48 upgrade and recovery
 
-**Historical.** This is the record of the 26 November 2026 upgrade from schema 43 to 48. With pg-boss 12.42.1 (schema 49), `install-queue.mts` no longer has `--upgrade-from-43`. The current procedure is [Upgrade the queue schema from 48 to 49](README.md#upgrade-the-queue-schema-from-48-to-49).
+**Historical.** This is the record of the 26 November 2026 upgrade from schema 43 to 48. With pg-boss 12.42.1 (schema 49), `install-queue.mts` no longer has `--upgrade-from-43`. The current procedure is [Upgrade the queue schema from 48 to 49](../../deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
 
 Issue [#670](https://github.com/Optidigi/insignia/issues/670) tracks the owner-approved queue migration.
 The candidate upgrades schema 43 (pg-boss 12.35.1) directly to schema 48 (first 12.40.0, now pinned at 12.41.0). The application
@@ -33,7 +33,7 @@ is disabled. Queue pause authority stays with the owner.
 
 1. Retain the exact schema-43 web and worker images, matching operations bundle, private settings and
    role definitions. Build and qualify the matched schema-48 artifacts from the candidate. Follow the
-   [bounded deployment and recovery sequence](README.md#bounded-deployment-and-recovery-sequence).
+   [bounded deployment and recovery sequence](../../deployment/m5-runtime/README.md#bounded-deployment-and-recovery-sequence).
 2. Hold public ingress and prevent automatic restarts of the old web, worker and any other queue
    clients. Stop those processes and quiesce the other database writers, including the inspector or
    verifier if they can write. A schema-43 client that already started can still process jobs after

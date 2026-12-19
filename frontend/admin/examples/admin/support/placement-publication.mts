@@ -10,7 +10,6 @@ import {
 } from './placement-preview-storage.mts';
 import { placementProductSchema, type PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 import { placementPublicationIssues, type PlacementPublishResult } from '../../../src/islands/selected-product-publication.ts';
-export { placementPublicationIssues, type PlacementPublicationIssue, type PlacementPublicationReason } from '../../../src/islands/selected-product-publication.ts';
 /** The local preview reports the same outcomes as the editor's production publication port. */
 export type PublishPlacementPreviewResult = PlacementPublishResult;
 

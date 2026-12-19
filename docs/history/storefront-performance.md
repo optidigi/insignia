@@ -1,5 +1,7 @@
 # Selected UI performance
 
+**Historical record** (moved from `docs/architecture` on 19 December 2026). Measurements and reasoning of 8 November; requirements are in the [specification](../architecture/implementation-plan.md).
+
 The 8 November implementation preserves the PR223 presentation and reducer-owned workflows while moving avoidable work out of customer interactions. The [state audit](selected-ui-state-audit.md) maps storefront and merchant states, effects and motion to `d490e4d0e285b7b5be50da52cdf97474ff4a0e0f`. [Current delivery state](../delivery/state.md) distinguishes implementation, deployment and native qualification.
 
 ## Measured starting point
@@ -31,7 +33,7 @@ The first performance rollout is active on the fully configured T-shirt. Prepare
 
 The same21,882-byte PNG still needed6575–6867ms. Native correlation separates3213ms of queue/storage processing after completion from1334ms of polling lateness, plus preview delivery. Representative original/preview reads measured336ms/271ms; they do not retroactively split every pipeline phase. The follow-up source overlaps only each independent immutable write/readback pair and drains both before releasing custody. Early status polling is500ms for six seconds of accumulated pauses, then2seconds; request time is additional and the existing240-second pause budget remains. The qualified follow-up above now records native improvement; these earlier observations explain the change.
 
-A delayed Add took8959ms after the user waited87.576seconds beyond Review readiness, so its30-second proof had expired. A distinct immediate Add using artwork-later took4289ms. These are not identical uploaded-artwork benchmarks. Release collection still occupies several seconds. Under the [10 November owner decisions](implementation-plan.md#84-acceptance-and-cart-application), proposals no longer verify release evidence, a bounded background refresh keeps the 30-second record warm while buyers are active, and acceptance applies its unchanged freshness at signing. The full presentation preflight remains necessary for prices, wording and explicit publication-drift recovery.
+A delayed Add took8959ms after the user waited87.576seconds beyond Review readiness, so its30-second proof had expired. A distinct immediate Add using artwork-later took4289ms. These are not identical uploaded-artwork benchmarks. Release collection still occupies several seconds. Under the [10 November owner decisions](../architecture/implementation-plan.md#84-acceptance-and-cart-application), proposals no longer verify release evidence, a bounded background refresh keeps the 30-second record warm while buyers are active, and acceptance applies its unchanged freshness at signing. The full presentation preflight remains necessary for prices, wording and explicit publication-drift recovery.
 
 ## Implementation
 

@@ -16,7 +16,7 @@ export function parseArtworkFilter(value: string | null): ArtworkFilter {
  * longer collect artwork. The read model omits a design whose detail is not readable, and marks the order
  * ERASED (or keeps its lock) when that happened; the list query's `unavailable` filter uses the same rule.
  */
-export function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
+function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
   return (
     purchase.lines.length > 0 &&
     !purchase.groups.some((group) => Date.parse(group.payloadExpiresAt) > now) &&

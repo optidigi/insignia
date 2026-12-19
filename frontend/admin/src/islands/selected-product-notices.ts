@@ -15,7 +15,6 @@ export type PlacementNotice =
   | {
       kind: 'message';
       reason:
-        | 'invalid-method-return'
         | 'image-assigned'
         | 'image-changed'
         | 'areas-outside-image'
@@ -214,8 +213,6 @@ export function placementNoticeText(
       : t('editor:placementWorkflowPreview.notices.placementRemoved');
   if (notice.kind !== 'message') return '';
   switch (notice.reason) {
-    case 'invalid-method-return':
-      return t('editor:placementWorkflowPreview.notices.invalidMethodReturn');
     case 'image-assigned':
       return t('editor:placementWorkflowPreview.notices.imageAssigned');
     case 'image-changed':

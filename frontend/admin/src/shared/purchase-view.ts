@@ -1,4 +1,3 @@
-export type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
 export function orderCalendarDay(instant: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA-u-ca-iso8601-nu-latn', {
     timeZone,

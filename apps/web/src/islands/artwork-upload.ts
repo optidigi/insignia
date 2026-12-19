@@ -1,4 +1,4 @@
-import { artworkUploadMime } from '@insignia/contracts';
+import { ARTWORK_MAX_BYTES, artworkUploadMime } from '@insignia/contracts';
 
 export type ArtworkPreview = {
   assetId: string;
@@ -7,22 +7,46 @@ export type ArtworkPreview = {
   expiresAt: string;
   assetExpiresAt: string;
 };
-type ArtworkSelection = Pick<ArtworkPreview, 'assetId' | 'assetExpiresAt'>;
+export type ArtworkSelection = Pick<ArtworkPreview, 'assetId' | 'assetExpiresAt'>;
 export type JsonApi = (path: string, init?: RequestInit) => Promise<unknown>;
-function object(value: unknown, message: string): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(message);
+export type ArtworkUploadProgress = 'allocating' | 'uploading' | 'processing';
+/** The inspector's reasons someone can act on, under the server's own names; every other one is `inspection-rejected`. */
+const REJECTION_REASONS = ['DIMENSIONS_TOO_LARGE', 'TOO_LARGE_TO_PROCESS'] as const;
+export type ArtworkUploadErrorReason =
+  | (typeof REJECTION_REASONS)[number]
+  | 'invalid-response'
+  | 'expired'
+  | 'inspection-rejected'
+  | 'processing-timeout'
+  | 'file-format-rejected'
+  | 'file-size-rejected'
+  | 'upload-failed';
+export class ArtworkUploadError extends Error {
+  readonly reason: ArtworkUploadErrorReason;
+  readonly status?: number;
+
+  constructor(reason: ArtworkUploadErrorReason, status?: number) {
+    super(reason);
+    this.reason = reason;
+    this.status = status;
+  }
+}
+function invalidResponse(): ArtworkUploadError {
+  return new ArtworkUploadError('invalid-response');
+}
+function object(value: unknown): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw invalidResponse();
   return Object.fromEntries(Object.entries(value));
 }
 function statusResponse(value: unknown) {
-  const status = object(value, 'Invalid artwork status');
-  if (typeof status.state !== 'string') throw new Error('Invalid artwork status');
+  const status = object(value);
+  if (typeof status.state !== 'string') throw invalidResponse();
   return { state: status.state, expiresAt: status.expiresAt, rejection: status.rejection, preview: status.preview };
 }
 function admissionResponse(value: unknown) {
-  const invalid = 'Invalid private upload';
-  const admission = object(value, invalid);
-  const upload = object(admission.upload, invalid);
-  const headers = object(upload.headers, invalid);
+  const admission = object(value);
+  const upload = object(admission.upload);
+  const headers = object(upload.headers);
   if (
     typeof admission.assetId !== 'string' ||
     !admission.assetId ||
@@ -31,12 +55,12 @@ function admissionResponse(value: unknown) {
     Date.parse(admission.expiresAt) <= Date.now() ||
     typeof upload.url !== 'string'
   )
-    throw new Error(invalid);
+    throw invalidResponse();
   const url = new URL(upload.url);
-  if (url.protocol !== 'https:') throw new Error(invalid);
+  if (url.protocol !== 'https:') throw invalidResponse();
   const entries: [string, string][] = [];
   for (const [name, value] of Object.entries(headers)) {
-    if (typeof value !== 'string') throw new Error(invalid);
+    if (typeof value !== 'string') throw invalidResponse();
     entries.push([name, value]);
   }
   return {
@@ -45,9 +69,13 @@ function admissionResponse(value: unknown) {
     upload: { url: upload.url, headers: Object.fromEntries(entries) },
   };
 }
+/** The one browser upload client: the buyer's Designer, the post-order upload page and the merchant's order page use it. */
 export function createArtworkUpload(input: {
   api: JsonApi;
+  /** Ask for the preview together with the status. Only the buyer routes answer it. */
   includeStatusPreview?: boolean;
+  /** Storage has the file: from here `resume` can finish the upload without sending it again. */
+  onPending?: (asset: ArtworkSelection) => void;
   put?: typeof fetch;
   pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }) {
@@ -68,14 +96,14 @@ export function createArtworkUpload(input: {
         if (signal?.aborted) abort();
       }));
   function parsePreview(value: unknown, assetId: string, assetExpiresAt: string): ArtworkPreview {
-    const preview = object(value, 'Invalid artwork preview');
+    const preview = object(value);
     if (
       typeof preview.url !== 'string' ||
       typeof preview.width !== 'number' ||
       typeof preview.height !== 'number' ||
       typeof preview.expiresAt !== 'string'
     )
-      throw new Error('Invalid artwork preview');
+      throw invalidResponse();
     const url = new URL(preview.url);
     if (
       url.protocol !== 'https:' ||
@@ -88,7 +116,7 @@ export function createArtworkUpload(input: {
       !Number.isFinite(Date.parse(assetExpiresAt)) ||
       Date.parse(assetExpiresAt) <= Date.now()
     )
-      throw new Error('Invalid artwork preview');
+      throw invalidResponse();
     return {
       assetId,
       url: url.href,
@@ -104,7 +132,7 @@ export function createArtworkUpload(input: {
   }
   async function awaitPending(
     asset: ArtworkSelection,
-    onState: (state: string) => void,
+    onState: (state: ArtworkUploadProgress) => void,
     signal?: AbortSignal,
   ): Promise<ArtworkPreview> {
     let completionAttempted = false;
@@ -112,26 +140,22 @@ export function createArtworkUpload(input: {
     const statusPath = `/api/artwork/${asset.assetId}/status${input.includeStatusPreview ? '?includePreview=1' : ''}`;
     while (waitedMs < 240000) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (Date.parse(asset.assetExpiresAt) <= Date.now())
-        throw Object.assign(new Error('Artwork expired. Upload it again.'), { status: 410 });
+      if (Date.parse(asset.assetExpiresAt) <= Date.now()) throw new ArtworkUploadError('expired', 410);
       const status = statusResponse(await input.api(statusPath, { signal }));
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       if (status.state === 'REJECTED')
-        throw Object.assign(
-          new Error('Artwork was rejected by inspection. Choose a supported, static image.'),
-          // Only the reasons the buyer can act on cross; any other rejection stays the generic 422.
-          status.rejection === 'DIMENSIONS_TOO_LARGE' || status.rejection === 'TOO_LARGE_TO_PROCESS'
-            ? { status: 422, reason: status.rejection }
-            : { status: 422 },
+        throw new ArtworkUploadError(
+          REJECTION_REASONS.find((reason) => reason === status.rejection) ?? 'inspection-rejected',
+          422,
         );
       if (
         status.state === 'DELETED' ||
         status.state === 'DELETING' ||
         (typeof status.expiresAt === 'string' && Date.parse(status.expiresAt) <= Date.now())
       )
-        throw Object.assign(new Error('Artwork expired. Upload it again.'), { status: 410 });
+        throw new ArtworkUploadError('expired', 410);
       if (typeof status.expiresAt !== 'string' || !Number.isFinite(Date.parse(status.expiresAt)))
-        throw new Error('Invalid artwork status');
+        throw invalidResponse();
       if (status.state === 'USABLE') {
         if (input.includeStatusPreview && status.preview !== undefined) {
           try {
@@ -142,8 +166,7 @@ export function createArtworkUpload(input: {
         }
         return readPreview(asset.assetId, status.expiresAt, signal);
       }
-      if (!['UPLOADING', 'QUEUED', 'INSPECTING', 'PROMOTING'].includes(status.state))
-        throw new Error('Invalid artwork status');
+      if (!['UPLOADING', 'QUEUED', 'INSPECTING', 'PROMOTING'].includes(status.state)) throw invalidResponse();
       if (status.state === 'UPLOADING' && !completionAttempted) {
         completionAttempted = true;
         await input.api(`/api/artwork/${asset.assetId}/complete`, {
@@ -153,20 +176,20 @@ export function createArtworkUpload(input: {
           signal,
         });
       }
-      onState('Processing artwork');
+      onState('processing');
       // Typical verified uploads finish within this short window. Keep discovery
       // latency bounded without turning a slow inspection into sustained fast polling.
       const waitMs = Math.min(waitedMs < 6000 ? 500 : 2000, 240000 - waitedMs);
       await pause(waitMs, signal);
       waitedMs += waitMs;
     }
-    throw new Error('Artwork is still processing. Try again later.');
+    throw new ArtworkUploadError('processing-timeout');
   }
   return {
+    resume: awaitPending,
     async renew(asset: ArtworkPreview, signal?: AbortSignal): Promise<ArtworkPreview> {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (Date.parse(asset.assetExpiresAt) <= Date.now())
-        throw Object.assign(new Error('Artwork expired. Upload it again.'), { status: 410 });
+      if (Date.parse(asset.assetExpiresAt) <= Date.now()) throw new ArtworkUploadError('expired', 410);
       const status = statusResponse(await input.api(`/api/artwork/${asset.assetId}/status`, { signal }));
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       if (
@@ -175,15 +198,19 @@ export function createArtworkUpload(input: {
         !Number.isFinite(Date.parse(status.expiresAt)) ||
         Date.parse(status.expiresAt) <= Date.now()
       )
-        throw Object.assign(new Error('Artwork is no longer usable. Upload it again.'), { status: 410 });
+        throw new ArtworkUploadError('expired', 410);
       return readPreview(asset.assetId, status.expiresAt, signal);
     },
-    async upload(file: File, onState: (state: string) => void, signal?: AbortSignal): Promise<ArtworkPreview> {
+    async upload(
+      file: File,
+      onState: (state: ArtworkUploadProgress) => void,
+      signal?: AbortSignal,
+    ): Promise<ArtworkPreview> {
       const contentType = artworkUploadMime(file);
-      if (!contentType || file.size < 1 || file.size > 5 * 1024 * 1024)
-        throw new Error('Choose an SVG, PNG or JPEG up to 5 MiB.');
+      if (!contentType) throw new ArtworkUploadError('file-format-rejected');
+      if (file.size < 1 || file.size > ARTWORK_MAX_BYTES) throw new ArtworkUploadError('file-size-rejected');
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      onState('Allocating private upload');
+      onState('allocating');
       const admitted = admissionResponse(
         await input.api('/api/artwork', {
           method: 'POST',
@@ -192,7 +219,7 @@ export function createArtworkUpload(input: {
           signal,
         }),
       );
-      onState('Uploading');
+      onState('uploading');
       const deadline = AbortSignal.timeout(30_000);
       const uploadSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
       // The storage request carries only its signed headers, never the Admin bearer or cookies.
@@ -204,16 +231,18 @@ export function createArtworkUpload(input: {
         redirect: 'error',
         signal: uploadSignal,
       });
-      if (!response.ok) throw new Error('Private upload failed. Choose the file again to start a new upload.');
+      if (!response.ok) throw new ArtworkUploadError('upload-failed');
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      onState('Processing artwork');
+      const asset = { assetId: admitted.assetId, assetExpiresAt: admitted.expiresAt };
+      input.onPending?.(asset);
+      onState('processing');
       await input.api(`/api/artwork/${admitted.assetId}/complete`, {
         method: 'POST',
         // Empty JSON API requests must not be classified as form submissions behind HTTPS proxies.
         headers: { 'Content-Type': 'application/json' },
         signal,
       });
-      return awaitPending({ assetId: admitted.assetId, assetExpiresAt: admitted.expiresAt }, onState, signal);
+      return awaitPending(asset, onState, signal);
     },
   };
 }

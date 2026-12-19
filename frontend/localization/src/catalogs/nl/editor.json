@@ -146,7 +146,6 @@
     "unnamedPlacement": "Naamloze decoratieplek",
     "variantGroupFallback": "productafbeeldingsgroep",
     "notices": {
-      "invalidMethodReturn": "Deze decoratieplek is niet meer beschikbaar. Kies een decoratieplek om verder te gaan.",
       "imageAssigned": "Afbeelding toegewezen.",
       "imageChanged": "Afbeelding gewijzigd. Controleer de uitlijning van decoratieplekken in dit aanzicht.",
       "areasOutsideImage": "Houd de ontwerp- en bewegingsgebieden binnen deze afbeelding.",

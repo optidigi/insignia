@@ -55,7 +55,7 @@ test('malformed admission never dispatches private bytes or a completion command
     });
     await assert.rejects(
       flow.upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {}),
-      /Invalid private upload/,
+      { reason: 'invalid-response' },
     );
     assert.equal(puts, 0);
     assert.equal(completions, 0);
@@ -115,12 +115,12 @@ test('oversize, inspection rejection and cancelled uploads never expose a previe
   });
   await assert.rejects(
     flow.upload(new File([new Uint8Array(5242881)], 'huge.png', { type: 'image/png' }), () => {}),
-    /5 MiB/,
+    { reason: 'file-size-rejected' },
   );
   assert.equal(calls, 0);
   await assert.rejects(
     flow.upload(new File(['abc'], 'image.png', { type: 'image/png' }), () => {}),
-    /rejected/,
+    { reason: 'inspection-rejected', status: 422 },
   );
   const controller = new AbortController();
   controller.abort();
@@ -132,7 +132,7 @@ test('oversize, inspection rejection and cancelled uploads never expose a previe
   assert.equal(calls, prior);
 });
 
-test('a pixel-limit or memory-limit rejection carries its reason to the caller; other rejections do not', async () => {
+test('a pixel-limit or memory-limit rejection carries its reason to the caller; other rejections stay generic', async () => {
   const flow = (status: Record<string, unknown>) =>
     createArtworkUpload({
       api: async (path) =>
@@ -155,11 +155,7 @@ test('a pixel-limit or memory-limit rejection carries its reason to the caller; 
   for (const rejection of ['INSPECTION_REJECTED', 'UPLOAD_MISSING', null, 7, undefined])
     await assert.rejects(
       flow({ rejection }).upload(file(), () => {}),
-      (error: Record<string, unknown>) => {
-        assert.equal(error.status, 422);
-        assert.equal('reason' in error, false);
-        return true;
-      },
+      { status: 422, reason: 'inspection-rejected' },
     );
 });
 
@@ -441,7 +437,7 @@ test('faster polling retains the complete processing wait budget and cancellatio
       },
     },
   );
-  await assert.rejects(slow, /still processing/);
+  await assert.rejects(slow, { reason: 'processing-timeout' });
   assert.equal(waited, 240000);
   assert.ok(totalReads <= 129, 'The fast window must not become sustained high-frequency polling');
   const controller = new AbortController();
@@ -482,7 +478,7 @@ test('files with an empty or alias browser type declare the supported type from 
     });
     await assert.rejects(
       flow.upload(file, () => {}),
-      /Invalid private upload/,
+      { reason: 'invalid-response' },
     );
     assert.equal(declared, expected, file.name);
   }
@@ -492,4 +488,256 @@ test('files with an empty or alias browser type declare the supported type from 
     pause: async () => {},
   });
   await assert.rejects(unsupported.upload(new File(['x'], 'logo.webp', { type: 'image/webp' }), () => {}));
+});
+
+const expiresAt = '2099-01-08T00:00:00Z';
+const admission = {
+  assetId: 'a',
+  expiresAt,
+  upload: { url: 'https://private.example/q', headers: { 'x-signed': '1' } },
+};
+const preview = { url: 'https://private.example/p.png', width: 20, height: 10, expiresAt: '2099-01-01T00:05:00Z' };
+const file = () => new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' });
+const retained = {
+  assetId: 'a',
+  url: preview.url,
+  aspectRatio: 2,
+  expiresAt: preview.expiresAt,
+  assetExpiresAt: expiresAt,
+};
+const stored: typeof fetch = async () => new Response(null, { status: 200 });
+
+test('a refused storage PUT never completes the upload', async () => {
+  const calls: string[] = [];
+  const flow = createArtworkUpload({
+    api: async (path) => {
+      calls.push(path);
+      return admission;
+    },
+    put: async (_url, init) => {
+      assert.equal(init?.method, 'PUT');
+      assert.equal(init?.redirect, 'error');
+      assert.deepEqual(init?.headers, { 'x-signed': '1' });
+      return new Response(null, { status: 403 });
+    },
+  });
+  await assert.rejects(
+    flow.upload(file(), () => {}),
+    (error: Record<string, unknown>) => error.status === undefined,
+  );
+  assert.deepEqual(calls, ['/api/artwork']);
+});
+
+test('an API failure reaches the caller unchanged at every step', async () => {
+  for (const failing of [
+    '/api/artwork',
+    '/api/artwork/a/complete',
+    '/api/artwork/a/status',
+    '/api/artwork/a/preview',
+  ]) {
+    const failure = Object.assign(new Error('Limited'), { status: 429, code: 'RATE_LIMITED', retryAfter: 60 });
+    const flow = createArtworkUpload({
+      api: async (path) => {
+        if (path === failing) throw failure;
+        if (path === '/api/artwork') return admission;
+        return path.endsWith('/status') ? { state: 'USABLE', expiresAt } : preview;
+      },
+      put: stored,
+      pause: async () => {},
+    });
+    await assert.rejects(
+      flow.upload(file(), () => {}),
+      (error) => error === failure,
+      failing,
+    );
+  }
+});
+
+test('artwork that expires while it is checked ends as 410 without another read', async () => {
+  const soon = new Date(Date.now() + 40).toISOString();
+  let reads = 0;
+  const flow = createArtworkUpload({
+    api: async (path) => {
+      if (path === '/api/artwork') return { ...admission, expiresAt: soon };
+      if (path.endsWith('/status')) reads++;
+      return { state: 'INSPECTING', expiresAt };
+    },
+    put: stored,
+    pause: () => new Promise((resolve) => setTimeout(resolve, 60)),
+  });
+  await assert.rejects(
+    flow.upload(file(), () => {}),
+    { status: 410 },
+  );
+  assert.equal(reads, 1);
+});
+
+test('a status without a usable state or expiry is refused, not polled', async () => {
+  for (const status of [
+    null,
+    {},
+    { state: 'NEW', expiresAt },
+    { state: 'INSPECTING' },
+    { state: 'USABLE', expiresAt: 'x' },
+  ]) {
+    let reads = 0;
+    const flow = createArtworkUpload({
+      api: async (path) => {
+        if (path === '/api/artwork') return admission;
+        if (path.endsWith('/status')) reads++;
+        return path.endsWith('/status') ? status : {};
+      },
+      put: stored,
+      pause: async () => {},
+    });
+    await assert.rejects(
+      flow.upload(file(), () => {}),
+      (error: Record<string, unknown>) => error.status === undefined,
+    );
+    assert.equal(reads, 1);
+  }
+});
+
+test('an invalid or insecure preview is never returned', async () => {
+  for (const broken of [
+    { url: 'http://private.example/p.png' },
+    { width: 0 },
+    { height: '10' },
+    { expiresAt: '2020-01-01T00:00:00Z' },
+  ])
+    await assert.rejects(
+      createArtworkUpload({
+        api: async (path) => (path.endsWith('/status') ? { state: 'USABLE', expiresAt } : { ...preview, ...broken }),
+      }).renew(retained),
+    );
+});
+
+test('expired artwork is not renewed and needs no request', async () => {
+  const flow = createArtworkUpload({ api: async () => assert.fail('expired artwork must not be read') });
+  await assert.rejects(flow.renew({ ...retained, assetExpiresAt: '2020-01-01T00:00:00Z' }), { status: 410 });
+});
+
+test('cancelling stops the PUT and the wait between checks at once', async () => {
+  const duringPut = new AbortController();
+  const calls: string[] = [];
+  const putting = createArtworkUpload({
+    api: async (path) => {
+      calls.push(path);
+      return admission;
+    },
+    put: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        duringPut.abort();
+      }),
+  }).upload(file(), () => {}, duringPut.signal);
+  await assert.rejects(putting, { name: 'AbortError' });
+  assert.deepEqual(calls, ['/api/artwork']);
+
+  const duringWait = new AbortController();
+  let reads = 0;
+  const started = performance.now();
+  const waiting = createArtworkUpload({
+    api: async (path) => {
+      if (path === '/api/artwork') return admission;
+      if (path.endsWith('/status')) {
+        reads++;
+        setTimeout(() => duringWait.abort(), 10);
+      }
+      return { state: 'INSPECTING', expiresAt };
+    },
+    put: stored,
+  }).upload(file(), () => {}, duringWait.signal);
+  await assert.rejects(waiting, { name: 'AbortError' });
+  assert.equal(reads, 1);
+  assert.ok(performance.now() - started < 400, 'the wait ends with the cancellation, not with its timer');
+});
+
+test('the phases change to processing before the completion is sent', async () => {
+  const seen: string[] = [];
+  await createArtworkUpload({
+    api: async (path) => {
+      seen.push(path.replace('/api/artwork', ''));
+      if (path === '/api/artwork')
+        return {
+          assetId: 'a',
+          expiresAt: '2099-01-08T00:00:00Z',
+          upload: { url: 'https://private.example/q', headers: {} },
+        };
+      if (path.endsWith('/status')) return { state: 'USABLE', expiresAt: '2099-01-08T00:00:00Z' };
+      return { url: 'https://private.example/p.png', width: 1, height: 1, expiresAt: '2099-01-01T00:05:00Z' };
+    },
+    put: async () => new Response(null, { status: 200 }),
+  }).upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), (state) => seen.push(state));
+  assert.deepEqual(seen, ['allocating', '', 'uploading', 'processing', '/a/complete', '/a/status', '/a/preview']);
+});
+
+test('an upload is retained after its PUT and resumed without admission or a second PUT', async () => {
+  const expiresAt = '2099-01-08T00:00:00Z';
+  const calls: string[] = [];
+  let pending: { assetId: string; assetExpiresAt: string } | undefined;
+  let completions = 0;
+  const api: JsonApi = async (path) => {
+    calls.push(path.replace('/api/artwork', ''));
+    if (path === '/api/artwork')
+      return { assetId: 'a', expiresAt, upload: { url: 'https://private.example/q', headers: {} } };
+    if (path.endsWith('/complete') && ++completions === 1) throw new Error('Connection lost');
+    if (path.endsWith('/status')) return { state: completions < 2 ? 'UPLOADING' : 'USABLE', expiresAt };
+    return { url: 'https://private.example/p.png', width: 1, height: 1, expiresAt: '2099-01-01T00:05:00Z' };
+  };
+  const put: typeof fetch = async () => {
+    assert.equal(pending, undefined, 'nothing is retained before storage has the file');
+    return new Response(null, { status: 200 });
+  };
+  const pause = async () => {};
+  await assert.rejects(
+    createArtworkUpload({
+      api,
+      put,
+      pause,
+      onPending: (asset) => {
+        pending = asset;
+      },
+    }).upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {}),
+    /Connection lost/,
+  );
+  assert.deepEqual(pending, { assetId: 'a', assetExpiresAt: expiresAt });
+  const result = await createArtworkUpload({
+    api,
+    put: async () => assert.fail('no second PUT'),
+    pause,
+  }).resume({ assetId: 'a', assetExpiresAt: expiresAt }, () => {});
+  assert.equal(result.assetId, 'a');
+  assert.deepEqual(calls, ['', '/a/complete', '/a/status', '/a/complete', '/a/status', '/a/preview']);
+});
+
+test('a resumed upload waits at most four minutes, and every refusal has a typed reason', async () => {
+  const expiresAt = '2099-01-08T00:00:00Z';
+  const asset = { assetId: 'a', assetExpiresAt: expiresAt };
+  let waited = 0;
+  const polling = createArtworkUpload({
+    api: async () => ({ state: 'QUEUED', expiresAt }),
+    pause: async (ms) => {
+      waited += ms;
+    },
+  });
+  await assert.rejects(
+    polling.resume(asset, () => {}),
+    { reason: 'processing-timeout', status: undefined },
+  );
+  assert.equal(waited, 240000);
+  const ended = (state: string) =>
+    createArtworkUpload({ api: async () => ({ state, expiresAt }) }).resume(asset, () => {});
+  await assert.rejects(ended('REJECTED'), { reason: 'inspection-rejected', status: 422 });
+  await assert.rejects(ended('DELETED'), { reason: 'expired', status: 410 });
+  const refused = createArtworkUpload({ api: async () => assert.fail('refused files are never admitted') });
+  for (const [file, reason] of [
+    [new File(['x'], 'logo.webp', { type: 'image/webp' }), 'file-format-rejected'],
+    [new File([new Uint8Array(5242881)], 'huge.png', { type: 'image/png' }), 'file-size-rejected'],
+    [new File([], 'empty.png', { type: 'image/png' }), 'file-size-rejected'],
+  ] as const)
+    await assert.rejects(
+      refused.upload(file, () => {}),
+      { reason },
+    );
 });

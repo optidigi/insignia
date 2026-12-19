@@ -68,9 +68,6 @@ html[data-admin-ready="true"] #admin-route-skeleton {
   border-block-start: 1px solid transparent;
   padding-block: 12px;
 }
-.admin-skeleton-divider {
-  border-block-start: 1px solid #e3e3e3;
-}
 .admin-skeleton-stack,
 .admin-skeleton-grid {
   display: grid;
@@ -134,7 +131,6 @@ html[data-admin-ready="true"] #admin-route-skeleton {
 }
 .admin-skeleton-content-row,
 .admin-skeleton-card-heading,
-.admin-skeleton-card-action,
 .admin-skeleton-method-heading {
   padding: 16px;
 }
@@ -497,37 +493,6 @@ html[data-admin-ready="true"] #admin-route-skeleton {
   align-items: center;
   min-height: 20px;
   min-width: 0;
-}
-.admin-skeleton-field {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.admin-skeleton-choice {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
-}
-.admin-skeleton-choice-copy {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-@media (max-width: 600px) {
-  .method-skeleton-name-help,
-  .method-skeleton-pricing-intro,
-  .method-skeleton-choice-description {
-    min-height: 40px;
-  }
-  .method-skeleton-dependent-controls {
-    padding-block-end: 24px;
-  }
-}
-@media (max-width: 350px) {
-  .method-skeleton-pricing-intro {
-    min-height: 60px;
-  }
 }
 .admin-skeleton-bar {
   max-width: 100%;
@@ -925,8 +890,7 @@ s-drop-zone:not(:defined) {
 .orders-mobile-selection {
   display: none;
 }
-.orders-export-action,
-.orders-desktop-selection-actions {
+.orders-export-action {
   display: contents;
 }
 .orders-mobile-selection-actions {
@@ -943,7 +907,6 @@ s-drop-zone:not(:defined) {
   .resource-table-selection .orders-export-action > s-clickable,
   .resource-table-selection .orders-export-action > s-clickable-chip,
   .resource-table-selection .orders-export-action > button.admin-action-chip,
-  .resource-table-selection .orders-desktop-selection-actions,
   .resource-table-selection .orders-selection-clear,
   .resource-table-selection .orders-desktop-selection-count {
     display: none;
@@ -1090,79 +1053,6 @@ s-drop-zone:not(:defined) {
   .admin-index-filter-mobile {
     display: flex;
   }
-}
-
-/* Public resource-picker controls: unlike index search, scope and filters remain separate. */
-.admin-picker-toolbar {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  container: admin-picker-toolbar / inline-size;
-}
-.admin-picker-toolbar__search-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px;
-  gap: 8px;
-  align-items: end;
-  min-width: 0;
-}
-.admin-picker-toolbar__search-row s-search-field,
-.admin-picker-toolbar__search-row s-select {
-  min-width: 0;
-}
-.admin-picker-toolbar__search-row--single {
-  grid-template-columns: minmax(0, 1fr);
-}
-.admin-picker-toolbar__filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  justify-content: flex-start;
-}
-.admin-picker-toolbar__filter-trigger {
-  flex: 0 0 auto;
-  min-width: 0;
-}
-.admin-picker-toolbar__applied {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.admin-picker-toolbar__status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@container admin-picker-toolbar (max-width: 479px) {
-  .admin-picker-toolbar__search-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Reserve the quick-preview action beside the product name without moving it on hover. */
-
-/* The reusable library retains the same table columns at every width. */
-.method-library-overview .admin-resource-table {
-  table-layout: fixed;
-}
-.method-library-overview .admin-resource-table th:last-child,
-.method-library-overview .admin-resource-table td:last-child {
-  width: 76px;
-  min-width: 0;
-  text-align: end;
-}
-.method-library-overview .admin-resource-table td:first-child {
-  overflow-wrap: anywhere;
-}
-.method-library-overview .admin-resource-table tbody tr {
-  cursor: default;
 }
 
 /* Keep the action control at the cell edge even when its menu is slotted nearby. */

@@ -1,10 +1,10 @@
+import { ARTWORK_MAX_BYTES } from '@insignia/contracts';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import AdminTruncatedLabel from '../components/AdminTruncatedLabel.tsx';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { StoredPreviewUnreadableError } from '../shared/stored-preview-error.ts';
 import type { EditorProductImage } from './placement-workflow-model.mts';
 
-const maxFileSize = 5 * 1024 * 1024;
 const maxDataUrlLength = 1_000_000;
 const maxImageEdge = 1200;
 const acceptedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -264,7 +264,7 @@ export default function PlacementImagePicker({
           errors.push({ fileName: file.name, reason: 'format-rejected' });
           continue;
         }
-        if (file.size <= 0 || file.size > maxFileSize) {
+        if (file.size <= 0 || file.size > ARTWORK_MAX_BYTES) {
           errors.push({ fileName: file.name, reason: 'size-rejected' });
           continue;
         }

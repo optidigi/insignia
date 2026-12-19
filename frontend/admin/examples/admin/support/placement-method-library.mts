@@ -36,5 +36,3 @@ export async function createPlacementPreviewMethod(input: { id: string; name: st
   );
   return { id: method.id, name: method.name, pricing: 'product', amount: '' };
 }
-
-export { availablePlacementMethods, importPlacementMethods } from '../../../src/islands/selected-method-choices.ts';

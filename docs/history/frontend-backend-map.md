@@ -1,5 +1,7 @@
 # Selected frontend → backend research map
 
+**Historical record** (moved from `docs/architecture` on 19 December 2026). The owner decisions below are in [specification §15](../architecture/implementation-plan.md#15-confirmed-selected-frontend-integration-target); this research is their provenance.
+
 Research date: 2026-11-05. Workspace: `/home/serveradmin/insignia-current`; branch `chore/frontend-tooling-state`; requested base `36ff013`. Research artifact only; no implementation, provider invocation, commit, push or deployment. Source citations are pinned to the original research baseline `36ff013` (recorded by `5cc4d35`); later extraction and implementation moved several owners. Consult current delivery state and the frontend guide for present wiring. This document is an integration inventory and question register, not a new product specification or an implementation receipt.
 
 2026-11-05 final owner direction: **“everything should be the new UI, no legacy UI.”** Existing production choices, such as thread colour, use the selected UI too. Merchant adaptation, independent copying and order/design recovery preserve their original definitions, labels and accepted values. This supersedes the earlier legacy-UI preference; immutable compatibility readers remain internal. Source facts that cannot be represented safely lead to selected repair/read-only UI, with no fabricated prices or production dimensions.
@@ -22,7 +24,7 @@ A matching endpoint name never establishes compatibility. `frontend/README.md:3`
 
 ## Confirmed owner decisions (conversation provenance)
 
-2026-11-18, owner: **every Method in the library is available on every product**, with no per-product assignment step; a Method added from the product editor becomes a library Method. This supersedes the 5 November tag-matching, tag-mismatch and manual-unassignment decisions below (and M11, M23 and Q04 where they describe assignment). Global deletion still retains configured draft copies for keep/remove review. The [specification](implementation-plan.md#15-confirmed-selected-frontend-integration-target) owns the current rule.
+2026-11-18, owner: **every Method in the library is available on every product**, with no per-product assignment step; a Method added from the product editor becomes a library Method. This supersedes the 5 November tag-matching, tag-mismatch and manual-unassignment decisions below (and M11, M23 and Q04 where they describe assignment). Global deletion still retains configured draft copies for keep/remove review. The [specification](../architecture/implementation-plan.md#15-confirmed-selected-frontend-integration-target) owns the current rule.
 
 2026-11-05, owner via parent: **“Update existing drafts; publish separately.”** Follow-up: **“Preserve product-specific prices; update inherited defaults.”** Therefore a global Method default-price change must update existing product drafts only where the price inherits that default; explicit product-specific prices stay unchanged. Published revisions remain unchanged until separate publication.
 
@@ -479,7 +481,7 @@ The action inventory covers 10 Home, 9 Products, 55 placement-editor, 24 global 
 
 ## Full-shape review: reuse, refactor and retirement
 
-Reviewed against source and confirmed owner decisions on 5 November. Product shape is clear enough to start autonomous implementation. Exact contracts and external delivery capability are not yet fully qualified. The [canonical target](implementation-plan.md#15-confirmed-selected-frontend-integration-target) incorporates the changed requirements; older runtime behavior is evidence, not an instruction to preserve superseded product rules.
+Reviewed against source and confirmed owner decisions on 5 November. Product shape is clear enough to start autonomous implementation. Exact contracts and external delivery capability are not yet fully qualified. The [canonical target](../architecture/implementation-plan.md#15-confirmed-selected-frontend-integration-target) incorporates the changed requirements; older runtime behavior is evidence, not an instruction to preserve superseded product rules.
 
 **Reuse:** authenticated Astro/identity-token transport, tenant/generation authorization, exact money, draft CAS/idempotency, publication/activation and availability transitions, artwork inspection/storage primitives, immutable purchase/history/attachment/lock/expiry/privacy handling, buyer quote/acceptance and real Ajax cart application/repair, worker/inbox/outbox patterns and independent Functions.
 

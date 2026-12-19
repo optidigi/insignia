@@ -58,11 +58,6 @@
 .method-product-copy {
   min-width: 0;
 }
-.method-tag-scroll {
-  max-height: 240px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
 .method-workflow .admin-resource-table td:first-child {
   max-width: 340px;
 }
@@ -192,9 +187,6 @@
   }
   .method-index-assignment::before {
     content: none;
-  }
-  .method-index-product-suffix {
-    display: none;
   }
 }
 @media (max-width: 480px) {

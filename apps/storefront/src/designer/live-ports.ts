@@ -539,7 +539,7 @@ export function createLiveDesignerPorts(input: {
       async upload(file, request) {
         const preview = await artwork.upload(
           file,
-          (state) => request.onProgress?.(state === 'Processing artwork' ? 'processing' : 'uploading'),
+          (state) => request.onProgress?.(state === 'processing' ? 'processing' : 'uploading'),
           request.signal,
         );
         return {

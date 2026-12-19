@@ -305,9 +305,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     endPlacementHistoryGroup(history.current);
   }
   const requestedSelection = new URLSearchParams(location.search);
-  const requestedView = initial.views.find((item) => item.id === requestedSelection.get('view'));
-  const requestedPlacement = requestedView?.placements.find((item) => item.id === requestedSelection.get('placement'));
-  const invalidMethodReturn = requestedSelection.get('chooseMethods') === '1' && !requestedPlacement;
   const initialPhotoGroups = getVariantPhotoGroups(initial);
   const selectionExample = adapter.selectionScope;
   const selectionStorageKey = placementVariantEditorSelectionKey(selectionExample, initial.id);
@@ -328,15 +325,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     saved: savedEditorSelection,
     requestedViewId: requestedSelection.get('view'),
     requestedPlacementId: requestedSelection.get('placement'),
-    hasExplicitViewOrPlacement:
-      requestedSelection.has('view') ||
-      requestedSelection.has('placement') ||
-      requestedSelection.has('variantImages') ||
-      requestedSelection.get('chooseMethods') === '1',
-    clearPlacement: invalidMethodReturn || requestedSelection.has('variantImages'),
+    hasExplicitViewOrPlacement: requestedSelection.has('view') || requestedSelection.has('placement'),
   });
   const initialView = initial.views.find((item) => item.id === initialEditorSelection.viewId);
-  const initialPlacement = initialView?.placements.find((item) => item.id === initialEditorSelection.placementId);
   const [viewId, setViewIdState] = useState(initialEditorSelection.viewId);
   const [selectedId, setSelectedIdState] = useState<string | null>(initialEditorSelection.placementId);
   selectedViewId.current = viewId;
@@ -396,31 +387,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     value: string;
   } | null>(null);
   const shownPositions = useRef<ShownPercents>(new Map());
-  const [panel, setPanel] = useState<'placements' | 'settings'>(
-    requestedSelection.get('chooseMethods') === '1' || requestedSelection.has('variantImages')
-      ? 'settings'
-      : 'placements',
-  );
+  const [panel, setPanel] = useState<'placements' | 'settings'>('placements');
   const [expandedViews, setExpandedViews] = useState<string[]>(initialView ? [initialView.id] : []);
   const [outlineQuery, setOutlineQuery] = useState('');
-  useEffect(() => {
-    if (requestedSelection.get('chooseMethods') !== '1' || !initialPlacement || !initialView) return;
-    dispatchDialog({
-      type: 'method-manager-opened',
-      id: uid(),
-      productId: initial.id,
-      target: { viewId: initialView.id, placementId: initialPlacement.id },
-      targetRevision: interactionTargetRevision.current,
-      draft: structuredClone({ methodIds: initialPlacement.methodIds, sizes: initialPlacement.sizes }),
-    });
-    const url = new URL(location.href);
-    url.searchParams.delete('chooseMethods');
-    window.history.replaceState(window.history.state, '', url);
-  }, []);
   const [expandedMethodIds, setExpandedMethodIds] = useState<string[]>([]);
-  const [notice, setNotice] = useState<PlacementNotice>(
-    invalidMethodReturn ? { kind: 'message', reason: 'invalid-method-return' } : null,
-  );
+  const [notice, setNotice] = useState<PlacementNotice>(null);
   // Short confirmations of the merchant's own action go to the toast, so nothing moves the form under the pointer (#1025).
   const feedback =
     notice?.kind === 'message' &&
@@ -1444,9 +1415,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     setExpandedViews((current) => (current.includes(nextView.id) ? current : [...current, nextView.id]));
     setViewId(nextView.id);
     setSelectedId(id);
-    setNotice((current) =>
-      current?.kind === 'message' && current.reason === 'invalid-method-return' ? null : current,
-    );
     if (id === null) exitSizePreview();
     cancelDrawingTask();
     if (openSettings) {

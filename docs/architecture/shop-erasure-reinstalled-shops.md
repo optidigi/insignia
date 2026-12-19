@@ -1,10 +1,12 @@
 # Design: shop erasure for reinstalled shops
 
-Status: proposal, 7 December 2026, revised after independent review. It changes an
-owner-approved privacy contract
-([shop erasure and accounting retention](../delivery/shopify-erasure-retention.md)), so the
-implementation must not merge before the owner decides D1 (§7). Engineering decisions D2, D3, D4
-and D6 are settled in §7.
+Status: implemented. The owner approved D1 (§7) on 8 December 2026
+([record](../history/delivery-2026-11-12-to-2026-12-09.md#review-and-stability-notes)), and design A
+runs on staging and production as migration 78. The [uninstall window](#uninstall-window-migration-88)
+of migration 88 runs on both since 19 December 2026. The text below is the proposal of
+7 December, revised after independent review; "today" and the dates in it are from before the
+change. It changed the privacy contract in
+[shop erasure and accounting retention](../delivery/shopify-erasure-retention.md).
 
 **Problem in one line:** when a shop has installed Insignia more than once, `shop/redact` never
 erases it. Six production review shops are stuck now. The first Shopify deadline for them is

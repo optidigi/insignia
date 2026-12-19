@@ -101,10 +101,6 @@
     scroll-margin-bottom: 160px;
   }
 }
-.scenario-page {
-  color: var(--text);
-  background: var(--surface);
-}
 /* Keep visually hidden names inside their scroll region. */
 .panel-content,
 .file-name {

@@ -880,7 +880,6 @@
       "reviewSetup": "Controlla la configurazione"
     },
     "notices": {
-      "invalidMethodReturn": "Questa posizione non è più disponibile. Scegli una posizione per continuare.",
       "imageAssigned": "Immagine assegnata.",
       "imageChanged": "Immagine modificata. Controlla l'allineamento delle posizioni in questa vista.",
       "areasOutsideImage": "Mantieni le aree della grafica e di movimento all'interno di questa immagine.",
