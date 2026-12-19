@@ -1,4 +1,4 @@
--- Restarts the erasure recovery and finalizer that pause.sql stopped (README.md in this directory). Schema owner; needs the owner's go:
+-- Restarts the erasure recovery and finalizer that pause.sql stopped (README.md in this directory). Schema owner; see the operating model for permission:
 -- every shop the preflight selects is erased from the worker's next pass, which runs every 30 seconds.
 -- Grants exactly what pause.sql revoked.
 \set ON_ERROR_STOP 1

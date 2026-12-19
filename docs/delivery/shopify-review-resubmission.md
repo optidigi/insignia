@@ -74,8 +74,7 @@ The 1 December Products/Billing fix is deployed in production and was verified o
 
 The exact reviewer localization path remains open. The cause of the reviewer's reported chooser
 failure remains unconfirmed. The independent reviewer identity and walkthrough remain open.
-See the [production checkout and scope readback](#11-december-production-checkout-and-order-scopes)
-and the [delivery state](state.md#active-assignment) for the current privacy hold.
+See the [production checkout and scope readback](#11-december-production-checkout-and-order-scopes).
 
 ### 13 December WebKit chooser check
 

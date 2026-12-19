@@ -1,5 +1,5 @@
--- Pauses the worker's shop erasure recovery and finalizer (README.md in this directory, step 3). Schema owner; a write
--- that needs the owner's go. It does not stop the direct staging of a new shop/redact for a shop uninstalled in its
+-- Pauses the worker's shop erasure recovery and finalizer (README.md in this directory, step 3). Schema owner; a
+-- production write: see the operating model for permission. It does not stop the direct staging of a new shop/redact for a shop uninstalled in its
 -- first installation.
 -- Recovery is granted twice: to insignia_worker and to insignia_queue_consume, whose member the worker is.
 -- All three grants must go: the first recovery pass already deletes rows when it writes a fence, before any finalizer runs.

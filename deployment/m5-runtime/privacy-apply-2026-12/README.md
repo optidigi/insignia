@@ -184,7 +184,7 @@ On the next worker pass, `TransientPayloadExpiredUnresolved` should clear if `aa
 
 ## Pause switch
 
-To stop shop erasure without a restore, revoke the finalizer's rollout grant. This is a production write and needs the owner's go:
+To stop shop erasure without a restore, revoke the finalizer's rollout grant. This is a production write; the [operating model](../../../docs/delivery/operating-model.md#effective-resource-scope) says who may do it:
 
 ```sql
 REVOKE EXECUTE ON FUNCTION public.finalize_pending_shop_privacy(integer) FROM insignia_queue_consume;
