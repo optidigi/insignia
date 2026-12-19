@@ -2380,21 +2380,29 @@ test('an artwork preview whose renewal loses the network returns by itself, or a
     const placed = ui.locator('.inline-artwork img');
     const missing = ui.locator('.inline-artwork__fallback');
     const open = new Set<PlaywrightRequest>();
-    page.on('request', (request) => request.url().includes('/guest/') && open.add(request));
+    let started = 0;
+    page.on('request', (request) => {
+      if (!request.url().includes('/guest/')) return;
+      started++;
+      open.add(request);
+    });
     page.on('requestfinished', (request) => open.delete(request));
     page.on('requestfailed', (request) => open.delete(request));
     /** Never moves the clock during a request: that would run out the request's own limit and use up a retry. */
     async function advance(seconds: number) {
       for (let passed = 0; passed < seconds; passed++) {
         await page.clock.runFor(1_000);
+        const limit = Date.now() + 10_000;
         do await new Promise((resolve) => setTimeout(resolve, 20));
-        while (open.size);
+        while (open.size && Date.now() < limit);
+        assert.equal(open.size, 0, 'an artwork request never ended');
       }
     }
     const uploaded = previews();
     answer('offline');
     await page.clock.runFor(298_000);
-    await advance(3);
+    // Back online right after the first failure, also when a slow machine let the preview expire early.
+    for (let second = 0; second < 10 && previews() === uploaded; second++) await advance(1);
     await missing.waitFor();
     answer('fresh');
     await advance(5);
@@ -2410,8 +2418,10 @@ test('an artwork preview whose renewal loses the network returns by itself, or a
     const outage = previews();
     assert.equal(outage - recovered, 4, 'one renewal and three retries');
     answer('fresh');
-    await advance(60);
-    assert.equal(previews(), outage, 'retries are bounded');
+    const before = started;
+    await page.clock.runFor(300_000);
+    await advance(1);
+    assert.equal(started, before, 'retries are bounded');
     await ui.locator('body').evaluate(() => window.dispatchEvent(new Event('online')));
     await page.clock.runFor(100);
     await placed.waitFor();
