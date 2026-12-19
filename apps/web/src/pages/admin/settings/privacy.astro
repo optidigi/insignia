@@ -12,5 +12,5 @@ Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (!apiKey || !/^[A-Za-z0-9_-]{1,128}$/.test(apiKey)) return Astro.rewrite('/admin/unavailable');
 ---
 <AdminLayout titleKey="admin-shell:titles.settings" apiKey={apiKey}>
-<MerchantPrivacy locale={Astro.url.searchParams.get('locale')} client:load />
+<MerchantPrivacy locale={Astro.url.searchParams.get('locale')} client:polaris />
 </AdminLayout>

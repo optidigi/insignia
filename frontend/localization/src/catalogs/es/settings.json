@@ -208,7 +208,7 @@
     "title": "Solicitudes de privacidad de clientes",
     "refresh": "Actualizar solicitudes",
     "heading": "Solicitudes de datos",
-    "instructions": "Descarga cada registro de pedido disponible y su diseño original, y entrégalos al cliente que los solicitó mediante el proceso de privacidad de tu tienda. Descargarlos aquí no confirma que se hayan entregado al cliente.",
+    "instructions": "Descarga cada registro de pedido disponible y su diseño original y, siguiendo el proceso de privacidad de tu tienda, entrégalos al cliente que los solicitó. Descargarlos aquí no confirma que se hayan entregado al cliente.",
     "retention": "Las exportaciones usan los registros que se conservan actualmente. Los diseños eliminados o caducados siguen sin estar disponibles.",
     "loading": "Cargando solicitudes de privacidad",
     "unavailable": "Solicitudes de privacidad no disponibles",

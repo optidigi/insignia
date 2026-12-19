@@ -115,3 +115,25 @@ test('the privacy page follows the merchant language, with the due date in that 
   await page.getByText('bevestig je niet dat de klant de gegevens heeft ontvangen.', { exact: false }).waitFor();
   assert.equal(await page.getByText(/Request|Download order|Customer privacy/u).count(), 0);
 });
+
+test('the privacy page is English throughout when the merchant language cannot load', {
+  timeout: 20000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-privacy-actor' };
+  });
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/static/fonts/**', (r) => r.fulfill({ body: '' }));
+  await page.route('**/admin-nl.*.js', (route) => route.abort());
+  await page.route('**/api/purchases/v1/privacy**', (route) => route.fulfill({ json: { items: [] } }));
+  await page.goto(`${server.base}/admin/settings/privacy?locale=nl`);
+  await page.getByText('No data requests are currently available.').waitFor();
+  assert.deepEqual(
+    await page.locator('s-page, s-section').evaluateAll((items) => items.map((item) => item.getAttribute('heading'))),
+    ['Customer privacy requests', 'Data requests'],
+  );
+});

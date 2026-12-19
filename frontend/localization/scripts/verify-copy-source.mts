@@ -268,13 +268,12 @@ export async function lintRepository(): Promise<CopyLintIssue[]> {
   const locale: unknown = JSON.parse(
     await readFile(new URL('extensions/insignia-theme/locales/en.default.schema.json', cwd), 'utf8'),
   );
-  const files: string[] = [];
+  // Named one by one, so that renaming or deleting one fails the check instead of skipping it.
+  const files = ['method-workflow-preview', 'placement-setup-copy-entry', 'placement-workflow-preview'].map(
+    (name) => `frontend/admin/examples/admin/support/${name}.tsx`,
+  );
   for await (const file of glob(
-    [
-      '{apps/web,frontend/admin}/src/**/*.{astro,tsx}',
-      'frontend/admin/examples/admin/support/{method-workflow-preview,placement-setup-copy-entry,placement-workflow-preview}.tsx',
-      'extensions/insignia-theme/blocks/**/*.liquid',
-    ],
+    ['{apps/web,frontend/admin}/src/**/*.{astro,tsx}', 'extensions/insignia-theme/blocks/**/*.liquid'],
     { cwd },
   ))
     files.push(file);
