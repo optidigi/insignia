@@ -114,8 +114,7 @@ export type AdminPreviewFailureReason =
   | 'unmappable-product-view'
   | 'no-valid-artwork-placements'
   | 'too-many-artwork-placements'
-  | 'unrepresentable-artwork-setup'
-  | 'invalid-image-source';
+  | 'unrepresentable-artwork-setup';
 
 export class AdminPreviewBuildError extends Error {
   constructor(readonly reason: AdminPreviewFailureReason) {
@@ -157,14 +156,6 @@ function cents(value: string): number | null {
   return amount <= 9_999_999n ? Number(amount) : null;
 }
 
-function imageUrlForCustomer(url: string, adminOrigin: string): string {
-  const parsed = new URL(url);
-  if (parsed.hostname !== 'insignia-order-demo.invalid') return parsed.toString();
-  const filename = parsed.pathname.split('/').at(-1);
-  if (!filename) throw new AdminPreviewBuildError('invalid-image-source');
-  return new URL(`/__preview/demo/files/${encodeURIComponent(decodeURIComponent(filename))}`, adminOrigin).toString();
-}
-
 function movementContainsPlacement(
   movement: z.infer<typeof previewRectSchema>,
   placement: z.infer<typeof previewRectSchema>,
@@ -180,7 +171,6 @@ function movementContainsPlacement(
 /** Adapt an actual editor snapshot into the existing customer designer's option model. */
 export function buildCustomerPreviewConfig(
   input: PlacementProductSnapshot,
-  adminOrigin: string,
   productImageLabel = createAdminTranslator().t('admin-preview:preview.productImage'),
   currency: 'USD' | 'EUR' = 'EUR',
 ): ProductConfig {
@@ -201,9 +191,7 @@ export function buildCustomerPreviewConfig(
     label: view.name.trim(),
     illustration: 'front' as const,
   }));
-  const images = Object.fromEntries(
-    imageViews.map((view) => [designerAlias(view.id), imageUrlForCustomer(view.imageUrl, adminOrigin)]),
-  );
+  const images = Object.fromEntries(imageViews.map((view) => [designerAlias(view.id), view.imageUrl]));
   const methodsById = new Map(product.methods.map((method) => [method.id, method]));
   const positions: ProductConfig['positions'] = [];
 

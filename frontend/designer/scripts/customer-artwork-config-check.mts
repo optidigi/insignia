@@ -128,7 +128,7 @@ function fixture() {
   }).configurations[0]!;
 }
 test('post-order Designer shows actual purchased appearances with accepted physical size and final production centre', () => {
-  const config = artwork.buildCustomerArtworkConfig(fixture(), 'USD', 'https://insignia.test');
+  const config = artwork.buildCustomerArtworkConfig(fixture(), 'USD');
   assert.equal(config.artworkOnly, true);
   assert.deepEqual(
     config.variantMatrix?.map((value) => value.variantId),
@@ -191,7 +191,6 @@ test('canonical old-order upload-only projection renders exact accepted variant 
   const config = artwork.buildCustomerArtworkConfig(
     { ...source, selectedSetup: undefined, ...projection },
     'USD',
-    'https://insignia.test',
   );
   assert.equal(config.artworkOnly, true);
   assert.equal(config.previewUnavailable, true);
