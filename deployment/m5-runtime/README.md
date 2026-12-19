@@ -169,7 +169,7 @@ After the worker change, a failed `orders/create`, `orders/paid`, `orders/update
 
 **Migration 88: shop erasure uninstall window (#1032).** Follow its own [runbook](privacy-uninstall-window/README.md), not the migration 83 steps: the worker's first pass after the commit starts irreversible erasures unless recovery is paused first. It is marked `-- insignia:manual-apply`. Applied on staging and production on 19 December 2026.
 
-**Migration 87: Storefront access token (#962).** Staging applies it automatically on the first deploy after the merge. Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it, and only after migration 86 below (the guarded migrator applies the next file only). Follow the migration 83 steps below with these values:
+**Migration 87: Storefront access token (#962).** Staging applies it automatically on the first deploy after the merge. Applied on production on 15 December 2026. On a database that still needs it, apply it by hand before `:stable` moves to a commit that contains it, and only after migration 86 below (the guarded migrator applies the next file only). Follow the migration 83 steps below with these values:
 - Step 2 baseline: expect `86|20261215000200` and `0`.
 - Step 3 checkpoint file: `pre-20261215000300.dump`.
 - Step 4 dry run: `migrate 86 20261215000200 --dry-run`; the row above `(1 row)` must still show `86 | 20261215000200`.
@@ -200,7 +200,7 @@ Whether reads answer or fall back is in the web logs: each proposal, acceptance 
 
 Rollback: release the previous commit; old images ignore the columns, so the migration can stay. Tokens stored meanwhile stay sealed on their rows and are used again when the new images return; an old image's uninstall leaves the envelope as it was, and the next reinstall or shop erasure removes it. Migrate 87 down through the guarded schema owner only after the old images are back; it drops the columns and with them the stored tokens. Shopify keeps those tokens until the app is uninstalled; when new images return they list them, reuse the newest and delete the rest.
 
-**Migration 86: list and upload-admission indexes (audit 3.4 and 3.5).** Staging applies it automatically on the first deploy after the merge (no manual-apply marker, no grants). Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it, and only after migration 85 below (the guarded migrator applies the next file only). Follow the migration 83 steps below with these values:
+**Migration 86: list and upload-admission indexes (audit 3.4 and 3.5).** Staging applies it automatically on the first deploy after the merge (no manual-apply marker, no grants). Applied on production on 15 December 2026. On a database that still needs it, apply it by hand before `:stable` moves to a commit that contains it, and only after migration 85 below (the guarded migrator applies the next file only). Follow the migration 83 steps below with these values:
 - Step 2 baseline: expect `85|20261215000100` (skip the `attacl` count). Also note the two table sizes, which set how long the index builds hold their write locks: `SELECT 'purchase_orders|'||count(*) FROM purchase_orders; SELECT 'artwork_assets|'||count(*) FROM artwork_assets;`.
 - Step 3 checkpoint file: `pre-20261215000200.dump`.
 - Step 4 dry run: `migrate 85 20261215000100 --dry-run`; the row above `(1 row)` must still show `85 | 20261215000100`.
@@ -220,7 +220,7 @@ CREATE INDEX purchase_orders_order_list ON public.purchase_orders USING btree (s
 
 Rollback: release the previous commit; old images ignore the indexes, so the migration can stay. Migrate 86 down through the guarded schema owner at any time; it drops the two indexes and nothing else.
 
-**Migration 85: outbox payload expiry (#963).** Staging applies it automatically on the first deploy after the merge. Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it, and in any case before 15 May 2027, when the first production outbox payload falls due. Follow the migration 83 steps below with these values:
+**Migration 85: outbox payload expiry (#963).** Staging applies it automatically on the first deploy after the merge. Applied on production on 15 December 2026. On a database that still needs it, apply it by hand before `:stable` moves to a commit that contains it, and in any case before 15 May 2027, when the first production outbox payload falls due. Follow the migration 83 steps below with these values:
 - Step 2 baseline: expect `84|20261214000100` (skip the `attacl` count).
 - Step 3 checkpoint file: `pre-20261215000100.dump`.
 - Step 4 dry run: `migrate 84 20261214000100 --dry-run`; the row above `(1 row)` must still show `84 | 20261214000100`.
@@ -239,7 +239,7 @@ Expect `t|{"search_path=pg_catalog, public, pg_temp"}|insignia|{insignia=X/insig
 
 After the new worker starts, each 30-second maintenance pass erases up to 100 due outbox payloads. It logs nothing when it succeeds; the heartbeat's `deletion.overdueCount` shows whether any are left. Rollback: release the previous commit; old images ignore the function, so the migration can stay. Migrate 85 down through the guarded schema owner only after the old images are back; it drops the function, its grant and the index, and erased payloads stay erased.
 
-**Migration 84: product presence in Shopify (#945).** Staging applies it automatically on the first deploy after the merge. Production applies it by hand, with the owner's go, before `:stable` moves to a commit that contains it (production: applied 14 December 2026, [record](../../docs/history/delivery-2026-12-12-to-2026-12-14.md#production-database-operations-1214-december-2026)). Follow the migration 83 steps below with these values:
+**Migration 84: product presence in Shopify (#945).** Staging applies it automatically on the first deploy after the merge. Applied on production on 14 December 2026. On a database that still needs it, apply it by hand before `:stable` moves to a commit that contains it ([record](../../docs/history/delivery-2026-12-12-to-2026-12-14.md#production-database-operations-1214-december-2026)). Follow the migration 83 steps below with these values:
 - Step 2 baseline: expect `83|20261213000100` (skip the `attacl` count).
 - Step 3 checkpoint file: `pre-20261214000100.dump`.
 - Step 4 dry run: `migrate 83 20261213000100 --dry-run`; the row above `(1 row)` must still show `83 | 20261213000100`.
@@ -657,7 +657,7 @@ Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/deliver
 
 Use the candidate and currently Active identities for each new activation. For the Staging 10 activation, the operator applied migrations 85–87 and released `e6feb531` under the v9 profile first. Then the operator ran the promote check with the v10 profile and rebound EUR record, released the Shopify candidate and switched the profile and record. Version 10 added `unauthenticated_read_product_listings`. Stores use the Admin check (`market: no_scope`) until a staff member accepts that scope and the stored credential records it on refresh.
 
-**Before asking for the go:**
+**Before activating:**
 1. Release the images that carry the binding to `:stable` under the current profile and current EUR record ([Promote to production](#promote-to-production)), and read production back.
 2. Run the promote check with `--release-profile <candidate profile>` and the exact rebound EUR string planned for `prod.env`, read from a 0600 file. It must print `names <candidate version> / <Functions commit>`. This is what keeps an unparseable record out of production.
 3. Open the Optidigi/infra PR that changes only `INSIGNIA_RELEASE_PROFILE` and `INSIGNIA_EUR_NL_QUALIFICATION` in `apps/insignia/prod.env` to exactly the checked values. Get an independent review, but don't merge it yet.
@@ -687,12 +687,12 @@ Use the candidate and currently Active identities for each new activation. For t
 - On the production development fixtures an NL/EUR test order may be paid with the test payment method ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)); its order webhooks must be processed and the purchase recorded.
 - A sold-out product shows the #901 sold-out Customise state.
 - On the production development fixtures, a USD and an NL/EUR test cart reach checkout at the quoted total. Stop before payment and empty both carts.
-- All services are healthy, with no restarts and no warn or error lines (the known worker privacy-hold lines excepted).
+- All services are healthy, with no restarts and no warn or error lines.
 - Re-check the reviewer localization path and the record identities in [Deployed identities](../../docs/delivery/state.md#deployed-identities), then record the activation there.
 
 **Rollback:**
 - Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- For a Shopify rollback from v12, restore Shopify v11 `1299267125249` with `shopify app release --config shopify.app.prod.toml --version prod-staging11-f6b20fe9-20261216 --allow-updates`. If the settings switch has landed, restore the v11 profile and exact v11 EUR record in the same infra commit, preserving current image pins. Verify profile `prod-staging11-f6b20fe9-20261216` and the full v11 EUR SHA-256 above. Never use v10 to roll back v12. The activation go covers this rollback. Expect a short signing pause.
+- For a Shopify rollback from v12, restore Shopify v11 `1299267125249` with `shopify app release --config shopify.app.prod.toml --version prod-staging11-f6b20fe9-20261216 --allow-updates`. If the settings switch has landed, restore the v11 profile and exact v11 EUR record in the same infra commit, preserving current image pins. Verify profile `prod-staging11-f6b20fe9-20261216` and the full v11 EUR SHA-256 above. Never use v10 to roll back v12. The activation decision covers this rollback. Expect a short signing pause.
 - Server images older than the binding of the running profile cannot start with it. To roll the server back past the v12 binding ([#1130](https://github.com/Optidigi/insignia/pull/1130)), first put Shopify, the profile and the EUR record back on v11.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
 - Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify the EUR record digest, a fresh release record for that version and its Function modules, and service health.
@@ -885,7 +885,7 @@ Staging follows `:main`, so its trigger is the merge:
 
 ### Production: queue 49
 
-Start production after staging is read back. Until 49 is applied the [promote check](#promote-to-production) refuses every commit that contains #1019. Those commits also contain migration 88, which has its [own runbook](privacy-uninstall-window/README.md): finish it first. Production must also already run a commit that contains migration 88 but not #1019. Without one there is no older commit that passes the promote check for a rollback.
+Done on 19 December 2026; the steps stay for a database still on 48. Start production after staging is read back. Until 49 is applied the [promote check](#promote-to-production) refuses every commit that contains #1019. Those commits also contain migration 88, which has its [own runbook](privacy-uninstall-window/README.md): finish it first. Production must also already run a commit that contains migration 88 but not #1019. Without one there is no older commit that passes the promote check for a rollback.
 
 1. On the host, check that `/var/lib/infra/rejected/insignia-prod` is absent or does not list the new images, which the promote check prints under `images` ([abort step 4](#abort-the-new-images-do-not-start)). Check `grep -x AUTO_RESTORE_DB_SNAPSHOT=0 /srv/stacks/apps/insignia/prod.env` on the host, so that a failed deploy never restores the database. Do the preparation above.
 2. Run the promote check for the commit. Only `production queue schema` may fail.
@@ -894,7 +894,7 @@ Start production after staging is read back. Until 49 is applied the [promote ch
 
 ### Roll back from queue 49 to 48
 
-For new images that run; if they never started, [abort](#abort-the-new-images-do-not-start) instead. It is the same step in reverse, also without stopping anything: running new images keep working on 48, but they cannot restart on it and a new worker exits 45 seconds after any pg-boss `error`. Prepare as above with a `queue-48.sql` dry run (it shows 49). Then apply `queue-48.sql` (48, and no index) and deploy the previous images at once. On production, run the promote check for the older commit, which must contain migration 88 and passes only on 48, then `release.yml`. On staging, apply when `:main` has moved to the merged revert.
+For new images that run; if they never started, [abort](#abort-the-new-images-do-not-start) instead. It is the same step in reverse, also without stopping anything: running new images keep working on 48, but they cannot restart on it and a new worker exits 45 seconds after any pg-boss `error`. Prepare as above with a `queue-48.sql` dry run (it shows 49). Print that file from a commit that contains #1019, and build the promote check for the older commit before you apply. Then apply `queue-48.sql` (48, and no index) and deploy the previous images at once. On production, run the promote check for the older commit, which must contain migration 88 and passes only on 48, then `release.yml`. On staging, apply when `:main` has moved to the merged revert.
 
 ### Restore an archive taken on queue 48
 
@@ -928,7 +928,7 @@ The selected integration supports USD shops and EUR shops, each using its own sh
 {"version":"eur-qualification-v2","activeVersionRef":"<Active app version id>","functionsSourceCommit":"<40-hex Function source commit>","countries":["AT","BE","HR","CY","EE","FI","FR","DE","GR","IE","IT","LV","LT","LU","MT","NL","PT","SK","SI","ES"],"qualifiedAt":"<UTC, e.g. 2026-11-16T22:00:00Z>","evidenceRef":"<reviewed evidence id>"}
 ```
 
-`countries` is explicit, non-empty, two-letter uppercase ISO codes without duplicates (the euro area is the default list). `activeVersionRef` and `functionsSourceCommit` must both equal the running release profile (`apps/web/src/server/buyer/lean-primary-market.ts` compares both). After any app/theme release or Function change, write a new record from a new qualification or, by owner decision, rebind the qualified record; `qualifiedAt` and `evidenceRef` stay:
+`countries` is explicit, non-empty, two-letter uppercase ISO codes without duplicates (the euro area is the default list). `activeVersionRef` and `functionsSourceCommit` must both equal the running release profile (`apps/web/src/server/buyer/lean-primary-market.ts` compares both). After any app/theme release or Function change, write a new record from a new qualification or, by a recorded decision, rebind the qualified record; `qualifiedAt` and `evidenceRef` stay:
 - Functions, pricing and signing unchanged: only `activeVersionRef` changes, as for Staging 6, production `1293353353217` and Staging 7 (all on 13 December 2026).
 - The Function build changed but its behaviour did not (the production vectors are identical, and pricing and signing are unchanged): both `activeVersionRef` and `functionsSourceCommit` move to the new profile, as for the API 2026-10 rebuild on Staging 8 and production `1295160803329` (14 December 2026), each confirmed by a fresh EUR test order.
 - Any other Function change: requalify.

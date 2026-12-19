@@ -22,7 +22,7 @@ owner() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -At -U insignia 
 - `verdict|SELECTED_BY_CURRENT_RULE|0`. Otherwise the shipped rule already has work to do: let it finish first.
 - `selected|latest_generation|1`, and every `selected|earlier_generation_…` line says `ready` or `drained`. `active` or `without_authority` means the drain could not finish.
 - The `rows|…` lines match the reviewed inventory of the case. An unexpected table or count means stop.
-- `held_for_now|0`. These cases wait only for their 48 hours, an open customer data request, or the late deactivation job of a proven uninstall, and the worker then erases each one without another check. If it is not `0`, the owner's go must cover them too.
+- `held_for_now|0`. These cases wait only for their 48 hours, an open customer data request, or the late deactivation job of a proven uninstall, and the worker then erases each one without another check. If it is not `0`, the recorded decision must cover them too.
 
 | `held` reason | Meaning |
 | --- | --- |
@@ -39,7 +39,7 @@ If the #1032 case is `HELD`, stop and report the reason. Do not change the rule 
 
 List every copy that contains the shop: encrypted backups, the step 4 checkpoint, older checkpoints, replicas and isolated restores. Give each an expiry or deletion time before the case's deadline in the decision document, and delete it then. Restore exclusions stop a copy from bringing the data back; they do not delete the copy.
 
-**Infra's deploy snapshots count too.** Every production deploy writes one to `/srv/data/insignia/prod/_snapshots` and keeps the newest three. Only root can read that folder, so a search as another user misses it. Every snapshot taken before step 8 contains the shop. Include any leftover `.dump.tmp` file. After step 8, and before the deadline, someone with root lists the folder and deletes those that are older than the verification, unless three later deploys have already replaced them.
+**Infra's deploy snapshots count too.** Every production deploy writes one to `/srv/data/insignia/prod/_snapshots` and keeps the newest three. Only root can read that folder, so a search as another user misses it. Every snapshot taken before step 8 contains the shop. Include any leftover `.dump.tmp` file. After step 8, and before the deadline, someone with root lists the folder and deletes every file older than the verification. Three later deploys replace the `.dump` files, but never a leftover `.dump.tmp`.
 
 A backup taken before migration 88 needs 88 applied to the isolated restored copy before the exclusions import ([restore exclusions](../../../scripts/privacy/restore-exclusions.md)). After step 8, take a new backup and export new exclusions with the same image.
 
