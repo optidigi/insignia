@@ -5,10 +5,10 @@ import {
   ArtworkUploadError,
   createArtworkUpload,
   type JsonApi,
-} from './artwork-upload';
+} from '../../../../apps/web/src/islands/artwork-upload';
 import {
-  type ArtworkUploadNotice,
   artworkFailureClearsSelection,
+  artworkFailureNotice,
   artworkUploadReducer,
   initialArtworkUploadState,
 } from './artwork-upload-state';
@@ -136,32 +136,7 @@ export function useArtworkUpload({ onPreview, onAssetChange, onAuthenticationDen
       privateDownload.current = null;
       callback.current(null);
     }
-    const notice: ArtworkUploadNotice =
-      status === 401 || status === 403
-        ? { kind: 'access-denied' }
-        : error instanceof ArtworkUploadError && error.reason === 'expired'
-          ? kind === 'download'
-            ? { kind: 'download-failed' }
-            : { kind: 'expired' }
-          : error instanceof ArtworkUploadError && error.reason === 'processing-timeout'
-            ? { kind: 'processing-timeout' }
-            : error instanceof ArtworkUploadError && error.reason === 'inspection-rejected'
-              ? { kind: 'inspection-rejected' }
-              : error instanceof ArtworkUploadError && error.reason === 'file-format-rejected'
-                ? { kind: 'file-rejected', reason: 'format' }
-                : error instanceof ArtworkUploadError && error.reason === 'file-size-rejected'
-                  ? { kind: 'file-rejected', reason: 'size' }
-                  : status === 410 && kind !== 'download'
-                    ? { kind: 'expired' }
-                    : status === 422
-                      ? { kind: 'inspection-rejected' }
-                      : kind === 'upload'
-                        ? { kind: 'upload-failed' }
-                        : kind === 'resume'
-                          ? { kind: 'resume-failed' }
-                          : kind === 'renew'
-                            ? { kind: 'preview-failed' }
-                            : { kind: 'download-failed' };
+    const notice = artworkFailureNotice(kind, status, error instanceof ArtworkUploadError ? error.reason : undefined);
     dispatch({ type: 'failed', id, status, notice });
     if (status === 401 || status === 403) deniedCallback.current?.(error);
   }

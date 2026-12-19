@@ -2,7 +2,7 @@
   "upload": {
     "region": "Private artwork",
     "action": "Upload artwork",
-    "requirement": "Up to 5 MiB.",
+    "requirement": "Up to {{maxSizeMb}} MiB.",
     "verified": "Artwork verified. Original retained until {{expiry}}.",
     "previewRenewed": "Artwork preview renewed.",
     "downloadPrepared": "Private download prepared. Use Download verified original.",
@@ -27,7 +27,9 @@
       "downloadVerifiedOriginal": "Download verified original"
     },
     "invalidFormat": "Choose an SVG, PNG or JPEG image.",
-    "tooLarge": "Choose an image no larger than 5 MiB."
+    "tooLarge": "Choose an image no larger than {{maxSizeMb}} MiB.",
+    "dimensionsTooLarge": "This image is too large (max {{maxEdgePx}} px per side and {{maxMegapixels}} megapixels). Resize it and try again.",
+    "tooLargeToProcess": "This image is too large to check. Resize it and try again."
   },
   "preview": {
     "imageUnavailable": "Artwork image unavailable.",

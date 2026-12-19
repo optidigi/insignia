@@ -1,4 +1,4 @@
-import { artworkUploadMime } from '@insignia/contracts';
+import { ARTWORK_MAX_BYTES, artworkUploadMime } from '@insignia/contracts';
 import { type CommitFailure, commitFailure } from './commit-failure';
 import {
   buildCommitDesign,
@@ -487,13 +487,13 @@ export function createDesignerRuntime(
       cancelUpload();
       const token = Math.max(uploadVersion + 1, getState().uploadVersion + 1);
       uploadVersion = token;
-      if (!artworkUploadMime(file) || file.size > 5 * 1024 * 1024) {
+      if (!artworkUploadMime(file) || file.size > ARTWORK_MAX_BYTES) {
         dispatch({
           type: 'upload-rejected',
           token,
           target,
           fileName: file.name,
-          reason: file.size > 5 * 1024 * 1024 ? 'file-too-large' : 'unsupported-file-type',
+          reason: file.size > ARTWORK_MAX_BYTES ? 'file-too-large' : 'unsupported-file-type',
         });
         return;
       }

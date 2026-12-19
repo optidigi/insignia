@@ -15,6 +15,17 @@ const EXTENSIONS: Readonly<Record<string, ArtworkUploadMime>> = {
   jfif: 'image/jpeg',
   svg: 'image/svg+xml',
 };
+/**
+ * The size limits of an uploaded image, for every browser check and message. The server, the inspector and the
+ * database enforce the same limits with numbers of their own; `apps/web/test/artwork/limits.test.mts` compares the
+ * server's and the inspector's with these.
+ */
+export const ARTWORK_MAX_MIB = 5;
+export const ARTWORK_MAX_BYTES = ARTWORK_MAX_MIB * 1024 * 1024;
+export const ARTWORK_MAX_EDGE_PX = 12_000;
+export const ARTWORK_MAX_MEGAPIXELS = 40;
+export const ARTWORK_MAX_PIXELS = ARTWORK_MAX_MEGAPIXELS * 1_000_000;
+
 /** File-picker filter: extensions cover platforms that report an empty or alias MIME type. */
 export const ARTWORK_UPLOAD_ACCEPT = 'image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.jfif,.svg';
 

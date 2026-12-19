@@ -2,7 +2,7 @@
   "upload": {
     "region": "Privéontwerp",
     "action": "Ontwerp uploaden",
-    "requirement": "Maximaal 5 MiB.",
+    "requirement": "Maximaal {{maxSizeMb}} MiB.",
     "verified": "Ontwerp gecontroleerd. Het origineel blijft beschikbaar tot {{expiry}}.",
     "previewRenewed": "Toegang tot het ontwerpvoorbeeld vernieuwd.",
     "downloadPrepared": "Privédownload voorbereid. Gebruik 'Geverifieerd origineel downloaden'.",
@@ -27,7 +27,9 @@
       "downloadVerifiedOriginal": "Geverifieerd origineel downloaden"
     },
     "invalidFormat": "Kies een SVG-, PNG- of JPEG-afbeelding.",
-    "tooLarge": "Kies een afbeelding van maximaal 5 MiB."
+    "tooLarge": "Kies een afbeelding van maximaal {{maxSizeMb}} MiB.",
+    "dimensionsTooLarge": "Deze afbeelding is te groot (maximaal {{maxEdgePx}} px per zijde en {{maxMegapixels}} megapixels). Verklein de afbeelding en probeer het opnieuw.",
+    "tooLargeToProcess": "Deze afbeelding is te groot om te controleren. Verklein de afbeelding en probeer het opnieuw."
   },
   "preview": {
     "imageUnavailable": "Ontwerpafbeelding niet beschikbaar.",

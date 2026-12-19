@@ -146,7 +146,7 @@ function CustomerArtwork({ capability }: { capability: string }) {
           await missingSlot(uploadRequest);
           const preview = await uploader.upload(
             file,
-            (state) => uploadRequest.onProgress?.(state === 'Processing artwork' ? 'processing' : 'uploading'),
+            (state) => uploadRequest.onProgress?.(state === 'processing' ? 'processing' : 'uploading'),
             uploadRequest.signal,
           );
           return apply(

@@ -1,7 +1,8 @@
-import type { ArtworkSelection } from './artwork-upload';
+import type { ArtworkSelection, ArtworkUploadErrorReason } from '../../../../apps/web/src/islands/artwork-upload';
 
 type Selection = { kind: 'none' } | { kind: 'pending' | 'verified'; asset: ArtworkSelection };
-type Operation = { kind: 'idle' } | { kind: 'upload' | 'resume' | 'renew' | 'download'; id: number };
+type OperationKind = 'upload' | 'resume' | 'renew' | 'download';
+type Operation = { kind: 'idle' } | { kind: OperationKind; id: number };
 export type ArtworkUploadNotice =
   | { kind: 'requirements' }
   | { kind: 'file-rejected'; reason: 'format' | 'size' }
@@ -11,6 +12,8 @@ export type ArtworkUploadNotice =
   | { kind: 'download-prepared' }
   | { kind: 'expired' }
   | { kind: 'inspection-rejected' }
+  | { kind: 'dimensions-too-large' }
+  | { kind: 'too-large-to-process' }
   | { kind: 'processing-timeout' }
   | { kind: 'upload-failed' }
   | { kind: 'resume-failed' }
@@ -50,13 +53,43 @@ export function initialArtworkUploadState(): ArtworkUploadState {
   };
 }
 
-export function artworkFailureClearsSelection(
-  kind: 'upload' | 'resume' | 'renew' | 'download',
-  status: number | undefined,
-): boolean {
+export function artworkFailureClearsSelection(kind: OperationKind, status: number | undefined): boolean {
   return (
     status === 401 || status === 403 || (kind !== 'download' && (status === 404 || status === 410 || status === 422))
   );
+}
+
+/** What a failed operation tells the merchant: lost access first, then the reason the upload client named. */
+export function artworkFailureNotice(
+  kind: OperationKind,
+  status: number | undefined,
+  reason: ArtworkUploadErrorReason | undefined,
+): ArtworkUploadNotice {
+  if (status === 401 || status === 403) return { kind: 'access-denied' };
+  switch (reason) {
+    case 'file-format-rejected':
+      return { kind: 'file-rejected', reason: 'format' };
+    case 'file-size-rejected':
+      return { kind: 'file-rejected', reason: 'size' };
+    case 'DIMENSIONS_TOO_LARGE':
+      return { kind: 'dimensions-too-large' };
+    case 'TOO_LARGE_TO_PROCESS':
+      return { kind: 'too-large-to-process' };
+    case 'processing-timeout':
+      return { kind: 'processing-timeout' };
+  }
+  if (status === 410 && kind !== 'download') return { kind: 'expired' };
+  if (status === 422) return { kind: 'inspection-rejected' };
+  switch (kind) {
+    case 'upload':
+      return { kind: 'upload-failed' };
+    case 'resume':
+      return { kind: 'resume-failed' };
+    case 'renew':
+      return { kind: 'preview-failed' };
+    case 'download':
+      return { kind: 'download-failed' };
+  }
 }
 
 export function artworkUploadReducer(state: ArtworkUploadState, event: ArtworkUploadEvent): ArtworkUploadState {

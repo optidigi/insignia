@@ -1,4 +1,9 @@
-import { type EditorProductImage, editorProductImageSchema, type PlacementProduct } from '@insignia/contracts';
+import {
+  ARTWORK_MAX_BYTES,
+  type EditorProductImage,
+  editorProductImageSchema,
+  type PlacementProduct,
+} from '@insignia/contracts';
 import { z } from 'zod';
 import { authenticatedJson } from '../shared/admin-request.ts';
 import { StoredPreviewUnreadableError } from '../shared/stored-preview-error.ts';
@@ -156,7 +161,7 @@ export function createSelectedProductMedia(
       bitmap.close();
     }
     active();
-    if (!png.size || png.size > 5 * 1024 * 1024) throw new Error('Prepared photo exceeds supported size');
+    if (!png.size || png.size > ARTWORK_MAX_BYTES) throw new Error('Prepared photo exceeds supported size');
     const result = descriptorSchema.parse(
       await json(endpoint, {
         method: 'POST',
