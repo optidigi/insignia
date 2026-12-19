@@ -11,7 +11,6 @@ import {
   database,
   firstPublication,
   latencyMs,
-  PRODUCTION_ROUND_MS,
   type PreCommandModel,
   STAGING_PRE_COMMAND,
 } from './support/publication-latency.mts';
@@ -56,22 +55,22 @@ test(
   options,
   async (t) =>
     withCore(async (core) => {
-      const f = await fixture(core);
+      // Longer than staging's, so a slow database read on a busy runner cannot change the order checked below.
+      const m = { ...STAGING_PRE_COMMAND, authenticationRounds: 10, subscriptionRounds: 10, inspectionRounds: 8 };
+      const f = await fixture(core, m);
       const response = await f.publish('m5-656-o3-pre-command');
       assert.equal(response.status, 202, await response.clone().text());
       assert.equal((await response.json()).state, 'ACTIVE');
       const [timing] = f.timings;
       const command = timing?.spans.find((span) => span.stage === 'command');
       assert.ok(command);
-      const m = STAGING_PRE_COMMAND;
       // Before O3 each ran after the last: the exchange, the subscription read (the currency read beside it),
       // then capture's product read, image read, inspection and its two stored objects.
       const serial = m.authenticationRounds + m.subscriptionRounds + 2 + m.inspectionRounds + 2;
       // Now the reads overlap the exchange; the currency read and the stored objects remain after it.
       const overlapped = Math.max(m.authenticationRounds, m.subscriptionRounds, 2 + m.inspectionRounds) + 1 + 2;
       t.diagnostic(
-        `pre-command ${command.offsetMs} ms at ${latencyMs} ms a round: ${overlapped} serial rounds, was ${serial}; ` +
-          `at production's ~${PRODUCTION_ROUND_MS} ms a round ${overlapped * PRODUCTION_ROUND_MS} ms, was ${serial * PRODUCTION_ROUND_MS} ms`,
+        `pre-command ${command.offsetMs} ms at ${latencyMs} ms a round: ${overlapped} serial rounds, ${serial} if none overlapped`,
       );
       // The order proves the overlap, not the time above: a busy runner stretches that past any useful limit.
       // Every read ahead started before the exchange ended; nothing with an effect did.
@@ -81,12 +80,21 @@ test(
         assert.ok(started !== undefined, label);
         assert.ok(started < confirmed, `${label} ${started} ${confirmed}`);
       }
+      // Nor did the exchange wait for them: it started before either read's last round.
+      const exchange = f.events.find((event) => event.label === 'fresh exchange')?.at;
+      assert.ok(exchange !== undefined);
+      for (const label of ['subscription read', 'inspection']) {
+        const last = f.events.findLast((event) => event.label === label)?.at;
+        assert.ok(last !== undefined && exchange < last, `exchange ${exchange} after ${label} ${last}`);
+      }
       assert.ok(f.effects.length > 0);
       assert.ok(
         f.effects.every((entry) => entry.at >= confirmed),
         JSON.stringify(f.effects),
       );
-      // Capture used what was read ahead, and read nothing again.
+      // Capture used what was read ahead, and nothing was asked twice.
+      assert.equal(f.calls.get('fresh exchange'), m.authenticationRounds);
+      assert.equal(f.calls.get('subscription read'), m.subscriptionRounds);
       assert.equal(f.calls.get('preview product read'), 1);
       assert.equal(f.calls.get('product image read'), 1);
       assert.equal(f.calls.get('inspection'), m.inspectionRounds);
