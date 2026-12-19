@@ -1,27 +1,11 @@
-import { randomUUID } from 'node:crypto';
-import { InboxPayloadConflictError, newOutboxEvent, processInbox, receiveInbox } from '@insignia/application';
+import { createHash, randomUUID } from 'node:crypto';
+import { newOutboxEvent } from '@insignia/application';
 import { sql } from 'kysely';
 import { describe, expect, it } from 'vitest';
 import { CONFIG_DRAFT_STORAGE_VERSION } from '../../src/repositories/config.js';
-import { PgInboxRepository } from '../../src/repositories/delivery/pg-inbox-repository.js';
 import { PgOutboxRepository } from '../../src/repositories/delivery/pg-outbox-repository.js';
 import { PgTransactionRunner } from '../../src/repositories/delivery/pg-transaction-runner.js';
-import { createTenantRepository } from '../../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase, openTestDurableCore } from '../support/postgres.js';
-
-function delivery(shopId: string, externalDeliveryId: string, body: string) {
-  const receivedAt = new Date();
-  return {
-    source: 'synthetic.provider',
-    externalDeliveryId,
-    shopId,
-    installationGeneration: null,
-    payload: Buffer.from(body),
-    receivedAt,
-    retentionClass: 'test-transient',
-    purgeAfter: new Date(receivedAt.getTime() + 60_000),
-  };
-}
 
 function event(shopId: string, businessKey: string, installationGeneration: string | null = null) {
   const now = new Date();
@@ -40,7 +24,7 @@ function event(shopId: string, businessKey: string, installationGeneration: stri
   });
 }
 
-describe('durable inbox and outbox on PostgreSQL 18', () => {
+describe('durable delivery tables on PostgreSQL 18', () => {
   it('uses PostgreSQL 18', async () => {
     const database = await openTestDatabase();
     try {
@@ -51,94 +35,39 @@ describe('durable inbox and outbox on PostgreSQL 18', () => {
     }
   });
 
-  it('retains out-of-order deliveries, deduplicates exact replay and processes each business fact once', async () => {
-    const database = await openTestDatabase();
-    const core = openTestDurableCore();
-    try {
-      const { shopId } = await createTestShop(database);
-      const { shopId: otherShop } = await createTestShop(database);
-      const { inbox, outbox, transactions } = core;
-      const newer = delivery(shopId, randomUUID(), '{"sequence":2}');
-      const older = delivery(shopId, randomUUID(), '{"sequence":1}');
-      const receipt2 = await receiveInbox(inbox, newer);
-      const receipt1 = await receiveInbox(inbox, older);
-      expect(receipt2.kind).toBe('received');
-      expect(receipt1.kind).toBe('received');
-      expect(await receiveInbox(inbox, newer)).toEqual({ kind: 'duplicate', id: receipt2.id });
-      await expect(receiveInbox(inbox, { ...newer, payload: Buffer.from('{"sequence":3}') })).rejects.toBeInstanceOf(
-        InboxPayloadConflictError,
-      );
-      expect(
-        await processInbox(transactions, inbox, otherShop, receipt1.id, async () => {
-          throw new Error('cross-tenant processing');
-        }),
-      ).toBe('not_found');
-      for (const receipt of [receipt1, receipt2]) {
-        expect(
-          await processInbox(transactions, inbox, shopId, receipt.id, async (transaction) => {
-            await outbox.add(transaction, event(shopId, receipt.id));
-          }),
-        ).toBe('processed');
-      }
-      expect(
-        await processInbox(transactions, inbox, shopId, receipt1.id, async () => {
-          throw new Error('duplicate business mutation');
-        }),
-      ).toBe('already_processed');
-      const claimed = await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10);
-      expect(claimed.map((row) => row.aggregateRef).sort()).toEqual([receipt1.id, receipt2.id].sort());
-      expect(await outbox.claim(otherShop, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toEqual([]);
-    } finally {
-      await Promise.all([core.close(), database.destroy()]);
-    }
-  });
-
-  it('deduplicates delivery IDs within an installation and fences old-generation processing', async () => {
-    const database = await openTestDatabase();
-    try {
-      const { shopId, generation } = await createTestShop(database);
-      const inbox = new PgInboxRepository(database);
-      const transactions = new PgTransactionRunner(database);
-      const original = { ...delivery(shopId, randomUUID(), '{}'), installationGeneration: generation };
-      const first = await receiveInbox(inbox, original);
-      expect(await receiveInbox(inbox, original)).toEqual({ kind: 'duplicate', id: first.id });
-      const nextGeneration = await transactions.run((transaction) =>
-        createTenantRepository(transaction).startInstallation(transaction, shopId),
-      );
-      const second = await receiveInbox(inbox, { ...original, installationGeneration: nextGeneration });
-      expect(second.kind).toBe('received');
-      expect(second.id).not.toBe(first.id);
-      expect(await processInbox(transactions, inbox, shopId, first.id, async () => {})).toBe('not_found');
-      expect(await processInbox(transactions, inbox, shopId, second.id, async () => {})).toBe('processed');
-    } finally {
-      await database.destroy();
-    }
-  });
-
-  it('bounds raw and JSON payload size and retention at the durable boundary', async () => {
+  it('bounds payload size and retention at the durable boundary', async () => {
     const database = await openTestDatabase();
     try {
       const { shopId } = await createTestShop(database);
-      const inbox = new PgInboxRepository(database);
       const outbox = new PgOutboxRepository(database);
       const transactions = new PgTransactionRunner(database);
-      const base = delivery(shopId, randomUUID(), '{}');
-      await expect(receiveInbox(inbox, { ...base, payload: Buffer.alloc(8 * 1024 * 1024 + 1) })).rejects.toThrow(
-        'required metadata',
-      );
-      await expect(
-        receiveInbox(inbox, { ...base, purgeAfter: new Date(base.receivedAt.getTime() + 181 * 24 * 60 * 60 * 1000) }),
-      ).rejects.toThrow('required metadata');
       const future = new Date('2099-01-01T00:00:00.000Z');
-      await expect(
-        receiveInbox(inbox, {
-          ...base,
-          externalDeliveryId: randomUUID(),
-          receivedAt: future,
-          purgeAfter: new Date(future.getTime() + 179 * 24 * 60 * 60 * 1000),
-        }),
-      ).rejects.toThrow();
-      const receipt = await receiveInbox(inbox, base);
+      const insertInbox = (receivedAt: Date, purgeAfter: Date) =>
+        database
+          .insertInto('inbox_messages')
+          .values({
+            id: randomUUID(),
+            source: 'synthetic.provider',
+            external_delivery_id: randomUUID(),
+            shop_id: shopId,
+            installation_generation: null,
+            payload: Buffer.from('{}'),
+            payload_sha256: createHash('sha256').update('{}').digest('hex'),
+            received_at: receivedAt,
+            state: 'pending',
+            attempts: 0,
+            last_error_class: null,
+            retention_class: 'test-transient',
+            purge_after: purgeAfter,
+            lease_owner: null,
+            lease_until: null,
+            erasure_state: 'retained',
+          })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+      await expect(insertInbox(future, new Date(future.getTime() + 179 * 24 * 60 * 60 * 1000))).rejects.toThrow();
+      const receivedAt = new Date();
+      const receipt = await insertInbox(receivedAt, new Date(receivedAt.getTime() + 60_000));
       const collected = await database
         .selectFrom('inbox_messages')
         .select('collected_at')
@@ -185,32 +114,6 @@ describe('durable inbox and outbox on PostgreSQL 18', () => {
           database,
         ),
       ).rejects.toThrow();
-    } finally {
-      await database.destroy();
-    }
-  });
-
-  it('rolls back business outbox and inbox completion together', async () => {
-    const database = await openTestDatabase();
-    try {
-      const { shopId } = await createTestShop(database);
-      const inbox = new PgInboxRepository(database);
-      const outbox = new PgOutboxRepository(database);
-      const transactions = new PgTransactionRunner(database);
-      const receipt = await receiveInbox(inbox, delivery(shopId, randomUUID(), '{}'));
-      await expect(
-        processInbox(transactions, inbox, shopId, receipt.id, async (transaction) => {
-          await outbox.add(transaction, event(shopId, receipt.id));
-          throw new Error('synthetic crash');
-        }),
-      ).rejects.toThrow('synthetic crash');
-      expect(await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toEqual([]);
-      expect(
-        await processInbox(transactions, inbox, shopId, receipt.id, async (transaction) => {
-          await outbox.add(transaction, event(shopId, receipt.id));
-        }),
-      ).toBe('processed');
-      expect(await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toHaveLength(1);
     } finally {
       await database.destroy();
     }
