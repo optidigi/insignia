@@ -955,3 +955,25 @@ test('recovery selection migration44 preserves progress and grants only its tran
     await rm(rehearsal, { recursive: true, force: true });
   }
 }, 60_000);
+
+test.runIf(Boolean(connectionString))(
+  'queue cleanup moves on to the next expired receipt once one is cleaned (#1138)',
+  async () => {
+    const f = await isolatedHandoffFixture();
+    try {
+      const ids = [f.receipt.id];
+      for (let n = 0; n < 2; n++)
+        ids.push((await f.core.webhooks.receive({ ...f.input, deliveryId: randomUUID() })).id);
+      for (const id of ids) await expire(f.pool, id);
+      await f.core.webhooks.eraseExpiredPayloads(100);
+
+      const cleaned: string[] = [];
+      for (let n = 0; n < 3; n++) cleaned.push(...(await f.core.webhooks.cleanupExpiredQueueJobs(1, async () => true)));
+      expect(cleaned.sort()).toEqual(ids.sort());
+      expect(await f.core.webhooks.cleanupExpiredQueueJobs(1, async () => true)).toEqual([]);
+    } finally {
+      await f.close();
+    }
+  },
+  60_000,
+);

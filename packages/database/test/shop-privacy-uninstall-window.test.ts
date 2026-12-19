@@ -295,7 +295,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))(
       await webhooks.eraseExpiredPayloads(100);
       await sql`UPDATE webhook_obligation_facts SET captured_fields='{}',facts_erased_at=clock_timestamp()
       WHERE inbox_id=${w.generic}::uuid`.execute(db);
-      await webhooks.cleanupExpiredQueueJobs(100, async () => true);
+      // Other tests share this database, so clean until nothing is left.
+      while ((await webhooks.cleanupExpiredQueueJobs(100, async () => true)).length > 0);
       await createCustomerPrivacyRepository(db).finalizePendingShops();
       expect(
         (
