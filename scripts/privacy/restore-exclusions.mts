@@ -140,6 +140,7 @@ const functions = [
   'recover_uninstall_privacy',
   'recover_pending_uninstall_privacy',
   'recover_successor_shop_privacy',
+  'shop_redact_follows_uninstall',
   'tokenise_shop_privacy_successor_decision',
   'uninstall_privacy_status',
   'plan_customer_artwork_notification',

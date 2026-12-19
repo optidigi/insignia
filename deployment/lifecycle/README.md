@@ -50,7 +50,8 @@ survives delayed callbacks. Actual shop-privacy receipts can obtain separate
 recovery decisions for independently inactive generations; an original BLOCKED
 decision is never rewritten. A successor generation (2 or higher) qualifies
 only when one of its own private callbacks was collected no later than the
-request and it has been inactive for 48 hours (design:
+request, or within the 5-minute uninstall window of migration 88, and it has
+been inactive for 48 hours (design:
 `docs/architecture/shop-erasure-reinstalled-shops.md`).
 Customer/privacy cleanup and physical object deletion retain their existing
 isolated workers and deadlines.
