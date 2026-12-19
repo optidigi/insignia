@@ -22,11 +22,11 @@ destination as a credential incident. Never expose subscription URIs through
 merchant DTOs, telemetry, support output or public evidence. Only its digest is
 stored locally; the provider subscription necessarily retains the private URI.
 
-The ordinary web overlay `deployment/m5-runtime/compose.yaml` adds an exclusive
+The web service in infra's [live Compose file](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) has an exclusive
 canonical-host `/api/webhooks/uninstall/` router with priority1100, the existing
-web service/TLS resolver, and access logs/tracing disabled for that router.
-The base canonical router and global proxy settings remain unchanged. Apply and
-verify the rendered overlay, then prove suppression with a non-secret sentinel
+web service, and access logs/tracing disabled for that router.
+The base canonical router and global proxy settings remain unchanged. Verify
+the rendered Compose file, then prove suppression with a non-secret sentinel
 on the actual route before registering any private destination. A parsed Compose
 PASS does not prove the native proxy or upstream logging configuration.
 
