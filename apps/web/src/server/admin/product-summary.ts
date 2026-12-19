@@ -1,8 +1,16 @@
-import { MerchantDraftSchema } from '@insignia/contracts';
+import { MerchantDraftSchema, MerchantPresentationSchema, type SelectedProductSetup } from '@insignia/contracts';
 import { parseMinor } from '@insignia/domain';
 import type { CatalogProduct } from './contracts.js';
 
-type SummaryRecord = { draft: unknown; published: boolean };
+type SummaryRecord = { draft: unknown; published: boolean; publishedPresentation: unknown };
+function setupNames({ methods, views }: SelectedProductSetup['product']) {
+  const placements = views.flatMap((view) => view.placements);
+  const used = new Set(placements.flatMap((placement) => placement.methodIds));
+  return {
+    methods: methods.filter((method) => used.has(method.id)).map((method) => method.name),
+    locations: placements.map((placement) => placement.name),
+  };
+}
 export function productSummary(product: CatalogProduct, record?: SummaryRecord): CatalogProduct {
   if (!record)
     return {
@@ -65,14 +73,21 @@ export function productSummary(product: CatalogProduct, record?: SummaryRecord):
           ).length,
       };
     });
+  // A published product lists what buyers can choose now; later unpublished edits show in the editor only.
+  const live = record.published
+    ? MerchantPresentationSchema.safeParse(record.publishedPresentation).data?.selectedSetup?.product
+    : undefined;
+  const listed = live ?? selected;
   return {
     ...product,
     configurationSummary: {
       state: record.published ? 'published' : 'draft',
-      methods: methods.filter((method) => used.has(method.id)).map((method) => method.name),
-      locations:
-        placements?.map((placement) => placement.name) ??
-        draft.placements.map((placement) => draft.labels?.placements?.[placement.id] ?? placement.id),
+      ...(listed
+        ? setupNames(listed)
+        : {
+            methods: methods.filter((method) => used.has(method.id)).map((method) => method.name),
+            locations: draft.placements.map((placement) => draft.labels?.placements?.[placement.id] ?? placement.id),
+          }),
     },
     methodSetup,
   };
