@@ -86,7 +86,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.review-file-pending,
 .review-filename {
   grid-column: 2;
   min-width: 0;

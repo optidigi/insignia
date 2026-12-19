@@ -13,7 +13,6 @@
   --text-detail: #45546a;
   --text-description: #4b5563;
   --text-field-label: #526074;
-  --text-badge: #52647a;
   --text-tab: #58677b;
   --text-hint: #64748b;
   --text-muted: #657184;
@@ -22,7 +21,6 @@
   --surface: #fff;
   --surface-subtle: #fafbfc;
   --surface-back: #f9fafb;
-  --surface-summary: #f8f9fb;
   --surface-preview: #f7f8fa;
   --surface-hover: #f8fafc;
   --surface-hover-soft: #fafcff;
@@ -43,13 +41,11 @@
   --border-card: #e1e6ed;
   --border-step: #dce1e8;
   --border-control: #dce2ea;
-  --border-label: #dce3ee;
   --border-input: #838d9c;
   --border-action: #d4dbe5;
   --border-lab: #cbd5e1;
   --border-subtle: #edf0f3;
   --border-card-detail: #edf0f4;
-  --border-summary: #f0f1f3;
   --border-control-hover: #838d9c;
   --border-size-hover: #a8bddc;
   --border-card-hover: #bfcde0;
@@ -66,7 +62,6 @@
   --success: #287458;
   --success-hover: #1c5d45;
   --border-success: #d7e9dc;
-  --surface-success: #eff8f2;
   --text-warning: #9b641c;
   --border-warning: #f7e6b7;
   --surface-warning: #fffbeb;
@@ -87,7 +82,6 @@
   --surface: #212121;
   --surface-subtle: #252525;
   --surface-back: #181818;
-  --surface-summary: #252525;
   --surface-preview: #181818;
   --surface-hover: #292929;
   --surface-hover-soft: #292929;
@@ -110,7 +104,6 @@
   --text-detail: #bdbdbd;
   --text-description: #bdbdbd;
   --text-field-label: #b4b4b4;
-  --text-badge: #b4b4b4;
   --text-tab: #b4b4b4;
   --text-hint: #a3a3a3;
   --text-muted: #a3a3a3;
@@ -122,13 +115,11 @@
   --border-card: #414141;
   --border-step: #565656;
   --border-control: #565656;
-  --border-label: #414141;
   --border-input: #737373;
   --border-action: #565656;
   --border-lab: #565656;
   --border-subtle: #333333;
   --border-card-detail: #373737;
-  --border-summary: #373737;
   --border-control-hover: #7a7a7a;
   --border-size-hover: #7a7a7a;
   --border-card-hover: #626262;
@@ -149,7 +140,6 @@
   --success-hover: #fff;
   --success: #9fceb0;
   --border-success: #40574a;
-  --surface-success: #243028;
   --text-warning: #e3c58f;
   --border-warning: #675635;
   --surface-warning: #302a20;
@@ -178,7 +168,6 @@
   border-radius: 12px;
   overflow: visible;
 }
-:root[data-theme="dark"] .store-photo,
 :root[data-theme="dark"] .placement-mini,
 :root[data-theme="dark"] .artwork-thumb:has(img),
 :root[data-theme="dark"] .artwork-library button > span {
@@ -246,7 +235,6 @@
 
 /* Source media keep a stable colour scheme, including adaptive SVG images. */
 .garment-image-wrap,
-.store-photo,
 .placement-mini,
 .artwork-thumb,
 .artwork-library button > span {
@@ -274,7 +262,6 @@
   .color-dot,
   .mini-swatch,
   svg.garment-photo,
-  svg.store-photo,
   .placement-mini svg {
     forced-color-adjust: none;
   }

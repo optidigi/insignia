@@ -1258,9 +1258,12 @@ test('selected full-cart review rejects external signed quantity drift without i
     { clock: true },
   );
 });
-/** The verified apply hands off to the native cart (204 here, see withRetainedBuyer); a reload replaces it. */
+/**
+ * The verified apply hands off to the native cart. Its 204 here (see withRetainedBuyer) cancels that navigation; a
+ * reload before the browser has done so is cancelled with it, so wait for the cancelled request, not the response.
+ */
 const nativeCartHandoff = (page: Page) =>
-  page.waitForResponse((response) => new URL(response.url()).pathname === '/cart');
+  page.waitForEvent('requestfailed', (request) => new URL(request.url()).pathname === '/cart');
 async function reopenOwned(page: Page, trigger: Locator, host: FrameLocator) {
   await page.reload();
   await page.evaluate(() => {
@@ -1585,8 +1588,10 @@ test('selected acknowledgements rotate acceptance keys while uncertain API retri
     await host.locator('.cart-submit-error').waitFor();
     assert.equal(accepts.length, 1);
     failAcceptance(false);
+    const handoff = nativeCartHandoff(page);
     await applyButton(host).click();
     await host.getByRole('button', { name: 'View cart', exact: true }).waitFor();
+    await handoff;
     assert.equal(accepts.length, 2);
     assert.deepEqual(accepts[1], accepts[0]);
     assert.equal(proposals.length, 1, 'Unknown acceptance never prepares a new proposal');
@@ -2379,25 +2384,49 @@ test('an artwork preview whose renewal loses the network returns by itself, or a
   await withUploadedArtwork(async ({ page, ui, previews, answer }) => {
     const placed = ui.locator('.inline-artwork img');
     const missing = ui.locator('.inline-artwork__fallback');
+    const open = new Set<PlaywrightRequest>();
+    let started = 0;
+    page.on('request', (request) => {
+      if (!request.url().includes('/guest/')) return;
+      started++;
+      open.add(request);
+    });
+    page.on('requestfinished', (request) => open.delete(request));
+    page.on('requestfailed', (request) => open.delete(request));
+    /** Never moves the clock during a request: that would run out the request's own limit and use up a retry. */
+    async function advance(seconds: number) {
+      for (let passed = 0; passed < seconds; passed++) {
+        await page.clock.runFor(1_000);
+        const limit = Date.now() + 10_000;
+        do await new Promise((resolve) => setTimeout(resolve, 20));
+        while (open.size && Date.now() < limit);
+        assert.equal(open.size, 0, 'an artwork request never ended');
+      }
+    }
     const uploaded = previews();
     answer('offline');
-    await page.clock.runFor(301_000);
+    await page.clock.runFor(298_000);
+    // Back online right after the first failure, also when a slow machine let the preview expire early.
+    for (let second = 0; second < 10 && previews() === uploaded; second++) await advance(1);
     await missing.waitFor();
     answer('fresh');
-    await page.clock.runFor(10_000);
+    await advance(5);
     await placed.waitFor();
     const recovered = previews();
-    assert.ok(recovered - uploaded <= 3, `${recovered - uploaded} requests for one short failure`);
+    assert.equal(recovered - uploaded, 2, 'one failure and one retry');
 
     // A long outage ends the retries; the connection coming back starts one renewal.
     answer('offline');
-    for (let minute = 0; minute < 10; minute++) await page.clock.runFor(60_000);
+    await page.clock.runFor(290_000);
+    await advance(60);
     await missing.waitFor();
     const outage = previews();
-    assert.ok(outage - recovered <= 4, `${outage - recovered} requests during one outage`);
+    assert.equal(outage - recovered, 4, 'one renewal and three retries');
     answer('fresh');
-    await page.clock.runFor(60_000);
-    assert.equal(previews(), outage, 'retries are bounded');
+    const before = started;
+    await page.clock.runFor(300_000);
+    await advance(1);
+    assert.equal(started, before, 'retries are bounded');
     await ui.locator('body').evaluate(() => window.dispatchEvent(new Event('online')));
     await page.clock.runFor(100);
     await placed.waitFor();
@@ -3199,6 +3228,104 @@ test('a chosen size that sells out while the Designer is open leads back to Quan
     while (proposals.length === refused) await page.waitForTimeout(10);
     for (const proposal of proposals.slice(refused))
       assert.deepEqual(proposal.groups[0]?.variants, [{ variantId: '222', quantity: 1 }]);
+  });
+});
+
+/** An edited cart line (3 x M) whose first Add to cart is declined because `soldOut` sizes sold out during Review. */
+async function withDeclinedEdit(
+  soldOut: readonly ('M' | 'L')[],
+  run: (
+    context: RetainedScenario & {
+      declined: AcceptanceRequest[];
+      cart(): Promise<unknown>;
+      before: unknown;
+    },
+  ) => Promise<void>,
+) {
+  const sized = (unavailable: readonly string[]): BuyerConfig => ({
+    ...structuredClone(config),
+    variants: ['M', 'L'].map((size, index) => ({
+      id: String(222 + index),
+      label: `Blue / ${size}`,
+      available: !unavailable.includes(size),
+      selectedOptions: [
+        { name: 'Color', value: 'Blue' },
+        { name: 'Size', value: size },
+      ],
+      baseUnitMinor: '2000',
+    })),
+  });
+  await withRetainedBuyer(async (context) => {
+    const { page, host, trigger, configure } = context;
+    configure(sized([]));
+    await reopenOwned(page, trigger, host);
+    const cart = () => page.evaluate(async () => (await (await fetch('/cart.js')).json()).items);
+    const before = await cart();
+    const declined: AcceptanceRequest[] = [];
+    await page.route('**/quote-proposals/*/accept', (route) => {
+      if (declined.length) return route.fallback();
+      declined.push(BuyerAcceptanceSchema.parse(route.request().postDataJSON()));
+      configure(sized(soldOut));
+      return route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED', acceptanceOutcome: 'declined' } });
+    });
+    await reviewRetained(host);
+    await applyButton(host).click();
+    await run({ ...context, declined, cart, before });
+  });
+}
+const soldOutAlert = (host: FrameLocator) =>
+  host.getByRole('alert').getByText('Remove unavailable selections to continue.', { exact: true });
+
+test('an edited cart line declined with every size sold out offers its removal', async () => {
+  await withDeclinedEdit(['M', 'L'], async ({ host, proposals, accepts, mutations, cart, before }) => {
+    await host.getByRole('button', { name: 'Review removing this customization', exact: true }).waitFor();
+    assert.equal(await soldOutAlert(host).count(), 0);
+    assert.deepEqual(await cart(), before, 'the old line is untouched');
+    assert.equal(mutations(), 0);
+    assert.equal(proposals.length, 1);
+    assert.equal(accepts.length, 0, 'the declined acceptance is not resent');
+  });
+});
+
+test('an edited cart line declined with another size for sale is replaced once the buyer switches size', async () => {
+  await withDeclinedEdit(['M'], async (context) => {
+    const { page, host, proposals, proposalIds, accepts, declined, mutations, cart, before } = context;
+    await soldOutAlert(host).waitFor();
+    assert.deepEqual(await cart(), before, 'the old line is untouched');
+    assert.equal(mutations(), 0);
+    const writes: ReturnType<typeof ajaxBody>[] = [];
+    const accepted: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/\/cart\/\w+\.js$/.test(path)) writes.push(ajaxBody(request.postDataJSON()));
+      if (path.endsWith('/accept')) accepted.push(required(path.split('/').at(-2)));
+    });
+    await host.locator('.panel-footer .primary-button').getByText('Edit quantities', { exact: true }).click();
+    await host.locator('.quantity-recovery-row button').click();
+    await sizeField(host, 'L').fill('2');
+    await host.getByRole('button', { name: 'Review', exact: true }).last().click();
+    const handoff = nativeCartHandoff(page);
+    await applyButton(host).click();
+    await handoff;
+    assert.deepEqual(
+      proposals.at(-1)?.groups.map((group) => group.variants),
+      [[{ variantId: '223', quantity: 2 }]],
+    );
+    assert.deepEqual(accepted, [proposalIds.at(-1)], 'only a new proposal is accepted');
+    assert.notEqual(accepted[0], proposalIds[0]);
+    assert.equal(accepts.length, 1);
+    assert.notEqual(accepts[0]?.idempotencyKey, declined[0]?.idempotencyKey);
+    assert.deepEqual(
+      writes.flatMap((body) => (body.items ?? []).map((item) => [String(item.id), item.quantity])),
+      [['223', 2]],
+      'one add',
+    );
+    assert.deepEqual(
+      writes.flatMap((body) => (body.updates ? [body.updates] : [])),
+      [{ custom: 0 }],
+      'one removal, of the old line',
+    );
+    assert.equal(mutations(), 2);
   });
 });
 

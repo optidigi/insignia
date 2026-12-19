@@ -99,10 +99,9 @@ for (const narrow of [false, true])
       const f = await fixture(t, {
         diagnostic: (value) => seen.push(value),
         narrowAvailability: narrow
-          ? async (productId, selectedIds, phase) => {
+          ? async (productId, selectedIds) => {
               assert.equal(productId, f.productId);
               assert.deepEqual(selectedIds, ['222']);
-              assert.equal(phase, undefined);
               entered.release();
               await held.promise;
               return { variants: [{ id: '222', available: failing !== 'availability' }] };
@@ -203,15 +202,13 @@ for (const narrow of [false, true])
     const f = await fixture(t, {
       readiness: probe.readiness,
       narrowAvailability: narrow
-        ? async (_productId, _selectedIds, phase) => {
-            assert.equal(phase, undefined);
+        ? async () => {
             stockInside.push(fence());
             return { variants: [{ id: '222', available: true }] };
           }
         : undefined,
     });
-    f.availability((phase) => {
-      assert.equal(phase, undefined);
+    f.availability(() => {
       stockInside.push(fence());
       return true;
     });

@@ -7,7 +7,7 @@ export type ArtworkPreview = {
   expiresAt: string;
   assetExpiresAt: string;
 };
-export type ArtworkSelection = Pick<ArtworkPreview, 'assetId' | 'assetExpiresAt'>;
+type ArtworkSelection = Pick<ArtworkPreview, 'assetId' | 'assetExpiresAt'>;
 export type JsonApi = (path: string, init?: RequestInit) => Promise<unknown>;
 function object(value: unknown, message: string): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(message);
@@ -48,7 +48,6 @@ function admissionResponse(value: unknown) {
 export function createArtworkUpload(input: {
   api: JsonApi;
   includeStatusPreview?: boolean;
-  onPending?: (asset: ArtworkSelection) => void;
   put?: typeof fetch;
   pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }) {
@@ -164,13 +163,6 @@ export function createArtworkUpload(input: {
     throw new Error('Artwork is still processing. Try again later.');
   }
   return {
-    async resume(
-      asset: ArtworkSelection,
-      onState: (state: string) => void,
-      signal?: AbortSignal,
-    ): Promise<ArtworkPreview> {
-      return awaitPending(asset, onState, signal);
-    },
     async renew(asset: ArtworkPreview, signal?: AbortSignal): Promise<ArtworkPreview> {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       if (Date.parse(asset.assetExpiresAt) <= Date.now())
@@ -214,7 +206,6 @@ export function createArtworkUpload(input: {
       });
       if (!response.ok) throw new Error('Private upload failed. Choose the file again to start a new upload.');
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      input.onPending?.({ assetId: admitted.assetId, assetExpiresAt: admitted.expiresAt });
       onState('Processing artwork');
       await input.api(`/api/artwork/${admitted.assetId}/complete`, {
         method: 'POST',

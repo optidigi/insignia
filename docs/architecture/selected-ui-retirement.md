@@ -18,7 +18,7 @@ The two publication-state classifications used by the selected container/client 
 
 ## Regression ownership
 
-Tests specific to the removed standalone upload event or old configurator-only helpers retire with those contracts. Shared upload capability, inspection, expiry/retry and permission-loss checks remain under `apps/web/test/artwork`; selected upload and private request behavior remain in the storefront browser suites. Selected geometry, independent placements, retained production choices, current price review, cart recovery and completion checks remain in the selected storefront/Designer suites.
+Tests specific to the removed standalone upload event or old configurator-only helpers retire with those contracts. Shared upload capability and inspection checks remain under `apps/web/test/artwork`; Admin upload expiry/retry and permission-loss checks run on the built order page in `apps/web/test/admin/purchase-browser.test.mts`; selected upload and private request behavior remain in the storefront browser suites. Selected geometry, independent placements, retained production choices, current price review, cart recovery and completion checks remain in the selected storefront/Designer suites.
 
 The backend-to-renderer geometry test now calls the retained canonical renderer directly. It retains its exact selected-variant image, fallback/missing image, placement/artwork bounds and unchanged stored-history assertions. This removes a test dependency on the old UI adapter without weakening the reader contract. Existing selected publication/browser tests retain dirty edits, conflicts, authorization loss and original-request recovery checks.
 

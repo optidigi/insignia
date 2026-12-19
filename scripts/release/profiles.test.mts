@@ -13,6 +13,9 @@ import {
 import staging11Binding from '../../deployment/m5-runtime/insignia-staging-11-f6b20fe9-release-binding.json' with {
   type: 'json',
 };
+import staging12Binding from '../../deployment/m5-runtime/insignia-staging-12-4b9fb6c7-release-binding.json' with {
+  type: 'json',
+};
 import historicalModules from '../../deployment/m5-runtime/native-function-module-baseline.json' with { type: 'json' };
 import productionStaging5Binding from '../../deployment/m5-runtime/prod-staging5-33e9328b-20261211-release-binding.json' with {
   type: 'json',
@@ -644,6 +647,7 @@ test('Insignia Staging version 5 keeps the version 4 app, grants and Function bu
 for (const [name, previousName, versionId] of [
   ['staging-insignia-staging-10-bc27d511', 'staging-insignia-staging-9-3b5f199e', '1296666296321'],
   ['staging-insignia-staging-11-f6b20fe9', 'staging-insignia-staging-10-bc27d511', '1299179339777'],
+  ['staging-insignia-staging-12-4b9fb6c7', 'staging-insignia-staging-11-f6b20fe9', '1302893035521'],
 ] as const) {
   test(`${name} keeps the previous app, verifier grants and Function build`, () => {
     const previous = releaseProfile(previousName);
@@ -686,21 +690,33 @@ for (const [name, previousName, versionId] of [
   });
 }
 
-test('the Staging 11 readback binds the candidate and both existing Function registrations', () => {
-  const candidate = releaseProfile('staging-insignia-staging-11-f6b20fe9');
-  assert.equal(staging11Binding.versionId, candidate.versionId);
-  assert.equal(
-    staging11Binding.activeVersionIdAtObservation,
-    releaseProfile('staging-insignia-staging-10-bc27d511').versionId,
-  );
-  assert.equal(staging11Binding.functionsSourceCommit, candidate.functions.sourceCommit);
-  assert.deepEqual(staging11Binding.functionModuleIds, {
-    transform: candidate.functions.targetModules.transform.moduleId,
-    validation: candidate.functions.targetModules.validation.moduleId,
+for (const [release, binding, previousName, moduleHash] of [
+  [
+    11,
+    staging11Binding,
+    'staging-insignia-staging-10-bc27d511',
+    '2130adf4fcd8fd8a26ccde5bd5ef415b0c805c0f9046e489f7dda3ecb7d21151',
+  ],
+  [
+    12,
+    staging12Binding,
+    'staging-insignia-staging-11-f6b20fe9',
+    '811e7c82e5bc0cfa6c9a30f26de14eb2cc52a34d364a026064f9419219d1cfa7',
+  ],
+] as const) {
+  test(`the Staging ${release} readback binds the candidate and both existing Function registrations`, () => {
+    const candidate = releaseProfile(`staging-${binding.versionTag}`);
+    assert.equal(binding.versionId, candidate.versionId);
+    assert.equal(binding.activeVersionIdAtObservation, releaseProfile(previousName).versionId);
+    assert.equal(binding.functionsSourceCommit, candidate.functions.sourceCommit);
+    assert.deepEqual(binding.functionModuleIds, {
+      transform: candidate.functions.targetModules.transform.moduleId,
+      validation: candidate.functions.targetModules.validation.moduleId,
+    });
+    assert.equal(binding.versionTag, `insignia-staging-${release}-${binding.foundationCommit.slice(0, 8)}`);
+    assert.equal(binding.moduleHash, moduleHash);
   });
-  assert.equal(staging11Binding.versionTag, `insignia-staging-11-${staging11Binding.foundationCommit.slice(0, 8)}`);
-  assert.equal(staging11Binding.moduleHash, '2130adf4fcd8fd8a26ccde5bd5ef415b0c805c0f9046e489f7dda3ecb7d21151');
-});
+}
 
 test('Insignia Staging version 9 keeps the version 8 app, grants and Function build', () => {
   const name = 'staging-insignia-staging-9-3b5f199e';

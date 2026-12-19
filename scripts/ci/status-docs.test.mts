@@ -283,7 +283,7 @@ function workflowSafety(source: string) {
   for (const command of [
     'node --test scripts/operations/backup-integration.test.mts',
     'node test-fixtures/shop-erasure-operator/rehearse.mts',
-    'node --test test-fixtures/shop-erasure-operator/*.test.mts',
+    'node --test --test-concurrency=1 test-fixtures/shop-erasure-operator/*.test.mts',
     'node scripts/database/isolated.mts -- corepack pnpm --filter @insignia/database exec vitest run test/shop-privacy-uninstall-window-rehearsal.test.ts',
     'node --test scripts/database/isolated.test.mts',
   ]) {
@@ -491,7 +491,7 @@ test('every full route builds the site image and main pushes keep its archive', 
   assert.match(site, /\n {4}needs: build\n/);
   // Pull requests that touch only apps/site still build and smoke-test it: no release-scope gate.
   assert.match(site, /\n {4}if: needs\.build\.outputs\.route == 'full'\n/);
-  assert.match(site, /docker build --iidfile "\$out\/image\.id" apps\/site\n/);
+  assert.match(site, /bash scripts\/ci\/docker-build\.sh --iidfile "\$out\/image\.id" apps\/site\n/);
   assert.match(site, /skopeo copy --quiet --preserve-digests "oci-archive:/);
   assert.match(
     site,

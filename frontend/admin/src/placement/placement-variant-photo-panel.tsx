@@ -16,6 +16,8 @@ import {
 import type { PlacementProduct } from './placement-workflow-model.mts';
 
 const sharedPreviewValue = '__shared-image__';
+/** Polaris reports an empty option value as the option's label, so "no option" needs a value of its own (#1107). */
+const noOptionValue = '__no-option__';
 
 function groupingImpactMessage(
   impact: ReturnType<typeof getVariantPhotoGroupingImpact>,
@@ -220,13 +222,15 @@ export default function PlacementVariantPhotoPanel({
           <s-select
             label={translateUi('editor:variantPanel.photosVaryBy')}
             details={translateUi('editor:variantPanel.groupingScope')}
-            value={firstOption}
+            value={firstOption || noOptionValue}
             onChange={(event) => {
               const next = event.currentTarget.value;
-              setDraftOptions(next ? [next, ...draftOptions.slice(1).filter((id) => id && id !== next)] : []);
+              setDraftOptions(
+                next === noOptionValue ? [] : [next, ...draftOptions.slice(1).filter((id) => id && id !== next)],
+              );
             }}
           >
-            <s-option value="">{translateUi('editor:variantPanel.sameImageForAllVariants')}</s-option>
+            <s-option value={noOptionValue}>{translateUi('editor:variantPanel.sameImageForAllVariants')}</s-option>
             {setup.options.map((option) => (
               <s-option key={option.id} value={option.id}>
                 {option.name}
@@ -243,14 +247,15 @@ export default function PlacementVariantPhotoPanel({
                 label={translateUi(
                   index === 0 ? 'editor:variantPanel.alsoVariesBy' : 'editor:variantPanel.additionalOption',
                 )}
-                value={optionId}
+                value={optionId || noOptionValue}
                 onChange={(event) => {
                   const next = [...draftOptions];
-                  next[index + 1] = event.currentTarget.value;
+                  const value = event.currentTarget.value;
+                  next[index + 1] = value === noOptionValue ? '' : value;
                   setDraftOptions(next);
                 }}
               >
-                <s-option value="">{translateUi('editor:variantPanel.chooseAnOption')}</s-option>
+                <s-option value={noOptionValue}>{translateUi('editor:variantPanel.chooseAnOption')}</s-option>
                 {otherOptions
                   .filter((option) => option.id === optionId || !draftOptions.includes(option.id))
                   .map((option) => (

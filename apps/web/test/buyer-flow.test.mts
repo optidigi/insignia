@@ -416,10 +416,10 @@ test('unavailable variants deny new proposals, serialized acceptance and renewal
 test("proposal, acceptance and renewal each check stock in the buyer's country (#962)", {
   skip: !connectionString,
 }, async (t) => {
-  const reads: { phase?: 'final'; country?: string }[] = [];
+  const reads: { country?: string }[] = [];
   const f = await fixture(t, {
-    narrowAvailability: async (_productId, selectedIds, phase, context) => {
-      reads.push({ ...(phase ? { phase } : {}), ...(context ? { country: context.country } : {}) });
+    narrowAvailability: async (_productId, selectedIds, context) => {
+      reads.push(context ? { country: context.country } : {});
       return { variants: selectedIds.map((id) => ({ id, available: true })) };
     },
   });

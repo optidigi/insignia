@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import type { BuyerConfig, DesiredGroup } from '../src/buyer.ts';
-import { lineCarriers, serverPort } from './support.mts';
+import { type AjaxItem, ajaxBody, lineCarriers, serverPort } from './support.mts';
 
 /** One-line v3 carrier for a variant; the storefront decodes but never verifies it. */
 const v3Carrier = (variantId: string, set = 1) =>
@@ -24,6 +24,9 @@ for (const mode of [
   'delayed-decline',
   'delayed-observation',
   'declined-with-sibling',
+  'declined-sold-out',
+  'declined-one-size-sold-out',
+  'declined-sold-out-republished',
 ] as const)
   test(`acceptance recovery through controller/live ports/frame: ${mode}`, async (t) => {
     const source: BuyerConfig = {
@@ -47,6 +50,17 @@ for (const mode of [
           selectedOptions: [{ name: 'Title', value: 'Default Title' }],
           baseUnitMinor: '1000',
         },
+        ...(mode === 'declined-one-size-sold-out'
+          ? [
+              {
+                id: '102',
+                label: 'Y',
+                available: true,
+                selectedOptions: [{ name: 'Title', value: 'Y' }],
+                baseUnitMinor: '1000',
+              },
+            ]
+          : []),
       ],
       geometry: {
         version: 'm5-geometry-v1',
@@ -109,6 +123,7 @@ for (const mode of [
 
     const page = await browser.newPage();
     const proposals: string[] = [];
+    let desired: DesiredGroup[] = [];
     const attempts: { id: string; key: string }[] = [];
     let writes = 0;
     let enterDelay: () => void = () => {},
@@ -137,7 +152,7 @@ for (const mode of [
       },
       variants: [{ variantId: '303', quantity: 2 }],
     };
-    const items =
+    const items: AjaxItem[] =
       mode === 'declined-with-sibling'
         ? [
             {
@@ -153,6 +168,11 @@ for (const mode of [
     await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', attributes: {}, items } }));
     await page.route('**/cart/*.js', (route) => {
       writes++;
+      const added = ajaxBody(route.request().postDataJSON()).items;
+      if (mode === 'declined-one-size-sold-out' && added) {
+        items.push(...added.map((item, index) => ({ ...item, key: `added-${index}`, variant_id: item.id })));
+        return route.fulfill({ json: { items } });
+      }
       return route.fulfill({ status: 500, json: {} });
     });
     await page.route('**/apps/insignia/v1/**', async (route) => {
@@ -193,13 +213,20 @@ for (const mode of [
                       contentHash: sibling.revisionContentHash,
                       variants: source.variants.map((v) => ({ ...v, id: '303' })),
                     }
-                  : source,
+                  : mode.includes('sold-out') && attempts.length > 0
+                    ? {
+                        ...source,
+                        ...(mode === 'declined-sold-out-republished' ? { revisionId: 'x-republished' } : {}),
+                        variants: source.variants.map((v) => ({ ...v, available: v.id !== '101' })),
+                      }
+                    : source,
             });
       if (/\/designs\/[^/]+$/.test(path))
         return route.fulfill({ json: { id: path.split('/').at(-1), version: 1, value: body.group } });
       if (path.endsWith('/quote-proposals')) {
         const id = `11111111-1111-4111-8111-${String(proposals.length + 1).padStart(12, '0')}`;
         proposals.push(id);
+        desired = body.groups;
         if (mode === 'declined-with-sibling')
           assert.deepEqual(
             body.groups.find((group: DesiredGroup) => group.productId === '333'),
@@ -235,6 +262,19 @@ for (const mode of [
           enterDelay();
           await delayGate;
         }
+        if (mode === 'declined-one-size-sold-out' && attempts.length > 1)
+          return route.fulfill({
+            json: {
+              quoteId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+              setId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+              validThroughDay: 22000,
+              applicationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+              buckets: desired.flatMap((group) =>
+                group.variants.map((v) => ({ ...v, properties: { _insignia_line_v3: v3Carrier(v.variantId) } })),
+              ),
+              desired,
+            },
+          });
         return mode === 'network'
           ? route.abort()
           : route.fulfill({
@@ -252,6 +292,7 @@ for (const mode of [
     await frame.locator('.later-button').click();
     await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await frame.locator('input[inputmode=numeric]:enabled').first().fill('1');
+    if (mode === 'declined-one-size-sold-out') await frame.locator('input[inputmode=numeric]:enabled').nth(1).fill('2');
     await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
     await frame.getByRole('button', { name: 'Add to cart', exact: true }).click();
 
@@ -306,9 +347,49 @@ for (const mode of [
       assert.equal(writes, 0);
       return;
     }
+    if (mode === 'declined-sold-out' || mode === 'declined-one-size-sold-out') {
+      // The chosen size sold out while Review was open: the first refusal names it, without a Retry that cannot help.
+      await frame
+        .getByRole('alert')
+        .getByText('Remove unavailable selections to continue.', { exact: true })
+        .waitFor({ timeout: 5000 });
+      assert.equal(
+        await frame.getByRole('region', { name: 'Your customization needs review', exact: true }).count(),
+        0,
+      );
+      for (const name of ['Retry', 'Add to cart', 'Start a new customization'])
+        assert.equal(await frame.getByRole('button', { name, exact: true }).count(), 0, name);
+      await frame.locator('.panel-footer .primary-button').getByText('Edit quantities', { exact: true }).click();
+      await frame.locator('.quantity-recovery-row button').waitFor();
+      assert.equal(proposals.length, 1, 'the sold-out selection is not proposed again');
+      assert.equal(attempts.length, 1, 'the declined acceptance is not resent');
+      assert.equal(writes, 0);
+      if (mode === 'declined-sold-out') return;
+      await frame.locator('.quantity-recovery-row button').click();
+      await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
+      await frame.getByRole('button', { name: 'Add to cart', exact: true }).click();
+      await page.waitForURL('**/cart');
+      assert.equal(attempts.length, 2, 'the declined acceptance is never resent');
+      assert.equal(attempts[1]?.id, proposals.at(-1));
+      assert.notEqual(attempts[1]?.id, attempts[0]?.id);
+      assert.notEqual(attempts[1]?.key, attempts[0]?.key);
+      assert.equal(writes, 1);
+      assert.deepEqual(
+        items.map((item) => [String(item.variant_id), item.quantity]),
+        [['102', 2]],
+        'only the remaining size is added',
+      );
+      return;
+    }
     await frame.getByRole('region', { name: 'Your customization needs review', exact: true }).waitFor();
     assert.equal(attempts.length, 1);
     assert.equal(writes, 0);
+    if (mode === 'declined-sold-out-republished') {
+      // A new publication still needs an explicit review, whatever sold out.
+      await frame.getByRole('button', { name: 'Start a new customization', exact: true }).waitFor();
+      assert.equal(proposals.length, 1);
+      return;
+    }
     if (mode === 'declined-with-sibling') {
       const observed = await page.evaluate(async () => (await fetch('/cart.js')).json());
       assert.deepEqual(observed.items, items, 'Terminal decline preserves sibling and ordinary cart lines exactly');

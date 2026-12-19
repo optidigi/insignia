@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { MerchantDraftSchema } from '@insignia/contracts';
+import { required } from './support/fixtures.mts';
+import { draft, fixture, hostSave, imageUrl } from './support/selected-browser.mts';
+
+// Scope: real built merchant UI with the pinned real Polaris select, driven through its inner native
+// control as a merchant does. Setting `value` on the host element instead would hide #1107.
+
+const photoPath = fileURLToPath(
+  new URL('../../../../frontend/admin/examples/admin/support/assets/legacy-catalog/hoodie-front.jpg', import.meta.url),
+);
+const redImage = {
+  id: 'image_2',
+  url: 'https://cdn.shopify.com/synthetic-selected/hoodie-red-front.jpg',
+  width: 1000,
+  height: 1000,
+  alt: 'Red hoodie',
+};
+const redAssignment = { groupKey: JSON.stringify([['colour', 'Red']]), viewId: 'front', imageId: redImage.id };
+const combinations = ['Navy', 'Red'].flatMap((colour) => ['M', 'L'].map((size) => ({ colour, size })));
+
+async function openGroupedByColour(t: Parameters<typeof fixture>[0]) {
+  const initialDraft = structuredClone(draft);
+  const setup = required(initialDraft.selectedSetup);
+  setup.product.images = [...setup.product.images, redImage];
+  setup.product.variantPhotos = {
+    options: [
+      { id: 'colour', name: 'Colour', values: ['Navy', 'Red'].map((label) => ({ id: label, label })) },
+      { id: 'size', name: 'Size', values: ['M', 'L'].map((label) => ({ id: label, label })) },
+    ],
+    variants: combinations.map(({ colour, size }, index) => ({
+      id: `gid://shopify/ProductVariant/${index + 1}`,
+      label: `${colour} / ${size}`,
+      optionValues: { colour, size },
+    })),
+    groupingOptionIds: ['colour'],
+    assignments: [{ groupKey: JSON.stringify([['colour', 'Navy']]), viewId: 'front', useShared: true }, redAssignment],
+  };
+  const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(initialDraft) });
+  await f.page.route(redImage.url, (route) =>
+    route.fulfill({ path: photoPath, headers: { 'Access-Control-Allow-Origin': '*' } }),
+  );
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const view = f.view();
+    return route.fulfill({
+      json: {
+        ...view,
+        product: {
+          ...view.product,
+          images: [...required(view.product.images), redImage],
+          options: [
+            { id: 'colour', name: 'Colour', values: ['Navy', 'Red'] },
+            { id: 'size', name: 'Size', values: ['M', 'L'] },
+          ],
+          variants: combinations.map(({ colour, size }, index) => ({
+            id: `gid://shopify/ProductVariant/${index + 1}`,
+            title: `${colour} / ${size}`,
+            imageUrl: null,
+            selectedOptions: [
+              { name: 'Colour', value: colour },
+              { name: 'Size', value: size },
+            ],
+          })),
+        },
+      },
+    });
+  });
+  await f.open();
+  const panel = f.page.locator('[data-variant-photo-panel]');
+  // The panel belongs to the view's details, not the placement the fixture opens on.
+  if (!(await panel.isVisible()))
+    await f.page.locator('#placement-outline').getByText('Front', { exact: true }).first().click();
+  await panel.waitFor();
+  const photos = () => required(required(f.read().selectedSetup).product.variantPhotos);
+  return {
+    f,
+    panel,
+    photos,
+    edit: () => panel.getByRole('button', { name: 'Edit image grouping', exact: true }).click(),
+    varyBy: panel.getByRole('combobox', { name: 'Photos vary by' }),
+    alsoVariesBy: panel.getByRole('combobox', { name: 'Also varies by' }),
+    apply: panel.getByRole('button', { name: 'Apply grouping', exact: true }),
+    async save(mutations: number) {
+      await hostSave(f.page);
+      const deadline = Date.now() + 8000;
+      while (f.mutations.length < mutations && Date.now() < deadline) await f.page.waitForTimeout(50);
+      assert.equal(f.mutations.length, mutations, 'The grouping change is saved');
+    },
+  };
+}
+
+test('#1107: grouped images return to the same image for all variants and stay so after a reload', {
+  timeout: 45000,
+}, async (t) => {
+  const { f, panel, photos, edit, varyBy, apply, save } = await openGroupedByColour(t);
+  const rows = panel.locator('[data-photo-group-key]');
+  assert.equal(await rows.count(), 2);
+
+  await edit();
+  await varyBy.selectOption({ label: 'Same image for all variants' });
+  await apply.click();
+  await varyBy.waitFor({ state: 'detached' });
+  await panel.getByText('Same image for all variants.', { exact: true }).waitFor();
+  assert.equal(await rows.count(), 0);
+  await save(1);
+  assert.deepEqual(photos().groupingOptionIds, []);
+
+  await f.open();
+  await panel.or(f.page.locator('#placement-outline')).first().waitFor();
+  if (!(await panel.isVisible()))
+    await f.page.locator('#placement-outline').getByText('Front', { exact: true }).first().click();
+  await panel.getByText('Same image for all variants.', { exact: true }).waitFor();
+  assert.equal(await rows.count(), 0);
+  assert.equal(required(required(f.read().selectedSetup).product.views[0]).imageUrl, imageUrl);
+
+  // Grouping by the same option again brings back the images assigned before.
+  await edit();
+  assert.equal(
+    await varyBy.evaluate((select: HTMLSelectElement) => select.selectedOptions[0]?.textContent),
+    'Same image for all variants',
+  );
+  await varyBy.selectOption({ label: 'Colour' });
+  await apply.click();
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 2);
+  await save(2);
+  assert.deepEqual(photos().groupingOptionIds, ['colour']);
+  assert.deepEqual(
+    photos().assignments.find((item) => item.groupKey === redAssignment.groupKey),
+    redAssignment,
+  );
+});
+
+test('#1107: an additional grouping option can return to "Choose an option"', { timeout: 45000 }, async (t) => {
+  const { panel, photos, edit, alsoVariesBy, apply, save } = await openGroupedByColour(t);
+  await edit();
+  await panel.getByRole('button', { name: 'Add another option', exact: true }).click();
+  assert.equal(await apply.isDisabled(), true, 'An unchosen option cannot be applied');
+  await alsoVariesBy.selectOption({ label: 'Size' });
+  assert.equal(await apply.isDisabled(), false);
+  await alsoVariesBy.selectOption({ label: 'Choose an option' });
+  assert.equal(await apply.isDisabled(), true, 'The choice is cleared');
+  await alsoVariesBy.selectOption({ label: 'Size' });
+  await apply.click();
+  await panel.locator('[data-photo-group-key]').nth(3).waitFor();
+  await save(1);
+  assert.deepEqual(photos().groupingOptionIds, ['colour', 'size']);
+});
+
+test('"Use and next" assigns an image and moves to the next group without one; "Use image" finishes', {
+  timeout: 45000,
+}, async (t) => {
+  const { f, panel, photos, edit, varyBy, apply, save } = await openGroupedByColour(t);
+  // Grouping by size leaves both groups without an image.
+  await edit();
+  await varyBy.selectOption({ label: 'Size' });
+  await apply.click();
+  const groupKey = (size: string) => JSON.stringify([['size', size]]);
+  await panel.getByRole('button', { name: 'Choose image for M', exact: true }).click();
+
+  const dialog = (size: string) => f.page.locator(`s-modal[heading="Choose Front image for ${size}"]`);
+  const useNext = f.page.getByRole('button', { name: 'Use image and choose Front image for L', exact: true });
+  await dialog('M').getByRole('radio', { name: 'Red hoodie' }).click();
+  await useNext.click();
+  await dialog('L').getByRole('radio', { name: 'Synthetic owned hoodie' }).click();
+  assert.equal(await useNext.count(), 0, 'No further group needs an image');
+  await dialog('L').getByRole('button', { name: 'Use image', exact: true }).click();
+  await dialog('L').waitFor({ state: 'detached' });
+  assert.equal(await f.page.locator('s-modal[heading^="Choose Front image"]').count(), 0);
+  await save(1);
+  assert.deepEqual(
+    ['M', 'L'].map((size) => photos().assignments.find((item) => item.groupKey === groupKey(size))?.imageId),
+    [redImage.id, 'product_111'],
+  );
+});

@@ -4,7 +4,7 @@ import type { PlacementPublicationIssue } from '../islands/selected-product-publ
 import { parseDecimalNumber } from '../shared/decimal-input.mts';
 import type { EditorPlacement, PlacementProduct, PlacementRect } from './placement-workflow-model.mts';
 
-type PlacementWorkspaceMode =
+export type PlacementWorkspaceMode =
   | { kind: 'idle' }
   | { kind: 'drawing-placement'; viewId: string; placementId: string | null }
   | {

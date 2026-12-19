@@ -55,6 +55,9 @@ export interface PgBossRuntimeOptions {
   connectionString?: string;
   /** Owner-specific queue pool budget; omitted producers retain pg-boss defaults. */
   max?: number;
+  /** Queue pool limits. The web bounds its handoff with them; the worker leaves them out, because pg-boss
+   * maintenance on that pool has no known upper bound. */
+  timeouts?: { connectionTimeoutMillis: number; statement_timeout: number; query_timeout: number };
   schema?: string;
   /** Test seam. Production constructs its own pg-boss instance. */
   boss?: QueueAdapter;
@@ -106,6 +109,8 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     : new PgBoss({
         connectionString: options.connectionString,
         ...(options.max === undefined ? {} : { max: options.max }),
+        // pg-boss passes every connection option on to its pg.Pool.
+        ...options.timeouts,
         schema,
         migrate: false,
         createSchema: false,
@@ -202,7 +207,7 @@ export function createPgBossRuntime(options: PgBossRuntimeOptions): PgBossRuntim
     async function confirm(state: WebhookQueueHandoffState): Promise<WebhookQueueHandoffOutcome> {
       jobFailed = false;
       let existing = await boss.findJobs(WEBHOOK_QUEUE, { id: inboxId });
-      if (existing.length === 0 && state === 'unconfirmed') {
+      if (existing.length === 0 && state !== 'confirmed') {
         const sent = await boss.send(
           WEBHOOK_QUEUE,
           { inboxId },

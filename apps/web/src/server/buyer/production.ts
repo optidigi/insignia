@@ -68,8 +68,6 @@ export type ProductionBuyerInputs = {
   /** Server-owned alternative for qualified deployments; default reads the current primary Market. */
   leanContext?: QuoteAuthorityPorts['leanContext'];
   credentials: AdminCredentialSource;
-  /** SELECT-only credentials for final pre-signing checks; no claim or refresh fallback. */
-  passiveCredentials?: AdminCredentialSource;
   readSubscription(target: { appId: string; shopId: string }): Promise<ActiveSubscriptionSnapshot>;
   /** Background release-evidence refresh while buyers are active; never request-path authority. */
   releaseRefresh?(scope: Scope, activeUntil: Date): void;
@@ -196,14 +194,12 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
   }
   /** One source per request: the first usable credential is reused while it has 30 s of validity,
    * instead of re-acquiring and re-fencing the installation for every Admin read. */
-  function credentials(scope: Scope, passive: () => boolean = () => false): AdminCredentialSource {
+  function credentials(scope: Scope): AdminCredentialSource {
     type Acquired = Awaited<ReturnType<AdminCredentialSource['acquire']>>;
-    const reused = new Map<boolean, Promise<Acquired>>();
-    async function acquire(role: boolean): Promise<Acquired> {
+    let reused: Promise<Acquired> | undefined;
+    async function acquire(): Promise<Acquired> {
       const before = await active(scope);
-      const source = role ? input.passiveCredentials : input.credentials;
-      if (!source) return { kind: 'temporarily_unavailable' };
-      const credential = await source.acquire({
+      const credential = await input.credentials.acquire({
         shopId: scope.shopId,
         installationGeneration: scope.installationGeneration,
       });
@@ -227,19 +223,17 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         assertOutsideSigningFence('Provider credential read');
         if (target.shopId !== scope.shopId || target.installationGeneration !== scope.installationGeneration)
           return { kind: 'inactive' };
-        const role = passive();
-        const pending = reused.get(role);
-        if (pending) {
-          const credential = await pending.catch(() => null);
+        if (reused) {
+          const credential = await reused.catch(() => null);
           if (credential?.kind === 'usable' && +credential.accessExpiresAt > +clock() + 30000) return credential;
         }
-        const next = acquire(role);
-        reused.set(role, next);
+        const next = acquire();
+        reused = next;
         const credential = await next.catch((error: unknown) => {
-          if (reused.get(role) === next) reused.delete(role);
+          if (reused === next) reused = undefined;
           throw error;
         });
-        if (credential.kind !== 'usable' && reused.get(role) === next) reused.delete(role);
+        if (credential.kind !== 'usable' && reused === next) reused = undefined;
         return credential;
       },
     };
@@ -591,7 +585,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         shopCurrency: currency,
       });
     },
-    async availability(scope, productId, variantIds, phase, context) {
+    async availability(scope, productId, variantIds, context) {
       if (
         !/^[1-9][0-9]{0,19}$/.test(productId) ||
         variantIds.length < 1 ||
@@ -600,7 +594,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         variantIds.some((id) => !/^[1-9][0-9]{0,19}$/.test(id))
       )
         throw new Error('Buyer availability selection invalid');
-      const credentialSource = credentials(scope, () => phase === 'final');
+      const credentialSource = credentials(scope);
       const source = await credentialSource.acquire(scope);
       if (source.kind !== 'usable')
         throw new CatalogReadError('credential_unavailable', 'Buyer catalog credential unavailable');
@@ -635,8 +629,8 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         })),
       };
     },
-    async catalog(scope, productId, phase, context) {
-      const credentialSource = credentials(scope, () => phase === 'final');
+    async catalog(scope, productId, context) {
+      const credentialSource = credentials(scope);
       const source = await credentialSource.acquire(scope);
       if (source.kind !== 'usable')
         throw new CatalogReadError('credential_unavailable', 'Buyer catalog credential unavailable');

@@ -88,7 +88,6 @@ export function createDesignerFrame(input: {
   wording?: MerchantCustomerWordingView;
   ports?: DesignerPorts;
   locale?: string;
-  previewOnly?: boolean;
   requiresCartReview?: boolean;
   initialDesign?: Design;
   initialBaseline?: Design;
@@ -295,7 +294,6 @@ export function createDesignerFrame(input: {
           repair: input.repair,
           wording: input.wording,
           locale: input.locale,
-          previewOnly: input.previewOnly,
           requiresCartReview: input.requiresCartReview,
           initialDesign: input.initialDesign,
           initialBaseline: baseline,
@@ -340,11 +338,11 @@ export function createDesignerFrame(input: {
       return;
     }
     if (data.type === 'insignia:designer:draft' && data.design && typeof data.design === 'object') {
-      if (!input.previewOnly) input.ports?.draft?.changed(data.design);
+      input.ports?.draft?.changed(data.design);
       return;
     }
     if (data.type === 'insignia:designer:draft-reverted' && typeof data.id === 'string') {
-      if (!input.previewOnly) input.ports?.draft?.reverted(data.id);
+      input.ports?.draft?.reverted(data.id);
       return;
     }
     if (data.type === 'insignia:designer:discard-drafts') {
@@ -373,7 +371,7 @@ export function createDesignerFrame(input: {
         value = await input.ports.artwork.renew(data.artwork, { ...data.request, signal: controller.signal });
       else if (data.action === 'prepare' && input.ports?.review)
         value = await input.ports.review.prepare({ ...data.request, signal: controller.signal } as CartRequest);
-      else if (data.action === 'commit' && !input.previewOnly && input.ports) {
+      else if (data.action === 'commit' && input.ports) {
         committing = controller;
         value = await input.ports.cart.commit({
           ...data.request,
@@ -436,12 +434,6 @@ export function createDesignerFrame(input: {
       if (request?.signal.aborted) return;
       if (committing && value) pendingRepair = { value, request };
       else send('insignia:designer:repair', { repair: value, requestId: request?.requestId });
-    },
-    error() {
-      send('insignia:designer:host-error');
-    },
-    reviewed() {
-      send('insignia:designer:cart-reviewed');
     },
     /** This design's cart line changed outside the Designer: it becomes the unchanged state (#341). */
     cartLine(design: Design) {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Kysely } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Database } from '../src/client/database.js';
 import { withTransaction } from '../src/client/database.js';
@@ -67,6 +67,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
       await publication.observe({ shopId: shop.shopId, configId, operationId, projection });
       expect(await publication.activate(shop.shopId, configId, operationId)).toBe('activated');
     });
+    return revisionId;
   }
 
   test('a draft-only tenant has no published product', async () => {
@@ -98,5 +99,36 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     });
     expect(await hasPublishedConfig(database, shop.shopId)).toBe(false);
     expect((await readConfigSummaries(database, shop.shopId, [productId]))[0]?.published).toBe(false);
+  });
+
+  test('the published presentation is returned only while a newer draft differs from it', async () => {
+    const shop = await createTestShop(database);
+    const { configId, productId } = await draftConfig(shop);
+    const revisionId = await activate(shop, configId, productId);
+    const presentation = { version: 'm5-presentation-v1', labels: { placements: { front: 'Chest' } } };
+    await sql`INSERT INTO config_revision_presentation
+      (shop_id,config_id,revision_id,schema_version,presentation_value,content_hash,source_draft_version)
+      VALUES (${shop.shopId},${configId},${revisionId},'m5-presentation-v1',${JSON.stringify(presentation)}::jsonb,
+        ${'a'.repeat(64)},1)`.execute(database);
+    const read = async () => (await readConfigSummaries(database, shop.shopId, [productId]))[0];
+    expect(await read()).toMatchObject({ published: true, publishedPresentation: null });
+    const saved = await createConfigRepositoryInternal(database).updateDraft({
+      shopId: shop.shopId,
+      configId,
+      expectedVersion: '1',
+      schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+      draftValue: { edited: true },
+    });
+    expect(saved.kind).toBe('updated');
+    expect(await read()).toEqual({
+      productId,
+      draft: { edited: true },
+      published: true,
+      publishedPresentation: presentation,
+    });
+    await withTransaction(database, async (tx) => {
+      await createTenantRepository(tx).startInstallation(tx, shop.shopId);
+    });
+    expect(await read()).toMatchObject({ published: false, publishedPresentation: null });
   });
 });

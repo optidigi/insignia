@@ -1531,96 +1531,6 @@
 .placement-workflow .placement-method-summary-name {
   overflow-wrap: anywhere;
 }
-.placement-workflow .placement-method-editor {
-  display: flex;
-  flex-direction: column;
-  height: min(60dvh, 560px);
-  min-height: 0;
-}
-.placement-workflow .placement-method-editor-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 156px;
-  align-items: center;
-  gap: 8px;
-  padding: 16px;
-  border-bottom: 1px solid var(--placement-line);
-}
-.placement-workflow .placement-method-editor .placement-method-editor-results {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.placement-workflow .placement-method-editor .placement-method-list {
-  gap: 0;
-}
-.placement-workflow .placement-method-editor .placement-method {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0 12px;
-  padding: 12px 16px;
-  border-width: 0 0 1px;
-  border-radius: 0;
-}
-.placement-workflow .placement-method-editor .placement-method.is-product-method {
-  grid-template-columns: minmax(0, 1fr) 96px;
-}
-.placement-workflow .placement-method-table-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 16px 8px 40px;
-  border-bottom: 1px solid var(--placement-line);
-  background: #f7f7f7;
-  color: #616161;
-  font-size: 13px;
-  line-height: 20px;
-}
-.placement-workflow .placement-method-editor .placement-method-type {
-  text-align: end;
-}
-.placement-workflow .placement-method-editor .placement-method-price {
-  padding-top: 0;
-}
-.placement-workflow .placement-method-editor .placement-method-price > s-text:first-child {
-  display: none;
-}
-.placement-workflow .placement-method-editor .placement-method-size-prices {
-  grid-column: 1 / -1;
-}
-.placement-workflow .placement-method-editor .placement-method-size-prices > summary {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-end: 12px;
-  padding: 4px;
-  border-radius: 8px;
-}
-.placement-workflow .placement-method-editor .placement-method-size-prices > summary:hover {
-  background: #ebebeb;
-}
-.placement-workflow .placement-method-editor .placement-method-size-prices > summary:focus-visible {
-  outline: 2px solid #005bd3;
-  outline-offset: 1px;
-}
-.placement-workflow .placement-method-editor-results > s-paragraph {
-  display: block;
-  padding: 16px;
-}
-.placement-workflow .placement-method-editor-count {
-  padding: 12px 16px;
-  border-top: 1px solid var(--placement-line);
-}
-@media (max-width: 480px) {
-  .placement-workflow .placement-method-editor {
-    /* Leave room for the native modal heading, actions and viewport insets. */
-    height: calc(100dvh - 184px);
-  }
-  .placement-workflow .placement-method-editor-controls {
-    grid-template-columns: minmax(0, 1fr) 112px;
-  }
-}
 .placement-workflow .placement-method-list .placement-method-size-prices > summary {
   cursor: pointer;
   font-size: 13px;
@@ -1638,7 +1548,7 @@
   margin-left: 0;
 }
 
-.placement-workflow .placement-method-list:not(.is-large):not(.has-many-sizes) .placement-method-size-prices > summary {
+.placement-workflow .placement-method-list:not(.has-many-sizes) .placement-method-size-prices > summary {
   display: none;
 }
 

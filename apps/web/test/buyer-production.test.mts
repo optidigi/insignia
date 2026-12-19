@@ -275,11 +275,10 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       accepting = false,
       inventoryDispatches = 0,
       activeAcquisitions = 0,
-      passiveAcquisitions = 0,
       facts = 0,
       subscriptionReads = 0,
       artifactCollectionStarted = false,
-      passivePrimaryReads = 0,
+      acceptancePrimaryReads = 0,
       refreshReadsInsideLock = 0,
       proposal: Awaited<ReturnType<MutableCore['buyers']['getProposal']>> = null;
     const originalCredential = input.credentials.acquire;
@@ -288,13 +287,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       if (insideLock) refreshReadsInsideLock++;
       assert.equal(insideLock, false, 'refresh-capable credential lifecycle must never run under acceptance locks');
       return originalCredential(target);
-    };
-    input.passiveCredentials = {
-      acquire: async (target) => {
-        // Provider reads complete before the signing fence; the SELECT-only source stays a guard.
-        passiveAcquisitions++;
-        return { ...(await originalCredential(target)), accessToken: 'synthetic-passive-token' };
-      },
     };
     input.core.acceptedQuotes = {
       ...input.core.acceptedQuotes,
@@ -459,7 +451,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       assert.ok(query.trimStart().startsWith('query'));
       let data: unknown;
       if (query.includes('LeanPrimaryMarket')) {
-        if (accepting) passivePrimaryReads++;
+        if (accepting) acceptancePrimaryReads++;
         data = {
           shop: { id: shopGid, currencyCode: currency },
           primaryMarket: {
@@ -1136,7 +1128,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         facts = 0;
         inventoryDispatches = 0;
         activeAcquisitions = 0;
-        passiveAcquisitions = 0;
         subscriptionReads = 0;
       }
       const atLimit = structuredClone(desired);
@@ -1187,12 +1178,11 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       assert.equal(BigInt(carrier.record.unitMinor) * BigInt(required(accepted.buckets[0]).quantity), 1300n);
     }
     // The acceptance's single fresh pass re-reads the primary Market before its lock.
-    assert.ok(passivePrimaryReads >= 1);
+    assert.ok(acceptancePrimaryReads >= 1);
     // One reused credential per request source (quote ports and stock) for proposal and acceptance;
     // failures before the acceptance stock read need one fewer. Previously ten per journey.
     if (drift === false) assert.equal(activeAcquisitions, ACTIVE_ACQUISITIONS);
     else assert.ok(activeAcquisitions <= ACTIVE_ACQUISITIONS, String(drift));
-    assert.equal(passiveAcquisitions, 0, String(drift));
     assert.equal(refreshReadsInsideLock, 0);
   }
 });

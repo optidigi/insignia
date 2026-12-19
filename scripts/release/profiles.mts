@@ -445,6 +445,15 @@ const profiles = {
     functions: productionStaging5Functions,
     app: PRODUCTION_APP,
   },
+  /** Insignia Staging version `insignia-staging-12-4b9fb6c7`, created inactive on 19 December 2026 from the main
+   * 4b9fb6c7 CI theme build. App Management readback found the same 16 registrations and all 15 non-theme
+   * modules as Staging 11 (moduleHash 811e7c82e5bc0cfa6c9a30f26de14eb2cc52a34d364a026064f9419219d1cfa7). */
+  'staging-insignia-staging-12-4b9fb6c7': {
+    versionId: '1302893035521',
+    grants: [...grants, 'read_orders', 'read_app_proxy', 'write_app_proxy', 'read_markets'],
+    functions: apiVersion202610Functions,
+    app: SHOPIFY_APPS.staging,
+  },
   /** Insignia Staging version `insignia-staging-11-f6b20fe9`, created inactive on 16 December 2026 from the main
    * f6b20fe9 CI theme build. App Management readback found the same 16 registrations and all 15 non-theme
    * modules as Staging 10 (moduleHash 2130adf4fcd8fd8a26ccde5bd5ef415b0c805c0f9046e489f7dda3ecb7d21151). */

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { MAX_DURABLE_PAYLOAD_RETENTION_MS } from './inbox.js';
+
+export const MAX_DURABLE_PAYLOAD_BYTES = 8 * 1024 * 1024;
+export const MAX_DURABLE_PAYLOAD_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 
 export type OutboxEvent = {
   id: string;

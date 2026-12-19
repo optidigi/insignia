@@ -12,7 +12,7 @@ type Props = Omit<ArtworkUploadStateProps, 'api'> & {
   allowOriginalDownload?: boolean;
   focusRef?: Ref<HTMLElement>;
 };
-/** Merchant upload controls use Polaris; state and privacy fences are shared with storefront. */
+/** Merchant upload controls use Polaris; the storefront has its own uploader in apps/web. */
 export default function ArtworkUpload({
   disabled = false,
   api = authenticatedJson,

@@ -16,7 +16,7 @@ import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { createDurableCore, type DurableCore } from '@insignia/database';
+import { createDurableCore, type DurableCore, reportPoolClientErrors } from '@insignia/database';
 import { createObservability, type Observability } from '@insignia/observability';
 import { Pool } from 'pg';
 import { type Request as BossRequest, type JobWithMetadata, PgBoss, type SendOptions } from 'pg-boss';
@@ -774,17 +774,9 @@ test(
   },
 );
 
-test('real pg-boss lost ACK and handoff rollback cannot recreate a deleted job retry budget', postgres, async () => {
+test('a lost ACK never gives a failed job a second retry budget', postgres, async () => {
   const f = await fixture();
   try {
-    const domain = required(await f.core.webhooks.getById(f.receipt.id)).shopDomain;
-    await f.core.transactions.run((tx) =>
-      f.core.tenants.createShop(tx, {
-        shopId: randomUUID(),
-        shopDomain: domain,
-        shopifyShopId: '123',
-      }),
-    );
     const send = f.boss.send.bind(f.boss);
     let sends = 0;
     f.boss.send = async (input: BossRequest | string, data?: object | null, options?: SendOptions) => {
@@ -794,29 +786,273 @@ test('real pg-boss lost ACK and handoff rollback cannot recreate a deleted job r
       throw new Error('synthetic lost ACK after external send');
     };
     await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /lost ACK/);
-    assert.equal((await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }))[0]?.state, 'created');
-    // Use pinned pg-boss failure API, then delete its terminal job. The durable
-    // acknowledgement transaction rolled back, but the reservation must not.
-    await f.boss.fail(WEBHOOK_QUEUE, f.receipt.id, { message: 'synthetic terminal failure' });
+    await exhaustJob(f, f.receipt.id);
+    const failed = await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id });
+    await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /exhausted/);
+    assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), failed);
+    // The receipt stays failed without the job too.
     await f.boss.deleteJob(WEBHOOK_QUEUE, f.receipt.id);
+    await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /exhausted/);
     assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), []);
-    f.boss.send = async (input: BossRequest | string, data?: object | null, options?: SendOptions) => {
-      sends++;
-      return typeof input === 'string' ? send(input, data, options) : send(input);
-    };
-    assert.equal(await durableHandlers.recoverPendingUninstalls(f.core, f.queue), 0);
-    await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /missing|exhausted/);
     assert.equal(sends, 1);
-    const { rows } = await f.pool.query(
-      `SELECT delivery.queue_handoff_state,inbox.state,inbox.last_error_class
-      FROM shopify_webhook_deliveries delivery JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id WHERE inbox.id=$1`,
-      [f.receipt.id],
-    );
-    assert.deepEqual(rows[0], {
+    assert.deepEqual(await handoffState(f, f.receipt.id), {
       queue_handoff_state: 'exhausted',
       state: 'failed',
-      last_error_class: 'webhook_queue_missing',
+      last_error_class: 'webhook_queue_exhausted',
     });
+  } finally {
+    await f.close();
+  }
+});
+
+/** Every queue attempt of the only queued job fails. */
+async function exhaustJob(f: Awaited<ReturnType<typeof fixture>>, id: string) {
+  for (let attempt = 0; attempt <= 5; attempt++) {
+    const [job] = await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 1, includeMetadata: true });
+    assert(job);
+    assert.equal(job.id, id);
+    await f.boss.fail(WEBHOOK_QUEUE, { id, retryCount: job.retryCount }, { errorClass: 'Synthetic' });
+    if (attempt < 5) await f.boss.update(WEBHOOK_QUEUE, undefined, { id, startAfter: new Date(0) });
+  }
+  assert.equal(required((await f.boss.findJobs(WEBHOOK_QUEUE, { id }))[0]).state, 'failed');
+}
+
+async function handoffState(f: Awaited<ReturnType<typeof fixture>>, id: string) {
+  const { rows } = await f.pool.query(
+    `SELECT delivery.queue_handoff_state,inbox.state,inbox.last_error_class
+    FROM shopify_webhook_deliveries delivery JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id WHERE inbox.id=$1`,
+    [id],
+  );
+  return rows[0];
+}
+
+/** The queue runs each receipt exactly once, and another delivery afterwards adds nothing. */
+async function assertRunsOnce(f: Awaited<ReturnType<typeof fixture>>, ids: string[]) {
+  const jobs = await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 100 });
+  assert.deepEqual(jobs.map((job) => job.id).sort(), [...ids].sort());
+  await f.boss.complete(
+    WEBHOOK_QUEUE,
+    jobs.map((job) => job.id),
+  );
+  for (const id of ids) assert.equal((await f.queue.ensureWebhookEnqueued(id)).status, 'already_enqueued');
+  assert.deepEqual(await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 100 }), []);
+}
+
+/** Polls PostgreSQL until a session of `application` waits as given, or `settled` reports an earlier end. */
+async function waitsOn(pool: Pool, application: string, event: string, settled = () => false) {
+  for (let index = 0; index < 250 && !settled(); index++) {
+    const { rowCount } = await pool.query(
+      `SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND wait_event=$2`,
+      [application, event],
+    );
+    if (rowCount) return true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return false;
+}
+
+function named(connectionString: string, application: string) {
+  const url = new URL(connectionString);
+  url.searchParams.set('application_name', application);
+  return url.href;
+}
+
+for (const [interruption, lockMode, dropped] of [
+  ['a crash before the send', 'ACCESS EXCLUSIVE', ['interrupted-core', 'interrupted-queue']],
+  ['a connection dropped during the send', 'SHARE', ['interrupted-queue']],
+] as const) {
+  test(`${interruption} leaves the webhook of every topic to the next delivery`, postgres, async () => {
+    const f = await fixture();
+    const core = createDurableCore(
+      reportPoolClientErrors(new Pool({ connectionString: named(f.connectionString, 'interrupted-core') }), () => {}),
+    );
+    const queue = createPgBossRuntime({
+      connectionString: named(f.connectionString, 'interrupted-queue'),
+      schema: f.schema,
+      webhookHandoff: core.webhooks,
+    });
+    const blocker = await f.pool.connect();
+    try {
+      await queue.start();
+      const ids = [f.receipt.id];
+      const { shopDomain } = required(await f.core.webhooks.getById(f.receipt.id));
+      for (const topic of ['orders/create', 'refunds/create', 'customers/redact', 'shop/redact', 'products/delete'])
+        ids.push(
+          (
+            await f.core.webhooks.receive({
+              shopDomain,
+              deliveryId: randomUUID(),
+              topic,
+              apiVersion: '2026-07',
+              triggeredAt: new Date(),
+              eventId: null,
+              name: null,
+              rawBody: Buffer.from('{"id":1}'),
+            })
+          ).id,
+        );
+      for (const id of ids) {
+        await blocker.query('BEGIN');
+        await blocker.query(`LOCK TABLE ${f.schema}.job_common IN ${lockMode} MODE`);
+        const interrupted = assert.rejects(queue.ensureWebhookEnqueued(id));
+        assert.equal(await waitsOn(f.pool, 'interrupted-queue', 'relation'), true);
+        await f.pool.query(
+          'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name=ANY($1::text[])',
+          [dropped],
+        );
+        await interrupted;
+        await blocker.query('ROLLBACK');
+        assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id }), []);
+        assert.equal((await f.queue.ensureWebhookEnqueued(id)).status, 'enqueued');
+      }
+      await assertRunsOnce(f, ids);
+    } finally {
+      await blocker.query('ROLLBACK');
+      blocker.release();
+      await queue.stop();
+      await core.close();
+      await f.close();
+    }
+  });
+}
+
+test('a redelivery during a send that timed out but still commits shares its job', postgres, async () => {
+  const f = await fixture();
+  const queue = createPgBossRuntime({
+    connectionString: named(f.connectionString, 'timed-out'),
+    schema: f.schema,
+    webhookHandoff: f.core.webhooks,
+    timeouts: { connectionTimeoutMillis: 1000, statement_timeout: 20_000, query_timeout: 500 },
+  });
+  const redelivering = createPgBossRuntime({
+    connectionString: named(f.connectionString, 'redelivering'),
+    schema: f.schema,
+    webhookHandoff: f.core.webhooks,
+  });
+  const blocker = await f.pool.connect();
+  try {
+    await queue.start();
+    await redelivering.start();
+    // Holds the first insert open after it wrote its row and before it commits.
+    await f.pool.query(`CREATE FUNCTION hold_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN PERFORM pg_advisory_xact_lock(1095); RETURN NULL; END $$;
+      CREATE TRIGGER hold_insert AFTER INSERT ON ${f.schema}.job_common FOR EACH ROW EXECUTE FUNCTION hold_insert()`);
+    await blocker.query('SELECT pg_advisory_lock(1095)');
+    await assert.rejects(queue.ensureWebhookEnqueued(f.receipt.id), /timeout/i);
+    assert.equal(await waitsOn(f.pool, 'timed-out', 'advisory'), true);
+    let settled = false;
+    const redelivery = redelivering.ensureWebhookEnqueued(f.receipt.id).finally(() => {
+      settled = true;
+    });
+    redelivery.catch(() => {});
+    const overlapped = await waitsOn(f.pool, 'redelivering', 'transactionid', () => settled);
+    await blocker.query('SELECT pg_advisory_unlock(1095)');
+    assert.equal((await redelivery).status, 'already_enqueued');
+    assert.equal(overlapped, true);
+    await assertRunsOnce(f, [f.receipt.id]);
+  } finally {
+    await blocker.query('SELECT pg_advisory_unlock_all()');
+    blocker.release();
+    await queue.stop();
+    await redelivering.stop();
+    await f.close();
+  }
+});
+
+test('a duplicate delivery between two transactions of the first one loses nothing', postgres, async () => {
+  const f = await fixture();
+  // Pauses the first delivery right after its first commit, where a duplicate can overtake it.
+  let reachCommit = () => {};
+  let resume = () => {};
+  const committed = new Promise<void>((resolve) => {
+    reachCommit = resolve;
+  });
+  const resumed = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const pool = new Pool({ connectionString: f.connectionString, max: 1 });
+  pool.on('connect', (client) => {
+    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+    Object.assign(client, {
+      async query(...args: unknown[]) {
+        const result = await query(...args);
+        if (args[0] === 'commit') {
+          reachCommit();
+          await resumed;
+        }
+        return result;
+      },
+    });
+  });
+  const core = createDurableCore(pool);
+  const queue = createPgBossRuntime({
+    connectionString: f.connectionString,
+    schema: f.schema,
+    webhookHandoff: core.webhooks,
+  });
+  try {
+    await queue.start();
+    const first = queue.ensureWebhookEnqueued(f.receipt.id);
+    first.catch(() => {});
+    await committed;
+    const [duplicate] = await Promise.allSettled([f.queue.ensureWebhookEnqueued(f.receipt.id)]);
+    resume();
+    const [original] = await Promise.allSettled([first]);
+    assert.deepEqual([original?.status, duplicate?.status], ['fulfilled', 'fulfilled']);
+    await assertRunsOnce(f, [f.receipt.id]);
+  } finally {
+    resume();
+    await queue.stop();
+    await core.close();
+    await f.close();
+  }
+});
+
+test('a send reserved by an older release is sent by the next delivery', postgres, async () => {
+  const f = await fixture();
+  try {
+    await f.pool.query(`UPDATE shopify_webhook_deliveries SET queue_handoff_state='unknown' WHERE inbox_id=$1`, [
+      f.receipt.id,
+    ]);
+    assert.equal((await f.queue.ensureWebhookEnqueued(f.receipt.id)).status, 'enqueued');
+    await assertRunsOnce(f, [f.receipt.id]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a finished job outlasts the payload, so an unacknowledged send never runs again', postgres, async () => {
+  const f = await fixture();
+  try {
+    const send = f.boss.send.bind(f.boss);
+    f.boss.send = async (input: BossRequest | string, data?: object | null, options?: SendOptions) => {
+      if (typeof input === 'string') await send(input, data, options);
+      else await send(input);
+      throw new Error('synthetic lost ACK');
+    };
+    await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /lost ACK/);
+    f.boss.send = send;
+    const [job] = await f.boss.fetch(WEBHOOK_QUEUE);
+    await f.boss.complete(WEBHOOK_QUEUE, required(job).id);
+    const age = async (interval: string) => {
+      // The collection time is immutable to ordinary sessions.
+      await f.pool.query(`BEGIN; SET LOCAL session_replication_role=replica;
+        UPDATE inbox_messages SET received_at=received_at-interval '${interval}',
+          collected_at=collected_at-interval '${interval}',purge_after=purge_after-interval '${interval}'
+        WHERE id='${f.receipt.id}'; COMMIT`);
+      await f.pool.query(
+        `UPDATE ${f.schema}.job SET created_on=created_on-$2::interval,started_on=started_on-$2::interval,
+        completed_on=completed_on-$2::interval,keep_until=keep_until-$2::interval WHERE id=$1`,
+        [f.receipt.id, interval],
+      );
+      await f.pool.query(`UPDATE ${f.schema}.queue SET maintain_on=NULL`);
+      await f.boss.supervise(WEBHOOK_QUEUE);
+    };
+    await age('6 days 23 hours 59 minutes');
+    assert.equal((await f.queue.ensureWebhookEnqueued(f.receipt.id)).status, 'already_enqueued');
+    await age('2 minutes');
+    assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), []);
+    await assert.rejects(f.queue.ensureWebhookEnqueued(f.receipt.id), /expired/);
     assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), []);
   } finally {
     await f.close();
@@ -852,7 +1088,7 @@ test(
             f.receipt.id,
           ]),
         ).rows[0].queue_handoff_state,
-        'unknown',
+        'unconfirmed',
       );
       f.boss.send = async (input: BossRequest | string, data?: object | null, options?: SendOptions) => {
         sends++;
@@ -877,6 +1113,116 @@ test(
     }
   },
 );
+
+for (const [stalled, lockMode] of [
+  ['lookup', 'ACCESS EXCLUSIVE'],
+  ['send', 'SHARE'],
+] as const) {
+  test(
+    `a queue ${stalled} that stalls ends within its limit, releases the application connection and is recovered`,
+    postgres,
+    async () => {
+      const f = await fixture();
+      const corePool = new Pool({ connectionString: f.connectionString, max: 1 });
+      const core = createDurableCore(corePool);
+      const queue = createPgBossRuntime({
+        connectionString: f.connectionString,
+        schema: f.schema,
+        webhookHandoff: core.webhooks,
+        timeouts: { connectionTimeoutMillis: 1000, statement_timeout: 500, query_timeout: 1000 },
+      });
+      const blocker = await f.pool.connect();
+      try {
+        await queue.start();
+        await blocker.query('BEGIN');
+        await blocker.query(`LOCK TABLE ${f.schema}.job_common IN ${lockMode} MODE`);
+        let outcome: unknown = 'still holding the application connection';
+        const handoff = queue.ensureWebhookEnqueued(f.receipt.id).then(
+          () => {
+            outcome = 'acknowledged';
+          },
+          (error: unknown) => {
+            outcome = error;
+          },
+        );
+        await Promise.race([handoff, new Promise((resolve) => setTimeout(resolve, 3000))]);
+        const afterLimit = outcome;
+        const idle = corePool.idleCount;
+        await blocker.query('ROLLBACK');
+        await handoff;
+        assert.ok(afterLimit instanceof Error, String(afterLimit));
+        assert.equal(idle, 1);
+        const state = async () =>
+          (
+            await f.pool.query(
+              `SELECT delivery.queue_handoff_state,inbox.state FROM shopify_webhook_deliveries delivery
+              JOIN inbox_messages inbox ON inbox.id=delivery.inbox_id WHERE inbox.id=$1`,
+              [f.receipt.id],
+            )
+          ).rows[0];
+        // PostgreSQL cancelled the statement, so no job exists and the next delivery may send it.
+        assert.deepEqual(await state(), { queue_handoff_state: 'unconfirmed', state: 'pending' });
+        assert.deepEqual(await f.boss.findJobs(WEBHOOK_QUEUE, { id: f.receipt.id }), []);
+        assert.equal((await queue.ensureWebhookEnqueued(f.receipt.id)).status, 'enqueued');
+        assert.equal((await queue.ensureWebhookEnqueued(f.receipt.id)).status, 'already_enqueued');
+        assert.deepEqual(await state(), { queue_handoff_state: 'confirmed', state: 'pending' });
+      } finally {
+        await blocker.query('ROLLBACK');
+        blocker.release();
+        await queue.stop();
+        await core.close();
+        await f.close();
+      }
+    },
+  );
+}
+
+test('handoffs that share one connection through a queue stall lose no delivery', postgres, async () => {
+  const f = await fixture();
+  const corePool = new Pool({ connectionString: f.connectionString, max: 1, connectionTimeoutMillis: 300 });
+  const core = createDurableCore(corePool);
+  const queue = createPgBossRuntime({
+    connectionString: f.connectionString,
+    schema: f.schema,
+    webhookHandoff: core.webhooks,
+    timeouts: { connectionTimeoutMillis: 1000, statement_timeout: 1000, query_timeout: 2000 },
+  });
+  const blocker = await f.pool.connect();
+  try {
+    const ids = [f.receipt.id];
+    for (let index = 0; index < 3; index++) {
+      const receipt = await f.core.webhooks.receive({
+        shopDomain: `m${randomUUID().replaceAll('-', '')}.myshopify.com`,
+        deliveryId: randomUUID(),
+        topic: 'app/uninstalled',
+        apiVersion: '2026-07',
+        triggeredAt: new Date(),
+        eventId: null,
+        name: null,
+        rawBody: Buffer.from(JSON.stringify({ id: '123', myshopify_domain: null })),
+      });
+      ids.push(receipt.id);
+    }
+    await queue.start();
+    await blocker.query('BEGIN');
+    await blocker.query(`LOCK TABLE ${f.schema}.job_common IN ACCESS EXCLUSIVE MODE`);
+    const stalled = await Promise.allSettled(ids.map((id) => queue.ensureWebhookEnqueued(id)));
+    assert.deepEqual(new Set(stalled.map(({ status }) => status)), new Set(['rejected']));
+    await blocker.query('ROLLBACK');
+    const recovered = [];
+    for (const id of ids) recovered.push((await queue.ensureWebhookEnqueued(id)).status);
+    assert.deepEqual(
+      recovered,
+      ids.map(() => 'enqueued'),
+    );
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+    await queue.stop();
+    await core.close();
+    await f.close();
+  }
+});
 
 test(
   'real pg-boss expiry maintenance preserves sole facts and removes only exact associated jobs',
@@ -1023,15 +1369,7 @@ test(
       };
       const redact = await f.core.webhooks.receive(delivery);
       await f.queue.ensureWebhookEnqueued(redact.id);
-      // Every queue attempt fails; pg-boss exhausts the job.
-      for (let attempt = 0; attempt <= 5; attempt++) {
-        const [job] = await f.boss.fetch(WEBHOOK_QUEUE, { batchSize: 1, includeMetadata: true });
-        assert(job);
-        assert.equal(job.id, redact.id);
-        await f.boss.fail(WEBHOOK_QUEUE, { id: job.id, retryCount: job.retryCount }, { errorClass: 'Synthetic' });
-        if (attempt < 5) await f.boss.update(WEBHOOK_QUEUE, undefined, { id: job.id, startAfter: new Date(0) });
-      }
-      assert.equal(required((await f.boss.findJobs(WEBHOOK_QUEUE, { id: redact.id }))[0]).state, 'failed');
+      await exhaustJob(f, redact.id);
       // Shopify redelivers: the handoff finds the failed job and marks the receipt failed and exhausted.
       await assert.rejects(f.queue.ensureWebhookEnqueued(redact.id), /exhausted/);
       const before = required(

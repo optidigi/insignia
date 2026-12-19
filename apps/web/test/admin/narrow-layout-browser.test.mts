@@ -400,6 +400,11 @@ test('the Methods selection menu stays operable on desktop and mobile', { timeou
   await page.setViewportSize({ width: 1440, height: 900 });
   await f.open();
   await page.getByRole('checkbox', { name: 'Select Printing', exact: true }).press('Space');
+  // Selecting moves focus to the bulk checkbox in the next frame; a key pressed before that would go there.
+  await page
+    .getByRole('checkbox', { name: 'Select all shown methods on this page' })
+    .and(page.locator(':focus-within'))
+    .waitFor();
   const menu = page.getByRole('menu', { name: 'Selected method actions', exact: true });
   const desktop = page.getByRole('button', { name: 'More actions', exact: true });
   await assertMenuTrigger(desktop, 'methods-bulk-actions');

@@ -87,8 +87,6 @@ export interface DesignerProps {
    * design starts on that variant's colour; sizes and quantities stay empty (#499).
    */
   productVariantSignal?: { variantId: string };
-  hostErrorSignal?: number;
-  cartReviewedSignal?: number;
   /** The host observed this design's cart line change outside the Designer; each new object applies once. */
   observedCartLine?: { design: Design };
   requiresCartReview?: boolean;
@@ -216,11 +214,9 @@ function DesignerSession({
   suspended = false,
   onSelectQuoteGroup,
   onPreviewFailure,
-  hostErrorSignal,
   requestCloseSignal,
   entryFocusSignal,
   productVariantSignal,
-  cartReviewedSignal,
   observedCartLine,
   initialPrints = [],
   initialArtworks = [],
@@ -417,16 +413,10 @@ function DesignerSession({
       ),
     [ports],
   );
-  useLayoutEffect(() => {
-    if (cartReviewedSignal) dispatch({ type: 'cart-review-satisfied' });
-  }, [cartReviewedSignal]);
   // The host saves the unfinished design shortly after it changes, not only at Review (#366).
   useEffect(() => {
     runtime.reportDraft();
   }, [workflow, runtime]);
-  useLayoutEffect(() => {
-    if (hostErrorSignal) dispatch({ type: 'review-navigation-failed' });
-  }, [hostErrorSignal]);
   useLayoutEffect(() => {
     if (observedCartLine) dispatch({ type: 'cart-line-observed', design: observedCartLine.design });
   }, [observedCartLine]);
@@ -460,14 +450,17 @@ function DesignerSession({
     if (workflowRef.current.open && workflowRef.current.modal.kind !== 'closed') requestCloseModal();
     else requestReturnToProduct();
   }, [requestCloseSignal]);
+  const answeredEntry = useRef<typeof entryFocusSignal>(undefined);
   useEffect(() => {
+    // A reopened Designer is still closed when the signal arrives; it is answered once it has opened (#1115).
+    if (!entryFocusSignal || entryFocusSignal === answeredEntry.current || !designerOpen) return;
+    answeredEntry.current = entryFocusSignal;
     // Opening moves focus from the host's iframe element to a visible control inside the Designer. A dialog
     // that opened with it (resume prompt, close decision) has already chosen its own control.
-    if (!entryFocusSignal || suspended || !workflowRef.current.open || workflowRef.current.modal.kind !== 'closed')
-      return;
+    if (suspended || workflowRef.current.modal.kind !== 'closed') return;
     // A pointer open must not pop the skip link over the header; Tab from the Designer still reaches it first.
     (entryFocusSignal.keyboard ? skipLinkRef.current : appRef.current)?.focus({ preventScroll: true });
-  }, [entryFocusSignal]);
+  }, [entryFocusSignal, designerOpen]);
   const hintedVariant = useRef<string | undefined>(undefined);
   const bareVariantId = (id: string) => id.replace(/^gid:\/\/shopify\/ProductVariant\//, '');
   const productPageVariantId = productVariantSignal && bareVariantId(productVariantSignal.variantId);

@@ -1,11 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  CommandDigestConflictError,
-  CommandOutboxTenantMismatchError,
-  executeCommand,
-  executeCommandWithOutbox,
-  newOutboxEvent,
-} from '@insignia/application';
+import { CommandDigestConflictError, executeCommand, newOutboxEvent } from '@insignia/application';
 import { describe, expect, it } from 'vitest';
 import { CONFIG_DRAFT_STORAGE_VERSION } from '../../src/repositories/config.js';
 import { createTestShop, openTestDatabase, openTestDurableCore } from '../support/postgres.js';
@@ -127,9 +121,8 @@ describe('durable commands on PostgreSQL 18', () => {
       const { commands, transactions, outbox } = core;
       const key = randomUUID();
       const identity = { shopId: shopA, namespace: 'test.create', key, requestDigest: digestA };
-      const first = await executeCommandWithOutbox(transactions, commands, outbox, identity, async () => {
-        const outboxEvent = event(shopA, key);
-        return { resultRef: outboxEvent.id, event: outboxEvent };
+      const first = await executeCommand(transactions, commands, identity, async (transaction) => {
+        return outbox.add(transaction, event(shopA, key));
       });
       const repeated = await executeCommand(transactions, commands, identity, async () => {
         throw new Error('duplicate command executed business mutation');
@@ -164,10 +157,9 @@ describe('durable commands on PostgreSQL 18', () => {
       const identity = { shopId, namespace: 'test.race', key: randomUUID(), requestDigest: digestA };
       let executed = 0;
       const attempt = (core: typeof leftCore) =>
-        executeCommandWithOutbox(core.transactions, core.commands, core.outbox, identity, async () => {
+        executeCommand(core.transactions, core.commands, identity, async (transaction) => {
           executed += 1;
-          const outboxEvent = event(shopId, identity.key);
-          return { resultRef: outboxEvent.id, event: outboxEvent };
+          return core.outbox.add(transaction, event(shopId, identity.key));
         });
       const results = await Promise.all([attempt(leftCore), attempt(rightCore)]);
       expect(results.map((result) => result.kind).sort()).toEqual(['executed', 'replayed']);
@@ -202,7 +194,7 @@ describe('durable commands on PostgreSQL 18', () => {
       ).rejects.toThrow('synthetic failure before commit');
       expect(await configs.getConfig(shopId, identity.key)).toBeNull();
       expect(await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toEqual([]);
-      const retried = await executeCommandWithOutbox(transactions, commands, outbox, identity, async (transaction) => {
+      const retried = await executeCommand(transactions, commands, identity, async (transaction) => {
         await configs.createConfig(transaction, {
           shopId,
           configId: identity.key,
@@ -210,49 +202,12 @@ describe('durable commands on PostgreSQL 18', () => {
           draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
           draftValue: { label: 'committed probe' },
         });
-        const outboxEvent = event(shopId, identity.key);
-        return { resultRef: outboxEvent.id, event: outboxEvent };
+        return outbox.add(transaction, event(shopId, identity.key));
       });
       expect(retried.kind).toBe('executed');
       expect((await configs.getConfig(shopId, identity.key))?.configId).toBe(identity.key);
       expect(
         (await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).map((row) => row.id),
-      ).toEqual([retried.resultRef]);
-    } finally {
-      await Promise.all([core.close(), database.destroy()]);
-    }
-  });
-
-  it('rolls back a business mutation when its required outbox event names another shop', async () => {
-    const database = await openTestDatabase();
-    const core = openTestDurableCore();
-    try {
-      const { shopId: shopA } = await createTestShop(database);
-      const { shopId: shopB } = await createTestShop(database);
-      const { transactions, commands, outbox, configs } = core;
-      const identity = { shopId: shopA, namespace: 'test.tenant-outbox', key: randomUUID(), requestDigest: digestA };
-      await expect(
-        executeCommandWithOutbox(transactions, commands, outbox, identity, async (transaction) => {
-          await configs.createConfig(transaction, {
-            shopId: shopA,
-            configId: identity.key,
-            externalProductId: identity.key,
-            draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
-            draftValue: { label: 'must roll back' },
-          });
-          const wrongShopEvent = event(shopB, identity.key);
-          return { resultRef: wrongShopEvent.id, event: wrongShopEvent };
-        }),
-      ).rejects.toBeInstanceOf(CommandOutboxTenantMismatchError);
-      expect(await configs.getConfig(shopA, identity.key)).toBeNull();
-      expect(await outbox.claim(shopB, new Date(), randomUUID(), new Date(Date.now() + 30_000), 1)).toEqual([]);
-      const retried = await executeCommandWithOutbox(transactions, commands, outbox, identity, async () => {
-        const correctEvent = event(shopA, identity.key);
-        return { resultRef: correctEvent.id, event: correctEvent };
-      });
-      expect(retried.kind).toBe('executed');
-      expect(
-        (await outbox.claim(shopA, new Date(), randomUUID(), new Date(Date.now() + 30_000), 1)).map((row) => row.id),
       ).toEqual([retried.resultRef]);
     } finally {
       await Promise.all([core.close(), database.destroy()]);

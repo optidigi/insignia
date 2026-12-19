@@ -29,7 +29,7 @@ async function bundleRecordingPools(entry: string, name: string): Promise<string
       }));
       plugin.onLoad({ filter: /^@insignia\/worker$/, namespace: 'recording' }, () => ({
         contents: `export * from '@insignia/worker';
-          export function createPgBossRuntime() { return { start: async () => {}, stop: async () => {} }; }`,
+          export function createPgBossRuntime(options) { globalThis.__recordedQueue = options; return { start: async () => {}, stop: async () => {} }; }`,
         loader: 'js',
       }));
     },
@@ -73,6 +73,12 @@ test('the runtime pool (webhook ingress, artwork, metrics) is built with the lim
   const pools = recordedPools().slice(before);
   assert.equal(pools.length, 1);
   assert.deepEqual(pools[0], { connectionString: 'postgresql://synthetic-unused/runtime', ...LIMITS });
+  // A webhook handoff holds a runtime connection while it waits on the queue's own pool (#1076).
+  assert.deepEqual((globalThis as { __recordedQueue?: { timeouts?: unknown } }).__recordedQueue?.timeouts, {
+    connectionTimeoutMillis: 5000,
+    query_timeout: 12000,
+    statement_timeout: 10000,
+  });
 });
 
 test('the admin pool is built with the limits; an injected pool stays its caller’s', async () => {

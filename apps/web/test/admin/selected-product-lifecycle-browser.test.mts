@@ -612,6 +612,157 @@ test('unknown save results retain immutable custody across malformed success and
   );
 });
 
+/** A status check at once, with its product read answered and rendered. */
+async function checkStatus(page: Page) {
+  const read = page.waitForResponse(
+    (response) => response.request().method() === 'GET' && response.url().endsWith('/api/admin/products/111/config'),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await (await read).finished();
+  await page.waitForTimeout(200);
+}
+
+test('a committed save whose reply was lost is not reported as saved elsewhere by a status check', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { loseSaveReply: true });
+  await f.open();
+  await editName(f.page, 'Saved but unconfirmed');
+  await hostSave(f.page);
+  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  await checkStatus(f.page);
+  const body = await f.page.locator('body').innerText();
+  assert.equal(body.includes(draftConflictText), false, body);
+  assert.ok(body.includes('Retry the original request before saving different changes.'), body);
+  await retry.click();
+  await retry.waitFor({ state: 'detached' });
+  assert.equal(f.mutations.length, 2);
+  assert.deepEqual(f.mutations[1], f.mutations[0], 'Retry replays the original save');
+  assert.equal(await storedIntent(f.page), null);
+  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Saved but unconfirmed');
+  await checkStatus(f.page);
+  assert.equal((await f.page.locator('body').innerText()).includes(draftConflictText), false);
+});
+
+test('Retry of an unconfirmed save reports a draft someone else saved meanwhile', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t);
+  let writes = 0;
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const method = route.request().method();
+    if (method === 'PUT')
+      // The first save never reached the server; someone else saved before the retry.
+      return ++writes === 1
+        ? route.abort('failed')
+        : route.fulfill({
+            status: 409,
+            json: { error: 'Draft changed. Reload and review the current version.', noEffect: true },
+          });
+    if (method !== 'GET' || !writes) return route.fallback();
+    const view = f.view();
+    required(view.config).draftVersion = '2';
+    return route.fulfill({ json: view });
+  });
+  await f.open();
+  await editName(f.page, 'My unconfirmed name');
+  await hostSave(f.page);
+  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  await checkStatus(f.page);
+  await retry.click();
+  await retry.waitFor({ state: 'detached' });
+  await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 3000 });
+  assert.equal(await storedIntent(f.page), null);
+  assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'My unconfirmed name');
+});
+
+for (const write of ['save', 'publish'] as const)
+  test(`Retry reports a draft someone else saved on top of this page’s own unconfirmed ${write}`, {
+    timeout: 30000,
+  }, async (t) => {
+    const f = await fixture(t, { loseSaveReply: true });
+    let retried = false;
+    await f.page.route('**/api/admin/products/111/config', (route) => {
+      const method = route.request().method();
+      if (method === 'PUT' && f.mutations.length) retried = true; // Answered with this page's stored save, version 2.
+      if (method !== 'GET' || !retried) return route.fallback();
+      const view = f.view();
+      required(view.config).draftVersion = '3';
+      return route.fulfill({ json: view });
+    });
+    await f.open();
+    await editName(f.page, 'Saved, then replaced');
+    if (write === 'save') await hostSave(f.page);
+    else {
+      const modal = await openPublication(f.page);
+      await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+      await f.page.getByRole('button', { name: 'Retry', exact: true }).waitFor();
+      await f.page.keyboard.press('Escape');
+      await modal.waitFor({ state: 'hidden', timeout: 3000 });
+    }
+    await f.page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 5000 });
+    assert.equal(await f.page.getByText(nothingToRetryText).count(), 0);
+  });
+
+test('Retry of a first setup reports a draft someone else saved after the create', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t, { absent: true });
+  let creates = 0;
+  let refused = false;
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.postDataJSON().action === 'create' && ++creates === 1)
+      return route.abort('failed');
+    if (request.method() === 'PUT') {
+      refused = true;
+      return route.fulfill({
+        status: 409,
+        json: { error: 'Draft changed. Reload and review the current version.', noEffect: true },
+      });
+    }
+    if (request.method() !== 'GET' || !refused) return route.fallback();
+    const view = f.view();
+    required(view.config).draftVersion = '2';
+    return route.fulfill({ json: view });
+  });
+  await f.open();
+  await buildFirstSetup(f.page);
+  await hostSave(f.page);
+  await f.page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await f.page.locator('s-banner').filter({ hasText: draftConflictText }).waitFor({ timeout: 5000 });
+  assert.equal(creates, 2);
+  assert.equal(await f.page.getByText(nothingToRetryText).count(), 0);
+});
+
+test('Retry that confirms the save does not report a refused publish as saved elsewhere', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { loseSaveReply: true });
+  let publishes = 0;
+  await f.page.route('**/api/admin/products/111/config', (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().action !== 'publish') return route.fallback();
+    publishes++;
+    return route.fulfill({
+      status: 409,
+      json: { error: 'Another publication is already in progress.', noEffect: true },
+    });
+  });
+  await f.open();
+  await editName(f.page, 'Saved, then refused');
+  const modal = await openPublication(f.page);
+  await modal.getByRole('button', { name: 'Publish', exact: true }).click();
+  const retry = f.page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  assert.equal(publishes, 0, 'The save reply was lost before publishing');
+  await f.page.keyboard.press('Escape');
+  await modal.waitFor({ state: 'hidden', timeout: 3000 });
+  await retry.click();
+  await f.page.getByText(nothingToRetryText).waitFor({ timeout: 5000 });
+  assert.equal(publishes, 1);
+  assert.equal((await f.page.locator('body').innerText()).includes(draftConflictText), false);
+});
+
 // App Store requirement 1.1.1: Chrome denies Web Storage to the embedded admin when third-party cookies are
 // blocked. The editor then keeps its write custody in page memory instead of refusing to load.
 test('session storage denial still opens selected authoring with page-only custody', { timeout: 20000 }, async (t) => {

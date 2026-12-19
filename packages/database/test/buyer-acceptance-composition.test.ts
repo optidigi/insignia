@@ -74,7 +74,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
         return read;
       };
       let refreshes = 0,
-        passiveReads = 0,
         fenceEntries = 0,
         signatures = 0;
       const credentialErrors: unknown[] = [];
@@ -286,26 +285,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             },
           },
           credentials,
-          passiveCredentials: {
-            acquire(target) {
-              return trackRead(
-                (async () => {
-                  noteRead('passive-credential');
-                  try {
-                    const current = await core.tenants.getActiveProviderScope(target);
-                    if (!current) return { kind: 'inactive' };
-                    const pair = await core.credentials.readUsable({ ...target, minimumRemainingMs: 30000 });
-                    return pair ? { ...pair, shopDomain: current.shopDomain } : { kind: 'temporarily_unavailable' };
-                  } catch (error) {
-                    credentialErrors.push(error);
-                    throw error;
-                  } finally {
-                    passiveReads++;
-                  }
-                })(),
-              );
-            },
-          },
           maxObservationAgeMs: 30000,
           expectedFunctions: { appKey: build.appClientId },
           artifactPorts: {
@@ -578,7 +557,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             }
             expect(credentialErrors).toEqual([]);
             expect(refreshes).toBe(0);
-            expect(passiveReads).toBe(0);
             const persisted = await f.pool.query('SELECT quote_id FROM accepted_quotes WHERE shop_id=$1', [f.shopId]);
             expect(persisted.rows).toEqual([]);
             const applications = await f.pool.query('SELECT application_id FROM cart_applications WHERE shop_id=$1', [
@@ -620,8 +598,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
               expect(await retry()).toEqual(accepted);
             }
             expect(refreshes).toBe(mode === 'near-expiry' ? 1 : 0);
-            // No provider read, credential refresh or SELECT-only fallback runs under the lock.
-            expect(passiveReads).toBe(0);
             // Renewal prices and observes readiness before its fence, like acceptance; inside it only
             // stored-fact checks and signing run, so no shared release read can start there (#386).
             const renew = core.renewalQuotes.renew.bind(core.renewalQuotes);
@@ -648,7 +624,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
               });
               expect(renewed.quoteId).toBe(accepted.quoteId);
               expect(renewed.setId).not.toBe(accepted.setId);
-              expect(passiveReads).toBe(0);
               // Idempotent replay returns the stored renewal without signing again.
               expect(
                 (await services.renew(f.scope, accepted.quoteId, { ...f.body, idempotencyKey: renewalKey })).setId,

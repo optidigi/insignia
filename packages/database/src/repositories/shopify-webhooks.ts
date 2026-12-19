@@ -171,8 +171,8 @@ export async function lockById(tx: Transaction<Database>, id: string): Promise<L
     .forUpdate()
     .executeTakeFirst();
   if (!inbox) return null;
-  // Read routing AFTER the inbox lock; a pre-wait snapshot could repeat an
-  // already committed queue reservation or overlook durable exhaustion.
+  // Read routing AFTER the inbox lock; a pre-wait snapshot could miss a
+  // handoff that was just confirmed or overlook durable exhaustion.
   const routing = await tx
     .selectFrom('shopify_webhook_deliveries')
     .selectAll()
@@ -340,24 +340,15 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
   return {
     /** The callback receives queue identity state only, never an SQL executor.
      * Hold the inbox lock across handoff; processors must independently enforce
-     * the database deadline immediately before their business effects. */
+     * the database deadline immediately before their business effects.
+     *
+     * Until a handoff is confirmed, an interrupted one rolls back and the next delivery may send again: the
+     * job ID is the inbox ID, so the queue keeps one job, and a finished job outlasts the payload. A confirmed
+     * receipt is never sent again (`unknown` is a reservation left by an older release). */
     async withQueueHandoff(
       id: string,
       confirm: (state: WebhookQueueHandoffState) => Promise<WebhookQueueHandoffOutcome>,
     ): Promise<WebhookQueueHandoffOutcome | 'expired'> {
-      // This reservation commits BEFORE transport. An external send followed by
-      // callback failure/ACK loss cannot roll back the one-shot send permission.
-      const firstAttempt = await database.transaction().execute(async (tx) => {
-        const state = await lockQueueById(tx, id);
-        if (state === null) throw new Error('Shopify queue handoff identity is absent');
-        if (!(await payloadUsable(tx, id)) || state !== 'unconfirmed') return false;
-        await tx
-          .updateTable('shopify_webhook_deliveries')
-          .set({ queue_handoff_state: 'unknown' })
-          .where('inbox_id', '=', id)
-          .execute();
-        return true;
-      });
       return database.transaction().execute(async (tx) => {
         const state = await lockQueueById(tx, id);
         if (state === null) throw new Error('Shopify queue handoff identity is absent');
@@ -371,7 +362,7 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
           return 'expired';
         }
         if (state === 'exhausted') return 'exhausted';
-        const outcome = await confirm(firstAttempt && state === 'unknown' ? 'unconfirmed' : state);
+        const outcome = await confirm(state);
         if (!['enqueued', 'already_enqueued', 'exhausted', 'missing'].includes(outcome))
           throw new TypeError('Invalid webhook queue acknowledgement');
         // A failed job does not exhaust an order receipt with attempts left: the purchase recovery pass

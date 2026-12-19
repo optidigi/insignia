@@ -2,7 +2,7 @@ import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
 import { databasePoolErrorReporter } from '@insignia/observability';
 import { createPgBossRuntime } from '@insignia/worker';
 import { Pool } from 'pg';
-import { WEB_LOCKING_POOL_TIMEOUTS } from './database-pool.js';
+import { WEB_LOCKING_POOL_TIMEOUTS, WEB_QUEUE_POOL_TIMEOUTS } from './database-pool.js';
 import { webObservability } from './observability.js';
 
 type Runtime = {
@@ -24,6 +24,7 @@ export async function webRuntime(): Promise<Runtime> {
       );
       const queue = createPgBossRuntime({
         connectionString,
+        timeouts: WEB_QUEUE_POOL_TIMEOUTS,
         observability: webObservability,
         webhookHandoff: core.webhooks,
       });
