@@ -4,6 +4,7 @@ import {
   type ActivationReadinessPort,
   bindProviderSubscription,
   bootstrapExpiringOfflineCredentials,
+  CREDENTIAL_MARGIN_MS,
   type EntitlementPolicyConfig,
   localDay,
   projectEntitlement,
@@ -57,7 +58,6 @@ import {
   adminGrantKey,
   createAdminAuthenticationCache,
   createAdminGrantAuthenticator,
-  PUBLICATION_GRANT_MARGIN_MS,
   sameGrantAuthority,
 } from './auth.js';
 import { createMerchantBillingReader } from './billing.js';
@@ -263,7 +263,7 @@ export function createProductionAdminServices(
     }
     if (
       !online ||
-      online.expiresAtMs <= Date.now() + PUBLICATION_GRANT_MARGIN_MS ||
+      online.expiresAtMs <= Date.now() + CREDENTIAL_MARGIN_MS ||
       online.shop !== actor.shop ||
       !actor.canRead
     )
@@ -286,7 +286,7 @@ export function createProductionAdminServices(
       installationGeneration: actor.installationGeneration,
     });
     if (!scope) return null;
-    const deadlineMs = Math.min(actor.expiresAtMs, online.expiresAtMs - 30_000, Date.now() + 300_000);
+    const deadlineMs = Math.min(actor.expiresAtMs, online.expiresAtMs - CREDENTIAL_MARGIN_MS, Date.now() + 300_000);
     const reader = createDemandDrivenReleaseReader({
       releaseProfile: releaseProfile.name,
       records: refreshAhead

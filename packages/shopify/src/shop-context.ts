@@ -1,4 +1,4 @@
-import { type AcceptedShopifyApiVersion, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import { type AcceptedShopifyApiVersion, isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlTransient, transientStatus } from './admin-deadline.js';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 
@@ -44,14 +44,6 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
 /** Credential acquisition must already fence the exact M3 active installation. */
 export async function readShopContext(
   target: { shopId: string; installationGeneration: string; shopifyShopId: string },
@@ -78,16 +70,7 @@ export async function readShopContext(
   }
   const now = dependencies.now ?? (() => new Date());
   const current = now().getTime();
-  if (
-    credential.kind !== 'usable' ||
-    !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(credential.shopDomain) ||
-    !credential.accessToken ||
-    credential.accessToken.length > 8192 ||
-    hasControlCharacters(credential.accessToken) ||
-    !Number.isFinite(current) ||
-    !Number.isFinite(credential.accessExpiresAt.getTime()) ||
-    credential.accessExpiresAt.getTime() <= current + 30_000
-  )
+  if (!Number.isFinite(current) || !isUsableCredential(credential, current))
     throw new ShopContextError('credential_unavailable');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), dependencies.timeoutMs ?? 8_000);

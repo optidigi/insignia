@@ -1,4 +1,9 @@
-import { type AcceptedShopifyApiVersion, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import {
+  type AcceptedShopifyApiVersion,
+  CREDENTIAL_MARGIN_MS,
+  isUsableCredential,
+  SHOPIFY_ADMIN_API_VERSION,
+} from '@insignia/application';
 import { graphqlTransient, transientStatus, withAdminDeadline } from './admin-deadline.js';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 
@@ -85,21 +90,7 @@ export async function readPrimaryMarketContext(
   } catch {
     return fail('credential_unavailable');
   }
-  if (
-    !credential ||
-    credential.kind !== 'usable' ||
-    !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(credential.shopDomain) ||
-    typeof credential.accessToken !== 'string' ||
-    !credential.accessToken ||
-    credential.accessToken.length > 8192 ||
-    Array.from(credential.accessToken).some(
-      (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-    ) ||
-    !(credential.accessExpiresAt instanceof Date) ||
-    !Number.isFinite(credential.accessExpiresAt.getTime()) ||
-    credential.accessExpiresAt.getTime() <= started + 30_000
-  )
-    fail('credential_unavailable');
+  if (!credential || !isUsableCredential(credential, started)) fail('credential_unavailable');
   const usable = {
     shopDomain: credential.shopDomain,
     accessToken: credential.accessToken,
@@ -122,7 +113,7 @@ export async function readPrimaryMarketContext(
         let identity: { shopCurrency: string; primaryMarketId: string } | null = null;
         for (let index = 0; index < 4; index++) {
           if (signal.aborted) fail('network');
-          if (usable.expiresAt <= currentClock() + 30_000) fail('credential_unavailable');
+          if (usable.expiresAt <= currentClock() + CREDENTIAL_MARGIN_MS) fail('credential_unavailable');
           const response = await (dependencies.fetchImpl ?? fetch)(
             `https://${usable.shopDomain}/admin/api/${PRIMARY_MARKET_API_VERSION}/graphql.json`,
             {

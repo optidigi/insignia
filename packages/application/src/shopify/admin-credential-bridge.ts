@@ -7,6 +7,7 @@ import {
   refreshExpiringOfflineCredentials,
 } from './offline-credentials.js';
 import type { ProviderTenantScopePort } from './provider-scope.js';
+import { CREDENTIAL_MARGIN_MS } from './usable-credential.js';
 
 const REFRESH_FAILURES = [
   'network_or_timeout',
@@ -68,9 +69,13 @@ export function createAdminReadCredentialSource(config: {
   const claimLeaseMs = config.claimLeaseMs ?? 30_000;
   if (!Number.isSafeInteger(claimLeaseMs) || claimLeaseMs < 30_000 || claimLeaseMs > 300_000)
     throw new TypeError('Credential claim lease is invalid');
-  const minimumRemainingMs = config.minimumRemainingMs ?? 30_000;
+  const minimumRemainingMs = config.minimumRemainingMs ?? CREDENTIAL_MARGIN_MS;
   // The credential store refuses more than 300 s (shop-credentials readUsable/acquire).
-  if (!Number.isSafeInteger(minimumRemainingMs) || minimumRemainingMs < 30_000 || minimumRemainingMs > 300_000)
+  if (
+    !Number.isSafeInteger(minimumRemainingMs) ||
+    minimumRemainingMs < CREDENTIAL_MARGIN_MS ||
+    minimumRemainingMs > 300_000
+  )
     throw new TypeError('Credential remaining validity is invalid');
   const report = (run: () => void) => {
     try {

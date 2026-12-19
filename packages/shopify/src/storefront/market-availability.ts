@@ -1,4 +1,4 @@
-import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import { CREDENTIAL_MARGIN_MS, isCredentialText, SHOP_DOMAIN, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import { graphqlThrottled, graphqlTransient, transientStatus, withAdminDeadline } from '../admin-deadline.js';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 import {
@@ -66,19 +66,14 @@ const CHANNEL_LOCKED = /\blocked\b/i;
 const tokenGid = /^gid:\/\/shopify\/StorefrontAccessToken\/[1-9][0-9]{0,19}$/;
 const variantGid = /^gid:\/\/shopify\/ProductVariant\/[1-9][0-9]{0,19}$/;
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]{0,19}$/;
-const shopDomain = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
 const MAX_BODY = 128 * 1024;
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
+/** Stricter than `isCredentialText`: a space is refused too. */
 function usableToken(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length < 1 || value.length > 8192) return false;
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 33 || code === 127) return false;
-  }
-  return true;
+  return isCredentialText(value) && !value.includes(' ');
 }
 function errorCodes(errors: unknown): unknown[] {
   return Array.isArray(errors) ? errors.map((error) => record(record(error)?.extensions)?.code) : [];
@@ -148,7 +143,7 @@ export async function readMarketVariantAvailability(
     target.variantIds.length > 250 ||
     target.variantIds.some((id) => !variantGid.test(id)) ||
     new Set(target.variantIds).size !== target.variantIds.length ||
-    !shopDomain.test(storefront?.shopDomain ?? '') ||
+    !SHOP_DOMAIN.test(storefront?.shopDomain ?? '') ||
     !usableToken(storefront?.accessToken)
   )
     throw new VariantAvailabilityError('invalid_request');
@@ -275,7 +270,7 @@ export async function probeStorefrontProducts(
   storefront: StorefrontAccess,
   dependencies: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {},
 ): Promise<boolean | null> {
-  if (!shopDomain.test(storefront?.shopDomain ?? '') || !usableToken(storefront?.accessToken)) return null;
+  if (!SHOP_DOMAIN.test(storefront?.shopDomain ?? '') || !usableToken(storefront?.accessToken)) return null;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     return await withAdminDeadline(
@@ -336,10 +331,10 @@ async function adminRequest(
         });
         if (
           credential.kind !== 'usable' ||
-          !shopDomain.test(credential.shopDomain) ||
+          !SHOP_DOMAIN.test(credential.shopDomain) ||
           !usableToken(credential.accessToken) ||
           !(credential.accessExpiresAt instanceof Date) ||
-          +credential.accessExpiresAt <= +clock() + 30000
+          +credential.accessExpiresAt <= +clock() + CREDENTIAL_MARGIN_MS
         )
           return null;
         const response = await (dependencies.fetchImpl ?? fetch)(

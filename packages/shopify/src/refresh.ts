@@ -1,3 +1,4 @@
+import { hasControlCharacters, isCredentialText } from '@insignia/application';
 import { normalizeShopifyDomain } from './webhook.js';
 
 export const OFFLINE_CREDENTIAL_SCHEMA_VERSION = 'm3-offline-credential-v1' as const;
@@ -76,18 +77,6 @@ export interface ShopifyOfflineRefreshTransport {
 
 type Fetch = typeof fetch;
 
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
-function nonemptyCredential(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= 8192 && !hasControlCharacters(value);
-}
-
 function positiveSeconds(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= 315_360_000;
 }
@@ -98,8 +87,8 @@ function parsePair(value: unknown, observedAt: Date): ShopifyOfflineTokenPair {
   }
   const record = value as Record<string, unknown>;
   if (
-    !nonemptyCredential(record.access_token) ||
-    !nonemptyCredential(record.refresh_token) ||
+    !isCredentialText(record.access_token) ||
+    !isCredentialText(record.refresh_token) ||
     !positiveSeconds(record.expires_in) ||
     !positiveSeconds(record.refresh_token_expires_in) ||
     (record.token_type !== undefined && record.token_type !== 'Bearer') ||
@@ -164,8 +153,8 @@ export function createShopifyOfflineRefreshTransport(config: {
   now?: () => Date;
 }): ShopifyOfflineRefreshTransport {
   if (
-    !nonemptyCredential(config.clientId) ||
-    !nonemptyCredential(config.clientSecret) ||
+    !isCredentialText(config.clientId) ||
+    !isCredentialText(config.clientSecret) ||
     (config.timeoutMs !== undefined &&
       (!Number.isInteger(config.timeoutMs) || config.timeoutMs < 100 || config.timeoutMs > 30_000))
   ) {
@@ -181,7 +170,7 @@ export function createShopifyOfflineRefreshTransport(config: {
       } catch {
         throw new ShopifyRefreshError('invalid_request');
       }
-      if (!nonemptyCredential(input.refreshToken)) throw new ShopifyRefreshError('invalid_request');
+      if (!isCredentialText(input.refreshToken)) throw new ShopifyRefreshError('invalid_request');
       const observedAt = now();
       if (!Number.isFinite(observedAt.getTime())) throw new ShopifyRefreshError('invalid_request');
       const controller = new AbortController();

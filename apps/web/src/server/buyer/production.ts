@@ -3,6 +3,7 @@ import {
   type ArtworkScope,
   BuyerRejectedError,
   bindProviderSubscription,
+  CREDENTIAL_MARGIN_MS,
   createArtworkUsabilityPort,
   type EntitlementPolicyConfig,
   type FunctionArtifactReadinessPorts,
@@ -212,7 +213,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         !credential.accessToken ||
         !(credential.accessExpiresAt instanceof Date) ||
         !Number.isFinite(+credential.accessExpiresAt) ||
-        +credential.accessExpiresAt <= +clock() + 30000
+        +credential.accessExpiresAt <= +clock() + CREDENTIAL_MARGIN_MS
       )
         return { kind: 'inactive' };
       return credential;
@@ -225,7 +226,8 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           return { kind: 'inactive' };
         if (reused) {
           const credential = await reused.catch(() => null);
-          if (credential?.kind === 'usable' && +credential.accessExpiresAt > +clock() + 30000) return credential;
+          if (credential?.kind === 'usable' && +credential.accessExpiresAt > +clock() + CREDENTIAL_MARGIN_MS)
+            return credential;
         }
         const next = acquire();
         reused = next;

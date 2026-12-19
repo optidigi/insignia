@@ -1,3 +1,4 @@
+import { CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import {
   createPublicationAdminHttpTransport,
   type ExpectedFunctionOwnership,
@@ -90,7 +91,7 @@ export async function runStoreFunctions(input: {
     async verifyAuthority() {
       await input.active(authority);
       const current = input.grant(authority);
-      return new Date(Math.min(now() + 25_000, current.expiresAtMs - 30_000, authority.expiresAtMs));
+      return new Date(Math.min(now() + 25_000, current.expiresAtMs - CREDENTIAL_MARGIN_MS, authority.expiresAtMs));
     },
     mode: input.mode,
     ...(input.onCreating ? { onCreating: input.onCreating } : {}),

@@ -1,6 +1,7 @@
 // The selected release profile supplies app identity; it is not release authority or credential material.
 
 import type * as SigningApplication from '@insignia/application';
+import { CREDENTIAL_MARGIN_MS, SHOP_DOMAIN } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import type {
   createAdminOnlineIdentity,
@@ -227,7 +228,6 @@ export function signingApp(profile?: RuntimeReleaseProfileName) {
   return resolveRuntimeReleaseProfile(profile).app;
 }
 /** A store domain as Shopify issues it; the verified session token names the store. */
-export const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
 export function sameScope(actual: SigningApplication.KeyScope | null, expected: SigningApplication.KeyScope) {
   assert.ok(actual);
   for (const field of ['shopId', 'installationGeneration', 'authorizationGeneration', 'authorizationEpoch'] as const)
@@ -299,7 +299,7 @@ export async function provisionSigningKey(
     assert.ok(grant.appScopes.includes('write_products') && grant.userScopes.includes('write_products'));
     for (const scope of ['read_cart_transforms', 'read_validations'])
       assert.ok(hasAdminAccessScope(grant.appScopes, scope));
-    const deadline = Math.min(start + 30000, identity.expiresAtMs, grant.expiresAtMs - 30000);
+    const deadline = Math.min(start + 30000, identity.expiresAtMs, grant.expiresAtMs - CREDENTIAL_MARGIN_MS);
     function live() {
       const now = ports.now().getTime();
       assert.ok(Number.isFinite(now) && now >= start && now < deadline);

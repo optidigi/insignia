@@ -1,6 +1,9 @@
 import {
   type AcceptedShopifyApiVersion,
+  CREDENTIAL_MARGIN_MS,
+  hasControlCharacters,
   isAcceptedShopifyApiVersion,
+  isWellFormedCredential,
   SHOPIFY_ADMIN_API_VERSION,
 } from '@insignia/application';
 /** Admin GraphQL 2026-10 (spec §6.10), requiring read_products. Contextual prices resolve active Markets only. */
@@ -104,14 +107,6 @@ export interface AdminCredentialSource {
   acquire(input: { shopId: string; installationGeneration: string }): Promise<AdminCredentialAcquire>;
 }
 
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
 /** HTTP implementation; injected credential source must fence the active installation generation. */
 export function createShopifyAdminGraphqlReadTransport(config: {
   credentials: AdminCredentialSource;
@@ -160,18 +155,11 @@ export function createShopifyAdminGraphqlReadTransport(config: {
         if (credential.kind === 'temporarily_unavailable') throw new ContextualPricingError('provider_unavailable');
         throw new ContextualPricingError('reauth_required');
       }
-      if (
-        !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(credential.shopDomain) ||
-        !credential.accessToken ||
-        credential.accessToken.length > 8192 ||
-        hasControlCharacters(credential.accessToken) ||
-        !(credential.accessExpiresAt instanceof Date) ||
-        !Number.isFinite(credential.accessExpiresAt.getTime())
-      ) {
+      if (!isWellFormedCredential(credential)) {
         throw new ContextualPricingError('credential_inactive');
       }
       const currentMs = now().getTime();
-      if (!Number.isFinite(currentMs) || credential.accessExpiresAt.getTime() <= currentMs + 30_000)
+      if (!Number.isFinite(currentMs) || credential.accessExpiresAt.getTime() <= currentMs + CREDENTIAL_MARGIN_MS)
         throw new ContextualPricingError('reauth_required');
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), config.timeoutMs ?? 8_000);

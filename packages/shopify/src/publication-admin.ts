@@ -1,5 +1,5 @@
 /** Fixed Admin documents (API 2026-10, spec §6.10) for the app-owned fields consumed by both v2 Functions. */
-import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import { isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import type { AdminCredentialSource } from './contextual-pricing.js';
 
 export const PUBLICATION_ADMIN_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
@@ -162,13 +162,6 @@ const fail = (kind: PublicationFailureKind): never => {
 };
 const gid = (type: string, value: unknown): boolean =>
   typeof value === 'string' && new RegExp(`^gid://shopify/${type}/[1-9][0-9]*$`).test(value);
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
 function validPolicyValue(field: PublicationField, value: string): boolean {
   if (field === 'public_config') {
     try {
@@ -503,17 +496,7 @@ export function createPublicationAdminHttpTransport(config: {
             if (credential.kind === 'reauth_required') return fail('reauth_required');
             return fail(mutating ? 'not_dispatched' : 'provider_unavailable');
           }
-          if (
-            !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(credential.shopDomain) ||
-            typeof credential.accessToken !== 'string' ||
-            !credential.accessToken ||
-            credential.accessToken.length > 8192 ||
-            hasControlCharacters(credential.accessToken) ||
-            !(credential.accessExpiresAt instanceof Date) ||
-            !Number.isFinite(credential.accessExpiresAt.getTime()) ||
-            credential.accessExpiresAt.getTime() <= now().getTime() + 30_000
-          )
-            fail('credential_inactive');
+          if (!isUsableCredential(credential, now().getTime())) return fail('credential_inactive');
           const body = JSON.stringify({ query: request.query, variables: request.variables });
           if (Buffer.byteLength(body, 'utf8') > 16 * 1024) fail('invalid_request');
           // All awaited preparation is complete. This callback never enters provider JSON.

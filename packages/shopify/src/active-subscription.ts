@@ -1,5 +1,7 @@
 /** Shopify Partner API 2026-07 activeSubscription read contract; the access token is injected at runtime. */
+
 import { randomUUID } from 'node:crypto';
+import { hasControlCharacters, isCredentialText } from '@insignia/application';
 import { transientStatus } from './admin-deadline.js';
 import { PARTNER_HISTORY_QUERY, partnerHistoryVariables } from './partner-history-query.js';
 import { partnerInstant } from './partner-instant.js';
@@ -93,13 +95,6 @@ export const ACTIVE_SUBSCRIPTION_QUERY = `query ActiveSubscription($appId: ID!, 
 const malformed = (): never => {
   throw new PartnerSubscriptionError('malformed_response');
 };
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return malformed();
   return value as Record<string, unknown>;
@@ -453,9 +448,7 @@ export function createPartnerGraphqlTransport(config: {
 }): PartnerGraphqlTransport {
   if (
     !/^[0-9]+$/.test(config.organizationId) ||
-    !config.accessToken ||
-    config.accessToken.length > 8192 ||
-    hasControlCharacters(config.accessToken) ||
+    !isCredentialText(config.accessToken) ||
     (config.timeoutMs !== undefined &&
       (!Number.isInteger(config.timeoutMs) || config.timeoutMs < 100 || config.timeoutMs > 30_000))
   )

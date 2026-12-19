@@ -1,3 +1,4 @@
+import { CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import {
   createDemandDrivenReleaseReader,
@@ -66,7 +67,7 @@ export function createPurchaseReleasePreparation(input: {
           credential.access_expires_at instanceof Date &&
           Number.isFinite(+credential.access_expires_at),
       );
-      deadline = Math.min(deadline, +credential.access_expires_at - 30000);
+      deadline = Math.min(deadline, +credential.access_expires_at - CREDENTIAL_MARGIN_MS);
       require(Number.isFinite(deadline) && !expired && +now() < deadline);
       clearTimeout(timer);
       timer = setTimeout(expire, deadline - +now());
