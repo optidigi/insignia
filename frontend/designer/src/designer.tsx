@@ -450,14 +450,17 @@ function DesignerSession({
     if (workflowRef.current.open && workflowRef.current.modal.kind !== 'closed') requestCloseModal();
     else requestReturnToProduct();
   }, [requestCloseSignal]);
+  const answeredEntry = useRef<typeof entryFocusSignal>(undefined);
   useEffect(() => {
+    // A reopened Designer is still closed when the signal arrives; it is answered once it has opened (#1115).
+    if (!entryFocusSignal || entryFocusSignal === answeredEntry.current || !designerOpen) return;
+    answeredEntry.current = entryFocusSignal;
     // Opening moves focus from the host's iframe element to a visible control inside the Designer. A dialog
     // that opened with it (resume prompt, close decision) has already chosen its own control.
-    if (!entryFocusSignal || suspended || !workflowRef.current.open || workflowRef.current.modal.kind !== 'closed')
-      return;
+    if (suspended || workflowRef.current.modal.kind !== 'closed') return;
     // A pointer open must not pop the skip link over the header; Tab from the Designer still reaches it first.
     (entryFocusSignal.keyboard ? skipLinkRef.current : appRef.current)?.focus({ preventScroll: true });
-  }, [entryFocusSignal]);
+  }, [entryFocusSignal, designerOpen]);
   const hintedVariant = useRef<string | undefined>(undefined);
   const bareVariantId = (id: string) => id.replace(/^gid:\/\/shopify\/ProductVariant\//, '');
   const productPageVariantId = productVariantSignal && bareVariantId(productVariantSignal.variantId);
