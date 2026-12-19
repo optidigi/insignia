@@ -794,7 +794,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.addYourFirstProductView': object;
   'editor:placementWorkflowPreview.adjustForAppearance': { appearanceName: string };
   'editor:placementWorkflowPreview.alignmentForAppearance': { appearanceName: string };
-  'editor:placementWorkflowPreview.allMethodsCount': { formattedCount: string };
   'editor:placementWorkflowPreview.allowCustomersToMoveArtwork': object;
   'editor:placementWorkflowPreview.allowOrdersWithoutArtwork': object;
   'editor:placementWorkflowPreview.allowOrdersWithoutArtworkDetails': object;
@@ -910,7 +909,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.editorActions': object;
   'editor:placementWorkflowPreview.editorPanels': object;
   'editor:placementWorkflowPreview.enabledMethodCount': { count: number; formattedCount: string };
-  'editor:placementWorkflowPreview.enabledMethodsCount': { formattedCount: string };
   'editor:placementWorkflowPreview.enterPointCoordinates': object;
   'editor:placementWorkflowPreview.estimatedAreaExplanation': object;
   'editor:placementWorkflowPreview.estimatedFullArtworkArea': { dimensions: string };
@@ -952,7 +950,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.measureImage': object;
   'editor:placementWorkflowPreview.measurementExplanation': { distance: string; imageName: string };
   'editor:placementWorkflowPreview.measurementInvalid': object;
-  'editor:placementWorkflowPreview.method': object;
   'editor:placementWorkflowPreview.moreActions': object;
   'editor:placementWorkflowPreview.moreActionsFor': { itemName: string };
   'editor:placementWorkflowPreview.moreActionsForSelectedPlacement': object;
@@ -966,7 +963,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.movementStatus.reviewArea': object;
   'editor:placementWorkflowPreview.moveUp': object;
   'editor:placementWorkflowPreview.noDecorationMethodsSelectedChooseAMethodFromYourLibraryToOfferThisPlacement': object;
-  'editor:placementWorkflowPreview.noMethodsMatchFilters': object;
   'editor:placementWorkflowPreview.notices.areasOutsideImage': object;
   'editor:placementWorkflowPreview.notices.changesDiscarded': object;
   'editor:placementWorkflowPreview.notices.copyValidationFailed': object;
@@ -1003,10 +999,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.noViewsOrPlacementsFound': object;
   'editor:placementWorkflowPreview.outlineActions': object;
   'editor:placementWorkflowPreview.outlineSummary': { placements: string; views: string };
-  'editor:placementWorkflowPreview.perItem': object;
   'editor:placementWorkflowPreview.perItemAtThisPlacementLeaveBlankToExcludeASizeEnter0ForFree': object;
   'editor:placementWorkflowPreview.perLocationPerItem': object;
-  'editor:placementWorkflowPreview.perSize': object;
   'editor:placementWorkflowPreview.photoPerspectiveAndFabricCanAffectTheEstimateCheckDimensionsBeforeProduction': object;
   'editor:placementWorkflowPreview.placementAccessibilityName': { placementName: string };
   'editor:placementWorkflowPreview.placementCount': { count: number; formattedCount: string };
@@ -1111,8 +1105,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.sampleArtwork': object;
   'editor:placementWorkflowPreview.saveDraft': object;
   'editor:placementWorkflowPreview.scale': object;
-  'editor:placementWorkflowPreview.searchDecorationMethods': object;
-  'editor:placementWorkflowPreview.searchMethods': object;
   'editor:placementWorkflowPreview.searchViewsAndPlacements': object;
   'editor:placementWorkflowPreview.seePlansInBilling': object;
   'editor:placementWorkflowPreview.selectedImage': object;
@@ -1125,9 +1117,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.setsTheMaximumArtworkSizeAndStartingPosition': object;
   'editor:placementWorkflowPreview.settings': object;
   'editor:placementWorkflowPreview.sharedArtworkArea': object;
-  'editor:placementWorkflowPreview.showAllMethods': object;
   'editor:placementWorkflowPreview.showAllPlacementsInView': { viewName: string };
-  'editor:placementWorkflowPreview.showMethods': object;
   'editor:placementWorkflowPreview.shownToCustomersForExampleFrontOrBack': object;
   'editor:placementWorkflowPreview.shownToCustomersWhenChoosingAPlacement': object;
   'editor:placementWorkflowPreview.showSelection': object;
