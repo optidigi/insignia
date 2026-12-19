@@ -4,7 +4,7 @@
 
 **The commit itself starts erasure.** The worker runs recovery every 30 seconds. Its first pass after the commit decides every case the rule selects and writes a fence, and the fence deletes rows in that same transaction. Pause first. The file is therefore marked `-- insignia:manual-apply`: the automatic staging deploy refuses it, and `migrate` needs `--allow-manual`.
 
-**Owner's go is needed four times on production:** pause (step 3), migration (step 5), erasure (step 7), and deleting or keeping each backup copy (step 2). [Staging](#staging) needs its own go. Nothing here has been run on staging or production.
+**Owner's go is needed four times on production:** pause (step 3), migration (step 5), erasure (step 7), and deleting or keeping each backup copy (step 2). [Staging](#staging) needs its own go. It is [applied on staging](../../../docs/history/delivery-2026-12-19.md#migration-88-on-staging) since 19 December 2026 and not on production.
 
 The commands use `migrate` from the [guarded schema owner section](../README.md#apply-a-migration-through-the-guarded-schema-owner), with `IMG` set to the merged commit's operations image and `DB=insignia-prod-db-1`, from a checkout of that commit:
 
