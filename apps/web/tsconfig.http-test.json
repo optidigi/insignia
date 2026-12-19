@@ -11,5 +11,5 @@
     "moduleResolution": "Bundler",
     "types": ["node", "@shopify/polaris-types"]
   },
-  "include": ["test/*.mts", "test/artwork/**/*.mts", "test/artwork/**/*.tsx"]
+  "include": ["test/*.mts", "test/artwork/**/*.mts"]
 }

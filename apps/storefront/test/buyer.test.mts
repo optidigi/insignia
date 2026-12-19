@@ -127,6 +127,22 @@ test('buyer and artwork API use one private capability and locale proxy prefix',
   }
 });
 
+test('the guest artwork API refuses the original download before sending any request', async () => {
+  let requests = 0;
+  const api = createBuyerApi({
+    proxyBase: '/apps/insignia',
+    productId: '12',
+    fetchImpl: async () => {
+      requests++;
+      return Response.json({});
+    },
+  });
+  await assert.rejects(api.artwork('/api/artwork/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/download'), {
+    message: 'Invalid artwork action',
+  });
+  assert.equal(requests, 0);
+});
+
 test('a guest upload saves one App Proxy request with a usable status preview and can fall back on the same asset', async () => {
   const assetId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const expiresAt = '2099-01-08T00:00:00Z';
