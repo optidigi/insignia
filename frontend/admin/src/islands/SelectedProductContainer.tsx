@@ -24,6 +24,7 @@ import {
 } from '../shared/config-rejection';
 import { chooseFreeProduct } from '../shared/free-product-choice';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
+import { scrollInPage } from '../shared/scroll-in-page.ts';
 import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { LegacyVariantPhotoError } from './legacy-variant-photos';
@@ -545,7 +546,7 @@ function SelectedProductContainer({
     if (!refusalShown) return;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
-        refusalNotice.current?.scrollIntoView({ block: 'start' });
+        scrollInPage(refusalNotice.current, 'start');
         refusalNotice.current?.focus({ preventScroll: true });
       });
     });

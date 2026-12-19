@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { authenticatedJson } from '../shared/admin-request';
 import { useTextOverflow } from '../shared/admin-text-overflow';
+import { scrollInPage } from '../shared/scroll-in-page.ts';
 import {
   parseStorefrontTestSelection,
   requestedStorefrontTestProductId,
@@ -134,7 +135,7 @@ export default function StorefrontProductTest({ editor }: { editor: string | nul
       cancelAnimationFrame(secondFrame);
       frame = requestAnimationFrame(() => {
         secondFrame = requestAnimationFrame(() => {
-          region.current?.scrollIntoView({ block: 'start' });
+          scrollInPage(region.current, 'start');
           region.current?.focus({ preventScroll: true });
         });
       });

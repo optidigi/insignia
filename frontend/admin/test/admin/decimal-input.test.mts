@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { canonicalPriceText, parsePrice } from '../../src/methods/method-workflow-prices.mts';
-import { canonicalDecimalText, parseDecimalNumber } from '../../src/shared/decimal-input.mts';
+import { canonicalDecimalText, localizedDecimalText, parseDecimalNumber } from '../../src/shared/decimal-input.mts';
 
 const minor = (text: string) => {
   const result = parsePrice(text);
@@ -58,4 +58,16 @@ test('general decimals share the separator rule and keep their exact value', () 
   assert.equal(canonicalDecimalText('62,5'), '62.5');
   assert.equal(canonicalDecimalText('62.5'), '62.5');
   assert.equal(canonicalDecimalText('1.234,5'), '1.234,5');
+});
+
+test('shown decimals change only the separator, so reading them back gives the same amount', () => {
+  assert.equal(localizedDecimalText('5.00', 'de'), '5,00');
+  assert.equal(localizedDecimalText('5.00', 'en'), '5.00');
+  assert.equal(localizedDecimalText('62.5', 'nl-NL'), '62,5');
+  assert.equal(localizedDecimalText('62.5', 'de-CH'), '62.5');
+  assert.equal(localizedDecimalText('99999.99', 'de'), '99999,99', 'No grouping: "99.999,99" could not be read back');
+  for (const locale of ['en', 'nl', 'de', 'fr', 'es', 'it'])
+    for (const text of ['0.00', '5.00', '5,00', '12345.60'])
+      assert.equal(minor(localizedDecimalText(text, locale)), minor(text), `${text} in ${locale}`);
+  for (const text of ['1.234,5', '7,5,0', 'abc', '7,', '']) assert.equal(localizedDecimalText(text, 'de'), text);
 });

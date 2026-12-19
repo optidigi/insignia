@@ -365,3 +365,34 @@ test('discarding to leave the Method editor retires the dialog and save bar befo
   assert.deepEqual(dialogs, []);
   assert.equal(f.writes.length, 0);
 });
+
+test('the Methods pages log no Polaris warning about an unnamed choice list', { timeout: 20000 }, async (t) => {
+  const f = await methodsFixture(t);
+  const unnamed: string[] = [];
+  f.page.on('console', (message) => {
+    if (message.text().includes('should have a name')) unnamed.push(message.text());
+  });
+  await f.open();
+  await f.open(`/admin/methods/${methodId}`);
+  await f.page.getByRole('link', { name: 'Synthetic selected hoodie', exact: true }).waitFor();
+  assert.deepEqual(unnamed, []);
+});
+
+for (const height of [500, 664])
+  test(`a phone ${height}px high shows the empty Method name that stopped a save`, { timeout: 20000 }, async (t) => {
+    const f = await methodsFixture(t);
+    await f.page.setViewportSize({ width: 390, height });
+    await f.open(`/admin/methods/${methodId}`);
+    const name = f.page.locator('s-text-field[name="method-name"]').getByRole('textbox');
+    const save = f.page.locator('ui-save-bar button[variant="primary"]');
+    await name.fill('');
+    for (const from of ['top', 'bottom']) {
+      await f.page.evaluate((to) => scrollTo(0, to === 'top' ? 0 : document.body.scrollHeight), from);
+      await name.evaluate((input) => (input as HTMLElement).blur());
+      await save.evaluate((button: HTMLButtonElement) => button.click());
+      await f.page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'method-name');
+      const box = await name.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= height, `Saved from the ${from}: name at ${box?.y}px`);
+    }
+    assert.equal(f.writes.length, 0);
+  });

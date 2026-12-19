@@ -319,6 +319,7 @@ export default function MethodIndex({
                       <s-box padding="base">
                         <s-choice-list
                           label={t('methods:index.sorting.help')}
+                          name="methods-sort"
                           values={[sort]}
                           onChange={(event) => {
                             setSort(event.currentTarget.values[0] ?? 'name-asc');

@@ -1,0 +1,37 @@
+/**
+ * Brings an element into view inside this page only. `scrollIntoView` also scrolls the frames around the app: with
+ * "start" or "center" it moved Shopify's clipped container, which the merchant cannot scroll back, and cut off the
+ * editor toolbar.
+ */
+export function scrollInPage(element: Element | null | undefined, block: 'start' | 'center'): void {
+  if (!element) return;
+  const ancestors: Element[] = [];
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) ancestors.push(parent);
+  const measurable = (item: Element) => item.getBoundingClientRect().height > 0;
+  // Polaris hosts can be `display: contents`. Measure what they render: a parent can be a whole column.
+  const item = [
+    element,
+    ...(element.shadowRoot?.querySelectorAll('*') ?? []),
+    ...element.querySelectorAll('*'),
+    ...ancestors,
+  ].find(measurable);
+  if (!item) return;
+  const { scrollMarginTop } = getComputedStyle(item);
+  // Like scrollIntoView, keep clear of a pinned header or canvas that the scroller reserves with scroll-padding.
+  const distance = (scroller: Element, edge: number, size: number) => {
+    const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(scroller);
+    const top = edge + (Number.parseFloat(scrollPaddingTop) || 0);
+    const height = edge + size - (Number.parseFloat(scrollPaddingBottom) || 0) - top;
+    const bounds = item.getBoundingClientRect();
+    return block === 'start'
+      ? bounds.top - (Number.parseFloat(scrollMarginTop) || 0) - top
+      : bounds.top + bounds.height / 2 - (top + height / 2);
+  };
+  const root = document.documentElement;
+  for (const parent of ancestors) {
+    if (parent === document.scrollingElement || !/auto|scroll/.test(getComputedStyle(parent).overflowY)) continue;
+    const top = parent.getBoundingClientRect().top + parent.clientTop;
+    parent.scrollBy({ top: distance(parent, top, parent.clientHeight), behavior: 'instant' });
+  }
+  window.scrollBy({ top: distance(root, 0, root.clientHeight), behavior: 'instant' });
+}
