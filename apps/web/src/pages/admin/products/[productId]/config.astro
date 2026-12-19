@@ -33,6 +33,6 @@ Astro.response.headers.set('Content-Security-Policy', csp);
 Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (!apiKey || !/^[A-Za-z0-9_-]{1,128}$/.test(apiKey)) return Astro.rewrite('/admin/unavailable');
 ---
-<AdminLayout title="Product configuration" apiKey={apiKey}>
+<AdminLayout titleKey="admin-shell:titles.configuration" apiKey={apiKey}>
     <SelectedProductContainer monthlyBilling={monthlyBillingEnabled()} productId={`gid://shopify/Product/${productId}`} locale={Astro.url.searchParams.get('locale')} client:polaris />
 </AdminLayout>

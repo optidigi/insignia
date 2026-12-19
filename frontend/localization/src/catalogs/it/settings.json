@@ -204,6 +204,33 @@
       "description": "Visualizza le richieste di dati dei clienti e i dati degli ordini conservati."
     }
   },
+  "privacyRequests": {
+    "title": "Richieste di privacy dei clienti",
+    "refresh": "Aggiorna richieste",
+    "heading": "Richieste di dati",
+    "instructions": "Scarica ogni registrazione di ordine disponibile e la relativa grafica originale, poi forniscile al cliente che ha fatto la richiesta seguendo la procedura sulla privacy del tuo negozio. Il download effettuato qui non conferma la consegna al cliente.",
+    "retention": "Le esportazioni usano i dati attualmente conservati. La grafica cancellata o scaduta resta non disponibile.",
+    "loading": "Caricamento delle richieste di privacy",
+    "unavailable": "Richieste di privacy non disponibili",
+    "loadFailed": "Non è stato possibile caricare i dati sulla privacy. Riprova.",
+    "emptyHeading": "Nessuna richiesta di dati aperta",
+    "empty": "Al momento non sono disponibili richieste di dati.",
+    "request": "Richiesta",
+    "due": "Scadenza",
+    "requestedOrders": "Ordini richiesti",
+    "action": "Azione",
+    "requestName": "Richiesta {{requestId}}",
+    "open": "Apri richiesta",
+    "next": "Richieste successive",
+    "downloadSummary": "Scarica riepilogo della richiesta (JSON)",
+    "noOrders": "Non è stato richiesto alcun ordine. Insignia non conserva un profilo di contatto separato del cliente.",
+    "orderName": "Ordine richiesto {{number}}",
+    "downloadOrder": "Scarica i dati dell'ordine",
+    "artworkLink": "Grafica originale e anteprima conservata",
+    "noPurchase": "Insignia non conserva alcun acquisto corrispondente.",
+    "orderReference": "Riferimento dell'ordine Shopify",
+    "downloadDesign": "Scarica personalizzazione conservata {{number}}"
+  },
   "translations": {
     "title": "Traduzioni",
     "intro": "Modifica solo le frasi che ti servono. Lascia le altre con il testo predefinito.",

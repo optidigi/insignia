@@ -203,6 +203,33 @@
       "description": "View customer data requests and retained order data."
     }
   },
+  "privacyRequests": {
+    "title": "Customer privacy requests",
+    "refresh": "Refresh requests",
+    "heading": "Data requests",
+    "instructions": "Download each available order record and its original artwork, then provide them to the requesting customer through your store’s privacy process. Downloading here does not confirm delivery to the customer.",
+    "retention": "Exports use currently retained records. Erased or expired artwork stays unavailable.",
+    "loading": "Loading privacy requests",
+    "unavailable": "Privacy requests unavailable",
+    "loadFailed": "Privacy records could not be loaded. Try again.",
+    "emptyHeading": "No open data requests",
+    "empty": "No data requests are currently available.",
+    "request": "Request",
+    "due": "Due",
+    "requestedOrders": "Requested orders",
+    "action": "Action",
+    "requestName": "Request {{requestId}}",
+    "open": "Open request",
+    "next": "Next requests",
+    "downloadSummary": "Download request summary (JSON)",
+    "noOrders": "No orders were requested. Insignia does not hold a separate customer contact profile.",
+    "orderName": "Requested order {{number}}",
+    "downloadOrder": "Download order data",
+    "artworkLink": "Original artwork and retained preview",
+    "noPurchase": "No matching Insignia purchase is held.",
+    "orderReference": "Shopify order reference",
+    "downloadDesign": "Download retained design {{number}}"
+  },
   "translations": {
     "title": "Translations",
     "intro": "Change only the phrases you need. Leave the rest on their defaults.",

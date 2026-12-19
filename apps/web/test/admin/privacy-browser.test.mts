@@ -79,3 +79,39 @@ test('merchant can recover a failed privacy lookup and download exact requested 
   assert.equal(await page.getByRole('button', { name: 'Download request summary (JSON)', exact: true }).count(), 0);
   assert.equal(await page.getByRole('link', { name: 'Original artwork and retained preview', exact: true }).count(), 0);
 });
+
+test('the privacy page follows the merchant language, with the due date in that language', {
+  timeout: 20000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-privacy-actor' };
+  });
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/static/fonts/**', (r) => r.fulfill({ body: '' }));
+  const request = {
+    inboxId: '83cec3c3-6010-4941-9743-99ea655a9999',
+    requestId: '19',
+    receivedAt: '2026-10-17T10:00:00Z',
+    fulfillBy: '2026-11-16T10:00:00Z',
+    requestedOrderCount: 0,
+  };
+  await page.route('**/api/purchases/v1/privacy**', (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).pathname.endsWith('/privacy')
+        ? { items: [request] }
+        : { ...request, orders: [] },
+    }),
+  );
+  await page.goto(`${server.base}/admin/settings/privacy?locale=nl`);
+  await page.getByText('16 nov 2026, 10:00 UTC').waitFor();
+  await page.getByRole('button', { name: 'Verzoek openen' }).click();
+  await page
+    .getByText('Insignia bewaart geen apart profiel met contactgegevens van de klant.', { exact: false })
+    .waitFor();
+  await page.getByText('bevestig je niet dat de klant de gegevens heeft ontvangen.', { exact: false }).waitFor();
+  assert.equal(await page.getByText(/Request|Download order|Customer privacy/u).count(), 0);
+});

@@ -5,19 +5,11 @@ import AdminNavigation from '../../../../frontend/admin/src/components/AdminNavi
 import AdminPageSkeleton from '../../../../frontend/admin/src/components/AdminPageSkeleton';
 
 interface Props {
-  title?: string;
-  titleKey?: Extract<AdminMessageKey, `admin-shell:titles.${string}`>;
+  titleKey: Extract<AdminMessageKey, `admin-shell:titles.${string}`>;
   apiKey?: string;
   ready?: boolean;
 }
-const { title, apiKey, ready = false } = Astro.props;
-const titleKey =
-  Astro.props.titleKey ??
-  (title === 'Products'
-    ? 'admin-shell:titles.products'
-    : title === 'Product configuration'
-      ? 'admin-shell:titles.configuration'
-      : 'admin-shell:titles.settings');
+const { titleKey, apiKey, ready = false } = Astro.props;
 const requestedLocale = Astro.url.searchParams.get('locale');
 const localization = createAdminTranslator(requestedLocale);
 const { t } = localization;
