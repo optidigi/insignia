@@ -44,6 +44,14 @@ type Prepared = {
 };
 const signature = (request: CartRequest) =>
   JSON.stringify([request.design, request.artworks.map((artwork) => artwork.id)]);
+const bareVariantId = (id: string) => id.replace(/^gid:\/\/shopify\/ProductVariant\//, '');
+/** Whether a chosen variant is listed but not for sale in `config`. */
+const hasSoldOutVariant = (group: DesiredGroup, config: BuyerConfig) =>
+  group.variants.some((chosen) =>
+    config.variants.some(
+      (variant) => !variant.available && bareVariantId(variant.id) === bareVariantId(chosen.variantId),
+    ),
+  );
 /** Retained and edited groups share one signed set. The Designer names the limit for this code, as for the 422 (#335). */
 function assertCartCapacity(groups: readonly DesiredGroup[], ordinaryLineCount: number) {
   const exceeded = buyerCartCapacityExceeded(groups, ordinaryLineCount);
@@ -105,9 +113,10 @@ export function createLiveDesignerPorts(input: {
    */
   function variantDetail(group: DesiredGroup | undefined): { detail?: string } {
     if (!group || group.productId !== source.productId) return {};
-    const bare = (id: string) => id.replace(/^gid:\/\/shopify\/ProductVariant\//, '');
     const labels = group.variants.flatMap((variant) => {
-      const label = source.variants.find((candidate) => bare(candidate.id) === bare(variant.variantId))?.label.trim();
+      const label = source.variants
+        .find((candidate) => bareVariantId(candidate.id) === bareVariantId(variant.variantId))
+        ?.label.trim();
       return label ? [label] : [];
     });
     if (!labels.length) return {};
@@ -620,6 +629,7 @@ export function createLiveDesignerPorts(input: {
               let canStart = false,
                 targetAvailable = false,
                 canRemoveAll = false;
+              let soldOut: BuyerConfig | undefined;
               try {
                 const [latest, observed] = await Promise.all([api.config(request.signal), observe(request.signal)]);
                 request.signal.throwIfAborted();
@@ -632,6 +642,16 @@ export function createLiveDesignerPorts(input: {
                   );
                 buildBuyerDesigner(latest, { locale: input.locale, storeName: input.storeName });
                 canStart = latest.ready;
+                // Only with the same publication and cart line is the sold-out selection all there is to review. A cart
+                // line with no size left to switch to keeps the repair view, which offers its removal.
+                if (
+                  canStart &&
+                  latest.revisionId === source.revisionId &&
+                  latest.contentHash === source.contentHash &&
+                  (!original || (targetAvailable && latest.variants.some((variant) => variant.available))) &&
+                  hasSoldOutVariant(review.group, latest)
+                )
+                  soldOut = latest;
               } catch {
                 /* Unavailable observations grant no recovery capability. */
               }
@@ -644,10 +664,15 @@ export function createLiveDesignerPorts(input: {
               prepared.delete(request.idempotencyKey);
               issuanceAttempted.delete(request.idempotencyKey);
               issuedSignatures.delete(request.idempotencyKey);
-              input.onNeedsReview?.(
-                { cause: 'review-required', canStart, canRemoveGroup: targetAvailable, canRemoveAll },
-                request,
-              );
+              if (soldOut) {
+                // The Designer names a sold-out selection itself and leads back to Quantities (#1094).
+                source = soldOut;
+                input.onPriceRefresh?.(soldOut, request);
+              } else
+                input.onNeedsReview?.(
+                  { cause: 'review-required', canStart, canRemoveGroup: targetAvailable, canRemoveAll },
+                  request,
+                );
             } else if (
               error &&
               typeof error === 'object' &&
