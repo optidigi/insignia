@@ -92,8 +92,8 @@ const lineGroup = (quantity: number) => ({
   },
   variants: [{ variantId: '101', quantity }],
 });
-const design = (quantity: number, x = 50): Design => ({
-  id: DESIGN_ID,
+const design = (quantity: number, x = 50, id = DESIGN_ID): Design => ({
+  id,
   options: [],
   prints: [
     { id: designerAlias('front'), artworkId: 'later', size: 0, method: designerAlias('print'), position: { x, y: 50 } },
@@ -458,4 +458,45 @@ test('a failed autosave is retried once after the spacing, then waits for the ne
   await advance(11_000);
   assert.equal(saves.length, 4, 'the next change gets its own retry');
   assert.deepEqual(saves.at(-1)?.group.variants, [{ variantId: '101', quantity: 2 }]);
+});
+
+test('Start a new design during a save fences it: its late answer sets no reopen pointer and nothing is retried', async () => {
+  for (const statuses of [[], [503]]) {
+    const first = gate();
+    const { changed, saves, shared, live } = fixture({ hold: first.opened, statuses });
+    changed(design(1));
+    await advance(3_000);
+    assert.equal(saves.length, 1, 'the save is in flight');
+    await live.discardDrafts();
+    first.open();
+    await advance(30_000);
+    assert.equal(shared.data.get(LATEST), undefined, 'the abandoned design is not offered after a reload');
+    assert.equal(saves.length, 1);
+  }
+});
+
+test('a save refused for an expired session gets one fresh session, then the ordinary single retry', async () => {
+  const { changed, saves, shared } = fixture({ statuses: [401, 401] });
+  changed(design(1));
+  await advance(3_000);
+  assert.equal(saves.length, 2, 'sent again with a fresh session');
+  await advance(11_000);
+  assert.equal(saves.length, 3, 'retried once after the spacing');
+  assert.equal(JSON.parse(shared.data.get(LATEST) ?? 'null')?.id, DESIGN_ID);
+});
+
+test('a design that replaces another during its failing save is the only one saved afterwards', async () => {
+  const first = gate();
+  const { changed, saves, shared } = fixture({ hold: first.opened, statuses: [503] });
+  changed(design(1));
+  await advance(3_000);
+  const replacement = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  changed(design(2, 50, replacement));
+  first.open();
+  await advance(30_000);
+  assert.deepEqual(
+    saves.map((save) => save.group.variants),
+    [[{ variantId: '101', quantity: 1 }], [{ variantId: '101', quantity: 2 }]],
+  );
+  assert.equal(JSON.parse(shared.data.get(LATEST) ?? 'null')?.id, replacement);
 });
