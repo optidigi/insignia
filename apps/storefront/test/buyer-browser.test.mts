@@ -1258,9 +1258,12 @@ test('selected full-cart review rejects external signed quantity drift without i
     { clock: true },
   );
 });
-/** The verified apply hands off to the native cart (204 here, see withRetainedBuyer); a reload replaces it. */
+/**
+ * The verified apply hands off to the native cart. Its 204 here (see withRetainedBuyer) cancels that navigation; a
+ * reload before the browser has done so is cancelled with it, so wait for the cancelled request, not the response.
+ */
 const nativeCartHandoff = (page: Page) =>
-  page.waitForResponse((response) => new URL(response.url()).pathname === '/cart');
+  page.waitForEvent('requestfailed', (request) => new URL(request.url()).pathname === '/cart');
 async function reopenOwned(page: Page, trigger: Locator, host: FrameLocator) {
   await page.reload();
   await page.evaluate(() => {
