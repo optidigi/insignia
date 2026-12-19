@@ -233,6 +233,21 @@ for (const engine of [chromium, firefox]) {
     assert.ok((await skipTop()) > 0, 'the focused skip link is shown');
   });
 
+  test(`${engine.name()}: a reopened Designer takes focus like a first opening (#1115)`, async (t) => {
+    const page = await openProductPage(t, engine, {});
+    const frame = page.frameLocator('dialog > iframe');
+    await openWithKeyboard(page);
+    await frame.locator('.skip-link:focus').waitFor({ timeout: 2000 });
+    await page.keyboard.press('Escape');
+    await waitForClosed(page, 1);
+    await openWithKeyboard(page);
+    await frame.locator('.skip-link:focus').waitFor({ timeout: 2000 });
+    await page.keyboard.press('Escape');
+    await waitForClosed(page, 2);
+    await page.locator('#trigger').click();
+    await frame.locator('.app:focus').waitFor({ timeout: 2000 });
+  });
+
   test(`${engine.name()}: a prepared hidden Designer does not take focus until it is opened`, async (t) => {
     const page = await openProductPage(t, engine, { hidden: true });
     await page.locator('#trigger').focus();
