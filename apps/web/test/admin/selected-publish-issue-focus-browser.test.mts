@@ -92,6 +92,27 @@ for (const viewport of viewports) {
     await assertFocusedAndUncovered(f.page.locator('.placement-price-row').first().getByRole('textbox'));
   });
 
+  test(`"Review prices" opens a closed size price list and goes to the unreadable price (${at})`, {
+    timeout: 30000,
+  }, async (t) => {
+    const f = await fixture(t, { initialDraft: unpricedDraft(8) });
+    await f.open();
+    const list = f.page.locator('.placement-price-row').first().locator('xpath=ancestor::details[1]');
+    const setOpen = (open: boolean) =>
+      list.evaluate((element: HTMLDetailsElement, value) => {
+        element.open = value;
+      }, open);
+    await setOpen(true);
+    const price = f.page.locator('.placement-price-row').nth(5).getByRole('textbox');
+    await price.fill('1.234,5');
+    await price.blur();
+    await setOpen(false);
+    // Phones show the canvas first, so the price was typed at the default desktop size.
+    await f.page.setViewportSize(viewport);
+    await followIssue(f, 'Review prices');
+    await assertFocusedAndUncovered(price);
+  });
+
   test(`"Add placement" in the publish checklist goes to the view's Add placement button (${at})`, {
     timeout: 30000,
   }, async (t) => {
