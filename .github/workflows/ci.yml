@@ -260,7 +260,7 @@ jobs:
     services:
       postgres:
         # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:3eab16bcc9f03c3cda15c4195d98f241677556ca95ade20ead13fabb1c089ac9
         env:
           POSTGRES_USER: insignia_test
           POSTGRES_PASSWORD: insignia_test
@@ -362,7 +362,7 @@ jobs:
     services:
       postgres:
         # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:3eab16bcc9f03c3cda15c4195d98f241677556ca95ade20ead13fabb1c089ac9
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -435,7 +435,7 @@ jobs:
     services:
       postgres:
         # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:3eab16bcc9f03c3cda15c4195d98f241677556ca95ade20ead13fabb1c089ac9
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -491,7 +491,7 @@ jobs:
     services:
       postgres:
         # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:3eab16bcc9f03c3cda15c4195d98f241677556ca95ade20ead13fabb1c089ac9
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -599,7 +599,7 @@ jobs:
     services:
       postgres:
         # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:ee424c089b6914364967a22e5a14775073126c4ac9e6b4b2e377d48dfea46f4f
+        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:3eab16bcc9f03c3cda15c4195d98f241677556ca95ade20ead13fabb1c089ac9
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
