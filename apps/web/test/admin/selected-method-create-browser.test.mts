@@ -46,6 +46,8 @@ test('#442 item 6: a saved library price reads with two decimals', { timeout: 20
   await f.page.getByRole('textbox', { name: /^Method name/ }).fill('Embroidery');
   const price = f.page.getByRole('textbox', { name: 'Price per location per item', exact: true });
   await price.fill('12.5');
+  // Pressing Shopify's Save moves focus out of the app; the scripted click in saveMethod does not.
+  await price.blur();
   assert.equal((await saveMethod(f.page)).status(), 201);
   await f.page.waitForFunction(
     (id) => window.saveBarEvents.filter(([, target]) => target === id).at(-1)?.[0] === 'hide',

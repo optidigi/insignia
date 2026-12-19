@@ -7,7 +7,7 @@ import { canonicalDecimalText, localizedDecimalText } from '../shared/decimal-in
 type TextFieldProps = ComponentProps<'s-text-field'>;
 type Props = Omit<TextFieldProps, 'value' | 'onInput' | 'onChange' | 'ref'> & {
   value: string;
-  /** Called with the typed text on every edit, and with its canonical form when the merchant leaves the field. */
+  /** Called on every edit with the canonical form of the typed text, or with the text itself while it is unreadable. */
   onValue(text: string): void;
   /** Called after the merchant leaves the field or presses Enter, with the settled text. */
   onCommit?(text: string): void;
@@ -26,6 +26,7 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   // While the merchant types, the field keeps their exact text; rewriting it would move the caret.
   const [typing, setTyping] = useState<string | null>(null);
   const unsettled = useRef<string | null>(null);
+  const started = useRef(value);
   const host = useRef<HTMLElementTagNameMap['s-text-field']>(null);
   useLayoutEffect(() => {
     const input = host.current?.shadowRoot?.querySelector('input');
@@ -35,26 +36,27 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   const shown = (text: string) =>
     kind === 'price' && parsePrice(text).kind === 'invalid' ? text : localizedDecimalText(text, formatLocale);
   const settle = kind === 'price' ? canonicalPriceText : canonicalDecimalText;
+  // Text back at what the field showed before typing is not a new value.
+  const stored = (typed: string) =>
+    canonicalDecimalText(typed) === canonicalDecimalText(started.current) ? started.current : settle(typed);
   const commit = (typed: string) => {
     const entered = unsettled.current;
     unsettled.current = null;
-    // An undo can replace the typed text while the field keeps focus. What it shows then may be rounded.
-    if (entered !== typed) return;
-    const settled = settle(typed);
     setTyping(null);
-    if (settled !== typed) onValue(settled);
-    onCommit?.(settled);
+    // An undo can replace the typed text while the field keeps focus. What it shows then may be rounded.
+    if (entered === typed) onCommit?.(stored(typed));
   };
   return (
     <s-text-field
       {...field}
       ref={host}
-      value={typing === value ? value : shown(value)}
+      value={typing !== null && settle(typing) === settle(value) ? typing : shown(value)}
       onInput={(event) => {
         const typed = event.currentTarget.value;
+        if (unsettled.current === null) started.current = value;
         unsettled.current = typed;
         setTyping(typed);
-        onValue(typed);
+        onValue(stored(typed));
       }}
       onChange={(event) => commit(event.currentTarget.value)}
       // A number typed back to what it was sends no change event, so leaving the field settles it too.
