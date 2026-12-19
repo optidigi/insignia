@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import { createPartnerGraphqlTransport } from '../src/active-subscription.js';
+import { PARTNER_RELATIONSHIP_QUERY } from '../src/partner-relationship-query.js';
 import { createSubscriptionHistoryClient, PARTNER_HISTORY_QUERY } from '../src/subscription-history.js';
 import { array, graphqlRequest, jsonRecord, record, required } from './fixture-assertions.js';
 
@@ -104,6 +105,22 @@ describe('one bounded Partner subscription history page', () => {
       kind: 'invalid_request',
     });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  test('the transport also admits the exact relationship read, with the same bounds', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(page()));
+    const transport = createPartnerGraphqlTransport({
+      organizationId: '789',
+      accessToken: 'synthetic-not-a-token',
+      fetchImpl,
+    });
+    await transport.query({ query: PARTNER_RELATIONSHIP_QUERY, variables: { ...input, after: null } });
+    expect(graphqlRequest(String(required(fetchImpl.mock.calls[0])[1]?.body)).query).toBe(PARTNER_RELATIONSHIP_QUERY);
+    for (const request of [
+      { query: PARTNER_RELATIONSHIP_QUERY, variables: { ...input, appId: 'bad' } },
+      { query: `${PARTNER_RELATIONSHIP_QUERY} `, variables: input },
+    ])
+      await expect(transport.query(request)).rejects.toMatchObject({ kind: 'invalid_request' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
   test('preserves source state/date without inference and normalizes exact timezone offsets', async () => {
     const result = await client(

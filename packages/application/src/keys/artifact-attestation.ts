@@ -256,12 +256,10 @@ export function parseFunctionArtifactAttestation(value: unknown): FunctionArtifa
   }) as FunctionArtifactAttestation;
 }
 
-function assertMatchingArtifact(
-  input: FunctionArtifactReadinessInput,
-  kind: 'DEV_PREVIEW_OBSERVED' | 'RELEASE_BOUND',
-): void {
+export function assertProductionFunctionArtifactReady(input: FunctionArtifactReadinessInput): void {
   const attestation = parseFunctionArtifactAttestation(input.attestation);
-  if (attestation.evidenceKind !== kind) throw new Error(`Function artifact ${kind} evidence required`);
+  if (attestation.evidenceKind !== 'RELEASE_BOUND')
+    throw new Error('Function artifact RELEASE_BOUND evidence required');
   const expected = parseExpectedFunctionBuild(input.expectedBuild);
   const modern = expected.schemaVersion === 2;
   const observation = exactRecord(input.observation, [
@@ -294,7 +292,7 @@ function assertMatchingArtifact(
     if (field !== 'transform' && field !== 'validation' && attestation[field] !== expected[field]) invalid();
   }
   if (modern) {
-    if (attestation.schemaVersion !== 2 || kind !== 'RELEASE_BOUND') invalid();
+    if (attestation.schemaVersion !== 2) invalid();
     for (const surface of ['transform', 'validation'] as const) {
       for (const field of ['moduleId', 'target', 'export'] as const) {
         if (attestation.targetModules[surface][field] !== expected.targetModules[surface][field]) invalid();
@@ -315,13 +313,4 @@ function assertMatchingArtifact(
     }
     if (attestation[surface].wasmSha256 !== expected[surface].wasmSha256) invalid();
   }
-}
-
-/** Development diagnostics carry no quote-signing or publication-activation authority. */
-export function assertDevelopmentFunctionArtifactReady(input: FunctionArtifactReadinessInput): void {
-  assertMatchingArtifact(input, 'DEV_PREVIEW_OBSERVED');
-}
-
-export function assertProductionFunctionArtifactReady(input: FunctionArtifactReadinessInput): void {
-  assertMatchingArtifact(input, 'RELEASE_BOUND');
 }

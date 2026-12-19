@@ -2,7 +2,6 @@ import { createHash, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, test, vi } from 'vitest';
 import { createProductionQuoteReadiness } from '../../../apps/web/src/server/production-readiness.js';
 import {
-  assertDevelopmentFunctionArtifactReady,
   assertProductionFunctionArtifactReady,
   parseFunctionArtifactAttestation,
 } from '../src/keys/artifact-attestation.js';
@@ -389,8 +388,7 @@ describe('Function artifact readiness authority', () => {
   test('a caller-set runtime identity flag cannot replace trusted artifact evidence', () => {
     expect(() => assertQuoteIssuanceReady(ready())).toThrow('Function artifact');
   });
-  test('matching dev preview enables diagnostics only', () => {
-    expect(() => assertDevelopmentFunctionArtifactReady(diagnostic())).not.toThrow();
+  test('matching dev-preview evidence does not permit production', () => {
     expect(() => assertProductionFunctionArtifactReady(diagnostic())).toThrow('RELEASE_BOUND');
   });
   test('independent release-bound evidence and current owned active pair permit production readiness', () => {
@@ -414,10 +412,9 @@ describe('Function artifact readiness authority', () => {
       }),
     ).toThrow('RELEASE_BOUND');
   });
-  test('source-only evidence authorizes neither diagnostics nor production', () => {
+  test('source-only evidence does not permit production', () => {
     const value = diagnostic();
     const attestation = { ...value.attestation, evidenceKind: 'SOURCE_ONLY', appVersionRef: null, devPreviewRef: null };
-    expect(() => assertDevelopmentFunctionArtifactReady({ ...value, attestation })).toThrow('DEV_PREVIEW_OBSERVED');
     expect(() => assertProductionFunctionArtifactReady({ ...value, attestation })).toThrow('RELEASE_BOUND');
   });
   test.each([
@@ -533,133 +530,133 @@ describe('Function artifact readiness authority', () => {
   test.each([
     [
       'source commit',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.sourceCommit = 'f'.repeat(40);
       },
     ],
     [
       'transform Wasm',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.transform.wasmSha256 = 'f'.repeat(64);
       },
     ],
     [
       'validation query',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.validation.inputQuerySha256 = 'f'.repeat(64);
       },
     ],
     [
       'Function ID',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.transform.functionId = 'other-function';
       },
     ],
     [
       'handle',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.validation.handle = 'other-handle';
       },
     ],
     [
       'app client',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.appClientId = 'other-app';
       },
     ],
     [
       'API version',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.transform.apiVersion = '2026-04';
       },
     ],
     [
       'API type',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         Object.assign(value.attestation.validation, { apiType: 'cart_transform' });
       },
     ],
     [
       'preview version',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.devPreviewRef = 'other-preview';
       },
     ],
     [
       'tenant',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.shopId = 'shop-b';
       },
     ],
     [
       'prior install',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.installationGeneration = '6';
       },
     ],
     [
       'stale evidence',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.observedAt = '2026-09-30T09:00:00Z';
       },
     ],
     [
       'expired evidence',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.expiresAt = '2026-09-30T10:00:01Z';
       },
     ],
     [
       'future evidence',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.attestation.observedAt = '2026-09-30T10:00:02Z';
       },
     ],
     [
       'current Function ID',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.observation.transform.functionId = 'other-function';
       },
     ],
     [
       'current query',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.observation.validation.inputQuerySha256 = 'f'.repeat(64);
       },
     ],
     [
       'current app',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.observation.appClientId = 'other-app';
       },
     ],
     [
       'current install',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.observation.installationGeneration = '6';
       },
     ],
     [
       'stale observation',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.observation.observedAt = '2026-09-30T09:00:00Z';
       },
     ],
     [
       'independent source',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.expectedBuild.sourceCommit = 'f'.repeat(40);
       },
     ],
     [
       'independent Wasm',
-      (value: ReturnType<typeof diagnostic>) => {
+      (value: ReturnType<typeof release>) => {
         value.expectedBuild.validation.wasmSha256 = 'f'.repeat(64);
       },
     ],
   ])('rejects mismatched %s', (_name, change) => {
-    const value = diagnostic();
+    const value = release();
     change(value);
-    expect(() => assertDevelopmentFunctionArtifactReady(value)).toThrow('Function artifact');
+    expect(() => assertProductionFunctionArtifactReady(value)).toThrow('Function artifact');
   });
 });

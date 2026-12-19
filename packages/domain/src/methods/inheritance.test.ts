@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type MethodDraftBinding, reconcileMethodBinding, reviewMethodBinding } from './inheritance.js';
+import { type MethodDraftBinding, reconcileMethodBinding } from './inheritance.js';
 
 function binding(): MethodDraftBinding {
   return {
@@ -23,6 +23,16 @@ const current = {
   },
   version: '2',
 };
+/** A binding whose deletion review was answered with "keep": every field is the product's own. */
+function keptCopy(): MethodDraftBinding {
+  return {
+    ...binding(),
+    name: { source: 'product', value: 'Print' },
+    translations: { nl: { name: { source: 'product', value: 'Bedrukking' } } },
+    prices: { chest: { source: 'product', value: '3.50' }, back: { source: 'product', value: '3.50' } },
+    review: { reason: 'deleted', catalogVersion: '1', decision: 'keep' },
+  };
+}
 describe('global Method draft inheritance', () => {
   it('refreshes inherited values and keeps explicit overrides even when their previous values match', () => {
     const original = binding();
@@ -59,20 +69,14 @@ describe('global Method draft inheritance', () => {
 });
 
 it('a kept deleted copy is independent even if a catalog identity is reused', () => {
-  const removed = reconcileMethodBinding(binding(), null);
-  const kept = reviewMethodBinding(removed, 'keep');
-  if (!kept) throw new Error('Keep must preserve the binding');
-  expect(kept.name.source).toBe('product');
+  const kept = keptCopy();
   expect(reconcileMethodBinding(kept, current).name.value).toBe('Print');
   expect(reconcileMethodBinding(kept, current).review?.decision).toBe('keep');
 });
 
 it('a deletion review asks once and keeps the decision', () => {
-  const removed = reconcileMethodBinding(binding(), null);
-  expect(removed.review?.decision).toBe('pending');
-  expect(reviewMethodBinding(removed, 'remove')).toBeNull();
-  const kept = reviewMethodBinding(removed, 'keep');
-  if (!kept) throw new Error('Keep must preserve the binding');
+  expect(reconcileMethodBinding(binding(), null).review?.decision).toBe('pending');
+  const kept = keptCopy();
   expect(reconcileMethodBinding(kept, null).review?.decision).toBe('keep');
   // Stored decisions that carry a legacy assignment key keep it.
   const stored = { ...kept, review: { ...kept.review!, assignmentKey: 'b'.repeat(64) } };

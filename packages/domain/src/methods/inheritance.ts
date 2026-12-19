@@ -106,31 +106,3 @@ export function reconcileMethodBinding(
     review,
   };
 }
-
-/** Remove returns no binding; keep acknowledges only the exact reviewed source state. */
-export function reviewMethodBinding(
-  binding: MethodDraftBinding,
-  decision: 'keep' | 'remove',
-): MethodDraftBinding | null {
-  if (decision === 'remove') return null;
-  if (binding.review?.reason === 'deleted') {
-    const independent = (field: MethodField): MethodField => ({ source: 'product', value: field.value });
-    return {
-      ...binding,
-      name: independent(binding.name),
-      explanation: independent(binding.explanation),
-      translations: Object.fromEntries(
-        Object.entries(binding.translations).map(([locale, fields]) => [
-          locale,
-          {
-            ...(fields.name ? { name: independent(fields.name) } : {}),
-            ...(fields.explanation ? { explanation: independent(fields.explanation) } : {}),
-          },
-        ]),
-      ),
-      prices: Object.fromEntries(Object.entries(binding.prices).map(([key, field]) => [key, independent(field)])),
-      review: { ...binding.review, decision: 'keep' },
-    };
-  }
-  return { ...binding, review: binding.review ? { ...binding.review, decision: 'keep' } : null };
-}

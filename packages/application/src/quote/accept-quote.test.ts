@@ -7,7 +7,6 @@ import {
   acceptQuote,
   localDay,
   normalizeMarketId,
-  prepareQuote,
   proposeQuote,
   type QuoteAuthorityPorts,
   quoteRequestDigest,
@@ -212,7 +211,7 @@ describe('acceptQuote', () => {
 
   it('material comparison ignores refreshed evidence but detects changed allocation at the same total', async () => {
     const { ports } = fixture();
-    const original = (await prepareQuote(request, ports)).quote;
+    const original = (await proposeQuote(request, ports)).quote;
     const refreshed = structuredClone(original);
     refreshed.quoteId = '44444444-4444-4444-8444-444444444444';
     refreshed.acceptedAt = '2026-11-02T05:30:00.000Z';
@@ -263,7 +262,7 @@ describe('acceptQuote', () => {
   it('re-proposing an unchanged design minutes later yields the identical material hash', async () => {
     // The Designer accepts a fresh proposal in the same click only when this hash equals the displayed one.
     const first = fixture();
-    const original = (await prepareQuote(request, first.ports)).quote;
+    const original = (await proposeQuote(request, first.ports)).quote;
     const later = new Date(+now + 6 * 60_000);
     const second = fixture();
     second.ports.clock = () => later;
@@ -293,7 +292,7 @@ describe('acceptQuote', () => {
       correlation: { requestId: 'second-observation' },
     }));
     vi.mocked(second.ports.catalog.resolveVariantContext).mockResolvedValue(freshSnapshot);
-    const refreshed = (await prepareQuote({ ...request, idempotencyKey: 'second-proposal-key' }, second.ports)).quote;
+    const refreshed = (await proposeQuote({ ...request, idempotencyKey: 'second-proposal-key' }, second.ports)).quote;
     expect(refreshed.economics.effectiveAt).not.toBe(original.economics.effectiveAt);
     expect(materialHash(refreshed)).toBe(materialHash(original));
 
@@ -303,17 +302,16 @@ describe('acceptQuote', () => {
     vi.mocked(repriced.ports.catalog.resolveVariantContext).mockResolvedValue(
       freshSnapshot.map((entry) => ({ ...entry, amount: '10.50' })),
     );
-    const changed = (await prepareQuote({ ...request, idempotencyKey: 'third-proposal-key' }, repriced.ports)).quote;
+    const changed = (await proposeQuote({ ...request, idempotencyKey: 'third-proposal-key' }, repriced.ports)).quote;
     expect(materialHash(changed)).not.toBe(materialHash(original));
   });
 
   it('prepares authoritative pricing without issuing or persisting an accepted offer', async () => {
     const { ports, saved } = fixture();
-    const candidate = await prepareQuote(request, ports);
+    const candidate = await proposeQuote(request, ports);
     expect(candidate.quote.economics.totalMinor).toBe('2002');
     expect(candidate.requestDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(candidate.quote.artworkChecks).toHaveLength(1);
-    expect(ports.readiness.assertReady).toHaveBeenCalledWith({ quote: candidate.quote });
     expect(ports.authorization.issue).not.toHaveBeenCalled();
     expect(ports.store.accept).not.toHaveBeenCalled();
     expect(ports.store.findCompleted).not.toHaveBeenCalled();
@@ -548,7 +546,7 @@ describe('acceptQuote', () => {
       startShop();
       return shop;
     });
-    const result = await prepareQuote(request, ports);
+    const result = await proposeQuote(request, ports);
     expect(result.quote.economics.totalMinor).toBe('2002');
   });
 
@@ -739,7 +737,7 @@ describe('acceptQuote', () => {
       if (!tenant) throw new Error('fixture tenant missing');
       const entitlement = await ports.entitlement.getFresh(tenant);
       vi.mocked(ports.entitlement.getFresh).mockResolvedValue({ ...entitlement, qualifyingUsageDisposition });
-      await expect(prepareQuote(request, ports)).rejects.toThrow(/recurring-only entitlement required/);
+      await expect(proposeQuote(request, ports)).rejects.toThrow(/recurring-only entitlement required/);
       await expect(acceptQuote(request, ports)).rejects.toThrow(/recurring-only entitlement required/);
       expect(ports.store.accept).not.toHaveBeenCalled();
       expect(ports.authorization.issue).not.toHaveBeenCalled();
@@ -1164,14 +1162,14 @@ describe('quote canonical encoding compatibility', () => {
       '"version":"m2-customization-group-v1"},"sellingPlanId":null}],"idempotencyKey":"key",' +
       '"installationGeneration":"1","marketId":"42","shopId":"shop"}';
     expect(quoteRequestDigest(request, ports)).toBe(sha256(expectedBytes));
-    expect((await prepareQuote(request, ports)).requestDigest).toBe(
+    expect((await proposeQuote(request, ports)).requestDigest).toBe(
       'e20dfda79f25971418aa11a2b850362b6ea28c147737dfe03add9f1fb3104f6c',
     );
   });
 
   it('keeps the stored material hash of a representative accepted quote', async () => {
     const { ports } = fixture();
-    const quote = (await prepareQuote(request, ports)).quote;
+    const quote = (await proposeQuote(request, ports)).quote;
     expect(materialHash(quote)).toBe('3724f27f2bf4ef7c3567081e115920332328541fc1d50f73b723643b68d047fa');
     const unicode = {
       ...quote,

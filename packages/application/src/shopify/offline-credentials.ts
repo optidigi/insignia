@@ -162,16 +162,6 @@ function validGeneration(value: string): boolean {
   return /^[1-9][0-9]*$/.test(value);
 }
 
-export async function installExpiringOfflineCredentials(
-  credentials: OfflineCredentialLifecyclePort,
-  input: { shopId: string; installationGeneration: string; pair: ExpiringOfflineTokenPair },
-  now = new Date(),
-): Promise<void> {
-  if (!input.shopId || !validGeneration(input.installationGeneration)) throw new InvalidOfflineCredentialError();
-  validateExpiringOfflineTokenPair(input.pair, now);
-  await credentials.install(input);
-}
-
 function refreshFailureKind(error: unknown): string | null {
   if (!error || typeof error !== 'object' || !('kind' in error)) return null;
   const kind = error.kind;
