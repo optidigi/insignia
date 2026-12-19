@@ -410,8 +410,9 @@ export function createShopifyWebhookRepository(database: Kysely<Database>) {
           .where('delivery.queue_cleanup_pending', '=', true)
           .where('inbox.source', '=', 'shopify')
           .where('inbox.retention_class', '=', 'shopify-webhook')
-          .where(sql<boolean>`inbox.erasure_state='erased' OR NOT coalesce(
-            isfinite(inbox.purge_after) AND inbox.purge_after > clock_timestamp(), false)`)
+          // Raw SQL is not bracketed for you: without these, OR would also select receipts already cleaned (#1138).
+          .where(sql<boolean>`(inbox.erasure_state='erased' OR NOT coalesce(
+            isfinite(inbox.purge_after) AND inbox.purge_after > clock_timestamp(), false))`)
           .orderBy('delivery.inbox_id')
           .limit(limit)
           .forUpdate('inbox')
