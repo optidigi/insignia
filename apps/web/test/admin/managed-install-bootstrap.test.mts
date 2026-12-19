@@ -538,7 +538,7 @@ test(
 );
 
 test('readiness collection fingerprints match the reviewed Function query artifacts', async () => {
-  const source = await readFile(new URL('../../src/server/admin/production.ts', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../../src/server/admin/store-function-setup.ts', import.meta.url), 'utf8');
   for (const path of [
     'extensions/insignia-cart-transform/src/cart_transform_run.graphql',
     'extensions/insignia-cart-validation/src/cart_validations_generate_run.graphql',
