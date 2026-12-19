@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lintAstroSource, lintLiquidSchema, lintTsxSource } from './verify-copy-source.mts';
+import { lintAstroSource, lintLiquidSchema, lintRepository, lintTsxSource } from './verify-copy-source.mts';
+
+// Files that stay in English on purpose. Remove an entry when its file no longer needs it.
+const exemptFiles = {
+  'frontend/admin/src/islands/SigningOperator.tsx': 'operator-only page; merchants never see it',
+  'apps/web/src/pages/designer-preview.astro': 'document title inside a frame; never shown',
+};
+
+test('every visible text in the admin sources and theme schemas comes from a catalog', async () => {
+  const issues = await lintRepository();
+  const inEnglish = new Set(Object.keys(exemptFiles));
+  assert.deepEqual(
+    issues.filter(({ file }) => !inEnglish.has(file)),
+    [],
+  );
+  assert.deepEqual(new Set(issues.map(({ file }) => file)), inEnglish, 'an exemption is no longer needed');
+});
 
 test('TSX copy lint catches visible text, Polaris copy props and hidden accessible names', () => {
   const issues = lintTsxSource(
@@ -163,6 +179,21 @@ test('Astro copy lint parses template text and text props while excluding code a
     [
       ['astro-attribute', 'aria-label: Order settings'],
       ['astro-text', 'Save changes'],
+    ],
+  );
+});
+
+test('Astro copy lint reads conditional text in expressions but not translated or technical values', () => {
+  const issues = lintAstroSource(
+    `<s-page heading={t('common:title')}>{ready && 'Ready for review'}{state === 'open' ? 'Open' : t('common:closed')}{items.map((item) => <s-text id="row">No items</s-text>)}</s-page>`,
+    'fixture.astro',
+  );
+  assert.deepEqual(
+    issues.map(({ kind, text }) => [kind, text]),
+    [
+      ['astro-text', 'Ready for review'],
+      ['astro-text', 'Open'],
+      ['astro-text', 'No items'],
     ],
   );
 });
