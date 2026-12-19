@@ -64,7 +64,7 @@ export function createProductionAdminServices(
   const apiSecret = required(env, 'SHOPIFY_CLIENT_SECRET');
   const appOrigin = required(env, 'APP_URL');
   const appId = env.INSIGNIA_SHOPIFY_APP_ID;
-  const appGid = appId && /^[1-9][0-9]*$/.test(appId) ? 'gid://shopify/App/' + appId : null;
+  const appGid = appId && /^[1-9][0-9]*$/.test(appId) ? `gid://shopify/App/${appId}` : null;
   // A store's first publish deploys its Functions and creates its signing key (off: owner setup only).
   const storeSetup = env.INSIGNIA_STORE_SETUP_ENABLED === '1';
   const shopify = createAdminOnlineIdentity({ apiKey, apiSecret, hostName: new URL(appOrigin).host, fetchImpl: fetch });
@@ -115,7 +115,7 @@ export function createProductionAdminServices(
     releaseProfile,
     appClientId: apiKey,
     collector: releaseCollector,
-    refreshAhead: publishReleaseRefresh,
+    refreshDuringPublish: publishReleaseRefresh,
   });
   const storeFunctions = createStoreFunctionSetup({
     app: storeSetup && releaseCollector && appId ? { id: appId, clientId: apiKey } : null,

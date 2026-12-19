@@ -3,7 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
-import { createDurableCore, type DurableCore } from '@insignia/database';
+import type { DurableCore } from '@insignia/database';
 import type { createShopifyAvailabilityHoldV3Port, TrustedReleaseEvidenceRecord } from '@insignia/shopify';
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { build, type Plugin } from 'esbuild';
@@ -16,7 +16,8 @@ import { store, tenant } from './support/function-store.mts';
 
 /**
  * What the production admin composition does, step by step: every SQL statement, Shopify call, token exchange,
- * release read and collection, and log line, in order. A change here is a change in cost or behaviour.
+ * release read and collection, and log line, in order. A change here is a change in cost or behaviour: if it is meant,
+ * regenerate the snapshot with `--test-update-snapshots`.
  */
 const database = process.env.DATABASE_URL;
 const client = 'synthetic-client'; // The app key of support/function-store.mts.
@@ -114,7 +115,9 @@ async function composition(env: Record<string, string> = {}) {
         const { level, time: _time, event, ...details } = JSON.parse(chunk.toString());
         delete details.correlationId;
         delete details.durationMs;
-        trace.push(`log ${level === 30 ? 'info' : 'warn'} ${event} ${Object.values(details).join(' ')}`);
+        trace.push(
+          `log ${{ 30: 'info', 40: 'warn', 50: 'error' }[level as number] ?? level} ${event} ${Object.values(details).join(' ')}`,
+        );
         done();
       },
     }),

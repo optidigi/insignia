@@ -29,7 +29,7 @@ export function createPublicationAuthority({
   releaseProfile,
   appClientId,
   collector,
-  refreshAhead: refreshDuringPublish,
+  refreshDuringPublish,
 }: {
   core: DurableCore;
   sessions: Pick<StaffSessions, 'active' | 'grant'>;
@@ -38,7 +38,7 @@ export function createPublicationAuthority({
   /** Without one nothing is verified here; the passive activation gates still deny absent evidence. */
   collector: ReleaseVerificationCollector | undefined;
   /** Owner decision 3: keep the record fresh in the background while a publish is in progress. */
-  refreshAhead: boolean;
+  refreshDuringPublish: boolean;
 }) {
   /** The release records each actor last verified, for the write gate. */
   const verified = new WeakMap<AdminActor, ReleaseEvidence>();
