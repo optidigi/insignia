@@ -174,15 +174,15 @@
   gap: 6px;
   margin: 8px 0 12px;
 }
-/* Longer translations of this label still cover Redo somewhat above the phone width. */
+/* Longer translations of these labels still cover Redo somewhat above the phone width. */
 @media (max-width: 960px) {
+  .has-variant-photos .placement-toolbar-action-label,
   .has-variant-photos [data-toolbar-action-label] {
     display: none;
   }
 }
 @media (max-width: 800px) {
   .has-variant-photos .variant-photo-selector__label,
-  .has-variant-photos .placement-toolbar-action-label,
   .has-variant-photos .placement-toolbar-caption {
     display: none;
   }
