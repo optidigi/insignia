@@ -638,18 +638,18 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
 
 ### Activate a production Shopify version
 
-Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing an approved candidate in Shopify, switch the profile and EUR record together in one infra commit. Production Staging 11 is Active. Shopify rollback restores Staging 10 with its matching profile and EUR record. Staging 9 is historical. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [Production v11 switch](../../docs/history/delivery-2026-12-16.md#production-v11-promotion-and-switch)
+Activating a production Shopify version needs the owner's go ([operating model](../../docs/delivery/operating-model.md#effective-resource-scope)). EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing an approved candidate in Shopify, switch the profile and EUR record together in one infra commit. Production Staging 11 is Active. Staging 12 is inactive; after its activation, Shopify rollback restores Staging 11 with its matching profile and EUR record. Until then the rollback from Staging 11 stays Staging 10 ([Deployed identities](../../docs/delivery/state.md#deployed-identities)). [Delivery state](../../docs/delivery/state.md#deployed-identities) · [Production v11 switch](../../docs/history/delivery-2026-12-16.md#production-v11-promotion-and-switch)
 
-| | Staging 9 (historical) | Staging 10 (v11 rollback target) | Staging 11 (Active) |
+| | Staging 10 (historical once v12 is Active) | Staging 11 (Active and v12 rollback target) | Staging 12 (inactive candidate) |
 | --- | --- | --- | --- |
-| Shopify UTC observation | Released 14 December at 23:35:36–41 | Released 15 December at 13:52:05–11 | Sole Active readback 16 December at 20:09:57 |
-| Infra PR | [#69](https://github.com/Optidigi/infra/pull/69), merged as `73109744` | [#72](https://github.com/Optidigi/infra/pull/72), merged as `4f5e05ed` | [#75](https://github.com/Optidigi/infra/pull/75), merged as `79ff1160` |
-| Version | `1295624372225` | `1296795500545` | `1299267125249` |
-| Tag and profile | `prod-staging9-3b5f199e-20261214` | `prod-staging10-bc27d511-20261215` | `prod-staging11-f6b20fe9-20261216` |
-| EUR record SHA-256 | `a25fee8c…d3abe5` | `55d03aef834c080b7d2f90abcb4e3ffff0f0f270b2b47f4f8bce61ba12d8e9c5` | `c8ffd6bf69bffff5773d1a44332a49c4a7d6b27eaada87dd2aeea916bc5075d4` |
-| `moduleHash` | `88e63dfa…` | `2eda3f07…` | `6c3a83aa…` |
-| Theme asset version | `01a276ab-8f08-72de-b16a-4bb433589b30`, 17 assets (main `3b5f199e`) | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`) | `01a28052-78d4-72f5-9463-945ee3064a8b`, 22 assets (main `f6b20fe9`) |
-| Functions | `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Same as Staging 9 | Same as Staging 10 |
+| Shopify UTC observation | Released 15 December at 13:52:05–11 | Sole Active readback 16 December at 20:09:57 | Inactive readback 19 December at 10:56:29 |
+| Infra PR | [#72](https://github.com/Optidigi/infra/pull/72), merged as `4f5e05ed` | [#75](https://github.com/Optidigi/infra/pull/75), merged as `79ff1160` | Pending |
+| Version | `1296795500545` | `1299267125249` | `1303231791105` |
+| Tag and profile | `prod-staging10-bc27d511-20261215` | `prod-staging11-f6b20fe9-20261216` | `prod-staging12-4b9fb6c7-20261219` |
+| EUR record SHA-256 | `55d03aef834c080b7d2f90abcb4e3ffff0f0f270b2b47f4f8bce61ba12d8e9c5` | `c8ffd6bf69bffff5773d1a44332a49c4a7d6b27eaada87dd2aeea916bc5075d4` | `87c7152b63f518ca5b2155577f8d8f2d381a3b3454458bcfccad7288a80f166f` (computed version-only rebind) |
+| `moduleHash` | `2eda3f07…` | `6c3a83aa…` | `8df3c2c0…` |
+| Theme asset version | `01a279d7-b0a8-7087-b777-29d2d88550be`, 22 assets (main `bc27d511`) | `01a28052-78d4-72f5-9463-945ee3064a8b`, 22 assets (main `f6b20fe9`) | `01a28df2-1f80-7154-9688-1ea1fbba8c3c`, 22 assets (main `4b9fb6c7`) |
+| Functions | `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | Same as Staging 10 | Same as Staging 11 |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 
@@ -690,7 +690,7 @@ Use the candidate and currently Active identities for each new activation. For t
 
 **Rollback:**
 - Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- For a Shopify rollback from v11, restore Shopify v10 `1296795500545` with `shopify app release --config shopify.app.prod.toml --version prod-staging10-bc27d511-20261215 --allow-updates`. If the settings switch has landed, restore the v10 profile and exact v10 EUR record in the same infra commit, preserving current image pins. Verify profile `prod-staging10-bc27d511-20261215` and the full v10 EUR SHA-256 above. Never use v9 to roll back v11. The activation go covers this rollback. Expect a short signing pause.
+- For a Shopify rollback from v12, restore Shopify v11 `1299267125249` with `shopify app release --config shopify.app.prod.toml --version prod-staging11-f6b20fe9-20261216 --allow-updates`. If the settings switch has landed, restore the v11 profile and exact v11 EUR record in the same infra commit, preserving current image pins. Verify profile `prod-staging11-f6b20fe9-20261216` and the full v11 EUR SHA-256 above. Never use v10 to roll back v12. The activation go covers this rollback. Expect a short signing pause.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
 - Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify the EUR record digest, a fresh release record for that version and its Function modules, and service health.
 

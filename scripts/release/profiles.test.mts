@@ -38,6 +38,9 @@ import productionStaging10Binding from '../../deployment/m5-runtime/prod-staging
 import productionStaging11Binding from '../../deployment/m5-runtime/prod-staging11-f6b20fe9-20261216-release-binding.json' with {
   type: 'json',
 };
+import productionStaging12Binding from '../../deployment/m5-runtime/prod-staging12-4b9fb6c7-20261219-release-binding.json' with {
+  type: 'json',
+};
 import { ACCEPTED_SHOPIFY_API_VERSIONS } from '../../packages/application/src/shopify/api-version.ts';
 import {
   SHOPIFY_APPS as RUNTIME_SHOPIFY_APPS,
@@ -904,50 +907,68 @@ test('the production Staging 5 candidate binds its own version and Function modu
   );
 });
 
-test('production Staging 11 accepts only the v11 request with the v10 Function build and app', () => {
-  const name = 'prod-staging11-f6b20fe9-20261216';
-  const previousName = 'prod-staging10-bc27d511-20261215';
-  const versionId = '1299267125249';
-  assert.equal(productionStaging11Binding.versionId, versionId);
-  assert.equal(productionStaging11Binding.versionTag, name);
-  assert.equal(productionStaging11Binding.foundationCommit, staging11Binding.foundationCommit);
-  assert.equal(productionStaging11Binding.activeVersionIdAtObservation, productionStaging10Binding.versionId);
-  assert.deepEqual(productionStaging11Binding.functionModuleIds, productionStaging10Binding.functionModuleIds);
-  assert.notEqual(productionStaging11Binding.moduleHash, productionStaging10Binding.moduleHash);
-  const previous = releaseProfile(previousName);
-  const production = releaseProfile(name);
-  assert.deepEqual(production, { ...previous, versionId });
-  assert.equal(production.functions, FUNCTION_BUILDS.productionStaging8Functions);
-  assert.equal(productionStaging11Binding.functionsSourceCommit, production.functions.sourceCommit);
-  assert.deepEqual(resolveRuntimeReleaseProfile(name), {
-    ...resolveRuntimeReleaseProfile(previousName),
-    name,
-    activeVersionRef: versionId,
+for (const [release, name, binding, versionId, previousName, previousBinding, stagingBinding] of [
+  [
+    11,
+    'prod-staging11-f6b20fe9-20261216',
+    productionStaging11Binding,
+    '1299267125249',
+    'prod-staging10-bc27d511-20261215',
+    productionStaging10Binding,
+    staging11Binding,
+  ],
+  [
+    12,
+    'prod-staging12-4b9fb6c7-20261219',
+    productionStaging12Binding,
+    '1303231791105',
+    'prod-staging11-f6b20fe9-20261216',
+    productionStaging11Binding,
+    staging12Binding,
+  ],
+] as const) {
+  test(`production Staging ${release} accepts only its own request with the previous Function build and app`, () => {
+    assert.equal(binding.versionId, versionId);
+    assert.equal(binding.versionTag, name);
+    assert.equal(binding.foundationCommit, stagingBinding.foundationCommit);
+    assert.equal(binding.activeVersionIdAtObservation, previousBinding.versionId);
+    assert.deepEqual(binding.functionModuleIds, previousBinding.functionModuleIds);
+    assert.notEqual(binding.moduleHash, previousBinding.moduleHash);
+    const previous = releaseProfile(previousName);
+    const production = releaseProfile(name);
+    assert.deepEqual(production, { ...previous, versionId });
+    assert.equal(production.functions, FUNCTION_BUILDS.productionStaging8Functions);
+    assert.equal(binding.functionsSourceCommit, production.functions.sourceCommit);
+    assert.deepEqual(resolveRuntimeReleaseProfile(name), {
+      ...resolveRuntimeReleaseProfile(previousName),
+      name,
+      activeVersionRef: versionId,
+    });
+    assertProfileAppIdentity(production, {
+      SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId,
+      INSIGNIA_SHOPIFY_APP_ID: '429028933633',
+    });
+    assert.throws(
+      () => assertProfileAppIdentity(production, { SHOPIFY_CLIENT_ID: SHOPIFY_APPS.staging.appClientId }),
+      /release_profile_app_mismatch/,
+    );
+    const request = {
+      requestId: randomUUID(),
+      binding: {
+        shopId: 'synthetic-tenant',
+        installationGeneration: '1',
+        appClientId: production.app.appClientId,
+        authorizationGeneration: '22222222-2222-4222-8222-222222222222',
+        authorizationEpoch: 0,
+        externalInstallationId: 'gid://shopify/AppInstallation/321',
+      },
+      expectedActiveAppVersionRef: versionId,
+      deadlineMs: Date.now() + 60_000,
+    };
+    assert.deepEqual(parseReleaseVerificationRequest(request, versionId), request);
+    assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
   });
-  assertProfileAppIdentity(production, {
-    SHOPIFY_CLIENT_ID: SHOPIFY_APPS.production.appClientId,
-    INSIGNIA_SHOPIFY_APP_ID: '429028933633',
-  });
-  assert.throws(
-    () => assertProfileAppIdentity(production, { SHOPIFY_CLIENT_ID: SHOPIFY_APPS.staging.appClientId }),
-    /release_profile_app_mismatch/,
-  );
-  const request = {
-    requestId: randomUUID(),
-    binding: {
-      shopId: 'synthetic-tenant',
-      installationGeneration: '1',
-      appClientId: production.app.appClientId,
-      authorizationGeneration: '22222222-2222-4222-8222-222222222222',
-      authorizationEpoch: 0,
-      externalInstallationId: 'gid://shopify/AppInstallation/321',
-    },
-    expectedActiveAppVersionRef: versionId,
-    deadlineMs: Date.now() + 60_000,
-  };
-  assert.deepEqual(parseReleaseVerificationRequest(request, versionId), request);
-  assert.throws(() => parseReleaseVerificationRequest(request, previous.versionId));
-});
+}
 
 test('the production Staging 10 candidate keeps the production Staging 9 app, grants and Function modules', () => {
   const name = 'prod-staging10-bc27d511-20261215';

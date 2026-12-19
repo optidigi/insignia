@@ -32,6 +32,7 @@ export function resolveNativePurchaseQualification(input: {
   const profile = resolveRuntimeReleaseProfile(input.releaseProfile);
   if (
     ![
+      'prod-staging12-4b9fb6c7-20261219',
       'prod-staging11-f6b20fe9-20261216',
       'prod-staging10-bc27d511-20261215',
       'prod-staging9-3b5f199e-20261214',

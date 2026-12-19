@@ -183,6 +183,7 @@ test('the Staging 9 through 12 profiles admit the Staging 8 Function modules at 
     ['staging-insignia-staging-11-f6b20fe9', 'staging-insignia-staging-10-bc27d511', '1299179339777'],
     ['staging-insignia-staging-10-bc27d511', 'staging-insignia-staging-9-3b5f199e', '1296666296321'],
     ['staging-insignia-staging-9-3b5f199e', 'staging-insignia-staging-8-959c9972', '1295623684097'],
+    ['prod-staging12-4b9fb6c7-20261219', 'prod-staging11-f6b20fe9-20261216', '1303231791105'],
     ['prod-staging11-f6b20fe9-20261216', 'prod-staging10-bc27d511-20261215', '1299267125249'],
     ['prod-staging10-bc27d511-20261215', 'prod-staging9-3b5f199e-20261214', '1296795500545'],
     ['prod-staging9-3b5f199e-20261214', 'prod-staging8-959c9972-20261214', '1295624372225'],

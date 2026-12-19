@@ -1,6 +1,7 @@
 /** Deployment selects a closed reviewed target, never release authority.
  * Every consumer still independently reads and qualifies trusted release evidence. */
 export type RuntimeReleaseProfileName =
+  | 'prod-staging12-4b9fb6c7-20261219'
   | 'prod-staging11-f6b20fe9-20261216'
   | 'prod-staging10-bc27d511-20261215'
   | 'prod-staging9-3b5f199e-20261214'
@@ -98,6 +99,13 @@ export const SHOPIFY_APPS = Object.freeze({
 } satisfies Record<string, ShopifyAppIdentity>);
 const PRODUCTION_APP = SHOPIFY_APPS.production;
 const profiles = Object.freeze({
+  /** Inactive production Staging 12 uses the 4b9fb6c7 theme and the production Staging 11 Function build. */
+  'prod-staging12-4b9fb6c7-20261219': Object.freeze({
+    name: 'prod-staging12-4b9fb6c7-20261219' as const,
+    activeVersionRef: '1303231791105',
+    functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
+    app: PRODUCTION_APP,
+  }),
   /** Inactive production Staging 11 uses the f6b20fe9 theme and the production Staging 10 Function build. */
   'prod-staging11-f6b20fe9-20261216': Object.freeze({
     name: 'prod-staging11-f6b20fe9-20261216' as const,
