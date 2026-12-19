@@ -1,83 +1,42 @@
 # Backlog
 
-Work the owner has deferred, to pick up later. Each item says what to do, why, and what is decided so far.
-Current status and deployed identities stay in [state.md](../delivery/state.md).
-The [technical audit checklist](technical-audit.md) tracks every item from the 26 November report.
-
-## After Shopify App Store review
-
-Since 11 December 2026 these may be worked on now where it makes sense ([operating model](../delivery/operating-model.md#engineering-ownership)).
-
-- [#962](https://github.com/Optidigi/insignia/issues/962) adds a Market-aware stock check before quoting (the part of [#637](https://github.com/Optidigi/insignia/issues/637) not built).
-
-Other deferred issues carry the [`after-review` label](https://github.com/Optidigi/insignia/issues?q=is%3Aopen+label%3Aafter-review).
+Open work that nobody has started. [Delivery state](../delivery/state.md) owns current status and deployed identities. Finished items and the full audit are in the [26 November technical audit record](../history/technical-audit-2026-11-26.md).
 
 ## Dependency updates
 
-Updated 18 December 2026. Renovate opens dependency PRs daily (lock file maintenance weekly) under the
-[shared preset](https://github.com/Optidigi/renovate-config/blob/main/default.json) and [`renovate.json`](../../renovate.json).
-PRs that pass CI merge automatically, majors after a 14-day wait. Node majors, the Shopify Function build (Rust toolchain
-and crates) and pg-boss wait for approval on the [Dependency Dashboard](https://github.com/Optidigi/insignia/issues/728) and never auto-merge; database engine
-majors are not proposed. Merged updates reach staging by themselves; production gets them with the next
-[release by hand](../../deployment/m5-runtime/README.md#promote-to-production).
+Renovate opens dependency PRs daily (lock file maintenance weekly) under the [shared preset](https://github.com/Optidigi/renovate-config/blob/main/default.json) and [`renovate.json`](../../renovate.json).
 
-## Admin rough edges from the fresh-store walkthroughs
-
-The November 18 walkthroughs surfaced Shopify status, duplicate titles, calibration, and pricing guidance.
-BA shipped the status distinction, duplicate-title labels in Setup Copy and missing-price guidance.
-Calibration still uses the base image. The old `chooseMethods` URL parameter remains a cleanup item.
-See [technical audit items INS-41 to INS-45](technical-audit.md).
+- PRs that pass CI merge automatically, majors after a 14-day wait. Database engine majors are not proposed.
+- Node majors, the Shopify Function build (Rust toolchain and crates) and pg-boss wait for approval on the [Dependency Dashboard](https://github.com/Optidigi/insignia/issues/728) and never merge automatically.
+- A security update for the Function build or pg-boss opens at once, without that approval. A person still merges it. pg-boss first needs its [queue schema step](../../deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
+- Merged updates reach staging by themselves. Production gets them with the next [release by hand](../../deployment/m5-runtime/README.md#promote-to-production).
 
 ## Server refactor input (Insignia)
 
-Added 19 Nov 2026. The owner plans a server-wide refactor of app and database naming after the App Store review. Insignia's
-leftovers to fold into it (each needs a restart, so they were not done during review):
+The owner plans a server-wide refactor of app and database naming after the App Store review. Fold these leftovers into it; each needs a restart.
 
-- **Old database alias `insignia-rewrite-m5-019-database`.** Pinned in `deployment/release-verifier/artifact.mts` (startup
-  file host), `scripts/release/collector-native.mts`, their tests (`scripts/ci/release-verifier-artifact.test.mts`,
-  `scripts/release/owner-boundaries.test.mts`, `scripts/runtime/production-compose.test.mts`) and the verifier README; the
-  live `secrets/verifier-startup.json` uses it. Change: code and tests to the new host name, new verifier image, startup file,
-  then remove the alias from `deployment/production/compose.yaml`. Removing an alias recreates the database container
-  (about one minute offline with its clients). The owner's `/srv/ops/infra/scripts/backup-server.sh` lists the alias only
-  in its Insignia skip rule.
-- **Database and role name `insignia_rewrite`**: done 30 November 2026. Infra runs the database and owner role as
-  `insignia`; the verifier and collector accept both names.
-- **Fixed address `10.0.7.250`**: the host artwork inspector reaches the database by IP. Infra keeps the address and
-  installs the inspector's `inspection.env` from `secrets/insignia/<env>.files/`; keep a fixed address or give the
-  inspector another route.
-- **Names (done 30 November 2026):** [Optidigi/infra](https://github.com/Optidigi/infra/tree/main/apps/insignia) runs
-  Compose projects `insignia-prod` and `insignia-staging`, with data under `/srv/data/insignia/<env>` and secrets under
-  `/srv/secrets/insignia/<env>`. Bucket `insignia-production` is unchanged. The repository folder `deployment/m5-runtime` and the retained `deployment/m5-019*` records are
-  historical names only.
+- **Old database alias `insignia-rewrite-m5-019-database`.** Pinned in `deployment/release-verifier/artifact.mts` (startup file host), `scripts/release/collector-native.mts`, their tests (`scripts/ci/release-verifier-artifact.test.mts`, `scripts/release/owner-boundaries.test.mts`) and the [verifier README](../../deployment/release-verifier/README.md). The live startup file `/srv/secrets/insignia/<env>/files/verifier-startup.json` uses it. Change code and tests to the new host name, release the new verifier image, change the startup file, then remove the alias from infra's `apps/insignia/compose.yaml`. Removing an alias recreates the database container (about one minute offline with its clients). The owner's `/srv/ops/infra/scripts/backup-server.sh` listed the alias only in its Insignia skip rule (19 November; not re-read since the move to infra).
+- **Fixed address `10.0.7.250`** (staging `10.250.7.250`). The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/<env>.files/`. Keep a fixed address or give the inspector another route.
+- **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 
-## AW validation findings
+## Technical audit items
 
-BA verified that a duplicate with copied app-owned fields receives the support refusal and that the
-inherited-defaults review on a blank EUR setup leaves a clean saved draft. See
-[BA native validation](../delivery/shopify-review-resubmission.md#ba-validation-round-1).
+IDs are from the 26 November audit; the [record](../history/technical-audit-2026-11-26.md) holds the measurements behind each. INS-11, 15, 26, 39 and 43 were decided as "keep as is" there: check that decision before changing the signing freshness, historical economics, Rust v2 fixtures, safe-read retries or the calibration basis.
 
-## After the hardening pass (25 Nov 2026)
-
-Added 25 Nov 2026 from the 24–25 Nov hardening pass ([evidence](../delivery/shopify-review-resubmission.md#remaining-hardening)).
-
-**Shipped fixes.**
-
-- [#637](https://github.com/Optidigi/insignia/issues/637) uses the native product page's Shopify
-  availability hint. AX verified the sold-out warning before artwork and cleared it after stock was restored.
-  The alternate Storefront API probe was blocked by the store's channel lock.
-- #643 Cart messages after compensated partial adds and throttled witness reads were fixed in #659 and released in AV.
-- #651 The selected-repair Escape test was fixed in #654 and released in AV.
-- [#653](https://github.com/Optidigi/insignia/issues/653) shipped intent-only Designer loading.
-  See the [AW USD measurements](../delivery/shopify-review-resubmission.md#deploy-aw-validation) and
-  [BB isolated EUR results](../delivery/shopify-review-resubmission.md#deploy-bb-isolated-eur-lighthouse).
-- Guest artwork upload admission uses a two-second shop-lock timeout on AY ([#683](https://github.com/Optidigi/insignia/pull/683)).
-
-**Fixed (owner approval 25 Nov 2026).** A publish step that started on a 25–30 s-old release record could be
-refused mid-step; #641 and #650 narrowed the window. PR #658 closes it: a step reuses a record only while it
-stays fresh for another 7 s (its measured write budget), otherwise it joins or runs a collection first.
-- [#656](https://github.com/Optidigi/insignia/issues/656) met the first-publish target of 10 s or less on production on 13 December
-  ([measurements](../delivery/state.md#active-assignment)).
-- AZ classifies catalog transport failures as retryable on safe reads ([#686](https://github.com/Optidigi/insignia/pull/686)).
-- A persistent Shopify INTERNAL_SERVER_ERROR now shows as BUSY (warn) rather than unavailable (error) since #647.
-- The [48-hour journal readback](../delivery/shopify-review-resubmission.md#48-hour-journal-readback)
-  verified web and worker log retention across container replacements.
+| ID | Open work |
+| --- | --- |
+| INS-05 | **Measured, deferred.** The production Vite Designer open path changed from 187,989 to 187,967 gzip bytes in an in-memory narrow artwork import experiment. The 40,405-byte [contracts chunk](../../packages/contracts/src/v1/index.ts) remained in both builds because callers also use its schemas. |
+| INS-08 | **Measure.** [Trusted-release reader](../../packages/database/src/repositories/trusted-release.ts) queries current privileges and evidence separately. Keep refusal for writable consumers if combining the reads. |
+| INS-09 | **Measure.** [Trusted-release reader](../../packages/database/src/repositories/trusted-release.ts) hashes and parses evidence on read. Profile before caching immutable content. Preserve live authority and expiry checks. |
+| INS-10 | **Deferred.** [Collection](../../scripts/release/collector.mts) repeats app observations for different shops. Any sharing must preserve the opening and closing agreement and installation-specific evidence. |
+| INS-13 | **Measured, deferred.** Synthetic [Lean pricing](../../packages/domain/src/pricing/lean.ts) used 0.35 ms p95 for 12 rules, 4.58 ms for 384 and 25.49 ms for 1,920. Repeated config validation and cloning show up in the CPU profile. Collect live rule counts and quote timings before changing the shared validation path. |
+| INS-14 | **Measured, deferred.** The same profile includes [rule selection](../../packages/domain/src/pricing/evaluate.ts). Collect evidence on real rule counts before introducing an index and changing the historical evaluator. |
+| INS-19 | **Measured, deferred.** In a local six-image presign fixture, [loading the profile](../../packages/storage/src/profile.ts) per image took 4.165 ms median per request versus 1.813 ms with per-request reuse. The probe used synthetic credentials, no R2 requests and no Orders SQL. On AY, read-only preview queries for 11 USD groups and 5 distinct revisions took 3.28 ms median versus 1.57 ms when deduplicated. The EUR fixture had 5 groups and 5 distinct revisions, with about 1.6 ms either way. Keep the existing reads for this pass. |
+| INS-20 | **Measured, deferred.** The [theme observer](../../apps/storefront/src/theme-integration.ts) ran 80 scans for 80 isolated class changes in a local Chromium fixture with 30 unrelated forms. Mutation-to-microtask time was 0.5 ms p95. Check live theme churn before narrowing a path that maintains purchase-control replacement and style. |
+| INS-21 | **Retain pending measurement.** [Designer startup](../../apps/storefront/src/designer/frame.tsx) bounds the Latin font wait and loads other faces after open. Measure cold start, fallback and layout shift before changing typography behavior. |
+| INS-22 | **Deferred cleanup.** [Shared CSS](../../frontend/designer/src/style.css) contains demo selectors. Move clearly demo-only rules during related work and retain shared responsive behavior. |
+| INS-25 | **Deferred cleanup.** The startup stub is gone ([#719](https://github.com/Optidigi/insignia/issues/719)). Account for historical obligations before retiring the separate durable usage machinery. |
+| INS-27 | **Measure.** [Rust decoder](../../crates/cart-authorization/src/line_v3.rs) checks canonical base64 beyond decoding. Require differential rejection tests and Wasm instruction evidence before simplifying. |
+| INS-31 | **Deferred cleanup.** [Editor](../../frontend/admin/src/islands/SelectedProductEditor.tsx) and [publication](../../apps/web/src/server/merchant-config.ts) compose several responsibilities. Extract where a tested change makes state ownership clearer. |
+| INS-34 | **Deferred cleanup.** [Verifier receipts](../../scripts/release/collector.mts) mark the deployed digest and SDK HTTP attempts unasserted. Clarify legacy OAuth counts without rewriting historical receipts. |
+| INS-45 | **Deferred cleanup.** [Editor return handling](../../frontend/admin/src/islands/SelectedProductEditor.tsx) still consumes `chooseMethods`. Check saved links and preserve independent placement and image parameters. |
