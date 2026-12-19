@@ -773,6 +773,122 @@ test('retention readback clears a displayed selected preview even when artwork v
     'no render may show erased current artwork, including before passive effects',
   );
 });
+test('a private preview is fetched without cookies or referrer, revoked on close, and never shows oversized or late bytes', {
+  timeout: 20000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const asset = '0829a06c-e8c5-40aa-9167-4fb47e443231';
+  const current = view('READY');
+  required(current.groups[0]).placements[0] = {
+    ...required(required(current.groups[0]).placements[0]),
+    currentAssetId: asset,
+    currentExpiresAt: new Date(Date.now() + 86400000).toISOString(),
+  };
+  let file = 'first.png';
+  const sent: Record<string, string>[] = [];
+  const late = Promise.withResolvers<void>();
+  await page.context().addCookies([
+    {
+      name: 'private-session',
+      value: 'must-not-send',
+      domain: 'private.example',
+      path: '/',
+      secure: true,
+      sameSite: 'None',
+    },
+  ]);
+  // The Admin page already forbids referrers. Serve it without that policy, so that
+  // the assertion below is about the image request's own protection.
+  await page.route(`${base}/admin/orders/${id}`, async (route) => {
+    const response = await route.fetch();
+    const headers = response.headers();
+    delete headers['referrer-policy'];
+    const document = await response.text();
+    const pagePolicy = '<meta name="referrer" content="no-referrer"';
+    assert.ok(document.includes(pagePolicy));
+    await route.fulfill({ response, headers, body: document.replace(pagePolicy, '<meta name="unused"') });
+  });
+  await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  await page.route(`**/api/purchases/v1/${id}/artwork/${asset}/preview`, (r) =>
+    r.fulfill({
+      json: { url: `https://private.example/${file}`, expiresAt: new Date(Date.now() + 60000).toISOString() },
+    }),
+  );
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
+    'base64',
+  );
+  // Still a decodable PNG, so only the size limit can refuse it.
+  const oversized = Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024 + 1 - png.length)]);
+  await page.route('https://private.example/**', async (route) => {
+    sent.push(await route.request().allHeaders());
+    if (route.request().url().endsWith('late.png')) await late.promise;
+    await route
+      .fulfill({
+        body: route.request().url().endsWith('large.png') ? oversized : png,
+        contentType: 'image/png',
+        // Allow cookies, so that sending them fails the assertion below and not the CORS check.
+        headers: { 'Access-Control-Allow-Origin': base, 'Access-Control-Allow-Credentials': 'true' },
+      })
+      // An aborted request cannot be answered.
+      .catch(() => {});
+  });
+  await page.addInitScript(() => {
+    window.created = [];
+    window.revoked = [];
+    const create = URL.createObjectURL.bind(URL);
+    const revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = (value) => {
+      const url = create(value);
+      if (value instanceof Blob && value.type === 'image/png') window.created.push(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url) => {
+      window.revoked.push(url);
+      revoke(url);
+    };
+  });
+  await page.goto(`${base}/admin/orders/${id}`);
+  const open = page.getByRole('button', { name: 'Preview artwork', exact: true });
+  const modal = page.locator('s-modal[heading="Artwork preview: Chest"]');
+  const close = modal.getByRole('button', { name: 'Done', exact: true });
+  const image = modal.locator('s-image');
+
+  await open.click();
+  await page.getByRole('img', { name: 'Verified PNG Chest', exact: true }).waitFor();
+  const first = required(await image.getAttribute('src'));
+  assert.match(first, /^blob:/);
+  await page.waitForFunction(
+    () => document.querySelector('s-modal s-image')?.shadowRoot?.querySelector('img')?.naturalWidth === 1,
+  );
+  assert.equal(required(sent[0]).cookie, undefined);
+  assert.equal(required(sent[0]).referer, undefined);
+  assert.deepEqual(await page.evaluate(() => window.revoked), []);
+  await close.click();
+  await page.waitForFunction(() => window.revoked.length > 0);
+  assert.equal(await image.count(), 0);
+
+  file = 'large.png';
+  await open.click();
+  await modal.getByText('Artwork image unavailable.', { exact: true }).waitFor();
+  assert.equal(await image.count(), 0, 'oversized bytes cannot become an image');
+  await close.click();
+
+  file = 'late.png';
+  const requested = page.waitForRequest('https://private.example/late.png');
+  await open.click();
+  await requested;
+  const aborted = page.waitForEvent('requestfailed', {
+    predicate: (request) => request.url() === 'https://private.example/late.png',
+  });
+  await close.click();
+  await aborted;
+  late.resolve();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await image.count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.created), [first], 'no other bytes became a blob URL');
+  assert.deepEqual(await page.evaluate(() => window.revoked), [first]);
+});
 test('Shopify refund records describe requested facts without claiming settled payment', {
   timeout: 15000,
 }, async (t) => {
