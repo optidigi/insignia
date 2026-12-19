@@ -577,9 +577,15 @@ describe('Function artifact readiness authority', () => {
       },
     ],
     [
+      'app version',
+      (value: ReturnType<typeof release>) => {
+        value.attestation.appVersionRef = 'other-version';
+      },
+    ],
+    [
       'preview version',
       (value: ReturnType<typeof release>) => {
-        value.attestation.devPreviewRef = 'other-preview';
+        Object.assign(value.attestation, { devPreviewRef: 'other-preview' });
       },
     ],
     [
