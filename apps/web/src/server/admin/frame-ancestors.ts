@@ -1,5 +1,4 @@
-/** The strict permanent shop domain accepted elsewhere (see `SHOP_DOMAIN` in signing-provision.ts). */
-const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/;
+import { SHOP_DOMAIN } from '@insignia/application';
 
 /**
  * The embedded admin `frame-ancestors` directive for one request, as Shopify requires:

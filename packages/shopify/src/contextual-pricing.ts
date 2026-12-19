@@ -1,8 +1,12 @@
 import {
   type AcceptedShopifyApiVersion,
+  CREDENTIAL_MARGIN_MS,
+  hasControlCharacters,
   isAcceptedShopifyApiVersion,
+  isWellFormedCredential,
   SHOPIFY_ADMIN_API_VERSION,
 } from '@insignia/application';
+import { jsonObject } from './json-object.js';
 /** Admin GraphQL 2026-10 (spec §6.10), requiring read_products. Contextual prices resolve active Markets only. */
 export const CONTEXTUAL_PRICING_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export const CONTEXTUAL_PRICING_BATCH_SIZE = 25;
@@ -104,14 +108,6 @@ export interface AdminCredentialSource {
   acquire(input: { shopId: string; installationGeneration: string }): Promise<AdminCredentialAcquire>;
 }
 
-function hasControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const code = character.charCodeAt(0);
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
 /** HTTP implementation; injected credential source must fence the active installation generation. */
 export function createShopifyAdminGraphqlReadTransport(config: {
   credentials: AdminCredentialSource;
@@ -160,18 +156,11 @@ export function createShopifyAdminGraphqlReadTransport(config: {
         if (credential.kind === 'temporarily_unavailable') throw new ContextualPricingError('provider_unavailable');
         throw new ContextualPricingError('reauth_required');
       }
-      if (
-        !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(credential.shopDomain) ||
-        !credential.accessToken ||
-        credential.accessToken.length > 8192 ||
-        hasControlCharacters(credential.accessToken) ||
-        !(credential.accessExpiresAt instanceof Date) ||
-        !Number.isFinite(credential.accessExpiresAt.getTime())
-      ) {
+      if (!isWellFormedCredential(credential)) {
         throw new ContextualPricingError('credential_inactive');
       }
       const currentMs = now().getTime();
-      if (!Number.isFinite(currentMs) || credential.accessExpiresAt.getTime() <= currentMs + 30_000)
+      if (!Number.isFinite(currentMs) || credential.accessExpiresAt.getTime() <= currentMs + CREDENTIAL_MARGIN_MS)
         throw new ContextualPricingError('reauth_required');
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), config.timeoutMs ?? 8_000);
@@ -234,12 +223,6 @@ export type ContextualPricingDependencies = {
   now?: () => Date;
 };
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function safeRequestId(value: unknown): string | null {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null;
 }
@@ -271,7 +254,7 @@ function assertRequest(input: VariantContextRequest): void {
 function classifyGraphqlErrors(body: Record<string, unknown>): ContextualPricingFailureKind | null {
   if (body.errors === undefined) return null;
   if (!Array.isArray(body.errors) || body.errors.length === 0) return 'invalid_provider_shape';
-  const codes = body.errors.map((error) => record(record(error)?.extensions)?.code);
+  const codes = body.errors.map((error) => jsonObject(jsonObject(error)?.extensions)?.code);
   // MAX_COST_EXCEEDED is a query over Shopify's cost limit; unlike THROTTLED, a retry cannot fix it.
   if (codes.some((code) => code === 'THROTTLED')) return 'throttled';
   if (codes.some((code) => code === 'ACCESS_DENIED')) return 'forbidden';
@@ -290,14 +273,14 @@ function parseNode(
   currencyCode: string;
 } {
   if (value === null) throw new ContextualPricingError('missing_variant', requestId);
-  const node = record(value);
+  const node = jsonObject(value);
   if (node?.__typename !== 'ProductVariant' || node.id !== expectedVariantId) {
     throw new ContextualPricingError('invalid_provider_shape', requestId);
   }
-  const product = record(node.product);
+  const product = jsonObject(node.product);
   if (typeof product?.id !== 'string') throw new ContextualPricingError('invalid_provider_shape', requestId);
   if (product.id !== productId) throw new ContextualPricingError('product_mismatch', requestId);
-  const price = record(record(node.contextualPricing)?.price);
+  const price = jsonObject(jsonObject(node.contextualPricing)?.price);
   if (!price) throw new ContextualPricingError('invalid_provider_shape', requestId);
   const amount = price.amount;
   const currencyCode = price.currencyCode;
@@ -347,11 +330,11 @@ export async function resolveVariantContext(
     if (response.status === 429) throw new ContextualPricingError('throttled', requestId);
     if (response.status >= 500) throw new ContextualPricingError('provider_unavailable', requestId);
     if (response.status !== 200) throw new ContextualPricingError('graphql_error', requestId);
-    const body = record(response.body);
+    const body = jsonObject(response.body);
     if (!body) throw new ContextualPricingError('invalid_provider_shape', requestId);
     const failure = classifyGraphqlErrors(body);
     if (failure) throw new ContextualPricingError(failure, requestId);
-    const nodes = record(body.data)?.nodes;
+    const nodes = jsonObject(body.data)?.nodes;
     if (!Array.isArray(nodes) || nodes.length !== ids.length) {
       throw new ContextualPricingError('invalid_provider_shape', requestId);
     }

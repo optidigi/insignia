@@ -34,6 +34,7 @@ import assert from 'node:assert/strict';
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
+import { SHOP_DOMAIN } from '@insignia/application';
 import { resolveRuntimeReleaseProfile } from '@insignia/shopify';
 import {
   applySigningEmergency,
@@ -53,7 +54,6 @@ import {
   qualifySigningProvisionPlan,
   qualifySigningRuntimeIdentity,
   reserveSigningProvisionRun,
-  SHOP_DOMAIN,
 } from './signing-provision.ts';
 
 const bindingFields = [

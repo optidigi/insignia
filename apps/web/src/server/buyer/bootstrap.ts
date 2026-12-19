@@ -1,4 +1,8 @@
-import { createAdminReadCredentialSource, type EntitlementPolicyConfig } from '@insignia/application';
+import {
+  CREDENTIAL_MARGIN_MS,
+  createAdminReadCredentialSource,
+  type EntitlementPolicyConfig,
+} from '@insignia/application';
 import {
   type CredentialKeyRing,
   createDurableCore,
@@ -236,10 +240,10 @@ export async function createBuyerBootstrap(
         credential.kind !== 'usable' ||
         credential.shopDomain !== current.shopDomain ||
         !Number.isFinite(+credential.accessExpiresAt) ||
-        +credential.accessExpiresAt <= +clock() + 30000
+        +credential.accessExpiresAt <= +clock() + CREDENTIAL_MARGIN_MS
       )
         return null;
-      const deadlineMs = Math.min(+clock() + 300000, +credential.accessExpiresAt - 30000);
+      const deadlineMs = Math.min(+clock() + 300000, +credential.accessExpiresAt - CREDENTIAL_MARGIN_MS);
       const reader = createDemandDrivenReleaseReader({
         // A background refresh treats a record older than RELEASE_REFRESH_AFTER_MS as missing, so
         // it collects ahead of expiry. Shared `collecting` keeps it single-flight with acceptance,

@@ -4,12 +4,12 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { CREDENTIAL_MARGIN_MS, SHOP_DOMAIN } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
 import {
   hash,
   journaledOperation,
   reserveSigningRun,
-  SHOP_DOMAIN,
   type SigningProvisionPorts,
   type SigningRunJournal,
   sameScope,
@@ -152,7 +152,7 @@ export async function applySigningEmergency(
     assert.equal(grant.shop, shop);
     assert.equal(grant.staffId, identity.staffId);
     assert.ok(grant.appScopes.includes('write_products') && grant.userScopes.includes('write_products'));
-    const deadline = Math.min(start + 30000, identity.expiresAtMs, grant.expiresAtMs - 30000);
+    const deadline = Math.min(start + 30000, identity.expiresAtMs, grant.expiresAtMs - CREDENTIAL_MARGIN_MS);
     function live() {
       const now = ports.now().getTime();
       assert.ok(Number.isFinite(now) && now >= start && now < deadline);

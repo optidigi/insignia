@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { CREDENTIAL_MARGIN_MS } from '@insignia/application';
 import { AdminOnlineIdentityError, INSTALLATION_READ_BUDGET_MS, MIN_INSTALLATION_ATTEMPT_MS } from '@insignia/shopify';
 import type { AdminIdentityPort, AdminInstallation, OnlineAdminGrant } from '../../src/server/admin/auth.ts';
 import {
@@ -12,7 +13,6 @@ import {
   createAdminAuthenticationCache,
   createAdminAuthenticator,
   createAdminGrantAuthenticator,
-  PUBLICATION_GRANT_MARGIN_MS,
 } from '../../src/server/admin/auth.ts';
 import { required } from './support/fixtures.mts';
 
@@ -107,7 +107,7 @@ test('owner decision 25 Nov 2026: a publish never outlasts its online staff gran
   const online = { ...grant, expiresAtMs: now + 50_000 };
   const h = setup({ exchangeOnlineGrant: async () => online });
   const publisher = required(await h.auth(request, { fresh: true, authorityUntilMs: now + 60_000 }));
-  assert.equal(publisher.expiresAtMs, online.expiresAtMs - PUBLICATION_GRANT_MARGIN_MS);
+  assert.equal(publisher.expiresAtMs, online.expiresAtMs - CREDENTIAL_MARGIN_MS);
 });
 
 test('owner decision 25 Nov 2026: a publish whose session token is already expired is rejected as before', async () => {

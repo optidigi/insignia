@@ -1,5 +1,6 @@
 import { createFunctionOwnershipReconciler, type ExpectedFunctionOwnership } from './function-ownership.js';
 import { createFunctionProvisioningPort } from './function-provision.js';
+import { jsonObject } from './json-object.js';
 import type { PublicationAdminTransport, PublicationTenant } from './publication-admin.js';
 
 type Operation = 'READ_PRESTATE' | 'CREATE_TRANSFORM' | 'READ_TRANSFORM' | 'CREATE_VALIDATION' | 'READ_FINAL';
@@ -10,8 +11,6 @@ export type FunctionSetupJournal = {
   settle(operation: Operation, outcome: 'ACK' | 'STOP', evidence?: string | FunctionSetupReadback | null): void;
   finish(classification: 'FUNCTIONS_VERIFIED' | 'FUNCTION_SETUP_STOPPED'): void;
 };
-const object = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 function requireFact(value: unknown): asserts value {
   if (!value) throw new Error('function_setup_stopped');
 }
@@ -88,16 +87,16 @@ export async function provisionOwnedFunctions(input: {
       owned.observation?.transform?.functionId === input.functionIds.transform &&
         owned.observation.validation?.functionId === input.functionIds.validation,
     );
-    const data = object(object(body)?.data);
-    const transforms = object(data?.cartTransforms)?.nodes;
-    const validations = object(data?.validations)?.nodes;
+    const data = jsonObject(jsonObject(body)?.data);
+    const transforms = jsonObject(data?.cartTransforms)?.nodes;
+    const validations = jsonObject(data?.validations)?.nodes;
     requireFact(
       Array.isArray(transforms) && Array.isArray(validations) && transforms.length <= 1 && validations.length <= 1,
     );
     // No foreign deployment may be silently ignored by the ownership filter.
-    requireFact(transforms.every((item) => object(item)?.functionId === input.functionIds.transform));
+    requireFact(transforms.every((item) => jsonObject(item)?.functionId === input.functionIds.transform));
     requireFact(
-      validations.every((item) => object(object(item)?.shopifyFunction)?.id === input.functionIds.validation),
+      validations.every((item) => jsonObject(jsonObject(item)?.shopifyFunction)?.id === input.functionIds.validation),
     );
     // A deployment of ours is `present` (blocking) or `non_blocking` (a new store's, until Shopify runs it).
     const deployed = (presence: string) => presence === 'present' || presence === 'non_blocking';
@@ -112,20 +111,20 @@ export async function provisionOwnedFunctions(input: {
     requireFact(
       transforms.every(
         (item) =>
-          typeof object(item)?.id === 'string' &&
-          /^gid:\/\/shopify\/CartTransform\/[1-9][0-9]*$/.test(String(object(item)?.id)),
+          typeof jsonObject(item)?.id === 'string' &&
+          /^gid:\/\/shopify\/CartTransform\/[1-9][0-9]*$/.test(String(jsonObject(item)?.id)),
       ),
     );
     requireFact(
       validations.every(
         (item) =>
-          typeof object(item)?.id === 'string' &&
-          /^gid:\/\/shopify\/Validation\/[1-9][0-9]*$/.test(String(object(item)?.id)),
+          typeof jsonObject(item)?.id === 'string' &&
+          /^gid:\/\/shopify\/Validation\/[1-9][0-9]*$/.test(String(jsonObject(item)?.id)),
       ),
     );
     const evidence: FunctionSetupReadback = {
-      transformId: transforms.length ? String(object(transforms[0])?.id) : null,
-      validationId: validations.length ? String(object(validations[0])?.id) : null,
+      transformId: transforms.length ? String(jsonObject(transforms[0])?.id) : null,
+      validationId: validations.length ? String(jsonObject(validations[0])?.id) : null,
     };
     const half = (one: string, other: string) => one === 'non_blocking' && other === 'missing';
     const exact =

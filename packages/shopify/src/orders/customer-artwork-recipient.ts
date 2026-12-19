@@ -1,4 +1,4 @@
-import { SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
+import { SHOP_DOMAIN, SHOPIFY_ADMIN_API_VERSION } from '@insignia/application';
 import type { AdminCredentialSource } from '../contextual-pricing.js';
 
 type Credential = Awaited<ReturnType<AdminCredentialSource['acquire']>>;
@@ -28,7 +28,8 @@ export function createCustomerArtworkRecipientReader(input: {
         credential.kind !== 'usable' ||
         typeof credential.authorizationBinding !== 'string' ||
         !credential.authorizationBinding ||
-        !/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(credential.shopDomain) ||
+        !SHOP_DOMAIN.test(credential.shopDomain) ||
+        // No margin here: the credential source already asked the store for one.
         credential.accessExpiresAt <= clock()
       )
         return null;
