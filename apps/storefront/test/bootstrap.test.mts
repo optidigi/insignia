@@ -184,9 +184,7 @@ test('unlocked storefront loads buyer controls through its cookie-gated proxy an
       await host.getByRole('button', { name: 'Customize this product' }).waitFor();
       await page.waitForLoadState('networkidle');
       assert.deepEqual(
-        requested.filter(
-          (path) => !/^\/cdn-assets\/insignia-(?:storefront|element|buyer-session-[^/]+)\.js$/.test(path),
-        ),
+        requested.filter((path) => !/^\/cdn-assets\/insignia-(?:storefront|element|cart-line-[^/]+)\.js$/.test(path)),
         [],
         'Before buyer intent the page loads only the small theme entry (#653)',
       );

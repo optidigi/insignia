@@ -1,14 +1,15 @@
 import { type AcceptedCart, advisoryFingerprint, cartJournal, createBuyerApi, type DesiredGroup } from './buyer.ts';
 import type { BuyerSessionStorage } from './buyer-session.ts';
 import { createAjaxCartAdapter } from './cart.ts';
+import { LINE, PREFIX_CHARS } from './cart-line.ts';
 
-const LINE = '_insignia_line_v3';
-/** Signed record index of a v3 line carrier: the first tail byte after the 236-character prefix
+/** Signed record index of a v3 line carrier: the first tail byte after the shared prefix
  * (layout owner packages/cart-authorization/src/line-v3.ts). Presentation-side matching only. */
 function lineIndex(carrier: unknown): number | undefined {
   if (typeof carrier !== 'string' || !/^[A-Za-z0-9_-]{259,472}$/.test(carrier)) return;
   try {
-    return atob(carrier.slice(236, 240).replace(/-/g, '+').replace(/_/g, '/')).charCodeAt(0);
+    const start = carrier.slice(PREFIX_CHARS, PREFIX_CHARS + 4);
+    return atob(start.replace(/-/g, '+').replace(/_/g, '/')).charCodeAt(0);
   } catch {
     return;
   }
