@@ -24,3 +24,13 @@ export function canonicalDecimalText(value: string): string {
   const parts = parseDecimalText(value);
   return parts ? (parts.fraction ? `${parts.integer}.${parts.fraction}` : parts.integer) : value;
 }
+
+/** Readable decimal text with the separator of the app's number format. The digits never change, and invalid text is kept. */
+export function localizedDecimalText(value: string, formatLocale: string): string {
+  if (!parseDecimalText(value)) return value;
+  const separator = new Intl.NumberFormat(formatLocale)
+    .formatToParts(1.5)
+    .find(({ type }) => type === 'decimal')?.value;
+  const canonical = canonicalDecimalText(value);
+  return separator === ',' ? canonical.replace('.', ',') : canonical;
+}

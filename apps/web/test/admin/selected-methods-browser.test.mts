@@ -365,3 +365,15 @@ test('discarding to leave the Method editor retires the dialog and save bar befo
   assert.deepEqual(dialogs, []);
   assert.equal(f.writes.length, 0);
 });
+
+test('the Methods pages log no Polaris warning about an unnamed choice list', { timeout: 20000 }, async (t) => {
+  const f = await methodsFixture(t);
+  const unnamed: string[] = [];
+  f.page.on('console', (message) => {
+    if (message.text().includes('should have a name')) unnamed.push(message.text());
+  });
+  await f.open();
+  await f.open(`/admin/methods/${methodId}`);
+  await f.page.getByRole('link', { name: 'Synthetic selected hoodie', exact: true }).waitFor();
+  assert.deepEqual(unnamed, []);
+});

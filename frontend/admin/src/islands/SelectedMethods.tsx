@@ -27,8 +27,10 @@ import {
 } from '../methods/method-workflow-state.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { isShopifyBusy } from '../shared/admin-request.ts';
+import { localizedDecimalText } from '../shared/decimal-input.mts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
 import { leavePage } from '../shared/leave-page.ts';
+import { scrollInPage } from '../shared/scroll-in-page.ts';
 
 const indexPath = '/admin/methods';
 const saveBarId = 'method-draft-save-bar';
@@ -312,7 +314,7 @@ export default function SelectedMethods({
       if (invalid.name && !currentEditor.name.trim()) setTranslationLocale('');
       requestAnimationFrame(() => {
         const field = main.current?.querySelector<HTMLElement>('[data-invalid="true"]');
-        field?.scrollIntoView({ block: 'center', behavior: 'instant' });
+        scrollInPage(field, 'center');
         field?.focus();
       });
       return;
@@ -686,7 +688,7 @@ export default function SelectedMethods({
                       {currencyMismatch && !priceCurrencyReviewed && (
                         <s-banner tone="warning">
                           {t('methods:workflow.copy.currencyReview', {
-                            amount: `${storedCurrency} ${editor.amount}`,
+                            amount: `${storedCurrency} ${localizedDecimalText(editor.amount, formatLocale)}`,
                             currency,
                           })}
                         </s-banner>
@@ -781,6 +783,7 @@ export default function SelectedMethods({
                                 content: (
                                   <s-choice-list
                                     label={t('methods:workflow.fields.productSetup')}
+                                    name="method-product-setup"
                                     values={[productSetup]}
                                     onChange={(event) => {
                                       setProductSetup(event.currentTarget.values[0] ?? 'all');
@@ -890,7 +893,7 @@ export default function SelectedMethods({
                     setProductPage(0);
                     setProductQuery('');
                     requestAnimationFrame(() => {
-                      productList.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+                      scrollInPage(productList.current, 'start');
                       productList.current?.focus({ preventScroll: true });
                     });
                   }}

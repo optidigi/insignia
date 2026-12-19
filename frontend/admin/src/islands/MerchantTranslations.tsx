@@ -18,6 +18,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { customerWordingLabels } from '../shared/customer-wording-labels';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client';
+import { scrollInPage } from '../shared/scroll-in-page.ts';
 import { initialTranslationEditorState, translationEditorReducer } from './customer-translations-editor-state';
 import { createRemoteCustomerTranslationsStorage } from './customer-translations-remote';
 import {
@@ -151,7 +152,7 @@ function MerchantTranslations({
       const field = document.getElementById(focusField);
       if (field?.localName === 's-text-area') focusTextArea(field);
       else field?.focus();
-      field?.scrollIntoView({ block: 'center' });
+      scrollInPage(field, 'center');
       setFocusField(null);
     });
     return () => cancelAnimationFrame(frame);

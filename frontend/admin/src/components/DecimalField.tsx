@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { canonicalPriceText } from '../methods/method-workflow-prices.mts';
-import { canonicalDecimalText } from '../shared/decimal-input.mts';
+import { useAdminLocale } from '../shared/admin-i18n.js';
+import { canonicalDecimalText, localizedDecimalText } from '../shared/decimal-input.mts';
 
 type TextFieldProps = ComponentProps<'s-text-field'>;
 type Props = Omit<TextFieldProps, 'value' | 'onInput' | 'onChange' | 'ref'> & {
@@ -18,8 +19,12 @@ type Props = Omit<TextFieldProps, 'value' | 'onInput' | 'onChange' | 'ref'> & {
  * A Polaris text field for merchant decimals. Browsers discard a typed "," in a number input before the page sees
  * it ("7,5" would arrive as 75), so these fields keep the text and the shared decimal parser reads it. Polaris
  * does not forward `inputMode`, so the decimal keypad is requested on the rendered input directly.
+ * Values stay dot text; only the settled text on screen uses the app language's separator.
  */
-export function DecimalField({ onValue, onCommit, kind = 'number', ...field }: Props) {
+export function DecimalField({ onValue, onCommit, kind = 'number', value, ...field }: Props) {
+  const { formatLocale } = useAdminLocale();
+  // While the merchant types, the field keeps their exact text; rewriting it would move the caret.
+  const [typing, setTyping] = useState<string | null>(null);
   const host = useRef<HTMLElementTagNameMap['s-text-field']>(null);
   useLayoutEffect(() => {
     const input = host.current?.shadowRoot?.querySelector('input');
@@ -30,10 +35,16 @@ export function DecimalField({ onValue, onCommit, kind = 'number', ...field }: P
     <s-text-field
       {...field}
       ref={host}
-      onInput={(event) => onValue(event.currentTarget.value)}
+      value={typing === value ? value : localizedDecimalText(value, formatLocale)}
+      onInput={(event) => {
+        const typed = event.currentTarget.value;
+        setTyping(typed);
+        onValue(typed);
+      }}
       onChange={(event) => {
         const typed = event.currentTarget.value;
         const settled = settle(typed);
+        setTyping(null);
         if (settled !== typed) onValue(settled);
         onCommit?.(settled);
       }}

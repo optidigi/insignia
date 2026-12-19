@@ -96,6 +96,7 @@ import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { logoLaterSetting } from '../shared/plan-features.js';
 import { productEditorReturnPath } from '../shared/products-return-path.ts';
+import { scrollInPage } from '../shared/scroll-in-page.ts';
 import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
 
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
@@ -1529,7 +1530,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         const target = document.querySelector<HTMLElement>('[data-field-invalid="true"]');
         const disclosure = target?.closest('details');
         if (disclosure) disclosure.open = true;
-        target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+        scrollInPage(target, 'center');
         target?.focus();
       });
       return false;
@@ -1693,38 +1694,33 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (issue.groupKey)
       requestAnimationFrame(() => {
         const panel = document.querySelector<HTMLElement>('[data-variant-photo-panel]');
-        panel?.scrollIntoView({ block: 'start' });
-        panel?.focus();
+        scrollInPage(panel, 'start');
+        panel?.focus({ preventScroll: true });
       });
     setErrors({ [issue.key]: issue.reason });
     setNotice({ kind: 'publication-issue', issue });
     requestAnimationFrame(() => {
       const field = main.current?.querySelector<HTMLElement>('[data-field-invalid="true"]');
-      // Polaris hosts can use display: contents. Scroll their measurable wrapper,
-      // while leaving focus on the component's public focus target.
-      let scrollTarget = field;
-      while (scrollTarget && scrollTarget.getBoundingClientRect().height === 0)
-        scrollTarget = scrollTarget.parentElement;
-      scrollTarget?.scrollIntoView({ block: 'center' });
+      scrollInPage(field, 'center');
       field?.focus({ preventScroll: true });
       if (!field && issue.key.endsWith('.placements')) {
         const addPlacement = main.current?.querySelector<HTMLElement>('[data-add-placement]');
-        addPlacement?.scrollIntoView({ block: 'center' });
+        scrollInPage(addPlacement, 'center');
         addPlacement?.focus({ preventScroll: true });
       }
       if (!field && issue.key.endsWith('.sizes')) {
         const addSize = main.current?.querySelector<HTMLElement>('[data-add-size]');
-        addSize?.scrollIntoView({ block: 'center' });
+        scrollInPage(addSize, 'center');
         addSize?.focus({ preventScroll: true });
       }
       if (!field && issue.key.endsWith('.methods')) {
         const methods = main.current?.querySelector<HTMLElement>('[data-placement-methods]');
-        methods?.scrollIntoView({ block: 'center' });
+        scrollInPage(methods, 'center');
         methods?.querySelector<HTMLElement>('s-button')?.focus({ preventScroll: true });
       }
       if (!field && issue.key.endsWith('.prices')) {
         const methods = main.current?.querySelector<HTMLElement>('[data-placement-methods]');
-        methods?.scrollIntoView({ block: 'start' });
+        scrollInPage(methods, 'start');
         methods?.querySelector<HTMLElement>('s-text-field,s-button')?.focus({ preventScroll: true });
       }
     });
@@ -2557,7 +2553,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                             nameFocusRevision.current++;
                             requestAnimationFrame(() => {
                               const target = document.querySelector<HTMLElement>('[data-variant-photo-panel]');
-                              target?.scrollIntoView({ block: 'start' });
+                              scrollInPage(target, 'start');
                               target?.focus({ preventScroll: true });
                             });
                           }

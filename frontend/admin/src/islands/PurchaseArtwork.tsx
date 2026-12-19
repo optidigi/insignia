@@ -28,6 +28,7 @@ import { startOriginalArtworkDownload } from '../shared/original-artwork-downloa
 import { artworkDeletionWarning, formatShopDateTime } from '../shared/purchase-presentation.ts';
 import { localizedPurchaseMoney } from '../shared/purchase-view';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
+import { scrollInPage } from '../shared/scroll-in-page.ts';
 import { attachmentReducer, initialAttachmentState } from './purchase-attachment-state';
 import '../styles/purchase-artwork.css';
 import ArtworkUpload from './ArtworkUpload';
@@ -58,7 +59,7 @@ function Placement({
   const uploadControl = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     onJumpTarget?.(() => {
-      row.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      scrollInPage(row.current, 'center');
       (uploadControl.current ?? attachButton.current)?.focus({ preventScroll: true });
     });
     return () => onJumpTarget?.(null);
