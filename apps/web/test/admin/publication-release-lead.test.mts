@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { resolveRuntimeReleaseProfile } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import {
   lastingReleaseRecords,
   PUBLICATION_RELEASE_REFRESH_AFTER_MS,
@@ -28,7 +28,7 @@ type Evidence = NonNullable<Awaited<ReturnType<TrustedReleaseEvidenceRecordsPort
  * One publication step on an injected clock, as production.ts composes it: the demand-driven reader
  * (over `lastingReleaseRecords` unless `raw`), a collector that, like the collector process, answers
  * with a stored record still fresh RELEASE_REFRESH_LEAD_MS ahead and otherwise collects for 5 s, and the release part of
- * the write gate (`publicationAuthorityFresh`) on the step's own evidence after its write budget.
+ * the write gate (`mayWrite` in publication-authority.ts) on the step's own evidence after its write budget.
  */
 function release(input: { recordAgeMs: number | null; raw?: boolean }) {
   let now = 1_800_000_000_000;
@@ -75,6 +75,7 @@ function release(input: { recordAgeMs: number | null; raw?: boolean }) {
     },
   };
   const reader = createDemandDrivenReleaseReader({
+    releaseProfile: PRODUCTION.name,
     records: input.raw ? source : lastingReleaseRecords(source),
     binding,
     collector,
@@ -88,7 +89,7 @@ function release(input: { recordAgeMs: number | null; raw?: boolean }) {
     installationGeneration: binding.installationGeneration,
     appClientId: binding.appClientId,
   };
-  const expectedActiveAppVersionRef = resolveRuntimeReleaseProfile().activeVersionRef;
+  const expectedActiveAppVersionRef = PRODUCTION.activeVersionRef;
   return {
     stats,
     inFlight,

@@ -8,6 +8,7 @@ import { deadlineAwareOnlineFetch } from '@insignia/shopify';
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { build } from 'esbuild';
 import { Pool } from 'pg';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import { isolatedDatabase } from '../support/isolated-database.mts';
 import { uninstallSubscriptionFixture } from '../support/uninstall-subscription.mts';
 
@@ -130,6 +131,7 @@ for (const mode of [
           SHOPIFY_CLIENT_ID: key,
           SHOPIFY_CLIENT_SECRET: secret,
           APP_URL: 'https://synthetic.example',
+          INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
           INSIGNIA_M7_BUYER_ENABLED: '1',
           INSIGNIA_CREDENTIAL_KEY_ID: keys.currentKeyId,
           INSIGNIA_CREDENTIAL_KEY_BASE64: Buffer.alloc(32, 71).toString('base64'),

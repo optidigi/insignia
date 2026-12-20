@@ -16,20 +16,16 @@ const {
   pathToFileURL(require.resolve('@insignia/shopify')).href
 );
 
-import baseline from '../../deployment/m5-runtime/native-function-module-baseline.json' with { type: 'json' };
+import { PRODUCTION, PRODUCTION_QUERIES, STAGING } from './profile-fixture.mts';
 import { required } from './validation.mts';
 
 test('v2 collector accepts nullable native queries without altering observations', async () => {
   const f = await fixture();
   try {
     f.functions.observation.schemaVersion = 2;
-    for (const kind of ['transform', 'validation'] as const) {
-      const item = f.functions.observation[kind];
-      item.functionId = required(baseline.find((m) => m.handle === item.handle)).registrationUuid;
-      item.inputQuerySha256 = null;
-    }
+    for (const kind of ['transform', 'validation'] as const) f.functions.observation[kind].inputQuerySha256 = null;
     const before = JSON.stringify(f.functions);
-    const result = await collectFreshTrustedRelease(f.config, f.ports);
+    const result = await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name);
     assert.equal(result.classification, 'TRUSTED_RELEASE_COLLECT_APPEND_ACK');
     assert.equal(f.appends, 1);
     assert.equal(JSON.stringify(f.functions), before);
@@ -41,7 +37,7 @@ test('v2 collector accepts nullable native queries without altering observations
 test('one original fresh observation set reaches unchanged append validation through durable reservations', async () => {
   const f = await fixture();
   try {
-    const result = await collectFreshTrustedRelease(f.config, f.ports);
+    const result = await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name);
     assert.equal(result.classification, 'TRUSTED_RELEASE_COLLECT_APPEND_ACK');
     assert.equal(f.appends, 1);
     const receipt = await readFile(join(f.config.directory, 'observations.json'), 'utf8');
@@ -51,7 +47,7 @@ test('one original fresh observation set reaches unchanged append validation thr
     assert.deepEqual(Object.keys(observations).sort(), ['inputDigest', 'readiness', 'recordId']);
     assert.equal(observations.readiness.functions.observation.observedAt, '2026-10-11T12:00:00.000Z');
     assert.equal(
-      (await collectFreshTrustedRelease(f.config, f.ports)).classification,
+      (await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name)).classification,
       'TRUSTED_RELEASE_COLLECT_NOT_RESUMABLE',
     );
     assert.equal(f.appends, 1);
@@ -74,23 +70,22 @@ test('original reconciler requires complete exact query-bound native deployments
     const f = await fixture();
     try {
       f.ports.readFunctions = async (_token, binding) => {
-        const config = (handle: string) => required(baseline.find((m) => m.handle === handle)).config;
         const functions = [
           {
             id: 'synthetic-transform',
             handle: f.functions.observation.transform.handle,
             appKey: f.functions.observation.appClientId,
-            apiVersion: '2026-07',
+            apiVersion: f.functions.observation.transform.apiVersion,
             apiType: 'cart_transform',
-            inputQuery: required(required(config(f.functions.observation.transform.handle).targets)[0]).input_query,
+            inputQuery: PRODUCTION_QUERIES.transform,
           },
           {
             id: 'synthetic-validation',
             handle: f.functions.observation.validation.handle,
             appKey: f.functions.observation.appClientId,
-            apiVersion: '2026-07',
+            apiVersion: f.functions.observation.transform.apiVersion,
             apiType: 'cart_checkout_validation',
-            inputQuery: required(required(config(f.functions.observation.validation.handle).targets)[0]).input_query,
+            inputQuery: PRODUCTION_QUERIES.validation,
           },
         ];
         if (failure === 'drift') required(functions[0]).inputQuery = 'query SyntheticDrift { shop { id } }';
@@ -151,7 +146,7 @@ test('original reconciler requires complete exact query-bound native deployments
           {
             shopId: binding.tenantShopId,
             installationGeneration: binding.installationGeneration,
-            appId: '429028933633',
+            appId: PRODUCTION.app.appId,
             shopifyShopId: binding.shopId,
           },
           {
@@ -165,7 +160,7 @@ test('original reconciler requires complete exact query-bound native deployments
         if (failure === 'missing_validation') assert.equal(ownership.validation, 'missing');
         return ownership;
       };
-      const result = await collectFreshTrustedRelease(f.config, f.ports);
+      const result = await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name);
       assert.equal(
         result.classification,
         failure ? 'TRUSTED_RELEASE_COLLECT_STOPPED' : 'TRUSTED_RELEASE_COLLECT_APPEND_ACK',
@@ -196,8 +191,8 @@ test('installation, app, scope or generation drift, a stale observation and a sh
         const original = f.ports.readInstallation;
         f.ports.readInstallation = async () => {
           const value = await original();
-          if (failure === 'app-id') return { ...value, appId: '454004244481' };
-          if (failure === 'app-client') return { ...value, appClientId: '10e4569ab23b399437095bed15d68842' };
+          if (failure === 'app-id') return { ...value, appId: STAGING.app.appId };
+          if (failure === 'app-client') return { ...value, appClientId: STAGING.app.appClientId };
           return { ...value, grants: value.grants.filter((grant) => grant !== 'write_validations') };
         };
       }
@@ -208,7 +203,7 @@ test('installation, app, scope or generation drift, a stale observation and a sh
           shop: f.binding.shop,
           shopId: f.binding.shopId,
           installationId: 'gid://shopify/AppInstallation/999',
-          appId: '429028933633',
+          appId: PRODUCTION.app.appId,
           appClientId: f.functions.observation.appClientId,
           grants: [],
         });
@@ -220,7 +215,7 @@ test('installation, app, scope or generation drift, a stale observation and a sh
       if (failure === 'same-function')
         f.functions.observation.validation.functionId = f.functions.observation.transform.functionId;
       assert.equal(
-        (await collectFreshTrustedRelease(f.config, f.ports)).classification,
+        (await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name)).classification,
         'TRUSTED_RELEASE_COLLECT_STOPPED',
         failure,
       );
@@ -239,11 +234,11 @@ test('an ambiguous append is durably stopped and a reserved phase cannot replay 
       attempts++;
       throw new Error('SYNTHETIC_PRIVATE_DATABASE_DETAIL');
     };
-    const result = await collectFreshTrustedRelease(f.config, f.ports);
+    const result = await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name);
     assert.equal(result.ambiguousWrite, true);
     assert.ok(!JSON.stringify(result).includes('SYNTHETIC_PRIVATE_DATABASE_DETAIL'));
     assert.equal(
-      (await collectFreshTrustedRelease(f.config, f.ports)).classification,
+      (await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name)).classification,
       'TRUSTED_RELEASE_COLLECT_NOT_RESUMABLE',
     );
     assert.equal(attempts, 1);
@@ -257,7 +252,7 @@ test('an invalid durable tenant binding stops before acquiring the store token',
   try {
     f.ports.readTenant = async () => ({ ...f.binding, externalInstallationId: 'not-an-installation' });
     assert.equal(
-      (await collectFreshTrustedRelease(f.config, f.ports)).classification,
+      (await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name)).classification,
       'TRUSTED_RELEASE_COLLECT_STOPPED',
     );
     assert.equal(f.acquisitions, 0);
@@ -271,7 +266,7 @@ test('each settled owner intent has one UUID-bound budget and duplicate UUID or 
   const f = await fixture();
   try {
     assert.equal(
-      (await collectFreshTrustedRelease(f.config, f.ports)).classification,
+      (await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name)).classification,
       'TRUSTED_RELEASE_COLLECT_APPEND_ACK',
     );
     const budget = JSON.parse(await readFile(join(f.config.directory, 'invocation.json'), 'utf8'));
@@ -298,19 +293,19 @@ test('each settled owner intent has one UUID-bound budget and duplicate UUID or 
       append: forbidden,
     };
     assert.equal(
-      (await collectFreshTrustedRelease(f.config, noPorts)).classification,
+      (await collectFreshTrustedRelease(f.config, noPorts, PRODUCTION.name)).classification,
       'TRUSTED_RELEASE_COLLECT_NOT_RESUMABLE',
     );
     assert.equal(forbiddenCalls, 0);
     const recordId = '33333333-3333-4333-8333-333333333333';
     const next = { ...f.config, recordId, directory: join(f.root, recordPhaseName(recordId)) };
     assert.equal(
-      (await collectFreshTrustedRelease(next, f.ports)).classification,
+      (await collectFreshTrustedRelease(next, f.ports, PRODUCTION.name)).classification,
       'TRUSTED_RELEASE_COLLECT_APPEND_ACK',
     );
     assert.equal(f.appends, 2);
     assert.equal(
-      (await collectFreshTrustedRelease(next, noPorts)).classification,
+      (await collectFreshTrustedRelease(next, noPorts, PRODUCTION.name)).classification,
       'TRUSTED_RELEASE_COLLECT_NOT_RESUMABLE',
     );
     assert.equal(forbiddenCalls, 0);
@@ -337,13 +332,14 @@ test('invalid UUID or directory escape stops before ports and does not reserve a
     ]) {
       assert.equal(
         // @ts-expect-error Deliberately incomplete denied IO must not be reached for rejected input.
-        (await collectFreshTrustedRelease({ ...f.config, recordId }, ports)).classification,
+        (await collectFreshTrustedRelease({ ...f.config, recordId }, ports, PRODUCTION.name)).classification,
         'TRUSTED_RELEASE_COLLECT_STOPPED',
       );
     }
     assert.equal(
       // @ts-expect-error Deliberately incomplete denied IO must not be reached for rejected input.
-      (await collectFreshTrustedRelease({ ...f.config, directory: join(f.root, 'escape') }, ports)).classification,
+      (await collectFreshTrustedRelease({ ...f.config, directory: join(f.root, 'escape') }, ports, PRODUCTION.name))
+        .classification,
       'TRUSTED_RELEASE_COLLECT_STOPPED',
     );
     assert.equal(forbiddenCalls, 0);
@@ -364,7 +360,7 @@ test('a stale or future Function observation never appends and expiry is recheck
       f.ports.now = () => time + (existsSync(join(f.config.directory, 'reservation-07.json')) ? 30001 : 0);
     try {
       assert.equal(
-        (await collectFreshTrustedRelease(f.config, f.ports)).classification,
+        (await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name)).classification,
         'TRUSTED_RELEASE_COLLECT_STOPPED',
       );
       assert.equal(f.appends, 0);
@@ -387,7 +383,11 @@ test('a reviewed optional grant left from an earlier version is accepted; an unr
         const value = await original();
         return { ...value, grants: [...value.grants, extra] };
       };
-      assert.equal((await collectFreshTrustedRelease(f.config, f.ports)).classification, expected, extra);
+      assert.equal(
+        (await collectFreshTrustedRelease(f.config, f.ports, PRODUCTION.name)).classification,
+        expected,
+        extra,
+      );
       assert.equal(f.appends, expected === 'TRUSTED_RELEASE_COLLECT_APPEND_ACK' ? 1 : 0);
     } finally {
       await f.close();

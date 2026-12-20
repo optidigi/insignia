@@ -44,7 +44,7 @@ export function createDemandDrivenReleaseReader(input: {
   isCurrent(): Promise<void>;
   deadline(): number;
   now?: () => Date;
-  releaseProfile?: RuntimeReleaseProfileName;
+  releaseProfile: RuntimeReleaseProfileName;
   inFlight?: Map<string, Promise<string | null>>;
   /** When a read joined a collection another reader started and it ended without a record (stopped,
    * uncertain or a failed transport), collect once more: joining a new in-flight one still counts,

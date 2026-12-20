@@ -63,7 +63,7 @@ export function createBoundProductionActivationReadiness(input: {
     expected: ExpectedFunctionBuild,
   ) => ReturnType<ActivationReadinessPort['observeFunctions']>;
   now?: () => Date;
-  releaseProfile?: RuntimeReleaseProfileName;
+  releaseProfile: RuntimeReleaseProfileName;
 }): Omit<ActivationReadinessPort, 'observeProjection'> {
   const acceptedActiveAppVersionRef = resolveRuntimeReleaseProfile(input.releaseProfile).activeVersionRef;
   const bound = Object.freeze({ ...input.scope });

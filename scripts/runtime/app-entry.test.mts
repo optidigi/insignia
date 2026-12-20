@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { PRODUCTION, STAGING } from '../release/profile-fixture.mts';
 
 const entry = new URL('../../apps/web/dist/server/entry.mjs', import.meta.url);
 async function app(t: TestContext, apiKey = 'synthetic_entry_key') {
@@ -68,9 +69,9 @@ test('built entry refuses to start when the Shopify app is not the release profi
       NODE_ENV: 'production',
       HOST: '127.0.0.1',
       PORT: '0',
-      INSIGNIA_RELEASE_PROFILE: 'native-qa-guidance-81434785',
-      SHOPIFY_CLIENT_ID: '10e4569ab23b399437095bed15d68842',
-      INSIGNIA_SHOPIFY_APP_ID: '454004244481',
+      INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
+      SHOPIFY_CLIENT_ID: STAGING.app.appClientId,
+      INSIGNIA_SHOPIFY_APP_ID: STAGING.app.appId,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

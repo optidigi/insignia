@@ -7,6 +7,7 @@ import type { EntitlementPolicyConfig } from '@insignia/application';
 import { BillingViewSchema } from '@insignia/contracts';
 import { type ActiveSubscriptionSnapshot, PartnerSubscriptionError } from '@insignia/shopify';
 import { build } from 'esbuild';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import { createMerchantBillingReader } from '../../src/server/admin/billing.ts';
 import { adminActor, adminServices } from './support/fixtures.mts';
 
@@ -286,6 +287,7 @@ test('normal production composition exposes the billing reader when existing pro
       SHOPIFY_CLIENT_SECRET: 'synthetic-secret',
       APP_URL: 'https://app.example',
       INSIGNIA_SHOPIFY_APP_ID: '2',
+      INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
       INSIGNIA_PARTNER_ORGANIZATION_ID: '3',
       INSIGNIA_PARTNER_ACCESS_TOKEN: 'synthetic-partner',
       INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify(policy),

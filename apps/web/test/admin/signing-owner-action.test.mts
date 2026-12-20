@@ -4,6 +4,8 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { RUNTIME_RELEASE_PROFILES } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import type { SigningOwnerConfiguration } from '../../src/server/admin/signing-owner-action.ts';
 import { createSigningOwnerAction } from '../../src/server/admin/signing-owner-action.ts';
@@ -382,49 +384,48 @@ test('concurrent authenticated publication preparation shares one settled signin
   }
 });
 
-for (const [profile, version] of [
-  ['m8-read-orders-617057f', '1165513097217'],
-  ['m8-app-proxy-3d2a02e', '1166090010625'],
-] as const) {
-  test(`${profile} signing consumes only its selected trusted version and preserves exact dated owner binding`, async () => {
-    const f = await bound();
-    try {
-      const historical = f.record;
-      const reads: Parameters<typeof f.ports.core.trustedReleaseRecords.read>[0][] = [];
-      f.setReleaseReader(async (request) => {
-        reads.push(request);
-        return historical;
-      });
-      const action = createSigningOwnerAction(f.config, { ...f.ports, releaseProfile: profile });
-      assert.equal((await action.status(f.actor)).state, 'WAITING_FOR_VERIFICATION');
-      assert.equal(required(reads.at(-1)).expectedActiveAppVersionRef, version);
-      assert.equal(f.rows.length, 0);
-      assert.equal(f.requests.length, 0);
-      const selected = {
-        ...historical,
-        expectedBuild: { ...historical.expectedBuild, appVersionRef: version },
-        record: {
-          ...historical.record,
-          attestation: { ...historical.record.attestation, appVersionRef: version },
-        },
-      };
-      f.setReleaseReader(async (request) => {
-        reads.push(request);
-        return selected;
-      });
-      assert.equal((await action.prepare(f.actor, 'synthetic-token')).state, 'PROVISIONED');
-      assert.ok(reads.every((request) => request.expectedActiveAppVersionRef === version));
-      const path = join(f.config.directory, 'owner-binding.json');
-      const bytes = await readFile(path);
-      assert.equal(JSON.parse(bytes.toString('utf8')).activeAppVersionRef, version);
-      const previousProfile = createSigningOwnerAction(f.config, f.ports);
-      assert.equal((await previousProfile.status(f.actor)).state, 'UNCERTAIN');
-      assert.deepEqual(await readFile(path), bytes);
-    } finally {
-      await f.close();
-    }
-  });
-}
+test('signing consumes only its selected trusted version and preserves exact dated owner binding', async () => {
+  // The rollback release of the same app: another reviewed version than the fixture's running release.
+  const { name: profile, activeVersionRef: version } = required(
+    RUNTIME_RELEASE_PROFILES.find(({ name, app }) => app.appId === PRODUCTION.app.appId && name !== PRODUCTION.name),
+  );
+  const f = await bound();
+  try {
+    const historical = f.record;
+    const reads: Parameters<typeof f.ports.core.trustedReleaseRecords.read>[0][] = [];
+    f.setReleaseReader(async (request) => {
+      reads.push(request);
+      return historical;
+    });
+    const action = createSigningOwnerAction(f.config, { ...f.ports, releaseProfile: profile });
+    assert.equal((await action.status(f.actor)).state, 'WAITING_FOR_VERIFICATION');
+    assert.equal(required(reads.at(-1)).expectedActiveAppVersionRef, version);
+    assert.equal(f.rows.length, 0);
+    assert.equal(f.requests.length, 0);
+    const selected = {
+      ...historical,
+      expectedBuild: { ...historical.expectedBuild, appVersionRef: version },
+      record: {
+        ...historical.record,
+        attestation: { ...historical.record.attestation, appVersionRef: version },
+      },
+    };
+    f.setReleaseReader(async (request) => {
+      reads.push(request);
+      return selected;
+    });
+    assert.equal((await action.prepare(f.actor, 'synthetic-token')).state, 'PROVISIONED');
+    assert.ok(reads.every((request) => request.expectedActiveAppVersionRef === version));
+    const path = join(f.config.directory, 'owner-binding.json');
+    const bytes = await readFile(path);
+    assert.equal(JSON.parse(bytes.toString('utf8')).activeAppVersionRef, version);
+    const previousProfile = createSigningOwnerAction(f.config, f.ports);
+    assert.equal((await previousProfile.status(f.actor)).state, 'UNCERTAIN');
+    assert.deepEqual(await readFile(path), bytes);
+  } finally {
+    await f.close();
+  }
+});
 
 test('an armed emergency plan runs from the owner action, never from publication preparation, without release verification', async () => {
   const f = await bound();

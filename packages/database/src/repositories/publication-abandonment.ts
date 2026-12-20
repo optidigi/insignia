@@ -119,6 +119,7 @@ async function lockSix(tx: Transaction<Database>, id: Identity): Promise<Locked 
     a = activation.rows[0],
     c = config.rows[0];
   if (!o || !p || !a || !c) return null;
+  const active = installation.rows[0]?.active === true;
   return {
     ...id,
     kind: a.kind,
@@ -132,8 +133,8 @@ async function lockSix(tx: Transaction<Database>, id: Identity): Promise<Locked 
     operationGeneration: o.generation,
     operationSequence: o.sequence,
     configSequence: c.sequence,
-    installationCurrent: o.generation === generation && installation.rows[0]?.active === true,
-    installationReplaced: BigInt(o.generation) < BigInt(generation) && installation.rows[0]?.active === true,
+    installationCurrent: o.generation === generation && active,
+    installationReplaced: o.generation !== generation && active,
     quietSince: a.quiet_since,
     now: a.now,
   };
@@ -506,7 +507,8 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
       if (options.mode === 'off') return result;
       const started = clock();
       const limits = ABANDONMENT_PASS_LIMITS;
-      const replaced = sql`(s.current_generation > o.installation_generation AND i.deactivated_at IS NULL)`;
+      const current = sql`(s.current_generation=o.installation_generation AND i.deactivated_at IS NULL)`;
+      const replaced = sql`(s.current_generation<>o.installation_generation AND i.deactivated_at IS NULL)`;
       const scan = (after: Cursor | null) =>
         sql<
           Identity & {
@@ -537,9 +539,9 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
                   > (${after.at}::timestamptz, ${after.shopId}, ${after.configId}, ${after.operationId})`
               : sql``
           } AND (
-          (a.kind IN ('HELD','ACQUISITION_PENDING') AND s.current_generation=o.installation_generation
+          (a.kind IN ('HELD','ACQUISITION_PENDING') AND ${current}
             AND greatest(o.requested_at,p.updated_at,a.updated_at) <= clock_timestamp() - ${options.abandonAfterMs} * interval '1 millisecond')
-          OR (a.kind IN ('WAITING_RELEASE','RESTORATION_PENDING') AND s.current_generation=o.installation_generation
+          OR (a.kind IN ('WAITING_RELEASE','RESTORATION_PENDING') AND ${current}
             AND greatest(o.requested_at,p.updated_at,a.updated_at) <= clock_timestamp() - ${options.releaseWaitFlagMs} * interval '1 millisecond')
           OR (${replaced} AND a.kind NOT IN ('OPERATOR_HOLD','ABANDON_RESTORED'))
           OR a.kind='ABANDON_CLAIMED'

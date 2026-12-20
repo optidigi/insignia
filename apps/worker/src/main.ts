@@ -79,7 +79,7 @@ if (process.argv.includes('--diagnostic')) {
     ? resolveNativePurchaseQualification({
         appId: required('INSIGNIA_SHOPIFY_APP_ID'),
         appClientId: clientId,
-        releaseProfile: releaseProfile.name,
+        releaseProfile,
       })
     : null;
   const checkout = releaseProfile

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { resolveRuntimeReleaseProfile } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import type { AdminActor } from '../../src/server/admin/contracts.ts';
 import {
   createPublicationReleaseRefresh,
@@ -129,6 +129,7 @@ async function publish(input: {
   const inFlight = new Map<string, Promise<string | null>>();
   const reader = (records: TrustedReleaseEvidenceRecordsPort) =>
     createDemandDrivenReleaseReader({
+      releaseProfile: PRODUCTION.name,
       records,
       binding,
       collector,
@@ -142,7 +143,7 @@ async function publish(input: {
     installationGeneration: binding.installationGeneration,
     appClientId: binding.appClientId,
   };
-  const expectedActiveAppVersionRef = resolveRuntimeReleaseProfile().activeVersionRef;
+  const expectedActiveAppVersionRef = PRODUCTION.activeVersionRef;
   const ahead = reader({
     read: (request) =>
       source.read({

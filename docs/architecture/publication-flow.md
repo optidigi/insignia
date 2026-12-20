@@ -99,7 +99,7 @@ Before each status write its claim commits in its own transaction. After a crash
 | `ABANDON_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) | The restore was unclear (`restore_ambiguous`) or did not match (`restore_conflict`), or the publish changed (`claim_fenced`) |
 | `ABANDON_RESTORED` | Original | Worker finishes it: phase `abandoned`, operation `failed` | Never |
 
-**Reinstall:** a request from before a reinstall is refused with `INSTALLATION_CHANGED`, so nothing finishes its hold. Once the new installation is active, the next worker pass flags every unfinished hold of an older one, in any state above (`installation_changed`; an abandonment claim gets `claim_fenced`).
+**Reinstall:** a request from before a reinstall is refused with `INSTALLATION_CHANGED`, so nothing finishes its hold. Once the new installation is active, the next worker pass flags every unfinished hold of an older one (`installation_changed`; an abandonment claim gets `claim_fenced`). An `ABANDON_RESTORED` one is finished as usual.
 
 **Race:** an uninstall, key change or newer publish that lands between two steps of a running publish makes the next activation step record `OPERATOR_HOLD`.
 
@@ -117,12 +117,14 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 | Situation | Way out | Result |
 | --- | --- | --- |
 | Phase `prepared`, hold owned, no restore started, same installation, product and fields unchanged | `restore`, with the digest from a recent `inspect` | `ABANDON_RESTORED`; the merchant can publish again |
-| Any other hold, unless the phase is `conflict` | Put the product back by hand in Shopify admin, then `resolve`. It only reads Shopify and refuses until the product equals its original state | `RESTORED` if this publish is the live one, otherwise `RESOLVED`, operation `failed`, and the product is open for a new publish |
-| Phase `conflict` | None today. `resolve` fails because the progress trigger lets nothing follow `conflict` | The hold stays `OPERATOR_HOLD` (gap below) |
+| Any other hold | Put the product back by hand in Shopify admin, then `resolve`. It only reads Shopify and refuses until the product equals its original state | `RESTORED` if this publish is the live one, otherwise `RESOLVED`, operation `failed`, and the product is open for a new publish |
 | The app was uninstalled | Reinstall first: `resolve` needs the current installation's token, and `restore` refuses a hold from an earlier one | Then put it back by hand and `resolve`, as above |
 | `OPERATOR_HOLD` without a hold (`no_operator_hold`) | No command. Insignia never took the product offline | Support |
 
-`resolve` does not touch Insignia's fields. If field writes had started, the next publish can be refused with `PUBLICATION_ANCHOR_CONFLICT` until support corrects them.
+`resolve` does not touch Insignia's fields. The stopped publish ends in phase `operator-hold`, or stays `conflict` if it was. The next publish never looks at that row. Its `prepare` reads the product's `registration` and `policy` again:
+
+- Still the values of the live publish, or with none live both absent or left by an earlier installation: it goes ahead. This is so when only the shop-wide `public_config` conflicted.
+- Half-written, or changed by someone else: it is refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written to Shopify, and the editor asks the merchant to contact support. That lasts until support corrects the fields.
 
 ## Known gaps
 
@@ -133,7 +135,6 @@ After these stops a new publish of the product is blocked. Only the tab that sta
 | Stopped at | Product status | Way out today |
 | --- | --- | --- |
 | `RESTORATION_PENDING` | DRAFT, although the new revision is live | The same request, or the operator once it is flagged after 24 hours |
-| A hold whose phase is `conflict` | DRAFT | None |
 | `HOLD_INTENT`, or `WAITING_RELEASE` without a hold | Unchanged | The same request |
 | A publish in the same mode, after `prepare` | Unchanged, but its fields can be half-written | The same request |
 | `prepared`, before the first activation step | Unchanged | The same request |

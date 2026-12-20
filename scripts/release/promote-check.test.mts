@@ -3,13 +3,12 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import tar from 'tar-stream';
+import { PRODUCTION, STAGING } from './profile-fixture.mts';
 import { checkPromotion, IMAGES, parseLedger, parseQueueVersion, readRegistry } from './promote-check.mts';
 
 const commit = 'a'.repeat(40);
 const digest = (name: string) => `sha256:${createHash('sha256').update(name).digest('hex')}`;
 const allImages = () => new Map(IMAGES.map((name) => [name, digest(name)] as const));
-// native-qa-guidance-81434785 is a production profile; its runtime pins are the expected EUR release.
-const productionProfile = 'native-qa-guidance-81434785';
 const eur = (activeVersionRef: string, functionsSourceCommit: string) =>
   JSON.stringify({
     version: 'eur-qualification-v2',
@@ -19,13 +18,13 @@ const eur = (activeVersionRef: string, functionsSourceCommit: string) =>
     qualifiedAt: '2026-12-01T10:00:00Z',
     evidenceRef: 'synthetic-eur-checkout',
   });
-const goodEur = eur('1269561884673', '4991bcf9043764aabf28b0c040d5b71609c7a8c0');
+const goodEur = eur(PRODUCTION.activeVersionRef, PRODUCTION.functionsSourceCommit);
 const input = () => ({
   commit,
   migrations: ['20261208000100_a.sql', '20261208000200_b.sql'],
   ledger: ['20261208000100', '20261208000200'],
   queueVersion: 49,
-  releaseProfile: productionProfile,
+  releaseProfile: PRODUCTION.name,
   eurQualification: goodEur,
   images: allImages(),
   verifierManifestSha256: 'b'.repeat(64),
@@ -45,7 +44,7 @@ test('a consistent promotion passes and prints the exact pins to set', () => {
     `VERIFIER_MANIFEST_SHA256=${'b'.repeat(64)}`,
     `HEARTBEAT_IMAGE=ghcr.io/optidigi/insignia-heartbeat@${digest('heartbeat')}`,
     `INSPECTOR_IMAGE=ghcr.io/optidigi/insignia-inspector-host@${digest('inspector-host')}`,
-    `INSIGNIA_RELEASE_PROFILE=${productionProfile}`,
+    `INSIGNIA_RELEASE_PROFILE=${PRODUCTION.name}`,
     `# apps/insignia-site/prod.env: IMAGE=ghcr.io/optidigi/insignia-site@${digest('site')}`,
   ]);
 });
@@ -76,8 +75,8 @@ test('every mismatch is listed and no pins are printed', () => {
     ledger: ['20261208000100', '20990101000000'],
     queueVersion: 48,
     // A staging profile can never be promoted to production.
-    releaseProfile: 'staging-insignia-staging-4',
-    eurQualification: eur('1274776518657', '4991bcf9043764aabf28b0c040d5b71609c7a8c0'),
+    releaseProfile: STAGING.name,
+    eurQualification: eur('1', 'a'.repeat(40)),
     images,
     verifierManifestSha256: undefined,
   });
@@ -92,12 +91,12 @@ test('every mismatch is listed and no pins are printed', () => {
         ['not applied (apply in this order): 20261208000200_b.sql', 'applied but not in this commit: 20990101000000'],
       ],
       ['production queue schema', ['production has 48, this commit requires 49']],
-      ['release profile', ['staging-insignia-staging-4 belongs to the staging app, not production']],
+      ['release profile', [`${STAGING.name} belongs to the staging app, not production`]],
       [
         'EUR qualification',
         [
-          'activeVersionRef 1274776518657, profile expects 1284106977281',
-          'functionsSourceCommit 4991bcf9043764aabf28b0c040d5b71609c7a8c0, profile expects 47527babe77a8db745a7f0cb03ad9e0cea787a07',
+          `activeVersionRef 1, profile expects ${STAGING.activeVersionRef}`,
+          `functionsSourceCommit ${'a'.repeat(40)}, profile expects ${STAGING.functionsSourceCommit}`,
         ],
       ],
     ],
@@ -110,8 +109,8 @@ test('unknown profiles and EUR values web would refuse fail; an explicitly empty
     ...input(),
     eurQualification: JSON.stringify({
       version: 'eur-qualification-v2',
-      activeVersionRef: '1269561884673',
-      functionsSourceCommit: '4991bcf9043764aabf28b0c040d5b71609c7a8c0',
+      activeVersionRef: PRODUCTION.activeVersionRef,
+      functionsSourceCommit: PRODUCTION.functionsSourceCommit,
     }),
   });
   assert.deepEqual(
@@ -119,19 +118,6 @@ test('unknown profiles and EUR values web would refuse fail; an explicitly empty
     [['not a valid EUR qualification value (web would refuse to start)']],
   );
   assert.equal(incomplete.pins, undefined);
-  const retainedStaging = checkPromotion({
-    ...input(),
-    eurQualification: JSON.stringify({ version: 'eur-nl-qualification-v1', activeVersionRef: '1289858547713' }),
-  });
-  assert.deepEqual(
-    retainedStaging.checks.find((check) => check.label === 'EUR qualification'),
-    {
-      label: 'EUR qualification',
-      ok: false,
-      details: ['EUR qualification has not been admitted (web would keep EUR disabled)'],
-    },
-  );
-  assert.equal(retainedStaging.pins, undefined);
   const unknown = checkPromotion({ ...input(), releaseProfile: 'no-such-profile', eurQualification: '{' });
   assert.deepEqual(
     unknown.checks.filter((check) => !check.ok).map((check) => check.label),

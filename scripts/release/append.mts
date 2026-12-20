@@ -1,13 +1,10 @@
-/** Private operator stdin only, in the reviewed runtime image. Host must durably
- * reserve recordId + input digest before invocation. This is not a web endpoint:
- * caller JSON does not authenticate native receipts. No provider calls or retry.
+/** Called only by the collector (collector-native.mts), which durably reserves recordId +
+ * input digest first. Caller input does not authenticate native receipts. No provider calls or retry.
  * Historical m5-023 operator stays immutable. The record binds one store's own
  * observation (installation, scopes, owned Functions) to the selected profile; it does
  * not observe which app version is Active app-wide (spec §8.4). */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { PoolConfig } from 'pg';
 import type {
   ExpectedFunctionBuild,
@@ -95,7 +92,7 @@ export interface AppendDependencies<P extends AppendPool> {
   sha256CanonicalJson(input: unknown): string;
   databaseUrl: string;
   now?(): number;
-  profileName?: string;
+  profileName: string;
 }
 
 const functionIdentity = {
@@ -150,7 +147,7 @@ function time(value: string, now: number, fresh = true) {
 
 /** Pure, zero IO. The store's Function observation time determines expiry (30 s).
  * Operator-owned native receipts must be supplied through the private host path. */
-export function qualifyReleaseAppendInput(input: unknown, now: number, profileName?: string) {
+export function qualifyReleaseAppendInput(input: unknown, now: number, profileName: string) {
   shape(input);
   const profile = releaseProfile(profileName);
   const APP = profile.app.appClientId;
@@ -420,54 +417,5 @@ export async function appendTrustedRelease<P extends AppendPool>(
     } catch {
       /* Preserve settlement. */
     }
-  }
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  try {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    for await (const chunk of process.stdin) {
-      const bytes: unknown = chunk;
-      assert(Buffer.isBuffer(bytes));
-      size += bytes.length;
-      assert.ok(size <= 256_000);
-      chunks.push(bytes);
-    }
-    const input: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    // Reject malformed authority before loading runtime/database dependencies.
-    qualifyReleaseAppendInput(input, Date.now());
-    // Host fixes cwd to /srv/insignia/web in the reviewed image (apps/web for
-    // local qualification). The portable image has no repository apps/ tree.
-    const require = createRequire(new URL('package.json', pathToFileURL(`${process.cwd()}/`)));
-    const { Pool }: typeof import('pg') = require('pg');
-    const { createDurableCore, sha256CanonicalJson }: typeof import('../../packages/database/dist/index.js') =
-      await import(pathToFileURL(require.resolve('@insignia/database')).href);
-    assert(process.env.DATABASE_URL);
-    const result = await appendTrustedRelease(input, {
-      Pool,
-      createDurableCore,
-      sha256CanonicalJson,
-      databaseUrl: process.env.DATABASE_URL,
-    });
-    console.log(JSON.stringify(result));
-    if (result.classification !== 'TRUSTED_RELEASE_APPEND_ACK_RUNTIME_QUALIFIED') process.exitCode = 1;
-  } catch {
-    console.log(
-      JSON.stringify({
-        classification: 'TRUSTED_RELEASE_APPEND_STOPPED',
-        recordId: null,
-        writeAttempted: false,
-        writeAcknowledged: false,
-        commitAttempted: false,
-        rollbackAcknowledged: false,
-        writeSettledNoAppend: false,
-        ambiguousWrite: false,
-        retryAuthorized: false,
-        providerRequests: 0,
-        secretValuesLogged: false,
-      }),
-    );
-    process.exitCode = 1;
   }
 }

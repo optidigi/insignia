@@ -57,7 +57,7 @@ export function createReleaseVerificationServer({
   };
   collect(request: ReleaseVerificationRequest): Promise<CollectorCompletion>;
   now?: () => number;
-  profileName?: string;
+  profileName: string;
   /** Told the stage and a secret-free reason of every refused request (see releaseVerificationRejectionReason). */
   onRejected?(rejection: { stage: ReleaseVerificationStage; reason: string }): void;
 }) {

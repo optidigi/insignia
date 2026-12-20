@@ -4,6 +4,7 @@ type DemandInput = Parameters<typeof createDemandDrivenReleaseReader>[0];
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PRODUCTION, STAGING } from '../../../../scripts/release/profile-fixture.mts';
 import type { createDemandDrivenReleaseReader } from '../../src/server/admin/release-evidence.ts';
 import { createServerActivationReadiness } from '../../src/server/admin/release-evidence.ts';
 
@@ -42,7 +43,7 @@ test('selected M8 release coordinates activation and authenticated demand collec
       return null;
     },
   };
-  const releaseProfile = 'm8-read-orders-617057f';
+  const releaseProfile = STAGING.name;
   const now = new Date('2026-10-13T17:00:00Z');
   const activation = createBoundProductionActivationReadiness({
     scope,
@@ -55,7 +56,7 @@ test('selected M8 release coordinates activation and authenticated demand collec
     releaseProfile,
   });
   assert.equal(await activation.expectedBuild.read(scope), null);
-  assert.equal(required(reads[0]).expectedActiveAppVersionRef, '1165513097217');
+  assert.equal(required(reads[0]).expectedActiveAppVersionRef, STAGING.activeVersionRef);
   const reader = createDemandDrivenReleaseReader({
     records,
     binding: {
@@ -75,9 +76,9 @@ test('selected M8 release coordinates activation and authenticated demand collec
     now: () => now,
     releaseProfile,
   });
-  assert.equal(await reader.read({ scope, expectedActiveAppVersionRef: '1165513097217', now }), null);
+  assert.equal(await reader.read({ scope, expectedActiveAppVersionRef: STAGING.activeVersionRef, now }), null);
   assert.equal(collected.length, 1);
-  assert.equal(required(collected[0]).expectedActiveAppVersionRef, '1165513097217');
-  assert.equal(await reader.read({ scope, expectedActiveAppVersionRef: '1163229200385', now }), null);
+  assert.equal(required(collected[0]).expectedActiveAppVersionRef, STAGING.activeVersionRef);
+  assert.equal(await reader.read({ scope, expectedActiveAppVersionRef: PRODUCTION.activeVersionRef, now }), null);
   assert.equal(collected.length, 1);
 });

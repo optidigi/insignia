@@ -13,6 +13,7 @@ import {
   runBoundedCollectorProcess,
 } from './launch.mts';
 import { VERIFIER_NODE } from './paths.mts';
+import { PRODUCTION } from './profile-fixture.mts';
 import { required } from './validation.mts';
 
 const recordId = '00000000-0000-4000-8000-000000000001';
@@ -184,6 +185,7 @@ async function processControl(
     value?: Parameters<NonNullable<Parameters<typeof runBoundedCollectorProcess>[0]['spawnChild']>>[0];
   } = {};
   const result = await runBoundedCollectorProcess({
+    profileName: PRODUCTION.name,
     packet,
     phaseRoot: parent,
     recordId,
@@ -359,12 +361,12 @@ test('Shopify API session modules are code inputs while private credential filen
 test('the fixed child receives only scoped metadata on its private descriptor separate from credentials', async () => {
   const verificationRequest = {
     requestId: recordId,
-    expectedActiveAppVersionRef: '1163229200385',
+    expectedActiveAppVersionRef: PRODUCTION.activeVersionRef,
     deadlineMs: Date.now() + 60_000,
     binding: {
       shopId: 'synthetic-tenant',
       installationGeneration: '1',
-      appClientId: '1443cf6d03d39edae7c101a943c5c684',
+      appClientId: PRODUCTION.app.appClientId,
       authorizationGeneration: '22222222-2222-4222-8222-222222222222',
       authorizationEpoch: 0,
       externalInstallationId: 'gid://shopify/AppInstallation/321',

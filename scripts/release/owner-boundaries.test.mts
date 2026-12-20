@@ -5,6 +5,7 @@ import { SHOPIFY_ADMIN_API_VERSION } from '../../packages/application/src/shopif
 import { SyntheticOwnerRequest, SyntheticOwnerResponse } from './boundary-fixture.mts';
 import * as nativeEntry from './collector-native.mts';
 import { createOwnerHttps, INSTALLATION_BOUNDARY, OWNER_ADMIN_API_VERSION } from './owner-https.mts';
+import { PRODUCTION } from './profile-fixture.mts';
 import { object, required } from './validation.mts';
 
 test('the owner Admin capability uses the application Admin API version', () => {
@@ -13,6 +14,7 @@ test('the owner Admin capability uses the application Admin API version', () => 
 test('fixed Admin TLS capability talks only to the named store and refreshes its offline token once', async () => {
   assert.throws(() =>
     createOwnerHttps({
+      profileName: PRODUCTION.name,
       shop: 'https://evil.example',
       deadline: 300000,
       now: () => 0,
@@ -26,6 +28,7 @@ test('fixed Admin TLS capability talks only to the named store and refreshes its
     const requests: { endpoint: string; options: RequestOptions; body: string }[] = [],
       query = 'query SyntheticOriginalFunctionDocument { shop { id } }';
     const provider = createOwnerHttps({
+      profileName: PRODUCTION.name,
       shop: 'synthetic-second-store.myshopify.com',
       deadline: 300000,
       now: () => 0,
@@ -96,6 +99,7 @@ test('fixed Admin TLS capability talks only to the named store and refreshes its
     assert.equal(required(requests[0]).options.minVersion, 'TLSv1.2');
   }
   const foreignGrant = createOwnerHttps({
+    profileName: PRODUCTION.name,
     shop: 'synthetic-second-store.myshopify.com',
     deadline: 300000,
     now: () => 0,
@@ -119,7 +123,7 @@ test('installation boundary accepts the original optional GraphQL envelope metad
       shop: { id: 'gid://shopify/Shop/123', myshopifyDomain: 'insignia-rewrite-dev.myshopify.com' },
       currentAppInstallation: {
         id: 'gid://shopify/AppInstallation/321',
-        app: { id: 'gid://shopify/App/429028933633', apiKey: '1443cf6d03d39edae7c101a943c5c684' },
+        app: { id: 'gid://shopify/App/429028933633', apiKey: PRODUCTION.app.appClientId },
         accessScopes: [{ handle: 'read_products' }],
       },
     },
@@ -127,6 +131,7 @@ test('installation boundary accepts the original optional GraphQL envelope metad
     errors: [],
   };
   const provider = createOwnerHttps({
+    profileName: PRODUCTION.name,
     shop: 'insignia-rewrite-dev.myshopify.com',
     deadline: 300000,
     now: () => 0,
@@ -221,7 +226,7 @@ test('a refused verification request reports its stage and a secret-free reason 
   const binding = {
     shopId: 'synthetic-tenant',
     installationGeneration: '1',
-    appClientId: '1443cf6d03d39edae7c101a943c5c684',
+    appClientId: PRODUCTION.app.appClientId,
     authorizationGeneration: '22222222-2222-4222-8222-222222222222',
     authorizationEpoch: 0,
     externalInstallationId: 'gid://shopify/AppInstallation/321',
@@ -229,7 +234,7 @@ test('a refused verification request reports its stage and a secret-free reason 
   const request = {
     requestId: '11111111-1111-4111-8111-111111111111',
     binding,
-    expectedActiveAppVersionRef: '1163229200385',
+    expectedActiveAppVersionRef: PRODUCTION.activeVersionRef,
     deadlineMs: Date.now() + 60_000,
   };
   const rejections: unknown[] = [];
@@ -243,6 +248,7 @@ test('a refused verification request reports its stage and a secret-free reason 
     Object.assign(new Error('x'), { name: 'Synthetic Secret!', code: 'postgres://SYNTHETIC_SECRET' }),
   ];
   const server = createReleaseVerificationServer({
+    profileName: PRODUCTION.name,
     readBinding: async () => binding,
     records: { read: async () => null },
     collect: async () => {
@@ -283,7 +289,7 @@ test('private verification receiver independently fences generation and admits o
   const binding = {
     shopId: 'synthetic-tenant',
     installationGeneration: '1',
-    appClientId: '1443cf6d03d39edae7c101a943c5c684',
+    appClientId: PRODUCTION.app.appClientId,
     authorizationGeneration: '22222222-2222-4222-8222-222222222222',
     authorizationEpoch: 0,
     externalInstallationId: 'gid://shopify/AppInstallation/321',
@@ -292,10 +298,11 @@ test('private verification receiver independently fences generation and admits o
   const request = {
     requestId: '11111111-1111-4111-8111-111111111111',
     binding,
-    expectedActiveAppVersionRef: '1163229200385',
+    expectedActiveAppVersionRef: PRODUCTION.activeVersionRef,
     deadlineMs: Date.now() + 60_000,
   };
   const server = createReleaseVerificationServer({
+    profileName: PRODUCTION.name,
     readBinding: async () => binding,
     records: { read: async () => null },
     collect: async (input) => {
@@ -340,7 +347,7 @@ test('receiver reuses a stored record only while it stays fresh for the refresh 
   const binding = {
     shopId: 'synthetic-tenant',
     installationGeneration: '1',
-    appClientId: '1443cf6d03d39edae7c101a943c5c684',
+    appClientId: PRODUCTION.app.appClientId,
     authorizationGeneration: '22222222-2222-4222-8222-222222222222',
     authorizationEpoch: 0,
     externalInstallationId: 'gid://shopify/AppInstallation/321',
@@ -352,6 +359,7 @@ test('receiver reuses a stored record only while it stays fresh for the refresh 
     collections = 0;
   const asked: { now: number; ref: string; scope: unknown }[] = [];
   const server = createReleaseVerificationServer({
+    profileName: PRODUCTION.name,
     now: () => now,
     readBinding: async () => binding,
     records: {
@@ -384,7 +392,7 @@ test('receiver reuses a stored record only while it stays fresh for the refresh 
       body: JSON.stringify({
         requestId: '11111111-1111-4111-8111-111111111111',
         binding,
-        expectedActiveAppVersionRef: '1163229200385',
+        expectedActiveAppVersionRef: PRODUCTION.activeVersionRef,
         deadlineMs: now + 60_000,
       }),
     });
@@ -401,7 +409,11 @@ test('receiver reuses a stored record only while it stays fresh for the refresh 
     assert.equal((await verify()).recordId, '33333333-3333-4333-8333-333333333333');
     assert.equal(collections, 1);
     // Asked about this binding's record for the reviewed release, `RELEASE_REFRESH_LEAD_MS` ahead.
-    assert.deepEqual(asked[0], { now: now + RELEASE_REFRESH_LEAD_MS, ref: '1163229200385', scope: binding });
+    assert.deepEqual(asked[0], {
+      now: now + RELEASE_REFRESH_LEAD_MS,
+      ref: PRODUCTION.activeVersionRef,
+      scope: binding,
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -418,7 +430,7 @@ test('collector transport awaits preparation beyond observation TTL within the a
   const binding = {
     shopId: 'synthetic-tenant',
     installationGeneration: '1',
-    appClientId: '1443cf6d03d39edae7c101a943c5c684',
+    appClientId: PRODUCTION.app.appClientId,
     authorizationGeneration: '22222222-2222-4222-8222-222222222222',
     authorizationEpoch: 0,
     externalInstallationId: 'gid://shopify/AppInstallation/321',
@@ -437,6 +449,7 @@ test('collector transport awaits preparation beyond observation TTL within the a
   });
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date('2026-10-12T12:00:00Z') });
   const server = createReleaseVerificationServer({
+    profileName: PRODUCTION.name,
     readBinding: async () => binding,
     records: { read: async () => null },
     async collect(input) {
@@ -454,10 +467,10 @@ test('collector transport awaits preparation beyond observation TTL within the a
   });
   await new Promise<void>((resolve) => server.listen(socket, resolve));
   try {
-    const result = createReleaseVerificationClient(socket).collect({
+    const result = createReleaseVerificationClient(socket, PRODUCTION.activeVersionRef).collect({
       requestId: '11111111-1111-4111-8111-111111111111',
       binding,
-      expectedActiveAppVersionRef: '1163229200385',
+      expectedActiveAppVersionRef: PRODUCTION.activeVersionRef,
       deadlineMs: Date.now() + 90_000,
     });
     const settled = result.then(

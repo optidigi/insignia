@@ -8,11 +8,8 @@ import { SigningKeyLifecycle } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import type { PublicationTimingDiagnostic } from '@insignia/observability';
-import {
-  createShopifyAvailabilityHoldV3Port,
-  PublicationAdminError,
-  resolveRuntimeReleaseProfile,
-} from '@insignia/shopify';
+import { createShopifyAvailabilityHoldV3Port, PublicationAdminError } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../../scripts/release/profile-fixture.mts';
 import { adminAuthorityExpiry } from '../../../src/server/admin/auth.ts';
 import type { AdminActor } from '../../../src/server/admin/contracts.ts';
 import { handleAdminRequest } from '../../../src/server/admin/http.ts';
@@ -151,10 +148,11 @@ export function releaseModel(config: ReleaseModel) {
     authorizationEpoch: 0,
     externalInstallationId: 'gid://shopify/AppInstallation/1',
   };
-  const activeVersionRef = resolveRuntimeReleaseProfile().activeVersionRef;
+  const activeVersionRef = PRODUCTION.activeVersionRef;
   const collecting = new Map<string, Promise<string | null>>();
   const reader = (refreshAhead: boolean) =>
     createDemandDrivenReleaseReader({
+      releaseProfile: PRODUCTION.name,
       // As production.ts: the refresh reads 13 s ahead (asks at 17 s of age); a step reuses only a record that outlasts its writes.
       records: refreshAhead
         ? {
@@ -195,7 +193,7 @@ export function releaseModel(config: ReleaseModel) {
   return {
     stats,
     clock,
-    /** A publication step's release check, as production.ts `verifyPublicationRelease`. */
+    /** A publication step's release check, as `verify` in publication-authority.ts. */
     async verify() {
       const started = clock();
       const collected = stats.synchronous;
@@ -211,7 +209,7 @@ export function releaseModel(config: ReleaseModel) {
         stats.collectedBy.push(stats.synchronous - collected);
       }
     },
-    /** The release part of production.ts `publicationAuthorityFresh`, on the step's own evidence. */
+    /** `mayWrite` in publication-authority.ts, on the step's own evidence. */
     fresh() {
       const at = clock();
       const observed = Date.parse(verified?.record.attestation.observedAt ?? '');
@@ -566,7 +564,7 @@ export async function firstPublication(
     canRead: true,
     canEdit: true,
   };
-  // The session part of production.ts's publicationAuthorityFresh, checked before every write.
+  // The session part of the write gate (`actor.expiresAtMs`), checked before every write.
   const authorityFresh = () => actor.expiresAtMs > Date.now() && (release?.fresh() ?? true);
   const catalog = {
     get: async (_actor: unknown, gid: string) => {

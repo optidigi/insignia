@@ -24,7 +24,10 @@ import type { Database } from '../src/client/database.js';
 import type { DurableCore } from '../src/durable-core.js';
 import { createDurableCore } from '../src/index.js';
 import { CONFIG_DRAFT_STORAGE_VERSION } from '../src/repositories/config.js';
-import type { ProductionPublicationRemote } from '../src/repositories/production-publication.js';
+import {
+  type ProductionPublicationRemote,
+  PublicationAnchorConflictError,
+} from '../src/repositories/production-publication.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { openTestDatabase } from './support/postgres.js';
 
@@ -1956,9 +1959,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
           .abandonment({ mode, abandonAfterMs: 600_000, releaseWaitFlagMs: 86_400_000, claimStaleMs: 120_000 })
           .runPass({ shopIds: [f.identity.shopId] });
       expect(await pass('restore')).toMatchObject({ flagged: 0 });
+      const reinstall = () => core.transactions.run((tx) => core.tenants.startInstallation(tx, f.identity.shopId));
       await deactivate(f);
       expect(await pass('restore')).toMatchObject({ flagged: 0 });
-      await core.transactions.run((tx) => core.tenants.startInstallation(tx, f.identity.shopId));
+      // Uninstalled again before a pass: an operator could not resolve it yet.
+      await reinstall();
+      await deactivate(f);
+      expect(await pass('restore')).toMatchObject({ flagged: 0 });
+      await reinstall();
       const before = {
         writes: [...f.providerWrites],
         reads: f.availabilityReads,
@@ -3827,6 +3835,51 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       'command_key_used',
     );
   });
+
+  it.each([
+    ['public_config', 1, true],
+    ['registration', 2, false],
+  ] as const)(
+    '#1161 D: resolve keeps the phase of a hold whose %s write conflicted; the next publish judges the fields again',
+    async (field, reads, nextPrepares) => {
+      const f = await fixture('required', 'ACTIVE');
+      const advance = () =>
+        f.restart().publications.advance(f.identity.shopId, f.identity.configId, f.identity.operationId);
+      await f.prepareHold();
+      for (let i = 1; i < reads; i++) await advance();
+      // Someone else wrote this field after prepare.
+      const value = field === 'registration' ? `${'d'.repeat(32)}:9:ready` : '{}';
+      f.cells.set(field, {
+        ownerId: field === 'registration' ? 'gid://shopify/Product/42' : `gid://shopify/Shop/${f.scope.shopifyShopId}`,
+        namespace: 'app--101',
+        key: fieldKeys[field],
+        type: field === 'registration' ? 'single_line_text_field' : 'json',
+        value,
+        compareDigest: createHash('sha256').update(value).digest('hex'),
+      });
+      expect((await advance()).kind).toBe('CONFLICT');
+      expect(await f.abandonment().runPass({ shopIds: [f.identity.shopId] })).toMatchObject({ flagged: 1 });
+      const remoteWrites = f.remoteWrites;
+      await expect(f.operator().resolve({ ...f.identity, commandKey: 'c-1' })).rejects.toThrow(
+        'operator hold retained',
+      );
+      f.providerProductStatus = 'ACTIVE';
+      expect((await f.operator().resolve({ ...f.identity, commandKey: 'c-1' })).kind).toBe('RESOLVED');
+      expect(await progressPhase(f)).toBe('conflict');
+      expect(await operationRow(f)).toMatchObject({ status: 'failed', failure_class: 'availability-resolved' });
+      expect(await core.configs.getAvailabilityRecovery(f.identity.shopId, f.identity.configId)).toBeNull();
+      expect(f.providerWrites).toEqual(['DRAFT']);
+      expect(f.remoteWrites).toBe(remoteWrites);
+      expect(await advanceBoth(f)).toEqual(['OPERATOR_HOLD', 'OPERATOR_HOLD']);
+      const next = randomUUID();
+      await f.createRevision(next, 'required');
+      const prepared = f
+        .restart()
+        .publications.prepare({ ...f.identity, operationId: next, revisionId: next, mode: 'required' });
+      if (nextPrepares) await expect(prepared).resolves.toMatchObject({ phase: 'prepared' });
+      else await expect(prepared).rejects.toBeInstanceOf(PublicationAnchorConflictError);
+    },
+  );
 
   it('#466 A: the command runs as its own LOGIN identity with only the granted privileges', async () => {
     const f = await fixture('required', 'ACTIVE');

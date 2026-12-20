@@ -28,8 +28,8 @@ async function main() {
     core: DurableCore | undefined,
     server: ReturnType<typeof createReleaseVerificationServer> | undefined;
   try {
-    assert.ok(process.argv.length <= 3);
     const profileName = process.argv[2];
+    assert.ok(profileName && process.argv.length === 3);
     const profile = releaseProfile(profileName);
     assertProfileAppIdentity(profile, process.env);
     // One secret-free timing line per collection: durations, journal counts and the closed outcome.

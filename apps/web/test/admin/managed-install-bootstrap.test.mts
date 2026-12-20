@@ -1,4 +1,5 @@
 import type { DurableCore } from '@insignia/database';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import type { AdminServices } from '../../src/server/admin/contracts.js';
 import { builtHttp, builtProduction } from './support/built-runtime.mts';
 
@@ -204,6 +205,7 @@ async function fixture(run: (fixture: Fixture) => Promise<void>) {
         SHOPIFY_CLIENT_SECRET: secret,
         APP_URL: 'https://synthetic.example',
         INSIGNIA_SHOPIFY_APP_ID: '123',
+        INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
       },
       pool,
     );
@@ -538,7 +540,7 @@ test(
 );
 
 test('readiness collection fingerprints match the reviewed Function query artifacts', async () => {
-  const source = await readFile(new URL('../../src/server/admin/production.ts', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../../src/server/admin/store-function-setup.ts', import.meta.url), 'utf8');
   for (const path of [
     'extensions/insignia-cart-transform/src/cart_transform_run.graphql',
     'extensions/insignia-cart-validation/src/cart_validations_generate_run.graphql',
