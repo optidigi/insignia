@@ -81,6 +81,52 @@ test('retention loss stays recent history and never becomes an invented merchant
   );
 });
 
+test('Home names an order by the title its product was published with when the list has no line titles', async () => {
+  const { homeOrdersFromResponse } = await import('../../src/shared/merchant-home-source.ts');
+  const { createRichPurchasePreviewFixtures } = await import(
+    '../../examples/admin/support/purchase-preview-fixtures.mts'
+  );
+  const { PurchaseListViewSchema } = await import('../../src/shared/purchase-presentation.ts');
+  const list = PurchaseListViewSchema.parse(createRichPurchasePreviewFixtures()['/api/purchases/v1']);
+  const order = list.items.find((item) => item.groups.length > 0);
+  const group = order?.groups[0];
+  const line = order?.lines.find((item) => item.productId === group?.productId);
+  if (!order || !group || !line) throw new Error('Expected a fixture order with a design');
+  const presentation = (title: string) => ({
+    version: 'm5-presentation-v1' as const,
+    labels: {},
+    selectedSetup: {
+      version: 'selected-product-setup-v1' as const,
+      product: { id: group.productId, title, images: [], views: [], methods: [] },
+      methodBindings: {},
+    },
+  });
+  const titles = (change: Partial<typeof order>, title: string | null = null) =>
+    homeOrdersFromResponse({ ...list, items: [{ ...order, lines: [{ ...line, title }], ...change }] }).items[0]
+      ?.productTitles;
+  const named = [{ ...group, presentation: presentation('Organic cotton T-shirt') }];
+  assert.deepEqual(titles({ groups: named }), ['Organic cotton T-shirt']);
+  assert.deepEqual(titles({ groups: named }, 'Shopify title'), ['Shopify title']);
+  assert.deepEqual(
+    titles({
+      groups: named,
+      lines: [
+        { ...line, title: null },
+        { ...line, title: null, productId: 'other' },
+      ],
+    }),
+    ['Organic cotton T-shirt', null],
+    'a product without a stored design never borrows another product title',
+  );
+  for (const groups of [
+    [],
+    [{ ...group, presentation: null }],
+    [{ ...group, presentation: { version: 'm5-presentation-v1' as const, labels: {} } }],
+    [{ ...group, presentation: presentation(' ') }],
+  ])
+    assert.deepEqual(titles({ groups }), [null], 'erased or missing data keeps the generic name');
+});
+
 test('Home uses exact whole-store aggregates and cannot present unavailable evidence as zero', async () => {
   const { homeStatisticsFromAggregate } = await import('../../src/shared/merchant-home-source.ts');
   const value = {

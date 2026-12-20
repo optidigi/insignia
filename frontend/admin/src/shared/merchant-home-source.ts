@@ -87,7 +87,9 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
             group.placements.length > 0 && group.placements.every((p) => p.currentAssetId && p.currentExpiresAt),
         );
       const itemCount = exactItemCount(order.lines);
-      const productTitles = [...new Set(order.lines.map((line) => line.title ?? null))];
+      const productTitles = [
+        ...new Set(order.lines.map((line) => line.title ?? publishedTitle(order, line.productId))),
+      ];
       const orderNumber = order.orderId.split('/').at(-1) || order.orderId;
       return {
         id: order.purchaseId,
@@ -108,6 +110,15 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
       };
     }),
   };
+}
+
+/** The list has no Shopify line titles, but each design keeps the product title it was published with. */
+function publishedTitle(
+  order: z.infer<typeof PurchaseListViewSchema>['items'][number],
+  productId: string,
+): string | null {
+  const group = order.groups.find((item) => item.productId === productId);
+  return group?.presentation?.selectedSetup?.product.title.trim() || null;
 }
 
 function exactItemCount(lines: readonly { quantity: number }[]): bigint {
