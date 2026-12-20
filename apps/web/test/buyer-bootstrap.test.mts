@@ -2,9 +2,9 @@ type Dependencies = NonNullable<Parameters<typeof createBuyerBootstrap>[1]>;
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PRODUCTION, STAGING } from '../../../scripts/release/profile-fixture.mts';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
 import { proposalDiagnostics, proposalTiming } from '../src/server/buyer/diagnostics.ts';
-import { STAGING_5_EUR_RELEASE } from '../src/server/buyer/lean-primary-market.ts';
 import { createProductionBuyerServices } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
 import { buyerFixture, coreFixture, releaseEvidenceFixture, required } from './http-fixtures.mts';
@@ -18,6 +18,7 @@ function environment() {
     APP_URL: 'https://app.invalid',
     ARTWORK_PROXY_PATH_PREFIX: '/apps/insignia',
     INSIGNIA_SHOPIFY_APP_ID: '7',
+    INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
     INSIGNIA_CREDENTIAL_KEY_ID: 'synthetic',
     INSIGNIA_CREDENTIAL_KEY_BASE64: Buffer.alloc(32, 1).toString('base64'),
     INSIGNIA_PARTNER_ORGANIZATION_ID: '9',
@@ -167,7 +168,7 @@ test('enabled bootstrap binds existing credential lifecycle and immutable truste
   assert.equal(await composition.artifactPorts.trustedEvidence.read(scope), null);
   assert.equal(value.readers.length, 4, 'Each missing lookup rechecks evidence before requesting collection');
   for (const reader of value.readers) {
-    assert.equal(reader.expectedActiveAppVersionRef, '1163229200385');
+    assert.equal(reader.expectedActiveAppVersionRef, PRODUCTION.activeVersionRef);
     assert.equal(reader.scope.shopId, scope.shopId);
     assert.equal(reader.scope.installationGeneration, scope.installationGeneration);
     assert.equal(reader.scope.appClientId, scope.appClientId);
@@ -218,37 +219,33 @@ test('bootstrap uses configured Partner transport and passes stored release evid
 
 test('M8 buyer bootstrap reads the selected release without enabling buyer mode or trusting arbitrary version text', async () => {
   const controls = seam();
-  const env = { ...environment(), INSIGNIA_RELEASE_PROFILE: 'm8-read-orders-617057f' };
+  const env = { ...environment(), INSIGNIA_RELEASE_PROFILE: STAGING.name };
   assert.equal(await createBuyerBootstrap(env, controls.dependencies), controls.services);
   const input = required(controls.getComposition());
   const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
   assert.equal(await input.artifactPorts.expectedBuild.read(scope), null);
-  assert.equal(required(controls.readers.at(-1)).expectedActiveAppVersionRef, '1165513097217');
+  assert.equal(required(controls.readers.at(-1)).expectedActiveAppVersionRef, STAGING.activeVersionRef);
   await input.core.close();
   const denied = seam();
   assert.equal(
-    await createBuyerBootstrap({ ...environment(), INSIGNIA_RELEASE_PROFILE: '1165513097217' }, denied.dependencies),
+    await createBuyerBootstrap(
+      { ...environment(), INSIGNIA_RELEASE_PROFILE: STAGING.activeVersionRef },
+      denied.dependencies,
+    ),
     undefined,
   );
   assert.equal(denied.stats().allocated, 0);
 });
 
-test('malformed EUR configuration keeps buyer bootstrap available on Staging 5 only', async () => {
-  for (const release of [STAGING_5_EUR_RELEASE.name, 'staging-insignia-staging-4', undefined]) {
+test('a malformed EUR value or a missing release profile keeps the buyer services unavailable', async () => {
+  for (const change of [
+    { INSIGNIA_EUR_NL_QUALIFICATION: '{' },
+    { INSIGNIA_RELEASE_PROFILE: undefined },
+    { INSIGNIA_RELEASE_PROFILE: '' },
+  ]) {
     const { dependencies } = seam();
-    let core: Parameters<typeof createProductionBuyerServices>[0]['core'] | undefined;
-    dependencies.createServices = (input) => {
-      core = input.core;
-      return createProductionBuyerServices(input);
-    };
-    const env = {
-      ...environment(),
-      INSIGNIA_RELEASE_PROFILE: release,
-      INSIGNIA_EUR_NL_QUALIFICATION: '{',
-    };
-    const services = await createBuyerBootstrap(env, dependencies);
-    assert.equal(Boolean(services), release === STAGING_5_EUR_RELEASE.name);
-    if (services) await required(core).close();
+    dependencies.createServices = createProductionBuyerServices;
+    assert.equal(await createBuyerBootstrap({ ...environment(), ...change }, dependencies), undefined);
   }
 });
 
@@ -257,8 +254,8 @@ test('buyer release reads recover expired evidence through one independent colle
   const now = new Date('2026-10-13T22:00:05.000Z');
   value.dependencies.clock = () => now;
   const source = releaseEvidenceFixture('2026-10-13T22:00:00.000Z', '2026-10-13T22:00:30.000Z');
-  const expectedBuild = { ...source.expectedBuild, appVersionRef: '1165513097217' };
-  const attestation = { ...source.record.attestation, appVersionRef: '1165513097217' };
+  const expectedBuild = { ...source.expectedBuild, appVersionRef: STAGING.activeVersionRef };
+  const attestation = { ...source.record.attestation, appVersionRef: STAGING.activeVersionRef };
   const recordId = '22222222-2222-4222-8222-222222222222';
   let appended = false,
     collections = 0;
@@ -269,7 +266,7 @@ test('buyer release reads recover expired evidence through one independent colle
   value.dependencies.releaseCollector = {
     async collect(request) {
       collections++;
-      assert.equal(request.expectedActiveAppVersionRef, '1165513097217');
+      assert.equal(request.expectedActiveAppVersionRef, STAGING.activeVersionRef);
       assert.equal(request.binding.externalInstallationId, 'gid://shopify/AppInstallation/12');
       assert.deepEqual(Object.keys(request).sort(), [
         'binding',
@@ -283,10 +280,7 @@ test('buyer release reads recover expired evidence through one independent colle
       return { requestId: request.requestId, state: 'COMPLETE', recordId };
     },
   };
-  await createBuyerBootstrap(
-    { ...environment(), INSIGNIA_RELEASE_PROFILE: 'm8-read-orders-617057f' },
-    value.dependencies,
-  );
+  await createBuyerBootstrap({ ...environment(), INSIGNIA_RELEASE_PROFILE: STAGING.name }, value.dependencies);
   const ports = required(value.getComposition()).artifactPorts;
   const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
   const result = await Promise.all([ports.expectedBuild.read(scope), ports.trustedEvidence.read(scope)]);

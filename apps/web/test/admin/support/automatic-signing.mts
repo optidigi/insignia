@@ -1,3 +1,4 @@
+import { PRODUCTION } from '../../../../../scripts/release/profile-fixture.mts';
 import type { AdminActor } from '../../../src/server/admin/contracts.ts';
 import { createAutomaticSigningProvision, NON_EXPIRING_LAST_DAY } from '../../../src/server/admin/signing-automatic.ts';
 
@@ -19,6 +20,7 @@ export function automaticSigning(rows: SigningKeyRow[], tenantShopId: AdminActor
     throw new Error('Synthetic provisioning stops here');
   };
   const signing = createAutomaticSigningProvision({
+    releaseProfile: PRODUCTION.name,
     now: () => new Date(),
     app: { localDay: () => ({ ordinal: SIGNING_DAY }) },
     core: {

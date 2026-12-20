@@ -7,6 +7,7 @@ const sourceRoot = new URL("../src/", import.meta.url);
 const catalogRoot = new URL("../../localization/src/catalogs/en/", import.meta.url);
 const sourceFiles = [
   "admin-preview.tsx",
+  "artwork-dialog.tsx",
   "color-picker.tsx",
   "compact-fields.tsx",
   "customer-locale.ts",

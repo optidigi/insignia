@@ -11,11 +11,7 @@ import {
   overrideProductPrice,
   reviewProductMethod,
 } from '../../src/islands/selected-product-bindings.ts';
-import {
-  commitPlacementDraftChange,
-  createPlacementHistory,
-  undoPlacementHistory,
-} from '../../src/placement/placement-history.mts';
+import { createPlacementDraft, placementDraftReducer } from '../../src/placement/placement-draft.mts';
 
 const methodId = '11111111-1111-4111-8111-111111111111';
 const product = placementProductSchema.parse({ id: '111', title: 'T-shirt', images: [], views: [], methods: [] });
@@ -65,10 +61,10 @@ test('equal-valued explicit price overrides survive undo with their provenance, 
   });
   const initial = { product, bindings: { [methodId]: binding } };
   const next = { product, bindings: overrideProductPrice(initial.bindings, 'chest', 'small', methodId, '3.50') };
-  const history = createPlacementHistory<typeof initial>();
-  assert.equal(commitPlacementDraftChange(history, initial, next), true);
+  const edited = placementDraftReducer(createPlacementDraft(initial), { type: 'edited', next });
+  assert.equal(edited.current, next, 'A changed origin alone is a change');
   assert.equal(next.bindings[methodId]?.prices['["chest","small"]']?.source, 'product');
-  assert.deepEqual(undoPlacementHistory(history, next).state, initial);
+  assert.deepEqual(placementDraftReducer(edited, { type: 'undone' }).current, initial);
   const pending = {
     ...binding,
     review: { reason: 'deleted' as const, catalogVersion: '2', decision: 'pending' as const },
@@ -147,11 +143,14 @@ test('every library method is offered on every product, whatever its legacy assi
 });
 
 test('an edit that returns to its starting value leaves no undo step, so undo reaches the change before it', () => {
-  const history = createPlacementHistory<{ scale: string }>();
-  const change = (from: string, to: string, group: string) =>
-    assert.equal(commitPlacementDraftChange(history, { scale: from }, { scale: to }, group), true);
-  change('50', '43.21', 'field:1');
-  change('43.21', '60', 'field:2');
-  change('60', '43.21', 'field:2');
-  assert.deepEqual(undoPlacementHistory(history, { scale: '43.21' }).state, { scale: '50' });
+  let draft = createPlacementDraft({ scale: '50' });
+  for (const [scale, step] of [
+    ['43.21', 1],
+    ['60', 2],
+    ['43.21', 2],
+  ] as const) {
+    draft = placementDraftReducer(draft, { type: 'edited', next: { scale }, step });
+    assert.equal(draft.current.scale, scale);
+  }
+  assert.deepEqual(placementDraftReducer(draft, { type: 'undone' }).current, { scale: '50' });
 });

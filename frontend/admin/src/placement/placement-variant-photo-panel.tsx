@@ -2,6 +2,7 @@ import type { AdminTranslator } from '@insignia/ui-localization/admin';
 /** Shared selected image assignment controls, embedded in the existing view settings. */
 import { useEffect, useId, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import type { PhotoLoads } from './placement-photo-load.mts';
 import {
   filterVariantPhotoGroups,
   getRegroupedVariantPhotoGroupKey,
@@ -102,9 +103,7 @@ type VariantPhotoPanelProps = {
   onChooseImage(groupKeys: string[]): void;
   onReviewAlignment?(groupKey: string): void;
   onImageStatus?(url: string, failed: boolean): void;
-  failedImageUrls: readonly string[];
-  pendingImageUrls: readonly string[];
-  imageRetryRevisions: Readonly<Record<string, number>>;
+  imageLoads: PhotoLoads;
   onRetryImage(url: string): void;
 };
 
@@ -117,9 +116,7 @@ export default function PlacementVariantPhotoPanel({
   onChooseImage,
   onReviewAlignment,
   onImageStatus,
-  failedImageUrls,
-  pendingImageUrls,
-  imageRetryRevisions,
+  imageLoads,
   onRetryImage,
 }: VariantPhotoPanelProps) {
   const { t: translateUi, formatLocale } = useAdminLocale();
@@ -379,8 +376,9 @@ export default function PlacementVariantPhotoPanel({
             {visibleGroups.map((group) => {
               const resolved = resolveVariantPhotoView(product, viewId, group.key);
               const imageUrl = resolved.status === 'ready' ? resolved.view.imageUrl : '';
-              const pending = !!imageUrl && pendingImageUrls.includes(imageUrl);
-              const failed = imageUrl && failedImageUrls.includes(imageUrl) && !pending;
+              const load = imageLoads[imageUrl];
+              const pending = load?.status === 'retrying';
+              const failed = load?.status === 'failed';
               return (
                 <div
                   class={`variant-photo-panel__row${activeGroupKey === group.key ? ' is-previewing' : ''}`}
@@ -412,7 +410,7 @@ export default function PlacementVariantPhotoPanel({
                       <span class="variant-photo-panel__thumbnail">
                         {imageUrl && !failed ? (
                           <img
-                            key={`${imageUrl}:${imageRetryRevisions[imageUrl] ?? 0}`}
+                            key={`${imageUrl}:${load?.retries ?? 0}`}
                             src={imageUrl}
                             alt=""
                             width="40"

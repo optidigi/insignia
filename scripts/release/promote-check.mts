@@ -16,7 +16,6 @@ import tar from 'tar-stream';
 import { parseEurQualification } from '../../apps/web/src/server/buyer/lean-primary-market.ts';
 import { QUEUE_SCHEMA_VERSION } from '../../apps/worker/src/queue-contract.ts';
 import { resolveRuntimeReleaseProfile, SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
-import { releaseProfileNames } from './profiles.mts';
 
 /** The six images `images.yml` publishes per commit as `sha-<commit>`. */
 export const IMAGES = ['web', 'worker', 'verifier', 'heartbeat', 'inspector-host', 'site'] as const;
@@ -108,8 +107,7 @@ export function checkPromotion(input: {
 
   let profile: ReturnType<typeof resolveRuntimeReleaseProfile> | undefined;
   try {
-    if (releaseProfileNames().includes(input.releaseProfile))
-      profile = resolveRuntimeReleaseProfile(input.releaseProfile);
+    profile = resolveRuntimeReleaseProfile(input.releaseProfile);
   } catch {}
   if (!profile)
     checks.push({
@@ -161,10 +159,7 @@ function eurCheck(raw: string, profile: ReturnType<typeof resolveRuntimeReleaseP
   } catch {
     return { label, ok: false, details: ['not a valid EUR qualification value (web would refuse to start)'] };
   }
-  if (!record)
-    return raw === ''
-      ? { label, ok: true, details: ['empty: EUR is disabled'] }
-      : { label, ok: false, details: ['EUR qualification has not been admitted (web would keep EUR disabled)'] };
+  if (!record) return { label, ok: true, details: ['empty: EUR is disabled'] };
   if (!profile) return { label, ok: false, details: ['no reviewed release profile to compare with'] };
   const details = [
     ...(record.activeVersionRef === profile.activeVersionRef

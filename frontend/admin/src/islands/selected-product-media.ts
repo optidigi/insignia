@@ -6,6 +6,7 @@ import {
 } from '@insignia/contracts';
 import { z } from 'zod';
 import { authenticatedJson } from '../shared/admin-request.ts';
+import { productNumber } from '../shared/product-number.ts';
 import { StoredPreviewUnreadableError } from '../shared/stored-preview-error.ts';
 
 const descriptorSchema = z.object({
@@ -24,7 +25,7 @@ export function createSelectedProductMedia(
 ) {
   const request = options.request ?? authenticatedJson;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const number = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
+  const number = productNumber(productId);
   if (!number || !/^[a-f0-9]{64}$/.test(authority)) throw new Error('Invalid product authority');
   const lifetime = new AbortController();
   const active = () => lifetime.signal.throwIfAborted();

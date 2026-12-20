@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MerchantDraftSchema } from '@insignia/contracts';
+import type { Route } from 'playwright';
 import { required } from './support/fixtures.mts';
 import { draft, fixture, hostSave, imageUrl } from './support/selected-browser.mts';
 
@@ -21,7 +22,13 @@ const redImage = {
 const redAssignment = { groupKey: JSON.stringify([['colour', 'Red']]), viewId: 'front', imageId: redImage.id };
 const combinations = ['Navy', 'Red'].flatMap((colour) => ['M', 'L'].map((size) => ({ colour, size })));
 
-async function openGroupedByColour(t: Parameters<typeof fixture>[0]) {
+const showRedImage = (route: Route) =>
+  route.fulfill({ path: photoPath, headers: { 'Access-Control-Allow-Origin': '*' } });
+
+async function openGroupedByColour(
+  t: Parameters<typeof fixture>[0],
+  red: { image?: typeof showRedImage; needsAlignmentReview?: boolean } = {},
+) {
   const initialDraft = structuredClone(draft);
   const setup = required(initialDraft.selectedSetup);
   setup.product.images = [...setup.product.images, redImage];
@@ -36,12 +43,13 @@ async function openGroupedByColour(t: Parameters<typeof fixture>[0]) {
       optionValues: { colour, size },
     })),
     groupingOptionIds: ['colour'],
-    assignments: [{ groupKey: JSON.stringify([['colour', 'Navy']]), viewId: 'front', useShared: true }, redAssignment],
+    assignments: [
+      { groupKey: JSON.stringify([['colour', 'Navy']]), viewId: 'front', useShared: true },
+      red.needsAlignmentReview ? { ...redAssignment, needsAlignmentReview: true } : redAssignment,
+    ],
   };
   const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(initialDraft) });
-  await f.page.route(redImage.url, (route) =>
-    route.fulfill({ path: photoPath, headers: { 'Access-Control-Allow-Origin': '*' } }),
-  );
+  await f.page.route(redImage.url, red.image ?? showRedImage);
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const view = f.view();
@@ -174,5 +182,91 @@ test('"Use and next" assigns an image and moves to the next group without one; "
   assert.deepEqual(
     ['M', 'L'].map((size) => photos().assignments.find((item) => item.groupKey === groupKey(size))?.imageId),
     [redImage.id, 'product_111'],
+  );
+});
+
+test('a colour image that does not load holds publishing until a retry loads it', { timeout: 45000 }, async (t) => {
+  let answer: (route: Route) => unknown = (route) => route.abort('failed');
+  let requests = 0;
+  const { f, panel } = await openGroupedByColour(t, {
+    image: async (route) => {
+      requests++;
+      await answer(route);
+    },
+  });
+  const row = panel.locator('[data-photo-group-key]').filter({ hasText: 'Red' });
+  const retry = row.getByRole('button', { name: 'Retry Red image', exact: true });
+  const publish = f.page.locator('s-button[slot="primary-action"]').filter({ hasText: /^Publish$/ });
+  /** What the publish review says about the image. */
+  async function review(heading: string) {
+    await publish.evaluate((button: HTMLElement) => button.click());
+    const modal = f.page.locator(`s-modal[heading="${heading}"]`);
+    await modal.waitFor();
+    const text = await modal.innerText();
+    await modal
+      .getByRole('button', { name: /^(Close|Cancel)$/ })
+      .first()
+      .click();
+    await modal.waitFor({ state: 'detached' });
+    return text;
+  }
+  await row.getByText('Image unavailable', { exact: true }).waitFor();
+  assert.equal(await panel.getByRole('button', { name: 'Retry Navy image', exact: true }).count(), 0);
+  assert.match(await review('Finish setup before publishing'), /Choose a working image for Red · Front\./);
+  assert.equal(requests, 1);
+
+  // A retry that fails again can be tried again.
+  await retry.click();
+  await row.getByText('Image unavailable', { exact: true }).waitFor();
+  while (requests < 2) await f.page.waitForTimeout(20);
+
+  let release: () => void = () => {};
+  answer = async (route) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await showRedImage(route);
+  };
+  await retry.click();
+  await row.getByText('Loading image…', { exact: true }).waitFor();
+  assert.match(await review('Finish setup before publishing'), /Wait for Red · Front to load\./);
+  while (requests < 3) await f.page.waitForTimeout(20);
+  release();
+  await retry.waitFor({ state: 'detached' });
+  assert.equal(await row.getByText(/Image unavailable|Loading image/).count(), 0);
+  await review('Publish setup');
+  assert.equal(requests, 3, 'One request per try');
+});
+
+test('Confirm alignment waits until the image is shown and then has focus', { timeout: 45000 }, async (t) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { f, panel, photos, save } = await openGroupedByColour(t, {
+    needsAlignmentReview: true,
+    image: async (route) => {
+      await held;
+      await showRedImage(route);
+    },
+  });
+  await panel.getByRole('button', { name: 'Review alignment for Red', exact: true }).click();
+  const confirm = f.page.locator('[data-confirm-variant-alignment]');
+  await confirm.waitFor();
+  await f.page.waitForTimeout(300);
+  assert.equal(await confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
+  release();
+  await f.page.waitForFunction(
+    () => document.activeElement?.hasAttribute('data-confirm-variant-alignment') ?? false,
+    undefined,
+    { timeout: 10000 },
+  );
+  assert.equal(await confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), false);
+  await confirm.click();
+  await confirm.waitFor({ state: 'detached' });
+  await save(1);
+  assert.equal(
+    photos().assignments.find((item) => item.groupKey === redAssignment.groupKey)?.needsAlignmentReview,
+    false,
   );
 });

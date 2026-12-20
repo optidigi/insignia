@@ -2,8 +2,6 @@ export * from './active-subscription.js';
 export { ShopifyAdminUnavailableError, type ShopifyAdminUnavailableReason } from './admin-deadline.js';
 export * from './admin-online-identity.js';
 export * from './app-proxy.js';
-export * from './availability-hold.js';
-export * from './availability-hold-v2.js';
 export * from './availability-hold-v3.js';
 export * from './catalog.js';
 export * from './catalog-image.js';

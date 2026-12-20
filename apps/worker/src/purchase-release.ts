@@ -16,7 +16,7 @@ export function createPurchaseReleasePreparation(input: {
   };
   collector: ReleaseVerificationCollector;
   qualification?: NativePurchaseQualification | null;
-  releaseProfile?: RuntimeReleaseProfileName;
+  releaseProfile: RuntimeReleaseProfileName;
   clock?: () => Date;
 }) {
   const qualification = input.qualification === undefined ? nativePurchaseQualification : input.qualification;

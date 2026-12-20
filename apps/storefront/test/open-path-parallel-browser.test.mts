@@ -39,7 +39,7 @@ test('a cold click fetches the whole Designer open path in parallel instead of a
     const code = await readFile(join(directory, file), 'utf8');
     for (const [, imported] of code.matchAll(/^import[^;]*?["']\.\/(insignia-[^"']+\.js)["']/gm))
       assert.ok(
-        listed.includes(imported ?? '') || imported?.startsWith('insignia-buyer-session-'),
+        listed.includes(imported ?? '') || imported?.startsWith('insignia-cart-line-'),
         `${file} imports ${imported}, which is listed`,
       );
   }
@@ -50,7 +50,7 @@ test('a cold click fetches the whole Designer open path in parallel instead of a
       const name = path.slice('/cdn/'.length);
       try {
         const body = await readFile(join(directory, name));
-        if (!EAGER.has(name) && !name.startsWith('insignia-buyer-session-'))
+        if (!EAGER.has(name) && !name.startsWith('insignia-cart-line-'))
           await new Promise((resolve) => setTimeout(resolve, CHUNK_DELAY_MS));
         response.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
         response.setHeader('Access-Control-Allow-Origin', '*');

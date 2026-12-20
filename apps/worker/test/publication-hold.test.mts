@@ -173,5 +173,12 @@ test('a refusal or failure exits 1 with a bounded reason and never the error tex
   assert.deepEqual(failing.lines.at(-1)?.reasons, ['original_not_observed']);
   assert.equal(await failing.run(['inspect', ...base]), 1);
   assert.deepEqual(failing.lines.at(-1)?.reasons, ['error']);
+  const retired = harness({
+    resolve: async () => {
+      throw new Error('Recovery does not support this hold version');
+    },
+  });
+  assert.equal(await retired.run(['resolve', ...base, '--operation', 'op-1', '--command-key', 'k', '--confirm']), 1);
+  assert.deepEqual(retired.lines.at(-1)?.reasons, ['hold_version_unsupported']);
   assert.ok(!JSON.stringify(failing.lines).includes('secret'));
 });

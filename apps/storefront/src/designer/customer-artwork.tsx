@@ -56,8 +56,7 @@ function CustomerArtwork({ capability }: { capability: string }) {
   }, []);
   const configuration = view?.configurations[0];
   const mapped = useMemo(
-    () =>
-      configuration ? buildCustomerArtworkConfig(configuration, view?.currency ?? 'EUR', location.origin) : undefined,
+    () => (configuration ? buildCustomerArtworkConfig(configuration, view?.currency ?? 'EUR') : undefined),
     [configuration, view?.currency],
   );
   const ports = useMemo<DesignerPorts>(() => {

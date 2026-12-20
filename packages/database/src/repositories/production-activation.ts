@@ -5,7 +5,7 @@ import {
   availabilityV3OwnedHeld,
   createPublicationActivation,
   isAvailabilityV3,
-  type ProductAvailabilityHoldV3Port as ProductAvailabilityHoldPort,
+  type ProductAvailabilityHoldV3Port,
   sameAvailabilityV3,
   type TrustedAvailabilityRecoveryAuthorityPort,
 } from '@insignia/application';
@@ -27,7 +27,7 @@ export type ProductionActivationOptions = {
   appId: string;
   appClientId: string;
   remote: ProductionPublicationRemote;
-  availability: ProductAvailabilityHoldPort;
+  availability: ProductAvailabilityHoldV3Port;
   readiness: Omit<ActivationReadinessPort, 'observeProjection'>;
   now?: () => Date;
   maxObservationAgeMs: number;

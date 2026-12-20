@@ -5,7 +5,6 @@ import { hasControlCharacters, isCredentialText } from '@insignia/application';
 import { transientStatus } from './admin-deadline.js';
 import { PARTNER_HISTORY_QUERY, partnerHistoryVariables } from './partner-history-query.js';
 import { partnerInstant } from './partner-instant.js';
-import { PARTNER_RELATIONSHIP_QUERY } from './partner-relationship-query.js';
 /** Stays on 2026-07 while Admin requests use 2026-10 (spec §6.10): the §6.9 trial-to-cycle compatibility and
  * the `partner-2026-07:` usage-history cycle IDs are qualified at this version. Change only with requalification. */
 export const PARTNER_API_VERSION = '2026-07' as const;
@@ -456,12 +455,9 @@ export function createPartnerGraphqlTransport(config: {
   const fetchImpl = config.fetchImpl ?? fetch;
   return {
     async query(input) {
-      const historyVariables =
-        input.query === PARTNER_HISTORY_QUERY || input.query === PARTNER_RELATIONSHIP_QUERY
-          ? partnerHistoryVariables(input.variables)
-          : null;
+      const historyVariables = input.query === PARTNER_HISTORY_QUERY ? partnerHistoryVariables(input.variables) : null;
       if (
-        input.query === PARTNER_HISTORY_QUERY || input.query === PARTNER_RELATIONSHIP_QUERY
+        input.query === PARTNER_HISTORY_QUERY
           ? !historyVariables
           : input.query !== ACTIVE_SUBSCRIPTION_QUERY ||
             !/^gid:\/\/shopify\/App\/[0-9]+$/.test(input.variables.appId) ||

@@ -1,3 +1,5 @@
+import { isCustomized, LEGACY_QUOTE, LINE, PREFIX_CHARS } from './cart-line.ts';
+
 /** Ajax is a non-transactional transport. Only Shopify Functions authorize purchase. */
 export type CartBucket = { variantId: string; quantity: number; properties: Record<string, string> };
 export type CartProperty = string | boolean | number | null;
@@ -34,17 +36,6 @@ export type CartApplication = {
   undone?: 'stock' | 'unconfirmed';
   detail?: string;
 };
-/** Per-line v3 authorization (layout owner: packages/cart-authorization/src/line-v3.ts). */
-const LINE = '_insignia_line_v3';
-/** Shared signed header + signature: the first 236 characters of every line carrier of one set. */
-const PREFIX_CHARS = 236;
-/** Historical v2 carriers. Never written any more; an apply replaces leftover lines and clears the attribute. */
-const LEGACY_QUOTE = '_insignia_quote_v2';
-const LEGACY_MEMBER = '_insignia_member_v2';
-const owned = (line: { properties: Record<string, unknown> }) =>
-  Object.hasOwn(line.properties, LINE) ||
-  Object.hasOwn(line.properties, LEGACY_QUOTE) ||
-  Object.hasOwn(line.properties, LEGACY_MEMBER);
 const prefixOf = (carrier: unknown) => (typeof carrier === 'string' ? carrier.slice(0, PREFIX_CHARS) : '');
 const stableProperties = <T>(properties: Record<string, T>): Record<string, T> =>
   Object.fromEntries(Object.entries(properties).sort(([a], [b]) => a.localeCompare(b)));
@@ -130,8 +121,8 @@ function snapshot(value: unknown): CartSnapshot {
   if (attributes[LEGACY_QUOTE] === '') delete attributes[LEGACY_QUOTE];
   return {
     items,
-    customized: items.filter(owned),
-    ordinary: items.filter((item) => !owned(item)),
+    customized: items.filter(isCustomized),
+    ordinary: items.filter((item) => !isCustomized(item)),
     currency,
     attributes,
     fingerprint: JSON.stringify([currency, normalized(items, true), attributes]),

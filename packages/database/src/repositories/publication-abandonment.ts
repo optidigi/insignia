@@ -4,7 +4,6 @@ import {
   type AbandonmentFlagReason,
   type AbandonmentObservation,
   type ActivationStateKind,
-  type AnyAvailabilityHold,
   AvailabilityProviderUnavailableError,
   type AvailabilityRestorationReceiptV3,
   type AvailabilityScope,
@@ -13,10 +12,9 @@ import {
   activationDigest,
   CREDENTIAL_MARGIN_MS,
   decideAbandonment,
-  isAvailabilityV3,
   type ProductAvailabilityHoldV3Port,
-  type ProductAvailabilitySnapshotV3,
   restorationClaimStale,
+  type StoredAvailabilityHold,
   settleAbandonmentReceipt,
 } from '@insignia/application';
 import { type Kysely, sql, type Transaction } from 'kysely';
@@ -58,7 +56,7 @@ const ABANDONMENT_PASS_LIMITS = { claims: 2, finalizes: 10, flags: 10, budgetMs:
 type Identity = { shopId: string; configId: string; operationId: string };
 type Locked = Identity & {
   kind: ActivationStateKind;
-  hold: AnyAvailabilityHold | null;
+  hold: StoredAvailabilityHold | null;
   evidenceDigest: string | null;
   resolutionDigest: string | null;
   activationUpdatedAt: Date;
@@ -102,7 +100,7 @@ async function lockSix(tx: Transaction<Database>, id: Identity): Promise<Locked 
     WHERE shop_id=${id.shopId} AND config_id=${id.configId} AND operation_id=${id.operationId} FOR UPDATE`.execute(tx);
   const activation = await sql<{
     kind: ActivationStateKind;
-    hold: AnyAvailabilityHold | null;
+    hold: StoredAvailabilityHold | null;
     evidence_digest: string | null;
     resolution_digest: string | null;
     updated_at: Date;
@@ -142,7 +140,7 @@ async function setKind(
   tx: Transaction<Database>,
   id: Identity,
   kind: ActivationStateKind,
-  hold?: AnyAvailabilityHold,
+  hold?: StoredAvailabilityHold,
   reasons?: readonly AbandonmentFlagReason[],
 ) {
   // Diagnostic reason codes for the audit trigger; transaction-local, never authority.
@@ -364,20 +362,13 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
       } finally {
         open = false;
       }
-      if (
-        (outcome.current && !isAvailabilityV3(outcome.current)) ||
-        ('acknowledgement' in outcome &&
-          outcome.acknowledgement &&
-          outcome.acknowledgement.version !== 'm5-availability-mutation-ack-v3')
-      )
-        throw new Error('V3 restoration returned legacy evidence');
       const receipt: AvailabilityRestorationReceiptV3 = {
         version: 'm5-availability-restoration-receipt-v3',
         kind: outcome.kind,
-        acknowledgement: (outcome.acknowledgement as AvailabilityRestorationReceiptV3['acknowledgement']) ?? null,
-        current: outcome.current as ProductAvailabilitySnapshotV3 | null,
-        ...('compensation' in outcome && outcome.compensation ? { compensation: outcome.compensation } : {}),
-      } as AvailabilityRestorationReceiptV3;
+        acknowledgement: outcome.acknowledgement ?? null,
+        current: outcome.current,
+        ...(outcome.compensation ? { compensation: outcome.compensation } : {}),
+      };
       const next: AbandonedHold = { ...hold, restorationReceipt: receipt };
       // Receipt first (audit RECEIPT), then the kind it settles to, in this same transaction.
       await sql`UPDATE m5_activation_state SET hold=${JSON.stringify(next)}::jsonb, version=version+1

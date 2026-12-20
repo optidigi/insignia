@@ -7,10 +7,10 @@ import type { ActivationStateKind } from './activation.js';
 import { activationDigest } from './activation.js';
 import { availabilitySnapshotIdentityDigest } from './availability-recovery.js';
 import {
-  type AnyAvailabilityHold,
   availabilityV3HeldSafe,
   availabilityV3OwnedHeld,
   type ProductAvailabilitySnapshotV3,
+  type StoredAvailabilityHold,
   sameAvailabilityV3,
 } from './availability-v3.js';
 
@@ -39,7 +39,7 @@ export type OperatorHoldFacts = Readonly<{
   operationId: string;
   kind: ActivationStateKind;
   activationVersion: string;
-  hold: AnyAvailabilityHold | null;
+  hold: StoredAvailabilityHold | null;
   evidenceDigest: string | null;
   resolutionDigest: string | null;
   phase: string;
@@ -65,7 +65,7 @@ export type OperatorHoldLive = Readonly<{
 const fieldDigest = (field: OperatorLiveField) => (field.kind === 'present' ? field.compareDigest : null);
 
 /** The live product equals the owned `held` snapshot exactly (B's E8), in the snapshot's own scope. */
-export function operatorProductHeld(hold: AnyAvailabilityHold | null, live: OperatorHoldLive): boolean {
+export function operatorProductHeld(hold: StoredAvailabilityHold | null, live: OperatorHoldLive): boolean {
   if (hold?.version !== 'm5-availability-hold-v3' || !hold.held || live?.product.kind !== 'read') return false;
   const current = live.product.snapshot;
   return sameAvailabilityV3(hold.held, current) && availabilityV3HeldSafe(current, hold.before);

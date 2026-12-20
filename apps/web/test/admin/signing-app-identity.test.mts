@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SHOPIFY_APPS } from '@insignia/shopify';
+import { SHOPIFY_APPS, type ShopifyAppIdentity } from '@insignia/shopify';
+import { PRODUCTION, STAGING } from '../../../../scripts/release/profile-fixture.mts';
 import {
   provisionSigningKey,
   qualifySigningRuntimeIdentity,
@@ -8,35 +9,30 @@ import {
 } from '../../src/server/admin/signing-provision.ts';
 import { fixture } from './support/signing-owner-fixture.mts';
 
-const STAGING = 'staging-insignia-staging-3';
-const identity = (app: (typeof SHOPIFY_APPS)[keyof typeof SHOPIFY_APPS]) => ({
+const identity = (app: ShopifyAppIdentity) => ({
   appClientId: app.appClientId,
   appId: app.appId,
   appOrigin: app.appOrigin,
 });
 
 test('signing takes the app identity from the selected release profile', () => {
-  assert.equal(signingApp(), SHOPIFY_APPS.production);
-  assert.equal(signingApp('native-qa-guidance-81434785'), SHOPIFY_APPS.production);
-  assert.equal(signingApp(STAGING), SHOPIFY_APPS.staging);
-  qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.production));
-  qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.staging), STAGING);
+  assert.equal(signingApp(PRODUCTION.name), SHOPIFY_APPS.production);
+  assert.equal(signingApp(STAGING.name), SHOPIFY_APPS.staging);
+  qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.production), PRODUCTION.name);
+  qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.staging), STAGING.name);
   // A server must run as the profile's own app, at that app's own origin.
-  assert.throws(() => qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.production), STAGING));
-  assert.throws(() => qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.staging)));
+  assert.throws(() => qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.production), STAGING.name));
+  assert.throws(() => qualifySigningRuntimeIdentity(identity(SHOPIFY_APPS.staging), PRODUCTION.name));
   assert.throws(() =>
     qualifySigningRuntimeIdentity(
       { ...identity(SHOPIFY_APPS.staging), appOrigin: SHOPIFY_APPS.production.appOrigin },
-      STAGING,
+      STAGING.name,
     ),
   );
 });
 
 test('first-key provisioning reads the release record of the profile app', async () => {
-  for (const [profile, app] of [
-    [undefined, SHOPIFY_APPS.production],
-    [STAGING, SHOPIFY_APPS.staging],
-  ] as const) {
+  for (const { name, app } of [PRODUCTION, STAGING]) {
     const f = await fixture();
     try {
       const reads: Parameters<typeof f.ports.core.trustedReleaseRecords.read>[0][] = [];
@@ -47,7 +43,7 @@ test('first-key provisioning reads the release record of the profile app', async
       const result = await provisionSigningKey(f.plan, 'synthetic-token', {
         ...f.ports,
         runtimeIdentity: identity(app),
-        ...(profile ? { releaseProfile: profile } : {}),
+        releaseProfile: name,
       });
       // No record: the run stops before any key is created.
       assert.notEqual(result.classification, 'SIGNING_KEY_CONFIG_PROVISIONED');

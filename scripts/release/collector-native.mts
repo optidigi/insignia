@@ -103,7 +103,7 @@ async function main() {
   const chunks: Buffer[] = [];
   try {
     const profileName = process.argv[2];
-    assert.ok(process.argv.length <= 3);
+    assert.ok(profileName && process.argv.length === 3);
     const profile = releaseProfile(profileName);
     let size = 0;
     for await (const chunk of process.stdin) {

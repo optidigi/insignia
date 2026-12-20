@@ -62,7 +62,7 @@ export interface SigningProvisionPorts {
   core: Pick<DurableCore, 'tenants' | 'signingKeys' | 'trustedReleaseRecords'>;
   identity: Pick<ReturnType<typeof createAdminOnlineIdentity>, 'verify' | 'exchangeOnline' | 'readInstallation'>;
   runtimeIdentity: SigningRuntimeIdentity;
-  releaseProfile?: RuntimeReleaseProfileName;
+  releaseProfile: RuntimeReleaseProfileName;
   /** The signer process creates the pending key; web receives only its public half. */
   signer: {
     provision(request: SigningApplication.SignerProvisionRequest): Promise<SigningApplication.SignerProvisionResponse>;
@@ -91,7 +91,7 @@ import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 /** Runtime values come from the original built server configuration, not HTTP. */
-export function qualifySigningRuntimeIdentity(input: SigningRuntimeIdentity, profile?: RuntimeReleaseProfileName) {
+export function qualifySigningRuntimeIdentity(input: SigningRuntimeIdentity, profile: RuntimeReleaseProfileName) {
   const app = signingApp(profile);
   assert.deepEqual(Object.keys(input).sort(), ['appClientId', 'appId', 'appOrigin']);
   assert.equal(input.appClientId, app.appClientId);
@@ -224,7 +224,7 @@ export function journaledOperation<O extends string>(journal: Pick<SigningRunJou
 }
 
 /** The Shopify app the selected release profile's versions belong to (production or Insignia Staging). */
-export function signingApp(profile?: RuntimeReleaseProfileName) {
+export function signingApp(profile: RuntimeReleaseProfileName) {
   return resolveRuntimeReleaseProfile(profile).app;
 }
 export function sameScope(actual: SigningApplication.KeyScope | null, expected: SigningApplication.KeyScope) {
