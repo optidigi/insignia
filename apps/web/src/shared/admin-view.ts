@@ -94,8 +94,9 @@ export type CommandOutcome =
   | { kind: 'saved'; draftVersion: string; view?: ConfigView }
   | { kind: 'accepted'; state: PublicationState; revisionId?: string }
   /** #468: the staff session ended between publication steps; re-send the same request with a
-   * session token valid for at least `minimumValidityMs`. */
-  | { kind: 'resend'; revisionId?: string; minimumValidityMs: number; message: string }
+   * session token valid for at least `minimumValidityMs`. `retryAfterMs`, from a server that is stopping (#1161):
+   * wait that long first, so the request reaches the next one. */
+  | { kind: 'resend'; revisionId?: string; minimumValidityMs: number; message: string; retryAfterMs?: number }
   | { kind: 'conflict'; message: string }
   | {
       kind: 'invalid';

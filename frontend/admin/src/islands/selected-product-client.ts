@@ -109,6 +109,8 @@ const resendSchema = z.object({
   kind: z.literal('resend'),
   revisionId: z.string().optional(),
   minimumValidityMs: z.number(),
+  /** #1161: the server is stopping for a deploy; the next one takes the request after this wait. */
+  retryAfterMs: z.number().optional(),
 });
 const publishSchema = z.discriminatedUnion('kind', [acceptedSchema, resendSchema]);
 // Each resend waits for a new session token; the server makes progress with every one. Counted per
@@ -477,6 +479,7 @@ export function createSelectedProductClient(input: {
       resending?.(accepted.revisionId);
       // The server stopped it and is not running it: whoever sent it offers to continue at once.
       if (resent === maxResends) throw new SelectedProductPublicationInProgress();
+      if (accepted.retryAfterMs) await wait(accepted.retryAfterMs);
       accepted = await send(accepted.minimumValidityMs);
     }
     return accepted;

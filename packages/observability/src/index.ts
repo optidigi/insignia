@@ -13,6 +13,7 @@ import { databasePoolErrorDetails } from './database-pool.js';
 import { RUNTIME_EVENTS, type RuntimeEvent, type RuntimeLogDetails } from './events.js';
 import {
   abandonmentDetails,
+  drainDetails,
   functionBlockingDetails,
   PUBLICATION_ABANDONMENT_OUTCOMES,
   type PublicationAbandonmentOutcome,
@@ -100,6 +101,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (event === 'store_functions_blocking') return functionBlockingDetails(input);
   if (event === 'publication_preparation_stopped') return preparationStoppedDetails(input);
   if (event === 'publication_abandonment') return abandonmentDetails(input);
+  if (event === 'web_publications_drained') return drainDetails(input);
   if (event === 'admin_authentication') return authenticationDetails(input);
   return safeDetails(input);
 }
@@ -256,7 +258,13 @@ export function createObservability(options: { stream?: Writable; level?: 'debug
       backlog.set(count);
     },
   };
-  return { logger, metrics, registry };
+  /** Resolves once the line just logged is written; call it right after logging. pino's own flush does not wait for its
+   * unbuffered default stream. It never resolves when the output is broken or blocked, so the caller sets a limit. */
+  const written = () => {
+    const { [pino.symbols.streamSym]: stream } = rawLogger as unknown as { [pino.symbols.streamSym]: Writable };
+    return new Promise<void>((resolve) => stream.once('drain', resolve));
+  };
+  return { logger, metrics, registry, written };
 }
 
 export type Observability = ReturnType<typeof createObservability>;
