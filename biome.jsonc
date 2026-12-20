@@ -9,16 +9,16 @@
       // Prose. Biome would pad tables and rewrite lists on every edit.
       "!**/*.md",
       // Rust Functions and their Shopify extension files. The released module and input query hashes pin their bytes.
-      "!crates/**",
-      "!extensions/**",
+      "!crates",
+      "!extensions",
       // Golden vectors and provider captures: hashed or compared byte for byte.
       "!packages/cart-authorization/fixtures/*.json",
-      "!packages/shopify/fixtures/**",
+      "!packages/shopify/fixtures",
       // Artwork inputs that must stay exactly as uploaded, broken ones included.
-      "!apps/worker/test/fixtures/artwork/**",
+      "!apps/worker/test/fixtures/artwork",
       // Records of what was observed or shown to Shopify.
-      "!docs/delivery/evidence/**",
-      "!apps/site/public/review-*/**"
+      "!docs/delivery/evidence",
+      "!apps/site/public/review-*"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
