@@ -80,7 +80,10 @@ function cartProperties(value: unknown): Record<string, CartProperty> {
  * 21 December 2026, CART-LINE-V3.md), so every comparison of what was requested with what the cart holds is by sum.
  */
 function normalized(lines: readonly (CartLine | CartBucket)[], keys = false): string {
-  const merged = new Map<string, { variantId: string; quantity: number; properties: object; sellingPlan: string | null }>();
+  const merged = new Map<
+    string,
+    { variantId: string; quantity: number; properties: object; sellingPlan: string | null }
+  >();
   const result: object[] = [];
   for (const line of lines) {
     const entry = {
