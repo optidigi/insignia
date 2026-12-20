@@ -106,8 +106,6 @@ export function canonicalDesignIdentity(group: CustomizationGroup): string {
   ]);
 }
 
-export const canonicalCustomizationKey = canonicalDesignIdentity;
-
 function validateSelection(group: CustomizationGroup, config: PublishedConfig): void {
   const placements = new Map(config.placements.map((item) => [item.id, item]));
   const options = new Map(config.productionOptions.map((item) => [item.id, item]));

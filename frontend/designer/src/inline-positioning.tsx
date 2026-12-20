@@ -31,7 +31,7 @@ interface SharedProps {
   onChange: (nextPrint: Print) => void;
 }
 
-export interface InlineArtworkProps extends SharedProps {
+export interface InlineArtworkProps extends Omit<SharedProps, 'config'> {
   selected: boolean;
   onSelect: () => void;
   onArtworkError?: () => void;
@@ -76,7 +76,6 @@ function positioningAnnouncementText(
   announcement: PositioningAnnouncement,
   t: ReturnType<typeof useLocale>['t'],
   position: Position,
-  printSize: number,
 ): string {
   switch (announcement.reason) {
     case 'position-updated':
@@ -168,7 +167,6 @@ function useGeometry(position: Position, print: Print, artwork: Artwork, imageAs
 }
 
 export function InlineArtwork({
-  config,
   position,
   print,
   artwork,
@@ -456,7 +454,7 @@ export function InlineArtwork({
       </button>
       <LiveMessage
         event={announcement}
-        text={announcement ? positioningAnnouncementText(announcement, t, position, print.size) : ''}
+        text={announcement ? positioningAnnouncementText(announcement, t, position) : ''}
       />
     </>
   );
@@ -691,13 +689,11 @@ export function InlinePositionControls({
         </div>
       </details>
       {sizeNotice && (
-        <p className="inline-position-controls__note">
-          {positioningAnnouncementText(sizeNotice, t, position, print.size)}
-        </p>
+        <p className="inline-position-controls__note">{positioningAnnouncementText(sizeNotice, t, position)}</p>
       )}
       <LiveMessage
         event={announcement}
-        text={announcement ? positioningAnnouncementText(announcement, t, position, print.size) : ''}
+        text={announcement ? positioningAnnouncementText(announcement, t, position) : ''}
       />
     </div>
   );

@@ -1,8 +1,10 @@
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { newOutboxEvent } from '@insignia/application';
 import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from '../src/client/database.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
+import { PgOutboxRepository } from '../src/repositories/delivery/pg-outbox-repository.js';
 import { PgProductionPublication, PublicationAnchorConflictError } from '../src/repositories/production-publication.js';
 import { createPublicationRepository } from '../src/repositories/publication.js';
 import { PgSigningKeyRepository } from '../src/repositories/signing-keys.js';
@@ -325,6 +327,79 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
       operationId: replacement,
       phase: 'prepared',
     });
+  });
+
+  it('prepare commits the journal, its progress and the outbox event together, or none of them', async () => {
+    const f = await fixture();
+    const publisher = new PgProductionPublication(database, new FakeRemote(), '101');
+    // Another event already holds the business key of the next request, so its outbox write, the last one, fails.
+    const collidingOperationId = randomUUID();
+    const now = new Date();
+    await database.transaction().execute((tx) =>
+      new PgOutboxRepository(database).add(
+        tx,
+        newOutboxEvent({
+          shopId: f.shopId,
+          installationGeneration: f.generation,
+          eventType: 'publication.requested',
+          schemaVersion: 1,
+          aggregateRef: 'another-config',
+          payload: { test: true },
+          businessKey: collidingOperationId,
+          occurredAt: now,
+          availableAt: now,
+          retentionClass: 'publication-intent',
+          purgeAfter: new Date(now.getTime() + 60_000),
+        }),
+      ),
+    );
+    const journal = async (operationId: string) => {
+      const operation = await sql<{ operation_sequence: string; status: string; expected_projection_digest: string }>`
+        SELECT operation_sequence::text, status, expected_projection_digest FROM publication_operations
+        WHERE shop_id=${f.shopId} AND config_id=${f.configId} AND operation_id=${operationId}`.execute(database);
+      const progress = await sql<{ phase: string }>`SELECT phase FROM m4_publication_progress
+        WHERE shop_id=${f.shopId} AND config_id=${f.configId} AND operation_id=${operationId}`.execute(database);
+      const config = await sql<{ publication_sequence: string; effective_operation_id: string | null }>`
+        SELECT publication_sequence::text, effective_operation_id FROM product_configs
+        WHERE shop_id=${f.shopId} AND config_id=${f.configId}`.execute(database);
+      return { operation: operation.rows[0], progress: progress.rows[0], config: config.rows[0] };
+    };
+
+    await expect(publisher.prepare({ ...f, operationId: collidingOperationId, mode: 'required' })).rejects.toThrow(
+      'Outbox business key conflicts',
+    );
+    expect(await journal(collidingOperationId)).toEqual({
+      operation: undefined,
+      progress: undefined,
+      config: { publication_sequence: '0', effective_operation_id: null },
+    });
+
+    const operationId = randomUUID();
+    expect(await publisher.prepare({ ...f, operationId, mode: 'required' })).toEqual({
+      operationId,
+      phase: 'prepared',
+    });
+    const committed = await journal(operationId);
+    expect(committed).toMatchObject({
+      operation: { operation_sequence: '1', status: 'requested' },
+      progress: { phase: 'prepared' },
+      config: { publication_sequence: '1', effective_operation_id: null },
+    });
+    const outbox = await sql<{ installation_generation: string; event_type: string; payload: unknown }>`
+      SELECT installation_generation::text, event_type, payload FROM outbox_events
+      WHERE shop_id=${f.shopId} AND business_key=${operationId}`.execute(database);
+    expect(outbox.rows).toEqual([
+      {
+        installation_generation: f.generation,
+        event_type: 'publication.requested',
+        payload: {
+          configId: f.configId,
+          revisionId: f.revisionId,
+          operationId,
+          expectedProjectionDigest: committed.operation?.expected_projection_digest,
+        },
+      },
+    ]);
   });
 
   it('returns one journal when the same publication command races', async () => {

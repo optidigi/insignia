@@ -52,7 +52,6 @@ export function ArtworkDialogBody({
   }
   return (
     <div className="artwork-dialog-body">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: Keyboard users can open the file chooser with Browse files. */}
       <section
         ref={zoneRef}
         aria-label={fileName}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PricingRule, PublishedConfig } from './model.js';
-import { publishConfigValue } from './model.js';
+import { validatePublishedConfig } from './model.js';
 
 const valid: PublishedConfig = {
   version: 'm2-published-config-v1',
@@ -40,17 +40,17 @@ const methodRule = valid.pricingRules[1] as PricingRule;
 describe('immutable published config value', () => {
   it('copies and freezes nested rules and values', () => {
     const source = { ...valid, methods: [{ id: 'm' }] };
-    const published = publishConfigValue(source);
+    const published = validatePublishedConfig(source);
     source.methods[0] = { id: 'later' };
     expect(published.methods[0]?.id).toBe('m');
     expect(Object.isFrozen(published.pricingRules[1]?.rate)).toBe(true);
   });
 
   it('rejects invalid schedules, duplicate identifiers and unsupported versions', () => {
-    expect(() => publishConfigValue({ ...valid, version: 'future' as never })).toThrow();
-    expect(() => publishConfigValue({ ...valid, methods: [{ id: 'm' }, { id: 'm' }] })).toThrow();
+    expect(() => validatePublishedConfig({ ...valid, version: 'future' as never })).toThrow();
+    expect(() => validatePublishedConfig({ ...valid, methods: [{ id: 'm' }, { id: 'm' }] })).toThrow();
     expect(() =>
-      publishConfigValue({
+      validatePublishedConfig({
         ...valid,
         pricingRules: [
           {
@@ -64,7 +64,7 @@ describe('immutable published config value', () => {
       }),
     ).toThrow();
     expect(() =>
-      publishConfigValue({
+      validatePublishedConfig({
         ...valid,
         pricingRules: [
           {
@@ -78,13 +78,13 @@ describe('immutable published config value', () => {
       }),
     ).toThrow();
     expect(() =>
-      publishConfigValue({
+      validatePublishedConfig({
         ...valid,
         pricingRules: [{ ...methodRule, methodUnitMultiplicity: undefined }],
       }),
     ).toThrow();
     expect(() =>
-      publishConfigValue({
+      validatePublishedConfig({
         ...valid,
         pricingRules: [
           {
@@ -95,7 +95,7 @@ describe('immutable published config value', () => {
       }),
     ).toThrow();
     expect(() =>
-      publishConfigValue({
+      validatePublishedConfig({
         ...valid,
         pricingRules: [
           {
@@ -122,7 +122,9 @@ describe('immutable published config value', () => {
       rate: { kind: 'fixed' as const, amount },
     };
     const specific = { ...generic, id: 'specific', scope: { ...generic.scope, methodId: 'm' } };
-    expect(publishConfigValue({ ...valid, pricingRules: [generic, specific] }).pricingRules).toHaveLength(2);
-    expect(() => publishConfigValue({ ...valid, pricingRules: [generic, { ...generic, id: 'duplicate' }] })).toThrow();
+    expect(validatePublishedConfig({ ...valid, pricingRules: [generic, specific] }).pricingRules).toHaveLength(2);
+    expect(() =>
+      validatePublishedConfig({ ...valid, pricingRules: [generic, { ...generic, id: 'duplicate' }] }),
+    ).toThrow();
   });
 });

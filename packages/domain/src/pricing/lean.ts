@@ -1,10 +1,10 @@
-import { type PublishedConfig, publishConfigValue } from '../config/model.js';
+import { type PublishedConfig, validatePublishedConfig } from '../config/model.js';
 import { parseMinor } from '../money.js';
 import { type PricingInput, priceProposal } from './evaluate.js';
 
 /** Authoring targets only; native currency/primary-Market qualification remains a separate admission requirement. */
 export function validateLeanConfig(input: PublishedConfig): PublishedConfig {
-  const config = publishConfigValue(input);
+  const config = validatePublishedConfig(input);
   if (!['EUR', 'USD', 'GBP'].includes(config.shopCurrency)) throw new Error('Lean shop currency is unsupported');
   for (const rule of config.pricingRules) {
     if (
