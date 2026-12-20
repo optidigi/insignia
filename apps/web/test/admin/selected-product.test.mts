@@ -5,6 +5,7 @@ import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry
 import { selectedProductFromConfig } from '../../../../frontend/admin/src/islands/selected-product-view.ts';
 import { selectedProductDraft, selectedPublicationProblems } from '../../src/server/selected-product.ts';
 import type { ConfigView } from '../../src/shared/admin-view.ts';
+import { PUBLICATION_PROBLEM_CODES } from '../../src/shared/config-rejection.ts';
 
 const previous = MerchantDraftSchema.parse({
   version: 'm5-merchant-draft-v1',
@@ -73,7 +74,10 @@ test('selected setup persists actual physical sizes and final prices without tre
     { id: 'chest:small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 60 } },
     { id: 'chest:large', widthFraction: 1, heightFraction: 1, physicalMm: { width: 100, height: 120 } },
   ]);
-  assert.deepEqual(selectedPublicationProblems(draft), []);
+  assert.deepEqual(
+    selectedPublicationProblems(draft).map(({ message }) => message),
+    [],
+  );
 });
 
 test('a featured photo that Shopify also lists as media validates under either identity, so the editor may show it once', () => {
@@ -92,7 +96,10 @@ test('a featured photo that Shopify also lists as media validates under either i
     variantsTruncated: false,
   };
   // An existing draft keeps resolving through the featured identity it saved.
-  assert.deepEqual(selectedPublicationProblems(selectedProductDraft(setup, previous), catalog), []);
+  assert.deepEqual(
+    selectedPublicationProblems(selectedProductDraft(setup, previous), catalog).map(({ message }) => message),
+    [],
+  );
   // A draft saved after the editor de-duplicated the picker references the stable media identity.
   const deduplicated = structuredClone(setup);
   deduplicated.product.images = [{ id: 'image_9', url, width: 1000, height: 1200, alt: 'Front' }];
@@ -101,7 +108,10 @@ test('a featured photo that Shopify also lists as media validates under either i
     (saved.geometry as { views: { image: { revisionId: string } }[] }).views[0]?.image.revisionId,
     'image_9',
   );
-  assert.deepEqual(selectedPublicationProblems(saved, catalog), []);
+  assert.deepEqual(
+    selectedPublicationProblems(saved, catalog).map(({ message }) => message),
+    [],
+  );
 });
 
 test('a legacy uncalibrated draft keeps its production dimensions through the de-duplicated editor and a price-only save', () => {
@@ -222,7 +232,7 @@ test('empty selected drafts can be saved but cannot authorize publication', () =
   });
   const draft = selectedProductDraft(empty, previous);
   assert.equal(draft.selectedSetup?.product.views.length, 0);
-  assert.ok(selectedPublicationProblems(draft).length > 0);
+  assert.ok(selectedPublicationProblems(draft).map(({ message }) => message).length > 0);
 });
 test('price precision is never rounded and unowned image references cannot be projected', () => {
   const changed = structuredClone(setup);
@@ -293,14 +303,41 @@ test('active photo grouping projects exact image and rectangle overrides while s
 test('publication requires every active appearance image and alignment, including transformed movement bounds', () => {
   const value = groupedSetup();
   value.product.variantPhotos!.assignments.pop();
-  assert.match(selectedPublicationProblems(selectedProductDraft(value, previous)).join(' '), /image.*Blue/i);
+  assert.match(
+    selectedPublicationProblems(selectedProductDraft(value, previous))
+      .map(({ message }) => message)
+      .join(' '),
+    /image.*Blue/i,
+  );
   const aligned = groupedSetup();
   aligned.product.variantPhotos!.assignments[1]!.needsAlignmentReview = true;
-  assert.match(selectedPublicationProblems(selectedProductDraft(aligned, previous)).join(' '), /alignment.*Blue/i);
+  assert.match(
+    selectedPublicationProblems(selectedProductDraft(aligned, previous))
+      .map(({ message }) => message)
+      .join(' '),
+    /alignment.*Blue/i,
+  );
   delete aligned.product.variantPhotos!.assignments[1]!.needsAlignmentReview;
   aligned.product.views[0]!.placements[0]!.customPlacementAllowed = true;
   aligned.product.views[0]!.placements[0]!.movementRect = { centerX: 0.5, centerY: 0.5, width: 0.8, height: 0.8 };
-  assert.match(selectedPublicationProblems(selectedProductDraft(aligned, previous)).join(' '), /alignment.*Blue/i);
+  assert.match(
+    selectedPublicationProblems(selectedProductDraft(aligned, previous))
+      .map(({ message }) => message)
+      .join(' '),
+    /alignment.*Blue/i,
+  );
+});
+
+test('each publication problem carries a stable code and the names it mentions, so the admin can say it in any language', () => {
+  const value = groupedSetup();
+  value.product.variantPhotos!.assignments.pop();
+  const problems = selectedPublicationProblems(selectedProductDraft(value, previous));
+  const missing = problems.find((problem) => problem.code === 'variant-image-required');
+  assert.ok(missing, JSON.stringify(problems));
+  assert.equal(missing.groupName, 'Blue');
+  assert.equal(missing.viewName, value.product.views[0]!.name);
+  assert.match(missing.message, /^Add an image for Blue · /, 'the English message stays for logs and API clients');
+  for (const problem of problems) assert.ok(PUBLICATION_PROBLEM_CODES.includes(problem.code), problem.code);
 });
 
 function currentCatalogue(): import('../../src/shared/admin-view.ts').CatalogProduct {
@@ -331,7 +368,12 @@ function currentCatalogue(): import('../../src/shared/admin-view.ts').CatalogPro
 }
 test('publication reconciles all authoring options, actual variants and referenced photos against fresh product-owned catalogue data', () => {
   const value = groupedSetup();
-  assert.deepEqual(selectedPublicationProblems(selectedProductDraft(value, previous), currentCatalogue()), []);
+  assert.deepEqual(
+    selectedPublicationProblems(selectedProductDraft(value, previous), currentCatalogue()).map(
+      ({ message }) => message,
+    ),
+    [],
+  );
   for (const mutate of [
     (catalog: ReturnType<typeof currentCatalogue>) => {
       catalog.id = 'gid://shopify/Product/999';
@@ -369,7 +411,10 @@ test('publication reconciles all authoring options, actual variants and referenc
   ]) {
     const catalog = structuredClone(currentCatalogue());
     mutate(catalog);
-    assert.ok(selectedPublicationProblems(selectedProductDraft(value, previous), catalog).length > 0);
+    assert.ok(
+      selectedPublicationProblems(selectedProductDraft(value, previous), catalog).map(({ message }) => message).length >
+        0,
+    );
   }
 });
 
@@ -381,7 +426,12 @@ test('assignment image identity is preserved even when catalog images share a UR
     { variantId: 'variant_202', image: { revisionId: 'image_222', width: 800, height: 1000 } },
   ]);
   const catalog = currentCatalogue();
-  assert.match(selectedPublicationProblems(draft, catalog).join(' '), /media changed/i);
+  assert.match(
+    selectedPublicationProblems(draft, catalog)
+      .map(({ message }) => message)
+      .join(' '),
+    /media changed/i,
+  );
 });
 
 test('inactive cached group assignments are retained but never affect active geometry or publication coverage', () => {
@@ -399,7 +449,10 @@ test('inactive cached group assignments are retained but never affect active geo
     placementRects: { chest: { centerX: 0.7, centerY: 0.7, width: 0.1, height: 0.1 } },
   });
   let draft = selectedProductDraft(value, previous);
-  assert.deepEqual(selectedPublicationProblems(draft), []);
+  assert.deepEqual(
+    selectedPublicationProblems(draft).map(({ message }) => message),
+    [],
+  );
   assert.deepEqual((draft.geometry as { views: { variantImages: unknown[] }[] }).views[0]!.variantImages, [
     { variantId: 'variant_202', image: { revisionId: 'image_222', width: 800, height: 1000 } },
   ]);
@@ -415,7 +468,10 @@ test('inactive cached group assignments are retained but never affect active geo
       .variantOverrides,
     undefined,
   );
-  assert.deepEqual(selectedPublicationProblems(draft), []);
+  assert.deepEqual(
+    selectedPublicationProblems(draft).map(({ message }) => message),
+    [],
+  );
   assert.equal(draft.selectedSetup!.product.variantPhotos!.assignments.length, 3);
 });
 test('foreign image, unknown alignment placement and fabricated variant IDs cannot project', () => {
@@ -461,7 +517,9 @@ test('calibration cannot use fabricated source pixel dimensions and geometry lim
   value.product.views[0]!.imageWidth = 900;
   value.product.views[0]!.calibration!.imageWidth = 900;
   assert.match(
-    selectedPublicationProblems(selectedProductDraft(value, previous), currentCatalogue()).join(' '),
+    selectedPublicationProblems(selectedProductDraft(value, previous), currentCatalogue())
+      .map(({ message }) => message)
+      .join(' '),
     /image dimensions/i,
   );
   const views = structuredClone(setup);

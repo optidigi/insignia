@@ -361,7 +361,7 @@
     "realHistoricalAppearanceReview": "Bestaande variantfoto’s of plaatsingen moeten worden gecontroleerd met de volledige Shopify-catalogus. De opgeslagen configuratie blijft ongewijzigd.",
     "configRejection": {
       "publicationAnchorConflict": "Neem contact op met support om de Insignia-velden van dit product in Shopify te herstellen voordat je publiceert.",
-      "generic": "Deze wijziging kan niet worden opgeslagen: {{reason}}",
+      "generic": "Insignia kan deze wijziging niet verwerken. Laad de pagina opnieuw en probeer het nog eens. Blijft dit gebeuren, neem dan contact op met support via {{email}}.",
       "draftSchemaInvalid": {
         "view": "Een weergave in deze instelling is ongeldig. Corrigeer dit en sla daarna opnieuw op.",
         "placement": "Een decoratieplek in deze instelling is ongeldig. Corrigeer dit en sla daarna opnieuw op.",
@@ -375,7 +375,7 @@
       "priceAmountInvalid": "Een prijs heeft meer decimalen dan de winkelvaluta toestaat, of is geen getal. Prijzen worden nooit afgerond; corrigeer de prijs en sla daarna opnieuw op.",
       "leanPricingInvalid": "Elke prijs moet één eindbedrag per artikel zijn en mag niet negatief zijn. Corrigeer de prijs en sla daarna opnieuw op.",
       "geometryInvalid": "Een decoratieplek past niet binnen de weergave of verwijst naar een weergave of variant die niet meer bestaat. Pas het gebied aan en sla daarna opnieuw op.",
-      "publicationIncomplete": "Deze instelling is nog niet klaar om te publiceren: {{reason}}",
+      "publicationIncomplete": "Deze instelling is nog niet klaar om te publiceren: {{problem}}",
       "planFeatureRequired": "Je Insignia-abonnement bevat niet alles wat deze instelling gebruikt. Controleer je abonnement bij Facturering en publiceer daarna opnieuw.",
       "logoLaterPlanRequired": "Bestellen zonder ontwerp vereist Insignia Pro. Zet ‘Bestellen zonder ontwerp toestaan’ uit voor dit product of stap bij Facturering over op Insignia Pro en publiceer daarna opnieuw.",
       "freeProductTaken": "Free bevat één live product met personalisatie, en die plek wordt nu gebruikt door “{{productName}}”. Kies dit product voor Free of upgrade bij Facturering om het te publiceren.",
@@ -397,10 +397,24 @@
       "methodLinksChanged": "De methoden die aan dit product zijn gekoppeld, zijn gewijzigd nadat dit concept is gemaakt. Laad de pagina opnieuw om ze te controleren. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
       "productIdentityChanged": "Dit concept hoort bij een ander product. Laad de pagina opnieuw om het juiste concept te openen. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
       "mediaUrlNotCanonical": "Een productafbeelding in dit concept is verouderd. Laad de pagina opnieuw om de afbeeldingen te vernieuwen. Opnieuw laden verwerpt de wijzigingen die je nog niet hebt opgeslagen.",
-      "reloadAndDiscard": "Wijzigingen verwerpen en opnieuw laden"
+      "reloadAndDiscard": "Wijzigingen verwerpen en opnieuw laden",
+      "publicationIncompleteUnknown": "Deze instelling is nog niet klaar om te publiceren. Controleer de instelling en publiceer opnieuw. Blijft dit gebeuren, neem dan contact op met support via {{email}}."
     },
     "storePreparingNotice_one": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} publiceren.",
-    "storePreparingNotice_other": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} publiceren."
+    "storePreparingNotice_other": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} publiceren.",
+    "publicationProblems": {
+      "variantsUnavailable": "Dit product heeft meer dan 250 varianten, of Shopify gaf ze niet allemaal door. Alleen producten met maximaal 250 varianten kunnen worden gepersonaliseerd.",
+      "variantsChanged": "De opties of varianten van het product zijn in Shopify gewijzigd. Laad de pagina opnieuw, controleer de fotogroepen en publiceer daarna opnieuw.",
+      "mediaNotOwned": "Een aanzicht gebruikt een afbeelding die niet bij dit product hoort. Kies een van de eigen afbeeldingen van het product.",
+      "mediaChanged": "Een productfoto is in Shopify gewijzigd. Kies hem opnieuw en publiceer daarna.",
+      "requiredMode": "Personalisatie moet verplicht zijn voor dit product.",
+      "imageRequired": "Kies een productafbeelding voor elk aanzicht.",
+      "imageDimensionsChanged": "Een productafbeelding heeft in Shopify een ander formaat gekregen. Controleer de uitlijning van het ontwerp en kalibreer de afbeelding opnieuw.",
+      "calibrationStale": "Een afbeelding is gewijzigd nadat hij is gekalibreerd. Kalibreer hem opnieuw.",
+      "placementIncomplete": "Kies decoratiemethoden en voeg decoratieformaten toe voor elke decoratieplek.",
+      "priceRequired": "Stel een prijs in voor elke methode die je gebruikt.",
+      "setupIncomplete": "Voeg ten minste één aanzicht, decoratieplek en methode toe."
+    }
   },
   "placementValidation": {
     "errors": {

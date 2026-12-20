@@ -846,7 +846,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.freeProductNotChosen': object;
   'editor:placementWorkflowPreview.configRejection.freeProductTaken': { productName: string };
   'editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed': object;
-  'editor:placementWorkflowPreview.configRejection.generic': { reason: string };
+  'editor:placementWorkflowPreview.configRejection.generic': { email: string };
   'editor:placementWorkflowPreview.configRejection.geometryInvalid': object;
   'editor:placementWorkflowPreview.configRejection.installationChanged': object;
   'editor:placementWorkflowPreview.configRejection.leanPricingInvalid': object;
@@ -858,7 +858,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.priceAmountInvalid': object;
   'editor:placementWorkflowPreview.configRejection.productIdentityChanged': object;
   'editor:placementWorkflowPreview.configRejection.publicationAnchorConflict': object;
-  'editor:placementWorkflowPreview.configRejection.publicationIncomplete': { reason: string };
+  'editor:placementWorkflowPreview.configRejection.publicationIncomplete': { problem: string };
+  'editor:placementWorkflowPreview.configRejection.publicationIncompleteUnknown': { email: string };
   'editor:placementWorkflowPreview.configRejection.publicationUnavailable': object;
   'editor:placementWorkflowPreview.configRejection.reloadAndDiscard': object;
   'editor:placementWorkflowPreview.configRejection.shopCurrencyChanged': object;
@@ -1047,6 +1048,17 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publicationActions.reviewView': object;
   'editor:placementWorkflowPreview.publicationActions.setMovementArea': object;
   'editor:placementWorkflowPreview.publicationHoldNeedsSupport': object;
+  'editor:placementWorkflowPreview.publicationProblems.calibrationStale': object;
+  'editor:placementWorkflowPreview.publicationProblems.imageDimensionsChanged': object;
+  'editor:placementWorkflowPreview.publicationProblems.imageRequired': object;
+  'editor:placementWorkflowPreview.publicationProblems.mediaChanged': object;
+  'editor:placementWorkflowPreview.publicationProblems.mediaNotOwned': object;
+  'editor:placementWorkflowPreview.publicationProblems.placementIncomplete': object;
+  'editor:placementWorkflowPreview.publicationProblems.priceRequired': object;
+  'editor:placementWorkflowPreview.publicationProblems.requiredMode': object;
+  'editor:placementWorkflowPreview.publicationProblems.setupIncomplete': object;
+  'editor:placementWorkflowPreview.publicationProblems.variantsChanged': object;
+  'editor:placementWorkflowPreview.publicationProblems.variantsUnavailable': object;
   'editor:placementWorkflowPreview.publicationStopped': object;
   'editor:placementWorkflowPreview.publicationStoppedContinue': object;
   'editor:placementWorkflowPreview.publish': object;

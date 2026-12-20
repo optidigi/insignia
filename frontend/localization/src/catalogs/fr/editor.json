@@ -1107,7 +1107,7 @@
     "realHistoricalAppearanceReview": "Les photos de variantes ou les placements existants doivent être vérifiés avec le catalogue Shopify complet. La configuration enregistrée reste inchangée.",
     "configRejection": {
       "publicationAnchorConflict": "Contactez l’assistance pour corriger les champs Insignia de ce produit dans Shopify avant de le publier.",
-      "generic": "Cette modification ne peut pas être enregistrée : {{reason}}",
+      "generic": "Insignia n’a pas pu accepter cette modification. Rechargez la page et réessayez. Si le problème persiste, contactez le support à {{email}}.",
       "draftSchemaInvalid": {
         "view": "Une vue de cette configuration n’est pas valide. Corrigez ce point, puis enregistrez à nouveau.",
         "placement": "Un emplacement de cette configuration n’est pas valide. Corrigez ce point, puis enregistrez à nouveau.",
@@ -1121,7 +1121,7 @@
       "priceAmountInvalid": "Un prix comporte plus de décimales que la devise de la boutique ne l’autorise, ou n’est pas un nombre. Les prix ne sont jamais arrondis ; corrigez le prix, puis enregistrez à nouveau.",
       "leanPricingInvalid": "Chaque prix doit être un montant final par article, sans valeur négative. Corrigez le prix, puis enregistrez à nouveau.",
       "geometryInvalid": "Un emplacement ne tient pas dans sa vue, ou fait référence à une vue ou à une variante qui n’existe plus. Ajustez la zone, puis enregistrez à nouveau.",
-      "publicationIncomplete": "Cette configuration n’est pas encore prête à être publiée : {{reason}}",
+      "publicationIncomplete": "Cette configuration n’est pas encore prête à être publiée : {{problem}}",
       "planFeatureRequired": "Votre forfait Insignia n’inclut pas tout ce qu’utilise cette configuration. Vérifiez votre forfait dans Facturation, puis publiez à nouveau.",
       "logoLaterPlanRequired": "Les commandes sans visuel nécessitent Insignia Pro. Désactivez « Autoriser les commandes sans visuel » pour ce produit ou passez à Insignia Pro dans Facturation, puis publiez à nouveau.",
       "freeProductTaken": "Free inclut un seul produit personnalisable en ligne, et cette place est actuellement occupée par « {{productName}} ». Pour publier ce produit, choisissez-le pour Free ou passez à un forfait supérieur dans Facturation.",
@@ -1144,11 +1144,25 @@
       "methodLinksChanged": "Les techniques liées à ce produit ont changé après la création de ce brouillon. Rechargez la page pour les vérifier. Le rechargement abandonne les modifications non enregistrées.",
       "productIdentityChanged": "Ce brouillon appartient à un autre produit. Rechargez la page pour ouvrir le bon brouillon. Le rechargement abandonne les modifications non enregistrées.",
       "mediaUrlNotCanonical": "Une image de produit de ce brouillon est obsolète. Rechargez la page pour actualiser les images. Le rechargement abandonne les modifications non enregistrées.",
-      "reloadAndDiscard": "Abandonner les modifications et recharger"
+      "reloadAndDiscard": "Abandonner les modifications et recharger",
+      "publicationIncompleteUnknown": "Cette configuration n’est pas encore prête à être publiée. Vérifiez la configuration, puis publiez à nouveau. Si le problème persiste, contactez le support à {{email}}."
     },
     "storePreparingNotice_one": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier à partir de {{time}}.",
     "storePreparingNotice_many": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier à partir de {{time}}.",
-    "storePreparingNotice_other": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier à partir de {{time}}."
+    "storePreparingNotice_other": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier à partir de {{time}}.",
+    "publicationProblems": {
+      "variantsUnavailable": "Ce produit a plus de 250 variantes, ou Shopify ne les a pas toutes renvoyées. Seuls les produits ayant jusqu’à 250 variantes peuvent être personnalisés.",
+      "variantsChanged": "Les options ou les variantes du produit ont changé dans Shopify. Rechargez la page, vérifiez les groupes de photos, puis publiez à nouveau.",
+      "mediaNotOwned": "Une vue utilise une image qui n’appartient pas à ce produit. Choisissez l’une des images du produit.",
+      "mediaChanged": "Une photo du produit a changé dans Shopify. Choisissez-la à nouveau, puis publiez.",
+      "requiredMode": "La personnalisation doit être obligatoire pour ce produit.",
+      "imageRequired": "Choisissez une image de produit pour chaque vue.",
+      "imageDimensionsChanged": "Une image du produit a changé de taille dans Shopify. Vérifiez l’alignement du visuel et calibrez à nouveau l’image.",
+      "calibrationStale": "Une image a changé après avoir été calibrée. Calibrez-la à nouveau.",
+      "placementIncomplete": "Choisissez des techniques et ajoutez des tailles de décoration pour chaque emplacement.",
+      "priceRequired": "Définissez un prix pour chaque technique utilisée.",
+      "setupIncomplete": "Ajoutez au moins une vue, un emplacement et une technique."
+    }
   },
   "placementValidation": {
     "errors": {

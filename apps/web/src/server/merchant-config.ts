@@ -19,7 +19,7 @@ import {
 import { parseSignedMinor, validateLeanConfig, validatePublishedConfig } from '@insignia/domain';
 import type { CatalogProductIdentity } from '@insignia/shopify';
 import { GEOMETRY_VERSION, type GeometryV1, validateGeometryBridge } from '@insignia/visualizer/geometry';
-import type { ConfigRejectionCode } from '../shared/config-rejection.ts';
+import type { ConfigRejectionCode, PublicationProblem } from '../shared/config-rejection.ts';
 import { projectActivationPublicationState } from './admin/activation-state.ts';
 import { configStage } from './admin/config-timing.ts';
 import type { AdminActor as Actor, CatalogProduct } from './admin/contracts.js';
@@ -62,7 +62,7 @@ type Outcome =
       message: string;
       /** STORE_PREPARING only: when a publish can turn the store's Function blocking on (ISO 8601). */
       readyAt?: string;
-      validationIssues?: { path: string; message: string }[];
+      validationIssues?: ({ path: string; message: string } & Partial<PublicationProblem>)[];
     };
 export type Eligibility = {
   allowed: boolean;
@@ -424,6 +424,7 @@ type AdmittedPublish = {
   eligibility: Eligibility;
   previewAssets: { imageRevisionId: string; assetId: string }[];
 };
+const SETUP_INCOMPLETE = 'At least one view, placement and method is required';
 /** What a completed publish command that recorded no revision answers, now and on every replay. */
 const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
   conflict: { kind: 'conflict', message: 'Draft changed. Reload before publication.' },
@@ -437,7 +438,8 @@ const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
   invalid: {
     kind: 'invalid',
     code: 'PUBLICATION_INCOMPLETE',
-    message: 'At least one view, placement and method is required',
+    message: SETUP_INCOMPLETE,
+    validationIssues: [{ path: 'configuration', code: 'setup-incomplete', message: SETUP_INCOMPLETE }],
   },
   currency: {
     kind: 'invalid',
@@ -937,14 +939,15 @@ export function createMerchantConfigService(input: {
       return {
         kind: 'invalid',
         code: 'PUBLICATION_INCOMPLETE',
-        message: selectedProblems[0]!,
-        validationIssues: selectedProblems.map((message) => ({ path: 'selectedSetup', message })),
+        message: selectedProblems[0]!.message,
+        validationIssues: selectedProblems.map((problem) => ({ path: 'selectedSetup', ...problem })),
       };
     if (snapshot.geometry.views.length === 0 || snapshot.placements.length === 0 || snapshot.methods.length === 0)
       return {
         kind: 'invalid',
         code: 'PUBLICATION_INCOMPLETE',
-        message: 'At least one view, placement and method is required',
+        message: SETUP_INCOMPLETE,
+        validationIssues: [{ path: 'configuration', code: 'setup-incomplete', message: SETUP_INCOMPLETE }],
       };
     // Two independent provider reads, run together; a changed currency is still reported first.
     // The subscription read is drained before a currency failure is rethrown.

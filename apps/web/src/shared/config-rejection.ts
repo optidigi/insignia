@@ -49,6 +49,42 @@ export const CONFIG_REJECTION_CODES = [
 export type ConfigRejectionCode = (typeof CONFIG_REJECTION_CODES)[number];
 
 /**
+ * Why a publish was refused with PUBLICATION_INCOMPLETE, one per validation issue (`validationIssues[].code`),
+ * so the admin can say it in the merchant's language. The issue's English `message` stays for logs and API clients.
+ */
+export const PUBLICATION_PROBLEM_CODES = [
+  'product-identity-changed',
+  'variants-unavailable',
+  'variants-changed',
+  'media-not-owned',
+  'media-changed',
+  'required-mode',
+  'capacity-exceeded',
+  'view-required',
+  'placement-required',
+  'variant-image-required',
+  'variant-alignment-review',
+  'method-review-required',
+  'image-required',
+  'image-dimensions-changed',
+  'alignment-review',
+  'calibration-stale',
+  'calibration-required',
+  'placement-incomplete',
+  'price-required',
+  'movement-area-required',
+  'setup-incomplete',
+] as const;
+export type PublicationProblemCode = (typeof PUBLICATION_PROBLEM_CODES)[number];
+/** One PUBLICATION_INCOMPLETE validation issue. `groupName` and `viewName` are the merchant's own names it mentions. */
+export type PublicationProblem = {
+  code: PublicationProblemCode;
+  message: string;
+  groupName?: string;
+  viewName?: string;
+};
+
+/**
  * The `code` of a 403 from the product configuration route when the session can still read but lacks edit
  * permission. The route answers it before any effect of that request, so the request may be retried once permission
  * returns. It means only that edit permission is missing; it does not prove the setup authority is still current,

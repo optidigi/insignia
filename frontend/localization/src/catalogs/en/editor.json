@@ -1071,7 +1071,7 @@
     "realHistoricalAppearanceReview": "Existing variant photos or placement alignments need review against the complete Shopify catalog. The saved configuration remains unchanged.",
     "configRejection": {
       "publicationAnchorConflict": "Contact support to fix this product’s Insignia fields in Shopify before publishing.",
-      "generic": "This change can’t be saved: {{reason}}",
+      "generic": "Insignia couldn’t accept this change. Reload the page and try again. If it keeps happening, contact support at {{email}}.",
       "draftSchemaInvalid": {
         "view": "A view in this setup isn’t valid. Correct it, then save again.",
         "placement": "A placement in this setup isn’t valid. Correct it, then save again.",
@@ -1085,7 +1085,7 @@
       "priceAmountInvalid": "A price has more decimal places than the shop currency allows, or isn’t a number. Prices are never rounded; correct the price, then save again.",
       "leanPricingInvalid": "Each price must be one final amount per item and cannot be negative. Correct the price, then save again.",
       "geometryInvalid": "A placement area doesn’t fit its view, or refers to a view or variant that no longer exists. Adjust the area, then save again.",
-      "publicationIncomplete": "This setup isn’t ready to publish: {{reason}}",
+      "publicationIncomplete": "This setup isn’t ready to publish: {{problem}}",
       "planFeatureRequired": "Your Insignia plan doesn’t include everything this setup uses. Review your plan in Billing, then publish again.",
       "logoLaterPlanRequired": "Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade in Billing, then publish again.",
       "freeProductTaken": "Free includes one live customizable product, and “{{productName}}” is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.",
@@ -1107,10 +1107,24 @@
       "methodLinksChanged": "The methods linked to this product changed after this draft was made. Reload to review them. Reloading discards the changes you have not saved.",
       "productIdentityChanged": "This draft belongs to a different product. Reload this page to open the right draft. Reloading discards the changes you have not saved.",
       "mediaUrlNotCanonical": "A product image in this draft is out of date. Reload to refresh the images. Reloading discards the changes you have not saved.",
-      "reloadAndDiscard": "Discard changes and reload"
+      "reloadAndDiscard": "Discard changes and reload",
+      "publicationIncompleteUnknown": "This setup isn’t ready to publish. Check the setup, then publish again. If it keeps happening, contact support at {{email}}."
     },
     "storePreparingNotice_one": "Your store is still being set up for product customization. You can publish from {{time}}.",
-    "storePreparingNotice_other": "Your store is still being set up for product customization. You can publish from {{time}}."
+    "storePreparingNotice_other": "Your store is still being set up for product customization. You can publish from {{time}}.",
+    "publicationProblems": {
+      "variantsUnavailable": "This product has more than 250 variants, or Shopify didn’t return all of them. Only products with up to 250 variants can be customized.",
+      "variantsChanged": "The product’s options or variants changed in Shopify. Reload the page, check the photo groups, then publish again.",
+      "mediaNotOwned": "A view uses an image that isn’t one of this product’s images. Choose one of the product’s own images.",
+      "mediaChanged": "A product photo changed in Shopify. Choose it again, then publish.",
+      "requiredMode": "Customization must be required for this product.",
+      "imageRequired": "Choose a product image for every view.",
+      "imageDimensionsChanged": "A product image changed size in Shopify. Check the artwork alignment and calibrate the image again.",
+      "calibrationStale": "An image changed after it was calibrated. Calibrate it again.",
+      "placementIncomplete": "Choose methods and add decoration sizes for every placement.",
+      "priceRequired": "Set a price for every method you use.",
+      "setupIncomplete": "Add at least one view, placement and method."
+    }
   },
   "placementValidation": {
     "errors": {

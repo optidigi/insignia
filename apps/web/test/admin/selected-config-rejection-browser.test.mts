@@ -114,7 +114,7 @@ for (const [code, rest, text] of actionable)
     assert.equal(await storedIntent(f.page), null);
   });
 
-test('a rejection code without its own wording says "This change can\'t be saved" with the server reason', {
+test('a rejection code without its own wording points to support instead of showing the English server reason', {
   timeout: 30000,
 }, async (t) => {
   const f = await fixture(t);
@@ -125,7 +125,11 @@ test('a rejection code without its own wording says "This change can\'t be saved
   await f.page.route('**/api/admin/products/111/config', rejecting.rule);
   await f.open();
   await editName(f.page, 'Generic rejection');
-  await saveRejected(f.page, 'This change can’t be saved: Placement uses a method that is not allowed');
+  await saveRejected(
+    f.page,
+    'Insignia couldn’t accept this change. Reload the page and try again. If it keeps happening, contact support at insignia@optidigi.nl.',
+  );
+  assert.equal(await f.page.getByText('Placement uses a method that is not allowed').count(), 0);
   assert.equal(await retry(f.page).count(), 0);
   assert.equal(await nameField(f.page).inputValue(), 'Generic rejection');
   assert.equal(await storedIntent(f.page), null);
@@ -139,7 +143,10 @@ test('a 422 from a newer server with an unknown code is still a rejection, not a
   await f.page.route('**/api/admin/products/111/config', rejecting.rule);
   await f.open();
   await editName(f.page, 'Unknown code');
-  await saveRejected(f.page, 'This change can’t be saved: A rule this page does not know');
+  await saveRejected(
+    f.page,
+    'Insignia couldn’t accept this change. Reload the page and try again. If it keeps happening, contact support at insignia@optidigi.nl.',
+  );
   assert.equal(await retry(f.page).count(), 0);
   assert.equal(await storedIntent(f.page), null);
 });
@@ -267,7 +274,13 @@ test('a rejection of the publish request itself closes the review with the speci
             code: 'PUBLICATION_INCOMPLETE',
             noEffect: true,
             message: 'Setup is not ready to publish.',
-            validationIssues: [{ path: 'selectedSetup', message: 'Configure methods and decoration sizes.' }],
+            validationIssues: [
+              {
+                path: 'selectedSetup',
+                code: 'placement-incomplete',
+                message: 'Configure methods and decoration sizes.',
+              },
+            ],
           },
         })
       : route.fallback(),
@@ -276,7 +289,7 @@ test('a rejection of the publish request itself closes the review with the speci
   await editName(f.page, 'Incomplete at publish');
   const modal = await confirmPublish(f.page);
   await f.page
-    .getByText('This setup isn’t ready to publish: Configure methods and decoration sizes.')
+    .getByText('This setup isn’t ready to publish: Choose methods and add decoration sizes for every placement.')
     .first()
     .waitFor();
   await modal.waitFor({ state: 'hidden' });
@@ -729,7 +742,7 @@ for (const [name, lose] of [
     await f.page.getByText(lostRequestText).first().waitFor();
     await retry(f.page).first().waitFor();
     assert.ok(await storedIntent(f.page), 'The unresolved write stays in custody');
-    assert.equal(await f.page.getByText('This change can’t be saved', { exact: false }).count(), 0);
+    assert.equal(await f.page.getByText('Insignia couldn’t accept this change', { exact: false }).count(), 0);
     const acknowledged = f.page.waitForResponse((entry) => entry.request().method() === 'PUT');
     await retry(f.page).first().click();
     assert.equal((await acknowledged).status(), 200);

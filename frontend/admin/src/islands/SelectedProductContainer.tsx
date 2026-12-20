@@ -606,6 +606,8 @@ function SelectedProductContainer({
           publicationProgressing,
           publicationNeedsReview,
           publicationBlocked:
+            // A new store's wait (spec §6.2): a publish now is refused, so Publish waits with the notice above.
+            storePreparing !== null ||
             remote === 'conflict' ||
             remote === 'failed' ||
             (!!rejected && configRejectionNeedsReload(rejected)) ||

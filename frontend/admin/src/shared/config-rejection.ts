@@ -1,5 +1,10 @@
 import type { AdminLocaleSnapshot } from '@insignia/ui-localization/admin';
-import { CONFIG_REJECTION_CODES, type ConfigRejectionCode } from '../../../../apps/web/src/shared/config-rejection.ts';
+import {
+  CONFIG_REJECTION_CODES,
+  type ConfigRejectionCode,
+  PUBLICATION_PROBLEM_CODES,
+  type PublicationProblem,
+} from '../../../../apps/web/src/shared/config-rejection.ts';
 
 import { storeReadyTime } from './store-preparing.ts';
 
@@ -20,7 +25,12 @@ export interface ConfigRejection {
   path: string | null;
   /** STORE_PREPARING: when the store can publish again, as the server sent it. */
   readyAt?: string;
+  /** PUBLICATION_INCOMPLETE: the first problem's code and the names it mentions, when this page knows the code. */
+  problem?: Omit<PublicationProblem, 'message'>;
 }
+
+/** The support address the generic refusals point to; the same one as Help on Home and Settings. */
+export const SUPPORT_EMAIL = 'insignia@optidigi.nl';
 
 /** These rejections come from state that moved after the draft was made: only a reload recovers. */
 const needsReload = new Set<ConfigRejectionCode>([
@@ -45,7 +55,70 @@ export function configRejectionFrom(error: unknown): ConfigRejection | null {
       ('message' in issueObject ? text(issueObject.message) : '') || ('message' in error ? text(error.message) : ''),
     path: ('path' in issueObject ? text(issueObject.path) : '') || null,
     ...('readyAt' in error && typeof error.readyAt === 'string' ? { readyAt: error.readyAt } : {}),
+    ...publicationProblemFrom(issueObject),
   };
+}
+
+function publicationProblemFrom(issue: object): Pick<ConfigRejection, 'problem'> {
+  const sent = 'code' in issue ? text(issue.code) : '';
+  const code = PUBLICATION_PROBLEM_CODES.find((known) => known === sent);
+  if (!code) return {};
+  const groupName = 'groupName' in issue ? text(issue.groupName) : '';
+  const viewName = 'viewName' in issue ? text(issue.viewName) : '';
+  return { problem: { code, ...(groupName && viewName ? { groupName, viewName } : {}) } };
+}
+
+/** What is missing before a publish, in the merchant's language. */
+function publicationProblemText(problem: NonNullable<ConfigRejection['problem']>, t: Translate): string {
+  const names = { groupName: problem.groupName ?? '', viewName: problem.viewName ?? '' };
+  switch (problem.code) {
+    case 'product-identity-changed':
+      return t('editor:placementWorkflowPreview.configRejection.productIdentityChanged');
+    case 'variants-unavailable':
+      return t('editor:placementWorkflowPreview.publicationProblems.variantsUnavailable');
+    case 'variants-changed':
+      return t('editor:placementWorkflowPreview.publicationProblems.variantsChanged');
+    case 'media-not-owned':
+      return t('editor:placementWorkflowPreview.publicationProblems.mediaNotOwned');
+    case 'media-changed':
+      return t('editor:placementWorkflowPreview.publicationProblems.mediaChanged');
+    case 'required-mode':
+      return t('editor:placementWorkflowPreview.publicationProblems.requiredMode');
+    case 'capacity-exceeded':
+      return t('editor:placementWorkflowPreview.realCapacityExceeded');
+    case 'view-required':
+      return t('editor:placementValidation.errors.viewRequired');
+    case 'placement-required':
+      return t('editor:placementValidation.errors.placementRequired');
+    case 'variant-image-required':
+      return problem.groupName
+        ? t('editor:placementValidation.errors.variantImageRequired', names)
+        : t('editor:placementValidation.errors.variantImageRequiredGeneric');
+    case 'variant-alignment-review':
+      return problem.groupName
+        ? t('editor:placementValidation.errors.variantAlignmentReview', names)
+        : t('editor:placementValidation.errors.variantAlignmentReviewGeneric');
+    case 'method-review-required':
+      return t('editor:placementWorkflowPreview.realReviewMethods');
+    case 'image-required':
+      return t('editor:placementWorkflowPreview.publicationProblems.imageRequired');
+    case 'image-dimensions-changed':
+      return t('editor:placementWorkflowPreview.publicationProblems.imageDimensionsChanged');
+    case 'alignment-review':
+      return t('editor:placementValidation.errors.alignmentReview');
+    case 'calibration-stale':
+      return t('editor:placementWorkflowPreview.publicationProblems.calibrationStale');
+    case 'calibration-required':
+      return t('editor:placementWorkflowPreview.realDimensionsRequired');
+    case 'placement-incomplete':
+      return t('editor:placementWorkflowPreview.publicationProblems.placementIncomplete');
+    case 'price-required':
+      return t('editor:placementWorkflowPreview.publicationProblems.priceRequired');
+    case 'movement-area-required':
+      return t('editor:placementValidation.errors.movementAreaRequired');
+    case 'setup-incomplete':
+      return t('editor:placementWorkflowPreview.publicationProblems.setupIncomplete');
+  }
 }
 
 /** The kind of item a draft field path points into; the raw path is internal and never shown. */
@@ -79,7 +152,7 @@ export function freeProductTakenText(t: Translate, freeProductTitle?: string): s
 /** Merchant-readable wording for a rejection, rendered in the current language. `formatLocale` formats a
  * time the rejection names, in the merchant's own time zone. */
 export function configRejectionText(rejection: ConfigRejection, t: Translate, formatLocale?: string): string {
-  const generic = () => t('editor:placementWorkflowPreview.configRejection.generic', { reason: rejection.reason });
+  const generic = () => t('editor:placementWorkflowPreview.configRejection.generic', { email: SUPPORT_EMAIL });
   switch (rejection.code) {
     case 'DRAFT_SCHEMA_INVALID':
       return t(`editor:placementWorkflowPreview.configRejection.draftSchemaInvalid.${invalidItem(rejection.path)}`);
@@ -104,7 +177,15 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
     case 'MEDIA_URL_NOT_CANONICAL':
       return t('editor:placementWorkflowPreview.configRejection.mediaUrlNotCanonical');
     case 'PUBLICATION_INCOMPLETE':
-      return t('editor:placementWorkflowPreview.configRejection.publicationIncomplete', { reason: rejection.reason });
+      return rejection.problem
+        ? t('editor:placementWorkflowPreview.configRejection.publicationIncomplete', {
+            problem: publicationProblemText(rejection.problem, t),
+          })
+        : t('editor:placementWorkflowPreview.configRejection.publicationIncompleteUnknown', { email: SUPPORT_EMAIL });
+    case 'PRODUCTION_DIMENSIONS_REQUIRED':
+      return t('editor:placementWorkflowPreview.realDimensionsRequired');
+    case 'METHOD_REVIEW_REQUIRED':
+      return t('editor:placementWorkflowPreview.realReviewMethods');
     case 'PLAN_FEATURE_REQUIRED':
       return t('editor:placementWorkflowPreview.configRejection.planFeatureRequired');
     case 'LOGO_LATER_PLAN_REQUIRED':
@@ -128,7 +209,8 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
       return t('editor:placementWorkflowPreview.configRejection.publicationAnchorConflict');
     case 'INSTALLATION_CHANGED':
       return t('editor:placementWorkflowPreview.configRejection.installationChanged');
-    // Codes a merchant cannot act on by themselves, or that only a client defect can cause, keep the server's reason.
+    // Codes a merchant cannot act on by themselves, or that only a client defect can cause: the English server reason
+    // would not help, so the text points to support.
     case 'IDEMPOTENCY_KEY_REQUIRED':
     case 'INVALID_COMMAND':
     case 'INVALID_RECONCILIATION_IDENTITY':
@@ -139,8 +221,6 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
     case 'LABEL_REFERENCE_INVALID':
     case 'DRAFT_INVALID':
     case 'REQUIRED_MODE_REQUIRED':
-    case 'PRODUCTION_DIMENSIONS_REQUIRED':
-    case 'METHOD_REVIEW_REQUIRED':
     case null:
       return generic();
     default: {
