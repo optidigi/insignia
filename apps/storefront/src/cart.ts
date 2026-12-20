@@ -529,6 +529,18 @@ export function createAjaxCartAdapter({
         line.sellingPlan === null &&
         JSON.stringify(line.properties) === JSON.stringify(bucket.properties);
       const keptLine = (bucket: CartBucket) => start.customized.find((line) => sameLine(line, bucket));
+      /**
+       * A line's key in `cart`, found by its variant, plan and properties. Shopify's key also covers the line's
+       * discount allocation, so a write that changes which lines an automatic discount reaches re-keys other lines;
+       * and a write naming a key no longer in the cart lands on another line of that variant instead of failing.
+       */
+      const keyIn = (cart: CartSnapshot, line: CartLine) =>
+        cart.customized.find(
+          (candidate) =>
+            candidate.variantId === line.variantId &&
+            candidate.sellingPlan === line.sellingPlan &&
+            JSON.stringify(candidate.properties) === JSON.stringify(line.properties),
+        )?.key;
       const kept = new Map(
         desired.flatMap((bucket) => {
           const line = keptLine(bucket);
@@ -685,13 +697,18 @@ export function createAjaxCartAdapter({
           if (undone.reason !== 'rejected' || !undone.cart) return undone;
           saveIntent(own); // The same intent covers the fallback.
           created = rest;
+          let latest = undone.cart;
           try {
             for (const pair of pairs) {
-              await request('cart/change.js', {
-                id: pair.line.key,
-                quantity: pair.bucket.quantity,
-                properties: pair.bucket.properties,
-              });
+              const id = keyIn(latest, pair.line);
+              if (!id) return failed('vector_mismatch');
+              latest = snapshot(
+                await request('cart/change.js', {
+                  id,
+                  quantity: pair.bucket.quantity,
+                  properties: pair.bucket.properties,
+                }),
+              );
               swapped.push(pair);
             }
             if (rest.length) await request('cart/add.js', items(rest));
@@ -713,13 +730,17 @@ export function createAjaxCartAdapter({
           removals = pool;
         }
       }
-      const updates = Object.fromEntries([
-        ...removals.map((line) => [line.key, 0] as const),
+      // Old lines are named by their keys in the witness, which may differ from their keys before the add.
+      const witness = current;
+      const changes = [
+        ...removals.map((line) => [line, 0] as const),
         ...start.customized.flatMap((line) => {
           const quantity = kept.get(line.key);
-          return quantity !== undefined && quantity !== line.quantity ? [[line.key, quantity] as const] : [];
+          return quantity !== undefined && quantity !== line.quantity ? [[line, quantity] as const] : [];
         }),
-      ]);
+      ].map(([line, quantity]) => [keyIn(witness, line), quantity] as const);
+      if (changes.some(([key]) => key === undefined)) return failed('vector_mismatch');
+      const updates = Object.fromEntries(changes);
       if (Object.keys(updates).length || legacyQuote) {
         dispatched = true;
         try {

@@ -1184,6 +1184,101 @@ test('a stock refusal falls back once to replacing the old lines in place (B2)',
   assert.equal(journal.state, null);
 });
 
+/**
+ * An automatic discount, as on the staging store on 20 December 2026: Shopify's line key includes the line's
+ * discount allocation, so a write that changes which lines are discounted gives other lines new keys. Every write
+ * here re-keys every customized line. Like Shopify, a write naming a key that is no longer in the cart is applied to
+ * a line of the key's variant (the newest one, which Shopify lists first) instead of being refused.
+ */
+function discounted(initial: AjaxItem[], stock: Record<string, number> = {}) {
+  const remote = stocked(initial, stock);
+  let generation = 0;
+  const resolve = (key: string) => {
+    if (remote.items.some((item) => item.key === key)) return key;
+    const variant = key.split(':')[0];
+    return remote.items.findLast((item) => String(item.variant_id) === variant)?.key ?? key;
+  };
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    const url = requestUrl(input);
+    if (init.method !== 'POST') return remote.fetchImpl(input, init);
+    const body = JSON.parse(String(init.body));
+    if (url.endsWith('cart/update.js') && body.updates)
+      body.updates = Object.fromEntries(Object.entries(body.updates).map(([key, value]) => [resolve(key), value]));
+    if (url.endsWith('cart/change.js')) body.id = resolve(body.id);
+    const response = await remote.fetchImpl(input, { ...init, body: JSON.stringify(body) });
+    if (!response.ok) return response;
+    generation++;
+    for (const item of remote.items)
+      if (item.properties[LINE]) item.key = `${item.variant_id}:discount-${generation}-${item.key.split(':')[1]}`;
+    return url.endsWith('cart/add.js')
+      ? response
+      : Response.json({ items: remote.items, attributes: {}, currency: 'EUR' });
+  };
+  return {
+    fetchImpl,
+    get items() {
+      return remote.items;
+    },
+  };
+}
+
+test('removes the old lines by the keys the witness read shows, not by the keys before the add', async () => {
+  const journal = memoryJournal();
+  const remote = discounted([ordinary, line42, line43]);
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply(setB(3, 3), { expectedFingerprint: before.fingerprint });
+  assert.equal(result.status, 'applied', result.reason);
+  assert.deepEqual(customizedOf(remote.items), [
+    [42, 3, b42],
+    [43, 3, b43],
+  ]);
+  assert.equal(journal.state, null);
+  assert.equal(journal.flag, false);
+});
+
+test('the stock fallback replaces each old line by its current key', async () => {
+  const journal = memoryJournal();
+  // Two designs on variant 43, as in the staging cart; add-first needs twice the stock, the in-place swap none.
+  const triple = (set: number) =>
+    lineCarriers(
+      [
+        { variantId: '42', unitMinor: '3033' },
+        { variantId: '43', unitMinor: '3034' },
+        { variantId: '43', unitMinor: '3035' },
+      ],
+      { set },
+    ).carriers.map((value) => required(value));
+  const [o42, o43, p43] = triple(6);
+  const [n42, n43, m43] = triple(7);
+  const remote = discounted(
+    [
+      ordinary,
+      { key: '42:a', variant_id: 42, quantity: 3, properties: { [LINE]: required(o42) } },
+      { key: '43:a', variant_id: 43, quantity: 2, properties: { [LINE]: required(o43) } },
+      { key: '43:b', variant_id: 43, quantity: 1, properties: { [LINE]: required(p43) } },
+    ],
+    { '42': 6, '43': 3 },
+  );
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply(
+    [
+      { variantId: '42', quantity: 3, properties: { [LINE]: required(n42) } },
+      { variantId: '43', quantity: 2, properties: { [LINE]: required(n43) } },
+      { variantId: '43', quantity: 1, properties: { [LINE]: required(m43) } },
+    ],
+    { expectedFingerprint: before.fingerprint },
+  );
+  assert.equal(result.status, 'applied', result.reason);
+  assert.deepEqual(customizedOf(remote.items), [
+    [42, 3, n42],
+    [43, 2, n43],
+    [43, 1, m43],
+  ]);
+  assert.equal(journal.state, null);
+});
+
 test('when the in-place replacement is refused too, every swapped line gets its old carrier back (B2)', async () => {
   const journal = memoryJournal();
   // 43 has exactly the 3 in the cart, so raising it to 4 is refused after 42 was already swapped.
