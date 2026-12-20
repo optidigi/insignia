@@ -12,6 +12,7 @@ This is the live checklist. The owner decides when to resubmit ([active assignme
 Shopify reported the behavior below. The Market switch ([#835](https://github.com/Optidigi/insignia/pull/835)) and Browse files ([#834](https://github.com/Optidigi/insignia/pull/834)) fixes are active on staging and production. Evidence for the current submission:
 
 - [Reviewer rehearsal on production v12](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12), 20 December: the full instructions on the live app, a fresh install, all country switches, Browse files and a test order.
+- [Country check on the USD production store](../history/delivery-2026-12-20.md#country-check-on-the-usd-production-store), 20 December: the Philippines start in USD and PHP, Belgium, Canada and Spain refused with an empty cart; the United States opened Designer.
 - [v12 Lighthouse checks](../history/delivery-2026-12-20.md#production-lighthouse-version-12), 20 December: within the mobile benchmark on both test stores.
 - [Staging 11 buyer checks](#16-december-staging-11-buyer-checks): the Philippines start, USD checkout arrival and a paid EUR test order.
 - [Production v11 readback](#16-december-production-v11-release-readback): the EUR test order and USD checkout.
