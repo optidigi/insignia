@@ -670,7 +670,11 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       setNotice({ kind: 'message', reason: 'image-changed' });
     } else {
       const additions = confirmation.imageIds.map((imageId) => ({ imageId, id: uid() }));
-      const added = addViewsFromImages({ ...product, images: pickerImages }, additions);
+      const added = addViewsFromImages(
+        { ...product, images: pickerImages },
+        additions,
+        translateUi('editor:placementWorkflowPreview.defaultNames.view'),
+      );
       setProduct(added, 'photo-picker');
       const first = additions[0];
       if (first) setViewId(first.id);

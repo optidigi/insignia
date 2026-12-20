@@ -74,6 +74,24 @@ export function nextItemName(base: string, names: readonly string[]): string {
 }
 
 /**
+ * View and placement names that are still a generated default ("View 2", "Decoratieplek 1"): shoppers see them as
+ * written. `bases` are the default words in the current language; English is always included, since views were
+ * named in English before their defaults were translated.
+ */
+export function defaultNamesIn(product: PlacementProduct, bases: readonly string[]): string[] {
+  const words = new Set([...bases, 'View', 'Placement'].map((base) => base.trim().toLowerCase()));
+  const isDefault = (name: string) => {
+    const match = /^(.+) \d+$/.exec(name.trim().toLowerCase());
+    return !!match?.[1] && words.has(match[1]);
+  };
+  const views = product.views.filter((view) => isDefault(view.name)).map((view) => view.name.trim());
+  const placements = product.views.flatMap((view) =>
+    view.placements.filter((placement) => isDefault(placement.name)).map((placement) => placement.name.trim()),
+  );
+  return [...new Set([...views, ...placements])];
+}
+
+/**
  * A new decoration size starts at half the smallest existing scale, so a merchant who forgets to edit it
  * does not end up with two identical sizes. It is a whole percent of at least 1 and never one already in use.
  */
@@ -385,19 +403,22 @@ function addProductView(product: PlacementProduct, imageId: string, name: string
   };
 }
 
-function defaultViewName(product: PlacementProduct): string {
+/** `base` is the translated word for a view; once saved, the name is the merchant's own and never re-translated. */
+function defaultViewName(product: PlacementProduct, base: string): string {
   const existingNames = new Set(product.views.map((view) => view.name.trim().toLowerCase()));
   let number = product.views.length + 1;
-  while (existingNames.has(`view ${number}`)) number += 1;
-  return `View ${number}`;
+  while (existingNames.has(`${base} ${number}`.toLowerCase())) number += 1;
+  return `${base} ${number}`;
 }
 
 export function addViewsFromImages(
   product: PlacementProduct,
   selections: readonly { imageId: string; id: string }[],
+  baseName: string,
 ): PlacementProduct {
   return selections.reduce(
-    (currentProduct, { imageId, id }) => addProductView(currentProduct, imageId, defaultViewName(currentProduct), id),
+    (currentProduct, { imageId, id }) =>
+      addProductView(currentProduct, imageId, defaultViewName(currentProduct, baseName), id),
     product,
   );
 }

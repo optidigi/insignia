@@ -893,7 +893,7 @@
     "placementSettings": "Ajustes de la zona de diseño",
     "selectedItemActions": "Acciones del elemento seleccionado",
     "placementName": "Nombre de la zona de diseño",
-    "shownToCustomersWhenChoosingAPlacement": "Se muestra a los clientes al elegir una zona de diseño.",
+    "shownToCustomersWhenChoosingAPlacement": "Los clientes ven este nombre tal como está escrito al elegir una zona de diseño.",
     "artworkArea": "Área del diseño",
     "setsTheMaximumArtworkSizeAndStartingPosition": "Define el tamaño máximo del diseño y su posición inicial.",
     "allowCustomersToMoveArtwork": "Permitir que los clientes muevan el diseño",
@@ -913,7 +913,7 @@
     "allowOrdersWithoutArtwork": "Permitir pedidos sin diseño",
     "removePlacement": "Eliminar zona de diseño",
     "viewName": "Nombre de la vista",
-    "shownToCustomersForExampleFrontOrBack": "Se muestra a los clientes. Por ejemplo: Frente o parte posterior.",
+    "shownToCustomersForExampleFrontOrBack": "Los clientes ven este nombre tal como está escrito. Por ejemplo: Frente o parte posterior.",
     "removeView": "Eliminar vista",
     "publishPreview": "Publicar vista previa",
     "localPreviewOnlyShopifyIsnTUpdated": "Solo es una vista previa local. Shopify no se actualiza.",
@@ -1165,7 +1165,8 @@
     "sameImageForGroupCount_many": "La misma imagen para {{formattedCount}} grupos",
     "defaultNames": {
       "placement": "Zona",
-      "size": "Tamaño"
+      "size": "Tamaño",
+      "view": "Vista"
     },
     "checkAppearanceOnView": "Comprueba {{appearanceName}} en {{viewName}}.",
     "selectedImage": "Seleccionada",
@@ -1255,9 +1256,10 @@
       "imageRequired": "Elige una imagen del producto para cada vista.",
       "imageDimensionsChanged": "Una imagen del producto ha cambiado de tamaño en Shopify. Revisa la alineación del diseño y vuelve a calibrar la imagen.",
       "calibrationStale": "Una imagen cambió después de calibrarse. Vuelve a calibrarla.",
-      "placementIncomplete": "Elige técnicas y añade tamaños de diseño para cada posición.",
+      "placementIncomplete": "Elige técnicas y añade tamaños de diseño para cada zona.",
       "priceRequired": "Define un precio para cada técnica que uses.",
-      "setupIncomplete": "Añade al menos una vista, una posición y una técnica."
-    }
+      "setupIncomplete": "Añade al menos una vista, una zona y una técnica."
+    },
+    "defaultNamesNotice": "Los clientes ven los nombres de las vistas y zonas tal como están escritos. Estos aún tienen su nombre predeterminado: {{names}}. Puedes cambiarles el nombre antes de publicar."
   }
 }

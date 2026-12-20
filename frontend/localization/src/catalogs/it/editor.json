@@ -797,7 +797,7 @@
     "placementSettings": "Impostazioni della posizione",
     "selectedItemActions": "Azioni per l'elemento selezionato",
     "placementName": "Nome della posizione",
-    "shownToCustomersWhenChoosingAPlacement": "Visibile ai clienti quando scelgono una posizione.",
+    "shownToCustomersWhenChoosingAPlacement": "I clienti vedono questo nome così come è scritto quando scelgono una posizione.",
     "artworkArea": "Area della grafica",
     "setsTheMaximumArtworkSizeAndStartingPosition": "Definisce la dimensione massima della grafica e la posizione iniziale.",
     "allowCustomersToMoveArtwork": "Consenti ai clienti di spostare la grafica",
@@ -817,7 +817,7 @@
     "allowOrdersWithoutArtwork": "Consenti ordini senza grafica",
     "removePlacement": "Rimuovi la posizione",
     "viewName": "Nome della vista",
-    "shownToCustomersForExampleFrontOrBack": "Visibile ai clienti. Ad esempio, davanti o retro.",
+    "shownToCustomersForExampleFrontOrBack": "I clienti vedono questo nome così come è scritto. Ad esempio, davanti o retro.",
     "removeView": "Rimuovi la vista",
     "publishPreview": "Pubblica l'anteprima",
     "localPreviewOnlyShopifyIsnTUpdated": "Solo anteprima locale. Shopify non viene aggiornato.",
@@ -1047,7 +1047,8 @@
     },
     "defaultNames": {
       "placement": "Posizione",
-      "size": "Dimensione"
+      "size": "Dimensione",
+      "view": "Vista"
     },
     "chooseImageForView": "Scegli l'immagine di {{viewName}}",
     "chooseImageForViewAppearance": "Scegli l'immagine di {{viewName}} per {{appearanceName}}",
@@ -1162,7 +1163,8 @@
       "placementIncomplete": "Scegli le tecniche e aggiungi le dimensioni di decorazione per ogni posizione.",
       "priceRequired": "Imposta un prezzo per ogni tecnica che usi.",
       "setupIncomplete": "Aggiungi almeno una vista, una posizione e una tecnica."
-    }
+    },
+    "defaultNamesNotice": "I clienti vedono i nomi delle viste e delle posizioni così come sono scritti. Questi hanno ancora il nome predefinito: {{names}}. Puoi rinominarli prima di pubblicare."
   },
   "placementValidation": {
     "errors": {

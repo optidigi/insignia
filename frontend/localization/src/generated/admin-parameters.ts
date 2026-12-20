@@ -921,6 +921,8 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.decorationSizes': {},
   'editor:placementWorkflowPreview.defaultNames.placement': {},
   'editor:placementWorkflowPreview.defaultNames.size': {},
+  'editor:placementWorkflowPreview.defaultNames.view': {},
+  'editor:placementWorkflowPreview.defaultNamesNotice': { names: 'string' },
   'editor:placementWorkflowPreview.destinationView': {},
   'editor:placementWorkflowPreview.discardChanges': {},
   'editor:placementWorkflowPreview.discardChanges2': {},

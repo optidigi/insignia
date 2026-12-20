@@ -896,6 +896,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.decorationSizes': object;
   'editor:placementWorkflowPreview.defaultNames.placement': object;
   'editor:placementWorkflowPreview.defaultNames.size': object;
+  'editor:placementWorkflowPreview.defaultNames.view': object;
+  'editor:placementWorkflowPreview.defaultNamesNotice': { names: string };
   'editor:placementWorkflowPreview.destinationView': object;
   'editor:placementWorkflowPreview.discardChanges': object;
   'editor:placementWorkflowPreview.discardChanges2': object;

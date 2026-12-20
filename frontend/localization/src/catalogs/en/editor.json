@@ -772,7 +772,7 @@
     "placementSettings": "Placement settings",
     "selectedItemActions": "Selected item actions",
     "placementName": "Placement name",
-    "shownToCustomersWhenChoosingAPlacement": "Shown to customers when choosing a placement.",
+    "shownToCustomersWhenChoosingAPlacement": "Shoppers see this name as written when they choose a placement.",
     "artworkArea": "Artwork area",
     "setsTheMaximumArtworkSizeAndStartingPosition": "Sets the maximum artwork size and starting position.",
     "allowCustomersToMoveArtwork": "Allow customers to move artwork",
@@ -792,7 +792,7 @@
     "allowOrdersWithoutArtwork": "Allow orders without artwork",
     "removePlacement": "Remove placement",
     "viewName": "View name",
-    "shownToCustomersForExampleFrontOrBack": "Shown to customers. For example, Front or Back.",
+    "shownToCustomersForExampleFrontOrBack": "Shoppers see this name as written. For example, Front or Back.",
     "removeView": "Remove view",
     "publishPreview": "Publish preview",
     "localPreviewOnlyShopifyIsnTUpdated": "Local preview only. Shopify isn’t updated.",
@@ -1034,7 +1034,8 @@
     "sameImageForGroupCount_other": "Same image for {{formattedCount}} groups",
     "defaultNames": {
       "placement": "Placement",
-      "size": "Size"
+      "size": "Size",
+      "view": "View"
     },
     "checkAppearanceOnView": "Check {{appearanceName}} on {{viewName}}.",
     "realPublicationPending": "Publication is still processing. Continue the original request to check its status.",
@@ -1124,7 +1125,8 @@
       "placementIncomplete": "Choose methods and add decoration sizes for every placement.",
       "priceRequired": "Set a price for every method you use.",
       "setupIncomplete": "Add at least one view, placement and method."
-    }
+    },
+    "defaultNamesNotice": "Shoppers see view and placement names as written. These still have their default name: {{names}}. You can rename them before you publish."
   },
   "placementValidation": {
     "errors": {

@@ -797,7 +797,7 @@
     "placementSettings": "Paramètres de l’emplacement",
     "selectedItemActions": "Actions de l’élément sélectionné",
     "placementName": "Nom de l’emplacement",
-    "shownToCustomersWhenChoosingAPlacement": "Affiché aux clients lorsqu’ils choisissent un emplacement.",
+    "shownToCustomersWhenChoosingAPlacement": "Les clients voient ce nom tel qu’il est écrit lorsqu’ils choisissent un emplacement.",
     "artworkArea": "Zone du visuel",
     "setsTheMaximumArtworkSizeAndStartingPosition": "Définit la taille maximale du visuel et sa position de départ.",
     "allowCustomersToMoveArtwork": "Autoriser les clients à déplacer le visuel",
@@ -817,7 +817,7 @@
     "allowOrdersWithoutArtwork": "Autoriser les commandes sans visuel",
     "removePlacement": "Supprimer l’emplacement",
     "viewName": "Nom de la vue",
-    "shownToCustomersForExampleFrontOrBack": "Affiché aux clients, par exemple « Devant » ou « Dos ».",
+    "shownToCustomersForExampleFrontOrBack": "Les clients voient ce nom tel qu’il est écrit, par exemple « Devant » ou « Dos ».",
     "removeView": "Supprimer la vue",
     "publishPreview": "Publier l’aperçu",
     "localPreviewOnlyShopifyIsnTUpdated": "Aperçu local uniquement. Shopify n’est pas modifié.",
@@ -1060,7 +1060,8 @@
     "sameImageForGroupCount_other": "Même image pour {{formattedCount}} groupes",
     "defaultNames": {
       "placement": "Emplacement",
-      "size": "Taille"
+      "size": "Taille",
+      "view": "Vue"
     },
     "checkAppearanceOnView": "Vérifiez {{appearanceName}} sur {{viewName}}.",
     "viewCount_many": "{{formattedCount}} vues",
@@ -1162,7 +1163,8 @@
       "placementIncomplete": "Choisissez des techniques et ajoutez des tailles de décoration pour chaque emplacement.",
       "priceRequired": "Définissez un prix pour chaque technique utilisée.",
       "setupIncomplete": "Ajoutez au moins une vue, un emplacement et une technique."
-    }
+    },
+    "defaultNamesNotice": "Les clients voient les noms des vues et des emplacements tels qu’ils sont écrits. Ceux-ci ont encore leur nom par défaut : {{names}}. Vous pouvez les renommer avant de publier."
   },
   "placementValidation": {
     "errors": {
