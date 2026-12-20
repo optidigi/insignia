@@ -1196,7 +1196,7 @@ function discounted(initial: AjaxItem[], stock: Record<string, number> = {}) {
   const resolve = (key: string) => {
     if (remote.items.some((item) => item.key === key)) return key;
     const variant = key.split(':')[0];
-    return remote.items.findLast((item) => String(item.variant_id) === variant)?.key ?? key;
+    return [...remote.items].reverse().find((item) => String(item.variant_id) === variant)?.key ?? key;
   };
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     const url = requestUrl(input);
@@ -1276,6 +1276,59 @@ test('the stock fallback replaces each old line by its current key', async () =>
     [43, 2, n43],
     [43, 1, m43],
   ]);
+  assert.equal(journal.state, null);
+});
+
+/**
+ * One signed line that a discount split into two cart lines with the same variant, plan and properties (Buy X get
+ * Y: two paid, one free). Each write must name a different one of them.
+ */
+const split42 = (properties: Record<string, string>, [first, second] = [2, 1]) => [
+  { key: '42:paid', variant_id: 42, quantity: first, properties },
+  { key: '42:free', variant_id: 42, quantity: second, properties },
+];
+
+test('removing all customized items removes both halves of a split line', async () => {
+  const journal = memoryJournal();
+  const remote = discounted([ordinary, ...split42({ [LINE]: required(a42) }), line43]);
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply([], { expectedFingerprint: before.fingerprint, repair: true, removal: true });
+  assert.equal(result.status, 'applied', result.reason);
+  assert.deepEqual(customizedOf(remote.items), []);
+  assert.deepEqual(
+    remote.items.map((item) => item.properties),
+    [ordinary.properties],
+  );
+  assert.equal(journal.state, null);
+});
+
+test('re-signing removes both halves of a split old line', async () => {
+  const journal = memoryJournal();
+  const remote = discounted([ordinary, ...split42({ [LINE]: required(a42) }), line43]);
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply(setB(3, 3), { expectedFingerprint: before.fingerprint });
+  assert.equal(result.status, 'applied', result.reason);
+  assert.deepEqual(customizedOf(remote.items), [
+    [42, 3, b42],
+    [43, 3, b43],
+  ]);
+  assert.equal(journal.state, null);
+});
+
+test('the stock fallback replaces the half of a split line it paired, and removes the other', async () => {
+  const journal = memoryJournal();
+  // The free half is listed first. Raising it from 1 to 3 would need 8 of 42; raising the paid half from 2 needs 7.
+  const [paid, free] = split42({ [LINE]: required(a42) });
+  const remote = discounted([ordinary, required(free), required(paid)], { '42': 7 });
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply([{ variantId: '42', quantity: 3, properties: { [LINE]: required(b42) } }], {
+    expectedFingerprint: before.fingerprint,
+  });
+  assert.equal(result.status, 'applied', result.reason);
+  assert.deepEqual(customizedOf(remote.items), [[42, 3, b42]]);
   assert.equal(journal.state, null);
 });
 
