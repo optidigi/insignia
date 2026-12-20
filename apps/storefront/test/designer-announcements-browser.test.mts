@@ -103,11 +103,11 @@ for (const engine of [chromium, firefox]) {
         ),
       });
     };
-    const cancel = ui.getByRole('button', { name: 'Cancel upload', exact: true });
+    const uploading = ui.getByRole('region', { name: 'logo.png', exact: true });
     await ui.locator('.artwork-choice').click();
     await heard(ui);
     await choose('browse files');
-    await focused(ui, cancel, 'the pressed button is gone; its replacement has focus');
+    await focused(ui, uploading, 'the pressed button is gone; the upload itself has focus');
     await page.waitForFunction(() => Reflect.has(window, 'progress'));
     await page.evaluate(() => Reflect.get(window, 'progress')('uploading'));
     await ui.getByText('Uploading artwork…', { exact: true }).waitFor();
@@ -115,9 +115,13 @@ for (const engine of [chromium, firefox]) {
     await ui.getByText('Checking artwork…', { exact: true }).waitFor();
     assert.deepEqual((await heard(ui)).slice(-2), ['Uploading artwork…', 'Checking artwork…']);
     await page.keyboard.press('Enter');
+    await focused(ui, uploading, 'a second Enter does not cancel the upload');
+    await page.keyboard.press('Tab');
+    await focused(ui, ui.getByRole('button', { name: 'Cancel upload', exact: true }), 'Cancel upload is next');
+    await page.keyboard.press('Enter');
     await focused(ui, ui.getByRole('button', { name: 'browse files', exact: true }), 'after Cancel upload');
     await choose('browse files');
-    await focused(ui, cancel, 'a second upload');
+    await focused(ui, uploading, 'a second upload');
     await page.evaluate(() => Reflect.get(window, 'answer').reject(Object.assign(new Error('x'), { status: 422 })));
     await ui.getByRole('alert').waitFor();
     const wayOn = ui.locator('.upload-failure-actions button').first();
@@ -164,9 +168,21 @@ for (const engine of [chromium, firefox]) {
     assert.deepEqual(await heard(ui), ['1 item']);
     await press(page, small('Decrease'));
     assert.deepEqual(await heard(ui), ['0 items']);
-    await focused(ui, small('Increase'), 'Decrease is disabled at 0');
+    const quantity = ui.getByRole('textbox', { name: 'White Small quantity' });
+    for (const [action, limit] of [
+      ['Decrease', '0'],
+      ['Increase', String(product.maxQuantity)],
+    ] as const) {
+      const button = small(action);
+      await button.focus();
+      for (let press = 0; press < product.maxQuantity + 2; press++) await page.keyboard.press('Enter');
+      assert.equal(await quantity.inputValue(), limit, `${action} stops at the limit`);
+      await focused(ui, button, `${action} keeps the keyboard at the limit`);
+      assert.equal(await button.getAttribute('aria-disabled'), 'true');
+      await heard(ui);
+    }
     // Typing is echoed by the field itself.
-    await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('2');
+    await quantity.fill('2');
     assert.deepEqual(await heard(ui), []);
   });
 

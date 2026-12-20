@@ -30,13 +30,7 @@ export default function PurchaseVariants({ group, lines }: { group: PurchaseGrou
     formattedItemCount: formatExactCount(quantity, formatLocale).formatted,
   });
   return (
-    <AdminDisclosure
-      label={summary}
-      actionLabels={{
-        show: t('orders:items.showVariantBreakdown', { summary }),
-        hide: t('orders:items.hideVariantBreakdown', { summary }),
-      }}
-    >
+    <AdminDisclosure label={summary}>
       <s-stack gap="small">
         <s-grid gridTemplateColumns="minmax(0, 1fr) auto" gap="small">
           <s-text type="strong">{t('orders:items.variant')}</s-text>

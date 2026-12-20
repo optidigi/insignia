@@ -100,13 +100,14 @@ export function QuantityEntry({
     const name = unnamed
       ? t('customer:quantities.productFieldLabel', { productName: config.productName })
       : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label });
-    function step(button: HTMLButtonElement, next: number) {
+    // At a limit the button only says it is disabled and Tab skips it: a really disabled one would drop the keyboard
+    // of the buyer who pressed it.
+    const atMinimum = value <= 0;
+    const atMaximum = value >= config.maxQuantity;
+    function step(next: number) {
+      if (next < 0 || next > config.maxQuantity) return;
       onChange(cell.rowId, cell.sizeId, next);
       setStepped({ count: next });
-      // At the limit the pressed button becomes disabled and would drop the keyboard; its opposite still works.
-      window.requestAnimationFrame(() => {
-        if (button.disabled) button.parentElement?.querySelector<HTMLButtonElement>('button:enabled')?.focus();
-      });
     }
     const input = (
       <input
@@ -166,8 +167,10 @@ export function QuantityEntry({
             <button
               type="button"
               aria-label={t('customer:quantities.decreaseQuantity', { quantityName: name })}
-              disabled={invalid || value <= 0 || !cell.available}
-              onClick={(event) => step(event.currentTarget, value - 1)}
+              disabled={invalid || !cell.available}
+              aria-disabled={atMinimum || undefined}
+              tabIndex={atMinimum ? -1 : undefined}
+              onClick={() => step(value - 1)}
             >
               −
             </button>
@@ -175,8 +178,10 @@ export function QuantityEntry({
             <button
               type="button"
               aria-label={t('customer:quantities.increaseQuantity', { quantityName: name })}
-              disabled={invalid || value >= config.maxQuantity || !cell.available}
-              onClick={(event) => step(event.currentTarget, value + 1)}
+              disabled={invalid || !cell.available}
+              aria-disabled={atMaximum || undefined}
+              tabIndex={atMaximum ? -1 : undefined}
+              onClick={() => step(value + 1)}
             >
               +
             </button>

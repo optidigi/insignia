@@ -35,7 +35,7 @@ function MerchantPrivacy() {
   const [denied, setDenied] = useState(false);
   const [refreshed, setRefreshed] = useState(false);
   const opening = useRef<HTMLElementTagNameMap['s-button'] | null>(null);
-  const openedRequest = useRef<HTMLElementTagNameMap['s-button']>(null);
+  const openedRequest = useRef<HTMLElement>(null);
   // The buttons stay enabled: Polaris drops the keyboard from a disabled or loading one, and repeats end here.
   async function run(operation: () => Promise<void>) {
     if (busy) return;
@@ -71,12 +71,13 @@ function MerchantPrivacy() {
         (await authenticatedJson<{ items: RequestView[] }>(`/api/purchases/v1/privacy${after && `?after=${after}`}`))
           .items,
       );
-      setRefreshed(true);
+      setRefreshed(!after);
     });
   useEffect(() => {
     if (!manifest) return;
     // Go on to the opened request below the list, unless the merchant moved on while it loaded. The loading table has
-    // usually taken the focus from the pressed button by now, and Polaris needs a frame to draw the new one.
+    // usually taken the focus from the pressed button by now, and Polaris needs a frame to draw the section. The
+    // request itself takes the focus and not its first button: another press of Enter would download customer data.
     const frame = requestAnimationFrame(() => {
       const focused = document.activeElement;
       if (focused === document.body || focused === opening.current) openedRequest.current?.focus();
@@ -165,68 +166,71 @@ function MerchantPrivacy() {
       </s-section>
       {manifest && (
         <s-section heading={t('settings:privacyRequests.requestName', { requestId: manifest.requestId })}>
-          <s-stack gap="base">
-            <s-button
-              ref={openedRequest}
-              onClick={() => download(manifest, `insignia-request-${manifest.requestId}.json`)}
-            >
-              {t('settings:privacyRequests.downloadSummary')}
-            </s-button>
-            {!manifest.orders.length && <s-paragraph>{t('settings:privacyRequests.noOrders')}</s-paragraph>}
-            {manifest.orders.map((order, index) => (
-              <s-stack key={order.orderId} gap="base">
-                <s-divider />
-                <s-heading>{t('settings:privacyRequests.orderName', { number: String(index + 1) })}</s-heading>
-                {order.purchaseId ? (
-                  <>
-                    <s-button
-                      onClick={() =>
-                        void run(async () => {
-                          const value = await authenticatedJson<{
-                            designs: { setId: string; hasRetainedPayload: boolean }[];
-                          }>(`/api/purchases/v1/privacy/${manifest.inboxId}/orders/${order.purchaseId}`);
-                          download(value, `insignia-order-${order.purchaseId}.json`);
-                          setDesignExports(
-                            value.designs
-                              .filter((d) => d.hasRetainedPayload)
-                              .map((d) => ({ purchaseId: order.purchaseId as string, setId: d.setId })),
-                          );
-                        })
-                      }
-                    >
-                      {t('settings:privacyRequests.downloadOrder')}
-                    </s-button>
-                    <s-link href={`/admin/orders/${order.purchaseId}`}>
-                      {t('settings:privacyRequests.artworkLink')}
-                    </s-link>
-                  </>
-                ) : (
-                  <s-paragraph>{t('settings:privacyRequests.noPurchase')}</s-paragraph>
-                )}
-                <AdminDisclosure label={t('settings:privacyRequests.orderReference')}>
-                  <s-paragraph>{order.orderId}</s-paragraph>
-                </AdminDisclosure>
-              </s-stack>
-            ))}
-            {designExports.map((design, index) => (
-              <s-paragraph key={design.setId}>
-                <s-button
-                  onClick={() =>
-                    void run(async () =>
-                      download(
-                        await authenticatedJson(
-                          `/api/purchases/v1/privacy/${manifest.inboxId}/orders/${design.purchaseId}/sets/${design.setId}`,
+          <section
+            ref={openedRequest}
+            aria-label={t('settings:privacyRequests.requestName', { requestId: manifest.requestId })}
+            tabIndex={-1}
+          >
+            <s-stack gap="base">
+              <s-button onClick={() => download(manifest, `insignia-request-${manifest.requestId}.json`)}>
+                {t('settings:privacyRequests.downloadSummary')}
+              </s-button>
+              {!manifest.orders.length && <s-paragraph>{t('settings:privacyRequests.noOrders')}</s-paragraph>}
+              {manifest.orders.map((order, index) => (
+                <s-stack key={order.orderId} gap="base">
+                  <s-divider />
+                  <s-heading>{t('settings:privacyRequests.orderName', { number: String(index + 1) })}</s-heading>
+                  {order.purchaseId ? (
+                    <>
+                      <s-button
+                        onClick={() =>
+                          void run(async () => {
+                            const value = await authenticatedJson<{
+                              designs: { setId: string; hasRetainedPayload: boolean }[];
+                            }>(`/api/purchases/v1/privacy/${manifest.inboxId}/orders/${order.purchaseId}`);
+                            download(value, `insignia-order-${order.purchaseId}.json`);
+                            setDesignExports(
+                              value.designs
+                                .filter((d) => d.hasRetainedPayload)
+                                .map((d) => ({ purchaseId: order.purchaseId as string, setId: d.setId })),
+                            );
+                          })
+                        }
+                      >
+                        {t('settings:privacyRequests.downloadOrder')}
+                      </s-button>
+                      <s-link href={`/admin/orders/${order.purchaseId}`}>
+                        {t('settings:privacyRequests.artworkLink')}
+                      </s-link>
+                    </>
+                  ) : (
+                    <s-paragraph>{t('settings:privacyRequests.noPurchase')}</s-paragraph>
+                  )}
+                  <AdminDisclosure label={t('settings:privacyRequests.orderReference')}>
+                    <s-paragraph>{order.orderId}</s-paragraph>
+                  </AdminDisclosure>
+                </s-stack>
+              ))}
+              {designExports.map((design, index) => (
+                <s-paragraph key={design.setId}>
+                  <s-button
+                    onClick={() =>
+                      void run(async () =>
+                        download(
+                          await authenticatedJson(
+                            `/api/purchases/v1/privacy/${manifest.inboxId}/orders/${design.purchaseId}/sets/${design.setId}`,
+                          ),
+                          `insignia-design-${design.setId}.json`,
                         ),
-                        `insignia-design-${design.setId}.json`,
-                      ),
-                    )
-                  }
-                >
-                  {t('settings:privacyRequests.downloadDesign', { number: String(index + 1) })}
-                </s-button>
-              </s-paragraph>
-            ))}
-          </s-stack>
+                      )
+                    }
+                  >
+                    {t('settings:privacyRequests.downloadDesign', { number: String(index + 1) })}
+                  </s-button>
+                </s-paragraph>
+              ))}
+            </s-stack>
+          </section>
         </s-section>
       )}
     </s-page>
