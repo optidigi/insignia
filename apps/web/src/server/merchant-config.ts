@@ -95,10 +95,11 @@ export type PublicationPreviewSources = {
   /** Settles once nothing started is still running. Holds no bytes. */
   settled: Promise<void>;
 };
+/** The Partner subscription read a plan decision was made on. */
+type SubscriptionRead = NonNullable<Awaited<PublishReadAhead['eligibility']>>;
 /** #656 O3: a publish request's reads that have no effect, started alongside its fresh staff exchange
  * (`readAhead`). `publish` uses them only for the same shop, installation, product, config and draft version,
  * after that exchange has confirmed the staff member, and only once the gates they feed have passed. */
-type SubscriptionRead = NonNullable<Awaited<PublishReadAhead['eligibility']>>;
 export type PublishReadAhead = {
   actor: Pick<Actor, 'shopId' | 'tenantShopId' | 'installationGeneration'>;
   productId: string;
@@ -391,7 +392,6 @@ function validatedDraft(
   }
   return { ...draft, geometry };
 }
-/** Commands bind every product read and mutation to the verified current M3 tenant. */
 /** One Publish request, as its route read it. */
 type PublishRequest = {
   configId: string;
@@ -446,6 +446,7 @@ const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
   },
 };
 
+/** Commands bind every product read and mutation to the verified current M3 tenant. */
 export function createMerchantConfigService(input: {
   core: DurableCore;
   catalog: {
@@ -969,10 +970,10 @@ export function createMerchantConfigService(input: {
         noEffect: true,
         message: eligibility.reason ?? 'Publication feature unavailable',
       };
-    if (!input.capturePublicationPreviews) throw new Error('Complete customer previews are unavailable');
+    const capture = input.capturePublicationPreviews;
+    if (!capture) throw new Error('Complete customer previews are unavailable');
     const beforeCapture = resendWhenSessionEnds(actor);
     if (beforeCapture) return beforeCapture;
-    const capture = input.capturePublicationPreviews;
     const previewAssets = await publicationStage('preview-capture', async () => {
       // #656 O3: started before the gates, but only read; capture's writes start here, after them.
       const sources = ahead ? await ahead.previews : null;
@@ -1181,12 +1182,24 @@ export function createMerchantConfigService(input: {
    * something this request cannot do, stops making progress or the session cannot cover the next step. */
   async function advancePublish(
     actor: Actor,
-    { configId, revisionId, draft }: { configId: string; revisionId: string; draft: MerchantDraft },
-    publication: Publication,
-    { operationId, phase: preparedPhase }: Awaited<ReturnType<Publication['prepare']>>,
-    eligible: ReturnType<typeof publishEligibility>,
+    {
+      configId,
+      revisionId,
+      draft,
+      eligible,
+      publication,
+      prepared,
+    }: {
+      configId: string;
+      revisionId: string;
+      draft: MerchantDraft;
+      eligible: ReturnType<typeof publishEligibility>;
+      publication: Publication;
+      prepared: Awaited<ReturnType<Publication['prepare']>>;
+    },
   ): Promise<Outcome> {
-    let phase: string = preparedPhase;
+    const { operationId } = prepared;
+    let phase: string = prepared.phase;
     const activation = input.activation?.(actor);
     let reconciliationFailure: 'CONFLICT' | 'OPERATOR_HOLD' | null = null;
     let progressToken = phase;
@@ -1555,14 +1568,13 @@ export function createMerchantConfigService(input: {
       // while the session can cover it, so it stops between persisted steps, never inside one; the
       // client re-sends the same idempotent request with a new session token and the work resumes
       // from the persisted command, previews, release evidence and publication state.
-      const continuing = (revisionId?: string) => resendWhenSessionEnds(actor, revisionId);
       const ahead = usableReadAhead(actor, productId, data);
       // Anything else is dropped now.
       if (!ahead) data.readAhead?.abort();
       // #466: an abandoned request is answered before any resend, and never resent or resumed.
       const abandoned = await abandonedOutcome(actor, data.configId, data.idempotencyKey);
       if (abandoned) return abandoned;
-      const stop = continuing();
+      const stop = resendWhenSessionEnds(actor);
       if (stop) return stop;
       const catalogProduct = await publicationStage('product-read', () => product(actor, productId, data.product));
       if (data.authority) await core.transactions.run((tx) => currentLocked(actor, tx, data.authority));
@@ -1578,7 +1590,7 @@ export function createMerchantConfigService(input: {
         const admitted = await admitPublish(actor, productId, data, { catalogProduct, eligible, ahead });
         if (admitted.kind !== 'admitted') return admitted;
         // Preparation and the durable command are one span: the command commits under the session.
-        const beforeCommand = continuing();
+        const beforeCommand = resendWhenSessionEnds(actor);
         if (beforeCommand) return beforeCommand;
         resultRef = await recordPublish(actor, productId, data, admitted);
         requestShopCurrency = admitted.shopCurrency;
@@ -1602,7 +1614,7 @@ export function createMerchantConfigService(input: {
         return { kind: 'accepted', revisionId, state: 'ABANDONED_RESTORED' };
       if (existing && existing.operationId !== revisionId && existing.phase !== 'active')
         return { kind: 'conflict', message: 'A newer publication request exists' };
-      const beforeRecovery = continuing(revisionId);
+      const beforeRecovery = resendWhenSessionEnds(actor, revisionId);
       if (beforeRecovery) return beforeRecovery;
       if (
         !input.activation &&
@@ -1662,13 +1674,14 @@ export function createMerchantConfigService(input: {
           };
         throw error;
       }
-      return advancePublish(
-        actor,
-        { configId: data.configId, revisionId, draft: immutableDraft },
+      return advancePublish(actor, {
+        configId: data.configId,
+        revisionId,
+        draft: immutableDraft,
+        eligible,
         publication,
         prepared,
-        eligible,
-      );
+      });
     },
   };
   return {
