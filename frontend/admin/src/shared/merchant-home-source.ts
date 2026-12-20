@@ -117,8 +117,10 @@ function publishedTitle(
   order: z.infer<typeof PurchaseListViewSchema>['items'][number],
   productId: string,
 ): string | null {
-  const group = order.groups.find((item) => item.productId === productId);
-  return group?.presentation?.selectedSetup?.product.title.trim() || null;
+  const titles = order.groups
+    .filter((group) => group.productId === productId)
+    .map((group) => group.presentation?.selectedSetup?.product.title.trim());
+  return titles.find(Boolean) ?? null;
 }
 
 function exactItemCount(lines: readonly { quantity: number }[]): bigint {

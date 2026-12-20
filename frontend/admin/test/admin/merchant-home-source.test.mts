@@ -106,6 +106,11 @@ test('Home names an order by the title its product was published with when the l
       ?.productTitles;
   const named = [{ ...group, presentation: presentation('Organic cotton T-shirt') }];
   assert.deepEqual(titles({ groups: named }), ['Organic cotton T-shirt']);
+  assert.deepEqual(
+    titles({ groups: [{ ...group, presentation: null }, ...named] }),
+    ['Organic cotton T-shirt'],
+    'an older design without a title does not hide the title of a later one',
+  );
   assert.deepEqual(titles({ groups: named }, 'Shopify title'), ['Shopify title']);
   assert.deepEqual(
     titles({
