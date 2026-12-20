@@ -3,11 +3,14 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { ARTWORK_POLICY } from '@insignia/application';
 import { ARTWORK_MAX_BYTES, ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_PIXELS } from '@insignia/contracts';
-import { decodeInspectionResult, INSPECTION_INPUT_LIMIT } from '../../../worker/src/artwork/inspection-wire.ts';
+import { decodeInspectionResult, INSPECTION_INPUT_LIMIT } from '../../../worker/dist/artwork/inspection-wire.js';
+import { MAX_BYTES, MAX_EDGE, MAX_PIXELS } from '../../../worker/dist/artwork/limits.js';
 
 test('the limits browsers show are the ones the server and the inspector enforce', () => {
   assert.equal(ARTWORK_POLICY.maxBytes, ARTWORK_MAX_BYTES);
   assert.equal(INSPECTION_INPUT_LIMIT, ARTWORK_MAX_BYTES);
+  // The sandboxed decoder, the SVG policy and both result checks share these.
+  assert.deepEqual([MAX_BYTES, MAX_EDGE, MAX_PIXELS], [ARTWORK_MAX_BYTES, ARTWORK_MAX_EDGE_PX, ARTWORK_MAX_PIXELS]);
   const original = new Uint8Array([1]);
   const inspected = (width: number, height: number) =>
     decodeInspectionResult(

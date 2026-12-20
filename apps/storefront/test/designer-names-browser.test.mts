@@ -365,3 +365,37 @@ for (const [locale, names] of Object.entries(quantityNames))
       assert.equal(await frame.locator('.review-option-name').innerText(), 'Tote bag');
       assert.equal(await frame.locator('.review-size-list').count(), 0);
     });
+
+// An older setup shows each variant as a row of its own, so its only column has no name in Shopify.
+for (const [locale, word] of Object.entries({
+  en: 'Selection',
+  nl: 'Selectie',
+  de: 'Auswahl',
+  fr: 'Sélection',
+  es: 'Selección',
+  it: 'Selezione',
+}))
+  test(`${locale}: an older setup with one real option names its only column in the buyer's language`, async (t) => {
+    const variant = published.variants[0]!;
+    const { config } = await mapped({
+      ...published,
+      variants: ['Red', 'Blue'].map((value, index) => ({
+        ...variant,
+        id: `${222 + index}`,
+        label: value,
+        selectedOptions: [{ name: 'Color', value }],
+      })),
+    } as BuyerConfig);
+    const frame = await openDesigner(t, chromium, locale, undefined, config);
+    await frame.locator('.empty-state button').click();
+    await frame.locator('.artwork-choice').click();
+    await frame.locator('.later-button').click();
+    await frame.locator('.panel-footer .primary-button').click();
+    const input = frame.locator('.app[data-step="1"] input[inputmode="numeric"]').first();
+    const name = (await input.getAttribute('aria-label')) ?? '';
+    assert.ok(name.includes('Red') && name.includes(word), name);
+    await input.fill('2');
+    await frame.locator('.panel-footer .primary-button').click();
+    assert.equal(await frame.locator('.app[data-step="2"] .review-size-list dt').innerText(), word);
+    if (locale !== 'en') assert.doesNotMatch(await frame.locator('.app').innerText(), /\bSelection\b/);
+  });

@@ -115,4 +115,9 @@ describe('Lean final per-garment surcharges through the existing engine', () => 
     expect(() => validateLeanConfig(advanced)).toThrow(/Lean/);
     expect(advanced.pricingRules.at(-1)?.role).toBe('setup');
   });
+  it('prices only in the shop currencies Insignia sells in', () => {
+    const config = input().configs[0]!;
+    expect(validateLeanConfig({ ...config, shopCurrency: 'USD' }).shopCurrency).toBe('USD');
+    expect(() => validateLeanConfig({ ...config, shopCurrency: 'GBP' })).toThrow(/currency/);
+  });
 });

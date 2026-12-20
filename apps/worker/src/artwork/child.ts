@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { assertSingleJpeg } from './jpeg-policy.js';
+import { MAX_BYTES, MAX_EDGE, MAX_PIXELS } from './limits.js';
 import { assertSafeSvg } from './svg-policy.js';
 
 const PREVIEW_EDGE = 512;
@@ -18,8 +19,6 @@ const ORIENTATION: Record<number, { rotate: number; flip?: boolean; flop?: boole
 /** Exit codes: 0 accepted, 65 policy rejection, 66 pixel limit (its own buyer reason, #445), 70 inspector unavailable. */
 const EXIT_DIMENSION_LIMIT = 66;
 class DimensionLimitError extends Error {}
-const MAX_EDGE = 12_000;
-const MAX_PIXELS = 40_000_000;
 
 sharp.cache(false);
 sharp.concurrency(1);
@@ -30,7 +29,7 @@ let phase: 'input' | 'policy' | 'decode' | 'output' = 'input';
 try {
   for await (const chunk of process.stdin) {
     length += chunk.length;
-    if (length > 5 * 1024 * 1024) {
+    if (length > MAX_BYTES) {
       phase = 'policy';
       throw new Error('Artwork size limit');
     }

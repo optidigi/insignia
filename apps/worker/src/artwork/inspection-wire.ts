@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { ArtworkInspection } from './inspection.js';
+import { MAX_BYTES, MAX_EDGE, MAX_PIXELS } from './limits.js';
 
-export const INSPECTION_INPUT_LIMIT = 5 * 1024 * 1024;
+export const INSPECTION_INPUT_LIMIT = MAX_BYTES;
 export const INSPECTION_OUTPUT_LIMIT = 3 * 1024 * 1024;
 /** Treat even the private peer as untrusted; bind the result to the caller's exact buffer. */
 export function decodeInspectionResult(value: unknown, original: Uint8Array): ArtworkInspection {
@@ -17,9 +18,9 @@ export function decodeInspectionResult(value: unknown, original: Uint8Array): Ar
     !Number.isSafeInteger(result.height) ||
     result.width <= 0 ||
     result.height <= 0 ||
-    result.width > 12000 ||
-    result.height > 12000 ||
-    result.width * result.height > 40_000_000 ||
+    result.width > MAX_EDGE ||
+    result.height > MAX_EDGE ||
+    result.width * result.height > MAX_PIXELS ||
     typeof result.preview !== 'string' ||
     result.preview.length > Math.ceil((2 * 1024 * 1024) / 3) * 4
   )
