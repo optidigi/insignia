@@ -246,6 +246,18 @@ If the old database itself was dropped: `createdb` and `pg_restore` as in step 4
 
 ## Rehearsals
 
+**A real snapshot, 20 December 2026, 17:50 UTC.** On the production host, as root, in a throwaway container without network whose data was in memory; production was only read. The copy was the deploy snapshot of 05:01 UTC that day (1.6 MB), one migration behind. After it came three quotes, two orders, a new shop, seven webhooks and seven files. Every check of steps 4 to 8 passed, all 14 privacy requests were repeated and `drained`, and the swap and the way back worked.
+
+| Step | Time |
+| --- | --- |
+| 3. Save the present database and restore that dump | 1.6 s |
+| 4. Build the copy; bring it to the present schema | 1.4 s; 1.0 s |
+| 5. Carry forward | 1.0 s |
+| 6. Export and import the erasures | 0.8 s; 1.1 s |
+| 7. Expiry | 0.7 s |
+| 9. Swap, or swap back | 0.1 s |
+| Steps 4 to 9 together, with the checks | 6 s |
+
 **Synthetic, 20 December 2026.** On a 4-core development machine with PostgreSQL 18.6, by running this page's own commands in order, with local programs in the place of Docker and without the services. The database was 42 MB (production: 29 MB) with production's roles, table owner and most of its grants. The copy was one migration and one queue version behind. After it came a new order with artwork, a renewed token, a new key and epoch, a new publication, two new shops, three erased shops (one installed again), one erased customer, expired designs and files, and a finished queue job.
 
 | Step | Time |
@@ -275,6 +287,6 @@ CI repeats steps 4 to 8 on every full run (`packages/database/test/database-rest
 
 **Not proven**
 
-- A real snapshot: its size, age and contents. A rehearsal in a throwaway container on the host is prepared but has not run ([backlog](../../../docs/backlog/README.md#rehearsed-live-restore)).
+- A snapshot of more than a day old. Infra keeps the newest three, so after a quiet period they can be older.
 - Everything in steps 2, 9 and 10 that needs the real services: stopping and starting them, Shopify accepting the carried tokens and keys, reading orders again, and deleting files from the bucket.
 - An encrypted backup as the source. Its own restore is tested separately; none is installed in production.

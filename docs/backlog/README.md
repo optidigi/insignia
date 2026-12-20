@@ -27,9 +27,8 @@ A gap that the [publication flow](../architecture/publication-flow.md#known-gaps
 
 ## Rehearsed live restore
 
-The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists and is rehearsed on synthetic data. Open:
+The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists and passed on a real production snapshot, in a separate container on the production host ([results](../../deployment/m5-runtime/database-restore/README.md#rehearsals)). Open:
 
-- **Rehearse it on a real snapshot**, in a throwaway container on the production host, and put the measured durations in the procedure. Until then the size, age and contents of a real copy are untested.
 - **Decide what to do when the live database cannot be read**, or its volume is lost. The procedure needs the live database for erasures, access tokens and signing keys, and the deploy snapshots are on the same volume. An encrypted backup off the host, which is still [owner work](../delivery/state.md#owneroperator-checklist), covers the data but not the last day of tokens and erasures.
 - **Not provable without a live restore:** that the real services start on the swapped database, that Shopify accepts the carried tokens and keys, that the worker reads all orders again, and that the bucket cleanup removes what was left over.
 
