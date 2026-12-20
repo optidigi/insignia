@@ -4,7 +4,7 @@ import {
   createAdminLocaleController,
   createAdminTranslator,
 } from '@insignia/ui-localization/admin';
-import { parseLanguagePreference, resolveLocale, type SupportedLanguage } from '@insignia/ui-localization/core';
+import { parseLanguagePreference, type SupportedLanguage } from '@insignia/ui-localization/core';
 import { createPreactLocaleBindings } from '@insignia/ui-localization/preact';
 import { type ComponentType, h } from 'preact';
 import { useRef } from 'preact/hooks';
@@ -13,6 +13,7 @@ import { withEmbeddedContext } from './embedded-context.ts';
 const controllerSlot: unique symbol = Symbol.for('insignia.admin.locale.controller.v1');
 const installedSlot: unique symbol = Symbol.for('insignia.admin.locale.installed.v1');
 const hostLocaleSlot: unique symbol = Symbol.for('insignia.admin.locale.host.v1');
+const choiceSlot: unique symbol = Symbol.for('insignia.admin.locale.choice.v1');
 const preferenceSlot: unique symbol = Symbol.for('insignia.admin.locale.preference.v1');
 const preferenceStorageSlot: unique symbol = Symbol.for('insignia.admin.locale.preference-storage.v1');
 export const ADMIN_LANGUAGE_PREFERENCE_KEY = 'insignia.admin.language.v1';
@@ -21,6 +22,7 @@ type LocalizedDocument = Document & {
   [controllerSlot]?: AdminLocaleController;
   [installedSlot]?: boolean;
   [hostLocaleSlot]?: string | null;
+  [choiceSlot]?: ReturnType<AdminLocaleController['setLocale']>;
   [preferenceSlot]?: SupportedLanguage | null;
   [preferenceStorageSlot]?: PreferenceStorage;
 };
@@ -40,9 +42,7 @@ const appBridge = (document: Document) => (document.defaultView as unknown as { 
 /** The staff member's regional format refines the host language, e.g. `en` to `en-NL`; it never changes it. */
 function withRegionalFormat(hostLocale: string | null, regional: unknown): string | null {
   if (typeof regional !== 'string' || regional.length > 128) return hostLocale;
-  return !hostLocale || resolveLocale(regional).activeLanguage === resolveLocale(hostLocale).activeLanguage
-    ? regional
-    : hostLocale;
+  return !hostLocale || regional.split('-')[0] === hostLocale.split('-')[0] ? regional : hostLocale;
 }
 
 /**
@@ -74,7 +74,10 @@ async function adoptRegionalFormat(document: Document, controller: AdminLocaleCo
     const hostLocale = originalAdminHostLocale(document);
     const regional = withRegionalFormat(hostLocale, (await appBridge(document)?.user?.())?.locale);
     if (regional === hostLocale) return;
-    (document as LocalizedDocument)[hostLocaleSlot] = regional;
+    const owner = document as LocalizedDocument;
+    owner[hostLocaleSlot] = regional;
+    // A language the merchant is choosing right now is stored once it has loaded; never cancel it.
+    await owner[choiceSlot];
     if (readAdminLanguagePreference(document) === null) await controller.setLocale(regional);
   } catch {
     // Without an answer the page keeps the host language's own formats.
@@ -134,6 +137,13 @@ export function writeAdminLanguagePreference(document: Document, value: Supporte
   }
 }
 
+/** Shows the merchant's choice; the caller stores it once it is activated. */
+export function chooseAdminLanguage(document: Document, preference: SupportedLanguage | null) {
+  const choice = getAdminLocaleController(document).setLocale(preference ?? originalAdminHostLocale(document));
+  (document as LocalizedDocument)[choiceSlot] = choice;
+  return choice;
+}
+
 /** One browser document, including separately bundled preview roots, owns one controller. */
 export function getAdminLocaleController(document: Document): AdminLocaleController {
   const owner = document as LocalizedDocument;
@@ -173,8 +183,7 @@ function adminLocaleHref(href: string, document: Document, requestedLocale: stri
   try {
     const url = new URL(href, document.URL);
     if (url.origin !== new URL(document.URL).origin || !url.pathname.startsWith('/admin/')) return href;
-    if (!requestedLocale) url.searchParams.delete('locale');
-    else url.searchParams.set('locale', requestedLocale);
+    if (requestedLocale) url.searchParams.set('locale', requestedLocale);
     return withEmbeddedContext(`${url.pathname}${url.search}${url.hash}`, document.URL);
   } catch {
     return href;

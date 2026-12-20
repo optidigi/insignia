@@ -8,8 +8,7 @@ import {
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import {
   ADMIN_LANGUAGE_PREFERENCE_KEY,
-  getAdminLocaleController,
-  originalAdminHostLocale,
+  chooseAdminLanguage,
   readAdminLanguagePreference,
   useAdminLocale,
   withAdminLocale,
@@ -213,9 +212,7 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
     const request = ++languageRequest.current;
     dispatchLanguage({ type: 'requested', revision: request, preference: requestedLanguage });
     try {
-      const result = await getAdminLocaleController(document).setLocale(
-        requestedLanguage ?? originalAdminHostLocale(document),
-      );
+      const result = await chooseAdminLanguage(document, requestedLanguage);
       if (request !== languageRequest.current) return;
       if (result.status === 'activated') {
         writeAdminLanguagePreference(document, requestedLanguage);
