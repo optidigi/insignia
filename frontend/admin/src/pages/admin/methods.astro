@@ -2,10 +2,8 @@
 import '../../methods/method-workflow-preview.css';
 import MethodsContainer from '../../islands/MethodsContainer';
 import AdminLayout from '../../layouts/AdminLayout.astro';
-import { demoPageHeaders } from '../../server/page-headers';
 
-const apiKey = demoPageHeaders(Astro.response.headers);
-if (!apiKey) return Astro.rewrite('/admin/unavailable');
+const apiKey = process.env.SHOPIFY_CLIENT_ID;
 ---
 <AdminLayout titleKey="admin-shell:titles.methods" apiKey={apiKey}>
 <MethodsContainer locale={Astro.url.searchParams.get('locale')} client:polaris />

@@ -1,10 +1,8 @@
 ---
 import OrdersOverview from '../../../islands/OrdersOverview';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
-import { demoPageHeaders } from '../../../server/page-headers';
 
-const apiKey = demoPageHeaders(Astro.response.headers);
-if (!apiKey) return Astro.rewrite('/admin/unavailable');
+const apiKey = process.env.SHOPIFY_CLIENT_ID;
 ---
 <AdminLayout titleKey="admin-shell:titles.orders" apiKey={apiKey}>
 <OrdersOverview locale={Astro.url.searchParams.get('locale')} client:polaris />

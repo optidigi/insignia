@@ -1,10 +1,8 @@
 ---
 import MerchantBilling from '../../../islands/MerchantBilling';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
-import { demoPageHeaders } from '../../../server/page-headers';
 
-const apiKey = demoPageHeaders(Astro.response.headers);
-if (!apiKey) return Astro.rewrite('/admin/unavailable');
+const apiKey = process.env.SHOPIFY_CLIENT_ID;
 ---
 <AdminLayout titleKey="admin-shell:titles.billing" apiKey={apiKey}>
 <MerchantBilling locale={Astro.url.searchParams.get('locale')} client:polaris />
