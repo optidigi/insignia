@@ -2133,6 +2133,7 @@ export interface AdminMessageTable {
   'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds': object;
   'settings:merchantBilling.currentBillingPeriod': object;
   'settings:merchantBilling.developmentTerms': object;
+  'settings:merchantBilling.freePrice': object;
   'settings:merchantBilling.managePlan': object;
   'settings:merchantBilling.needsAttention': object;
   'settings:merchantBilling.newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain': object;

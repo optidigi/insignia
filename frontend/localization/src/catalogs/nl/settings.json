@@ -84,7 +84,8 @@
     "needsAttention": "Abonnement vereist aandacht",
     "standardRate_one": "{{amount}} per {{count}} dag",
     "standardRate_other": "{{amount}} per {{count}} dagen",
-    "standardPlanName": "Insignia Standard"
+    "standardPlanName": "Insignia Standard",
+    "freePrice": "Gratis"
   },
   "merchantPermissions": {
     "appPermissions": "App-machtigingen",

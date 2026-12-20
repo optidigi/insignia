@@ -15,7 +15,7 @@ const chosenLiveText = 'This product is now your Free product. Customers can cus
 const notice = (page: Page) => page.locator('s-banner[tone="info"]').filter({ hasText: notChosenText });
 const chooseButton = (page: Page) =>
   notice(page).getByRole('button', { name: 'Choose this product for Free', exact: true });
-const dialog = (page: Page) => page.locator('s-modal').filter({ hasText: 'Only the selected product can accept' });
+const dialog = (page: Page) => page.locator('s-modal').filter({ hasText: 'Free includes one live customizable product: the one you choose' });
 
 const freePlan = (free: Pick<BillingView, 'freeProductId' | 'freeProductDeleted'>): BillingView => ({
   status: 'active',

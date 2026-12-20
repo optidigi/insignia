@@ -85,7 +85,8 @@
     "standardRate_one": "{{amount}} pour {{count}} jour",
     "standardRate_other": "{{amount}} pour {{count}} jours",
     "standardPlanName": "Insignia Standard",
-    "standardRate_many": "{{amount}} pour {{count}} jours"
+    "standardRate_many": "{{amount}} pour {{count}} jours",
+    "freePrice": "Gratuit"
   },
   "merchantPermissions": {
     "appPermissions": "Autorisations de l’application",

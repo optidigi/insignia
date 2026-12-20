@@ -2170,6 +2170,7 @@ export const adminParameterContracts = {
   'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds': {},
   'settings:merchantBilling.currentBillingPeriod': {},
   'settings:merchantBilling.developmentTerms': {},
+  'settings:merchantBilling.freePrice': {},
   'settings:merchantBilling.managePlan': {},
   'settings:merchantBilling.needsAttention': {},
   'settings:merchantBilling.newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain':

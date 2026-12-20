@@ -3,7 +3,7 @@ import { BillingContentSkeleton } from '../components/AdminPageSkeleton';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request.js';
-import { billingMoney } from '../shared/billing-display';
+import { billingMoney, isFreeAmount } from '../shared/billing-display';
 import { billingStatus, cancellationNotice } from '../shared/billing-status';
 import type { BillingView } from '../shared/billing-view.js';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
@@ -139,14 +139,20 @@ function MerchantBilling() {
                       : translateUi('settings:merchantBilling.subscriptionRate')}
                 </s-text>
                 <div class="billing-price-value">
-                  <span class="billing-amount">
-                    {billingMoney(view.recurringPrice.amount, view.recurringPrice.currency, formatLocale)}
-                  </span>
-                  <s-text color="subdued">
-                    {view.recurringPrice.billingPeriod === 'ANNUAL'
-                      ? translateUi('settings:merchantBilling.perYear')
-                      : translateUi('settings:merchantBilling.per30Days')}
-                  </s-text>
+                  {isFreeAmount(view.recurringPrice.amount) ? (
+                    <span class="billing-amount">{translateUi('settings:merchantBilling.freePrice')}</span>
+                  ) : (
+                    <>
+                      <span class="billing-amount">
+                        {billingMoney(view.recurringPrice.amount, view.recurringPrice.currency, formatLocale)}
+                      </span>
+                      <s-text color="subdued">
+                        {view.recurringPrice.billingPeriod === 'ANNUAL'
+                          ? translateUi('settings:merchantBilling.perYear')
+                          : translateUi('settings:merchantBilling.per30Days')}
+                      </s-text>
+                    </>
+                  )}
                 </div>
               </div>
             ) : (

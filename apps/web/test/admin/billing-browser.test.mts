@@ -94,11 +94,10 @@ test('merchant billing shows current monthly and annual terms, links Shopify man
   response = 'current';
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await page.getByText('Development test terms', { exact: true }).waitFor();
-  await page
-    .locator('.billing-amount')
-    .filter({ hasText: /^USD\s0\.00$/ })
-    .waitFor();
-  await page.getByText('per 30 days', { exact: true }).waitFor();
+  // A zero price reads as Free, without a period (T1-3).
+  await page.locator('.billing-amount').filter({ hasText: /^Free$/ }).waitFor();
+  assert.equal(await page.getByText(/USD\s0\.00/).count(), 0);
+  assert.equal(await page.getByText('per 30 days', { exact: true }).count(), 0);
   await page.getByText('Standard plan price', { exact: true }).waitFor();
   await page.getByText(/^USD\s49\.99 per 30 days$/).waitFor();
   await page.getByText('Trial active').waitFor();
@@ -134,8 +133,8 @@ test('merchant billing shows current monthly and annual terms, links Shopify man
   view.developmentTerms = true;
   await page.reload();
   await page.getByText('Development test terms', { exact: true }).waitFor();
-  await page.getByText(/^USD\s0\.00$/).waitFor();
-  await page.getByText('per year', { exact: true }).waitFor();
+  await page.locator('.billing-amount').filter({ hasText: /^Free$/ }).waitFor();
+  assert.equal(await page.getByText('per year', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Standard plan price', { exact: true }).count(), 0);
 
   view.plan = { name: 'Insignia Pro', monthlyAmount: '69.99' };

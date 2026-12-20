@@ -393,7 +393,7 @@ const unnamedTakenText =
   'Free includes one live customizable product, and another product is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.';
 const chosenText = 'This product is now your Free product. You can publish it.';
 const chooseForFree = (page: Page) => page.getByRole('button', { name: 'Choose this product for Free', exact: true });
-const freeDialog = (page: Page) => page.locator('s-modal').filter({ hasText: 'Only the selected product can accept' });
+const freeDialog = (page: Page) => page.locator('s-modal').filter({ hasText: 'Free includes one live customizable product: the one you choose' });
 /** Opens the confirmation and checks what it says will stop. */
 async function confirmChoice(page: Page, consequence: string, confirm: (button: Locator) => Promise<void>) {
   await chooseForFree(page).click();
