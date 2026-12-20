@@ -81,8 +81,6 @@ export default function HomeGettingStarted({
     if (completed.length === 3) setExpanded(false);
   }, [completed.length]);
   useLayoutEffect(() => {
-    toggle.current?.setAttribute('aria-expanded', String(expanded));
-    toggle.current?.setAttribute('aria-controls', contentId);
     if (pendingFocus.current === 'guide' && !guidance.dismissed) {
       toggle.current?.focus();
       pendingFocus.current = null;

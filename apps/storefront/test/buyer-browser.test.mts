@@ -2044,13 +2044,13 @@ for (const engine of [chromium, firefox])
               'base64',
             ),
           });
-          await ui.getByRole('status').getByText('Uploading artwork…', { exact: true }).waitFor();
+          await ui.locator('[aria-live="polite"]').getByText('Uploading artwork…', { exact: true }).waitFor();
           assert.equal(await ui.getByRole('button', { name: 'browse files', exact: true }).count(), 0);
           assert.equal(await ui.getByRole('button', { name: 'Cancel upload', exact: true }).isEnabled(), true);
           assert.equal(await ui.locator('.upload-filename .file-name').getAttribute('title'), 'progress.png');
           assert.equal(await ui.locator('.upload-zone').getAttribute('aria-busy'), null);
           releaseUpload();
-          await ui.getByRole('status').getByText('Checking artwork…', { exact: true }).waitFor();
+          await ui.locator('[aria-live="polite"]').getByText('Checking artwork…', { exact: true }).waitFor();
           inspected = true;
           if (result === 'USABLE') {
             await ui.getByRole('button', { name: 'progress.png Change', exact: true }).waitFor();
@@ -2183,7 +2183,7 @@ test('#349: an artwork check that never finishes ends with a retryable message',
         'base64',
       ),
     });
-    await ui.getByRole('status').getByText('Checking artwork…', { exact: true }).waitFor();
+    await ui.locator('[aria-live="polite"]').getByText('Checking artwork…', { exact: true }).waitFor();
     const timedOut = ui
       .getByRole('alert')
       .getByText('Checking artwork is taking longer than expected. Try again.', { exact: true });

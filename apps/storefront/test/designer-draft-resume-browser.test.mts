@@ -609,7 +609,7 @@ test('a draft whose choices are no longer offered is discarded with a notice, an
     await page.reload();
     const ui = await openDesigner(page);
     const notice = ui
-      .getByRole('status')
+      .locator('.toast')
       .filter({ hasText: "Your earlier design can't be restored because this product's options changed." });
     await notice.waitFor();
     await expectCleanStart(ui, 'no prompt for a draft that cannot be restored');
@@ -622,7 +622,7 @@ test('a draft whose choices are no longer offered is discarded with a notice, an
     await page.reload();
     const again = await openDesigner(page);
     await expectCleanStart(again, 'nothing is offered afterwards');
-    assert.equal(await again.getByRole('status').count(), 0, 'and the notice is not repeated');
+    assert.equal(await again.locator('.toast').count(), 0, 'and the notice is not repeated');
   });
 });
 

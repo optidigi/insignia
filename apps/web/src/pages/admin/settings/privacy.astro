@@ -6,6 +6,6 @@ import { adminPageHeaders } from '../../../server/admin/page-headers';
 const apiKey = adminPageHeaders(Astro.url, Astro.response.headers);
 if (!apiKey) return Astro.rewrite('/admin/unavailable');
 ---
-<AdminLayout titleKey="admin-shell:titles.settings" apiKey={apiKey}>
+<AdminLayout titleKey="admin-shell:titles.privacy" apiKey={apiKey}>
 <MerchantPrivacy locale={Astro.url.searchParams.get('locale')} client:polaris />
 </AdminLayout>

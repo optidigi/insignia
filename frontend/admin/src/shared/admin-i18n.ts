@@ -210,6 +210,7 @@ export function installAdminLocalization(document: Document): void {
       'settings',
       'billing',
       'permissions',
+      'privacy',
       'storefront',
       'unavailable',
     ] as const;

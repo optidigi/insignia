@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import AdminDisclosure from '../../../../frontend/admin/src/components/AdminDisclosure';
 import { useAdminLocale, withAdminLocale } from '../../../../frontend/admin/src/shared/admin-i18n';
-import AdminDisclosure from '../components/AdminDisclosure';
 import AdminSkeleton from '../components/AdminSkeleton';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request.js';
@@ -33,10 +33,15 @@ function MerchantPrivacy() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [denied, setDenied] = useState(false);
+  const [refreshed, setRefreshed] = useState(false);
+  const opening = useRef<HTMLElementTagNameMap['s-button'] | null>(null);
+  const openedRequest = useRef<HTMLElementTagNameMap['s-button']>(null);
+  // The buttons stay enabled: Polaris drops the keyboard from a disabled or loading one, and repeats end here.
   async function run(operation: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
     setError(false);
+    setRefreshed(false);
     try {
       await operation();
       setDenied(false);
@@ -58,23 +63,38 @@ function MerchantPrivacy() {
       setRequests((await authenticatedJson<{ items: RequestView[] }>('/api/purchases/v1/privacy')).items),
     );
   }, []);
+  const refresh = (after = '') =>
+    void run(async () => {
+      setManifest(null);
+      setDesignExports([]);
+      setRequests(
+        (await authenticatedJson<{ items: RequestView[] }>(`/api/purchases/v1/privacy${after && `?after=${after}`}`))
+          .items,
+      );
+      setRefreshed(true);
+    });
+  useEffect(() => {
+    if (!manifest) return;
+    // Go on to the opened request below the list, unless the merchant moved on while it loaded. The loading table has
+    // usually taken the focus from the pressed button by now, and Polaris needs a frame to draw the new one.
+    const frame = requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      if (focused === document.body || focused === opening.current) openedRequest.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [manifest]);
   return (
     <s-page inlineSize="base" heading={t('settings:privacyRequests.title')}>
       <s-link slot="breadcrumb-actions" href="/admin/settings">
         {t('admin-shell:navigation.settings')}
       </s-link>
-      <s-button
-        disabled={busy}
-        onClick={() =>
-          void run(async () => {
-            setManifest(null);
-            setDesignExports([]);
-            setRequests((await authenticatedJson<{ items: RequestView[] }>('/api/purchases/v1/privacy')).items);
-          })
-        }
-      >
-        {t('settings:privacyRequests.refresh')}
-      </s-button>
+      <s-button onClick={() => refresh()}>{t('settings:privacyRequests.refresh')}</s-button>
+      <s-text accessibilityVisibility="exclusive">
+        {/* On its own element: Orca misses the message in Firefox when aria-live is on the Polaris one. */}
+        <div aria-live="polite" aria-atomic="true">
+          {refreshed && t(requests.length ? 'settings:privacyRequests.refreshed' : 'settings:privacyRequests.empty')}
+        </div>
+      </s-text>
       <s-section heading={t('settings:privacyRequests.heading')}>
         <s-stack gap="base">
           <s-paragraph>{t('settings:privacyRequests.instructions')}</s-paragraph>
@@ -120,13 +140,13 @@ function MerchantPrivacy() {
                     <s-table-cell>{request.requestedOrderCount}</s-table-cell>
                     <s-table-cell>
                       <s-button
-                        disabled={busy}
-                        onClick={() =>
+                        onClick={(event) => {
+                          opening.current = event.currentTarget;
                           void run(async () => {
                             setDesignExports([]);
                             setManifest(await authenticatedJson(`/api/purchases/v1/privacy/${request.inboxId}`));
-                          })
-                        }
+                          });
+                        }}
                       >
                         {t('settings:privacyRequests.open')}
                       </s-button>
@@ -137,22 +157,7 @@ function MerchantPrivacy() {
             </s-table>
           )}
           {requests.length === 100 && (
-            <s-button
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  setManifest(null);
-                  setDesignExports([]);
-                  setRequests(
-                    (
-                      await authenticatedJson<{ items: RequestView[] }>(
-                        `/api/purchases/v1/privacy?after=${requests[requests.length - 1]?.inboxId}`,
-                      )
-                    ).items,
-                  );
-                })
-              }
-            >
+            <s-button onClick={() => refresh(requests[requests.length - 1]?.inboxId)}>
               {t('settings:privacyRequests.next')}
             </s-button>
           )}
@@ -161,7 +166,10 @@ function MerchantPrivacy() {
       {manifest && (
         <s-section heading={t('settings:privacyRequests.requestName', { requestId: manifest.requestId })}>
           <s-stack gap="base">
-            <s-button disabled={busy} onClick={() => download(manifest, `insignia-request-${manifest.requestId}.json`)}>
+            <s-button
+              ref={openedRequest}
+              onClick={() => download(manifest, `insignia-request-${manifest.requestId}.json`)}
+            >
               {t('settings:privacyRequests.downloadSummary')}
             </s-button>
             {!manifest.orders.length && <s-paragraph>{t('settings:privacyRequests.noOrders')}</s-paragraph>}
@@ -172,7 +180,6 @@ function MerchantPrivacy() {
                 {order.purchaseId ? (
                   <>
                     <s-button
-                      disabled={busy}
                       onClick={() =>
                         void run(async () => {
                           const value = await authenticatedJson<{
@@ -204,7 +211,6 @@ function MerchantPrivacy() {
             {designExports.map((design, index) => (
               <s-paragraph key={design.setId}>
                 <s-button
-                  disabled={busy}
                   onClick={() =>
                     void run(async () =>
                       download(

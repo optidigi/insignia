@@ -266,7 +266,7 @@ test('the artwork dialog announces each phase of an upload and keeps the keyboar
     await dialog.locator('.upload-zone:not(.dragging)').waitFor();
     await drag('dragover');
     await drag('drop');
-    const phase = zone.getByRole('status');
+    const phase = zone.locator('[aria-live="polite"]');
     await phase.filter({ hasText: 'Opening file' }).waitFor();
     assert.equal(await zone.getAttribute('class'), 'upload-zone is-uploading  ');
     await progress('uploading');

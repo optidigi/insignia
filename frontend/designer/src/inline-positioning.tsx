@@ -8,6 +8,7 @@ import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
 import { useArtworkName } from './file-name';
 import { IconArrowLeft, IconArrowRight, IconChevronDown } from './legacy-icons';
+import { LiveMessage } from './live-message';
 import type { Artwork, Position, Print } from './model';
 import {
   artworkFootprint,
@@ -408,8 +409,12 @@ export function InlineArtwork({
                 positionName: position.name,
               })
         }
-        aria-description={t('customer:positioning.dragAndArrowInstructions')}
-        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight"
+        aria-description={selected ? t('customer:positioning.dragAndArrowInstructions') : undefined}
+        aria-keyshortcuts={
+          selected
+            ? 'ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight'
+            : undefined
+        }
         disabled={selected && !canMove}
         onClick={() => {
           if (!selected) onSelect();
@@ -443,15 +448,16 @@ export function InlineArtwork({
             }}
           />
         )}
-        <span className="sr-only" aria-live="polite">
-          {announcement ? positioningAnnouncementText(announcement, t, position, print.size) : ''}
-        </span>
         {constraintMessage && selected && (
           <span className="sr-only" role="status">
             {constraintMessage}
           </span>
         )}
       </button>
+      <LiveMessage
+        event={announcement}
+        text={announcement ? positioningAnnouncementText(announcement, t, position, print.size) : ''}
+      />
     </>
   );
 }
@@ -689,9 +695,10 @@ export function InlinePositionControls({
           {positioningAnnouncementText(sizeNotice, t, position, print.size)}
         </p>
       )}
-      <span className="sr-only" role="status" aria-live="polite">
-        {announcement ? positioningAnnouncementText(announcement, t, position, print.size) : ''}
-      </span>
+      <LiveMessage
+        event={announcement}
+        text={announcement ? positioningAnnouncementText(announcement, t, position, print.size) : ''}
+      />
     </div>
   );
 }

@@ -24,7 +24,7 @@
     "loadingOrderAndArtwork": "Loading order and artwork"
   },
   "titles": {
-    "home": "Insignia",
+    "home": "Home",
     "products": "Products",
     "orders": "Orders",
     "order": "Order",
@@ -33,6 +33,7 @@
     "settings": "Settings",
     "billing": "Billing",
     "permissions": "App permissions",
+    "privacy": "Customer privacy requests",
     "storefront": "Storefront setup",
     "unavailable": "Application unavailable",
     "translations": "Translations",

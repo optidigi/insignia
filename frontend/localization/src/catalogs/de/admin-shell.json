@@ -24,7 +24,7 @@
     "loadingOrderAndArtwork": "Bestellung und Motive werden geladen"
   },
   "titles": {
-    "home": "Insignia",
+    "home": "Startseite",
     "products": "Produkte",
     "orders": "Bestellungen",
     "order": "Bestellung",
@@ -33,6 +33,7 @@
     "settings": "Einstellungen",
     "billing": "Abrechnung",
     "permissions": "App-Berechtigungen",
+    "privacy": "Datenschutzanfragen von Kunden",
     "storefront": "Einrichtung des Onlineshops",
     "unavailable": "App nicht verfügbar",
     "translations": "Übersetzungen",

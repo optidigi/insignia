@@ -206,6 +206,7 @@
   "privacyRequests": {
     "title": "Datenschutzanfragen von Kunden",
     "refresh": "Anfragen aktualisieren",
+    "refreshed": "Anfragen aktualisiert.",
     "heading": "Datenanfragen",
     "instructions": "Laden Sie für jede Bestellung die verfügbaren Daten und das Originalmotiv herunter. Übermitteln Sie beides anschließend über den Datenschutzprozess Ihres Shops an die anfragende Person. Der Download allein bestätigt nicht, dass die Person die Daten erhalten hat.",
     "retention": "Exporte enthalten nur Daten, die derzeit noch aufbewahrt werden. Gelöschte oder abgelaufene Motive sind nicht mehr verfügbar.",

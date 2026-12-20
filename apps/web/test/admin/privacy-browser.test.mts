@@ -137,3 +137,71 @@ test('the privacy page is English throughout when the merchant language cannot l
     ['Customer privacy requests', 'Data requests'],
   );
 });
+
+test('refreshing and opening a request keep the keyboard, say the result and expose the order reference state', {
+  timeout: 20000,
+}, async (t) => {
+  const { source, server, browser } = await browserFixture(t);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    window.shopify = { idToken: async () => 'synthetic-privacy-actor' };
+  });
+  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
+  await routePolaris(page, source);
+  await page.route('https://cdn.shopify.com/static/fonts/**', (r) => r.fulfill({ body: '' }));
+  const request = {
+    inboxId: '83cec3c3-6010-4941-9743-99ea655a9999',
+    requestId: '19',
+    receivedAt: '2026-10-17T10:00:00Z',
+    fulfillBy: '2026-11-16T10:00:00Z',
+    requestedOrderCount: 1,
+  };
+  let calls = 0;
+  let release: (() => void) | undefined;
+  let hold = false;
+  await page.route('**/api/purchases/v1/privacy**', async (route) => {
+    calls += 1;
+    if (hold) await new Promise<void>((resolve) => (release = resolve));
+    await route.fulfill({
+      json: new URL(route.request().url()).pathname.endsWith('/privacy')
+        ? { items: [request] }
+        : { ...request, orders: [{ orderId: 'gid://shopify/Order/909', purchaseId: null }] },
+    });
+  });
+  await page.goto(`${server.base}/admin/settings/privacy`);
+  const open = page.getByRole('button', { name: 'Open request' });
+  await open.waitFor();
+  assert.equal(await page.title(), 'Customer privacy requests · Insignia');
+  const focused = page.locator(':focus');
+  const refresh = page.getByRole('button', { name: 'Refresh requests' });
+  const status = page.locator('[aria-live="polite"][aria-atomic="true"]:not([role])');
+  assert.equal(await status.textContent(), '');
+
+  hold = true;
+  await refresh.press('Enter');
+  await page.waitForFunction(() => document.querySelector('s-table')?.hasAttribute('loading'));
+  await refresh.and(focused).waitFor();
+  await page.keyboard.press('Enter');
+  assert.equal(calls, 2, 'a repeated press while it works sends nothing');
+  release?.();
+  await status.getByText('Requests refreshed.', { exact: true }).waitFor();
+  await refresh.and(focused).waitFor();
+
+  await open.press('Enter');
+  await expectCalls(() => calls === 3);
+  assert.equal(await status.textContent(), '', 'the earlier result is no longer said');
+  release?.();
+  await page.getByRole('button', { name: 'Download request summary (JSON)' }).and(focused).waitFor();
+
+  // Its name says whether it is open: s-button does not pass aria-expanded on to its inner button.
+  await page.getByRole('button', { name: 'Show Shopify order reference', exact: true }).press('Enter');
+  await page.getByText('gid://shopify/Order/909').waitFor();
+  await page.getByRole('button', { name: 'Hide Shopify order reference', exact: true }).and(focused).press('Enter');
+  await page.getByText('gid://shopify/Order/909').waitFor({ state: 'hidden' });
+});
+
+async function expectCalls(reached: () => boolean) {
+  for (let attempt = 0; attempt < 100 && !reached(); attempt += 1) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(reached());
+}

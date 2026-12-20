@@ -1,6 +1,6 @@
 import { formatExactCount } from '@insignia/ui-localization/core';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import AdminResourceName from '../components/AdminResourceName.js';
 import HomeActivity from '../components/HomeActivity.js';
 import HomeGettingStarted from '../components/HomeGettingStarted.js';
@@ -175,8 +175,6 @@ function EmptyState({
 function SetupGuide({ setup, compact = false }: { setup: HomeSetup; compact?: boolean }) {
   const { t } = useAdminLocale();
   const [collapsed, setCollapsed] = useState(setup.initiallyCollapsed ?? false);
-  const contentId = `home-setup-${useId()}`;
-  const trigger = useRef<HTMLElementTagNameMap['s-button']>(null);
   useEffect(() => {
     if (!setup.preferenceKey) {
       setCollapsed(setup.initiallyCollapsed ?? false);
@@ -189,10 +187,6 @@ function SetupGuide({ setup, compact = false }: { setup: HomeSetup; compact?: bo
       setCollapsed(setup.initiallyCollapsed ?? false);
     }
   }, [setup.preferenceKey, setup.initiallyCollapsed]);
-  useLayoutEffect(() => {
-    trigger.current?.setAttribute('aria-expanded', String(!collapsed));
-    trigger.current?.setAttribute('aria-controls', contentId);
-  }, [collapsed, contentId]);
   if (setup.tasks.length === 0) return null;
   const nextTask = setup.tasks.find(
     (task) =>
@@ -215,7 +209,6 @@ function SetupGuide({ setup, compact = false }: { setup: HomeSetup; compact?: bo
   return (
     <s-section heading={t('home:sections.storefrontSetup')} data-home-section="setup">
       <s-button
-        ref={trigger}
         slot="secondary-actions"
         variant="tertiary"
         icon={collapsed ? 'chevron-down' : 'chevron-up'}
@@ -243,7 +236,7 @@ function SetupGuide({ setup, compact = false }: { setup: HomeSetup; compact?: bo
             : t('home:setup.reviewChecks')}
         </s-paragraph>
       )}
-      <div id={contentId} hidden={collapsed}>
+      <div hidden={collapsed}>
         <ul class="merchant-home__list merchant-home__setup-list">
           {setup.tasks.map((task, index) => (
             <DividedListItem index={index} className="merchant-home__task" key={task.id}>
