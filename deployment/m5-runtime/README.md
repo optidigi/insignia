@@ -124,7 +124,7 @@ The alert mail names only the component `processing` and a count. That count add
 SELECT shop_id, config_id, operation_id, updated_at FROM public.m5_operator_holds ORDER BY updated_at;
 ```
 
-Each row counts once and gives the `--shop`, `--config` and `--operation` for the command below. No rows, or fewer than the mail's count, means that other work is stalled as well. While `processing` is already in trouble, a new hold sends no separate mail: it only raises the count in the next six-hour reminder. A row leaves the count when `restore` or `resolve` ends the hold. If the app was uninstalled, that needs a reinstall first, or the shop's erasure removes the row.
+Each row counts once and gives the `--shop`, `--config` and `--operation` for the command below. No rows, or fewer than the mail's count, means that other work is stalled as well. While `processing` is already in trouble, a new hold sends no separate mail: it only raises the count in the next six-hour reminder. The reverse holds too: while a hold is open, other stalled work such as order webhooks sends no mail of its own, so release holds promptly. A row leaves the count when `restore` or `resolve` ends the hold. If the app was uninstalled, that needs a reinstall first, or the shop's erasure removes the row. If the merchant deleted the product in Shopify, neither command can end the hold and the reminder keeps coming until the shop's erasure; that needs a code change, so report it to the owner.
 
 ### Run the command
 
@@ -695,7 +695,7 @@ A migration with its own runbook: [88, the shop erasure window](privacy-uninstal
    ```sql
    SELECT has_column_privilege('insignia_monitor','public.m5_operator_holds','kind','SELECT');
    ```
-   If it gives `f`, run as the schema owner: `GRANT SELECT (kind) ON public.m5_operator_holds TO insignia_monitor;`
+   If it gives `f`, run as the schema owner (an error means the monitor role does not exist there, so no monitor reads it): `GRANT SELECT (kind) ON public.m5_operator_holds TO insignia_monitor;`
 4. Release the images.
 
 **In the wrong order** (new `snapshot` image without the view or the grant) the whole database snapshot fails: `processing` and `deletion` both become unknown and the monitor mails a warning for each. Nothing reports healthy by mistake, and buyers, merchants and the other services notice nothing. Apply the missing step; the next snapshot, within a minute, recovers without a restart.

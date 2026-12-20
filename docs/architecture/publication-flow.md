@@ -146,5 +146,6 @@ After such a stop a new publish of the product is blocked. Any tab with edit rig
   - A publish in the same mode can leave its fields half-written. The worker does not flag it.
 - **A stop between a claim and its Shopify answer can need the operator.** Continuing at `ACQUISITION_PENDING` records `OPERATOR_HOLD` unless the product was DRAFT already, because the write may have been sent. At `RESTORATION_CLAIMED` with an unclear or used receipt it only looks again and never writes.
 - **Only a flagged hold alerts.** The production monitor counts every `OPERATOR_HOLD` that has a hold as stalled processing and mails about it ([how to find it](../../deployment/m5-runtime/README.md#find-the-held-product-behind-an-alert)). It does not count the states above before the worker flags them, a `RESTORATION_CLAIMED` with an unused or unclear receipt, or an `OPERATOR_HOLD` without a hold, where the product was never taken offline. With `INSIGNIA_PUBLICATION_ABANDONMENT=off` nothing flags a stopped publish. Staging has no monitor.
+- **A hold on a product that was deleted in Shopify cannot be ended.** `restore` and `resolve` both need the product, so the hold keeps alerting until the shop's erasure. None exists so far.
 
 Background: [#1161](https://github.com/Optidigi/insignia/issues/1161).
