@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { artworkManifest, artworkRow } from '../../test/artwork-fixtures.js';
+import { config, group, now, quoteFixture, request } from '../../test/quote-fixture.js';
 import { createArtworkUsabilityPort } from '../artwork/artwork.js';
 import {
   type AcceptedQuote,
@@ -11,157 +12,11 @@ import {
   type QuoteAuthorityPorts,
   quoteRequestDigest,
 } from './accept-quote.js';
-
 import { materialHash } from './material.js';
-
-const hash = 'a'.repeat(64);
-const now = new Date('2026-11-01T05:30:00.000Z');
-const config = {
-  version: 'm2-published-config-v1' as const,
-  shopId: 'shop',
-  productId: 'product',
-  revisionId: 'revision',
-  revisionContentHash: hash,
-  shopCurrency: 'USD',
-  methods: [{ id: 'method' }],
-  placements: [{ id: 'front', allowedMethodIds: ['method'], allowedStepIds: ['step'], logoLaterAllowed: false }],
-  productionOptions: [],
-  pricingRules: [
-    {
-      id: 'final-price',
-      scope: { kind: 'step' as const, placementId: 'front', stepId: 'step', methodId: 'method' },
-      role: 'unit' as const,
-      rate: { kind: 'fixed' as const, amount: { shopDecimal: '0.01', presentmentOverrides: [] } },
-    },
-  ],
-};
-const group = {
-  version: 'm2-customization-group-v1' as const,
-  shopId: 'shop',
-  productId: 'product',
-  configRevisionId: 'revision',
-  revisionContentHash: hash,
-  design: {
-    placements: [
-      {
-        placementId: 'front',
-        methodId: 'method',
-        stepId: 'step',
-        artwork: { kind: 'revision' as const, revisionId: 'art' },
-      },
-    ],
-    options: [],
-  },
-  variants: [{ variantId: 'variant', quantity: 2 }],
-};
-const request = {
-  shopId: 'shop',
-  installationGeneration: '1',
-  idempotencyKey: 'key',
-  country: 'US',
-  marketId: 'gid://shopify/Market/42',
-  groups: [{ group, sellingPlanId: null }],
-  capacity: { ordinaryLineCount: 0, inputBytes: 100 },
-};
-
-function fixture() {
-  const saved: unknown[] = [];
-  const ports: QuoteAuthorityPorts = {
-    clock: () => now,
-    tenant: {
-      getActive: vi.fn(async () => ({
-        shopId: 'shop',
-        installationGeneration: '1',
-        shopifyShopGid: 'gid://shopify/Shop/7',
-        authorizationGeneration: '11111111-1111-4111-8111-111111111111',
-        authorizationEpoch: 1,
-      })),
-    },
-    shop: {
-      getContext: vi.fn(async () => ({
-        shopId: 'shop',
-        installationGeneration: '1',
-        shopifyShopGid: 'gid://shopify/Shop/7',
-        currency: 'USD',
-        timezone: 'America/New_York',
-      })),
-    },
-    entitlement: {
-      getFresh: vi.fn(async () => ({
-        active: true,
-        freshness: 'fresh' as const,
-        recognizedPolicyId: 'synthetic',
-        policyVersion: 'test',
-        trial: true,
-        qualifyingUsageDisposition: 'NOT_METERED' as const,
-      })),
-    },
-    publication: { getEffective: vi.fn(async () => ({ config, configId: 'cfg', operationId: 'op' })) },
-    artwork: {
-      readUsability: vi.fn<QuoteAuthorityPorts['artwork']['readUsability']>(async (input) =>
-        input.choices.map((choice) => ({
-          ...choice,
-          shopId: input.shopId,
-          installationGeneration: input.installationGeneration,
-          status: 'usable' as const,
-          lastFullyUsableLocalDay: 20760,
-          observedAt: now.toISOString(),
-        })),
-      ),
-    },
-    catalog: {
-      resolveVariantContext: vi.fn(async () => [
-        {
-          shopId: 'shop',
-          installationGeneration: '1',
-          productId: 'product',
-          variantId: 'variant',
-          productIdVerified: true as const,
-          context: { country: 'US' },
-          amount: '10.00',
-          currencyCode: 'USD',
-          sourceApiVersion: '2026-07',
-          observedAt: '2026-11-01T05:29:00.000Z',
-          freshUntil: '2026-11-01T05:34:00.000Z',
-          correlation: { requestId: 'synthetic' },
-        },
-      ]),
-    },
-    currency: { exponent: () => 2 },
-    leanContext: { assertSupported: vi.fn(async () => {}) },
-    readiness: { assertReady: vi.fn(async () => {}) },
-    authorization: {
-      admit: vi.fn(),
-      issue: vi.fn(async ({ quote }) => ({
-        setId: '22222222-2222-4222-8222-222222222222',
-        keyId: 7,
-        publicKeyFingerprint: 'synthetic',
-        firstValidDay: quote.acceptedDay,
-        lastValidDay: quote.validThroughDay + 30,
-        validThroughDay: quote.validThroughDay,
-        envelopeCarrier: 'envelope',
-        members: quote.economics.lines.map((line: { lineIndex: number }) => ({
-          lineIndex: line.lineIndex,
-          carrier: `member${line.lineIndex}`,
-        })),
-      })),
-    },
-    store: {
-      findCompleted: vi.fn(async () => null),
-      accept: vi.fn(async (_input, commit) => {
-        const value = await commit();
-        saved.push(value);
-        return value;
-      }),
-    },
-    ids: { quoteId: () => '33333333-3333-4333-8333-333333333333' },
-  };
-  return { ports, saved };
-}
 
 describe('acceptQuote', () => {
   it('admits new Free quotes only for the chosen product and preserves an exact accepted replay', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     const tenant = await ports.tenant.getActive('shop', '1');
     if (!tenant) throw new Error('fixture tenant unavailable');
     const entitlement = await ports.entitlement.getFresh(tenant);
@@ -179,7 +34,7 @@ describe('acceptQuote', () => {
     expect(saved).toHaveLength(1);
   });
   it('default issuance rejects advanced setup pricing without a profile switch', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     const rule = config.pricingRules[0];
     if (!rule) throw new Error('fixture rule missing');
     vi.mocked(ports.publication.getEffective).mockResolvedValue({
@@ -196,7 +51,7 @@ describe('acceptQuote', () => {
   });
 
   it('default issuance rejects usage billing without a profile switch', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     const tenant = await ports.tenant.getActive('shop', '1');
     if (!tenant) throw new Error('fixture tenant missing');
     const entitlement = await ports.entitlement.getFresh(tenant);
@@ -210,7 +65,7 @@ describe('acceptQuote', () => {
   });
 
   it('material comparison ignores refreshed evidence but detects changed allocation at the same total', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const original = (await proposeQuote(request, ports)).quote;
     const refreshed = structuredClone(original);
     refreshed.quoteId = '44444444-4444-4444-8444-444444444444';
@@ -261,10 +116,10 @@ describe('acceptQuote', () => {
 
   it('re-proposing an unchanged design minutes later yields the identical material hash', async () => {
     // The Designer accepts a fresh proposal in the same click only when this hash equals the displayed one.
-    const first = fixture();
+    const first = quoteFixture();
     const original = (await proposeQuote(request, first.ports)).quote;
     const later = new Date(+now + 6 * 60_000);
-    const second = fixture();
+    const second = quoteFixture();
     second.ports.clock = () => later;
     second.ports.ids = { quoteId: () => '55555555-5555-4555-8555-555555555555' };
     vi.mocked(second.ports.publication.getEffective).mockResolvedValue({
@@ -296,7 +151,7 @@ describe('acceptQuote', () => {
     expect(refreshed.economics.effectiveAt).not.toBe(original.economics.effectiveAt);
     expect(materialHash(refreshed)).toBe(materialHash(original));
 
-    const repriced = fixture();
+    const repriced = quoteFixture();
     repriced.ports.clock = () => later;
     vi.mocked(repriced.ports.artwork.readUsability).mockImplementation(second.ports.artwork.readUsability);
     vi.mocked(repriced.ports.catalog.resolveVariantContext).mockResolvedValue(
@@ -307,7 +162,7 @@ describe('acceptQuote', () => {
   });
 
   it('prepares authoritative pricing without issuing or persisting an accepted offer', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     const candidate = await proposeQuote(request, ports);
     expect(candidate.quote.economics.totalMinor).toBe('2002');
     expect(candidate.requestDigest).toMatch(/^[a-f0-9]{64}$/);
@@ -319,7 +174,7 @@ describe('acceptQuote', () => {
   });
 
   it('proposes display-only pricing without signing readiness, release or Function observation', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     ports.readiness.observe = vi.fn(async () => ({ assertCurrent: async () => {} }));
     const candidate = await proposeQuote(request, ports);
     expect(candidate.quote.economics.totalMinor).toBe('2002');
@@ -331,7 +186,7 @@ describe('acceptQuote', () => {
   });
 
   it('cached authorization and transactional replay remain bound to verified artwork owner authority', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const scope = { shopId: 'shop', installationGeneration: '1', kind: 'guest' as const, ownerHash: 'a'.repeat(64) };
     const row = artworkRow({
       assetId: 'art',
@@ -372,7 +227,7 @@ describe('acceptQuote', () => {
   });
 
   it('validates actual artwork observations against a post-read clock without changing quote expiry', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     let tick = +now;
     const clock = () => new Date(tick++);
     ports.clock = clock;
@@ -397,7 +252,7 @@ describe('acceptQuote', () => {
 
   it('post-read freshness still rejects future and stale artwork observations before signing', async () => {
     for (const observedAt of [new Date(+now + 1).toISOString(), new Date(+now - 300001).toISOString()]) {
-      const { ports } = fixture();
+      const { ports } = quoteFixture();
       vi.mocked(ports.artwork.readUsability).mockImplementation(async (input) =>
         input.choices.map((choice) => ({
           ...choice,
@@ -424,7 +279,7 @@ describe('acceptQuote', () => {
         })),
       },
     };
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     await expect(acceptQuote({ ...request, groups: [{ group: deferred }] }, ports)).rejects.toThrow();
     expect(ports.artwork.readUsability).not.toHaveBeenCalled();
     vi.mocked(ports.publication.getEffective).mockResolvedValue({
@@ -456,13 +311,13 @@ describe('acceptQuote', () => {
 
   it('admits ISO country codes and rejects reserved two-letter claims before provider reads', async () => {
     for (const country of ['XX', 'ZZ', 'XK', 'us']) {
-      const { ports } = fixture();
+      const { ports } = quoteFixture();
       await expect(acceptQuote({ ...request, country }, ports)).rejects.toThrow(
         /invalid quote request|unsupported country/,
       );
       expect(ports.tenant.getActive).not.toHaveBeenCalled();
     }
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const accepted = await acceptQuote(
       { ...request, country: 'GB' },
       {
@@ -509,7 +364,7 @@ describe('acceptQuote', () => {
   });
 
   it('accepts one complete subset using contextual money and a local three-day window', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     const result = await acceptQuote(request, ports);
     expect(result.quote.economics.totalMinor).toBe('2002');
     expect(result.quote.economics.lines.map((line) => line.unitPriceMinor)).toEqual(['1001']);
@@ -527,7 +382,7 @@ describe('acceptQuote', () => {
   });
 
   it('starts independent shop and subscription reads together during preparation', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const tenant = await ports.tenant.getActive('shop', '1');
     if (!tenant) throw new Error('fixture tenant unavailable');
     const entitlement = await ports.entitlement.getFresh(tenant);
@@ -551,7 +406,7 @@ describe('acceptQuote', () => {
   });
 
   it('performs every provider read once before the signing fence and only stored/pure checks inside it', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const providerCalls = () =>
       [
         ports.shop.getContext,
@@ -595,7 +450,7 @@ describe('acceptQuote', () => {
       ['unavailable', -1],
       ['usable', 20759],
     ] as const) {
-      const { ports, saved } = fixture();
+      const { ports, saved } = quoteFixture();
       const accept = ports.store.accept;
       ports.store.accept = async (input, commit) => {
         // An erasure or shorter retention committed between the pre-fence read and the fence.
@@ -621,7 +476,7 @@ describe('acceptQuote', () => {
   });
 
   it('without a two-phase observation, runs the complete readiness check inside the signing fence', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     let inside = false;
     const accept = ports.store.accept;
     ports.store.accept = (input, commit) =>
@@ -642,7 +497,7 @@ describe('acceptQuote', () => {
   });
 
   it('fails closed inside the fence when the readiness observation is no longer current', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     ports.readiness.observe = async () => ({
       assertCurrent: async () => {
         throw new Error('Public Function config unobserved or drifted');
@@ -654,7 +509,7 @@ describe('acceptQuote', () => {
   });
 
   it('a failed pre-fence readiness observation never takes the signing fence', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     ports.readiness.observe = async () => {
       throw new Error('Buyer acceptance release unavailable');
     };
@@ -664,7 +519,7 @@ describe('acceptQuote', () => {
   });
 
   it('overlaps independent subscription, shop and catalog reads', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const pending = new Set<string>();
     let overlap = 0;
     const track =
@@ -692,7 +547,7 @@ describe('acceptQuote', () => {
   });
 
   it('replays a completed set without new provider reads or signing', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const first = await acceptQuote(request, ports);
     vi.mocked(ports.store.findCompleted).mockResolvedValueOnce(first);
     vi.mocked(ports.entitlement.getFresh).mockRejectedValueOnce(new Error('provider unavailable'));
@@ -703,7 +558,7 @@ describe('acceptQuote', () => {
   });
 
   it('rejects artwork that expires during D+2 or belongs to another installation before signing', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     vi.mocked(ports.artwork.readUsability).mockImplementationOnce(async (input) =>
       input.choices.map((choice) => ({
         ...choice,
@@ -733,7 +588,7 @@ describe('acceptQuote', () => {
   it.each(['WAIVE_TRIAL', 'REQUIRES_EVENT_TIME'] as const)(
     'does not issue a new Lean offer under a legacy %s usage contract',
     async (qualifyingUsageDisposition) => {
-      const { ports, saved } = fixture();
+      const { ports, saved } = quoteFixture();
       const tenant = await ports.tenant.getActive('shop', '1');
       if (!tenant) throw new Error('fixture tenant missing');
       const entitlement = await ports.entitlement.getFresh(tenant);
@@ -747,7 +602,7 @@ describe('acceptQuote', () => {
   );
 
   it('replays an accepted offer without extending or rewriting it', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     const original = await acceptQuote(request, ports);
     vi.mocked(ports.store.findCompleted).mockResolvedValue(original);
     vi.mocked(ports.entitlement.getFresh).mockClear();
@@ -761,7 +616,7 @@ describe('acceptQuote', () => {
   });
 
   it('issues a Lean recurring-only quote without marking the order as metered', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     const result = await acceptQuote(request, ports);
     expect(result.quote.qualifyingUsageDisposition).toBe('NOT_METERED');
     expect(result.quote.economics.totalMinor).toBe('2002');
@@ -769,7 +624,7 @@ describe('acceptQuote', () => {
   });
 
   it('does not sign contextual prices that expire while waiting for the persistence fence', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     let current = now;
     ports.clock = () => current;
     ports.store.accept = async (_input, commit) => {
@@ -781,7 +636,7 @@ describe('acceptQuote', () => {
   });
 
   it('fails closed without an effective publication', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     vi.mocked(ports.publication.getEffective).mockResolvedValueOnce(null);
     await expect(acceptQuote(request, ports)).rejects.toThrow(/effective published revision/);
     expect(ports.catalog.resolveVariantContext).not.toHaveBeenCalled();
@@ -789,7 +644,7 @@ describe('acceptQuote', () => {
   });
 
   it('rejects a shop context from another installation', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     vi.mocked(ports.shop.getContext).mockResolvedValueOnce({
       shopId: 'shop',
       installationGeneration: '2',
@@ -802,7 +657,7 @@ describe('acceptQuote', () => {
   });
 
   it('rejects a paid selling plan before provider reads', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     await expect(acceptQuote({ ...request, groups: [{ group, sellingPlanId: 'plan' }] }, ports)).rejects.toThrow(
       /selling plan/,
     );
@@ -810,7 +665,7 @@ describe('acceptQuote', () => {
   });
 
   it('bounds untrusted subsets before provider reads and stores only normalized physical groups', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     await expect(acceptQuote({ ...request, groups: Array(33).fill({ group }) }, ports)).rejects.toThrow(
       /capacity exceeded before provider reads/,
     );
@@ -833,7 +688,7 @@ describe('acceptQuote', () => {
   });
 
   it('rejects cross-currency customization without conversion', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     vi.mocked(ports.catalog.resolveVariantContext).mockResolvedValueOnce([
       {
         shopId: 'shop',
@@ -856,7 +711,7 @@ describe('acceptQuote', () => {
   });
 
   it('rejects presentment price overrides rather than issuing an alternate-currency offer', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     const rule = config.pricingRules[0];
     if (!rule) throw new Error('fixture rule missing');
     vi.mocked(ports.publication.getEffective).mockResolvedValue({
@@ -881,7 +736,7 @@ describe('acceptQuote', () => {
   });
 
   it('rejects two provider currencies across products before authorization', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const second = {
       ...group,
       productId: 'product2',
@@ -924,7 +779,7 @@ describe('acceptQuote', () => {
   });
 
   it('rejects incomplete member issuance without persisting a partial set', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     vi.mocked(ports.authorization.issue).mockImplementationOnce(async ({ quote }) => ({
       setId: '22222222-2222-4222-8222-222222222222',
       keyId: 7,
@@ -940,7 +795,7 @@ describe('acceptQuote', () => {
   });
 
   it('rejects a signer key that does not cover D through D+2', async () => {
-    const { ports, saved } = fixture();
+    const { ports, saved } = quoteFixture();
     vi.mocked(ports.authorization.issue).mockImplementationOnce(async ({ quote }) => ({
       setId: '22222222-2222-4222-8222-222222222222',
       keyId: 7,
@@ -956,7 +811,7 @@ describe('acceptQuote', () => {
   });
 
   it('enforces customized quantity and relevant-line candidate bounds before signing', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     await expect(
       acceptQuote({ ...request, capacity: { ordinaryLineCount: 200, inputBytes: 100 } }, ports),
     ).rejects.toThrow(/candidate capacity/);
@@ -971,7 +826,7 @@ describe('acceptQuote', () => {
   });
 
   it('bounds nested buyer JSON and Market text before provider reads', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const oversizedVariants = new Array(100_000);
     Object.defineProperty(oversizedVariants, 0, {
       enumerable: true,
@@ -1004,14 +859,14 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
 
   it('an ISO-shaped country outside the snapshot is an unsupported market before provider reads', async () => {
     for (const country of ['XX', 'XK']) {
-      const { ports } = fixture();
+      const { ports } = quoteFixture();
       await expect(acceptQuote({ ...request, country }, ports)).rejects.toMatchObject({
         ...rejected('UNSUPPORTED_MARKET'),
         market: { reason: 'COUNTRY_UNRECOGNISED' },
       });
       expect(ports.tenant.getActive).not.toHaveBeenCalled();
     }
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     await expect(acceptQuote({ ...request, country: 'us' }, ports)).rejects.toThrow(/invalid quote request/);
   });
 
@@ -1031,19 +886,19 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
       ],
       Array.from({ length: 33 }, () => ({ group })),
     ]) {
-      const { ports } = fixture();
+      const { ports } = quoteFixture();
       await expect(proposeQuote({ ...request, groups }, ports)).rejects.toMatchObject(rejected('CAPACITY_EXCEEDED'));
       await expect(acceptQuote({ ...request, groups }, ports)).rejects.toMatchObject(rejected('CAPACITY_EXCEEDED'));
       expect(ports.tenant.getActive).not.toHaveBeenCalled();
     }
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     // More than 200 cart lines in total has its own public reason, so the buyer is not told 32 / 10,000.
     for (const ordinaryLineCount of [200, 201])
       await expect(
         acceptQuote({ ...request, capacity: { ordinaryLineCount, inputBytes: 100 } }, ports),
       ).rejects.toMatchObject({ ...rejected('CAPACITY_EXCEEDED'), reason: 'CART_LINES' });
     expect(ports.authorization.issue).not.toHaveBeenCalled();
-    await expect(proposeQuote({ ...request, groups: split(33, 1) }, fixture().ports)).rejects.toMatchObject({
+    await expect(proposeQuote({ ...request, groups: split(33, 1) }, quoteFixture().ports)).rejects.toMatchObject({
       reason: undefined,
     });
     await expect(
@@ -1052,7 +907,7 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
   });
 
   it('a republished product configuration requires review; an unpublished product is unavailable', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     vi.mocked(ports.publication.getEffective).mockResolvedValueOnce({
       config: { ...config, revisionId: 'republished' },
       configId: 'cfg',
@@ -1069,7 +924,7 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
       ['usable', 20759],
       ['unavailable', -1],
     ] as const) {
-      const { ports } = fixture();
+      const { ports } = quoteFixture();
       vi.mocked(ports.artwork.readUsability).mockImplementationOnce(async (input) =>
         input.choices.map((choice) => ({
           ...choice,
@@ -1085,7 +940,7 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
   });
 
   it('a presentment currency other than the shop currency is an unsupported market', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const [snapshot] = await ports.catalog.resolveVariantContext({} as never);
     vi.mocked(ports.catalog.resolveVariantContext).mockResolvedValueOnce([{ ...snapshot!, currencyCode: 'EUR' }]);
     await expect(acceptQuote(request, ports)).rejects.toMatchObject({
@@ -1095,7 +950,7 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
   });
 
   it('a denied entitlement is a typed denial, distinct from a stale observation', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const tenant = await ports.tenant.getActive('shop', '1');
     const entitlement = await ports.entitlement.getFresh(tenant!);
     vi.mocked(ports.entitlement.getFresh).mockResolvedValue({ ...entitlement, active: false });
@@ -1103,7 +958,7 @@ describe('buyer-actionable acceptance conditions are typed, not plain errors (#3
   });
 
   it('a shop-local day change inside the signing fence is a retryable day boundary', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     let current = now;
     ports.clock = () => current;
     ports.store.accept = async (_input, commit) => {
@@ -1120,7 +975,7 @@ describe('quote canonical encoding compatibility', () => {
   const sha256 = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
 
   it('digests the acceptance request as key-sorted canonical JSON', () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const edgeGroup = {
       variants: [{ quantity: 3, variantId: 'v\u00e9-\u2603' }],
       productId: 'product',
@@ -1154,12 +1009,12 @@ describe('quote canonical encoding compatibility', () => {
   });
 
   it('replays the fixture request to its stored digest', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const expectedBytes =
       '{"capacity":{"inputBytes":100,"ordinaryLineCount":0},"country":"US","groups":[{"group":' +
       '{"configRevisionId":"revision","design":{"options":[],"placements":[{"artwork":{"kind":"revision","revisionId":"art"},' +
       '"methodId":"method","placementId":"front","stepId":"step"}]},"productId":"product",' +
-      `"revisionContentHash":"${hash}","shopId":"shop","variants":[{"quantity":2,"variantId":"variant"}],` +
+      `"revisionContentHash":"${config.revisionContentHash}","shopId":"shop","variants":[{"quantity":2,"variantId":"variant"}],` +
       '"version":"m2-customization-group-v1"},"sellingPlanId":null}],"idempotencyKey":"key",' +
       '"installationGeneration":"1","marketId":"42","shopId":"shop"}';
     expect(quoteRequestDigest(request, ports)).toBe(sha256(expectedBytes));
@@ -1169,7 +1024,7 @@ describe('quote canonical encoding compatibility', () => {
   });
 
   it('keeps the stored material hash of a representative accepted quote', async () => {
-    const { ports } = fixture();
+    const { ports } = quoteFixture();
     const quote = (await proposeQuote(request, ports)).quote;
     expect(materialHash(quote)).toBe('3724f27f2bf4ef7c3567081e115920332328541fc1d50f73b723643b68d047fa');
     const unicode = {

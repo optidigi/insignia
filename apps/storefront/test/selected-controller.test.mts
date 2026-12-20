@@ -1,55 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import type { BuyerConfig } from '../src/buyer.ts';
-import { lineCarriers, serverPort } from './support.mts';
-
-/** One-line v3 carrier for a variant; the storefront decodes but never verifies it. */
-const v3Carrier = (variantId: string, set = 1) =>
-  lineCarriers([{ variantId, unitMinor: '1000' }], { set }).carriers[0] ?? '';
+import { shirtConfig } from './buyer-configs.mts';
+import { bundleDesignerModule, openShop } from './designer-support.mts';
+import { v3Carrier } from './support.mts';
 
 test('failed target-product lookup never displays another product frozen config in selected repair', async (t) => {
-  const source: BuyerConfig = {
-    version: 'm7-config-v1',
-    productId: '111',
-    revisionId: 'x-revision',
-    contentHash: 'a'.repeat(64),
-    title: 'Private product X',
-    shopCurrency: 'USD',
-    methods: [{ id: 'print', label: 'Print' }],
-    placements: [
-      { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-    ],
-    steps: [{ id: 'small', label: 'Small' }],
-    options: [],
-    variants: [
-      {
-        id: '101',
-        label: 'X',
-        available: true,
-        selectedOptions: [{ name: 'Title', value: 'Default Title' }],
-        baseUnitMinor: '1000',
-      },
-    ],
-    geometry: {
-      version: 'm5-geometry-v1',
-      views: [
-        {
-          id: 'front',
-          image: { revisionId: 'x-photo', width: 1000, height: 1000 },
-          variantImages: [],
-          placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-        },
-      ],
-      steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
-    },
-    imageUrls: { 'x-photo': 'https://example.test/x.png' },
-    decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '500' }],
-    ready: true,
-  };
+  const source = { ...shirtConfig, title: 'Private product X' };
   const group = {
     productId: '222',
     configRevisionId: 'y-revision',
@@ -67,48 +24,9 @@ test('failed target-product lookup never displays another product frozen config 
     },
     variants: [{ variantId: '202', quantity: 1 }],
   };
-  const compiled = await build({
-      entryPoints: [new URL('../src/designer/controller.ts', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      loader: { '.css': 'text' },
-      platform: 'browser',
-      format: 'esm',
-    }),
-    script = compiled.outputFiles[0];
-  assert(script);
+  const controller = await bundleDesignerModule('controller.ts');
   const html = `<!doctype html><script type="module">import{mountLiveDesigner}from'/controller.js';window.controller=await mountLiveDesigner({source:${JSON.stringify(source)},proxyBase:'/apps/insignia',cartRoot:'/',country:'US',marketId:'42',locale:'en',storeName:'Store',repair:true,storage:sessionStorage,onClose(){},onError(){},isCurrent:()=>true});</script>`;
-  const server = createServer((request, response) => {
-    void (async () => {
-      const path = new URL(request.url ?? '/', 'http://fixture').pathname;
-      if (path === '/') {
-        response.setHeader('Content-Type', 'text/html');
-        response.end(html);
-        return;
-      }
-      if (path === '/controller.js') {
-        response.setHeader('Content-Type', 'text/javascript');
-        response.end(script.text);
-        return;
-      }
-      if (!/^\/insignia-[A-Za-z0-9_.-]+\.(?:js|css)$/.test(path)) {
-        response.statusCode = 404;
-        response.end();
-        return;
-      }
-      response.setHeader('Content-Type', path.endsWith('.css') ? 'text/css' : 'text/javascript');
-      response.end(await readFile(new URL(`../dist${path}`, import.meta.url)));
-    })().catch(() => {
-      response.statusCode = 500;
-      response.end();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  });
+  const { browser, origin } = await openShop(t, chromium, html, { '/controller.js': controller });
   const page = await browser.newPage();
   let configReads = 0,
     mutations = 0;
@@ -148,7 +66,7 @@ test('failed target-product lookup never displays another product frozen config 
     mutations++;
     return route.fulfill({ status: 500, json: { error: 'unexpected' } });
   });
-  await page.goto(`http://127.0.0.1:${serverPort(server)}/`);
+  await page.goto(origin);
   const frame = page.frameLocator('iframe');
   await frame.getByRole('heading', { name: 'Your customization needs review' }).waitFor();
   assert.equal(configReads, 1);

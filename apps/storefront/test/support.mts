@@ -246,3 +246,17 @@ export function lineCarriers(
     carriers: records.map((record) => encodeLineCarrierV3(prefix, record, merkleProofV3(records, record.index))),
   };
 }
+
+/** One-line v3 carrier for a variant; the storefront decodes but never verifies it. */
+export const v3Carrier = (variantId: string, set = 1) =>
+  required(lineCarriers([{ variantId, unitMinor: '1000' }], { set }).carriers[0]);
+
+/** The answer for a product photo or artwork preview: a one-pixel PNG the canvas may read. */
+export const previewPhoto = {
+  contentType: 'image/png',
+  headers: { 'Access-Control-Allow-Origin': '*' },
+  body: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
+    'base64',
+  ),
+};

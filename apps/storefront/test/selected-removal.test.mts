@@ -1,33 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, test } from 'node:test';
-import { pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { test } from 'node:test';
 import type { BuyerConfig } from '../src/buyer.ts';
-import { type AjaxItem, fetchBody, lineCarriers, requestUrl } from './support.mts';
+import { createLiveDesignerPorts } from './live-ports.mts';
+import { type AjaxItem, fetchBody, requestUrl, v3Carrier } from './support.mts';
 
-/** One-line v3 carrier for a variant; the storefront decodes but never verifies it. */
-const v3Carrier = (variantId: string, set = 1) =>
-  lineCarriers([{ variantId, unitMinor: '1000' }], { set }).carriers[0] ?? '';
-
-const bundle = await build({
-  entryPoints: [new URL('../src/designer/live-ports.ts', import.meta.url).pathname],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-});
-const source = bundle.outputFiles[0];
-assert(source);
-const temporary = await mkdtemp(join(tmpdir(), 'insignia-live-removal-'));
-const moduleFile = join(temporary, 'ports.mjs');
-await writeFile(moduleFile, source.text);
-after(() => rm(temporary, { recursive: true, force: true }));
-const { createLiveDesignerPorts } = (await import(
-  pathToFileURL(moduleFile).href
-)) as typeof import('../src/designer/live-ports.ts');
 const config: BuyerConfig = {
   version: 'm7-config-v1',
   productId: '11',

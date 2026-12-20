@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -8,79 +7,19 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { type BrowserType, chromium, firefox } from 'playwright';
 import type { BuyerConfig } from '../src/buyer.ts';
-import { serverPort } from './support.mts';
+import { designerProduct, designerScripts, openShop } from './designer-support.mts';
 
 const colorIds = ['white', 'black', 'red', 'blue', 'green', 'yellow'];
 const config = {
-  id: 'names-product',
-  name: 'Shirt',
-  description: 'Shirt',
-  storeName: 'Store',
-  productName: 'Shirt',
-  productDescription: 'Shirt',
-  basePrice: 1000,
-  currency: 'USD',
-  locale: 'en',
-  preview: 'photo',
-  maxQuantity: 100,
-  artworkLater: false,
-  sizes: [{ id: 'small', label: 'Small' }],
-  colors: colorIds.map((id) => ({
-    id,
-    name: id,
-    availableSizeIds: ['small'],
-    images: {
-      front:
-        'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"%3E%3Crect width="1000" height="1000" fill="white"/%3E%3C/svg%3E',
-    },
-  })),
+  ...designerProduct,
+  colors: colorIds.map((id) => ({ ...designerProduct.colors[0], id, name: id })),
   variantMatrix: colorIds.map((id, index) => ({
     rowId: id,
     columnId: 'small',
     variantId: String(101 + index),
     available: true,
   })),
-  views: [{ id: 'front', label: 'Front', illustration: 'front' }],
-  positions: [
-    {
-      id: 'chest',
-      name: 'Chest',
-      view: 'front',
-      x: 50,
-      y: 50,
-      width: 20,
-      dimensions: [10],
-      sizePrices: [0],
-      price: 0,
-      methodIds: ['print'],
-    },
-  ],
-  methods: [{ id: 'print', label: 'Print', surcharge: 0 }],
 };
-let sources: Promise<[string, string]> | undefined;
-const buildSources = () =>
-  (sources ??= Promise.all([
-    build({
-      entryPoints: [new URL('../src/designer/frame-host.ts', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      loader: { '.css': 'text' },
-      format: 'esm',
-      platform: 'browser',
-    }),
-    build({
-      entryPoints: [new URL('../src/designer/frame.tsx', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      format: 'esm',
-      platform: 'browser',
-      define: { 'import.meta.env.DEV': 'false' },
-      jsx: 'automatic',
-      jsxImportSource: 'preact',
-      loader: { '.css': 'text' },
-      logLevel: 'error',
-    }),
-  ]).then(([host, frame]) => [host.outputFiles[0]?.text ?? '', frame.outputFiles[0]?.text ?? '']));
 
 /** The Designer opened in one customer language, as the storefront frame does. */
 async function openDesigner(
@@ -90,40 +29,13 @@ async function openDesigner(
   wording?: unknown,
   product: object = config,
 ) {
-  const [host, frameSource] = await buildSources();
   const html = `<!doctype html><html><body><script type="module">
  import {createDesignerFrame} from '/host.js';
  createDesignerFrame({config:${JSON.stringify({ ...product, locale })},locale:'${locale}',${wording ? `wording:${JSON.stringify(wording)},` : ''}ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}},onClose(){}});
  </script></body></html>`;
-  const server = createServer((request, response) => {
-    void (async () => {
-      const path = new URL(request.url ?? '/', 'http://fixture.test').pathname;
-      if (path === '/') {
-        response.setHeader('Content-Type', 'text/html');
-        response.end(html);
-      } else if (path === '/host.js' || path === '/insignia-designer-frame.js') {
-        response.setHeader('Content-Type', 'text/javascript');
-        response.end(path === '/host.js' ? host : frameSource);
-      } else if (path === '/insignia-designer.css') {
-        response.setHeader('Content-Type', 'text/css');
-        response.end(await readFile(new URL(`../dist${path}`, import.meta.url)));
-      } else {
-        response.statusCode = 404;
-        response.end();
-      }
-    })().catch(() => {
-      response.statusCode = 500;
-      response.end();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const browser = await engine.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  });
+  const { browser, origin } = await openShop(t, engine, html, await designerScripts());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(`http://127.0.0.1:${serverPort(server)}/`);
+  await page.goto(origin);
   const frame = page.frameLocator('dialog > iframe');
   await frame.locator('.app').waitFor({ timeout: 10000 });
   return frame;

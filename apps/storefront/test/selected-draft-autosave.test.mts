@@ -1,77 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, afterEach, beforeEach, mock, test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { afterEach, beforeEach, mock, test } from 'node:test';
 import type { Design } from '../../../frontend/designer/src/model.ts';
-import type { BuyerConfig } from '../src/buyer.ts';
+import { shirtConfig } from './buyer-configs.mts';
+import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { requestUrl } from './support.mts';
 
 /**
  * #366: the Designer saves the unfinished design to its one draft a couple of seconds after the last change,
  * spaced so normal editing stays far below the session's 60 writes per minute.
  */
-const bundle = await build({
-  stdin: {
-    contents:
-      'export { createLiveDesignerPorts } from "./src/designer/live-ports.ts"; export { designerAlias } from "../../frontend/designer/src/live-config.ts";',
-    resolveDir: fileURLToPath(new URL('../', import.meta.url)),
-    loader: 'ts',
-  },
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-});
-const temporary = await mkdtemp(join(tmpdir(), 'insignia-draft-autosave-'));
-const moduleFile = join(temporary, 'ports.mjs');
-await writeFile(moduleFile, bundle.outputFiles[0]!.text);
-after(() => rm(temporary, { recursive: true, force: true }));
-const { createLiveDesignerPorts, designerAlias } = (await import(
-  pathToFileURL(moduleFile).href
-)) as typeof import('../src/designer/live-ports.ts') & typeof import('../../../frontend/designer/src/live-config.ts');
 
-const source: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  revisionId: 'x-revision',
-  contentHash: 'a'.repeat(64),
-  title: 'Shirt',
-  shopCurrency: 'USD',
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  variants: [
-    {
-      id: '101',
-      label: 'X',
-      available: true,
-      selectedOptions: [{ name: 'Title', value: 'Default Title' }],
-      baseUnitMinor: '1000',
-    },
-  ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'x-photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
-  },
-  imageUrls: { 'x-photo': 'https://example.test/x.png' },
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '500' }],
-  ready: true,
-};
 const DESIGN_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 /** The design as its cart line holds it. */
 const lineGroup = (quantity: number) => ({
@@ -131,7 +70,7 @@ function fixture(options: { statuses?: number[]; refusals?: Refusal[]; hold?: Pr
   const shared = sharedStorage();
   let version = 0;
   const live = createLiveDesignerPorts({
-    source,
+    source: shirtConfig,
     productId: '111',
     proxyBase: '/apps/insignia',
     cartRoot: '/',

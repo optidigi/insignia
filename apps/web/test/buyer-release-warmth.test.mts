@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { assertProductionFunctionArtifactReady } from '../../../packages/application/src/keys/artifact-attestation.ts';
-import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { RELEASE_REFRESH_LEAD_MS } from '../src/server/admin/release-verification.ts';
 import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
 import { RELEASE_FRESHNESS_MS, RELEASE_REFRESH_AFTER_MS } from '../src/server/buyer/release-refresh.ts';
-import { buyerFixture, coreFixture, releaseEvidenceFixture, required } from './http-fixtures.mts';
+import { buyerEnvironment, buyerFixture, coreFixture, releaseEvidenceFixture, required } from './http-fixtures.mts';
 
 /**
  * Model of buyer acceptance against the background release refresh (#345). It runs the real buyer
@@ -23,29 +22,6 @@ const EARLIEST_MS = 2_600,
   CLOSING_MS = 4_300,
   COLLECTION_MS = 4_600;
 const scope = { shopId: 'tenant', installationGeneration: '1', appClientId: 'synthetic-app' };
-
-function environment() {
-  return {
-    INSIGNIA_M7_BUYER_ENABLED: '1',
-    DATABASE_URL: 'postgres://synthetic:synthetic@127.0.0.1:58197/synthetic_m7',
-    SHOPIFY_CLIENT_ID: 'synthetic-app',
-    SHOPIFY_CLIENT_SECRET: 'synthetic-private-secret',
-    APP_URL: 'https://app.invalid',
-    ARTWORK_PROXY_PATH_PREFIX: '/apps/insignia',
-    INSIGNIA_SHOPIFY_APP_ID: '7',
-    INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
-    INSIGNIA_CREDENTIAL_KEY_ID: 'synthetic',
-    INSIGNIA_CREDENTIAL_KEY_BASE64: Buffer.alloc(32, 1).toString('base64'),
-    INSIGNIA_PARTNER_ORGANIZATION_ID: '9',
-    INSIGNIA_PARTNER_ACCESS_TOKEN: 'synthetic-partner-token',
-    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({
-      policyVersion: 'synthetic-policy',
-      maxAgeMs: 300000,
-      plans: [{ planHandle: 'flat', billing: 'recurring-only', policyId: 'policy', features: ['base'] }],
-    }),
-    INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({ appKey: 'synthetic-app' }),
-  };
-}
 
 /** Deterministic PRNG so every run samples the same buyer timeline. */
 function random(seed: number) {
@@ -157,7 +133,7 @@ async function simulate(options: { reuseLeadMs: number; flows: number; seed: num
   let composition:
     | Parameters<NonNullable<NonNullable<Parameters<typeof createBuyerBootstrap>[1]>['createServices']>>[0]
     | undefined;
-  await createBuyerBootstrap(environment(), {
+  await createBuyerBootstrap(buyerEnvironment(), {
     clock: () => new Date(now),
     createCore: () => core,
     createServices: (input) => {

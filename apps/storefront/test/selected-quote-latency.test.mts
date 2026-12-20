@@ -1,78 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { test } from 'node:test';
 import type { DesignerQuoteReview } from '../../../frontend/designer/src/quote-review.ts';
 import type { CartRequest } from '../../../frontend/designer/src/runtime.ts';
 import type { BuyerConfig, DesiredGroup } from '../src/buyer.ts';
 import type { RepairState } from '../src/designer/repair-state.ts';
-import { type AjaxItem, fetchBody, lineCarriers, requestUrl } from './support.mts';
-
-/** One-line v3 carrier for a variant; the storefront decodes but never verifies it. */
-const v3Carrier = (variantId: string, set = 1) =>
-  lineCarriers([{ variantId, unitMinor: '1000' }], { set }).carriers[0] ?? '';
-
-const bundle = await build({
-  stdin: {
-    contents:
-      'export { createLiveDesignerPorts } from "./src/designer/live-ports.ts"; export { designerAlias } from "../../frontend/designer/src/live-config.ts";',
-    resolveDir: fileURLToPath(new URL('../', import.meta.url)),
-    loader: 'ts',
-  },
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-});
-const temporary = await mkdtemp(join(tmpdir(), 'insignia-live-latency-'));
-const moduleFile = join(temporary, 'ports.mjs');
-await writeFile(moduleFile, bundle.outputFiles[0]!.text);
-after(() => rm(temporary, { recursive: true, force: true }));
-const { createLiveDesignerPorts, designerAlias } = (await import(
-  pathToFileURL(moduleFile).href
-)) as typeof import('../src/designer/live-ports.ts') & typeof import('../../../frontend/designer/src/live-config.ts');
-
-const source: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  revisionId: 'x-revision',
-  contentHash: 'a'.repeat(64),
-  title: 'Shirt',
-  shopCurrency: 'USD',
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  variants: [
-    {
-      id: '101',
-      label: 'X',
-      available: true,
-      selectedOptions: [{ name: 'Title', value: 'Default Title' }],
-      baseUnitMinor: '1000',
-    },
-  ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'x-photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
-  },
-  imageUrls: { 'x-photo': 'https://example.test/x.png' },
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '500' }],
-  ready: true,
-};
+import { shirtConfig } from './buyer-configs.mts';
+import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
+import { type AjaxItem, fetchBody, requestUrl, v3Carrier } from './support.mts';
 
 function gate() {
   let open!: () => void;
@@ -142,7 +76,7 @@ function fixture(options: {
                   : `${method === 'POST' ? 'write' : 'read'} ${path.split('/').at(-1)}`;
   }
   const live = createLiveDesignerPorts({
-    source: options.source ?? source,
+    source: options.source ?? shirtConfig,
     productId: '111',
     proxyBase: '/apps/insignia',
     cartRoot: '/',
@@ -169,7 +103,7 @@ function fixture(options: {
           sessionId: '11111111-1111-4111-8111-111111111111',
           expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
-      if (name === 'config') return Response.json(options.config ?? source);
+      if (name === 'config') return Response.json(options.config ?? shirtConfig);
       if (path.endsWith('/preview')) {
         assert.equal(JSON.parse(String(init.body)).capability, 'abc.def');
         if (name.endsWith('000002')) return Response.json({ error: 'expired' }, { status: 410 });
@@ -312,7 +246,7 @@ test('a changed publication found by the fresh config takes precedence over an i
   const config = gate();
   const app = fixture({
     held: { 'quote-proposals': proposals, config },
-    config: { ...source, revisionId: 'republished', contentHash: 'f'.repeat(64) },
+    config: { ...shirtConfig, revisionId: 'republished', contentHash: 'f'.repeat(64) },
   });
   const preparing = app.live.ports.review!.prepare(app.request);
   await until(() => app.log.includes('start quote-proposals'));
@@ -341,7 +275,7 @@ test('after a republish, Remove this customization is offered only while the car
   // The design was opened from its cart line; then the product is republished.
   app.live.registerDesign(app.request.design.id, group);
   app.items.push({ key: 'own', variant_id: 101, quantity: 1, properties: { _insignia_line_v3: v3Carrier('101') } });
-  options.config = { ...source, revisionId: 'republished', contentHash: 'f'.repeat(64) };
+  options.config = { ...shirtConfig, revisionId: 'republished', contentHash: 'f'.repeat(64) };
   const republished = async (cartGroups: DesiredGroup[]) => {
     options.cartGroups = cartGroups;
     app.needsReview.length = 0;
@@ -397,9 +331,9 @@ test('multi-artwork reopen overlaps at most four preview reads and retains only 
   const holds = previews.map(({ hold }) => hold);
   const app = fixture({ held: Object.fromEntries(previews.map(({ id, hold }) => [id, hold])) });
   const loaded = app.live.restoreArtwork({
-    productId: source.productId,
-    configRevisionId: source.revisionId,
-    revisionContentHash: source.contentHash,
+    productId: shirtConfig.productId,
+    configRevisionId: shirtConfig.revisionId,
+    revisionContentHash: shirtConfig.contentHash,
     design: {
       placements: [...ids, first].map((revisionId, index) => ({
         placementId: `placement-${index}`,
@@ -440,8 +374,8 @@ test('the design totals name no garment for a product without variants (#1167), 
     ['Hardcover', 'X'],
   ] as const) {
     const named: BuyerConfig = {
-      ...source,
-      variants: source.variants.map((variant) => ({ ...variant, selectedOptions: [{ name: 'Title', value }] })),
+      ...shirtConfig,
+      variants: shirtConfig.variants.map((variant) => ({ ...variant, selectedOptions: [{ name: 'Title', value }] })),
     };
     const app = fixture({ source: named, config: named });
     await app.live.ports.review!.prepare(app.request);

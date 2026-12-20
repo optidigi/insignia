@@ -1,78 +1,16 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { build } from 'esbuild';
 import { chromium, firefox } from 'playwright';
-import { serverPort } from './support.mts';
+import { bundleDesignerModule, designerProduct, designerScripts, openShop } from './designer-support.mts';
 
 for (const engine of [chromium, firefox]) {
   test(`${engine.name()}: isolated selected Designer preserves edits, renders real review before consent and retries one cart identity`, async (t) => {
-    const host = await build({
-      entryPoints: [new URL('../src/designer/frame-host.ts', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      loader: { '.css': 'text' },
-      format: 'esm',
-      platform: 'browser',
-    });
-    const sourceFrame =
+    const scripts: Record<string, string> =
       process.env.INSIGNIA_SOURCE_FRAME === '1'
-        ? await build({
-            entryPoints: [new URL('../src/designer/frame.tsx', import.meta.url).pathname],
-            bundle: true,
-            write: false,
-            format: 'esm',
-            platform: 'browser',
-            define: { 'import.meta.env.DEV': 'false' },
-            jsx: 'automatic',
-            jsxImportSource: 'preact',
-            loader: { '.css': 'text' },
-          })
-        : undefined;
-    const source = host.outputFiles[0];
-    assert(source);
+        ? await designerScripts()
+        : { '/host.js': await bundleDesignerModule('frame-host.ts') };
     const config = {
-      id: 'live-product',
-      name: 'Shirt',
-      description: 'Shirt',
-      storeName: 'Store',
-      productName: 'Shirt',
-      productDescription: 'Shirt',
-      basePrice: 1000,
-      currency: 'USD',
-      locale: 'en',
-      preview: 'photo',
-      maxQuantity: 100,
-      artworkLater: false,
-      sizes: [{ id: 'small', label: 'Small' }],
-      colors: [
-        {
-          id: 'white',
-          name: 'White',
-          availableSizeIds: ['small'],
-          images: {
-            front:
-              'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"%3E%3Crect width="1000" height="1000" fill="white"/%3E%3C/svg%3E',
-          },
-        },
-      ],
-      variantMatrix: [{ rowId: 'white', columnId: 'small', variantId: '101', available: true }],
-      views: [{ id: 'front', label: 'Front', illustration: 'front' }],
-      positions: [
-        {
-          id: 'chest',
-          name: 'Chest',
-          view: 'front',
-          x: 50,
-          y: 50,
-          width: 20,
-          dimensions: [10],
-          sizePrices: [0],
-          price: 0,
-          methodIds: ['print'],
-        },
-      ],
+      ...designerProduct,
       methods: [{ id: 'print', label: 'Print', surcharge: 500 }],
       productionOptions: [
         {
@@ -92,47 +30,12 @@ for (const engine of [chromium, firefox]) {
  const frame=createDesignerFrame({config,locale:'en',initialPrints:[{id:'chest',method:'print',size:0,artworkId:'asset'}],initialArtworks:[{id:'asset',name:'Logo.png',url:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"%3E%3Crect width="100" height="100" fill="navy"/%3E%3C/svg%3E',width:100,height:100}],ports:{artwork:{upload:async(file,request)=>{request.onProgress?.('uploading');window.uploadSignal=request.signal;return new Promise((resolve,reject)=>{window.failUpload=()=>reject(new Error('temporary failure'));window.completeUpload=()=>resolve({id:'replacement',name:file.name,url:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/%3E',width:100,height:100});request.signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});})}},review:{prepare:async(request)=>{window.preparations.push({key:request.idempotencyKey,requestId:request.requestId,design:request.design});frame.review({currency:'USD',exponent:2,customizedQuantity:2,groups:[]},request);await new Promise((resolve,reject)=>window.releaseQuote=(fail)=>fail?reject(Error("quote unavailable")):resolve());frame.review({currency:'USD',exponent:2,totalMinor:'3500',customizedQuantity:request.design.variants[0].quantity,groups:[{id:'other',label:'Reviewed customized cart',quantity:request.design.variants[0].quantity,totalMinor:'3500'}]},request);}},cart:{commit:async(request)=>{window.writes.push({key:request.idempotencyKey,requestId:request.requestId,operation:request.operation,design:request.design});if(window.writes.length===1)throw Error('lost response');return{kind:'applied',requestId:request.requestId,designId:request.design.id,operation:request.operation,authority:'shopify'};}}},onClose(){window.designerClosed++},onAppliedClose(){window.appliedCloses++}});
  window.liveFrame=frame;
  </script></body></html>`;
-    const server = createServer((request, response) => {
-      void (async () => {
-        const path = new URL(request.url ?? '/', 'http://fixture.test').pathname;
-        if (path === '/') {
-          response.setHeader('Content-Type', 'text/html');
-          response.end(html);
-          return;
-        }
-        if (path === '/insignia-designer-frame.js' && sourceFrame) {
-          response.setHeader('Content-Type', 'text/javascript');
-          response.end(sourceFrame.outputFiles[0]!.text);
-          return;
-        }
-        if (path === '/host.js') {
-          response.setHeader('Content-Type', 'text/javascript');
-          response.end(source.text);
-          return;
-        }
-        if (!/^\/insignia-[A-Za-z0-9_.-]+\.(?:js|css)$/.test(path)) {
-          response.statusCode = 404;
-          response.end();
-          return;
-        }
-        response.setHeader('Content-Type', path.endsWith('.css') ? 'text/css' : 'text/javascript');
-        response.end(await readFile(new URL(`../dist${path}`, import.meta.url)));
-      })().catch(() => {
-        response.statusCode = 500;
-        response.end();
-      });
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const browser = await engine.launch({ headless: true });
-    t.after(async () => {
-      await browser.close();
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-    });
+    const { browser, origin } = await openShop(t, engine, html, scripts);
     const page = await browser.newPage({ viewport: { width: engine === firefox ? 390 : 1280, height: 900 } });
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('requestfailed', (request) => errors.push(`${request.url()}: ${request.failure()?.errorText}`));
-    await page.goto(`http://127.0.0.1:${serverPort(server)}/`);
+    await page.goto(origin);
     const frame = page.frameLocator('iframe');
     try {
       await frame.locator('.app').waitFor({ timeout: 10000 });
@@ -406,34 +309,16 @@ for (const engine of [chromium, firefox]) {
 }
 
 test('frame handoff consumes only the completion matching its verified Shopify request', async (t) => {
-  const bundle = await build({
-    entryPoints: [new URL('../src/designer/frame-host.ts', import.meta.url).pathname],
-    bundle: true,
-    write: false,
-    loader: { '.css': 'text' },
-    format: 'esm',
-    platform: 'browser',
-  });
-  const source = bundle.outputFiles[0];
-  assert.ok(source);
+  const host = await bundleDesignerModule('frame-host.ts');
   const html = `<!doctype html><body><script type="module">
 import {createDesignerFrame} from '/host.js';
 window.protocolClosed=0;window.protocolApplied=0;
 const frame=createDesignerFrame({ports:{artwork:{upload:async()=>{throw Error('unused')}},cart:{commit:async(request)=>{if(window.protocolRepairMode){const owner=new AbortController();frame.repair({cause:'unavailable',canRemoveAll:true},{...request,signal:owner.signal});if(window.protocolRepairMode==='retired')owner.abort();}return{kind:'applied',requestId:request.requestId,designId:request.design.id,operation:request.operation,authority:'shopify'};}}},onClose(){window.protocolClosed++},onAppliedClose(){window.protocolApplied++}});
 frame.frame.id='protocol-frame';frame.frame.srcdoc='<!doctype html><body>Protocol fixture</body>';
 </script></body>`;
-  const server = createServer((request, response) => {
-    response.setHeader('Content-Type', request.url === '/host.js' ? 'text/javascript' : 'text/html');
-    response.end(request.url === '/host.js' ? source.text : html);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  });
+  const { browser, origin } = await openShop(t, chromium, html, { '/host.js': host });
   const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${serverPort(server)}/`);
+  await page.goto(origin);
   await page.waitForFunction(
     () =>
       document.querySelector<HTMLIFrameElement>('#protocol-frame')?.contentDocument?.body?.textContent ===

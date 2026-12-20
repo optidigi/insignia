@@ -1,53 +1,8 @@
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, firefox } from 'playwright';
-import { serverPort } from './support.mts';
-
-const config = {
-  id: 'language-product',
-  name: 'Shirt',
-  description: 'Shirt',
-  storeName: 'Store',
-  productName: 'Shirt',
-  productDescription: 'Shirt',
-  basePrice: 1000,
-  currency: 'USD',
-  locale: 'en',
-  preview: 'photo',
-  maxQuantity: 100,
-  artworkLater: false,
-  sizes: [{ id: 'small', label: 'Small' }],
-  colors: [
-    {
-      id: 'white',
-      name: 'White',
-      availableSizeIds: ['small'],
-      images: {
-        front:
-          'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"%3E%3Crect width="1000" height="1000" fill="white"/%3E%3C/svg%3E',
-      },
-    },
-  ],
-  variantMatrix: [{ rowId: 'white', columnId: 'small', variantId: '101', available: true }],
-  views: [{ id: 'front', label: 'Front', illustration: 'front' }],
-  positions: [
-    {
-      id: 'chest',
-      name: 'Chest',
-      view: 'front',
-      x: 50,
-      y: 50,
-      width: 20,
-      dimensions: [10],
-      sizePrices: [0],
-      price: 0,
-      methodIds: ['print'],
-    },
-  ],
-  methods: [{ id: 'print', label: 'Print', surcharge: 0 }],
-};
+import { designerProduct, openShop, placedLogo } from './designer-support.mts';
 
 const wording = {
   wordingVersion: '1',
@@ -73,7 +28,7 @@ for (const engine of [chromium, firefox])
  ${imports}
  const opener=document.querySelector('#open');
  opener.focus();
- const liveFrame=createDesignerFrame({config:${JSON.stringify(config)},wording:${JSON.stringify(wording)},locale:'de',initialPrints:[{id:'chest',method:'print',size:0,artworkId:'asset'}],initialArtworks:[{id:'asset',name:'Logo.png',url:'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/%3E',width:100,height:100}],ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}},onClose(){}});
+ const liveFrame=createDesignerFrame({config:${JSON.stringify(designerProduct)},wording:${JSON.stringify(wording)},locale:'de',...${JSON.stringify(placedLogo)},ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}},onClose(){}});
  opener.onclick=()=>liveFrame.open();
  </script></body></html>`;
     // Cart repair without a current product configuration renders no Designer.
@@ -81,33 +36,9 @@ for (const engine of [chromium, firefox])
  ${imports}
  createDesignerFrame({locale:'de',repair:{cause:'unavailable',canRemoveAll:false},onRepair:async()=>undefined,onClose(){}});
  </script></body></html>`;
-    const server = createServer((request, response) => {
-      void (async () => {
-        const path = new URL(request.url ?? '/', 'http://fixture.test').pathname;
-        if (path === '/' || path === '/products/shirt' || path === '/products/repair') {
-          response.setHeader('Content-Type', 'text/html');
-          response.end(path === '/products/repair' ? repairHtml : html);
-        } else if (files.includes(path.slice(1))) {
-          response.setHeader('Content-Type', path.endsWith('.css') ? 'text/css' : 'text/javascript');
-          response.end(await readFile(new URL(path.slice(1), dist)));
-        } else {
-          response.statusCode = 404;
-          response.end();
-        }
-      })().catch(() => {
-        response.statusCode = 500;
-        response.end();
-      });
-    });
-    const browser = await engine.launch({ headless: true });
-    t.after(async () => {
-      try {
-        await browser.close();
-      } finally {
-        await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-      }
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { browser, origin } = await openShop(t, engine, (url) =>
+      url.pathname === '/products/repair' ? repairHtml : html,
+    );
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const localeRequests: string[] = [];
     page.on('request', (request) => {
@@ -116,7 +47,7 @@ for (const engine of [chromium, firefox])
     });
     // The waits below target the rendered Designer; `load` would also wait for every subresource of
     // the srcdoc frame, which timed out in Firefox CI (#921).
-    await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${origin}/products/shirt`, { waitUntil: 'domcontentloaded' });
     const iframe = page.locator('dialog > iframe');
     const frame = iframe.contentFrame();
     const documentLanguage = () =>
@@ -191,7 +122,7 @@ for (const engine of [chromium, firefox])
     assert.equal(await page.title(), 'Shopify product page');
 
     // A repair-only frame has no Designer to mirror its language; the srcdoc carries a baseline.
-    await page.goto(`http://127.0.0.1:${serverPort(server)}/products/repair`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${origin}/products/repair`, { waitUntil: 'domcontentloaded' });
     await frame.getByRole('heading', { name: 'Nicht verfügbar', exact: true }).waitFor();
     assert.equal(await documentLanguage(), 'de', 'repair-only frame language');
     assert.equal(await documentTitle(), 'Personalisierung', 'a frame without a product has a localized generic title');

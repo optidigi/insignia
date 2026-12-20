@@ -5,46 +5,12 @@ import { test } from 'node:test';
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import type { BuyerConfig } from '../src/buyer.ts';
+import { shirtConfig } from './buyer-configs.mts';
 import { serverPort } from './support.mts';
 
-const source: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  revisionId: 'x-revision',
-  contentHash: 'a'.repeat(64),
-  title: 'Shirt',
-  shopCurrency: 'USD',
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  variants: [
-    {
-      id: '101',
-      label: 'X',
-      available: true,
-      selectedOptions: [{ name: 'Title', value: 'Default Title' }],
-      baseUnitMinor: '1000',
-    },
-  ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'x-photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
-  },
+const source = {
+  ...shirtConfig,
   imageUrls: { 'x-photo': 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/%3E' },
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '500' }],
-  ready: true,
 };
 
 test('after the buyer changes language, a Designer the controller shows again reads that language', {
