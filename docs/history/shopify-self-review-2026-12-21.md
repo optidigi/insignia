@@ -20,12 +20,11 @@ Production ran Shopify app version 12 (`2026-10` API). No code was changed.
 
 | # | Requirement | Severity | Finding | Fix |
 | --- | --- | --- | --- | --- |
-| G1 | [3.1.3 IP allowlist](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) | Would fail review | Public apps must configure **and enforce** an Admin API IP allowlist in the Dev Dashboard. Shopify's [deadlines](https://shopify.dev/docs/apps/build/dev-dashboard/ip-allowlist): public apps without one delisted and blocked from new installs from 20 November 2026; API access revoked and the app uninstalled everywhere on **15 January 2027**. The repo has no record that one is set. The code already treats an allowlist 403 as non-final (`packages/shopify/src/refresh.ts:55`, `packages/database/src/repositories/shop-credentials.ts:52`). | Owner: in the Dev Dashboard for the production app (and staging), add the production host's public egress address(es) used by web, worker and the release verifier. Run "Test against recent traffic" over 30 days, then turn on enforcement. Any Admin API call from another host (for example operator readbacks from the dev host) will then get 403. Record the setting in the runbook. |
-| G2 | [3.2 Request only necessary scopes](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) | Risk | `read_product_listings` is an optional scope (`shopify.app.prod.toml:38`), but no runtime query uses it. It appears only in the release verifier's grant list (`scripts/release/profiles.mts:16`) and on the public scope page. All other scopes have a use (see the scope table). | Confirm why it is requested. If it has no use, drop it in the next app version. Otherwise say why in the reviewer instructions. |
-| G3 | [1.1.9 Buyer consent before charges](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) | Risk | Quote shown before Add to cart and matched at checkout (`docs/delivery/shopify-review-resubmission.md:130`). Shopify has not said how it classifies the Cart Transform price. | Nothing new. Keep the explanation in the reviewer instructions. |
-| G4 | [2.1.1 No critical errors](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) (artwork chooser) | Risk | The native Safari file panel on macOS and iOS is unverified (`docs/delivery/shopify-review-resubmission.md:28,61`). Playwright WebKit passed. A reviewer reported this flow in an earlier round. | One check on a real Mac or iPhone if one becomes available. |
-| G5 | [Theme app extension JS size](https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration) | Nice to have | Shopify suggests (does not enforce) at most 10 KB compressed JS referenced by the block schema. No size record was found. The Lighthouse impact is measured and within limits. | Record the compressed bootstrap size in the next release record. |
-| G6 | Accessibility ([BFS 4.1.1](https://shopify.dev/docs/apps/launch/built-for-shopify/requirements), badge only) | Nice to have | Orca run fixed; NVDA, JAWS and VoiceOver unverified (`docs/delivery/state.md`, Unverified). Not an App Store requirement. | None before resubmission. |
+| G1 | [3.2 Request only necessary scopes](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) | Risk | `read_product_listings` is an optional scope (`shopify.app.prod.toml:38`), but no runtime query uses it. It appears only in the release verifier's grant list (`scripts/release/profiles.mts:16`) and on the public scope page. All other scopes have a use (see the scope table). | Decided: drop it in the next app version, with the verifier's optional grant list. |
+| G2 | [1.1.9 Buyer consent before charges](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) | Risk | Quote shown before Add to cart and matched at checkout (`docs/delivery/shopify-review-resubmission.md:130`). Shopify has not said how it classifies the Cart Transform price. | Nothing new. Keep the explanation in the reviewer instructions. |
+| G3 | [2.1.1 No critical errors](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) (artwork chooser) | Risk | The native Safari file panel on macOS and iOS is unverified (`docs/delivery/shopify-review-resubmission.md:28,61`). Playwright WebKit passed. A reviewer reported this flow in an earlier round. | One check on a real Mac or iPhone if one becomes available. |
+| G4 | [Theme app extension JS size](https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration) | Nice to have | Shopify suggests (does not enforce) at most 10 KB compressed JS referenced by the block schema. No size record was found. The Lighthouse impact is measured and within limits. | Record the compressed bootstrap size in the next release record. |
+| G5 | Accessibility ([BFS 4.1.1](https://shopify.dev/docs/apps/launch/built-for-shopify/requirements), badge only) | Nice to have | Orca run fixed; NVDA, JAWS and VoiceOver unverified (`docs/delivery/state.md`, Unverified). Not an App Store requirement. | None before resubmission. |
 
 ## Matrix
 
@@ -35,7 +34,7 @@ Production ran Shopify app version 12 (`2026-10` API). No code was changed.
 | --- | --- | --- | --- | --- |
 | 1.1.1 | Use session tokens | App Bridge ID token sent as `Bearer`, exchanged server-side for tokens | `apps/web/src/server/admin/auth.ts:408`, `packages/shopify/src/admin-online-identity.ts` | MET |
 | 1.1.2 | Use Shopify checkout | Customized lines go through native cart and checkout via Cart Transform | `extensions/insignia-cart-transform/shopify.extension.toml`; test orders in `docs/delivery/shopify-review-resubmission.md:69-81` | MET |
-| 1.1.9 | Buyer consent before charges | Quote before Add to cart | see G3 | LIKELY MET |
+| 1.1.9 | Buyer consent before charges | Quote before Add to cart | see G2 | LIKELY MET |
 | 1.1.12 | Web-based app | Embedded web app | `shopify.app.prod.toml:5` | MET |
 | 1.2.1 | Shopify App Pricing or Billing API | Shopify App Pricing (managed): merchants pick plans on Shopify's `pricing_plans` page | `apps/web/src/server/admin/billing.ts:12` | MET |
 | 1.2.2 | Implement billing correctly | Access gated on Partner API `activeSubscription`, as [Shopify advises](https://shopify.dev/docs/apps/launch/billing/managed-pricing) | `packages/shopify/src/active-subscription.ts`; rehearsal `docs/delivery/shopify-review-resubmission.md:131` | MET |
@@ -46,7 +45,7 @@ Production ran Shopify app version 12 (`2026-10` API). No code was changed.
 
 | ID | Requirement | What Insignia does | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| 2.1.1 / 2.1.2 | No critical or minor errors | Full reviewer rehearsal on production v12 with no app problem | `docs/history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12`; G4 | LIKELY MET |
+| 2.1.1 / 2.1.2 | No critical or minor errors | Full reviewer rehearsal on production v12 with no app problem | `docs/history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12`; G3 | LIKELY MET |
 | 2.1.3 | Merchant UI | Embedded admin (Home, Products, Methods, Orders, Settings) | `apps/web/src/pages` | MET |
 | 2.2.2 | Consistent embedded experience | Polaris web components (`polaris-2.0.js`), `s-app-nav` | `apps/web/src/layouts/AdminLayout.astro:28,39` | MET |
 | 2.2.3 | Latest App Bridge, script before other scripts | `cdn.shopify.com/shopifycloud/app-bridge.js` first script in head (live check) | `apps/web/src/layouts/AdminLayout.astro:23,30` | MET |
@@ -63,15 +62,15 @@ Production ran Shopify app version 12 (`2026-10` API). No code was changed.
 | --- | --- | --- | --- | --- |
 | 3.1.1 | Valid TLS | TLS 1.3, valid to 6 Feb 2027 (live) | live check | MET |
 | 3.1.2 | Expiring offline tokens | Stores and refreshes `refresh_token` with expiry | `packages/shopify/src/refresh.ts:91-113,186` | MET |
-| 3.1.3 | IP allowlist configured and enforced | No record | G1 | GAP |
+| 3.1.3 | IP allowlist configured and enforced | Enforced for the production and staging apps at the host's IPv4 address `65.109.22.104/32`. The Dev Dashboard showed **Enabled** for the production app on 20 December. | `docs/history/runbook-through-2026-12-19.md:16`; `docs/history/delivery-2026-11-12-to-2026-12-09.md:333`; `docs/delivery/state.md` (Staging boundaries) | MET |
 | 3.2.1 | `read_all_orders` only if needed | Not requested | `shopify.app.prod.toml:37` | MET |
 | 3.2.2–3.2.5 | Other restricted scopes | None requested | `shopify.app.prod.toml:37-38` | MET |
-| 3.2 (general) | Only necessary scopes | All used except optional `read_product_listings` | scope table; G2 | GAP (risk) |
+| 3.2 (general) | Only necessary scopes | All used except optional `read_product_listings` | scope table; G1 | GAP (risk) |
 | [Compliance webhooks](https://shopify.dev/docs/apps/build/compliance/privacy-law-compliance) | Subscribe to all three | `compliance_topics` set | `shopify.app.prod.toml:30-32` | MET |
 | same | Verify HMAC, 401 if invalid | Raw-body HMAC with timing-safe compare; 401 on failure | `packages/shopify/src/webhook.ts:77-87`; `apps/web/src/server/shopify-webhook.ts:77`; staging live check 6× 401 | MET |
 | same | 200 on receipt | 200 after durable inbox write | `apps/web/src/server/shopify-webhook.ts:70-72`; `apps/web/test/shopify-webhook.test.mts` | MET |
 | same | Act within 30 days; delete shop data after `shop/redact` | Automatic erasure live; retention decision | `docs/delivery/shopify-erasure-retention.md`; `docs/delivery/shopify-review-resubmission.md:149-156` | MET |
-| [Protected customer data](https://shopify.dev/docs/apps/launch/protected-customer-data) | Level 1 (orders) and Level 2 (order email) approved | Reads `order.email` for artwork-upload links; 16/16 questions answered 18 Nov | `packages/shopify/src/orders/customer-artwork-recipient.ts:9`; `docs/history/delivery-2026-11-12-to-2026-12-09.md:266`; `docs/history/rewrite-dev-through-2026-11-15.md:258` | OWNER-ONLY |
+| [Protected customer data](https://shopify.dev/docs/apps/launch/protected-customer-data) | Level 1 (orders) and Level 2 (order email) approved | Reads `order.email` for artwork-upload links; 16/16 questions answered 18 Nov. On 20 December the Dev Dashboard showed the request as Draft: Level 1 for app functionality, Level 2 for the email field only, with its reason; it is reviewed with the submission | `packages/shopify/src/orders/customer-artwork-recipient.ts:9`; `docs/history/delivery-2026-11-12-to-2026-12-09.md:266`; `docs/history/rewrite-dev-through-2026-11-15.md:258` | OWNER-ONLY |
 | [API versioning](https://shopify.dev/docs/api/usage/versioning) | Supported version | `2026-10`, latest stable, usable until 16 Oct 2027; 2027-01 is the release candidate | `shopify.app.prod.toml:9`; extensions `api_version` | MET |
 
 **Scope use.** `write_products`: product status and metafields (`packages/shopify/src/availability-hold-v3.ts:195`). `read_publications`: publication reads (`availability-hold-v3.ts:158`). `read_orders`: order reads (`packages/shopify/src/orders/read-order.ts:94,550`). `write_cart_transforms` and `write_validations`: Function provisioning (`packages/shopify/src/function-provision.ts:126`). `read_markets`: primary Market (`packages/shopify/src/primary-market.ts:59`). `unauthenticated_read_product_listings`: buyer Market availability (`packages/shopify/src/storefront/market-availability.ts:42`). `write_app_proxy`: artwork proxy (`shopify.app.prod.toml:44-47`). `read_product_listings` (optional): no use found.
@@ -105,7 +104,7 @@ Not applied for. Insignia does not yet meet the volume criteria (1.2.1: 50 paid 
 
 ## Counts
 
-Of the 44 rows above (gap table excluded): **MET 33**, **LIKELY MET 4**, **GAP 2** (3.1.3, unused optional scope), **OWNER-ONLY 5**.
+Of the 44 rows above (gap table excluded): **MET 34**, **LIKELY MET 4**, **GAP 1** (unused optional scope), **OWNER-ONLY 5**.
 
 ## Sources
 
