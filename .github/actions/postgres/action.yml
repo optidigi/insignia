@@ -1,0 +1,27 @@
+name: PostgreSQL
+description: Start an empty PostgreSQL 18 on localhost:5432 as the image insignia-ci-postgres. Run it after checkout.
+inputs:
+  user:
+    description: The superuser, and the owner of the database insignia_test
+    default: synthetic_runtime_owner
+runs:
+  using: composite
+  steps:
+    - name: Start PostgreSQL 18
+      shell: bash
+      env:
+        POSTGRES_USER: ${{ inputs.user }}
+        POSTGRES_PASSWORD: insignia_test
+        POSTGRES_DB: insignia_test
+      run: |
+        bash scripts/ci/docker-build.sh --tag insignia-ci-postgres .github/actions/postgres
+        docker run -d --name insignia-ci-postgres -p 5432:5432 \
+          -e POSTGRES_USER -e POSTGRES_PASSWORD -e POSTGRES_DB insignia-ci-postgres
+        # During its first start the server answers on its socket only, so wait for TCP.
+        for _ in $(seq 60); do
+          ! docker exec insignia-ci-postgres pg_isready -q -h 127.0.0.1 || exit 0
+          sleep 1
+        done
+        echo "::error::PostgreSQL did not accept connections within a minute"
+        docker logs insignia-ci-postgres
+        exit 1

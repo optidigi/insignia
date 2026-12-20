@@ -244,25 +244,13 @@ jobs:
     if: needs.build.outputs.route == 'full'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    services:
-      postgres:
-        # Docker Official Image for PG18 on ECR Public. The one pin: every other use is an alias of it.
-        image: &postgres-image public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
-        env:
-          POSTGRES_USER: insignia_test
-          POSTGRES_PASSWORD: insignia_test
-          POSTGRES_DB: insignia_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U insignia_test -d insignia_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       DATABASE_URL: postgres://insignia_test:insignia_test@localhost:5432/insignia_test?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/postgres
+        with:
+          user: insignia_test
       - uses: ./.github/actions/restore-workspace
       - run: corepack pnpm check:database
       - name: Qualify restricted web journey grants with actual LOGINs
@@ -322,25 +310,12 @@ jobs:
     if: needs.build.outputs.route == 'full'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    services: &runtime-services
-      postgres:
-        image: *postgres-image
-        env:
-          POSTGRES_USER: synthetic_runtime_owner
-          POSTGRES_PASSWORD: insignia_test
-          POSTGRES_DB: insignia_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U synthetic_runtime_owner -d insignia_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/postgres
       - uses: ./.github/actions/restore-workspace
       - name: Owner trusted-release collector local accounting and process controls
         run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/launch-archive.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts scripts/release/promote-check.test.mts scripts/release/immutable-code.test.mts scripts/release/private-pipe.test.mts
@@ -381,12 +356,12 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1/2, 2/2]
-    services: *runtime-services
     env:
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/postgres
       - uses: ./.github/actions/restore-workspace
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
@@ -410,13 +385,13 @@ jobs:
     if: needs.build.outputs.route == 'full' && needs.build.outputs.release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    services: *runtime-services
     env:
       KEEP_RUNTIME_ARCHIVES: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/postgres
       - uses: ./.github/actions/restore-workspace
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
@@ -491,13 +466,13 @@ jobs:
     if: needs.build.outputs.route == 'full' && needs.build.outputs.release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    services: *runtime-services
     env:
       KEEP_RUNTIME_ARCHIVES: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/postgres
       - uses: ./.github/actions/restore-workspace
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
@@ -533,7 +508,7 @@ jobs:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
           M5_IMAGE_EVIDENCE_DIR: ${{ runner.temp }}/m5-024-image-evidence
           M5_IMAGE_ARTIFACT_DIR: ${{ runner.temp }}/m5-024-worker-image
-          POSTGRES_IMAGE: *postgres-image
+          POSTGRES_IMAGE: insignia-ci-postgres
         run: node --test scripts/worker/image-artifact.test.mts scripts/worker/image-observations.test.mts scripts/worker/image-runtime.test.mts
       - name: Immutable worker image identity controls
         env:

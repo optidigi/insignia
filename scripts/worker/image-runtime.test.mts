@@ -113,7 +113,7 @@ test('actual built worker image qualifies OS isolation, frozen inventory, readin
       'M5_WORKER_PACKAGE_ENTRY is required; no skipped image qualification',
     );
     const postgresImage = process.env.POSTGRES_IMAGE;
-    assert.ok(postgresImage, 'POSTGRES_IMAGE is required: the PostgreSQL pin of .github/workflows/ci.yml');
+    assert.ok(postgresImage, 'POSTGRES_IMAGE is required: the image .github/actions/postgres builds');
     const packageEntry = resolve(process.env.M5_WORKER_PACKAGE_ENTRY);
     const packageRoot = dirname(dirname(packageEntry));
     const { collectWorkerInventory } = await import('../../scripts/runtime/worker-inventory.mts');
