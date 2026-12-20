@@ -157,7 +157,9 @@ The exporter queries actual application tables in one repeatable-read read-only
 transaction, with a5-second statement timeout. `stalledAfterSeconds` is explicit
 (default/example900 seconds, configurable60–86400); it counts failed inbox/outbox,
 expired queue leases, dispatchable pending work beyond that age, overdue artwork
-inspection work and stale preview WRITING claims. Outbox rows (failed, expired-lease
+inspection work and stale preview WRITING claims. It also counts every product held for the
+operator, at once and whatever its age (view `m5_operator_holds`;
+[find it](../m5-runtime/README.md#find-the-held-product-behind-an-alert)). Outbox rows (failed, expired-lease
 and pending alike) count only for the event types in `DISPATCHED_OUTBOX_EVENT_TYPES`,
 which is empty while no dispatcher exists. The age is an operator alert
 threshold and does not change retry/lease/deletion contracts. It counts actual

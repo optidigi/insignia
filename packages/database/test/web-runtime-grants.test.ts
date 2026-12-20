@@ -456,8 +456,8 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         `CREATE ROLE ${login} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE ${queue} NOLOGIN; CREATE ROLE ${extra} NOLOGIN; CREATE ROLE ${enqueue} NOLOGIN; GRANT ${enqueue} TO ${login}`,
       );
       const names = await migrationNames();
-      expect(names).toHaveLength(88);
-      expect(names.slice(-30)).toEqual([
+      expect(names).toHaveLength(89);
+      expect(names.slice(-31)).toEqual([
         '20261112000300_buyer_visitor_sliding_window.sql',
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
@@ -488,6 +488,7 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
         '20261215000200_shop_volume_indexes.sql',
         '20261215000300_shop_credential_storefront_token.sql',
         '20261218000100_shop_redact_uninstall_window.sql',
+        '20261220000100_operator_hold_view.sql',
       ]);
       await applyMigrations(owner, names.slice(0, 20));
       await owner.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');

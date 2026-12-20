@@ -20,6 +20,7 @@ import {
 import { type Kysely, sql } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { collectDatabaseSnapshot } from '../../../scripts/operations/heartbeat-snapshot.mts';
 import type { Database } from '../src/client/database.js';
 import type { DurableCore } from '../src/durable-core.js';
 import { createDurableCore } from '../src/index.js';
@@ -3476,6 +3477,85 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
   };
   const deactivate = (f: Fixture) =>
     sql`UPDATE installation_generations SET deactivated_at=now() WHERE shop_id=${f.identity.shopId}`.execute(database);
+
+  it('the production monitor counts a held product until it is resolved, never an OPERATOR_HOLD without a hold', async () => {
+    const role = `hold_monitor_${randomUUID().replaceAll('-', '')}`;
+    const owner = new Pool({ connectionString: process.env.DATABASE_URL });
+    let monitor: Pool | undefined;
+    try {
+      await owner.query(
+        `CREATE ROLE ${role} LOGIN PASSWORD 'synthetic' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`,
+      );
+      const template = await readFile(
+        new URL('../../../deployment/alerts/monitor-grants.sql', import.meta.url),
+        'utf8',
+      );
+      const viewGrant = 'GRANT SELECT (kind) ON public.m5_operator_holds TO :"monitor_role";';
+      expect(template).toContain(viewGrant);
+      await owner.query(template.replace(viewGrant, '').replaceAll(':"monitor_role"', role));
+      const address = new URL(process.env.DATABASE_URL ?? '');
+      address.username = role;
+      address.password = 'synthetic';
+      monitor = new Pool({ connectionString: address.href, max: 1 });
+      const stalled = async () => (await collectDatabaseSnapshot(monitor!)).processing.stalledCount;
+      // The new image without its grant reports nothing at all, so the monitor says unknown, never healthy.
+      await expect(stalled()).rejects.toMatchObject({ code: '42501' });
+      // An existing installation gets the grant from the migration itself.
+      const migration = await readFile(
+        new URL('../migrations/20261220000100_operator_hold_view.sql', import.meta.url),
+        'utf8',
+      );
+      const guardedGrant = /DO \$\$ BEGIN[\s\S]*?END \$\$;/.exec(migration)?.[0];
+      await owner.query(guardedGrant!.replaceAll('insignia_monitor', role));
+      const before = await stalled();
+
+      // A publish in the same mode takes no hold. One that fences between two steps still ends in OPERATOR_HOLD.
+      const unheld = await fixture('required', 'ACTIVE', true);
+      await unheld.prepareHold();
+      await unheld.publish();
+      await unheld.restart().advance(unheld.identity);
+      await unheld.restart().advance(unheld.identity);
+      const revisionId = randomUUID();
+      const identity = { ...unheld.identity, operationId: randomUUID() };
+      await unheld.createRevision(revisionId, 'required');
+      await unheld.restart().publications.prepare({ ...identity, revisionId, mode: 'required' });
+      await unheld.publish(identity);
+      unheld.releaseMissing = true;
+      expect((await unheld.restart().advance(identity)).kind).toBe('WAITING_RELEASE');
+      await deactivate(unheld);
+      expect((await unheld.restart().advance(identity)).kind).toBe('OPERATOR_HOLD');
+      expect(await activationRow(unheld, identity.operationId)).toMatchObject({ kind: 'OPERATOR_HOLD', hold: null });
+      expect(await stalled()).toBe(before);
+
+      const f = await fixture('required', 'ACTIVE');
+      await stopAt(f, 'RESTORATION_PENDING');
+      expect(await stalled()).toBe(before);
+      const pass = () => f.abandonment({ mode: 'flag' }).runPass({ shopIds: [f.identity.shopId] });
+      expect(await pass()).toMatchObject({ flagged: 1, flaggedHolds: 1 });
+      expect(await stalled()).toBe(before + 1);
+      // The row the operator looks up is the one inspect reports.
+      const listed = await owner.query('SELECT config_id, operation_id FROM m5_operator_holds WHERE shop_id=$1', [
+        f.identity.shopId,
+      ]);
+      expect(listed.rows).toEqual([{ config_id: f.identity.configId, operation_id: f.identity.operationId }]);
+      expect((await inspectOne(f)).operationId).toBe(f.identity.operationId);
+      f.providerProductStatus = 'ACTIVE';
+      await f.operator().resolve({ ...f.identity, commandKey: 'monitored' });
+      expect(await stalled()).toBe(before);
+
+      for (const query of [
+        'SELECT hold FROM m5_activation_state',
+        'SELECT kind FROM m5_activation_state',
+        'SELECT shop_id FROM m5_operator_holds',
+        'DELETE FROM m5_operator_holds',
+      ])
+        await expect(monitor.query(query)).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await monitor?.end();
+      await owner.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
+      await owner.end();
+    }
+  });
 
   it('#466 A: inspect reports a quiet prepared owned OPERATOR_HOLD safe, with a digest, and changes nothing', async () => {
     const f = await fixture('required', 'ACTIVE');
