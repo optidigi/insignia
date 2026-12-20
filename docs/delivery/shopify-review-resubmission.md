@@ -148,7 +148,7 @@ rehearsal did that with the instructions saved in Shopify at that time.
 Automatic shop erasure is live. The [delivery state](state.md#deployed-identities) records live
 completion and isolated restore evidence. On 23 November 2026, three historical drafts were on hold
 because later installations shared those rows ([record](../history/delivery-2026-11-12-to-2026-12-09.md#submission-and-release-evidence)).
-On 10 December all six original shops (12 installations) were erased, with no configuration rows left
+On 10 December all six original shops (12 installations) were erased
 ([record](../history/delivery-2026-11-12-to-2026-12-09.md#production-1011-december-2026)). On 19 December
 the last held shop was erased, no other shop was held and the hold warning stopped
 ([record](../history/delivery-2026-12-19.md#migration-88-and-the-erasure-on-production)). The [retention decision](shopify-erasure-retention.md) defines
