@@ -274,7 +274,9 @@
     "earlierSession": "Customized in an earlier session",
     "earlierSessionHelp": "Your cart has customized items from an earlier session. They stay in your cart but can't be changed here. View your cart to check out, or remove them to customize again.",
     "earlierSessionExpiredHelp": "Your cart has customized items from an earlier session, and their prices have expired, so they can't be checked out. Remove them to customize again.",
-    "unavailableHelp": "Customization isn't available for this product right now."
+    "unavailableHelp": "Customization isn't available for this product right now.",
+    "unresolvedWriteHelp": "An earlier cart update didn't finish, so it could still change your cart. To customize again, remove your customized items, even if your cart shows none. Your other items stay in the cart.",
+    "unverifiedHelp": "The customized items in your cart can't be checked, for example because one was changed or has expired. To customize again, remove them. Your other items stay in the cart."
   },
   "language": {
     "label": "Language",

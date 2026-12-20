@@ -49,8 +49,23 @@ const cases: { state: RepairState; view: ReturnType<typeof summary> }[] = [
       actions: [],
     },
   },
-  { state: { cause: 'unresolved-write' }, view: { ...repairRequired, actions: [removeAll, retry] } },
-  { state: { cause: 'unavailable', canRemoveAll: true }, view: { ...repairRequired, actions: [removeAll, retry] } },
+  // Removal is the only remedy, so it is the primary action, and the help says why the cart needs it.
+  {
+    state: { cause: 'unresolved-write' },
+    view: {
+      ...repairRequired,
+      help: 'customer:recovery.unresolvedWriteHelp',
+      actions: ['remove-all*:customer:recovery.removeAll', retry],
+    },
+  },
+  {
+    state: { cause: 'unavailable', canRemoveAll: true },
+    view: {
+      ...repairRequired,
+      help: 'customer:recovery.unverifiedHelp',
+      actions: ['remove-all*:customer:recovery.removeAll', retry],
+    },
+  },
   {
     // Nothing to remove or start: the buyer is told plainly that customization isn't available now.
     state: { cause: 'unavailable', canRemoveAll: false },

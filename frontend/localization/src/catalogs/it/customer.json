@@ -281,7 +281,9 @@
     "earlierSession": "Personalizzato in una sessione precedente",
     "earlierSessionHelp": "Il carrello contiene articoli personalizzati in una sessione precedente. Restano nel carrello, ma non possono essere modificati qui. Apri il carrello per completare l’acquisto oppure rimuovili per personalizzare di nuovo.",
     "earlierSessionExpiredHelp": "Il carrello contiene articoli personalizzati in una sessione precedente i cui prezzi sono scaduti, quindi non possono essere acquistati. Rimuovili per personalizzare di nuovo.",
-    "unavailableHelp": "La personalizzazione non è al momento disponibile per questo prodotto."
+    "unavailableHelp": "La personalizzazione non è al momento disponibile per questo prodotto.",
+    "unresolvedWriteHelp": "Un aggiornamento precedente del carrello non è stato completato e potrebbe ancora modificarlo. Per personalizzare di nuovo, rimuovi gli articoli personalizzati, anche se il carrello non ne mostra nessuno. Gli altri articoli restano nel carrello.",
+    "unverifiedHelp": "Non è possibile verificare gli articoli personalizzati nel carrello, ad esempio perché uno è stato modificato o è scaduto. Per personalizzare di nuovo, rimuovili. Gli altri articoli restano nel carrello."
   },
   "language": {
     "label": "Lingua",

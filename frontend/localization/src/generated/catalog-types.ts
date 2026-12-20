@@ -2928,7 +2928,9 @@ export interface CustomerMessageTable {
   'customer:recovery.unavailable': object;
   'customer:recovery.unavailableHelp': object;
   'customer:recovery.undo': object;
+  'customer:recovery.unresolvedWriteHelp': object;
   'customer:recovery.unsupportedMarket': object;
+  'customer:recovery.unverifiedHelp': object;
   'customer:resume.continue': object;
   'customer:resume.help': object;
   'customer:resume.startNew': object;

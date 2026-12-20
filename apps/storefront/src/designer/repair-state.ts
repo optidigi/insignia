@@ -39,6 +39,8 @@ type RepairCopy =
   | 'customer:recovery.earlierSessionHelp'
   | 'customer:recovery.earlierSessionExpiredHelp'
   | 'customer:recovery.unavailableHelp'
+  | 'customer:recovery.unresolvedWriteHelp'
+  | 'customer:recovery.unverifiedHelp'
   | 'customer:recovery.unsupportedMarket'
   | 'customer:recovery.startNew'
   | 'customer:recovery.reopenFromCart'
@@ -82,6 +84,15 @@ function review(start: RepairCopy | undefined, canRemoveGroup: boolean, canRemov
   };
 }
 
+function onlyRemoval(help: RepairCopy): RepairView {
+  return {
+    heading: 'customer:recovery.repairRequired',
+    label: 'customer:recovery.repairRequired',
+    help,
+    actions: [{ ...removeAll, primary: true }, retry],
+  };
+}
+
 /** The one place a repair cause's copy and offered actions are decided. */
 export function repairView(state: RepairState): RepairView {
   switch (state.cause) {
@@ -91,10 +102,11 @@ export function repairView(state: RepairState): RepairView {
         state.canRemoveGroup,
         state.canRemoveAll,
       );
+    // Removal is the only remedy for these two, so it is the primary action and the help says why it is needed.
     case 'unavailable':
-      return review(undefined, false, state.canRemoveAll);
+      return state.canRemoveAll ? onlyRemoval('customer:recovery.unverifiedHelp') : review(undefined, false, false);
     case 'unresolved-write':
-      return review(undefined, false, true);
+      return onlyRemoval('customer:recovery.unresolvedWriteHelp');
     // Another try or a new design cannot change the storefront context, so neither is offered.
     case 'unsupported-context':
       return {

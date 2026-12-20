@@ -274,7 +274,9 @@
     "earlierSession": "In einer früheren Sitzung personalisiert",
     "earlierSessionHelp": "Ihr Warenkorb enthält personalisierte Artikel aus einer früheren Sitzung. Sie bleiben im Warenkorb, können hier aber nicht geändert werden. Öffnen Sie den Warenkorb, um zur Kasse zu gehen, oder entfernen Sie die Artikel, um erneut zu personalisieren.",
     "earlierSessionExpiredHelp": "Ihr Warenkorb enthält personalisierte Artikel aus einer früheren Sitzung, deren Preise abgelaufen sind. Sie können daher nicht bestellt werden. Entfernen Sie die Artikel, um erneut zu personalisieren.",
-    "unavailableHelp": "Die Personalisierung ist für dieses Produkt derzeit nicht verfügbar."
+    "unavailableHelp": "Die Personalisierung ist für dieses Produkt derzeit nicht verfügbar.",
+    "unresolvedWriteHelp": "Eine frühere Aktualisierung Ihres Warenkorbs wurde nicht abgeschlossen und könnte ihn noch ändern. Um erneut zu personalisieren, entfernen Sie Ihre personalisierten Artikel, auch wenn Ihr Warenkorb keine anzeigt. Ihre anderen Artikel bleiben im Warenkorb.",
+    "unverifiedHelp": "Die personalisierten Artikel in Ihrem Warenkorb können nicht geprüft werden, zum Beispiel weil einer geändert wurde oder abgelaufen ist. Um erneut zu personalisieren, entfernen Sie sie. Ihre anderen Artikel bleiben im Warenkorb."
   },
   "language": {
     "label": "Sprache",
