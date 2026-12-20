@@ -4,7 +4,7 @@ This document owns engineering procedure and effective permissions. The [specifi
 
 ## Engineering ownership
 
-The engineering lead owns investigation, implementation, test seams, relevant tools/skills, delegation, proportionate independent review and normal PR integration. Assess substantive dependencies and continue authorized independent work. Routine principal/milestone approval, fixed model/effort rules, test quotas and attempt-one-only restrictions are retired. The owner retains missing resources/access, human-only actions, material product/risk changes, and the Shopify App Store resubmission. The 19 December decision and the limits that stay are in the production row of [effective resource scope](#effective-resource-scope). Issues labelled `after-review` may be worked on now where that makes sense.
+The engineering lead owns investigation, implementation, test seams, relevant tools/skills, delegation, proportionate independent review and normal PR integration. Assess substantive dependencies and continue authorized independent work. Routine principal/milestone approval, fixed model/effort rules, test quotas and attempt-one-only restrictions are retired. Since the 19 December decision the owner decides only the Shopify App Store resubmission; everything else is the engineering lead's, on a recorded basis. The owner still supplies access, custody and human-only actions that agents cannot perform. The decision and the limits that stay are in the production row of [effective resource scope](#effective-resource-scope). Issues labelled `after-review` may be worked on now where that makes sense.
 
 ## Priorities and simplicity
 

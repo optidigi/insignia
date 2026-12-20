@@ -9,7 +9,7 @@ Make the translated workflow read as if it was written for its users. Preserve t
 
 ## Establish the review
 
-Find the active Insignia checkout through its AGENTS.md and localization package. Repository paths below are relative to that checkout. Read `packages/localization/README.md` for current language coverage and runtime boundaries; a language offered for merchant wording is not necessarily a shipped catalog.
+Find the active Insignia checkout through its AGENTS.md and localization package. Repository paths below are relative to that checkout. Read `frontend/localization/README.md` for current language coverage and runtime boundaries; a language offered for merchant wording is not necessarily a shipped catalog.
 
 Use [the glossary](references/glossary.md) for product meanings and [the style and review guide](references/style-and-review.md) for the review packet and evidence format. Read the relevant [bundled language choices](references/bundled-languages.md) and a locale brief when drafting that language. These record AI-reviewed wording decisions, not native-language approval. New locales need their own region, address and terminology decisions, using the [source guide](references/sources.md).
 

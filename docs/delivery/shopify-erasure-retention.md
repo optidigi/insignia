@@ -105,10 +105,11 @@ needs the exact uninstall callback described above, which binds the privacy
 request to that installation. Shopify does not explicitly approve fingerprint retention
 in its public erasure guidance.
 
-The draft migration generates the digest key inside the schema-owner boundary.
-Rehearse a same-schema encrypted backup and isolated restore with that key
-before enabling compaction, and retain the existing key for the lifetime of
-its fences. Apply the reviewed lifecycle grants and deploy the compatible
-webhook ingress before enabling finalization. Pre-migration backups need a
-separately qualified offline path to the same schema and key or must age out
-before compaction. No new runtime environment secret is needed.
+Automatic erasure and compaction run on staging and production. The digest
+key was generated inside the schema-owner boundary by the finalizer migration
+(`shop_privacy_proof_key` in
+`20261123000100_shop_privacy_finalizer.sql`). It travels in database backups
+and is never returned by a runtime function or exclusion export. Keep it for
+as long as any fence relies on it; a restore of a backup taken after that migration brings back the same key
+([restore procedure](../../deployment/m5-runtime/database-restore/README.md)).
+No runtime environment secret holds it.

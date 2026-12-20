@@ -1,6 +1,6 @@
 # Migration 88: shop erasure uninstall window
 
-`20261218000100_shop_redact_uninstall_window.sql` lets automatic erasure accept a `shop/redact` collected up to 5 minutes before the exact private uninstall proof ([rule and evidence](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88), [owner decision](../../../docs/delivery/shop-erasure-operator-decision.md)). It replaces two functions and adds one. It writes no rows and changes no grants.
+`20261218000100_shop_redact_uninstall_window.sql` lets automatic erasure accept a `shop/redact` collected up to 5 minutes before the exact private uninstall proof ([rule and evidence](../../../docs/architecture/shop-erasure-reinstalled-shops.md#uninstall-window-migration-88), [owner decision](../../../docs/history/shop-erasure-operator-decision-2026-12.md)). It replaces two functions and adds one. It writes no rows and changes no grants.
 
 **The commit itself starts erasure.** The worker runs recovery every 30 seconds. Its first pass after the commit decides every case the rule selects and writes a fence, and the fence deletes rows in that same transaction. Pause first. The file is therefore marked `-- insignia:manual-apply`: the automatic staging deploy refuses it, and `migrate` needs `--allow-manual`.
 

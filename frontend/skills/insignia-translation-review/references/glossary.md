@@ -13,10 +13,10 @@ Approved variants can account for grammar, plural forms and context. Match conce
 
 ## Source map
 
-Catalog references such as `customer.json:review` mean a key/section in `packages/localization/src/catalogs/en/`. Architecture means `docs/architecture/implementation-plan.md`; inspect its named contract, not a stale line number. Other short references resolve to:
+Catalog references such as `customer.json:review` mean a key/section in `frontend/localization/src/catalogs/en/`. Architecture means `docs/architecture/implementation-plan.md`; inspect its named contract, not a stale line number. Other short references resolve to:
 
-- Localization README: `packages/localization/README.md`.
-- `customer-wording.ts` and `customer.ts`: `packages/localization/src/`.
+- Localization README: `frontend/localization/README.md`.
+- `customer-wording.ts` and `customer.ts`: `frontend/localization/src/`.
 - `customer-translations-state.ts` and `customer-translations-workflow.ts`: `apps/web/src/islands/`.
 - Selected customer adapter/workflow: sibling `../designer-prototype/src/`; read its AGENTS.md and actual caller. This is the chosen customer design, separate from `apps/storefront` integration evidence.
 - Detailed caller links and domain distinctions: [glossary domain review](https://github.com/Optidigi/insignia/blob/25329819c6f5c280b55da927c9a681db89e022db/frontend/docs/notes/translation-glossary-domain-review-2026-11-04.md).
@@ -27,7 +27,7 @@ These paths aid lookup; current contracts and callers take precedence if a dated
 
 | ID | Source wording and meaning | Distinction or translation trap | Evidence |
 | --- | --- | --- | --- |
-| product | A Shopify product that can have variants. | Not an individual unit, product configuration or a saved buyer design. | `packages/localization/src/catalogs/en/products.json`; architecture product/config contracts |
+| product | A Shopify product that can have variants. | Not an individual unit, product configuration or a saved buyer design. | `frontend/localization/src/catalogs/en/products.json`; architecture product/config contracts |
 | variant | A concrete Shopify product variant identified independently of its displayed option values. | Colour is not a synonym for variant; options may be model, fit, material or supplied names. | architecture `GarmentQuantityVector`; `customer.json:options` |
 | option | App-owned generic label for a selectable product option when a supplied name is unavailable. | Translate this generic label; retain actual Shopify option names and values as supplied. | `customer.json:options.genericLabel`; selected customer adapter |
 | view-noun | A product-view image/orientation such as a front or back view. | Not a view count, a browser page, or the View action. A merchant's view name is supplied data. | architecture `Placement/View/Step`; `customer.json:chrome.productView` |

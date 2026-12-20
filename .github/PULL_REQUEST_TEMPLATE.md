@@ -34,8 +34,6 @@ Cleanup:
 Local verdict/evidence: PENDING
 Both independent reviews CLEAR; required exact-head checks/CI successful:
 Delegated normal merge receipt (ordered parents/tree/main):
-Continue the active milestone after qualified local acceptance and normal merge under `docs/delivery/operating-model.md`. Preserve repository-enforced approvals and owner resource permissions.
+Done when the definition of done in `docs/delivery/operating-model.md` (Work in verifiable increments) holds: two independent approvals, a green `ci` check, a squash merge through the merge queue and, for a code or app change, verification on staging after the `:main` deploy. No principal or milestone acceptance is needed. Preserve repository-enforced approvals and owner resource permissions.
 
-## Milestone boundary
-
-Milestone acceptance remains PENDING until its complete integrated requirements qualify and the principal accepts the exact cumulative candidate. Ordinary internal PRs do not need an external principal verdict. Stop before the next milestone.
+Staging verification (or not applicable):

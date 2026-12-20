@@ -12,6 +12,7 @@ This is the live checklist. The owner decides when to resubmit ([active assignme
 Shopify reported the behavior below. The Market switch ([#835](https://github.com/Optidigi/insignia/pull/835)) and Browse files ([#834](https://github.com/Optidigi/insignia/pull/834)) fixes are active on staging and production. Evidence for the current submission:
 
 - [Reviewer rehearsal on production v12](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12), 20 December: the full instructions on the live app, a fresh install, all country switches, Browse files and a test order.
+- [Country check on the USD production store](../history/delivery-2026-12-20.md#country-check-on-the-usd-production-store), 20 December: the Philippines (USD and PHP), Belgium, Canada and Spain were refused with an empty cart; the United States opened Designer.
 - [v12 Lighthouse checks](../history/delivery-2026-12-20.md#production-lighthouse-version-12), 20 December: within the mobile benchmark on both test stores.
 - [Staging 11 buyer checks](#16-december-staging-11-buyer-checks): the Philippines start, USD checkout arrival and a paid EUR test order.
 - [Production v11 readback](#16-december-production-v11-release-readback): the EUR test order and USD checkout.
@@ -147,6 +148,9 @@ rehearsal did that with the instructions saved in Shopify at that time.
 
 Automatic shop erasure is live. The [delivery state](state.md#deployed-identities) records live
 completion and isolated restore evidence. On 23 November 2026, three historical drafts were on hold
-because later installations shared those rows ([record](../history/delivery-2026-11-12-to-2026-12-09.md#submission-and-release-evidence));
-their state now has not been read back. The [retention decision](shopify-erasure-retention.md) defines
+because later installations shared those rows ([record](../history/delivery-2026-11-12-to-2026-12-09.md#submission-and-release-evidence)).
+On 10 December all six original shops (12 installations) were erased
+([record](../history/delivery-2026-11-12-to-2026-12-09.md#production-1011-december-2026)). On 19 December
+the last held shop was erased, no other shop was held and the hold warning stopped
+([record](../history/delivery-2026-12-19.md#migration-88-and-the-erasure-on-production)). The [retention decision](shopify-erasure-retention.md) defines
 what may remain.
