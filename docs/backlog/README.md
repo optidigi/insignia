@@ -21,10 +21,9 @@ The owner plans a server-wide refactor of app and database naming after the App 
 
 ## Products held for the operator
 
-Gaps that the [publication flow](../architecture/publication-flow.md) lists and nobody has hit yet:
+A gap that the [publication flow](../architecture/publication-flow.md#known-gaps) lists and nobody has hit yet:
 
-- A hold on a product that was deleted in Shopify cannot be ended by `restore` or `resolve`, so its alert repeats until the shop's erasure. Give `resolve` a way to close it.
-- A `RESTORATION_CLAIMED` with an unused or unclear receipt needs the operator but is not flagged, so it does not alert.
+- A publish that stopped in `HELD` before its first field write, on a product that was then deleted in Shopify, is skipped by the worker on every pass and never flagged, so `resolve` cannot end it. Let the worker flag it on Shopify's definite answer that the product is gone.
 
 ## Rehearsed live restore
 

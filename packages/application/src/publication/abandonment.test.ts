@@ -235,7 +235,10 @@ test('the activated path shares the stale-claim rule', () => {
       600_000,
     ),
   ).toBe(true);
-  expect(stale({ ...claimed, restorationReceipt: receipt({ kind: 'RESTORATION_PENDING' }) }, 600_000)).toBe(false);
+  // Unclear: the restore may have been sent, so its own request only looks again and never finishes it.
+  const unclear = { ...claimed, restorationReceipt: receipt({ kind: 'RESTORATION_PENDING' }) };
+  expect(stale(unclear, 119_999)).toBe(false);
+  expect(stale(unclear, 120_000)).toBe(true);
 });
 
 test('worker bounds: default off and 10 minutes, accepted range 5 minutes to 24 hours', () => {
@@ -285,10 +288,12 @@ test('#1161 C: a replaced installation flags every unfinished hold; a quiet rest
     expect(reason(kind, { ...replaced, hold: null })).toBeNull();
     // Uninstalled without a reinstall: an operator could not resolve it yet.
     expect(reason(kind, { installationCurrent: false })).toBeNull();
-    expect(reason(kind)).toBe(kind === 'RESTORATION_PENDING' ? 'restoration_stopped' : null);
+    expect(reason(kind)).toBe(kind.startsWith('RESTORATION_') ? 'restoration_stopped' : null);
   }
-  expect(reason('RESTORATION_PENDING', {}, 24)).toBe('restoration_stopped');
-  expect(reason('RESTORATION_PENDING', {}, 23.99)).toBeNull();
+  for (const kind of ['RESTORATION_PENDING', 'RESTORATION_CLAIMED'] as const) {
+    expect(reason(kind, {}, 24)).toBe('restoration_stopped');
+    expect(reason(kind, {}, 23.99)).toBeNull();
+  }
   for (const kind of ['OPERATOR_HOLD', 'RESTORED', 'RESOLVED', 'ABANDON_CLAIMED', 'ABANDON_RESTORED'] as const)
     expect(reason(kind, replaced)).toBeNull();
 });

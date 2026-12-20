@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { activationDigest } from './activation.js';
 import {
   type AvailabilityRecoveryContext,
-  assertOriginalAvailabilityObserved,
   availabilitySnapshotIdentityDigest,
+  recoveryOutcome,
   validateAvailabilityRecoveryDecision,
 } from './availability-recovery.js';
 import type { ProductAvailabilitySnapshotV3 } from './availability-v3.js';
@@ -69,7 +69,7 @@ const anchor = {
 };
 describe('trusted observation-only availability recovery', () => {
   it('permits separately reviewed exact original prestate after reinstall without inferring causal restoration', () => {
-    expect(() => assertOriginalAvailabilityObserved(context)).not.toThrow();
+    expect(recoveryOutcome(context)).toBe('ORIGINAL_STATE_OBSERVED');
     expect(validateAvailabilityRecoveryDecision(decision, context, now, 1000)).toEqual(decision);
   });
   it.each([
@@ -103,10 +103,36 @@ describe('trusted observation-only availability recovery', () => {
     { scope: { ...scope, shopId: 'other' } },
   ])('never closes observed drift %j', (change) =>
     expect(() =>
-      assertOriginalAvailabilityObserved({
+      recoveryOutcome({
         ...context,
         observed: { ...context.observed, ...change },
       }),
     ).toThrow(),
+  );
+  const absence = {
+    version: 'm5-product-absence-v1' as const,
+    scope,
+    productId: before.productId,
+    observedAt: now.toISOString(),
+  };
+  it('closes on the recorded absence of exactly this product in the current scope', () => {
+    const deleted = { ...context, observed: absence };
+    expect(recoveryOutcome(deleted)).toBe('PRODUCT_DELETED_OBSERVED');
+    const reviewed = { ...decision, observedSnapshotDigest: availabilitySnapshotIdentityDigest(absence) };
+    expect(validateAvailabilityRecoveryDecision(reviewed, deleted, now, 1000)).toEqual(reviewed);
+    // A review of the product's original state is no review of its absence.
+    expect(() => validateAvailabilityRecoveryDecision(decision, deleted, now, 1000)).toThrow();
+  });
+  it.each([
+    { observed: { ...absence, productId: 'gid://shopify/Product/43' } },
+    { observed: { ...absence, scope: { ...scope, installationGeneration: '1' } } },
+    { observed: { ...absence, scope: { ...scope, shopId: 'other' } } },
+    { observed: absence, operationId: 'other' },
+    {
+      observed: { ...absence, scope: { ...scope, shopifyShopId: 'gid://shopify/Shop/2' } },
+      currentScope: { ...scope, shopifyShopId: 'gid://shopify/Shop/2' },
+    },
+  ])('never closes on another absence %j', (change) =>
+    expect(() => recoveryOutcome({ ...context, ...change })).toThrow('operator hold retained'),
   );
 });

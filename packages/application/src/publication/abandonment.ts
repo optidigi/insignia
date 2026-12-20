@@ -150,7 +150,9 @@ export function decideAbandonment(input: {
 /**
  * #1161 C: an unfinished hold that nothing will finish, flagged without reading Shopify. After a
  * reinstall its request is always refused; an activated publication's restore is left only to its own
- * request, which may still come back, so it is flagged only after the long release-wait bound.
+ * request, which may still come back, so it is flagged only after the long release-wait bound. That
+ * holds before its claim and after a claim that proved it sent nothing (`restorationClaimStale` flags
+ * every other claim long before).
  * `ABANDON_*` rows keep their own rules.
  */
 export function stoppedHoldReason(
@@ -161,7 +163,7 @@ export function stoppedHoldReason(
   if (!c.hold || ['OPERATOR_HOLD', 'RESTORED', 'RESOLVED', 'ABANDON_CLAIMED', 'ABANDON_RESTORED'].includes(c.kind))
     return null;
   if (c.installationReplaced) return 'installation_changed';
-  return c.kind === 'RESTORATION_PENDING' &&
+  return ['RESTORATION_PENDING', 'RESTORATION_CLAIMED'].includes(c.kind) &&
     c.installationCurrent &&
     c.now.getTime() - c.quietSince.getTime() >= releaseWaitFlagMs
     ? 'restoration_stopped'
@@ -208,8 +210,9 @@ export function settleAbandonmentReceipt(input: {
   return 'OPERATOR_HOLD';
 }
 
-/** The activated path shares the stale rule (§4.4): RESTORATION_CLAIMED with no receipt, or a
- * consumed NOT_DISPATCHED with nothing newer, past the bound goes to the operator. */
+/** The activated path shares the stale rule (§4.4): RESTORATION_CLAIMED with no receipt, an unclear one,
+ * or a consumed NOT_DISPATCHED with nothing newer, past the bound goes to the operator. Its own request
+ * could only look again, never finish it. An unused NOT_DISPATCHED still gives that request one try. */
 export function restorationClaimStale(input: {
   hold: AvailabilityHoldV3;
   claimUpdatedAt: Date;
@@ -219,7 +222,7 @@ export function restorationClaimStale(input: {
   if (input.now.getTime() - input.claimUpdatedAt.getTime() < input.staleMs || !input.hold.restorationClaim)
     return false;
   const receipt = input.hold.restorationReceipt;
-  if (!receipt) return true;
+  if (!receipt || receipt.kind === 'RESTORATION_PENDING') return true;
   return receipt.kind === 'NOT_DISPATCHED' && !abandonmentRearmable(input.hold);
 }
 

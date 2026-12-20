@@ -113,6 +113,17 @@ test('restore and resolve refuse without --confirm, before opening the database'
   });
 });
 
+test('the audit line of a resolve says what Shopify showed: the original state or no product', async () => {
+  for (const outcome of ['ORIGINAL_STATE_OBSERVED', 'PRODUCT_DELETED_OBSERVED'] as const) {
+    const resolution = { version: 'm5-availability-resolution-v3', outcome, createdAt: '2026-11-14T12:00:00.000Z' };
+    const h = harness({
+      resolve: async () => ({ kind: 'RESOLVED', resolution }) as Awaited<ReturnType<Operator['resolve']>>,
+    });
+    assert.equal(await h.run(['resolve', ...base, '--operation', 'op-1', '--command-key', 'k1', '--confirm']), 0);
+    assert.deepEqual(h.lines.at(-1)?.resolution, resolution);
+  }
+});
+
 test('usage errors: unknown commands, flags, duplicates, missing values and unsafe characters', async () => {
   const h = harness();
   for (const argv of [

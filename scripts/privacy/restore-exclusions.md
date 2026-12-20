@@ -18,7 +18,7 @@ After the original deadline and confirmed queue cleanup, generationless deliveri
 
 Version1 bundles are rejected by this reader; export a fresh version2 bundle from the qualified authoritative schema. The schema fingerprint includes privacy staging/export/cleanup functions and shop fences. It recognizes only the two known equivalent pg_dump renderings of the existing webhook-domain AND check; other schema drift still fails.
 
-From migration 88 the fingerprint includes `shop_redact_follows_uninstall`; the version2 format is unchanged. A schema without that function is refused with `schema owner required`. To restore a backup taken before migration 88, apply 88 to the isolated copy with the [guarded migrator](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner) and `--allow-manual`, then import a bundle exported from schema 88. A backup on schema 88 needs [89](../../docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production) the same way, without the flag, before a bundle from schema 89. Import never evaluates the erasure rule: it replays committed decisions only.
+From migration 88 the fingerprint includes `shop_redact_follows_uninstall`; the version2 format is unchanged. A schema without that function is refused with `schema owner required`. To restore a backup taken before migration 88, apply 88 to the isolated copy with the [guarded migrator](../../deployment/m5-runtime/README.md#apply-a-migration-through-the-guarded-schema-owner) and `--allow-manual`, then import a bundle exported from schema 88. A backup on schema 88 needs [89](../../docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production) the same way, without the flag, before a bundle from schema 89, and one on schema 89 needs [90](../../deployment/m5-runtime/README.md#90-deleted-product-resolution) before a bundle from schema 90. Import never evaluates the erasure rule: it replays committed decisions only.
 
 Import accepts a backup on queue schema 48 or 49 and does not change it. A copy on 48 needs [`queue-49.sql`](../../deployment/m5-runtime/README.md#restore-an-archive-taken-on-queue-48) before the new web and worker start.
 
@@ -34,9 +34,9 @@ before public readiness.
 
 ## Operator decisions in the isolated fixture
 
-The normal backup and v2 restore use application schema 89. The detached
+The normal backup and v2 restore use application schema 90. The detached
 PostgreSQL 18 operator fixture also uses that ledger, through
-`20261220000100`. Its private namespace identifies
+`20261220000200`. Its private namespace identifies
 `insignia-shop-erasure-rehearsal-v1`. The [v3 adapter](../../test-fixtures/shop-erasure-operator/restore-exclusions.mts)
 requires the fixture's private SCRAM socket, schema-owner login and queue 49.
 It stays outside the shipped operations package.
