@@ -21,61 +21,20 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { chromium, firefox } from 'playwright';
+import { blueShirtConfig as config } from './buyer-configs.mts';
 import {
   type AjaxItem,
   ajaxBody,
   createStorefrontTestServer as createServer,
   lineCarriers,
+  previewPhoto,
   record,
   required,
   selectedFrameAssets,
   serverPort,
+  v3Carrier,
 } from './support.mts';
 
-/** One-line v3 carrier for a variant; the storefront decodes but never verifies it. */
-const v3Carrier = (variantId: string) => required(lineCarriers([{ variantId, unitMinor: '1000' }]).carriers[0]);
-
-const config: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  title: 'Synthetic shirt',
-  shopCurrency: 'EUR',
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '1000' }],
-  revisionId: 'r1',
-  contentHash: 'a'.repeat(64),
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  variants: [
-    {
-      id: '222',
-      label: 'Blue / M',
-      available: true,
-      selectedOptions: [
-        { name: 'Color', value: 'Blue' },
-        { name: 'Size', value: 'M' },
-      ],
-      baseUnitMinor: '2000',
-    },
-  ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 50 } }],
-  },
-  imageUrls: { photo: 'https://preview.example/fixture.png' },
-  ready: true,
-};
 // The first page load and first Designer opening compile the storefront and Designer frame on
 // demand; on a loaded runner that readiness takes longer than the 7 s action default.
 const firstLoad = { timeout: 30_000 };
@@ -85,16 +44,7 @@ async function prepareSelectedPage(page: Page, origin: string) {
   await page.route('**/*', (route) =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort('blockedbyclient'),
   );
-  await page.route('https://preview.example/**', (route) =>
-    route.fulfill({
-      contentType: 'image/png',
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      body: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-        'base64',
-      ),
-    }),
-  );
+  await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
 }
 /** Shopify's native cart is an ordinary 200 storefront document; the test host page stands in for it. */
 async function nativeCartPage(route: Route) {

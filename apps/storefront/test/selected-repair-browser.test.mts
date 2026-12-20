@@ -1,94 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { serverPort } from './support.mts';
+import { bundleDesignerModule, designerProduct, openShop } from './designer-support.mts';
 
 test('selected repair keeps cart unchanged until actual remaining-cart review is explicitly confirmed', async (t) => {
-  const built = await build({
-    entryPoints: [new URL('../src/designer/frame-host.ts', import.meta.url).pathname],
-    bundle: true,
-    write: false,
-    loader: { '.css': 'text' },
-    format: 'esm',
-    platform: 'browser',
-  });
-  const script = built.outputFiles[0];
-  assert(script);
-  const config = {
-    id: 'repair',
-    name: 'Shirt',
-    description: 'Shirt',
-    storeName: 'Store',
-    productName: 'Shirt',
-    productDescription: 'Shirt',
-    basePrice: 0,
-    currency: 'USD',
-    locale: 'en',
-    maxQuantity: 100,
-    artworkLater: false,
-    sizes: [{ id: 's', label: 'Small' }],
-    colors: [
-      {
-        id: 'white',
-        name: 'White',
-        availableSizeIds: ['s'],
-        images: { front: 'https://images.example.test/front.png' },
-      },
-    ],
-    views: [{ id: 'front', label: 'Front', illustration: 'front' }],
-    positions: [
-      {
-        id: 'chest',
-        name: 'Chest',
-        view: 'front',
-        x: 50,
-        y: 50,
-        width: 20,
-        dimensions: [10],
-        sizePrices: [0],
-        price: 0,
-        methodIds: ['print'],
-      },
-    ],
-    methods: [{ id: 'print', label: 'Print', surcharge: 0 }],
-  };
-  const html = `<!doctype html><script type="module">import{createDesignerFrame}from'/host.js';window.prepared=0;window.confirmed=0;window.starts=0;window.closedRepair=0;window.repairFrame=createDesignerFrame({config:${JSON.stringify(config)},locale:'en',ports:{artwork:{upload:async()=>{throw Error('unused')}},cart:{commit:async()=>{throw Error('must not commit designer')}}},repair:{cause:'review-required',canStart:true,canRemoveGroup:true,canRemoveAll:true},onClose(){window.closedRepair++},async onRepair(action){if(action==='start'){window.starts++;return;}if(action==='confirm'){window.confirmed++;return;}window.prepared++;return{currency:'USD',exponent:2,totalMinor:'4200',customizedQuantity:2,groups:[{id:'sibling',label:'Retained sibling customization',quantity:2,totalMinor:'4200'}]};}});</script>`;
-  const server = createServer((req, res) => {
-    void (async () => {
-      const path = new URL(req.url ?? '/', 'http://fixture').pathname;
-      if (path === '/') {
-        res.setHeader('Content-Type', 'text/html');
-        res.end(html);
-        return;
-      }
-      if (path === '/host.js') {
-        res.setHeader('Content-Type', 'text/javascript');
-        res.end(script.text);
-        return;
-      }
-      if (!/^\/insignia-[A-Za-z0-9_.-]+\.(js|css)$/.test(path)) {
-        res.statusCode = 404;
-        res.end();
-        return;
-      }
-      res.setHeader('Content-Type', path.endsWith('.css') ? 'text/css' : 'text/javascript');
-      res.end(await readFile(new URL(`../dist${path}`, import.meta.url)));
-    })().catch(() => {
-      res.statusCode = 500;
-      res.end();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  });
+  const host = await bundleDesignerModule('frame-host.ts');
+  const html = `<!doctype html><script type="module">import{createDesignerFrame}from'/host.js';window.prepared=0;window.confirmed=0;window.starts=0;window.closedRepair=0;window.repairFrame=createDesignerFrame({config:${JSON.stringify(designerProduct)},locale:'en',ports:{artwork:{upload:async()=>{throw Error('unused')}},cart:{commit:async()=>{throw Error('must not commit designer')}}},repair:{cause:'review-required',canStart:true,canRemoveGroup:true,canRemoveAll:true},onClose(){window.closedRepair++},async onRepair(action){if(action==='start'){window.starts++;return;}if(action==='confirm'){window.confirmed++;return;}window.prepared++;return{currency:'USD',exponent:2,totalMinor:'4200',customizedQuantity:2,groups:[{id:'sibling',label:'Retained sibling customization',quantity:2,totalMinor:'4200'}]};}});</script>`;
+  const { browser, origin } = await openShop(t, chromium, html, { '/host.js': host });
   const page = await browser.newPage();
-  await page.goto(`http://127.0.0.1:${serverPort(server)}/`);
+  await page.goto(origin);
   const frame = page.frameLocator('iframe');
   await frame.getByRole('heading', { name: 'Your customization needs review' }).waitFor();
   const repairBounds = await frame

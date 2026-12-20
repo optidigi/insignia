@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BrowserContext, FrameLocator, Page } from 'playwright';
 import { chromium } from 'playwright';
-import type { BuyerConfig } from '../src/buyer.ts';
+import { blueShirtConfig as config } from './buyer-configs.mts';
 import {
   createStorefrontTestServer as createServer,
   lineCarriers,
+  previewPhoto,
   record,
   required,
   selectedFrameAssets,
@@ -18,51 +19,6 @@ import {
  */
 const SESSION_KEY = 'insignia-buyer-session:/apps/insignia';
 const LATEST_KEY = 'insignia:selected-design-latest:v1:/apps/insignia:111';
-const config: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  title: 'Synthetic shirt',
-  shopCurrency: 'EUR',
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '1000' }],
-  revisionId: 'r1',
-  contentHash: 'a'.repeat(64),
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  variants: [
-    {
-      id: '222',
-      label: 'Blue / M',
-      available: true,
-      selectedOptions: [
-        { name: 'Color', value: 'Blue' },
-        { name: 'Size', value: 'M' },
-      ],
-      baseUnitMinor: '2000',
-    },
-  ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 50 } }],
-  },
-  imageUrls: { photo: 'https://preview.example/fixture.png' },
-  ready: true,
-};
-const png = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-  'base64',
-);
 
 /** Drafts belong to the session capability that saved them, as on the server. */
 async function withStorefront(
@@ -202,9 +158,7 @@ async function withStorefront(
       }
       return route.fulfill({ status: 500, json: { code: 'UNAVAILABLE', message: 'unexpected', requestId: 'r' } });
     });
-    await context.route('https://preview.example/**', (route) =>
-      route.fulfill({ contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: png }),
-    );
+    await context.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await run({
       context,
       origin,
@@ -709,7 +663,9 @@ test('artwork uploaded and placed before choosing quantities is offered again af
     const heading = card.locator('.print-card-heading');
     if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
     await card.locator('.artwork-choice').click();
-    await ui.locator('input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
+    await ui
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: previewPhoto.body });
     await ui.getByRole('button', { name: 'logo.png Change', exact: true }).waitFor({ timeout: 10000 });
     // No sizes or colours chosen: the draft is still saved, shortly after the last change.
     await expectEventually(() => drafts.size === 1, 'the placed artwork is saved without quantities');

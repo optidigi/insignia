@@ -1,38 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { serverPort } from './support.mts';
+import { designerScripts, openShop } from './designer-support.mts';
 
 /**
  * #371: a failed repair action crosses the real frame bridge as one validated failure and gets its own copy. Retry
  * is offered only where repeating the action can help: a held cart lock, not a cart over its limit.
  */
 test('repair-view failures name the cart limit and a held cart lock, offering Retry only for the lock', async (t) => {
-  const [host, frameSource] = await Promise.all([
-    build({
-      entryPoints: [new URL('../src/designer/frame-host.ts', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      loader: { '.css': 'text' },
-      format: 'esm',
-      platform: 'browser',
-    }),
-    build({
-      entryPoints: [new URL('../src/designer/frame.tsx', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      format: 'esm',
-      platform: 'browser',
-      define: { 'import.meta.env.DEV': 'false' },
-      jsx: 'automatic',
-      jsxImportSource: 'preact',
-      loader: { '.css': 'text' },
-      logLevel: 'error',
-    }),
-  ]);
   // `failures` lists, per action, the errors its next calls throw; an exhausted list succeeds.
   const html = (locale: string) => `<!doctype html><html><body><script type="module">
  import {createDesignerFrame} from '/host.js';
@@ -41,39 +16,18 @@ test('repair-view failures name the cart limit and a held cart lock, offering Re
   async onRepair(action){window.calls.push(action);const next=window.failures[action]?.shift();if(next)throw Object.assign(new Error('Raw server message'),next);
    if(action==='confirm')return;return{currency:'USD',exponent:2,totalMinor:action==='remove-all'?'0':'1500',customizedQuantity:1,groups:[]};}});
  </script></body></html>`;
-  const server = createServer((request, response) => {
-    void (async () => {
-      const url = new URL(request.url ?? '/', 'http://fixture.test');
-      if (url.pathname === '/products/shirt') {
-        response.setHeader('Content-Type', 'text/html');
-        response.end(html(url.searchParams.get('locale') ?? 'en'));
-      } else if (url.pathname === '/host.js' || url.pathname === '/insignia-designer-frame.js') {
-        response.setHeader('Content-Type', 'text/javascript');
-        response.end((url.pathname === '/host.js' ? host : frameSource).outputFiles[0]?.text);
-      } else if (url.pathname === '/insignia-designer.css') {
-        response.setHeader('Content-Type', 'text/css');
-        response.end(await readFile(new URL(`../dist${url.pathname}`, import.meta.url)));
-      } else {
-        response.statusCode = 404;
-        response.end();
-      }
-    })().catch(() => {
-      response.statusCode = 500;
-      response.end();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  });
+  const { browser, origin } = await openShop(
+    t,
+    chromium,
+    (url) => html(url.searchParams.get('locale') ?? 'en'),
+    await designerScripts(),
+  );
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const frame = page.frameLocator('iframe');
   const alert = frame.getByRole('alert');
   const calls = () => page.evaluate(() => Reflect.get(window, 'calls') as string[]);
   const open = async (failures: Record<string, object[]>, locale = 'en') => {
-    await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt?locale=${locale}`);
+    await page.goto(`${origin}/products/shirt?locale=${locale}`);
     await page.evaluate((value) => Reflect.set(window, 'failures', value), failures);
     await frame.locator('section .dialog-actions').waitFor();
   };

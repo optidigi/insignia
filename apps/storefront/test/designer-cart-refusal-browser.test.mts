@@ -3,11 +3,13 @@ import { test } from 'node:test';
 import { BuyerDraftGroupSchema, BuyerProposalRequestSchema } from '@insignia/contracts';
 import { chromium, type FrameLocator, type Page } from 'playwright';
 import type { BuyerConfig, DesiredGroup } from '../src/buyer.ts';
+import { blueShirtConfig } from './buyer-configs.mts';
 import {
   type AjaxItem,
   ajaxBody,
   createStorefrontTestServer as createServer,
   lineCarriers,
+  previewPhoto,
   record,
   required,
   selectedFrameAssets,
@@ -21,19 +23,7 @@ import {
  * write pending for repair, and the next readable cart without the line settles it.
  */
 const config: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  title: 'Synthetic shirt',
-  shopCurrency: 'EUR',
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '1000' }],
-  revisionId: 'r1',
-  contentHash: 'a'.repeat(64),
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
+  ...blueShirtConfig,
   variants: [
     {
       id: '222',
@@ -46,20 +36,6 @@ const config: BuyerConfig = {
       baseUnitMinor: '2000',
     },
   ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 50 } }],
-  },
-  imageUrls: { photo: 'https://preview.example/fixture.png' },
-  ready: true,
 };
 /** Shopify's own explanation of the refusal, which the Designer shows in place of its generic stock wording. */
 const soldOutCopy = "The product 'Synthetic shirt - S' is already sold out.";
@@ -99,16 +75,7 @@ async function withRefusedAdd(
     await page.route('**/*', (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort('blockedbyclient'),
     );
-    await page.route('https://preview.example/**', (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-          'base64',
-        ),
-      }),
-    );
+    await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await page.goto(origin);
     let items: AjaxItem[] = [];
     let soldOut = true;

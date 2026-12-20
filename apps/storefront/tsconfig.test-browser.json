@@ -6,6 +6,7 @@
   },
   "include": [
     "src/inline-css.d.ts",
+    "test/live-ports.mts",
     "test/selected-removal.test.mts",
     "test/selected-quote-expiry.test.mts",
     "test/selected-cart-recovery.test.mts",

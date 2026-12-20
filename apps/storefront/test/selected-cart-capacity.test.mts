@@ -1,33 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { test } from 'node:test';
 import type { CartRequest } from '../../../frontend/designer/src/runtime.ts';
-import type { BuyerConfig, DesiredGroup } from '../src/buyer.ts';
+import type { DesiredGroup } from '../src/buyer.ts';
+import { shirtConfig } from './buyer-configs.mts';
+import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { lineCarriers, requestUrl } from './support.mts';
-
-const bundle = await build({
-  stdin: {
-    contents:
-      'export { createLiveDesignerPorts } from "./src/designer/live-ports.ts"; export { designerAlias } from "../../frontend/designer/src/live-config.ts";',
-    resolveDir: fileURLToPath(new URL('../', import.meta.url)),
-    loader: 'ts',
-  },
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-});
-const temporary = await mkdtemp(join(tmpdir(), 'insignia-cart-capacity-'));
-const moduleFile = join(temporary, 'ports.mjs');
-await writeFile(moduleFile, bundle.outputFiles[0]!.text);
-after(() => rm(temporary, { recursive: true, force: true }));
-const { createLiveDesignerPorts, designerAlias } = (await import(
-  pathToFileURL(moduleFile).href
-)) as typeof import('../src/designer/live-ports.ts') & typeof import('../../../frontend/designer/src/live-config.ts');
 
 const size = (id: string, value: string) => ({
   id,
@@ -36,36 +13,7 @@ const size = (id: string, value: string) => ({
   selectedOptions: [{ name: 'Size', value }],
   baseUnitMinor: '1000',
 });
-const source: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  revisionId: 'x-revision',
-  contentHash: 'a'.repeat(64),
-  title: 'Shirt',
-  shopCurrency: 'USD',
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  variants: [size('101', 'S'), size('102', 'M')],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'x-photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
-  },
-  imageUrls: { 'x-photo': 'https://example.test/x.png' },
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '500' }],
-  ready: true,
-};
+const source = { ...shirtConfig, variants: [size('101', 'S'), size('102', 'M')] };
 /** A design already in the cart, as the server rebuilds it from the observed signed lines. */
 const retained = (entries: number, quantity = 1): DesiredGroup => ({
   productId: '111',

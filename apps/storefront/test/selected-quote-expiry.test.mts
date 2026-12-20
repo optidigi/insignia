@@ -1,77 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { test } from 'node:test';
 import type { DesignerQuoteReview } from '../../../frontend/designer/src/quote-review.ts';
 import type { CartReceipt, CartRequest } from '../../../frontend/designer/src/runtime.ts';
-import type { BuyerConfig } from '../src/buyer.ts';
-import { type AjaxItem, fetchBody, lineCarriers, requestUrl } from './support.mts';
-
-/** One-line v3 carrier for a variant; the storefront decodes but never verifies it. */
-const v3Carrier = (variantId: string, set = 1) =>
-  lineCarriers([{ variantId, unitMinor: '1000' }], { set }).carriers[0] ?? '';
-
-const bundle = await build({
-  stdin: {
-    contents:
-      'export { createLiveDesignerPorts } from "./src/designer/live-ports.ts"; export { designerAlias } from "../../frontend/designer/src/live-config.ts";',
-    resolveDir: fileURLToPath(new URL('../', import.meta.url)),
-    loader: 'ts',
-  },
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-});
-const temporary = await mkdtemp(join(tmpdir(), 'insignia-live-expiry-'));
-const moduleFile = join(temporary, 'ports.mjs');
-await writeFile(moduleFile, bundle.outputFiles[0]!.text);
-after(() => rm(temporary, { recursive: true, force: true }));
-const { createLiveDesignerPorts, designerAlias } = (await import(
-  pathToFileURL(moduleFile).href
-)) as typeof import('../src/designer/live-ports.ts') & typeof import('../../../frontend/designer/src/live-config.ts');
-
-const source: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  revisionId: 'x-revision',
-  contentHash: 'a'.repeat(64),
-  title: 'Shirt',
-  shopCurrency: 'USD',
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  variants: [
-    {
-      id: '101',
-      label: 'X',
-      available: true,
-      selectedOptions: [{ name: 'Title', value: 'Default Title' }],
-      baseUnitMinor: '1000',
-    },
-  ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'x-photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
-  },
-  imageUrls: { 'x-photo': 'https://example.test/x.png' },
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '500' }],
-  ready: true,
-};
+import { shirtConfig } from './buyer-configs.mts';
+import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
+import { type AjaxItem, fetchBody, requestUrl, v3Carrier } from './support.mts';
 
 type Proposal = { hash: string; totalMinor: string; status?: number };
 function fixture(proposals: Proposal[]) {
@@ -84,7 +17,7 @@ function fixture(proposals: Proposal[]) {
   let ajaxWrites = 0;
   let proposedGroups: unknown[] = [];
   const live = createLiveDesignerPorts({
-    source,
+    source: shirtConfig,
     productId: '111',
     proxyBase: '/apps/insignia',
     cartRoot: '/',
@@ -103,7 +36,7 @@ function fixture(proposals: Proposal[]) {
           sessionId: '11111111-1111-4111-8111-111111111111',
           expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         });
-      if (path.endsWith('/config')) return Response.json(source);
+      if (path.endsWith('/config')) return Response.json(shirtConfig);
       if (/\/designs\/[^/]+$/.test(path))
         return Response.json({ id: path.split('/').at(-1), version: 1, value: JSON.parse(String(init.body)).group });
       if (path.endsWith('/quote-proposals')) {

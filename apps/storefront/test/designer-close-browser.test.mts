@@ -1,89 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { type TestContext, test } from 'node:test';
-import { build } from 'esbuild';
-import { type Browser, type BrowserType, chromium, firefox, type Page } from 'playwright';
-import { serverPort } from './support.mts';
+import { type BrowserType, chromium, firefox, type Page } from 'playwright';
+import { designerProduct, designerScripts, openShop } from './designer-support.mts';
 
-const config = {
-  id: 'close-product',
-  name: 'Shirt',
-  description: 'Shirt',
-  storeName: 'Store',
-  productName: 'Shirt',
-  productDescription: 'Shirt',
-  basePrice: 1000,
-  currency: 'USD',
-  locale: 'en',
-  preview: 'photo',
-  maxQuantity: 100,
-  artworkLater: false,
-  sizes: [{ id: 'small', label: 'Small' }],
-  colors: [
-    {
-      id: 'white',
-      name: 'White',
-      availableSizeIds: ['small'],
-      images: {
-        front:
-          'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"%3E%3Crect width="1000" height="1000" fill="white"/%3E%3C/svg%3E',
-      },
-    },
-  ],
-  variantMatrix: [{ rowId: 'white', columnId: 'small', variantId: '101', available: true }],
-  views: [{ id: 'front', label: 'Front', illustration: 'front' }],
-  positions: [
-    {
-      id: 'chest',
-      name: 'Chest',
-      view: 'front',
-      x: 50,
-      y: 50,
-      width: 20,
-      dimensions: [10],
-      sizePrices: [0],
-      price: 0,
-      methodIds: ['print'],
-    },
-  ],
-  methods: [{ id: 'print', label: 'Print', surcharge: 0 }],
-};
-
-let sources: Promise<[string, string]> | undefined;
-// The real host module and the source frame, built once for every case.
-const buildSources = () =>
-  (sources ??= Promise.all([
-    build({
-      entryPoints: [new URL('../src/designer/frame-host.ts', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      loader: { '.css': 'text' },
-      format: 'esm',
-      platform: 'browser',
-    }),
-    build({
-      entryPoints: [new URL('../src/designer/frame.tsx', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      format: 'esm',
-      platform: 'browser',
-      define: { 'import.meta.env.DEV': 'false' },
-      jsx: 'automatic',
-      jsxImportSource: 'preact',
-      loader: { '.css': 'text' },
-      logLevel: 'error',
-    }),
-  ]).then(([host, frame]) => [
-    host.outputFiles[0]?.text ?? '',
-    // Registered before the Designer's own handlers: a test can make a loaded frame stop answering,
-    // or answer a close request only after a delay (a busy main thread).
-    `window.addEventListener('message',(event)=>{if(window.insigniaUnresponsive)event.stopImmediatePropagation();else if(window.insigniaCloseDelay&&event.isTrusted&&event.data?.type==='insignia:designer:request-close'){event.stopImmediatePropagation();setTimeout(()=>window.dispatchEvent(new MessageEvent('message',{data:event.data,origin:event.origin,source:event.source})),window.insigniaCloseDelay)}});\n${frame.outputFiles[0]?.text ?? ''}`,
-  ]));
+// Runs before the Designer's own handlers: a test can make a loaded frame stop answering, or answer a close
+// request only after a delay (a busy main thread).
+const slowFrame = `window.addEventListener('message',(event)=>{if(window.insigniaUnresponsive)event.stopImmediatePropagation();else if(window.insigniaCloseDelay&&event.isTrusted&&event.data?.type==='insignia:designer:request-close'){event.stopImmediatePropagation();setTimeout(()=>window.dispatchEvent(new MessageEvent('message',{data:event.data,origin:event.origin,source:event.source})),window.insigniaCloseDelay)}});`;
 
 async function openDesignerPage(t: TestContext, engine: BrowserType, { needsArtwork = false } = {}) {
-  const [host, frameSource] = await buildSources();
-  const product = needsArtwork ? { ...config, positions: [{ ...config.positions[0], name: 'Placement 1' }] } : config;
+  const scripts = await designerScripts();
+  const frame = `${slowFrame}\n${scripts['/insignia-designer-frame.js']}`;
+  const product = needsArtwork
+    ? { ...designerProduct, positions: [{ ...designerProduct.positions[0], name: 'Placement 1' }] }
+    : designerProduct;
   const previewUrl = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/%3E';
   const html = `<!doctype html><html><body><p>Shopify product page</p><script type="module">
  import {createDesignerFrame} from '/host.js';
@@ -116,39 +45,9 @@ async function openDesignerPage(t: TestContext, engine: BrowserType, { needsArtw
  };
  window.openDesigner();
  </script></body></html>`;
-  const server = createServer((request, response) => {
-    void (async () => {
-      const path = new URL(request.url ?? '/', 'http://fixture.test').pathname;
-      if (path === '/' || path === '/products/shirt') {
-        response.setHeader('Content-Type', 'text/html');
-        response.end(html);
-      } else if (path === '/host.js' || path === '/insignia-designer-frame.js') {
-        response.setHeader('Content-Type', 'text/javascript');
-        response.end(path === '/host.js' ? host : frameSource);
-      } else if (path === '/insignia-designer.css') {
-        response.setHeader('Content-Type', 'text/css');
-        response.end(await readFile(new URL(`../dist${path}`, import.meta.url)));
-      } else {
-        response.statusCode = 404;
-        response.end();
-      }
-    })().catch(() => {
-      response.statusCode = 500;
-      response.end();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  let browser: Browser | undefined;
-  t.after(async () => {
-    try {
-      await browser?.close();
-    } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
-  browser = await engine.launch({ headless: true });
+  const { browser, origin } = await openShop(t, engine, html, { ...scripts, '/insignia-designer-frame.js': frame });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt`);
+  await page.goto(`${origin}/products/shirt`);
   return page;
 }
 

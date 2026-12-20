@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { Liquid } from 'liquidjs';
 import { type BrowserType, chromium, firefox, type Page } from 'playwright';
-import type { BuyerConfig } from '../src/buyer.ts';
-import { createStorefrontTestServer, selectedFrameAssets, serverPort } from './support.mts';
+import { blueShirtConfig } from './buyer-configs.mts';
+import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
 /**
  * #653: a product page loads only the small theme entry. The Designer (modal, controller, frame script and its
@@ -11,51 +11,7 @@ import { createStorefrontTestServer, selectedFrameAssets, serverPort } from './s
  */
 const BROWSER_TEST_TIMEOUT_MS = 60_000;
 
-const config: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  title: 'Intent shirt',
-  shopCurrency: 'USD',
-  revisionId: 'r1',
-  contentHash: 'a'.repeat(64),
-  ready: true,
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '250' }],
-  variants: [
-    {
-      id: '222',
-      label: 'Blue / M',
-      available: true,
-      selectedOptions: [
-        { name: 'Color', value: 'Blue' },
-        { name: 'Size', value: 'M' },
-      ],
-      baseUnitMinor: '1000',
-    },
-  ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 50 } }],
-  },
-  imageUrls: { photo: 'https://preview.example/photo.png' },
-};
-const pixel = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-  'base64',
-);
+const config = { ...blueShirtConfig, title: 'Intent shirt', shopCurrency: 'USD' };
 
 /** Requests that belong to the Designer or its data, never to the small theme entry. */
 const designerRequest = (path: string) =>
@@ -99,9 +55,7 @@ async function fixture(t: TestContext, engine: BrowserType, options: { hasTouch?
     }
     return route.fulfill({ json: config });
   });
-  await page.route('https://preview.example/**', (route) =>
-    route.fulfill({ contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: pixel }),
-  );
+  await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
   await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
   await page.evaluate(async () => {
     await customElements.whenDefined('insignia-buyer');

@@ -1,97 +1,17 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import { type TestContext, test } from 'node:test';
-import { build } from 'esbuild';
 import { type BrowserType, chromium, firefox, type Page } from 'playwright';
-import { serverPort } from './support.mts';
+import { designerProduct, designerScripts, openShop, placedLogo } from './designer-support.mts';
 
-const config = {
-  id: 'focus-product',
-  name: 'Shirt',
-  description: 'Shirt',
-  storeName: 'Store',
-  productName: 'Shirt',
-  productDescription: 'Shirt',
-  basePrice: 1000,
-  currency: 'USD',
-  locale: 'en',
-  preview: 'photo',
-  maxQuantity: 100,
-  artworkLater: false,
-  sizes: [{ id: 'small', label: 'Small' }],
-  colors: [
-    {
-      id: 'white',
-      name: 'White',
-      availableSizeIds: ['small'],
-      images: {
-        front:
-          'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"%3E%3Crect width="1000" height="1000" fill="white"/%3E%3C/svg%3E',
-      },
-    },
-  ],
-  variantMatrix: [{ rowId: 'white', columnId: 'small', variantId: '101', available: true }],
-  views: [{ id: 'front', label: 'Front', illustration: 'front' }],
-  positions: [
-    {
-      id: 'chest',
-      name: 'Chest',
-      view: 'front',
-      x: 50,
-      y: 50,
-      width: 20,
-      dimensions: [10],
-      sizePrices: [0],
-      price: 0,
-      methodIds: ['print'],
-    },
-  ],
-  methods: [{ id: 'print', label: 'Print', surcharge: 0 }],
-};
 /** A second colour so the product page's selected variant can choose the Designer's starting colour (#499). */
 const twoColours = {
-  ...config,
-  colors: [...config.colors, { ...config.colors[0], id: 'navy', name: 'Navy' }],
-  variantMatrix: [...config.variantMatrix, { rowId: 'navy', columnId: 'small', variantId: '102', available: true }],
-};
-const placed = {
-  initialPrints: [{ id: 'chest', method: 'print', size: 0, artworkId: 'asset' }],
-  initialArtworks: [
-    {
-      id: 'asset',
-      name: 'Logo.png',
-      url: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/%3E',
-      width: 100,
-      height: 100,
-    },
+  ...designerProduct,
+  colors: [...designerProduct.colors, { ...designerProduct.colors[0], id: 'navy', name: 'Navy' }],
+  variantMatrix: [
+    ...designerProduct.variantMatrix,
+    { rowId: 'navy', columnId: 'small', variantId: '102', available: true },
   ],
 };
-
-let sources: Promise<[string, string]> | undefined;
-const buildSources = () =>
-  (sources ??= Promise.all([
-    build({
-      entryPoints: [new URL('../src/designer/frame-host.ts', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      loader: { '.css': 'text' },
-      format: 'esm',
-      platform: 'browser',
-    }),
-    build({
-      entryPoints: [new URL('../src/designer/frame.tsx', import.meta.url).pathname],
-      bundle: true,
-      write: false,
-      format: 'esm',
-      platform: 'browser',
-      define: { 'import.meta.env.DEV': 'false' },
-      jsx: 'automatic',
-      jsxImportSource: 'preact',
-      loader: { '.css': 'text' },
-      logLevel: 'error',
-    }),
-  ]).then(([host, frame]) => [host.outputFiles[0]?.text ?? '', frame.outputFiles[0]?.text ?? '']));
 
 /** The theme's trigger opens the Designer, as the storefront element does. */
 async function openProductPage(
@@ -99,12 +19,11 @@ async function openProductPage(
   engine: BrowserType,
   options: { artwork?: boolean; hidden?: boolean; resume?: boolean; productVariant?: string },
 ) {
-  const [host, frameSource] = await buildSources();
   const frameOptions = JSON.stringify({
-    config: options.productVariant ? twoColours : config,
+    config: options.productVariant ? twoColours : designerProduct,
     locale: 'en',
-    ...(options.artwork || options.resume ? placed : {}),
-    ...(options.resume ? { resumeDraft: { id: 'draft', prints: placed.initialPrints, quantities: {} } } : {}),
+    ...(options.artwork || options.resume ? placedLogo : {}),
+    ...(options.resume ? { resumeDraft: { id: 'draft', prints: placedLogo.initialPrints, quantities: {} } } : {}),
     ...(options.hidden ? { initiallyHidden: true } : {}),
   });
   const html = `<!doctype html><html><body><p>Shopify product page</p><a href="#top" id="before">Page link</a><button id="trigger" type="button">Customize this product</button><a href="#end" id="after">Later page link</a><script type="module">
@@ -116,35 +35,9 @@ async function openProductPage(
  ${options.hidden ? 'window.liveFrame=create();' : ''}
  document.getElementById('trigger').addEventListener('click',()=>{if(window.liveFrame)window.liveFrame.open();else window.liveFrame=create()});
  </script></body></html>`;
-  const server = createServer((request, response) => {
-    void (async () => {
-      const path = new URL(request.url ?? '/', 'http://fixture.test').pathname;
-      if (path === '/' || path === '/products/shirt') {
-        response.setHeader('Content-Type', 'text/html');
-        response.end(html);
-      } else if (path === '/host.js' || path === '/insignia-designer-frame.js') {
-        response.setHeader('Content-Type', 'text/javascript');
-        response.end(path === '/host.js' ? host : frameSource);
-      } else if (path === '/insignia-designer.css') {
-        response.setHeader('Content-Type', 'text/css');
-        response.end(await readFile(new URL(`../dist${path}`, import.meta.url)));
-      } else {
-        response.statusCode = 404;
-        response.end();
-      }
-    })().catch(() => {
-      response.statusCode = 500;
-      response.end();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const browser = await engine.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-  });
+  const { browser, origin } = await openShop(t, engine, html, await designerScripts());
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(`http://127.0.0.1:${serverPort(server)}/products/shirt`);
+  await page.goto(`${origin}/products/shirt`);
   return page;
 }
 

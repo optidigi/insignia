@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, firefox } from 'playwright';
-import type { BuyerConfig } from '../src/buyer.ts';
-import { createStorefrontTestServer, selectedFrameAssets, serverPort } from './support.mts';
+import { blueShirtConfig } from './buyer-configs.mts';
+import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
 
 // Covers launching the engine and Vite's on-demand first compile on a loaded runner;
 // each wait inside still fails on its own condition.
@@ -18,47 +18,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-const config: BuyerConfig = {
-  version: 'm7-config-v1',
-  productId: '111',
-  title: 'Prepared shirt',
-  shopCurrency: 'USD',
-  revisionId: 'r1',
-  contentHash: 'a'.repeat(64),
-  ready: true,
-  methods: [{ id: 'print', label: 'Print' }],
-  placements: [
-    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
-  ],
-  steps: [{ id: 'small', label: 'Small' }],
-  options: [],
-  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '250' }],
-  variants: [
-    {
-      id: '222',
-      label: 'Blue / M',
-      available: true,
-      selectedOptions: [
-        { name: 'Color', value: 'Blue' },
-        { name: 'Size', value: 'M' },
-      ],
-      baseUnitMinor: '1000',
-    },
-  ],
-  geometry: {
-    version: 'm5-geometry-v1',
-    views: [
-      {
-        id: 'front',
-        image: { revisionId: 'photo', width: 1000, height: 1000 },
-        variantImages: [],
-        placements: [{ id: 'front', rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 } }],
-      },
-    ],
-    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 50 } }],
-  },
-  imageUrls: { photo: 'https://preview.example/photo.png' },
-};
+const config = { ...blueShirtConfig, title: 'Prepared shirt', shopCurrency: 'USD' };
 /** Opening (not preparation) warms the buyer session once per tab. */
 const sessionGrant = () => ({
   json: {
@@ -98,16 +58,7 @@ for (const engine of [chromium, firefox]) {
       );
       await route.fulfill({ json: config });
     });
-    await page.route('https://preview.example/**', (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-          'base64',
-        ),
-      }),
-    );
+    await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await page.goto(origin);
     await page.evaluate(async () => {
       await customElements.whenDefined('insignia-buyer');
@@ -207,16 +158,7 @@ for (const engine of [chromium, firefox]) {
       countries.push(new URL(route.request().url()).searchParams.get('country') ?? '');
       await route.fulfill(countries.length === 1 ? { status: 503, json: { error: 'unavailable' } } : { json: config });
     });
-    await page.route('https://preview.example/**', (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-          'base64',
-        ),
-      }),
-    );
+    await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await page.goto(origin);
     await page.evaluate(async () => {
       await customElements.whenDefined('insignia-buyer');
@@ -293,16 +235,7 @@ for (const engine of [chromium, firefox])
       await route.fulfill({ json: config });
       first.resolve();
     });
-    await page.route('https://preview.example/**', (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-          'base64',
-        ),
-      }),
-    );
+    await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
     await page.evaluate(async () => {
       await customElements.whenDefined('insignia-buyer');
@@ -380,16 +313,7 @@ for (const engine of [chromium, firefox])
       blockedStyles.push(route.request().url());
       return route.abort();
     });
-    await page.route('https://preview.example/**', (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-          'base64',
-        ),
-      }),
-    );
+    await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
     await page.evaluate(async () => {
       await customElements.whenDefined('insignia-buyer');
@@ -443,16 +367,7 @@ for (const engine of [chromium, firefox])
       return route.fulfill({ json: source });
     });
     await page.route('https://preview.example/**', (route) =>
-      photosBlocked
-        ? route.abort()
-        : route.fulfill({
-            contentType: 'image/png',
-            headers: { 'Access-Control-Allow-Origin': '*' },
-            body: Buffer.from(
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-              'base64',
-            ),
-          }),
+      photosBlocked ? route.abort() : route.fulfill(previewPhoto),
     );
     await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
     const failed = page.waitForEvent('requestfailed', (request) =>
@@ -524,16 +439,7 @@ for (const engine of [chromium, firefox])
         json: { ...config, productId: id, title: id === '111' ? 'First shirt' : 'Second shirt' },
       });
     });
-    await page.route('https://preview.example/**', (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-          'base64',
-        ),
-      }),
-    );
+    await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
     await page.evaluate(async () => {
       await customElements.whenDefined('insignia-buyer');
@@ -650,16 +556,7 @@ for (const engine of [chromium, firefox]) {
       await hold.promise;
       await route.fulfill({ json: config });
     });
-    await page.route('https://preview.example/**', (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        headers: { 'Access-Control-Allow-Origin': '*' },
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
-          'base64',
-        ),
-      }),
-    );
+    await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
     await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
     await page.evaluate(async () => {
       await customElements.whenDefined('insignia-buyer');
