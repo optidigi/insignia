@@ -2,6 +2,7 @@ import { buyerCartCapacityExceeded } from '@insignia/contracts';
 import type { Design } from '../../../../frontend/designer/src/model';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts } from '../../../../frontend/designer/src/runtime';
+import { isDefaultVariant } from '../../../../frontend/designer/src/shopify-variant-matrix';
 import { createArtworkUpload } from '../../../web/src/islands/artwork-upload';
 import {
   type AcceptedCart,
@@ -102,7 +103,7 @@ export function createLiveDesignerPorts(input: {
    * before choosing one (#503). Other products keep their title only.
    */
   function variantDetail(group: DesiredGroup | undefined): { detail?: string } {
-    if (!group || group.productId !== source.productId) return {};
+    if (!group || group.productId !== source.productId || isDefaultVariant(source.variants)) return {};
     const labels = group.variants.flatMap((variant) => {
       const label = source.variants
         .find((candidate) => bareVariantId(candidate.id) === bareVariantId(variant.variantId))

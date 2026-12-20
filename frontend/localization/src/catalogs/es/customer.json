@@ -115,6 +115,7 @@
     "checkQuantity": "Comprueba la cantidad",
     "useWholeNumbers": "Usa números enteros de 0 a {{maxQuantity}}.",
     "fieldLabel": "Cantidad de {{rowName}} {{sizeLabel}}",
+    "productFieldLabel": "Cantidad de {{productName}}",
     "decreaseQuantity": "Reducir {{quantityName}}",
     "increaseQuantity": "Aumentar {{quantityName}}",
     "quantityCount_one": "{{count}} artículo",

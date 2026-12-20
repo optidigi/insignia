@@ -83,7 +83,7 @@ export const configSchema = z
         z.strictObject({
           id,
           name: label,
-          nameSource: z.enum(['generic-selection', 'admin-preview-product-image']).optional(),
+          nameSource: z.enum(['generic-selection', 'default-variant', 'admin-preview-product-image']).optional(),
           hex: z
             .string()
             .regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex colour.')

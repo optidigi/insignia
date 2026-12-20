@@ -421,6 +421,7 @@
       "customer_quantities_checkQuantity": "Check quantity",
       "customer_quantities_useWholeNumbers": "Use whole numbers",
       "customer_quantities_fieldLabel": "Field label",
+      "customer_quantities_productFieldLabel": "Field label without variants",
       "customer_quantities_decreaseQuantity": "Decrease quantity",
       "customer_quantities_increaseQuantity": "Increase quantity",
       "customer_quantities_quantityCount": "Quantity count",

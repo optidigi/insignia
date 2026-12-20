@@ -423,6 +423,7 @@
       "customer_quantities_checkQuantity": "Controlla la quantità",
       "customer_quantities_useWholeNumbers": "Usa numeri interi",
       "customer_quantities_fieldLabel": "Etichetta del campo",
+      "customer_quantities_productFieldLabel": "Etichetta del campo senza varianti",
       "customer_quantities_decreaseQuantity": "Riduci la quantità",
       "customer_quantities_increaseQuantity": "Aumenta la quantità",
       "customer_quantities_quantityCount": "Numero di articoli",

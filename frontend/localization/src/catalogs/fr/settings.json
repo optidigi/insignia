@@ -422,6 +422,7 @@
       "customer_quantities_checkQuantity": "Vérifiez la quantité",
       "customer_quantities_useWholeNumbers": "Utiliser des nombres entiers",
       "customer_quantities_fieldLabel": "Libellé du champ",
+      "customer_quantities_productFieldLabel": "Libellé du champ sans variante",
       "customer_quantities_decreaseQuantity": "Diminuer la quantité",
       "customer_quantities_increaseQuantity": "Augmenter la quantité",
       "customer_quantities_quantityCount": "Nombre d’unités",

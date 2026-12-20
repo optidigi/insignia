@@ -153,6 +153,24 @@ test('post-order Designer shows actual purchased appearances with accepted physi
   assert.equal(position.artworkLater, false);
 });
 
+test('a purchased product without variants is marked as such, so its page shows no option name (#1167)', () => {
+  const value = fixture();
+  value.variantIds = ['12'];
+  value.geometry = structuredClone(value.geometry);
+  Object.assign(value.selectedSetup!.product.variantPhotos!, {
+    options: [{ id: 'title', name: 'Title', values: [{ id: 'Default Title', label: 'Default Title' }] }],
+    variants: [
+      { id: 'gid://shopify/ProductVariant/12', label: 'Default Title', optionValues: { title: 'Default Title' } },
+    ],
+    groupingOptionIds: ['title'],
+  });
+  const config = artwork.buildCustomerArtworkConfig(value, 'USD');
+  assert.deepEqual(
+    config.colors.map((row) => row.nameSource),
+    ['default-variant'],
+  );
+});
+
 test('canonical old-order upload-only projection renders exact accepted variant bounds and degrades missing photos without fictitious media', async () => {
   const canonical = (await moduleFor(
     '../../../apps/web/src/server/customer-artwork/canonical-presentation',

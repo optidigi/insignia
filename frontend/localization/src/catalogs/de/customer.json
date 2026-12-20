@@ -113,6 +113,7 @@
     "checkQuantity": "Menge prüfen",
     "useWholeNumbers": "Geben Sie eine ganze Zahl von 0 bis {{maxQuantity}} ein.",
     "fieldLabel": "Menge für {{rowName}} {{sizeLabel}}",
+    "productFieldLabel": "Menge für {{productName}}",
     "decreaseQuantity": "{{quantityName}} verringern",
     "increaseQuantity": "{{quantityName}} erhöhen",
     "quantityCount_one": "{{count}} Artikel",

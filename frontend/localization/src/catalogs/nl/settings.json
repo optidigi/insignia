@@ -450,6 +450,7 @@
       "customer_quantities_checkQuantity": "Aantal controleren",
       "customer_quantities_useWholeNumbers": "Gebruik hele getallen",
       "customer_quantities_fieldLabel": "Veldlabel",
+      "customer_quantities_productFieldLabel": "Veldlabel zonder varianten",
       "customer_quantities_decreaseQuantity": "Aantal verlagen",
       "customer_quantities_increaseQuantity": "Aantal verhogen",
       "customer_quantities_quantityCount": "Aantal artikelen",

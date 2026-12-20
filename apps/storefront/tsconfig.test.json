@@ -27,6 +27,7 @@
     "test/selected-quote-latency.test.mts",
     "test/selected-cart-capacity.test.mts",
     "test/selected-draft-autosave.test.mts",
-    "test/published-options.test.mts"
+    "test/published-options.test.mts",
+    "test/designer-names-browser.test.mts"
   ]
 }

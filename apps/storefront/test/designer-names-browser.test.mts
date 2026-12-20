@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { type BrowserType, chromium, firefox } from 'playwright';
+import type { BuyerConfig } from '../src/buyer.ts';
 import { serverPort } from './support.mts';
 
 const colorIds = ['white', 'black', 'red', 'blue', 'green', 'yellow'];
@@ -79,11 +83,17 @@ const buildSources = () =>
   ]).then(([host, frame]) => [host.outputFiles[0]?.text ?? '', frame.outputFiles[0]?.text ?? '']));
 
 /** The Designer opened in one customer language, as the storefront frame does. */
-async function openDesigner(t: TestContext, engine: BrowserType, locale: string, wording?: unknown) {
+async function openDesigner(
+  t: TestContext,
+  engine: BrowserType,
+  locale: string,
+  wording?: unknown,
+  product: object = config,
+) {
   const [host, frameSource] = await buildSources();
   const html = `<!doctype html><html><body><script type="module">
  import {createDesignerFrame} from '/host.js';
- createDesignerFrame({config:${JSON.stringify({ ...config, locale })},locale:'${locale}',${wording ? `wording:${JSON.stringify(wording)},` : ''}ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}},onClose(){}});
+ createDesignerFrame({config:${JSON.stringify({ ...product, locale })},locale:'${locale}',${wording ? `wording:${JSON.stringify(wording)},` : ''}ports:{artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}},onClose(){}});
  </script></body></html>`;
   const server = createServer((request, response) => {
     void (async () => {
@@ -172,3 +182,186 @@ for (const engine of [chromium, firefox])
     await frame.locator('.artwork-choice').waitFor();
     await frame.getByRole('button', { name: 'Your logo Upload', exact: true }).waitFor({ timeout: 2000 });
   });
+
+// Shopify gives a product without variants one technical variant, `Title: Default Title` (#1167). Both published
+// setups: the selected one, and the older one whose rows are built from the variants.
+const rect = { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.3 };
+const published: BuyerConfig = {
+  version: 'm7-config-v1',
+  productId: '111',
+  revisionId: 'revision',
+  contentHash: 'a'.repeat(64),
+  title: 'Tote bag',
+  shopCurrency: 'USD',
+  methods: [{ id: 'print', label: 'Print' }],
+  placements: [
+    { id: 'front', label: 'Front', allowedMethodIds: ['print'], allowedStepIds: ['small'], logoLaterAllowed: true },
+  ],
+  steps: [{ id: 'small', label: 'Small' }],
+  options: [],
+  variants: [
+    {
+      id: '222',
+      label: 'Default Title',
+      available: true,
+      selectedOptions: [{ name: 'Title', value: 'Default Title' }],
+      baseUnitMinor: '2000',
+    },
+  ],
+  geometry: {
+    version: 'm5-geometry-v1',
+    views: [
+      {
+        id: 'front',
+        image: { revisionId: 'photo', width: 1000, height: 1000 },
+        variantImages: [],
+        placements: [{ id: 'front', rect }],
+      },
+    ],
+    steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 50, height: 50 } }],
+  },
+  imageUrls: { photo: 'https://example.test/photo.png' },
+  ready: true,
+  decorationPrices: [{ placementId: 'front', methodId: 'print', stepId: 'small', minor: '350' }],
+};
+const selected = {
+  ...published,
+  stepBindings: [{ placementId: 'front', sizeId: 'small', stepId: 'small' }],
+  selectedSetup: {
+    version: 'selected-product-setup-v1',
+    methodBindings: {},
+    product: {
+      id: 'gid://shopify/Product/111',
+      title: 'Tote bag',
+      images: [{ id: 'photo', url: 'https://example.test/photo.png', width: 1000, height: 1000, alt: '' }],
+      methods: [{ id: 'print', name: 'Print', pricing: 'product', amount: '' }],
+      views: [
+        {
+          id: 'front',
+          name: 'front',
+          imageUrl: 'https://example.test/photo.png',
+          imageWidth: 1000,
+          imageHeight: 1000,
+          placements: [
+            {
+              id: 'front',
+              name: 'Front',
+              rect,
+              widthCm: '',
+              heightCm: '',
+              methodIds: ['print'],
+              sizes: [{ id: 'small', name: 'Small', widthPercent: '50', prices: {} }],
+              logoLaterAllowed: true,
+              customPlacementAllowed: false,
+            },
+          ],
+        },
+      ],
+    },
+  },
+} as BuyerConfig;
+const setups = { selected, older: published };
+let publishedModule: Promise<typeof import('../src/designer/published.ts')> | undefined;
+/** The Designer's real mapping of a published setup. */
+const mapped = async (source: BuyerConfig) => {
+  publishedModule ??= (async () => {
+    const compiled = await build({
+      entryPoints: [new URL('../src/designer/published.ts', import.meta.url).pathname],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      platform: 'node',
+    });
+    const directory = await mkdtemp(join(tmpdir(), 'insignia-names-'));
+    const file = join(directory, 'published.mjs');
+    await writeFile(file, compiled.outputFiles[0]?.text ?? '');
+    const loaded = await import(pathToFileURL(file).href);
+    await rm(directory, { recursive: true, force: true });
+    return loaded;
+  })();
+  return (await publishedModule).buildBuyerDesigner(source, { locale: 'en', storeName: 'Store' });
+};
+
+test('a saved draft or cart line of a product without variants reopens and saves exactly as before (#1167)', async () => {
+  const group = {
+    productId: '111',
+    configRevisionId: 'revision',
+    revisionContentHash: 'a'.repeat(64),
+    design: {
+      placements: [
+        {
+          placementId: 'front',
+          methodId: 'print',
+          stepId: 'small',
+          artwork: { kind: 'deferred' as const, intentId: 'intent' },
+        },
+      ],
+      options: [],
+    },
+    variants: [{ variantId: '222', quantity: 3 }],
+  };
+  // The quantity keys written out: they are derived from the option and must not move.
+  const code = (text: string) => [...text].map((char) => char.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+  const option = code('[["Title","Default Title"]]');
+  const point = [...'variant:222'].map((char) => char.charCodeAt(0).toString(16).padStart(6, '0')).join('');
+  const keys = { selected: `row_${code('[]')}:column_${option}`, older: `id-${point}:column_${code('[]')}` };
+  for (const name of ['selected', 'older'] as const) {
+    const designer = await mapped(setups[name]);
+    const design = designer.restore(group, 'design');
+    assert.deepEqual(design.quantities, { [keys[name]]: 3 });
+    assert.equal(JSON.stringify(designer.desired(design)), JSON.stringify(group));
+  }
+});
+
+const quantityNames = {
+  en: ['Tote bag quantity', 'Decrease Tote bag quantity', 'Increase Tote bag quantity'],
+  nl: ['Aantal voor Tote bag', 'Aantal voor Tote bag verlagen', 'Aantal voor Tote bag verhogen'],
+  de: ['Menge für Tote bag', 'Menge für Tote bag verringern', 'Menge für Tote bag erhöhen'],
+  fr: ['Quantité pour Tote bag', 'Diminuer Quantité pour Tote bag', 'Augmenter Quantité pour Tote bag'],
+  es: ['Cantidad de Tote bag', 'Reducir Cantidad de Tote bag', 'Aumentar Cantidad de Tote bag'],
+  it: ['Quantità di Tote bag', 'Riduci Quantità di Tote bag', 'Aumenta Quantità di Tote bag'],
+};
+for (const [locale, names] of Object.entries(quantityNames))
+  for (const [setup, source] of Object.entries(setups).filter(([setup]) => setup === 'selected' || locale === 'en'))
+    test(`${locale}, ${setup} setup: a product without variants shows no option name, and its quantity has a clear one`, async (t) => {
+      const { config } = await mapped(source);
+      for (const color of config.colors)
+        color.images = {
+          [config.views[0]?.id ?? '']: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+        };
+      const frame = await openDesigner(t, chromium, locale, undefined, config);
+      const clean = async (step: number) => {
+        await frame.locator(`.app[data-step="${step}"]`).waitFor();
+        const shown = await frame
+          .locator('.app')
+          .evaluate((app) =>
+            [
+              app.textContent,
+              ...[...app.querySelectorAll('[aria-label], [alt], [title]')].flatMap((element) =>
+                ['aria-label', 'alt', 'title'].map((name) => element.getAttribute(name)),
+              ),
+            ].join('\n'),
+          );
+        assert.doesNotMatch(shown, /Title|Selection/);
+      };
+      await frame.locator('.empty-state button').click();
+      await frame.locator('.artwork-choice').click();
+      await frame.locator('.later-button').click();
+      await clean(0);
+      assert.equal(await frame.locator('.color-section').count(), 0);
+      await frame.locator('.panel-footer .primary-button').click();
+      await clean(1);
+      const [field, decrease, increase] = names;
+      await frame.getByRole('button', { name: decrease, exact: true }).waitFor();
+      await frame.getByRole('button', { name: increase, exact: true }).click();
+      const input = frame.getByRole('textbox', { name: field, exact: true });
+      assert.equal(await input.inputValue(), '1');
+      await input.fill('2.5');
+      await frame.locator('.panel-footer .primary-button').click();
+      await clean(1);
+      await input.fill('3');
+      await frame.locator('.panel-footer .primary-button').click();
+      await clean(2);
+      assert.equal(await frame.locator('.review-option-name').innerText(), 'Tote bag');
+      assert.equal(await frame.locator('.review-size-list').count(), 0);
+    });

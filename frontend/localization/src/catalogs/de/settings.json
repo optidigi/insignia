@@ -421,6 +421,7 @@
       "customer_quantities_checkQuantity": "Menge prüfen",
       "customer_quantities_useWholeNumbers": "Ganze Zahlen verwenden",
       "customer_quantities_fieldLabel": "Feldbezeichnung",
+      "customer_quantities_productFieldLabel": "Feldbezeichnung ohne Varianten",
       "customer_quantities_decreaseQuantity": "Menge verringern",
       "customer_quantities_increaseQuantity": "Menge erhöhen",
       "customer_quantities_quantityCount": "Mengenangabe",

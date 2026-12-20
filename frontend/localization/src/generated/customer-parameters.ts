@@ -182,6 +182,7 @@ export const customerParameterContracts = {
   'customer:quantities.noOptionsAvailable': {},
   'customer:quantities.notOffered': {},
   'customer:quantities.option': {},
+  'customer:quantities.productFieldLabel': { productName: 'string' },
   'customer:quantities.quantityCount': { count: 'number' },
   'customer:quantities.remove': {},
   'customer:quantities.removeQuantity': { selectionName: 'string' },

@@ -274,6 +274,10 @@ function DesignerSession({
       ? t('customer:options.selectionFallback')
       : (config.optionPresentation?.rowOption.label ?? t('customer:options.genericLabel'));
   const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
+  // A one-option product has only a generic row ("Selection"): its option is chosen per quantity. A product without
+  // variants has nothing to choose at all.
+  const hasRowChoice =
+    colors.length > 1 || (colors[0]?.nameSource !== 'generic-selection' && colors[0]?.nameSource !== 'default-variant');
   const isNamedChoice = rowOption.display === 'named-choice' || colors.some((choice) => !choice.hex);
   const artworkOnly = previewOnly || config.artworkOnly === true;
   const quantityStepHeading = t('customer:steps.quantities');
@@ -557,6 +561,16 @@ function DesignerSession({
       ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
       : entry.name;
   }
+  function previewAlt(): string {
+    const productName = config.productName;
+    const viewName = views.find((entry) => entry.id === view)?.label ?? '';
+    if (selectedColor?.nameSource === 'default-variant') return `${productName}, ${viewName}`;
+    return t('customer:chrome.productViewAlt', {
+      colorName: selectedColor ? colorName(selectedColor) : '',
+      productName,
+      viewName,
+    });
+  }
   useEffect(() => () => runtime.cancel(), [runtime]);
   useLayoutEffect(() => {
     if (workflowRef.current.open === isOpen) return;
@@ -693,11 +707,14 @@ function DesignerSession({
                   .filter((size) => !isValidQuantity(quantities[`${c}:${size.id}`] ?? 0, config.maxQuantity))
                   .map((size) => ({
                     target: `quantity-${c}-${size.id}`,
-                    message: t('customer:validation.quantityForSelection', {
-                      rowName: colorName(colors.find((color) => color.id === c)),
-                      sizeLabel: size.label,
-                      maxQuantity: config.maxQuantity,
-                    }),
+                    message:
+                      firstColor.nameSource === 'default-variant'
+                        ? t('customer:quantities.useWholeNumbers', { maxQuantity: config.maxQuantity })
+                        : t('customer:validation.quantityForSelection', {
+                            rowName: colorName(colors.find((color) => color.id === c)),
+                            sizeLabel: size.label,
+                            maxQuantity: config.maxQuantity,
+                          }),
                   })),
               )
             : []),
@@ -1411,11 +1428,7 @@ function DesignerSession({
                     src={imageFor(color, view)}
                     width={1200}
                     height={1200}
-                    alt={t('customer:chrome.productViewAlt', {
-                      colorName: selectedColor ? colorName(selectedColor) : '',
-                      productName: config.productName,
-                      viewName: views.find((v) => v.id === view)?.label ?? '',
-                    })}
+                    alt={previewAlt()}
                     onError={() => {
                       const src = imageFor(color, view);
                       if (src) {
@@ -1440,11 +1453,7 @@ function DesignerSession({
                     garment={config.preview === 'illustration' ? config.garment : undefined}
                     color={isNamedChoice ? '#fafafa' : (selectedColor?.hex ?? '#fafafa')}
                     view={views.find((entry) => entry.id === view)?.illustration ?? 'front'}
-                    label={t('customer:chrome.productViewAlt', {
-                      colorName: selectedColor ? colorName(selectedColor) : '',
-                      productName: config.productName,
-                      viewName: views.find((v) => v.id === view)?.label ?? '',
-                    })}
+                    label={previewAlt()}
                   />
                 )}
                 {(config.preview === 'photo' &&
@@ -1526,8 +1535,7 @@ function DesignerSession({
                   )}
               </div>
             </div>
-            {/* A one-option product has only a generic row ("Selection"): its option is chosen per quantity. */}
-            {step === 0 && !(colors.length === 1 && colors[0]?.nameSource === 'generic-selection') && (
+            {step === 0 && hasRowChoice && (
               <div className="color-section">
                 <div className="color-label">
                   {previewOnly ? (
