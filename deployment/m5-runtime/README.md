@@ -115,7 +115,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 
 ## Release a held product
 
-A held product (`OPERATOR_HOLD`) is one that automatic recovery leaves alone (#466 part A). This command handles one shop and config per run, over SSH on the host, by the owner or by the lead or agents on the owner's instruction. There is no admin UI. It is infra's [`/srv/stacks/bin/insignia-publication-hold`](https://github.com/Optidigi/infra/blob/main/bin/insignia-publication-hold), which runs `dist/publication-hold-main.js` in a one-off container of the deployed worker. [Publication flow](../../docs/architecture/publication-flow.md#how-a-product-leaves-operator_hold) explains how a product gets here and which way out applies; the [design record](../../docs/architecture/design-466-abandoned-hold-release.md#9-part-a-operator-command-built-after-b) holds the rules.
+A held product (`OPERATOR_HOLD`) is one that automatic recovery leaves alone (#466 part A). This command handles one shop and config per run, over SSH on the host, within the production scope in the [operating model](../../docs/delivery/operating-model.md#effective-resource-scope). There is no admin UI. It is infra's [`/srv/stacks/bin/insignia-publication-hold`](https://github.com/Optidigi/infra/blob/main/bin/insignia-publication-hold), which runs `dist/publication-hold-main.js` in a one-off container of the deployed worker. [Publication flow](../../docs/architecture/publication-flow.md#how-a-product-leaves-operator_hold) explains how a product gets here and which way out applies; the [design record](../../docs/architecture/design-466-abandoned-hold-release.md#9-part-a-operator-command-built-after-b) holds the rules.
 
 ### Find the held product behind an alert
 
@@ -496,7 +496,7 @@ CI artifacts expire after three days, so rollback images are also kept in privat
 | `ghcr.io/optidigi/insignia-inspector-host:sha-<commit>` | `inspector.tar` (`artwork-inspector-…`), wrapped unchanged in a `FROM scratch` image |
 | `ghcr.io/optidigi/insignia-site:sha-<commit>` | `site-image.tar` (`site-image-…`), the marketing site built and smoke-tested by the runtime `site` job |
 
-`<commit>` is the full `main` commit SHA. The five app images also keep the plain `<commit>` tag (same digest); images from before 11 December 2026 have only that one. `skopeo copy --preserve-digests` pushes each OCI archive as is, and the job fails unless the registry's manifest digest equals the archive's single manifest digest, which is the `manifestId` that `qualify.mjs` records and the image ID Docker shows after loading the archive. The job summary lists each pushed digest. Only this workflow and the release workflow have `packages: write` (custody also has `actions: read` to fetch the run's artifacts). The source run must hold all six archives. Only a docs-route push run publishes nothing (a docs-only commit builds no images); a marked run that no longer qualifies, a full-route push run without its archives, or a source run missing any archive fails before pushing. After "Re-run failed jobs", custody takes each archive from the newest attempt that produced it. The app packages must stay private (the job checks this); `insignia-site` is public on purpose.
+`<commit>` is the full `main` commit SHA. The five app images also keep the plain `<commit>` tag (same digest); images from before 11 December 2026 have only that one. `skopeo copy --preserve-digests` pushes each OCI archive as is, and the job fails unless the registry's manifest digest equals the archive's single manifest digest, which is the `manifestId` that `qualifyImageArchive` in [image-identity.mts](../../scripts/runtime/image-identity.mts) records and the image ID Docker shows after loading the archive. The job summary lists each pushed digest. Only this workflow and the release workflow have `packages: write` (custody also has `actions: read` to fetch the run's artifacts). The source run must hold all six archives. Only a docs-route push run publishes nothing (a docs-only commit builds no images); a marked run that no longer qualifies, a full-route push run without its archives, or a source run missing any archive fails before pushing. After "Re-run failed jobs", custody takes each archive from the newest attempt that produced it. The app packages must stay private (the job checks this); `insignia-site` is public on purpose.
 
 ### Release channels
 
@@ -541,7 +541,7 @@ Production follows `:stable`. Agents may move it to a staging-verified commit on
 - the release profile exists in the commit and belongs to the production app;
 - web's startup parser accepts the EUR value, and its `activeVersionRef` and `functionsSourceCommit` match that profile ([#792](https://github.com/optidigi/insignia/issues/792)).
 
-When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VERIFIER_MANIFEST_SHA256` is derived the same way as the infra tracker's `DERIVE` line. It exits 1 and lists every mismatch otherwise.
+When every check passes, it prints the `apps/insignia/prod.env` pins the release should produce, to compare with what the infra tracker writes. `VERIFIER_MANIFEST_SHA256` is derived the same way as the tracker's `DERIVE` line. It exits 1 and lists every mismatch otherwise.
 
 1. On the production host, read the application ledger and queue version in read-only sessions. Copy both files to where you run step 2.
    ```sh
@@ -559,8 +559,8 @@ When every check passes, it prints the exact `apps/insignia/prod.env` pins. `VER
      --ledger ~/prod-ledger.txt --queue-version ~/prod-queue-version.txt
    ```
 3. Apply any missing application migrations [through the guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) in the order printed. Each migration's [notes](#notes-for-a-new-migration) say whether it goes before or after the images. If the queue version differs, hold promotion and follow the [queue upgrade or rollback](#upgrade-the-queue-schema-from-48-to-49). Refresh both readbacks before rerunning the check.
-4. Set the printed pins in infra `apps/insignia/prod.env` (and the site pin in `apps/insignia-site/prod.env`), along with the same profile and EUR value that were checked.
-5. Verify production after the release: read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). A new production Shopify version has its [own steps](#activate-a-production-shopify-version).
+4. Release the commit: `gh workflow run release.yml -f commit=<commit>`. It moves `:stable` for all six images, and within minutes the infra tracker writes the app and site pins to infra and production restarts on them ([example](../../docs/history/delivery-2026-12-20.md#rollout-of-the-sixth-release)). Don't edit the pins by hand. Edit infra `prod.env` by hand only to change the release profile or EUR record ([Activate a production Shopify version](#activate-a-production-shopify-version)).
+5. Verify production after the release: compare the pins the tracker wrote with the printed ones, then read back the running image IDs, the Shopify Active version and the verifier record against the checked commit, and record them in [Deployed identities](../../docs/delivery/state.md#deployed-identities). A new production Shopify version has its [own steps](#activate-a-production-shopify-version).
 
 #### Promote check for a rollback
 

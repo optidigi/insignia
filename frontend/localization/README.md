@@ -4,7 +4,7 @@ See [frontend/README.md](../README.md) for current ownership, launch commands an
 
 # Frontend localization
 
-This package owns application text for the merchant admin, and the selected customer modal in `apps/designer`. English, Dutch, German, French, Spanish and Italian have complete built-in catalogs. `en-XA` is an opt-in expanded English test catalog, not a supported customer language.
+This package owns application text for the merchant admin, and the selected customer modal in `frontend/designer`. English, Dutch, German, French, Spanish and Italian have complete built-in catalogs. `en-XA` is an opt-in expanded English test catalog, not a supported customer language.
 
 The public entry points separate audiences:
 
@@ -62,5 +62,8 @@ A matching overlay supplies customer formatting and text direction; it does not
 add a built-in catalog, change staff language or publish a Shopify language.
 The Settings authoring UI shows the English source separately and the selected language’s default as a growing placeholder. Restoring a field removes its override; restoring a language removes only that language’s custom text. Neither operation stores a copy of the defaults.
 
-The Settings authoring UI currently uses a shop-scoped browser storage port.
-Shared persistence and live delivery remain separate integration work.
+Settings saves custom wording per shop in `merchant_preferences.overlays`
+through the admin preferences route (`apps/web/src/server/admin/preferences.ts`).
+The buyer service (`apps/web/src/server/buyer/service.ts`) reads it with the
+session config and the storefront Designer applies the overlay for the active
+language. Nothing is kept in the browser.

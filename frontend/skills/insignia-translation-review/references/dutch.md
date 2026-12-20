@@ -38,6 +38,6 @@ For real UI fit, use target-language screens with representative names and quant
 
 - [Microsoft Dutch style guide](https://download.microsoft.com/download/e/8/f/e8f04dd4-591e-46e9-a076-e49a8c8c75e4/nld-nld-StyleGuide.pdf), especially natural rewriting and audience-dependent address.
 - Shopify Dutch [variants](https://help.shopify.com/nl/manual/products/variants) and [adding/updating products](https://help.shopify.com/nl/manual/products/add-update-products/). Localized help is terminology evidence, not proof of exact current Admin labels or buyer voice.
-- Active product callers, the source glossary and `packages/localization/README.md` own meaning and runtime behavior.
+- Active product callers, the source glossary and `frontend/localization/README.md` own meaning and runtime behavior.
 
 Research detail: [locale brief research](https://github.com/Optidigi/insignia/blob/25329819c6f5c280b55da927c9a681db89e022db/frontend/docs/notes/translation-locale-brief-research-2026-11-04.md), kept in Git history. That dated note records proposals; it does not override this brief or the current runtime.

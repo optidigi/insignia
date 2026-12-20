@@ -283,7 +283,7 @@ Changes:
 
 ### Uninstall window (migration 88)
 
-Owner decision of 18 December 2026 ([record](../delivery/shop-erasure-operator-decision.md)). Shopify
+Owner decision of 18 December 2026 ([record](../history/shop-erasure-operator-decision-2026-12.md)). Shopify
 sends one uninstall to two addresses, and `shop/redact` can arrive between them (#1032). Condition 3
 is therefore also met when both of these hold. The other conditions are unchanged.
 
