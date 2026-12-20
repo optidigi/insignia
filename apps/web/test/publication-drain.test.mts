@@ -49,16 +49,22 @@ async function shopify(t: TestContext) {
     installationId,
     appClientId: PRODUCTION.app.appClientId,
   }));
-  const released = Promise.withResolvers<void>();
-  const publishing = Promise.withResolvers<void>();
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = () => {};
+  const publishing = new Promise<void>((resolve) => {
+    started = resolve;
+  });
   let exchanges = 0;
   const page = { pageInfo: { hasNextPage: false, endCursor: null } };
   const product = { id: 'gid://shopify/Product/555', title: 'Shirt', status: 'DRAFT', featuredMedia: null };
   const answer = async (path: string, text: string) => {
     if (path.endsWith('/oauth/access_token')) {
       if (++exchanges > 1) {
-        publishing.resolve();
-        await released.promise;
+        started();
+        await released;
       }
       return Response.json({
         access_token: 'synthetic-online',
@@ -96,7 +102,7 @@ async function shopify(t: TestContext) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => {
-    released.resolve();
+    release();
     server.closeAllConnections();
     server.close();
   });
@@ -106,8 +112,8 @@ async function shopify(t: TestContext) {
     url: `http://127.0.0.1:${address.port}`,
     shop,
     /** Resolves once a publish has started. */
-    publishing: publishing.promise,
-    release: released.resolve,
+    publishing,
+    release,
     exchanges: () => exchanges,
   };
 }
