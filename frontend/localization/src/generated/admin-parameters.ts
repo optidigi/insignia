@@ -2526,6 +2526,7 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_quantities_noOptionsAvailable': {},
   'settings:translations.fields.customer_quantities_notOffered': {},
   'settings:translations.fields.customer_quantities_option': {},
+  'settings:translations.fields.customer_quantities_productFieldLabel': {},
   'settings:translations.fields.customer_quantities_quantityCount': {},
   'settings:translations.fields.customer_quantities_remove': {},
   'settings:translations.fields.customer_quantities_removeQuantity': {},

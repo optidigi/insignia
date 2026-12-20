@@ -422,6 +422,7 @@
       "customer_quantities_checkQuantity": "Comprueba la cantidad",
       "customer_quantities_useWholeNumbers": "Usa números enteros",
       "customer_quantities_fieldLabel": "Etiqueta del campo",
+      "customer_quantities_productFieldLabel": "Etiqueta del campo sin variantes",
       "customer_quantities_decreaseQuantity": "Reducir la cantidad",
       "customer_quantities_increaseQuantity": "Aumentar la cantidad",
       "customer_quantities_quantityCount": "Número de unidades",

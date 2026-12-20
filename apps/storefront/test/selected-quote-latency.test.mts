@@ -106,6 +106,7 @@ const proposal = (proposalId: string) => ({
 function fixture(options: {
   held?: Record<string, ReturnType<typeof gate>>;
   config?: BuyerConfig;
+  source?: BuyerConfig;
   saveStatus?: number;
   /** The owned groups the server reads from the cart's customized lines. */
   cartGroups?: DesiredGroup[];
@@ -141,7 +142,7 @@ function fixture(options: {
                   : `${method === 'POST' ? 'write' : 'read'} ${path.split('/').at(-1)}`;
   }
   const live = createLiveDesignerPorts({
-    source,
+    source: options.source ?? source,
     productId: '111',
     proxyBase: '/apps/insignia',
     cartRoot: '/',
@@ -431,4 +432,22 @@ test('multi-artwork reopen overlaps at most four preview reads and retains only 
     (await loaded).map((asset) => asset.id),
     ids.filter((_, index) => index !== 2 && index !== 3),
   );
+});
+
+test('the design totals name no garment for a product without variants (#1167), and still name a real one', async () => {
+  for (const [value, detail] of [
+    ['Default Title', undefined],
+    ['Hardcover', 'X'],
+  ] as const) {
+    const named: BuyerConfig = {
+      ...source,
+      variants: source.variants.map((variant) => ({ ...variant, selectedOptions: [{ name: 'Title', value }] })),
+    };
+    const app = fixture({ source: named, config: named });
+    await app.live.ports.review!.prepare(app.request);
+    assert.deepEqual(
+      app.reviews[0]?.groups.map((group) => group.detail),
+      [detail],
+    );
+  }
 });

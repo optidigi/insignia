@@ -2486,6 +2486,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_quantities_noOptionsAvailable': object;
   'settings:translations.fields.customer_quantities_notOffered': object;
   'settings:translations.fields.customer_quantities_option': object;
+  'settings:translations.fields.customer_quantities_productFieldLabel': object;
   'settings:translations.fields.customer_quantities_quantityCount': object;
   'settings:translations.fields.customer_quantities_remove': object;
   'settings:translations.fields.customer_quantities_removeQuantity': object;
@@ -2871,6 +2872,7 @@ export interface CustomerMessageTable {
   'customer:quantities.noOptionsAvailable': object;
   'customer:quantities.notOffered': object;
   'customer:quantities.option': object;
+  'customer:quantities.productFieldLabel': { productName: string };
   'customer:quantities.quantityCount': { count: number };
   'customer:quantities.remove': object;
   'customer:quantities.removeQuantity': { selectionName: string };

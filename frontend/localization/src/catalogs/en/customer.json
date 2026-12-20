@@ -113,6 +113,7 @@
     "checkQuantity": "Check quantity",
     "useWholeNumbers": "Use whole numbers from 0 to {{maxQuantity}}.",
     "fieldLabel": "{{rowName}} {{sizeLabel}} quantity",
+    "productFieldLabel": "{{productName}} quantity",
     "decreaseQuantity": "Decrease {{quantityName}}",
     "increaseQuantity": "Increase {{quantityName}}",
     "quantityCount_one": "{{count}} item",

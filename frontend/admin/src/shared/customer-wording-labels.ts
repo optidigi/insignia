@@ -143,6 +143,7 @@ export const customerWordingLabels = {
   'customer:quantities.checkQuantity': 'settings:translations.fields.customer_quantities_checkQuantity',
   'customer:quantities.useWholeNumbers': 'settings:translations.fields.customer_quantities_useWholeNumbers',
   'customer:quantities.fieldLabel': 'settings:translations.fields.customer_quantities_fieldLabel',
+  'customer:quantities.productFieldLabel': 'settings:translations.fields.customer_quantities_productFieldLabel',
   'customer:quantities.decreaseQuantity': 'settings:translations.fields.customer_quantities_decreaseQuantity',
   'customer:quantities.increaseQuantity': 'settings:translations.fields.customer_quantities_increaseQuantity',
   'customer:quantities.quantityCount': 'settings:translations.fields.customer_quantities_quantityCount',

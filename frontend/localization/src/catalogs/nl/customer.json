@@ -113,6 +113,7 @@
     "checkQuantity": "Aantal controleren",
     "useWholeNumbers": "Gebruik hele aantallen van 0 tot en met {{maxQuantity}}.",
     "fieldLabel": "Aantal voor {{rowName}} {{sizeLabel}}",
+    "productFieldLabel": "Aantal voor {{productName}}",
     "decreaseQuantity": "{{quantityName}} verlagen",
     "increaseQuantity": "{{quantityName}} verhogen",
     "quantityCount_one": "{{count}} artikel",
