@@ -232,3 +232,31 @@ test('#1161: the refusal goes away once another tab finished the publish', { tim
   await focused(page, 'Published');
   assert.equal(server.sent.length, 1);
 });
+
+test('#1161: while Continue waits for a server that is stopping, the tab keeps showing progress', {
+  timeout: 60_000,
+}, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  server.staysQuiet = true;
+  const { page } = await tab();
+  const first = server.answer;
+  await continueButton(page).click();
+  await page.getByText(progress, { exact: true }).waitFor();
+  server.answer = Promise.withResolvers();
+  first.resolve({
+    status: 202,
+    json: { kind: 'resend', minimumValidityMs: 30_000, retryAfterMs: 8_000, message: 'Still in progress.' },
+  });
+  // Longer than one poll, which still reads a quiet publish.
+  await page.waitForTimeout(6_500);
+  assert.equal(server.sent.length, 1, 'still waiting');
+  assert.equal(await page.getByText(progress, { exact: true }).count(), 1);
+  assert.equal(await page.getByText(stopped).count(), 0);
+  assert.equal(await continueButton(page).count(), 0);
+  server.state = 'ACTIVE';
+  server.answer.resolve({
+    status: 202,
+    json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-selected-111' },
+  });
+  await page.locator('s-banner[tone="success"]').getByText('Published', { exact: true }).waitFor();
+});
