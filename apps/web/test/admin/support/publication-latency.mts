@@ -8,11 +8,8 @@ import { SigningKeyLifecycle } from '@insignia/application';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { DurableCore } from '@insignia/database';
 import type { PublicationTimingDiagnostic } from '@insignia/observability';
-import {
-  createShopifyAvailabilityHoldV3Port,
-  PublicationAdminError,
-  resolveRuntimeReleaseProfile,
-} from '@insignia/shopify';
+import { createShopifyAvailabilityHoldV3Port, PublicationAdminError } from '@insignia/shopify';
+import { PRODUCTION } from '../../../../../scripts/release/profile-fixture.mts';
 import { adminAuthorityExpiry } from '../../../src/server/admin/auth.ts';
 import type { AdminActor } from '../../../src/server/admin/contracts.ts';
 import { handleAdminRequest } from '../../../src/server/admin/http.ts';
@@ -151,10 +148,11 @@ export function releaseModel(config: ReleaseModel) {
     authorizationEpoch: 0,
     externalInstallationId: 'gid://shopify/AppInstallation/1',
   };
-  const activeVersionRef = resolveRuntimeReleaseProfile().activeVersionRef;
+  const activeVersionRef = PRODUCTION.activeVersionRef;
   const collecting = new Map<string, Promise<string | null>>();
   const reader = (refreshAhead: boolean) =>
     createDemandDrivenReleaseReader({
+      releaseProfile: PRODUCTION.name,
       // As production.ts: the refresh reads 13 s ahead (asks at 17 s of age); a step reuses only a record that outlasts its writes.
       records: refreshAhead
         ? {

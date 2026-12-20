@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import type { ReleaseVerificationCollector } from './release-evidence.js';
-import { resolveRuntimeReleaseProfile, runtimeReleaseAppForVersion } from './runtime-release-profile.js';
+import { runtimeReleaseAppForVersion } from './runtime-release-profile.js';
 
 export type ReleaseVerificationRequest = Parameters<ReleaseVerificationCollector['collect']>[0];
 export const RELEASE_VERIFICATION_SOCKET = '/run/insignia/release-verification/collector.sock';
@@ -18,10 +18,7 @@ export const RELEASE_REFRESH_LEAD_MS = 13_000;
 
 /** Closed metadata-only protocol. Staff credentials, provider observations,
  * executable paths and append credentials cannot be selected by this request. */
-export function parseReleaseVerificationRequest(
-  value: unknown,
-  expectedVersion: string = resolveRuntimeReleaseProfile().activeVersionRef,
-): ReleaseVerificationRequest {
+export function parseReleaseVerificationRequest(value: unknown, expectedVersion: string): ReleaseVerificationRequest {
   // Throws for a version no reviewed profile names, before anything in the request is read.
   const app = runtimeReleaseAppForVersion(expectedVersion);
   assert.ok(value && typeof value === 'object' && !Array.isArray(value));
@@ -52,8 +49,8 @@ export function parseReleaseVerificationRequest(
 /** Fixed private Unix socket: no browser endpoint or configurable remote shell.
  * The independently privileged process owns custody and durable dispatch. */
 export function createReleaseVerificationClient(
-  socketPath = RELEASE_VERIFICATION_SOCKET,
-  expectedVersion: string = resolveRuntimeReleaseProfile().activeVersionRef,
+  socketPath: string | undefined,
+  expectedVersion: string,
 ): ReleaseVerificationCollector {
   return {
     async collect(value) {
@@ -64,7 +61,7 @@ export function createReleaseVerificationClient(
         const fail = () => reject(new Error('Publication verification unavailable'));
         const request = httpRequest(
           {
-            socketPath,
+            socketPath: socketPath ?? RELEASE_VERIFICATION_SOCKET,
             method: 'POST',
             path: '/verify',
             headers: { 'Content-Type': 'application/json' },

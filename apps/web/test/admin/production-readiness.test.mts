@@ -6,6 +6,7 @@ type Stored = Awaited<ReturnType<DemandInput['records']['read']>>;
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import * as readiness from '../../src/server/admin/release-evidence.ts';
 import { required } from './support/fixtures.mts';
 
@@ -15,7 +16,7 @@ const build: ExpectedFunctionBuild & { appVersionRef: string; devPreviewRef: nul
   schemaVersion: 1,
   ...scope,
   sourceCommit: 'a'.repeat(40),
-  appVersionRef: '1163229200385',
+  appVersionRef: PRODUCTION.activeVersionRef,
   devPreviewRef: null,
   transform: {
     functionId: 'transform-id',
@@ -37,7 +38,7 @@ const build: ExpectedFunctionBuild & { appVersionRef: string; devPreviewRef: nul
 const record: NonNullable<Stored>['record'] = {
   version: 'm5-trusted-release-v1',
   recordId: 'operator-record',
-  activeAppVersionRef: '1163229200385',
+  activeAppVersionRef: PRODUCTION.activeVersionRef,
   attestation: {
     ...build,
     evidenceKind: 'RELEASE_BOUND',
@@ -48,13 +49,14 @@ const record: NonNullable<Stored>['record'] = {
 test('production readiness composes trusted record, independent expected build, current Function read and preloaded day', async () => {
   let functionReads = 0;
   const composed = readiness.createBoundProductionActivationReadiness({
+    releaseProfile: PRODUCTION.name,
     scope,
     ianaTimezone: 'America/Los_Angeles',
     now: () => at,
     records: {
       read: async (input) => {
         assert.deepEqual(input.scope, scope);
-        assert.equal(input.expectedActiveAppVersionRef, '1163229200385');
+        assert.equal(input.expectedActiveAppVersionRef, PRODUCTION.activeVersionRef);
         assert.equal(input.now, at);
         return {
           record,
@@ -81,6 +83,7 @@ test('production readiness composes trusted record, independent expected build, 
 });
 test('missing release evidence never synthesizes a build, queries Functions or falls back to UTC', async () => {
   const composed = readiness.createBoundProductionActivationReadiness({
+    releaseProfile: PRODUCTION.name,
     scope,
     ianaTimezone: null,
     records: { read: async () => null },
@@ -108,6 +111,7 @@ test('delayed publication collects independently and consumes only its correlate
     attestation: { ...record.attestation, observedAt: current.toISOString(), expiresAt: '2026-10-08T12:10:30Z' },
   };
   const records = readiness.createDemandDrivenReleaseReader({
+    releaseProfile: PRODUCTION.name,
     records: { read: async () => stored },
     now: () => current,
     binding: {
@@ -121,7 +125,7 @@ test('delayed publication collects independently and consumes only its correlate
     collector: {
       async collect(request) {
         calls++;
-        assert.equal(request.expectedActiveAppVersionRef, '1163229200385');
+        assert.equal(request.expectedActiveAppVersionRef, PRODUCTION.activeVersionRef);
         assert.equal(request.binding.authorizationGeneration, 'test-auth');
         stored = {
           record: freshRecord,
@@ -133,7 +137,7 @@ test('delayed publication collects independently and consumes only its correlate
       },
     },
   });
-  const read = { scope, expectedActiveAppVersionRef: '1163229200385', now: current };
+  const read = { scope, expectedActiveAppVersionRef: PRODUCTION.activeVersionRef, now: current };
   assert.deepEqual(await records.read(read), stored);
   assert.equal(calls, 1);
   assert.deepEqual(await records.read(read), stored);
@@ -146,6 +150,7 @@ test('concurrent publication coalesces collection and refuses expired or unrelat
   let calls = 0;
   const current = new Date('2026-10-08T12:10:00Z');
   const base: DemandInput = {
+    releaseProfile: PRODUCTION.name,
     records: { read: async () => null },
     now: () => current,
     binding: {
@@ -167,7 +172,7 @@ test('concurrent publication coalesces collection and refuses expired or unrelat
       },
     },
   };
-  const read = { scope, expectedActiveAppVersionRef: '1163229200385', now: current };
+  const read = { scope, expectedActiveAppVersionRef: PRODUCTION.activeVersionRef, now: current };
   const a = readiness.createDemandDrivenReleaseReader(base).read(read);
   const b = readiness.createDemandDrivenReleaseReader(base).read(read);
   await new Promise((resolve) => setImmediate(resolve));
@@ -187,6 +192,7 @@ test('a delayed empty release read cannot start another collection after a sibli
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const base: DemandInput = {
+    releaseProfile: PRODUCTION.name,
     records: { read: async () => stored },
     now: () => current,
     binding: {
@@ -225,7 +231,7 @@ test('a delayed empty release read cannot start another collection after a sibli
       },
     },
   });
-  const request = { scope, expectedActiveAppVersionRef: '1163229200385', now: current };
+  const request = { scope, expectedActiveAppVersionRef: PRODUCTION.activeVersionRef, now: current };
   const pending = delayed.read(request);
   try {
     await entered.promise;
@@ -247,6 +253,7 @@ test('a read that joined a collection it did not start, which ended without a re
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const base: DemandInput = {
+      releaseProfile: PRODUCTION.name,
       records: { read: async () => stored },
       now: () => current,
       binding: {
@@ -278,7 +285,7 @@ test('a read that joined a collection it did not start, which ended without a re
         },
       },
     };
-    const request = { scope, expectedActiveAppVersionRef: '1163229200385', now: current };
+    const request = { scope, expectedActiveAppVersionRef: PRODUCTION.activeVersionRef, now: current };
     // The starter (a background refresh) keeps the old rule: its own miss is final.
     const starter = readiness.createDemandDrivenReleaseReader(base).read(request);
     await started.promise;

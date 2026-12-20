@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DurableCore } from '@insignia/database';
+import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { createPurchaseReleasePreparation } from '../dist/purchase-release.js';
 import { durableCoreFixture } from './support/durable-core-fixture.mts';
 
@@ -38,7 +39,7 @@ function fixture() {
   const qualified = {
     appId: '123',
     appClientId: 'synthetic-client',
-    activeVersionRef: '1166090010625',
+    activeVersionRef: PRODUCTION.activeVersionRef,
     origin: {
       creatorAppId: 'gid://shopify/App/77',
       supportedFrom: new Date(start - 60000).toISOString(),
@@ -51,7 +52,7 @@ function fixture() {
     appClientId: 'synthetic-client',
     appVersionRef: qualified.activeVersionRef,
     devPreviewRef: null,
-    sourceCommit: '9b94149272d1b62c34f44dda3bde209e80b4ae22',
+    sourceCommit: PRODUCTION.functionsSourceCommit,
     transform: {
       functionId: 'transform',
       handle: 'transform',
@@ -90,7 +91,7 @@ function fixture() {
     core: { -readonly [K in keyof Input['core']]: Input['core'][K] };
   } = {
     qualification: qualified,
-    releaseProfile: 'm8-app-proxy-3d2a02e',
+    releaseProfile: PRODUCTION.name,
     clock: () => new Date(f.time),
     core: durableCoreFixture({
       credentials: {
@@ -149,7 +150,7 @@ test('expired release evidence demands correlated collection then independently 
   assert.equal(f.reads.length, 3, 'Missing evidence is rechecked before collection, then independently reread');
   const q = required(f.collected[0]);
   assert.equal(q.deadlineMs, start + 15000);
-  assert.equal(q.expectedActiveAppVersionRef, '1166090010625');
+  assert.equal(q.expectedActiveAppVersionRef, PRODUCTION.activeVersionRef);
   assert.ok(!('orderId' in q.binding) && !('accessToken' in q));
   assert.equal(required(f.reads[2]).expectedActiveAppVersionRef, q.expectedActiveAppVersionRef);
   await prepare(f.input)(target);
@@ -169,7 +170,15 @@ test('unqualified admission touches no credentials, tenant or collector capabili
       },
     },
   );
-  assert.equal(createPurchaseReleasePreparation({ core: fail, collector: fail, qualification: null }), undefined);
+  assert.equal(
+    createPurchaseReleasePreparation({
+      core: fail,
+      collector: fail,
+      qualification: null,
+      releaseProfile: PRODUCTION.name,
+    }),
+    undefined,
+  );
 });
 test('credential expiry, an inactive installation and changed authorization reject without allowing an order read', async () => {
   for (const state of ['expired', 'foreign', 'changed', 'installation', 'epoch', 'late']) {

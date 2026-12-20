@@ -2,10 +2,13 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { RuntimeReleaseProfile } from '../../packages/shopify/src/runtime-release-profile.ts';
 import type { ReleaseAppendInput } from './append.mts';
 import { qualifyReleaseAppendInput } from './append.mts';
 import type { CollectorBinding } from './collector.mts';
 import { recordPhaseName } from './collector.mts';
+import { PRODUCTION } from './profile-fixture.mts';
+import { releaseProfile } from './profiles.mts';
 import { object, text } from './validation.mts';
 
 export interface FixtureOverrides {
@@ -14,10 +17,12 @@ export interface FixtureOverrides {
   time?: number;
   binding?: Partial<CollectorBinding>;
   functionIds?: { transform?: string; validation?: string };
-  inputQueries?: { transform?: string; validation?: string };
+  profile?: Pick<RuntimeReleaseProfile, 'name' | 'app'>;
 }
 export async function fixture(overrides: FixtureOverrides = {}) {
   const root = overrides.root ?? (await mkdtemp(join(tmpdir(), 'trusted-release-collector-')));
+  const { name, app } = overrides.profile ?? PRODUCTION;
+  const { functions: build, grants } = releaseProfile(name);
   const config = {
     directory: join(root, recordPhaseName(overrides.recordId ?? '11111111-1111-4111-8111-111111111111')),
     recordId: overrides.recordId ?? '11111111-1111-4111-8111-111111111111',
@@ -48,23 +53,21 @@ export async function fixture(overrides: FixtureOverrides = {}) {
     observation: {
       shopId: binding.tenantShopId,
       installationGeneration: '1',
-      appClientId: '1443cf6d03d39edae7c101a943c5c684',
+      appClientId: app.appClientId,
       observedAt: new Date(time).toISOString(),
       transform: {
         functionId: overrides.functionIds?.transform ?? 'synthetic-transform',
         handle: 'insignia-experimental-v2-transform',
         apiType: 'cart_transform',
-        apiVersion: '2026-07',
-        inputQuerySha256:
-          overrides.inputQueries?.transform ?? '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
+        apiVersion: build.apiVersion,
+        inputQuerySha256: build.transform.inputQuerySha256,
       },
       validation: {
         functionId: overrides.functionIds?.validation ?? 'synthetic-validation',
         handle: 'insignia-experimental-v2-validation',
         apiType: 'cart_checkout_validation',
-        apiVersion: '2026-07',
-        inputQuerySha256:
-          overrides.inputQueries?.validation ?? 'a0cd5d7262514c134efc8e9ce964b25b877ce56fc10d0cba6bdd1af82f2dc8c5',
+        apiVersion: build.apiVersion,
+        inputQuerySha256: build.validation.inputQuerySha256,
       },
     },
   };
@@ -81,23 +84,14 @@ export async function fixture(overrides: FixtureOverrides = {}) {
       shop: binding.shop,
       shopId: binding.shopId,
       installationId: binding.externalInstallationId,
-      appId: '429028933633',
-      appClientId: '1443cf6d03d39edae7c101a943c5c684',
-      grants: [
-        'write_products',
-        'read_products',
-        'read_publications',
-        'read_product_listings',
-        'read_cart_transforms',
-        'read_validations',
-        'write_cart_transforms',
-        'write_validations',
-      ],
+      appId: app.appId,
+      appClientId: app.appClientId,
+      grants: [...grants],
     }),
     readFunctions: async (_token: string, _binding: CollectorBinding): Promise<unknown> => structuredClone(functions),
     async append(input: unknown) {
       appends++;
-      qualifyReleaseAppendInput(input, time);
+      qualifyReleaseAppendInput(input, time, name);
       return {
         classification: 'TRUSTED_RELEASE_APPEND_ACK_RUNTIME_QUALIFIED',
         recordId: text(object(input).recordId),

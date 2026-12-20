@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { build, type Plugin } from 'esbuild';
 import { Pool, type PoolConfig } from 'pg';
+import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { handleAdminRequest } from '../src/server/admin/http.ts';
 import { WEB_LOCKING_POOL_TIMEOUTS } from '../src/server/database-pool.ts';
 import { adminActor, adminServices } from './admin/support/fixtures.mts';
@@ -88,6 +89,7 @@ test('the admin pool is built with the limits; an injected pool stays its caller
     SHOPIFY_CLIENT_ID: 'synthetic-client',
     SHOPIFY_CLIENT_SECRET: 'synthetic-secret',
     APP_URL: 'https://app.example',
+    INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
   };
   const before = recordedPools().length;
   module.createProductionAdminServices(env);

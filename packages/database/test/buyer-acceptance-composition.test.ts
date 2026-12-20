@@ -12,6 +12,7 @@ import { createSignerClient } from '../../../apps/web/src/server/signer-client.t
 import { fixture } from '../../../apps/web/test/support/buyer-fixture.mts';
 import { credentialLifecycle } from '../../../apps/worker/src/handlers.ts';
 import { createSignerServer } from '../../../apps/worker/src/signer/server.ts';
+import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { createDurableCore } from '../dist/durable-core.js';
 import { createSignerKeyStore } from '../dist/signer-store.js';
 
@@ -140,7 +141,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
           installationGeneration: '1',
           appClientId: 'synthetic-app',
           sourceCommit: 'a'.repeat(40),
-          appVersionRef: '1163229200385',
+          appVersionRef: PRODUCTION.activeVersionRef,
           devPreviewRef: null,
           transform: {
             functionId: 'synthetic-transform',
@@ -193,6 +194,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             authorizationEpoch: scope.authorizationEpoch,
             externalInstallationId: 'synthetic-installation',
           },
+          releaseProfile: PRODUCTION.name,
           isCurrent: async () => {},
           deadline: () => Date.now() + 10000,
           collector: {
@@ -259,6 +261,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('production buyer acceptance c
             APP_URL: 'https://synthetic.invalid',
             ARTWORK_PROXY_PATH_PREFIX: '/apps/insignia',
             INSIGNIA_SHOPIFY_APP_ID: '7',
+            INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
           },
           entitlementPolicy: {
             policyVersion: 'synthetic',

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { sha256CanonicalJson } from '../../packages/database/src/hash/canonical.ts';
 import { appendTrustedRelease, qualifyReleaseAppendInput, type ReleaseAppendInput } from './append.mts';
 import { currentSchemaFixture } from './current-schema-fixture.mts';
-import { releaseProfile } from './profiles.mts';
+import { PRODUCTION, PRODUCTION_FUNCTIONS } from './profile-fixture.mts';
 
 function required<T>(value: T | null | undefined): T {
   assert(value != null);
@@ -30,21 +29,21 @@ function fixture(): ReleaseAppendInput {
         observation: {
           shopId: 'managed-shop',
           installationGeneration: '3',
-          appClientId: '1443cf6d03d39edae7c101a943c5c684',
+          appClientId: PRODUCTION.app.appClientId,
           observedAt: at(3000),
           transform: {
             functionId: 'admin-transform-object',
             handle: 'insignia-experimental-v2-transform',
             apiType: 'cart_transform',
-            apiVersion: '2026-07',
-            inputQuerySha256: '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
+            apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
+            inputQuerySha256: PRODUCTION_FUNCTIONS.transform.inputQuerySha256,
           },
           validation: {
             functionId: 'admin-validation-object',
             handle: 'insignia-experimental-v2-validation',
             apiType: 'cart_checkout_validation',
-            apiVersion: '2026-07',
-            inputQuerySha256: 'a0cd5d7262514c134efc8e9ce964b25b877ce56fc10d0cba6bdd1af82f2dc8c5',
+            apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
+            inputQuerySha256: PRODUCTION_FUNCTIONS.validation.inputQuerySha256,
           },
         },
       },
@@ -54,12 +53,12 @@ function fixture(): ReleaseAppendInput {
 test('a fresh store observation qualifies; it is unchanged and expires 30 s after it was observed', () => {
   const input = fixture();
   const before = JSON.stringify(input);
-  const result = qualifyReleaseAppendInput(input, now);
+  const result = qualifyReleaseAppendInput(input, now, PRODUCTION.name);
   assert.equal(JSON.stringify(input), before);
   // The record label is the profile's version; no app-wide version is observed.
-  assert.equal(result.expected.appVersionRef, '1163229200385');
-  assert.equal(result.record.activeAppVersionRef, '1163229200385');
-  assert.equal(result.expected.sourceCommit, '9b94149272d1b62c34f44dda3bde209e80b4ae22');
+  assert.equal(result.expected.appVersionRef, PRODUCTION.activeVersionRef);
+  assert.equal(result.record.activeAppVersionRef, PRODUCTION.activeVersionRef);
+  assert.equal(result.expected.sourceCommit, PRODUCTION.functionsSourceCommit);
   assert.equal(result.expected.schemaVersion, 1);
   assert.equal(result.observations.observedAt, at(3000));
   assert.equal(result.observations.expiresAt, at(-27000));
@@ -73,15 +72,12 @@ test('v2 observation records the profile Function build and target modules, neve
   functions.schemaVersion = 2;
   for (const kind of ['transform', 'validation'] as const) functions[kind].inputQuerySha256 = null;
   const before = JSON.stringify(functions);
-  const q = qualifyReleaseAppendInput(input, now);
+  const q = qualifyReleaseAppendInput(input, now, PRODUCTION.name);
   assert.equal(q.expected.schemaVersion, 2);
   assert(q.record.attestation.schemaVersion === 2);
-  assert.deepEqual(q.record.attestation.targetModules, releaseProfile().functions.targetModules);
+  assert.deepEqual(q.record.attestation.targetModules, PRODUCTION_FUNCTIONS.targetModules);
   assert.equal(q.record.attestation.targetObservedAt, at(3000));
-  assert.equal(
-    q.record.attestation.transform.inputQuerySha256,
-    '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
-  );
+  assert.equal(q.record.attestation.transform.inputQuerySha256, PRODUCTION_FUNCTIONS.transform.inputQuerySha256);
   assert.equal(q.observations.expiresAt, at(-27000));
   assert.equal(JSON.stringify(functions), before);
   for (const mutate of [
@@ -100,177 +96,8 @@ test('v2 observation records the profile Function build and target modules, neve
   ]) {
     const changed = structuredClone(input);
     mutate(changed);
-    assert.throws(() => qualifyReleaseAppendInput(changed, now));
+    assert.throws(() => qualifyReleaseAppendInput(changed, now, PRODUCTION.name));
   }
-});
-test('functions renew profile binds its own Function source, wasm and validation query', () => {
-  const profile = 'native-functions-renew-8fffc9de';
-  const renewedQuery = '5baff05ac4b1967bc7c9b461b7d6a8956344ddd8c9233708534e8814b34ebcc4';
-  const input = fixture();
-  const functions = input.readiness.functions.observation;
-  functions.schemaVersion = 2;
-  functions.validation.inputQuerySha256 = renewedQuery;
-  const q = qualifyReleaseAppendInput(input, now, profile);
-  assert.equal(q.expected.appVersionRef, '1202733449217');
-  assert.equal(q.expected.sourceCommit, '8fffc9debc2bad4914aaa22dca82d8fdf272de5d');
-  assert.equal(q.expected.transform.wasmSha256, 'f5979b61ba46c9ca315324500b1bedf806949ebf8fb8979494e0bdaf68e392f6');
-  assert.equal(q.expected.validation.wasmSha256, '4a3e7495245e8716b976ff3c3816c4e144114883edd317afc38fdf84b369f9ec');
-  assert.equal(q.expected.validation.inputQuerySha256, renewedQuery);
-  assert.equal(
-    q.expected.transform.inputQuerySha256,
-    '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
-  );
-  const nullQuery = structuredClone(input);
-  nullQuery.readiness.functions.observation.validation.inputQuerySha256 = null;
-  assert.equal(qualifyReleaseAppendInput(nullQuery, now, profile).expected.validation.inputQuerySha256, renewedQuery);
-  const originalQuery = structuredClone(input);
-  originalQuery.readiness.functions.observation.validation.inputQuerySha256 =
-    'a0cd5d7262514c134efc8e9ce964b25b877ce56fc10d0cba6bdd1af82f2dc8c5';
-  assert.throws(() => qualifyReleaseAppendInput(originalQuery, now, profile));
-  // The original 9b94149 profile still requires its own query and source.
-  assert.throws(() => qualifyReleaseAppendInput(input, now, 'native-cart-repair-eb386d22'));
-  assert.deepEqual(
-    q.record.attestation.schemaVersion === 2 && q.record.attestation.targetModules,
-    releaseProfile(profile).functions.targetModules,
-  );
-  const original = qualifyReleaseAppendInput(fixture(), now);
-  assert.equal(original.expected.sourceCommit, '9b94149272d1b62c34f44dda3bde209e80b4ae22');
-  assert.equal(
-    original.expected.validation.wasmSha256,
-    '3193f60bbb29cdc473ce7ae73e88d1064ca7be2f03da2aade4e17ae1390366c6',
-  );
-});
-test('cart-line v3 profile binds its own Function source, wasm and both input queries', () => {
-  const profile = 'native-cart-line-v3-aa3b6166';
-  const queries = {
-    transform: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
-    validation: '5867e61f07dbb4d6417df401b5ffbc47f0175eca1d00f7792621150713b18d7e',
-  };
-  const input = fixture();
-  const functions = input.readiness.functions.observation;
-  functions.schemaVersion = 2;
-  for (const kind of ['transform', 'validation'] as const) functions[kind].inputQuerySha256 = queries[kind];
-  const q = qualifyReleaseAppendInput(input, now, profile);
-  assert.equal(q.expected.appVersionRef, '1202999689217');
-  assert.equal(q.expected.sourceCommit, 'aa3b6166eb2b4679f27e1b7f128d914137ba8412');
-  assert.equal(q.expected.transform.wasmSha256, '5c8708b578383d54f78b79534a3141515296f7b3864bce9852af0c678dbed677');
-  assert.equal(q.expected.validation.wasmSha256, '6c362b36a5cf3eba77dcf9accc64bf0ae3225d77c97dd01bcc9d3e0e1ea83de4');
-  assert.equal(q.expected.transform.inputQuerySha256, queries.transform);
-  assert.equal(q.expected.validation.inputQuerySha256, queries.validation);
-  const nullQueries = structuredClone(input);
-  nullQueries.readiness.functions.observation.transform.inputQuerySha256 = null;
-  nullQueries.readiness.functions.observation.validation.inputQuerySha256 = null;
-  const fromRecord = qualifyReleaseAppendInput(nullQueries, now, profile).expected;
-  assert.equal(fromRecord.transform.inputQuerySha256, queries.transform);
-  assert.equal(fromRecord.validation.inputQuerySha256, queries.validation);
-  // Pre-v3 queries are rejected for the v3 profile.
-  for (const [kind, old] of [
-    ['transform', '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053'],
-    ['validation', '5baff05ac4b1967bc7c9b461b7d6a8956344ddd8c9233708534e8814b34ebcc4'],
-  ] as const) {
-    const stale = structuredClone(input);
-    stale.readiness.functions.observation[kind].inputQuerySha256 = old;
-    assert.throws(() => qualifyReleaseAppendInput(stale, now, profile));
-  }
-  // The functions renew profile still requires its own Active version, queries and source.
-  assert.throws(() => qualifyReleaseAppendInput(input, now, 'native-functions-renew-8fffc9de'));
-});
-test('the Staging 9 through 12 profiles admit the Staging 8 Function modules at 2026-10 under their own version only', () => {
-  // Versions without a Function change: each new profile keeps the previous profile's Function source, Wasm and
-  // modules.
-  for (const [next, previous, version] of [
-    ['staging-insignia-staging-12-4b9fb6c7', 'staging-insignia-staging-11-f6b20fe9', '1302893035521'],
-    ['staging-insignia-staging-11-f6b20fe9', 'staging-insignia-staging-10-bc27d511', '1299179339777'],
-    ['staging-insignia-staging-10-bc27d511', 'staging-insignia-staging-9-3b5f199e', '1296666296321'],
-    ['staging-insignia-staging-9-3b5f199e', 'staging-insignia-staging-8-959c9972', '1295623684097'],
-    ['prod-staging12-4b9fb6c7-20261219', 'prod-staging11-f6b20fe9-20261216', '1303231791105'],
-    ['prod-staging11-f6b20fe9-20261216', 'prod-staging10-bc27d511-20261215', '1299267125249'],
-    ['prod-staging10-bc27d511-20261215', 'prod-staging9-3b5f199e-20261214', '1296795500545'],
-    ['prod-staging9-3b5f199e-20261214', 'prod-staging8-959c9972-20261214', '1295624372225'],
-  ] as const) {
-    const observed = (apiVersion: string) => {
-      const input = fixture();
-      const functions = input.readiness.functions.observation;
-      functions.schemaVersion = 2;
-      functions.transform.apiVersion = apiVersion;
-      functions.validation.apiVersion = apiVersion;
-      functions.appClientId = releaseProfile(next).app.appClientId;
-      for (const kind of ['transform', 'validation'] as const) functions[kind].inputQuerySha256 = null;
-      return input;
-    };
-    const q = qualifyReleaseAppendInput(observed('2026-10'), now, next);
-    const p = qualifyReleaseAppendInput(observed('2026-10'), now, previous);
-    assert.equal(q.expected.appVersionRef, version, next);
-    assert.equal(q.record.activeAppVersionRef, version, next);
-    assert.notEqual(p.expected.appVersionRef, version, previous);
-    assert.deepEqual({ ...q.expected, appVersionRef: p.expected.appVersionRef }, p.expected, next);
-    assert.equal(q.expected.sourceCommit, '959c997295e4a395192d77610bc30f29377b94ef', next);
-    assert(q.record.attestation.schemaVersion === 2 && p.record.attestation.schemaVersion === 2);
-    assert.deepEqual(q.record.attestation.targetModules, p.record.attestation.targetModules, next);
-    assert.throws(() => qualifyReleaseAppendInput(observed('2026-07'), now, next), next);
-  }
-});
-test('the production Staging 8 profile admits its Functions only at 2026-10, the current production profile only at 2026-07', () => {
-  const next = 'prod-staging8-959c9972-20261214';
-  const current = 'prod-staging7-b9374691-20261213';
-  // A v2 store observation of the production app's two Functions at the given API versions (live Admin: null queries).
-  const observed = (transform: string, validation: string, profile?: string) => {
-    const input = fixture();
-    const functions = input.readiness.functions.observation;
-    functions.schemaVersion = 2;
-    functions.transform.apiVersion = transform;
-    functions.validation.apiVersion = validation;
-    for (const kind of ['transform', 'validation'] as const)
-      functions[kind].inputQuerySha256 = profile ? releaseProfile(profile).functions[kind].inputQuerySha256 : null;
-    return input;
-  };
-  const q = qualifyReleaseAppendInput(observed('2026-10', '2026-10'), now, next);
-  assert.equal(q.expected.appVersionRef, '1295160803329');
-  assert.equal(q.record.activeAppVersionRef, '1295160803329');
-  assert.equal(q.expected.sourceCommit, '959c997295e4a395192d77610bc30f29377b94ef');
-  assert.equal(q.expected.transform.apiVersion, '2026-10');
-  assert.equal(q.expected.validation.apiVersion, '2026-10');
-  assert.equal(q.expected.transform.wasmSha256, '81b9730819d42db36de2befc5af143a037d96fef29f2f529976879dc9bd19aad');
-  assert.equal(q.expected.validation.wasmSha256, '909fb140331f9f83977a5237e490dce99d2f636298d86d0f6ee43a615cfffe4c');
-  assert(q.record.attestation.schemaVersion === 2);
-  assert.deepEqual(
-    [q.record.attestation.targetModules.transform.moduleId, q.record.attestation.targetModules.validation.moduleId],
-    ['85a11ead-63e0-44c4-894d-f8e78ad4caa1', 'a3e0f5a9-ed37-4376-a448-092e3a73b470'],
-  );
-  // An observed query must still be the profile's.
-  qualifyReleaseAppendInput(observed('2026-10', '2026-10', next), now, next);
-  // Functions still at 2026-07, or only one of them moved, are not the new release.
-  for (const [transform, validation] of [
-    ['2026-07', '2026-07'],
-    ['2026-10', '2026-07'],
-    ['2026-07', '2026-10'],
-  ] as const)
-    assert.throws(
-      () => qualifyReleaseAppendInput(observed(transform, validation), now, next),
-      `${transform} ${validation}`,
-    );
-
-  // The current production profile keeps working until the switch, and only at 2026-07.
-  const c = qualifyReleaseAppendInput(observed('2026-07', '2026-07'), now, current);
-  assert.equal(c.expected.appVersionRef, '1293466009601');
-  assert.equal(c.expected.sourceCommit, '47527babe77a8db745a7f0cb03ad9e0cea787a07');
-  assert.equal(c.expected.transform.apiVersion, '2026-07');
-  assert.equal(c.expected.transform.wasmSha256, '1a37de24d11693ad8e4a9a1b45d1218be757709fd914384977f8f05704490b12');
-  assert(c.record.attestation.schemaVersion === 2);
-  assert.deepEqual(
-    [c.record.attestation.targetModules.transform.moduleId, c.record.attestation.targetModules.validation.moduleId],
-    ['197e3925-ad16-4461-9e87-53f80da4d330', '3474848a-51a6-40ef-a19c-6f29082d0fcb'],
-  );
-  qualifyReleaseAppendInput(observed('2026-07', '2026-07', current), now, current);
-  for (const [transform, validation] of [
-    ['2026-10', '2026-10'],
-    ['2026-10', '2026-07'],
-    ['2026-07', '2026-10'],
-  ] as const)
-    assert.throws(
-      () => qualifyReleaseAppendInput(observed(transform, validation), now, current),
-      `${transform} ${validation}`,
-    );
 });
 const invalid: Record<string, (x: ReturnType<typeof fixture>) => unknown> = {
   'app-wide active observation is not accepted': (x) =>
@@ -279,8 +106,8 @@ const invalid: Record<string, (x: ReturnType<typeof fixture>) => unknown> = {
   'wrong Function app': (x) => (x.readiness.functions.observation.appClientId = '0'.repeat(32)),
   'wrong Function shop': (x) => (x.readiness.functions.observation.shopId = 'other-shop'),
   'wrong Function API version': (x) => (x.readiness.functions.observation.transform.apiVersion = '2025-01'),
-  'Function at 2026-10 under a profile whose build is 2026-07': (x) =>
-    (x.readiness.functions.observation.validation.apiVersion = '2026-10'),
+  'one Function still at another accepted API version': (x) =>
+    (x.readiness.functions.observation.validation.apiVersion = '2026-07'),
   'wrong Function API type': (x) => (x.readiness.functions.observation.validation.apiType = 'cart_transform'),
   'wrong readiness version': (x) => (x.readiness.version = 'm5-admin-technical-readiness-v0'),
   'invalid shop domain': (x) => (x.readiness.shop = 'example.com'),
@@ -296,19 +123,19 @@ for (const [name, mutate] of Object.entries(invalid))
   test(name, () => {
     const input = fixture();
     mutate(input);
-    assert.throws(() => qualifyReleaseAppendInput(input, now));
+    assert.throws(() => qualifyReleaseAppendInput(input, now, PRODUCTION.name));
   });
 for (const time of [undefined, 'bad', at(-1), at(30000)])
   test(`function observation rejects ${time}`, () => {
     const input = fixture();
     Reflect.set(input.readiness.functions.observation, 'observedAt', time);
-    assert.throws(() => qualifyReleaseAppendInput(input, now));
+    assert.throws(() => qualifyReleaseAppendInput(input, now, PRODUCTION.name));
   });
 test('timestamp equality permits now; hash includes the observation timestamp', () => {
   const input = fixture();
-  const before = qualifyReleaseAppendInput(input, now);
+  const before = qualifyReleaseAppendInput(input, now, PRODUCTION.name);
   input.readiness.functions.observation.observedAt = at();
-  const after = qualifyReleaseAppendInput(input, now);
+  const after = qualifyReleaseAppendInput(input, now, PRODUCTION.name);
   assert.equal(after.observations.expiresAt, at(-30000));
   assert.notEqual(after.observations.proof, before.observations.proof);
 });
@@ -318,6 +145,7 @@ test('invalid input stops before any runtime or operator construction, with zero
   let calls = 0;
   const result = await appendTrustedRelease(input, {
     now: () => now,
+    profileName: PRODUCTION.name,
     createDurableCore() {
       calls++;
       throw Error();
@@ -354,7 +182,7 @@ function databaseBoundary(
     readback?: boolean;
   } = {},
 ) {
-  const q = qualifyReleaseAppendInput(input, now);
+  const q = qualifyReleaseAppendInput(input, now, PRODUCTION.name);
   const state = {
     active: true,
     shopId: 'managed-shop',
@@ -383,6 +211,7 @@ function databaseBoundary(
   };
   const dependencies = {
     now: () => now,
+    profileName: PRODUCTION.name,
     databaseUrl: 'postgresql://runtime:synthetic@invalid.invalid/test',
     sha256CanonicalJson,
     Pool: class {
@@ -473,24 +302,6 @@ test('unqualified readback preserves acknowledged COMMIT and forbids retry', asy
   assert.equal(result.ambiguousWrite, false);
   assert.equal(result.retryAuthorized, false);
 });
-test('executable rejects malformed private envelope before runtime loading with closed, secret-free output', () => {
-  const child = spawnSync(process.execPath, [fileURLToPath(new URL('./append.mts', import.meta.url))], {
-    input: JSON.stringify({ operator: { password: 'SYNTHETIC_PRIVATE_CONTROL' } }),
-    env: {},
-    timeout: 5000,
-    maxBuffer: 4096,
-  });
-  assert.equal(child.status, 1);
-  assert.equal(child.stderr.toString(), '');
-  const result = JSON.parse(child.stdout.toString());
-  assert.equal(result.classification, 'TRUSTED_RELEASE_APPEND_STOPPED');
-  assert.equal(result.writeAttempted, false);
-  assert.equal(result.ambiguousWrite, false);
-  assert.equal(result.providerRequests, 0);
-  assert.equal(result.retryAuthorized, false);
-  assert.equal(child.stdout.toString().includes('SYNTHETIC_PRIVATE_CONTROL'), false);
-});
-
 test('isolated PG18: fresh append LOGIN commits, runtime reader qualifies, mutation and generation escapes fail', {
   skip: !process.env.M5_SCHEMA_TEST_URL,
   timeout: 90000,
@@ -590,7 +401,13 @@ test('isolated PG18: fresh append LOGIN commits, runtime reader qualifies, mutat
       });
       return input;
     }
-    const dependencies = { Pool, createDurableCore, sha256CanonicalJson: actualHash, databaseUrl: runtimeAddress.href };
+    const dependencies = {
+      Pool,
+      createDurableCore,
+      sha256CanonicalJson: actualHash,
+      databaseUrl: runtimeAddress.href,
+      profileName: PRODUCTION.name,
+    };
     const input = freshInput();
     const result = await appendTrustedRelease(input, dependencies);
     assert.equal(
@@ -599,7 +416,10 @@ test('isolated PG18: fresh append LOGIN commits, runtime reader qualifies, mutat
       'actual restricted runtime must qualify its own append',
     );
     assert.equal(result.trustedRecord.recordId, input.recordId);
-    assert.equal(result.evidenceDigest, actualHash(qualifyReleaseAppendInput(input, Date.now()).digestInput));
+    assert.equal(
+      result.evidenceDigest,
+      actualHash(qualifyReleaseAppendInput(input, Date.now(), PRODUCTION.name).digestInput),
+    );
     const append = new Pool({ connectionString: secrets.releaseUrl });
     try {
       assert.equal((await append.query('select current_user as role')).rows[0].role, 'insignia_release_append');

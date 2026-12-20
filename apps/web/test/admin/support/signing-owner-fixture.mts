@@ -5,15 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as app from '@insignia/application';
 import { createPublicationAdminAdapter, type PublicationAdminTransport } from '@insignia/shopify';
-import binding from '../../../../../deployment/m5-runtime/native-function-module-binding.json' with { type: 'json' };
+import { PRODUCTION, PRODUCTION_FUNCTIONS } from '../../../../../scripts/release/profile-fixture.mts';
 import { reserveSigningProvisionRun, type SigningProvisionPorts } from '../../../src/server/admin/signing-provision.ts';
 import { fixtureCore } from './durable-core.mts';
 import { array, record as object, required, text, unexpected } from './fixtures.mts';
 
 export const acceptedRuntimeIdentity = {
-  appClientId: binding.appClientId,
-  appId: binding.appId,
-  appOrigin: 'https://app.insigniacustomizer.com',
+  appClientId: PRODUCTION.app.appClientId,
+  appId: PRODUCTION.app.appId,
+  appOrigin: PRODUCTION.app.appOrigin,
 };
 
 const _require = createRequire(new URL('../../../package.json', import.meta.url));
@@ -115,21 +115,21 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
   const observed = {
     shopId: scope.shopId,
     installationGeneration: '1',
-    appClientId: binding.appClientId,
+    appClientId: PRODUCTION.app.appClientId,
     observedAt: new Date(initial).toISOString(),
     transform: {
       functionId: 'synthetic-transform',
       handle: 'insignia-experimental-v2-transform',
       apiType: 'cart_transform',
-      apiVersion: '2026-07',
-      inputQuerySha256: '8d93a08697dd56e4aa3f857c3509e4d828a5f4195cb2e8cd878749c3e5729053',
+      apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
+      inputQuerySha256: PRODUCTION_FUNCTIONS.transform.inputQuerySha256,
     },
     validation: {
       functionId: 'synthetic-validation',
       handle: 'insignia-experimental-v2-validation',
       apiType: 'cart_checkout_validation',
-      apiVersion: '2026-07',
-      inputQuerySha256: 'a0cd5d7262514c134efc8e9ce964b25b877ce56fc10d0cba6bdd1af82f2dc8c5',
+      apiVersion: PRODUCTION_FUNCTIONS.apiVersion,
+      inputQuerySha256: PRODUCTION_FUNCTIONS.validation.inputQuerySha256,
     },
   } satisfies app.FunctionObjectObservation;
   const expected = {
@@ -137,16 +137,16 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
     shopId: scope.shopId,
     installationGeneration: '1',
     appClientId: observed.appClientId,
-    appVersionRef: '1163229200385',
+    appVersionRef: PRODUCTION.activeVersionRef,
     devPreviewRef: null,
-    sourceCommit: '9b94149272d1b62c34f44dda3bde209e80b4ae22',
+    sourceCommit: PRODUCTION.functionsSourceCommit,
     transform: {
       ...observed.transform,
-      wasmSha256: '49248769ae4ce578af7c5e7fa77f8c230c8fd4f45b2d673c22cfed87ff946576',
+      wasmSha256: PRODUCTION_FUNCTIONS.transform.wasmSha256,
     },
     validation: {
       ...observed.validation,
-      wasmSha256: '3193f60bbb29cdc473ce7ae73e88d1064ca7be2f03da2aade4e17ae1390366c6',
+      wasmSha256: PRODUCTION_FUNCTIONS.validation.wasmSha256,
     },
   } satisfies app.ExpectedFunctionBuild;
   const record = {
@@ -202,7 +202,7 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
       requests.push(x.operation);
       const value = () => ({
         owner: { id: 'gid://shopify/Shop/123' },
-        namespace: `app--${binding.appId}`,
+        namespace: `app--${PRODUCTION.app.appId}`,
         key: 'insignia_public_config_v2',
         type: 'json',
         value: publicValue,
@@ -256,6 +256,7 @@ export async function fixture({ initial = clockStart, shop = 'insignia-rewrite-d
     core,
     identity,
     runtimeIdentity: acceptedRuntimeIdentity,
+    releaseProfile: PRODUCTION.name,
     signer,
     bindProvider: () => ({
       admin: createPublicationAdminAdapter({ transport }),

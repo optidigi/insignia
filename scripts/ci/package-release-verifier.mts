@@ -59,9 +59,6 @@ export async function packageVerifier({
     'scripts/release/paths.mts',
     'scripts/release/private-pipe.mts',
   ]);
-  for (const directory of ['deployment/m8-journey', 'deployment/m5-runtime'])
-    for (const name of await readdir(join(root, directory)))
-      if (name.endsWith('.json')) sources.add(`${directory}/${name}`);
   for (const path of sources) {
     await mkdir(dirname(join(output, path)), { recursive: true, mode: 0o700 });
     await copyFile(join(root, path), join(output, path));

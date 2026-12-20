@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { build } from 'esbuild';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import { handleAdminRequest } from '../../src/server/admin/http.ts';
 import { adminActor, adminServices } from './support/fixtures.mts';
 
@@ -73,6 +74,7 @@ test('production composition and HTTP preserve 401 while real SDK diagnostics ex
     const services = createProductionAdminServices({
       DATABASE_URL: 'postgresql://synthetic-unused', SHOPIFY_CLIENT_ID: 'synthetic-client',
       SHOPIFY_CLIENT_SECRET: 'synthetic-current-secret', APP_URL: 'https://app.example',
+      INSIGNIA_RELEASE_PROFILE: ${JSON.stringify(PRODUCTION.name)},
     }, { query: async () => { assert.fail('early rejection attempted database access'); } });
     function token(overrides = {}, signingSecret = 'synthetic-current-secret') {
       const now = Math.floor(Date.now() / 1000);
