@@ -7,15 +7,14 @@ import { createAdminTranslator, type AdminMessageKey } from '@insignia/ui-locali
 interface Props {
   titleKey: Extract<AdminMessageKey, `admin-shell:titles.${string}`>;
   apiKey?: string;
-  ready?: boolean;
 }
-const { titleKey, apiKey, ready = false } = Astro.props;
+const { titleKey, apiKey } = Astro.props;
 const requestedLocale = Astro.url.searchParams.get('locale');
 const localization = createAdminTranslator(requestedLocale);
 const { t } = localization;
 ---
 <!doctype html>
-<html lang={localization.lang} dir={localization.dir} data-admin-requested-locale={localization.canonicalRequestedLocale ?? undefined} data-admin-locale-ready={ready ? 'true' : 'false'} data-admin-title-key={titleKey} data-admin-ready={ready ? 'true' : 'false'} data-admin-content-ready={ready ? 'true' : undefined}>
+<html lang={localization.lang} dir={localization.dir} data-admin-requested-locale={localization.canonicalRequestedLocale ?? undefined} data-admin-locale-ready="false" data-admin-title-key={titleKey} data-admin-ready="false">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -32,18 +31,18 @@ const { t } = localization;
       import { installAdminNavigation } from '../shared/admin-navigation';
       import { installAdminLocalization } from '../shared/admin-i18n';
       installAdminLocalization(document);
-      if (document.documentElement.dataset.adminReady !== 'true') installAdminNavigation();
+      installAdminNavigation();
     </script>
     <script is:inline async src="https://cdn.shopify.com/shopifycloud/polaris-2.0.js"></script>
   </head>
   <body>
     {apiKey && <AdminNavigation locale={localization.canonicalRequestedLocale} />}
-    {!ready && <div id="admin-route-skeleton" aria-hidden={localization.canonicalRequestedLocale ? undefined : 'true'}>
+    <div id="admin-route-skeleton" aria-hidden={localization.canonicalRequestedLocale ? undefined : 'true'}>
       <AdminPageSkeleton pathname={Astro.url.pathname} search={Astro.url.searchParams.has('section') ? '?section' : ''} locale={localization.canonicalRequestedLocale} client:polaris />
-    </div>}
-    {!ready && <div id="admin-route-failure" hidden>
+    </div>
+    <div id="admin-route-failure" hidden>
       <s-banner tone="critical" heading={t('admin-shell:failure.heading')} data-admin-failure-heading><span data-admin-failure-body>{t('admin-shell:failure.body')}</span></s-banner>
-    </div>}
-    <div id="admin-route-content" inert={!ready}><slot /></div>
+    </div>
+    <div id="admin-route-content" inert><slot /></div>
   </body>
 </html>

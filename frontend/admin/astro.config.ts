@@ -21,11 +21,9 @@ export default defineConfig({
     },
   ],
   server: { host: '127.0.0.1' },
-  // Keep compiled page scripts external so the strict script-src policy remains valid.
   vite: {
     // These transitive runtime dependencies otherwise become bare imports
     // in dist, where pnpm's isolated installation cannot resolve them.
     ssr: { noExternal: ['cookie', 'picomatch', 'send', 'zod', 'semver', '@noble/curves'] },
-    build: { assetsInlineLimit: (filePath) => (filePath.endsWith('.js') ? false : undefined) },
   },
 });

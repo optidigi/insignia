@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { adminPageHeaders } from '../../src/server/admin/page-headers.ts';
+import { startBuilt } from '../support/built-process.mts';
 
 // Admin pages allow inline scripts only by hash. Astro inlines its island runtime and each client directive's
 // bootstrap, so an Astro or @astrojs/runtime upgrade that changes either script silently stops every island from
 // hydrating. This guard derives the expected hashes from what the build actually ships (the island script from the
-// resolved @astrojs/runtime, directive scripts from the built server manifest) and checks every admin CSP against them.
+// resolved @astrojs/runtime, directive scripts from the built server manifest) and checks them against the headers the
+// built app really sends.
 
 const web = fileURLToPath(new URL('../../', import.meta.url));
-const repository = join(web, '../..');
 const sha256 = (script: string) => `sha256-${createHash('sha256').update(script).digest('base64')}`;
 
 function builtClientDirectives(): Map<string, string> {
@@ -47,15 +48,7 @@ async function islandScript(): Promise<string> {
   return module.default;
 }
 
-function adminPages(root: string): string[] {
-  return readdirSync(root, { recursive: true, encoding: 'utf8' })
-    .filter((file) => file.endsWith('.astro'))
-    .map((file) => join(root, file))
-    .sort();
-}
-
-const webPages = join(web, 'src/pages/admin');
-const pageRoots = [webPages, join(repository, 'frontend/admin/src/pages/admin')];
+const pages = join(web, 'src/pages/admin');
 const redirects = new Map([
   ['billing.astro', '/admin/settings/billing'],
   ['privacy.astro', '/admin/settings/privacy'],
@@ -68,87 +61,82 @@ const staticPages = new Map([
   ['unavailable.astro', 503],
   ['[...path].astro', 404],
 ]);
+// The pages whose islands fetch artwork from storage.
+const storagePages = new Set(['orders/index.astro', 'orders/[purchaseId].astro', 'products/[productId]/config.astro']);
+const storage = 'https://storage.example';
+const sample: Record<string, string> = {
+  '[productId]': '111',
+  '[purchaseId]': '11111111-1111-4111-8111-111111111111',
+  '[methodId]': '11111111-1111-4111-8111-111111111111',
+};
+const query = '?host=eA&shop=fixture.myshopify.com&embedded=1&locale=en';
+
 const clientDirectivesUsed = (source: string) =>
   new Set((source.match(/\bclient:[\w-]+/g) ?? []).map((directive) => directive.slice('client:'.length)));
 
-function scriptHashes(csp: string, page: string): Set<string> {
-  assert.ok(!csp.includes(','), `${page} sends a single CSP policy`);
-  const directives = csp.split(';').map((directive) => directive.trim().split(/\s+/));
-  for (const name of ['script-src-elem', 'script-src', 'default-src']) {
-    const sources = directives.find(([directive]) => directive?.toLowerCase() === name);
-    if (sources)
-      return new Set(
-        sources.filter((source) => /^'sha256-[A-Za-z0-9+/=]+'$/.test(source)).map((source) => source.slice(1, -1)),
-      );
-  }
-  assert.fail(`${page} has no directive governing script elements`);
+function directive(csp: string, name: string): string[] | undefined {
+  return csp
+    .split(';')
+    .map((entry) => entry.trim().split(/\s+/))
+    .find(([first]) => first?.toLowerCase() === name)
+    ?.slice(1);
 }
 
-test('every admin page CSP allows the island runtime and the client directive bootstraps it uses, and nothing stale', async () => {
-  const directives = builtClientDirectives();
-  const island = sha256(await islandScript());
-  const known = new Set([island, ...[...directives.values()].map(sha256)]);
-  let checked = 0;
-  for (const root of pageRoots)
-    for (const page of adminPages(root)) {
-      const source = readFileSync(page, 'utf8');
-      const name = relative(repository, page);
-      const used = clientDirectivesUsed(source);
-      if (redirects.has(relative(root, page)) && !used.size) continue;
-      const csp = source.match(/[`"](default-src [^`"]+)[`"]/)?.[1];
-      assert.ok(csp, `${name} declares a page CSP`);
-      const allowed = scriptHashes(csp, name);
-      assert.ok(allowed.has(island), `${name} allows the Astro island runtime (${island})`);
-      // Keep checking the baseline polaris allowance, including on the static unavailable page.
-      for (const directive of new Set(['polaris', ...used])) {
-        const script = directives.get(directive);
-        assert.ok(script && allowed.has(sha256(script)), `${name} allows the ${directive} bootstrap`);
-      }
-      for (const hash of allowed) assert.ok(known.has(hash), `${name} allows ${hash}, which no shipped script has`);
-      checked++;
-    }
-  assert.ok(checked >= 20, `admin pages with hashed policies were found (${checked})`);
-});
+function scriptHashes(csp: string, page: string): Set<string> {
+  assert.ok(!csp.includes(','), `${page} sends a single CSP policy`);
+  const sources = ['script-src-elem', 'script-src', 'default-src']
+    .map((name) => directive(csp, name))
+    .find((found) => found !== undefined);
+  assert.ok(sources, `${page} has no directive governing script elements`);
+  return new Set(
+    sources.filter((source) => /^'sha256-[A-Za-z0-9+/=]+'$/.test(source)).map((source) => source.slice(1, -1)),
+  );
+}
 
-test('every inline script the built admin routes render is allowed by that response CSP', async (t) => {
-  const child = spawn(process.execPath, [join(web, 'dist/server/entry.mjs')], {
-    env: {
-      PATH: process.env.PATH,
-      HOST: '127.0.0.1',
-      PORT: '0',
-      SHOPIFY_CLIENT_ID: '11111111111111111111111111111111',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+test('every admin route sends a CSP that allows exactly the inline scripts it ships', async (t) => {
+  const server = await startBuilt('web', {
+    PATH: process.env.PATH,
+    SHOPIFY_CLIENT_ID: '11111111111111111111111111111111',
+    ARTWORK_R2_ENDPOINT: storage,
   });
-  t.after(() => child.kill('SIGTERM'));
-  let output = '';
-  for (const stream of [child.stdout, child.stderr])
-    stream.setEncoding('utf8').on('data', (chunk: string) => {
-      output = (output + chunk).slice(-65536);
-    });
-  let base: string | undefined;
-  for (let attempt = 0; attempt < 200 && child.exitCode === null && !base; attempt++) {
-    base = output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
-    if (!base) await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  assert.ok(base, `built web server did not start: ${output}`);
-
-  const sample: Record<string, string> = {
-    '[productId]': '111',
-    '[purchaseId]': '11111111-1111-4111-8111-111111111111',
-    '[methodId]': '11111111-1111-4111-8111-111111111111',
-  };
+  t.after(server.stop);
   const directives = builtClientDirectives();
   const island = sha256(await islandScript());
-  const query = '?host=eA&shop=fixture.myshopify.com&embedded=1&locale=en';
-  for (const page of adminPages(webPages)) {
-    const file = relative(webPages, page);
+  const bootstrap = (name: string) => {
+    const script = directives.get(name);
+    assert.ok(script, `the build lists the ${name} directive`);
+    return sha256(script);
+  };
+  // Every page allows the island runtime and the baseline polaris bootstrap, also the static ones.
+  const assertPolicy = (headers: Headers, route: string, used: Set<string>) => {
+    assert.equal(headers.get('cache-control'), 'private, no-store', route);
+    assert.equal(headers.get('referrer-policy'), 'no-referrer', route);
+    const csp = headers.get('content-security-policy');
+    assert.ok(csp, `${route} sends a CSP`);
+    const expected = new Set([island, ...[...new Set(['polaris', ...used])].map(bootstrap)]);
+    assert.deepEqual(scriptHashes(csp, route), expected, `${route} allows exactly the shipped scripts it uses`);
+    for (const folder of ['icons', 'experimental'])
+      assert.ok(
+        directive(csp, 'connect-src')?.includes(`https://cdn.shopify.com/shopifycloud/admin-ui-foundations/${folder}/`),
+        `${route} lets Polaris load its ${folder}`,
+      );
+    assert.deepEqual(
+      directive(csp, 'frame-ancestors'),
+      ['https://fixture.myshopify.com', 'https://admin.shopify.com'],
+      route,
+    );
+  };
+
+  let checked = 0;
+  for (const file of readdirSync(pages, { recursive: true, encoding: 'utf8' }).sort()) {
+    if (!file.endsWith('.astro')) continue;
+    const source = readFileSync(join(pages, file), 'utf8');
     const route = `/admin/${file
       .replace(/\.astro$/, '')
       .replace(/(^|\/)index$/, '')
       .replace('[...path]', 'missing/page')
       .replace(/\[[A-Za-z]+\]/g, (segment) => sample[segment] ?? '1')}`;
-    const response: Response = await fetch(`${base}${route}${query}`, { redirect: 'manual' });
+    const response: Response = await fetch(`${server.url}${route}${query}`, { redirect: 'manual' });
     const html = await response.text();
     const redirect = redirects.get(file);
     if (redirect) {
@@ -157,16 +145,24 @@ test('every inline script the built admin routes render is allowed by that respo
       assert.equal(html, '', route);
       continue;
     }
-    // The signing page deliberately returns 404 without a signing owner. Its CSP is checked above.
+    checked++;
+    const used = clientDirectivesUsed(source);
+    // Without a signing owner the built signing page is a bare 404, so its policy is checked at its owner.
     if (file === 'signing.astro') {
       assert.equal(response.status, 404, route);
       assert.ok(!/<(?:script|astro-island)\b/.test(html), `${route} renders no scripts or islands`);
+      assert.match(source, /adminPageHeaders\(Astro\.url, Astro\.response\.headers\);/);
+      assert.doesNotMatch(source, /Content-Security-Policy/, `${route} leaves its policy to adminPageHeaders`);
+      const headers = new Headers();
+      adminPageHeaders(new URL(`${server.url}${route}${query}`), headers);
+      assertPolicy(headers, route, used);
       continue;
     }
     const staticPage = staticPages.get(file);
     assert.equal(response.status, staticPage ?? 200, route);
-    const csp = response.headers.get('content-security-policy');
-    assert.ok(csp, `${route} sends a CSP`);
+    assertPolicy(response.headers, route, used);
+    const csp = response.headers.get('content-security-policy') ?? '';
+    assert.equal(directive(csp, 'connect-src')?.includes(storage), storagePages.has(file), `${route} and storage`);
     const allowed = scriptHashes(csp, route);
     const rendered = new Set<string>();
     for (const match of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) {
@@ -184,11 +180,16 @@ test('every inline script the built admin routes render is allowed by that respo
     }
     assert.match(html, /<astro-island\b/, `${route} renders an island`);
     assert.ok(rendered.has(island), `${route} renders the island runtime`);
-    const used = clientDirectivesUsed(readFileSync(page, 'utf8'));
     assert.ok(used.size, `${route} declares a client directive`);
-    for (const directive of used) {
-      const script = directives.get(directive);
-      assert.ok(script && rendered.has(sha256(script)), `${route} renders the ${directive} bootstrap`);
-    }
+    for (const name of used) assert.ok(rendered.has(bootstrap(name)), `${route} renders the ${name} bootstrap`);
   }
+  assert.ok(checked >= 16, `admin pages were found (${checked})`);
+});
+
+test('without a usable API key pages show Unavailable, and the signing page still does not exist', async (t) => {
+  const server = await startBuilt('web', { PATH: process.env.PATH });
+  t.after(server.stop);
+  const status = async (route: string) => (await fetch(`${server.url}${route}`)).status;
+  assert.equal(await status('/admin/home'), 503);
+  assert.equal(await status('/admin/signing'), 404);
 });

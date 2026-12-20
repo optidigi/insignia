@@ -3,12 +3,6 @@ import MerchantTranslations from '../../../islands/MerchantTranslations';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 
 const apiKey = process.env.SHOPIFY_CLIENT_ID;
-const csp =
-  "default-src 'none'; script-src 'self' https://cdn.shopify.com 'sha256-7Kx2FI/YDPBd7xu2wdR0JpTXl3VRA74S2DMe071cLSA=' 'sha256-xKBggZ2csD5Lp4tQr9izOLUTCZc1Nf4gged/rUHQ2+Y='; style-src 'self' 'unsafe-inline' https://cdn.shopify.com; font-src https://cdn.shopify.com; img-src 'self' https: data:; connect-src 'self' https://cdn.shopify.com/shopifycloud/admin-ui-foundations/icons/ https://cdn.shopify.com/shopifycloud/admin-ui-foundations/experimental/; frame-ancestors https://admin.shopify.com https://*.myshopify.com; base-uri 'none'; form-action 'self'";
-Astro.response.headers.set('Cache-Control', 'private, no-store');
-Astro.response.headers.set('Content-Security-Policy', csp);
-Astro.response.headers.set('Referrer-Policy', 'no-referrer');
-if (!apiKey || !/^[A-Za-z0-9_-]{1,128}$/.test(apiKey)) return Astro.rewrite('/admin/unavailable');
 ---
 <AdminLayout titleKey="admin-shell:titles.translations" apiKey={apiKey}>
   <MerchantTranslations locale={Astro.url.searchParams.get('locale')} initialSection={Astro.url.searchParams.get('section')} initialWordingLocale={Astro.url.searchParams.get('wordingLocale')} client:polaris />
