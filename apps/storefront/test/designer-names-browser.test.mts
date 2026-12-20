@@ -359,6 +359,8 @@ for (const [locale, names] of Object.entries(quantityNames))
       await input.fill('2.5');
       await frame.locator('.panel-footer .primary-button').click();
       await clean(1);
+      // The summary takes focus a frame after the refused click; text typed before that would be lost.
+      await frame.locator('.validation-summary:focus').waitFor();
       await input.fill('3');
       await frame.locator('.panel-footer .primary-button').click();
       await clean(2);
