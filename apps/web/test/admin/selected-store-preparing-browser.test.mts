@@ -5,10 +5,14 @@ import { editName, fixture, hostSave } from './support/selected-browser.mts';
 
 // Built selected UI + real Polaris: a new store's Function wait (spec §6.2) is said before any publish.
 // As shown: rounded up to a whole minute.
-const time = (at: Date) =>
-  new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
-    Math.ceil(at.getTime() / 60_000) * 60_000,
-  );
+const time = (at: Date) => {
+  const shown = Math.ceil(at.getTime() / 60_000) * 60_000;
+  const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' })
+    .formatToParts(shown)
+    .find((part) => part.type === 'timeZoneName')?.value;
+  return `${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(shown)} ${zone}`;
+};
+const publishButton = (page: Page) => page.locator('s-button[slot="primary-action"]').filter({ hasText: /^Publish$/ });
 
 test('the editor says when a new store can publish as soon as it opens, before any publish', {
   timeout: 30000,
@@ -23,6 +27,9 @@ test('the editor says when a new store can publish as soon as it opens, before a
     `Your store is still being set up for product customization. You can publish from ${time(readyAt)}.`,
   );
   assert.equal(await f.page.getByText(/nothing was published/).count(), 0);
+  // A publish now would be refused, so Publish waits beside the notice (T1-2).
+  await editName(f.page, 'Edited while preparing');
+  assert.equal(await publishButton(f.page).evaluate((button) => button.hasAttribute('disabled')), true);
 });
 
 test('the editor shows no setup notice once the wait has passed or when the store is ready', {
@@ -132,8 +139,11 @@ test('a publish refused while the store is set up brings its one explanation int
   timeout: 45000,
 }, async (t) => {
   const readyAt = new Date(Date.now() + 20 * 60_000);
-  const f = await fixture(t, { storePreparingUntil: readyAt.toISOString(), shopifyModal: true });
-  await f.page.setViewportSize(short);
+  // The editor does not know the wait yet (a restart forgets it, spec §6.2), so Publish is enabled and refused.
+  const f = await fixture(t, { shopifyModal: true });
+  // Without the wait's notice above the editor the page is shorter, so the frame is too.
+  const shorter = { width: 1280, height: 360 };
+  await f.page.setViewportSize(shorter);
   let publishes = 0;
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'POST' || route.request().postDataJSON().action !== 'publish')
@@ -159,14 +169,11 @@ test('a publish refused while the store is set up brings its one explanation int
     await f.page.getByRole('textbox', { name: /^Placement name/ }).focus();
     await scrollDown(f.page);
     assert.equal(await f.page.evaluate((selector) => document.activeElement?.matches(selector), refusalNotice), false);
-    await f.page
-      .locator('s-button[slot="primary-action"]')
-      .filter({ hasText: /^Publish$/ })
-      .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+    await publishButton(f.page).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
     const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
     await modal.getByRole('button', { name: 'Publish', exact: true }).click();
     await modal.waitFor({ state: 'hidden' });
-    await refusalShown(f.page, short.height);
+    await refusalShown(f.page, shorter.height);
     assert.equal(publishes, attempt);
     assert.equal((await f.page.locator(refusalNotice).innerText()).trim(), text, `attempt ${attempt}`);
     assert.equal(
@@ -205,7 +212,7 @@ test('a save refused from the save bar brings its explanation into view and focu
   await refusalShown(f.page, short.height);
   assert.match(
     await f.page.locator(refusalNotice).innerText(),
-    /This change can’t be saved: Placement uses a method that is not allowed/,
+    /Insignia couldn’t accept this change\. Reload the page and try again\./,
   );
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'Refused save');
 });

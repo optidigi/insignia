@@ -1,12 +1,13 @@
 {
   "freeProduct": {
     "choose": "Elegir producto para Free",
-    "explanation": "En Free, solo el producto seleccionado admite nuevas personalizaciones. Los pedidos existentes y los carritos válidos conservan sus condiciones.",
+    "explanation": "Free incluye un solo producto personalizable publicado: el que elijas aquí. Los pedidos existentes y los carritos válidos conservan sus condiciones.",
     "confirm": "Usar este producto",
     "saved": "Producto de Free seleccionado.",
     "failed": "No se pudo seleccionar el producto de Free. Comprueba el plan e inténtalo de nuevo.",
     "ownerRequired": "Solo el propietario de la tienda puede elegir el producto de Free.",
-    "deleted": "El producto que elegiste para Free se eliminó en Shopify. Elige otro producto."
+    "deleted": "El producto que elegiste para Free se eliminó en Shopify. Elige otro producto.",
+    "badge": "Producto de Free"
   },
   "pageTitle": "Productos",
   "actions": {
@@ -51,7 +52,8 @@
     "archived": "Shopify: Archivado",
     "draft": "Shopify: Borrador",
     "unlisted": "Shopify: No listado",
-    "unknown": "Shopify: Estado desconocido"
+    "unknown": "Shopify: Estado desconocido",
+    "hidden": "No visible para los clientes en Shopify"
   },
   "results": {
     "shown_one": "Se muestra {{formattedCount}} producto en esta página.",

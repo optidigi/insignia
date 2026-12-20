@@ -138,5 +138,11 @@
   "hostBack": "Back to {{destination}}",
   "errors": {
     "shopifyBusy": "Shopify is busy right now, so nothing was changed. Wait a few seconds and try again."
+  },
+  "help": {
+    "heading": "Help",
+    "contactSupport": "Contact support",
+    "privacy": "Privacy policy",
+    "terms": "Terms"
   }
 }

@@ -85,7 +85,8 @@
     "standardRate_one": "{{amount}} cada {{count}} día",
     "standardRate_other": "{{amount}} cada {{count}} días",
     "standardPlanName": "Insignia Estándar",
-    "standardRate_many": "{{amount}} cada {{count}} días"
+    "standardRate_many": "{{amount}} cada {{count}} días",
+    "freePrice": "Gratis"
   },
   "merchantPermissions": {
     "appPermissions": "Permisos de la aplicación",

@@ -893,7 +893,7 @@
     "placementSettings": "Ajustes de la zona de diseño",
     "selectedItemActions": "Acciones del elemento seleccionado",
     "placementName": "Nombre de la zona de diseño",
-    "shownToCustomersWhenChoosingAPlacement": "Se muestra a los clientes al elegir una zona de diseño.",
+    "shownToCustomersWhenChoosingAPlacement": "Los clientes ven este nombre tal como está escrito al elegir una zona de diseño.",
     "artworkArea": "Área del diseño",
     "setsTheMaximumArtworkSizeAndStartingPosition": "Define el tamaño máximo del diseño y su posición inicial.",
     "allowCustomersToMoveArtwork": "Permitir que los clientes muevan el diseño",
@@ -913,7 +913,7 @@
     "allowOrdersWithoutArtwork": "Permitir pedidos sin diseño",
     "removePlacement": "Eliminar zona de diseño",
     "viewName": "Nombre de la vista",
-    "shownToCustomersForExampleFrontOrBack": "Se muestra a los clientes. Por ejemplo: Frente o parte posterior.",
+    "shownToCustomersForExampleFrontOrBack": "Los clientes ven este nombre tal como está escrito. Por ejemplo: Frente o parte posterior.",
     "removeView": "Eliminar vista",
     "publishPreview": "Publicar vista previa",
     "localPreviewOnlyShopifyIsnTUpdated": "Solo es una vista previa local. Shopify no se actualiza.",
@@ -927,7 +927,6 @@
     "destinationView": "Vista de destino",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Copia el área del diseño, los tamaños, las técnicas y los precios. Ajusta el área para que quepa en la imagen de destino.",
     "useAndNext": "Usar y continuar",
-    "measurementInvalid": "Elige dos puntos distintos dentro de la imagen e introduce una distancia mayor que cero.",
     "productSetup": "Configuración del producto",
     "products": "Productos",
     "productCouldNotBeLoaded": "No se pudo cargar el producto",
@@ -1165,7 +1164,8 @@
     "sameImageForGroupCount_many": "La misma imagen para {{formattedCount}} grupos",
     "defaultNames": {
       "placement": "Zona",
-      "size": "Tamaño"
+      "size": "Tamaño",
+      "view": "Vista"
     },
     "checkAppearanceOnView": "Comprueba {{appearanceName}} en {{viewName}}.",
     "selectedImage": "Seleccionada",
@@ -1203,7 +1203,7 @@
     "realHistoricalAppearanceReview": "Las fotos de variantes o las ubicaciones existentes deben revisarse con el catálogo completo de Shopify. La configuración guardada permanece sin cambios.",
     "configRejection": {
       "publicationAnchorConflict": "Contacta con soporte para corregir los campos de Insignia de este producto en Shopify antes de publicarlo.",
-      "generic": "No se puede guardar este cambio: {{reason}}",
+      "generic": "Insignia no ha podido aceptar este cambio. Recarga la página y vuelve a intentarlo. Si sigue ocurriendo, contacta con soporte en {{email}}.",
       "draftSchemaInvalid": {
         "view": "Una vista de esta configuración no es válida. Corrígelo y vuelve a guardar.",
         "placement": "Una posición de esta configuración no es válida. Corrígelo y vuelve a guardar.",
@@ -1217,7 +1217,7 @@
       "priceAmountInvalid": "Un precio tiene más decimales de los que permite la moneda de la tienda, o no es un número. Los precios nunca se redondean; corrige el precio y vuelve a guardar.",
       "leanPricingInvalid": "Cada precio debe ser un importe final por artículo y no puede ser negativo. Corrige el precio y vuelve a guardar.",
       "geometryInvalid": "Una posición no cabe en su vista, o hace referencia a una vista o variante que ya no existe. Ajusta el área y vuelve a guardar.",
-      "publicationIncomplete": "Esta configuración aún no está lista para publicarse: {{reason}}",
+      "publicationIncomplete": "Esta configuración aún no está lista para publicarse: {{problem}}",
       "planFeatureRequired": "Tu plan de Insignia no incluye todo lo que usa esta configuración. Revisa tu plan en Facturación y vuelve a publicar.",
       "logoLaterPlanRequired": "Los pedidos sin diseño requieren Insignia Pro. Desactiva «Permitir pedidos sin diseño» para este producto o cámbiate a Insignia Pro en Facturación y vuelve a publicar.",
       "freeProductTaken": "Free incluye un solo producto personalizable publicado, y ese lugar lo ocupa ahora «{{productName}}». Para publicar este producto, elígelo para Free o mejora tu plan en Facturación.",
@@ -1240,10 +1240,28 @@
       "methodLinksChanged": "Las técnicas vinculadas a este producto cambiaron después de crear este borrador. Recarga la página para revisarlas. Al recargar se descartan los cambios que no hayas guardado.",
       "productIdentityChanged": "Este borrador pertenece a otro producto. Recarga la página para abrir el borrador correcto. Al recargar se descartan los cambios que no hayas guardado.",
       "mediaUrlNotCanonical": "Una imagen de producto de este borrador está desactualizada. Recarga la página para actualizar las imágenes. Al recargar se descartan los cambios que no hayas guardado.",
-      "reloadAndDiscard": "Descartar cambios y recargar"
+      "reloadAndDiscard": "Descartar cambios y recargar",
+      "publicationIncompleteUnknown": "Esta configuración aún no está lista para publicarse. Revisa la configuración y vuelve a publicar. Si sigue ocurriendo, contacta con soporte en {{email}}."
     },
     "storePreparingNotice_one": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de la {{time}}.",
     "storePreparingNotice_many": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}.",
-    "storePreparingNotice_other": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}."
+    "storePreparingNotice_other": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}.",
+    "publicationProblems": {
+      "variantsUnavailable": "Este producto tiene más de 250 variantes, o Shopify no las devolvió todas. Solo se pueden personalizar productos con hasta 250 variantes.",
+      "variantsChanged": "Las opciones o variantes del producto han cambiado en Shopify. Recarga la página, revisa los grupos de fotos y vuelve a publicar.",
+      "mediaNotOwned": "Una vista usa una imagen que no es de este producto. Elige una de las imágenes del propio producto.",
+      "mediaChanged": "Una foto del producto que usa esta configuración se ha cambiado o eliminado en Shopify. Vuelve a elegir una foto y publica.",
+      "requiredMode": "La personalización debe ser obligatoria para este producto.",
+      "imageRequired": "Elige una imagen del producto para cada vista.",
+      "imageDimensionsChanged": "Una imagen del producto ha cambiado de tamaño en Shopify. Revisa la alineación del diseño y vuelve a calibrar la imagen.",
+      "calibrationStale": "Una imagen cambió después de calibrarse. Vuelve a calibrarla.",
+      "placementIncomplete": "Elige técnicas y añade tamaños de diseño para cada zona.",
+      "priceRequired": "Define un precio para cada técnica que uses.",
+      "setupIncomplete": "Añade al menos una vista, una zona y una técnica."
+    },
+    "defaultNamesNotice": "Los clientes ven los nombres de las vistas y zonas tal como están escritos. Estos aún tienen su nombre predeterminado: {{names}}. Puedes cambiarles el nombre antes de publicar.",
+    "productPhotoRemoved": "Una foto del producto que usa esta configuración se ha cambiado o eliminado en Shopify. Vuelve a elegir una foto y publica para actualizar lo que ven los clientes al personalizar.",
+    "measurementLengthInvalid": "Introduce una longitud mayor que 0.",
+    "measurementPointsInvalid": "Elige dos puntos distintos dentro de la imagen."
   }
 }

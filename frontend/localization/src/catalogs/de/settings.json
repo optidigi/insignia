@@ -84,7 +84,8 @@
     "needsAttention": "Abonnement erfordert Aufmerksamkeit",
     "standardRate_one": "{{amount}} pro {{count}} Tag",
     "standardRate_other": "{{amount}} pro {{count}} Tage",
-    "standardPlanName": "Insignia Standard"
+    "standardPlanName": "Insignia Standard",
+    "freePrice": "Kostenlos"
   },
   "merchantPermissions": {
     "appPermissions": "App-Berechtigungen",

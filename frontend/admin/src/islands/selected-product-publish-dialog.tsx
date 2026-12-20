@@ -1,5 +1,6 @@
 /** The product editor's publish review: what still needs attention, or what goes live. */
 import Dialog from '../methods/method-dialog.tsx';
+import { defaultNamesIn } from '../placement/placement-workflow-model.mts';
 import type { PlacementDialogState } from '../placement/placement-workflow-state.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { publicationIssueAction, publicationIssueText } from './selected-product-notices.ts';
@@ -47,6 +48,11 @@ export default function ProductPublishDialog({
       )
     : '';
   const placementCount = review.product.views.reduce((sum, item) => sum + item.placements.length, 0);
+  // Shoppers see view and placement names as written, so a name still at its default is worth a look (T2-6).
+  const defaultNames = defaultNamesIn(review.product, [
+    translateUi('editor:placementWorkflowPreview.defaultNames.view'),
+    translateUi('editor:placementWorkflowPreview.defaultNames.placement'),
+  ]);
   return (
     <Dialog
       heading={
@@ -102,6 +108,13 @@ export default function ProductPublishDialog({
                 </s-text>
               </div>
             </div>
+            {defaultNames.length > 0 && (
+              <s-banner tone="warning" data-default-names="">
+                {translateUi('editor:placementWorkflowPreview.defaultNamesNotice', {
+                  names: new Intl.ListFormat(formatLocale, { type: 'conjunction' }).format(defaultNames),
+                })}
+              </s-banner>
+            )}
             <s-paragraph>
               {translateUi(
                 published

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema, placementProductSchema, resolveVariantPhotoView } from '@insignia/contracts';
-import { selectedProductFromConfig } from '../../src/islands/selected-product-view.ts';
+import { productPhotoRemovedInShopify, selectedProductFromConfig } from '../../src/islands/selected-product-view.ts';
 import type { ConfigView } from '../../src/shared/admin-view.ts';
 
 const image = { id: 'image_1', url: 'https://cdn.shopify.com/front.jpg', width: 1000, height: 1000, alt: 'Front' };
@@ -381,4 +381,42 @@ test('a colour whose variants were deleted still loses its photo and asks for re
     { groupKey: '[["colour","Navy"]]', viewId: 'front', imageId: 'image_1' },
   ]);
   assert.equal(product.views[0]?.needsAlignmentReview, true);
+});
+
+test('T3b-2: a published Shopify photo that is no longer one of the product’s images in Shopify is noticed on open', () => {
+  const published = (product = saved): ConfigView => {
+    const value = view();
+    value.product.imagesTruncated = false;
+    value.config!.publishedSetup = { version: 'selected-product-setup-v1', product, methodBindings: {} };
+    return value;
+  };
+  assert.equal(productPhotoRemovedInShopify(published()), false, 'every photo the setup uses is still in Shopify');
+  const removed = published();
+  removed.product.images = [{ ...image, id: 'image_2', url: 'https://cdn.shopify.com/other.jpg' }];
+  assert.equal(productPhotoRemovedInShopify(removed), true);
+  const draftOnly = view();
+  draftOnly.product.imagesTruncated = false;
+  draftOnly.product.images = [{ ...image, id: 'image_2', url: 'https://cdn.shopify.com/other.jpg' }];
+  assert.equal(
+    productPhotoRemovedInShopify(draftOnly),
+    false,
+    'a photo only the unpublished draft uses is not claimed',
+  );
+  const truncated = published();
+  truncated.product.images = [{ ...image, id: 'image_2', url: 'https://cdn.shopify.com/other.jpg' }];
+  truncated.product.imagesTruncated = true;
+  assert.equal(productPhotoRemovedInShopify(truncated), false, 'an incomplete image list claims nothing');
+  const unknown = published();
+  delete unknown.product.images;
+  assert.equal(productPhotoRemovedInShopify(unknown), false, 'without a fresh image list nothing is claimed');
+  const upload = { ...image, id: 'upload_0f0f0f0f-0000-4000-8000-000000000000', url: 'insignia-upload://a' };
+  const uploadOnly = placementProductSchema.parse({
+    ...saved,
+    images: [upload],
+    views: [{ ...saved.views[0]!, imageUrl: upload.url }],
+    variantPhotos: undefined,
+  });
+  const uploaded = published(uploadOnly);
+  uploaded.product.images = [];
+  assert.equal(productPhotoRemovedInShopify(uploaded), false, 'Insignia uploads are never Shopify photos');
 });

@@ -234,9 +234,12 @@ test('a known length typed as 1.234,5 shows the measurement error and is not app
   const length = await startMeasuring(f.page);
   await typeInto(length, '1.234,5');
   await f.page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await f.page
-    .getByText('Choose two different points inside the image and enter a positive distance.', { exact: true })
-    .waitFor();
+  await f.page.getByText('Enter a length above 0.', { exact: true }).waitFor();
+  assert.equal(
+    await f.page.getByText('Choose two different points inside the image.', { exact: true }).count(),
+    0,
+    'the points are fine; only the length is named (T1-4)',
+  );
   assert.equal(await length.inputValue(), '1.234,5');
   assert.equal(f.mutations.length, 0);
 });

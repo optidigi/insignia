@@ -34,6 +34,10 @@ export interface AdminMessageTable {
   'admin-shell:errors.shopifyBusy': object;
   'admin-shell:failure.body': object;
   'admin-shell:failure.heading': object;
+  'admin-shell:help.contactSupport': object;
+  'admin-shell:help.heading': object;
+  'admin-shell:help.privacy': object;
+  'admin-shell:help.terms': object;
   'admin-shell:hostBack': { destination: string };
   'admin-shell:loading.billing': object;
   'admin-shell:loading.billingDetails': object;
@@ -846,7 +850,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.freeProductNotChosen': object;
   'editor:placementWorkflowPreview.configRejection.freeProductTaken': { productName: string };
   'editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed': object;
-  'editor:placementWorkflowPreview.configRejection.generic': { reason: string };
+  'editor:placementWorkflowPreview.configRejection.generic': { email: string };
   'editor:placementWorkflowPreview.configRejection.geometryInvalid': object;
   'editor:placementWorkflowPreview.configRejection.installationChanged': object;
   'editor:placementWorkflowPreview.configRejection.leanPricingInvalid': object;
@@ -858,7 +862,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.priceAmountInvalid': object;
   'editor:placementWorkflowPreview.configRejection.productIdentityChanged': object;
   'editor:placementWorkflowPreview.configRejection.publicationAnchorConflict': object;
-  'editor:placementWorkflowPreview.configRejection.publicationIncomplete': { reason: string };
+  'editor:placementWorkflowPreview.configRejection.publicationIncomplete': { problem: string };
+  'editor:placementWorkflowPreview.configRejection.publicationIncompleteUnknown': { email: string };
   'editor:placementWorkflowPreview.configRejection.publicationUnavailable': object;
   'editor:placementWorkflowPreview.configRejection.reloadAndDiscard': object;
   'editor:placementWorkflowPreview.configRejection.shopCurrencyChanged': object;
@@ -895,6 +900,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.decorationSizes': object;
   'editor:placementWorkflowPreview.defaultNames.placement': object;
   'editor:placementWorkflowPreview.defaultNames.size': object;
+  'editor:placementWorkflowPreview.defaultNames.view': object;
+  'editor:placementWorkflowPreview.defaultNamesNotice': { names: string };
   'editor:placementWorkflowPreview.destinationView': object;
   'editor:placementWorkflowPreview.discardChanges': object;
   'editor:placementWorkflowPreview.discardChanges2': object;
@@ -952,7 +959,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.maxArtworkSizeGuidance': object;
   'editor:placementWorkflowPreview.measureImage': object;
   'editor:placementWorkflowPreview.measurementExplanation': { distance: string; imageName: string };
-  'editor:placementWorkflowPreview.measurementInvalid': object;
+  'editor:placementWorkflowPreview.measurementLengthInvalid': object;
+  'editor:placementWorkflowPreview.measurementPointsInvalid': object;
   'editor:placementWorkflowPreview.moreActions': object;
   'editor:placementWorkflowPreview.moreActionsFor': { itemName: string };
   'editor:placementWorkflowPreview.moreActionsForSelectedPlacement': object;
@@ -1022,6 +1030,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.pricesPerItemAtPlacement': object;
   'editor:placementWorkflowPreview.priceUnavailable': object;
   'editor:placementWorkflowPreview.productCouldNotBeLoaded': object;
+  'editor:placementWorkflowPreview.productPhotoRemoved': object;
   'editor:placementWorkflowPreview.products': object;
   'editor:placementWorkflowPreview.productSetup': object;
   'editor:placementWorkflowPreview.publicationAbandonedRestored': object;
@@ -1047,6 +1056,17 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publicationActions.reviewView': object;
   'editor:placementWorkflowPreview.publicationActions.setMovementArea': object;
   'editor:placementWorkflowPreview.publicationHoldNeedsSupport': object;
+  'editor:placementWorkflowPreview.publicationProblems.calibrationStale': object;
+  'editor:placementWorkflowPreview.publicationProblems.imageDimensionsChanged': object;
+  'editor:placementWorkflowPreview.publicationProblems.imageRequired': object;
+  'editor:placementWorkflowPreview.publicationProblems.mediaChanged': object;
+  'editor:placementWorkflowPreview.publicationProblems.mediaNotOwned': object;
+  'editor:placementWorkflowPreview.publicationProblems.placementIncomplete': object;
+  'editor:placementWorkflowPreview.publicationProblems.priceRequired': object;
+  'editor:placementWorkflowPreview.publicationProblems.requiredMode': object;
+  'editor:placementWorkflowPreview.publicationProblems.setupIncomplete': object;
+  'editor:placementWorkflowPreview.publicationProblems.variantsChanged': object;
+  'editor:placementWorkflowPreview.publicationProblems.variantsUnavailable': object;
   'editor:placementWorkflowPreview.publicationStopped': object;
   'editor:placementWorkflowPreview.publicationStoppedContinue': object;
   'editor:placementWorkflowPreview.publish': object;
@@ -1412,7 +1432,6 @@ export interface AdminMessageTable {
   'exports:productionSheet.pageSelectLabel': object;
   'exports:productionSheet.pdf.artworkNeeded': object;
   'exports:productionSheet.pdf.artworkReference': { formattedNumber: string };
-  'exports:productionSheet.pdf.configuredSize': { height: string; width: string };
   'exports:productionSheet.pdf.continuedSection': { section: string };
   'exports:productionSheet.pdf.customizedItem': object;
   'exports:productionSheet.pdf.decorationInstructions': object;
@@ -1431,6 +1450,7 @@ export interface AdminMessageTable {
   'exports:productionSheet.pdf.missingArtwork': object;
   'exports:productionSheet.pdf.physicalSizeUnconfigured': object;
   'exports:productionSheet.pdf.placementFallback': { formattedNumber: string };
+  'exports:productionSheet.pdf.printArea': { height: string; width: string };
   'exports:productionSheet.pdf.quantity': object;
   'exports:productionSheet.pdf.sizeUnavailable': object;
   'exports:productionSheet.pdf.variantUnavailable': object;
@@ -2052,6 +2072,7 @@ export interface AdminMessageTable {
   'products:filter.editConfiguration': object;
   'products:filter.onThisPage': { configuration: string };
   'products:filter.products': object;
+  'products:freeProduct.badge': object;
   'products:freeProduct.choose': object;
   'products:freeProduct.confirm': object;
   'products:freeProduct.deleted': object;
@@ -2066,6 +2087,7 @@ export interface AdminMessageTable {
   'products:shopifyStatus.active': object;
   'products:shopifyStatus.archived': object;
   'products:shopifyStatus.draft': object;
+  'products:shopifyStatus.hidden': object;
   'products:shopifyStatus.unknown': object;
   'products:shopifyStatus.unlisted': object;
   'products:summary.methods': object;
@@ -2121,6 +2143,7 @@ export interface AdminMessageTable {
   'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds': object;
   'settings:merchantBilling.currentBillingPeriod': object;
   'settings:merchantBilling.developmentTerms': object;
+  'settings:merchantBilling.freePrice': object;
   'settings:merchantBilling.managePlan': object;
   'settings:merchantBilling.needsAttention': object;
   'settings:merchantBilling.newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain': object;

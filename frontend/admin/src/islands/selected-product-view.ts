@@ -54,6 +54,26 @@ function eachPhotoOnce(product: PlacementProduct, referenced: ReadonlySet<string
   };
 }
 
+/**
+ * A Shopify photo the published setup shows (a view's image or an appearance photo) is no longer one of the
+ * product's images in Shopify (spec §15: removing media keeps published references, so shoppers still see it until
+ * a new publish). Insignia uploads are never Shopify photos. Without a complete fresh image list nothing is claimed:
+ * a product with more photos than one read returns could otherwise look as if a photo was removed.
+ */
+export function productPhotoRemovedInShopify(view: ConfigView): boolean {
+  const current = view.product.images;
+  if (!current || view.product.imagesTruncated !== false) return false;
+  const setup = view.config?.publishedSetup?.product;
+  if (!setup) return false;
+  const byUrl = new Map(setup.images.map((image) => [image.url, image.id]));
+  const used = [
+    ...setup.views.map((item) => byUrl.get(item.imageUrl)),
+    ...(setup.variantPhotos?.assignments.map((assignment) => assignment.imageId) ?? []),
+  ];
+  const inShopify = new Set(current.map((image) => image.id));
+  return used.some((id) => !!id && !id.startsWith('upload_') && !inShopify.has(id));
+}
+
 /** Project real persisted authoring state. Legacy copied values remain product-owned, never inferred inherited. */
 export function selectedProductFromConfig(view: ConfigView): PlacementProduct {
   return eachPhotoOnce(projectConfig(view), geometryPhotos(view));

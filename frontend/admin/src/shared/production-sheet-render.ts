@@ -586,7 +586,7 @@ export async function renderProductionSheet(
           },
           {
             value: physical
-              ? localization.t('exports:productionSheet.pdf.configuredSize', {
+              ? localization.t('exports:productionSheet.pdf.printArea', {
                   width: formatProductionMillimetres(physical.width, localization.formatLocale),
                   height: formatProductionMillimetres(physical.height, localization.formatLocale),
                 })

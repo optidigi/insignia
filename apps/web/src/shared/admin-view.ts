@@ -104,5 +104,6 @@ export type CommandOutcome =
       code: ConfigRejectionCode;
       noEffect?: true;
       message: string;
-      validationIssues?: { path: string; message: string }[];
+      /** `code`, `groupName` and `viewName` come with publication problems the admin translates. */
+      validationIssues?: { path: string; message: string; code?: string; groupName?: string; viewName?: string }[];
     };

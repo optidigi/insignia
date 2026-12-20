@@ -84,7 +84,8 @@
     "needsAttention": "Subscription needs attention",
     "standardRate_one": "{{amount}} per {{count}} day",
     "standardRate_other": "{{amount}} per {{count}} days",
-    "standardPlanName": "Insignia Standard"
+    "standardPlanName": "Insignia Standard",
+    "freePrice": "Free"
   },
   "merchantPermissions": {
     "appPermissions": "App permissions",

@@ -18,7 +18,7 @@ import {
   validateGeometryBridge,
 } from '@insignia/visualizer/geometry';
 import type { CatalogProduct } from '../shared/admin-view.js';
-import type { ConfigRejectionCode } from '../shared/config-rejection.ts';
+import type { ConfigRejectionCode, PublicationProblem, PublicationProblemCode } from '../shared/config-rejection.ts';
 
 export class SelectedSetupAuthorityError extends Error {}
 /** The session can still read but can no longer edit; thrown before any effect of the command. */
@@ -311,13 +311,16 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
 }
 
 /** Catalogue is freshly read through the current authenticated merchant actor, never supplied by the browser. */
-export function selectedPublicationProblems(draft: MerchantDraft, catalog?: CatalogProduct): string[] {
+export function selectedPublicationProblems(draft: MerchantDraft, catalog?: CatalogProduct): PublicationProblem[] {
   const setup = draft.selectedSetup;
   if (!setup) return [];
-  const problems: string[] = [];
+  const problems: PublicationProblem[] = [];
+  const add = (code: PublicationProblemCode, message: string, names?: { groupName: string; viewName: string }) => {
+    if (!problems.some((problem) => problem.message === message)) problems.push({ code, message, ...names });
+  };
   const product = setup.product;
-  if (catalog) problems.push(...selectedCatalogueProblems(product, catalog));
-  if (draft.mode !== 'required') problems.push('Required customization must be enabled.');
+  if (catalog) for (const [code, message] of selectedCatalogueProblems(product, catalog)) add(code, message);
+  if (draft.mode !== 'required') add('required-mode', 'Required customization must be enabled.');
   const placementCount = product.views.reduce((count, view) => count + view.placements.length, 0);
   const stepCount = product.views.reduce(
     (count, view) => count + view.placements.reduce((sum, placement) => sum + placement.sizes.length, 0),
@@ -329,17 +332,20 @@ export function selectedPublicationProblems(draft: MerchantDraft, catalog?: Cata
     stepCount > 64 ||
     (product.variantPhotos?.variants.length ?? 0) > 250
   )
-    problems.push(
+    add(
+      'capacity-exceeded',
       'This configuration exceeds the qualified customization capacity (32 placements, 32 methods, 64 sizes, 250 variants).',
     );
-  if (!product.views.length) problems.push('Add a product view.');
-  if (!product.views.some((view) => view.placements.length > 0)) problems.push('Add an artwork placement.');
+  if (!product.views.length) add('view-required', 'Add a product view.');
+  if (!product.views.some((view) => view.placements.length > 0)) add('placement-required', 'Add an artwork placement.');
   for (const group of getVariantPhotoGroups(product))
     for (const view of product.views) {
       const resolved = resolveVariantPhotoView(product, view.id, group.key);
-      if (resolved.status !== 'ready') problems.push(`Add an image for ${group.label} · ${view.name}.`);
+      const names = { groupName: group.label, viewName: view.name };
+      if (resolved.status !== 'ready')
+        add('variant-image-required', `Add an image for ${group.label} · ${view.name}.`, names);
       else if (resolved.needsAlignmentReview)
-        problems.push(`Review artwork alignment for ${group.label} · ${view.name}.`);
+        add('variant-alignment-review', `Review artwork alignment for ${group.label} · ${view.name}.`, names);
     }
   const configuredMethods = new Set(
     product.views.flatMap((view) => view.placements.flatMap((placement) => placement.methodIds)),
@@ -347,25 +353,25 @@ export function selectedPublicationProblems(draft: MerchantDraft, catalog?: Cata
   // A stored legacy `unassigned` review is resolved: every library Method is available on every product.
   for (const [localId, binding] of Object.entries(setup.methodBindings))
     if (configuredMethods.has(localId) && binding.review?.reason === 'deleted' && binding.review.decision === 'pending')
-      problems.push('Review the deleted method before publication.');
+      add('method-review-required', 'Review the deleted method before publication.');
   for (const view of product.views) {
     if (!view.imageUrl || !product.images.some((image) => image.url === view.imageUrl))
-      problems.push('Choose a product preview image for every view.');
+      add('image-required', 'Choose a product preview image for every view.');
     const source = product.images.find((image) => image.url === view.imageUrl);
     if (source && (view.imageWidth !== source.width || view.imageHeight !== source.height))
-      problems.push('Product preview image dimensions changed. Review alignment and calibration.');
-    if (view.needsAlignmentReview) problems.push('Review artwork alignment.');
+      add('image-dimensions-changed', 'Product preview image dimensions changed. Review alignment and calibration.');
+    if (view.needsAlignmentReview) add('alignment-review', 'Review artwork alignment.');
     if (
       view.calibration &&
       (view.calibration.imageUrl !== view.imageUrl ||
         view.calibration.imageWidth !== view.imageWidth ||
         view.calibration.imageHeight !== view.imageHeight)
     )
-      problems.push('Calibrate the selected image again.');
+      add('calibration-stale', 'Calibrate the selected image again.');
     for (const placement of view.placements) {
       if (!view.calibration || !calibratedDimensions(view.calibration, placement.rect))
-        problems.push('Calibrate the source image to define production dimensions.');
-      if (!placementIsComplete(placement)) problems.push('Configure methods and decoration sizes.');
+        add('calibration-required', 'Calibrate the source image to define production dimensions.');
+      if (!placementIsComplete(placement)) add('placement-incomplete', 'Configure methods and decoration sizes.');
       for (const methodId of placement.methodIds) {
         const method = product.methods.find((entry) => entry.id === methodId);
         if (
@@ -374,20 +380,27 @@ export function selectedPublicationProblems(draft: MerchantDraft, catalog?: Cata
             (size) => (method.pricing === 'fixed' ? method.amount : (size.prices[methodId] ?? '')) !== '',
           )
         )
-          problems.push('Set an available price for every configured method.');
+          add('price-required', 'Set an available price for every configured method.');
       }
       if (placement.customPlacementAllowed && !placement.movementRect)
-        problems.push('Set the permitted artwork movement area.');
+        add('movement-area-required', 'Set the permitted artwork movement area.');
     }
   }
-  return [...new Set(problems)];
+  return problems;
 }
 
-function selectedCatalogueProblems(product: SelectedProductSetup['product'], catalog: CatalogProduct): string[] {
-  const problems: string[] = [];
-  if (catalog.id !== product.id) problems.push('Product identity changed. Reload the editor.');
+function selectedCatalogueProblems(
+  product: SelectedProductSetup['product'],
+  catalog: CatalogProduct,
+): [PublicationProblemCode, string][] {
+  const problems: [PublicationProblemCode, string][] = [];
+  if (catalog.id !== product.id)
+    problems.push(['product-identity-changed', 'Product identity changed. Reload the editor.']);
   if (catalog.variantsTruncated || catalog.variants.length > 250)
-    problems.push('The full product variants exceed qualified customization capacity or are unavailable.');
+    problems.push([
+      'variants-unavailable',
+      'The full product variants exceed qualified customization capacity or are unavailable.',
+    ]);
   const photos = product.variantPhotos;
   if (photos) {
     const actualOptions = catalog.options ?? [];
@@ -418,7 +431,10 @@ function selectedCatalogueProblems(product: SelectedProductSetup['product'], cat
         );
       });
     if (!optionsMatch || !variantsMatch)
-      problems.push('Product options or variants changed. Reload and review photo grouping before publication.');
+      problems.push([
+        'variants-changed',
+        'Product options or variants changed. Reload and review photo grouping before publication.',
+      ]);
   }
   const used = new Set(
     product.views
@@ -432,16 +448,17 @@ function selectedCatalogueProblems(product: SelectedProductSetup['product'], cat
   for (const id of used) {
     const image = product.images.find((item) => item.id === id);
     if (!image) {
-      problems.push('Choose product-owned preview media.');
+      problems.push(['media-not-owned', 'Choose product-owned preview media.']);
       continue;
     }
     // Private upload ownership and inspected dimensions are verified by the authenticated immutable capture port.
     if (/^upload_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(image.id)) continue;
     const actual = catalog.images?.find((item) => item.id === image.id);
     if (!actual || actual.url !== image.url || actual.width !== image.width || actual.height !== image.height)
-      problems.push(
+      problems.push([
+        'media-changed',
         'Product preview media changed or no longer belongs to this product. Reload and review the images.',
-      );
+      ]);
   }
   return problems;
 }

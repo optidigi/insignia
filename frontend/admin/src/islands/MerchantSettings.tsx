@@ -6,6 +6,7 @@ import {
   selectedLanguagePreference,
 } from '@insignia/ui-localization/core';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import AdminHelpSection from '../components/AdminHelpSection.js';
 import {
   ADMIN_LANGUAGE_PREFERENCE_KEY,
   chooseAdminLanguage,
@@ -322,6 +323,7 @@ function MerchantSettings({ real = false }: { real?: boolean }) {
           ))}
         </s-box>
       </s-section>
+      <AdminHelpSection />
     </s-page>
   );
 }

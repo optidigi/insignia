@@ -130,7 +130,9 @@ test('a draft with a newly added placement that has no method or size yet saves,
     );
     assert.deepEqual(saved.placements, [], 'unfinished placements never enter the commerce projection');
     assert.ok(
-      selectedPublicationProblems(saved).includes('Configure methods and decoration sizes.'),
+      selectedPublicationProblems(saved)
+        .map(({ message }) => message)
+        .includes('Configure methods and decoration sizes.'),
       'publication still requires methods and sizes for every placement',
     );
     const published = await service.publish(actor, productId, {

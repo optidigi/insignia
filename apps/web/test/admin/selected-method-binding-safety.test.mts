@@ -95,13 +95,16 @@ const emptyCatalog = () => fixtureCore({ methodCatalog: { listConfigurations: as
 test('unused retained Method snapshots cannot create an unresolvable publication review while configured copies still require confirmation', () => {
   const value = selected();
   assert.ok(
-    selectedPublicationProblems(selectedProductDraft(value, original)).some((problem) =>
-      problem.includes('Review the deleted method'),
-    ),
+    selectedPublicationProblems(selectedProductDraft(value, original))
+      .map(({ message }) => message)
+      .some((problem) => problem.includes('Review the deleted method')),
   );
   value.product.methods.push({ id: 'stitch', name: 'Stitch', pricing: 'fixed', amount: '2.50' });
   required(required(value.product.views[0]).placements[0]).methodIds = ['stitch'];
-  assert.deepEqual(selectedPublicationProblems(selectedProductDraft(value, original)), []);
+  assert.deepEqual(
+    selectedPublicationProblems(selectedProductDraft(value, original)).map(({ message }) => message),
+    [],
+  );
   assert.equal(
     value.methodBindings.print?.review?.decision,
     'pending',
@@ -150,7 +153,10 @@ test('an explicit keep or removal resolves the same retained Method review witho
     'USD',
     prior,
   );
-  assert.deepEqual(selectedPublicationProblems(selectedProductDraft(accepted, original)), []);
+  assert.deepEqual(
+    selectedPublicationProblems(selectedProductDraft(accepted, original)).map(({ message }) => message),
+    [],
+  );
   assert.equal(accepted.product.methods[0]?.amount, '3.50');
   const removed = structuredClone(prior);
   removed.product.methods = [];
@@ -246,7 +252,7 @@ test('the authoritative draft save rejects dropped/rebound review links and sele
     assert.deepEqual(
       selectedPublicationProblems(
         MerchantDraftSchema.parse(required(await core.configs.getConfig(tenant, configId)).draftValue),
-      ),
+      ).map(({ message }) => message),
       [],
     );
   } finally {
@@ -409,7 +415,10 @@ test('a library Method publishes on any product whatever its legacy tag rule, an
         'updated',
       ),
     );
-    assert.deepEqual(selectedPublicationProblems(legacy), []);
+    assert.deepEqual(
+      selectedPublicationProblems(legacy).map(({ message }) => message),
+      [],
+    );
     await assert.rejects(
       service.publish(actor, 'gid://shopify/Product/111', {
         configId,

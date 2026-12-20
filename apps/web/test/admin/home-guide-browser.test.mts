@@ -682,9 +682,11 @@ test('Home says when a new store can publish while its checkout setup is still p
   timeout: 30000,
 }, async (t) => {
   const readyAt = new Date(Date.now() + 20 * 60_000);
-  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
-    Math.ceil(readyAt.getTime() / 60_000) * 60_000,
-  );
+  const shown = Math.ceil(readyAt.getTime() / 60_000) * 60_000;
+  const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' })
+    .formatToParts(shown)
+    .find((part) => part.type === 'timeZoneName')?.value;
+  const time = `${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(shown)} ${zone}`;
   const notice = `Your store is still being set up for product customization. You can publish products from ${time}.`;
   const preparing = await openMerchantPage(t, '/admin/home', {
     embed: 'active',
@@ -821,4 +823,32 @@ test('axe: the Home setup guide at phone width in German has no violations', { t
   await page.getByText('2 von 3 abgeschlossen', { exact: true }).waitFor();
   await stepCheckbox(page, 'Kundentest als abgeschlossen markieren').click({ trial: true }); // preferences loaded
   await assertAccessible(page);
+});
+
+test('Home and Settings end with Help: support by email and the privacy policy and terms, in Dutch where they exist', {
+  timeout: 60000,
+}, async (t) => {
+  const links = async (page: Page) => {
+    const help = page.locator('[data-admin-help]');
+    await help.waitFor();
+    return help
+      .locator('s-link')
+      .evaluateAll((items) =>
+        items.map((item) => [item.textContent?.trim(), item.getAttribute('href'), item.getAttribute('target')]),
+      );
+  };
+  const home = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'draft' });
+  assert.deepEqual(await links(home), [
+    ['Contact support', 'mailto:insignia@optidigi.nl', '_blank'],
+    ['Privacy policy', 'https://insigniacustomizer.com/privacy', '_blank'],
+    ['Terms', 'https://insigniacustomizer.com/terms', '_blank'],
+  ]);
+  await home.close();
+  const settings = await openMerchantPage(t, '/admin/settings', { embed: 'active', locale: 'nl' });
+  assert.deepEqual(await links(settings), [
+    ['Contact opnemen met support', 'mailto:insignia@optidigi.nl', '_blank'],
+    ['Privacybeleid', 'https://insigniacustomizer.com/nl/privacy', '_blank'],
+    ['Voorwaarden', 'https://insigniacustomizer.com/nl/voorwaarden', '_blank'],
+  ]);
+  await settings.close();
 });

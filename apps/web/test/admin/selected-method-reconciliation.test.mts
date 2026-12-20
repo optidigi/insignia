@@ -202,7 +202,9 @@ test('a global Method save updates durable inherited drafts once, ignores legacy
     updated = MerchantDraftSchema.parse(record.draftValue);
     assert.equal(updated.selectedSetup?.methodBindings.print?.review, null);
     assert.deepEqual(
-      selectedPublicationProblems(updated).filter((problem) => problem.includes('method')),
+      selectedPublicationProblems(updated)
+        .map(({ message }) => message)
+        .filter((problem) => problem.includes('method')),
       [],
     );
     // A stored legacy unassigned review does not block publication and resolves on the next library change.
@@ -220,7 +222,9 @@ test('a global Method save updates durable inherited drafts once, ignores legacy
       updated,
     );
     assert.deepEqual(
-      selectedPublicationProblems(legacy).filter((problem) => problem.includes('method')),
+      selectedPublicationProblems(legacy)
+        .map(({ message }) => message)
+        .filter((problem) => problem.includes('method')),
       [],
     );
     await core.transactions.run(async (tx) => {
@@ -247,7 +251,11 @@ test('a global Method save updates durable inherited drafts once, ignores legacy
     assert.equal(updated.selectedSetup?.product.methods[0]?.name, 'Printing');
     assert.equal(updated.selectedSetup?.methodBindings.print?.review?.reason, 'deleted');
     assert.equal(updated.selectedSetup?.methodBindings.print?.review?.decision, 'pending');
-    assert.ok(selectedPublicationProblems(updated).includes('Review the deleted method before publication.'));
+    assert.ok(
+      selectedPublicationProblems(updated)
+        .map(({ message }) => message)
+        .includes('Review the deleted method before publication.'),
+    );
     const retained = record.draftValue;
     const retainedVersion = record.draftVersion;
     assert.equal(

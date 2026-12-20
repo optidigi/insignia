@@ -90,7 +90,6 @@
       "sizeUnavailable": "Dimensione di decorazione non disponibile",
       "methodName": "Tecnica: {{methodName}}",
       "decorationSize": "Dimensione di decorazione: {{sizeName}}",
-      "configuredSize": "Dimensione configurata {{width}} × {{height}} mm",
       "physicalSizeUnconfigured": "Dimensione fisica non configurata",
       "artworkNeeded": "NON PROCEDERE: grafica richiesta",
       "placementFallback": "Posizione {{formattedNumber}}",
@@ -99,7 +98,8 @@
       "garmentViewFallback": "Vista del prodotto",
       "decorationInstructions": "Istruzioni per la decorazione",
       "garmentPlacementUnavailable": "Anteprima della posizione sul prodotto non disponibile.",
-      "endOfDesign": "Fine della personalizzazione {{formattedNumber}}"
+      "endOfDesign": "Fine della personalizzazione {{formattedNumber}}",
+      "printArea": "Area di stampa: max {{width}} × {{height}} mm"
     }
   },
   "batch": {

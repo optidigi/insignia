@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
-import { draft, editName, fixture, hostSave, methodId, routeMethodLibrary } from './support/selected-browser.mts';
+import {
+  draft,
+  editName,
+  fixture,
+  hostSave,
+  methodId,
+  product,
+  routeMethodLibrary,
+  selectedConfigView,
+} from './support/selected-browser.mts';
 
 // Scope: real built UI/client/Polaris in an isolated browser with synthetic provider HTTP and App Bridge doubles (#442).
 // These are not native Shopify observations.
@@ -227,5 +236,51 @@ test('with many sizes, an opened price list stays open across placements, and un
   assert.deepEqual(
     f.read().selectedSetup?.product.views[0]?.placements.map((placement) => placement.methodIds),
     [[methodId], []],
+  );
+});
+
+test('T2-6: the publish review points out a placement name that is still the default, which shoppers see as written', {
+  timeout: 20000,
+}, async (t) => {
+  const value = structuredClone(draft);
+  required(required(required(value.selectedSetup).product.views[0]).placements[0]).name = 'Placement 1';
+  const f = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
+  await f.open();
+  await clickPublish(f);
+  const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
+  await modal.locator('[data-default-names]').waitFor();
+  assert.match(
+    await modal.locator('[data-default-names]').innerText(),
+    /Shoppers see view and placement names as written\. These still have their default name: Placement 1\./,
+  );
+  await modal.getByRole('button', { name: 'Publish', exact: true }).waitFor();
+});
+
+test('T3b-2: a published product photo that is gone from the product in Shopify is noticed when the editor opens', {
+  timeout: 20000,
+}, async (t) => {
+  const f = await fixture(t);
+  await f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            ...selectedConfigView(
+              structuredClone(draft),
+              '1',
+              true,
+              'ACTIVE',
+              structuredClone(required(draft.selectedSetup)),
+            ),
+            product: { ...product, images: [], imagesTruncated: false },
+          },
+        })
+      : route.fallback(),
+  );
+  await f.open();
+  const notice = f.page.locator('s-banner[tone="warning"][data-product-photo-removed]');
+  await notice.waitFor();
+  assert.equal(
+    (await notice.innerText()).trim(),
+    'A product photo this setup uses was changed or removed in Shopify. Choose a photo again and publish to update what shoppers see when they customize.',
   );
 });

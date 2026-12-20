@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
-import { CONFIG_REJECTION_CODES } from '../../../../apps/web/src/shared/config-rejection.ts';
+import { CONFIG_REJECTION_CODES, PUBLICATION_PROBLEM_CODES } from '../../../../apps/web/src/shared/config-rejection.ts';
 import {
   configRejectionFrom,
   configRejectionNeedsReload,
@@ -77,7 +77,7 @@ for (const language of languages)
     }
   });
 
-test('en: merchant-actionable codes name what to fix and the generic fallback shows the server reason', () => {
+test('en: merchant-actionable codes name what to fix and the generic fallback points to support', () => {
   const { t } = createAdminTranslator('en');
   const say = (code: (typeof CONFIG_REJECTION_CODES)[number] | null, path: string | null = null) =>
     configRejectionText({ code, reason: 'The server reason', path }, t);
@@ -98,9 +98,10 @@ test('en: merchant-actionable codes name what to fix and the generic fallback sh
     assert.match(text, new RegExp(`^An? ${item} in this setup isn’t valid\\. Correct it, then save again\\.$`));
     assert.ok(!path || !text.includes(path), 'The raw path is never shown');
   }
-  assert.equal(say('PUBLICATION_INCOMPLETE'), 'This setup isn’t ready to publish: The server reason');
-  assert.equal(say('CONFIG_POLICY_INVALID'), 'This change can’t be saved: The server reason');
-  assert.equal(say(null), 'This change can’t be saved: The server reason');
+  for (const code of ['PUBLICATION_INCOMPLETE', 'CONFIG_POLICY_INVALID', null] as const) {
+    assert.ok(!say(code).includes('The server reason'), `${code}: the English server reason is never shown`);
+    assert.match(say(code), /contact support at insignia@optidigi\.nl\.$/, `${code} points to support`);
+  }
   for (const code of [
     'SHOP_CURRENCY_CHANGED',
     'METHOD_LINKS_CHANGED',
@@ -169,9 +170,13 @@ test('a new store getting ready reads as an expected wait with a time and next s
     new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(
       new Date('2026-12-13T17:15:00.000Z'),
     );
+  const zone = (locale: string) =>
+    new Intl.DateTimeFormat(locale, { timeZoneName: 'short' })
+      .formatToParts(new Date('2026-12-13T17:15:00.000Z'))
+      .find((part) => part.type === 'timeZoneName')?.value;
   assert.equal(
     configRejectionText(at, createAdminTranslator('en').t, 'en-US'),
-    `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time('en-US')}.`,
+    `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time('en-US')} ${zone('en-US')}.`,
   );
   for (const language of languages) {
     const text = configRejectionText(at, createAdminTranslator(language).t, language);
@@ -201,10 +206,10 @@ test('the ready time reads naturally at one o’clock, where Spanish and Italian
   });
   const text = (language: string, hour: number) =>
     configRejectionText(at(hour), createAdminTranslator(language).t, language);
-  assert.match(text('es', 1), /a partir de la 1:05\.$/);
-  assert.match(text('es', 13), /a partir de las 13:05\.$/);
-  assert.match(text('it', 1), /dall'1:05\.$/);
-  assert.match(text('it', 13), /dalle 13:05\.$/);
+  assert.match(text('es', 1), /a partir de la 1:05 \S+\.$/);
+  assert.match(text('es', 13), /a partir de las 13:05 \S+\.$/);
+  assert.match(text('it', 1), /dall'1:05 \S+\.$/);
+  assert.match(text('it', 13), /dalle 13:05 \S+\.$/);
   for (const language of languages)
     for (const hour of [0, 1, 13]) assert.doesNotMatch(text(language, hour), /\{\{|\}\}|_one|_other/, language);
 });
@@ -276,3 +281,45 @@ test('a published product that is not the Free product is told why and what choo
     }
   }
 });
+
+test('a publish refused as incomplete says the coded problem in the merchant language, never the English reason', () => {
+  const issue = (code: string, extra: object = {}) =>
+    rejected({
+      code: 'PUBLICATION_INCOMPLETE',
+      validationIssues: [{ path: 'selectedSetup', message: 'English server reason', code, ...extra }],
+    });
+  const parsed = configRejectionFrom(issue('variant-image-required', { groupName: 'Blauw', viewName: 'Voorkant' }));
+  assert.deepEqual(parsed?.problem, { code: 'variant-image-required', groupName: 'Blauw', viewName: 'Voorkant' });
+  assert.equal(configRejectionFrom(issue('from-a-newer-server'))?.problem, undefined);
+  const en = createAdminTranslator('en').t;
+  assert.equal(
+    configRejectionText(required(parsed), en),
+    'This setup isn’t ready to publish: Add an image for Blauw · Voorkant.',
+  );
+  assert.equal(
+    configRejectionText(required(configRejectionFrom(issue('media-changed'))), en),
+    'This setup isn’t ready to publish: A product photo this setup uses was changed or removed in Shopify. Choose a photo again, then publish.',
+  );
+  for (const language of languages) {
+    const { t } = createAdminTranslator(language);
+    const texts = new Set<string>();
+    for (const code of PUBLICATION_PROBLEM_CODES) {
+      const text = configRejectionText(
+        required(configRejectionFrom(issue(code, { groupName: 'Blauw', viewName: 'Voorkant' }))),
+        t,
+      );
+      assert.ok(!text.includes('English server reason'), `${language} ${code}: ${text}`);
+      assert.doesNotMatch(text, /\{\{|\}\}|publicationProblems|placementValidation/, `${language} ${code}`);
+      texts.add(text);
+    }
+    assert.equal(texts.size, PUBLICATION_PROBLEM_CODES.length, `${language}: each problem has its own wording`);
+    const unknown = configRejectionText(required(configRejectionFrom(issue('from-a-newer-server'))), t);
+    assert.ok(!unknown.includes('English server reason'), `${language}: ${unknown}`);
+    assert.ok(unknown.includes('insignia@optidigi.nl'), `${language}: the fallback points to support`);
+  }
+});
+
+function required<T>(value: T | null | undefined): T {
+  assert.ok(value);
+  return value;
+}

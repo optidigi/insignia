@@ -41,7 +41,7 @@
   },
   "filters": {
     "filterOrders": "Bestellingen filteren",
-    "artworkStatus": "Status van artwork",
+    "artworkStatus": "Ontwerpstatus",
     "editArtworkStatus": "Filter voor ontwerpstatus bewerken",
     "editOrderDate": "Filter voor besteldatum bewerken",
     "orderDateRange": "Besteldatum: {{from}} – {{to}}"
@@ -274,20 +274,20 @@
     },
     "customerLink": {
       "copy": "Uploadlink voor klant kopiëren",
-      "help": "Deel deze beveiligde link zodat de klant ontbrekend artwork kan aanleveren, ook vóór betaling.",
+      "help": "Deel deze beveiligde link zodat de klant een ontbrekend ontwerp kan aanleveren, ook vóór betaling.",
       "copied": "Uploadlink gekopieerd. Deel deze privé met de klant.",
-      "failed": "De link kon niet worden gekopieerd. Controleer toegang tot het klembord en probeer opnieuw, of upload het artwork hier."
+      "failed": "De link kon niet worden gekopieerd. Controleer toegang tot het klembord en probeer opnieuw, of upload het ontwerp hier."
     },
     "commands": {
       "refresh": "Vernieuwen",
-      "reconcile": "Orderupdates controleren in Shopify",
-      "lock": "Artwork vergrendelen",
-      "lockHeading": "Artwork vergrendelen voor productie?",
-      "lockBody": "Hiermee zet je de huidige artwork vast. Daarna zijn vervangingen niet meer mogelijk.",
-      "locked": "Artwork vergrendeld.",
+      "reconcile": "Updates van de bestelling controleren in Shopify",
+      "lock": "Ontwerp vergrendelen",
+      "lockHeading": "Ontwerp vergrendelen voor productie?",
+      "lockBody": "Hiermee zet je het huidige ontwerp vast. Daarna zijn vervangingen niet meer mogelijk.",
+      "locked": "Ontwerp vergrendeld.",
       "requested": "Controle aangevraagd. Vernieuw na verwerking om geverifieerde Shopify-gegevens te zien.",
-      "changed": "Artwork is gewijzigd. Vernieuw de order voordat je doorgaat.",
-      "failed": "De actie kon niet worden bevestigd. Vernieuw de order voordat je doorgaat."
+      "changed": "Het ontwerp is gewijzigd. Vernieuw de bestelling voordat je doorgaat.",
+      "failed": "De actie kon niet worden bevestigd. Vernieuw de bestelling voordat je doorgaat."
     }
   }
 }

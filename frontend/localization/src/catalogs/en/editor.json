@@ -772,7 +772,7 @@
     "placementSettings": "Placement settings",
     "selectedItemActions": "Selected item actions",
     "placementName": "Placement name",
-    "shownToCustomersWhenChoosingAPlacement": "Shown to customers when choosing a placement.",
+    "shownToCustomersWhenChoosingAPlacement": "Shoppers see this name as written when they choose a placement.",
     "artworkArea": "Artwork area",
     "setsTheMaximumArtworkSizeAndStartingPosition": "Sets the maximum artwork size and starting position.",
     "allowCustomersToMoveArtwork": "Allow customers to move artwork",
@@ -792,7 +792,7 @@
     "allowOrdersWithoutArtwork": "Allow orders without artwork",
     "removePlacement": "Remove placement",
     "viewName": "View name",
-    "shownToCustomersForExampleFrontOrBack": "Shown to customers. For example, Front or Back.",
+    "shownToCustomersForExampleFrontOrBack": "Shoppers see this name as written. For example, Front or Back.",
     "removeView": "Remove view",
     "publishPreview": "Publish preview",
     "localPreviewOnlyShopifyIsnTUpdated": "Local preview only. Shopify isn’t updated.",
@@ -806,7 +806,6 @@
     "destinationView": "Destination view",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Copies the artwork area, sizes, methods and prices. Adjust the area to fit the destination image.",
     "useAndNext": "Use and next",
-    "measurementInvalid": "Choose two different points inside the image and enter a positive distance.",
     "productSetup": "Product setup",
     "products": "Products",
     "productCouldNotBeLoaded": "Product could not be loaded",
@@ -1034,7 +1033,8 @@
     "sameImageForGroupCount_other": "Same image for {{formattedCount}} groups",
     "defaultNames": {
       "placement": "Placement",
-      "size": "Size"
+      "size": "Size",
+      "view": "View"
     },
     "checkAppearanceOnView": "Check {{appearanceName}} on {{viewName}}.",
     "realPublicationPending": "Publication is still processing. Continue the original request to check its status.",
@@ -1071,7 +1071,7 @@
     "realHistoricalAppearanceReview": "Existing variant photos or placement alignments need review against the complete Shopify catalog. The saved configuration remains unchanged.",
     "configRejection": {
       "publicationAnchorConflict": "Contact support to fix this product’s Insignia fields in Shopify before publishing.",
-      "generic": "This change can’t be saved: {{reason}}",
+      "generic": "Insignia couldn’t accept this change. Reload the page and try again. If it keeps happening, contact support at {{email}}.",
       "draftSchemaInvalid": {
         "view": "A view in this setup isn’t valid. Correct it, then save again.",
         "placement": "A placement in this setup isn’t valid. Correct it, then save again.",
@@ -1085,7 +1085,7 @@
       "priceAmountInvalid": "A price has more decimal places than the shop currency allows, or isn’t a number. Prices are never rounded; correct the price, then save again.",
       "leanPricingInvalid": "Each price must be one final amount per item and cannot be negative. Correct the price, then save again.",
       "geometryInvalid": "A placement area doesn’t fit its view, or refers to a view or variant that no longer exists. Adjust the area, then save again.",
-      "publicationIncomplete": "This setup isn’t ready to publish: {{reason}}",
+      "publicationIncomplete": "This setup isn’t ready to publish: {{problem}}",
       "planFeatureRequired": "Your Insignia plan doesn’t include everything this setup uses. Review your plan in Billing, then publish again.",
       "logoLaterPlanRequired": "Orders without artwork need Insignia Pro. Turn off ‘Allow orders without artwork’ for this product, or upgrade in Billing, then publish again.",
       "freeProductTaken": "Free includes one live customizable product, and “{{productName}}” is using the Free spot. To publish this product, choose it for Free or upgrade in Billing.",
@@ -1107,10 +1107,28 @@
       "methodLinksChanged": "The methods linked to this product changed after this draft was made. Reload to review them. Reloading discards the changes you have not saved.",
       "productIdentityChanged": "This draft belongs to a different product. Reload this page to open the right draft. Reloading discards the changes you have not saved.",
       "mediaUrlNotCanonical": "A product image in this draft is out of date. Reload to refresh the images. Reloading discards the changes you have not saved.",
-      "reloadAndDiscard": "Discard changes and reload"
+      "reloadAndDiscard": "Discard changes and reload",
+      "publicationIncompleteUnknown": "This setup isn’t ready to publish. Check the setup, then publish again. If it keeps happening, contact support at {{email}}."
     },
     "storePreparingNotice_one": "Your store is still being set up for product customization. You can publish from {{time}}.",
-    "storePreparingNotice_other": "Your store is still being set up for product customization. You can publish from {{time}}."
+    "storePreparingNotice_other": "Your store is still being set up for product customization. You can publish from {{time}}.",
+    "publicationProblems": {
+      "variantsUnavailable": "This product has more than 250 variants, or Shopify didn’t return all of them. Only products with up to 250 variants can be customized.",
+      "variantsChanged": "The product’s options or variants changed in Shopify. Reload the page, check the photo groups, then publish again.",
+      "mediaNotOwned": "A view uses an image that isn’t one of this product’s images. Choose one of the product’s own images.",
+      "mediaChanged": "A product photo this setup uses was changed or removed in Shopify. Choose a photo again, then publish.",
+      "requiredMode": "Customization must be required for this product.",
+      "imageRequired": "Choose a product image for every view.",
+      "imageDimensionsChanged": "A product image changed size in Shopify. Check the artwork alignment and calibrate the image again.",
+      "calibrationStale": "An image changed after it was calibrated. Calibrate it again.",
+      "placementIncomplete": "Choose methods and add decoration sizes for every placement.",
+      "priceRequired": "Set a price for every method you use.",
+      "setupIncomplete": "Add at least one view, placement and method."
+    },
+    "defaultNamesNotice": "Shoppers see view and placement names as written. These still have their default name: {{names}}. You can rename them before you publish.",
+    "productPhotoRemoved": "A product photo this setup uses was changed or removed in Shopify. Choose a photo again and publish to update what shoppers see when they customize.",
+    "measurementLengthInvalid": "Enter a length above 0.",
+    "measurementPointsInvalid": "Choose two different points inside the image."
   },
   "placementValidation": {
     "errors": {
