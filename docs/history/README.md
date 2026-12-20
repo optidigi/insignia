@@ -10,7 +10,7 @@ For current work use [delivery state](../delivery/state.md), the [operating mode
 | The development deployment before production | [Rewrite-dev through 15 November](rewrite-dev-through-2026-11-15.md) |
 | What an applied migration did, its rollout steps and read-back values | [Applied runbook steps](runbook-through-2026-12-19.md) · [pg-boss 43 to 48](pg-boss-48.md) · [privacy migrations 77–79](privacy-apply-2026-12.md) |
 | The blocked #1032 shop erasure, closed 20 December | [Operator decision](shop-erasure-operator-decision-2026-12.md) |
-| Earlier Shopify review rounds | [Review evidence through 16 December](shopify-review-through-2026-12-16.md) |
+| Earlier Shopify review rounds | [Review evidence through 16 December](shopify-review-through-2026-12-16.md) · [Self-review against Shopify requirements, 21 December](shopify-self-review-2026-12-21.md) |
 | Permissions that no longer apply | [Retired permissions](retired-permissions-2026-12.md) |
 | Audits | [Technical audit, 26 November](technical-audit-2026-11-26.md) · [UI state audit](selected-ui-state-audit.md) |
 | How the current UI came about | [Frontend and backend research map](frontend-backend-map.md) · [Old UI retirement](selected-ui-retirement.md) · [Storefront performance](storefront-performance.md) · [Modal startup](storefront-modal-startup.md) |
