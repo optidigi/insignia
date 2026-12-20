@@ -1,5 +1,7 @@
 /** Explicit loopback-only adapter for the selected shared copy dialog. */
 
+import type { PlacementSetupCopyPorts } from '../../../src/placement/placement-setup-copy-dialog.tsx';
+import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 import {
   inspectPlacementPreviewState,
   readPlacementPreviewProduct,
@@ -7,9 +9,7 @@ import {
   readPlacementSetupExample,
   writePlacementPreviewProduct,
 } from './placement-preview-storage.mts';
-import type { PlacementSetupCopyPorts } from '../../../src/placement/placement-setup-copy-dialog.tsx';
 import { applyPlacementSetupExample } from './placement-workflow-examples.mts';
-import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 
 export function createDemoPlacementSetupCopyPorts(): PlacementSetupCopyPorts {
   const example = readPlacementSetupExample();

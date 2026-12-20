@@ -3,6 +3,7 @@ import { ArtworkInspectionError } from './errors.js';
 
 export { ArtworkInspectionError } from './errors.js';
 
+import { MAX_BYTES, MAX_EDGE, MAX_PIXELS } from './limits.js';
 import { runArtworkSandbox } from './sandbox.js';
 export interface ArtworkInspection {
   version: 'm6-inspection-v1';
@@ -17,7 +18,7 @@ export async function inspectArtwork(
   bytes: Uint8Array,
   options: { signal?: AbortSignal } = {},
 ): Promise<ArtworkInspection> {
-  if (bytes.byteLength === 0 || bytes.byteLength > 5 * 1024 * 1024)
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES)
     throw new ArtworkInspectionError('REJECTED', 'Artwork size limit');
   try {
     // Capture once: caller mutation cannot alter either the bytes inspected or the returned identity.
@@ -35,9 +36,9 @@ export async function inspectArtwork(
       !Number.isSafeInteger(result.height) ||
       result.width <= 0 ||
       result.height <= 0 ||
-      result.width > 12000 ||
-      result.height > 12000 ||
-      result.width * result.height > 40_000_000 ||
+      result.width > MAX_EDGE ||
+      result.height > MAX_EDGE ||
+      result.width * result.height > MAX_PIXELS ||
       typeof result.preview !== 'string'
     )
       throw new ArtworkInspectionError('UNAVAILABLE', 'Invalid inspection result');

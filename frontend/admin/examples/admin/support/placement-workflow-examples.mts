@@ -1,8 +1,8 @@
 /** Preview-only scale fixture. Reuses real garment photos; view names and extra methods are sample data. */
 
+import type { PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 import type { PlacementSetupExample } from './placement-preview-storage.mts';
 import { isVariantPhotoExample, variantPhotoExample } from './placement-variant-photo-examples.mts';
-import type { PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
 
 export function applyPlacementSetupExample(
   product: PlacementProduct,

@@ -1,5 +1,5 @@
-import { loadLegacyDemoCatalog } from './legacy-demo-catalog.mts';
 import { cellKey, parsePrice } from '../../../src/methods/method-workflow-prices.mts';
+import { loadLegacyDemoCatalog } from './legacy-demo-catalog.mts';
 
 export { cellKey, parsePrice };
 

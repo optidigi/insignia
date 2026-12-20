@@ -3,16 +3,8 @@
     "target": "ES2023",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": [
-      "ES2024",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "types": [
-      "astro/client",
-      "node",
-      "@shopify/polaris-types"
-    ],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["astro/client", "node", "@shopify/polaris-types"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
@@ -21,9 +13,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact"
   },
-  "include": [
-    "examples/admin/**/*.mts",
-    "examples/admin/**/*.tsx",
-    "test/**/*.mts"
-  ]
+  "include": ["examples/admin/**/*.mts", "examples/admin/**/*.tsx", "test/**/*.mts"]
 }

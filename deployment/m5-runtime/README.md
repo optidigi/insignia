@@ -85,6 +85,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | 86 list indexes | None. | Safe at any time. |
 | 87 storefront token | Old images ignore the columns. Their uninstall leaves the sealed token; the next reinstall or the shop erasure removes it. | Drops the stored tokens. Returning new images list Shopify's, reuse the newest and delete the rest. |
 | 88 shop erasure window | Follow its [own runbook](privacy-uninstall-window/README.md): the worker's first pass after the commit starts irreversible erasures unless recovery is paused first. | Same runbook. |
+| 89 operator hold view | Put the old `snapshot` image back before migrating down. The new one reads the view, and without it reports `processing` and `deletion` as unknown. | Drops the view and the monitor's grant on it. |
 
 ## Production artifact custody
 
@@ -114,6 +115,18 @@ Old images keep working on newer application schemas except as listed. Migrate d
 ## Release a held product
 
 A held product (`OPERATOR_HOLD`) is one that automatic recovery leaves alone (#466 part A). This command handles one shop and config per run, over SSH on the host, by the owner or by the lead or agents on the owner's instruction. There is no admin UI. It is infra's [`/srv/stacks/bin/insignia-publication-hold`](https://github.com/Optidigi/infra/blob/main/bin/insignia-publication-hold), which runs `dist/publication-hold-main.js` in a one-off container of the deployed worker. [Publication flow](../../docs/architecture/publication-flow.md#how-a-product-leaves-operator_hold) explains how a product gets here and which way out applies; the [design record](../../docs/architecture/design-466-abandoned-hold-release.md#9-part-a-operator-command-built-after-b) holds the rules.
+
+### Find the held product behind an alert
+
+The alert mail names only the component `processing` and a count. That count adds up held products and other [stalled work](../alerts/README.md#vps-producer-and-aggregate-sources). List the held products, as the schema owner on the database:
+
+```sql
+SELECT shop_id, config_id, operation_id, updated_at FROM public.m5_operator_holds ORDER BY updated_at;
+```
+
+Each row counts once and gives the `--shop`, `--config` and `--operation` for the command below. No rows, or fewer than the mail's count, means that other work is stalled as well. While `processing` is already in trouble, a new hold sends no separate mail: it only raises the count in the next six-hour reminder. The reverse holds too: while a hold is open, other stalled work such as order webhooks sends no mail of its own, so release holds promptly. A row leaves the count when `restore` or `resolve` ends the hold. If the app was uninstalled, that needs a reinstall first, or the shop's erasure removes the row. If the merchant deleted the product in Shopify, neither command can end the hold and the reminder keeps coming until the shop's erasure; that needs a code change, so report it to the owner.
+
+### Run the command
 
 Set this up in your own Bash (it quotes the arguments for the remote shell):
 
@@ -150,7 +163,7 @@ H() { ssh -t prod "sudo /srv/stacks/bin/insignia-publication-hold prod $(printf 
 
 Run the queries as the schema owner, for example `docker exec -it insignia-prod-db-1 psql -U insignia -d insignia`. None of them selects a token. Change a switch in infra's `apps/insignia/compose.yaml`; it needs a worker restart.
 
-**Abandoned publications (`INSIGNIA_PUBLICATION_ABANDONMENT`).** `off` is the code default, `flag` only flags, and `restore` also restores; production and staging run `restore`. Values outside these bounds are startup errors: `INSIGNIA_PUBLICATION_ABANDON_AFTER_MS` 300000–86400000 (default 600000), `INSIGNIA_PUBLICATION_RELEASE_WAIT_FLAG_MS` 300000–604800000 (default 86400000), `ABANDON_CLAIM_STALE_MS` 30000–3600000 (default 120000). `INSIGNIA_PUBLICATION_RELEASE_WAIT_FLAG_MS` bounds two waits that the merchant's own request can still finish: a held product waiting for a Function release (`release_wait_after_writes`), and a live publication whose product is still draft (`restoration_stopped`). Both active modes also flag every unfinished hold from before a reinstall, at once (`installation_changed`). For the last two, put the product back by hand and run `resolve`. With `off`, a `RESTORATION_CLAIMED` whose one no-dispatch retry is used up stays `ACTIVATED_RESTORATION_PENDING`. Log event `publication_abandonment` (info for restored/finalized, warn otherwise), counter `insignia_publication_abandonment_total{outcome}`, gauge `insignia_publication_holds_flagged`. No alert reads these: check them by hand. A flagged product needs the [hold command](#release-a-held-product).
+**Abandoned publications (`INSIGNIA_PUBLICATION_ABANDONMENT`).** `off` is the code default, `flag` only flags, and `restore` also restores; production and staging run `restore`. Values outside these bounds are startup errors: `INSIGNIA_PUBLICATION_ABANDON_AFTER_MS` 300000–86400000 (default 600000), `INSIGNIA_PUBLICATION_RELEASE_WAIT_FLAG_MS` 300000–604800000 (default 86400000), `ABANDON_CLAIM_STALE_MS` 30000–3600000 (default 120000). `INSIGNIA_PUBLICATION_RELEASE_WAIT_FLAG_MS` bounds two waits that the merchant's own request can still finish: a held product waiting for a Function release (`release_wait_after_writes`), and a live publication whose product is still draft (`restoration_stopped`). Both active modes also flag every unfinished hold from before a reinstall, at once (`installation_changed`). For the last two, put the product back by hand and run `resolve`. With `off`, a `RESTORATION_CLAIMED` whose one no-dispatch retry is used up stays `ACTIVATED_RESTORATION_PENDING`. Log event `publication_abandonment` (info for restored/finalized, warn otherwise), counter `insignia_publication_abandonment_total{outcome}`, gauge `insignia_publication_holds_flagged`. On production the monitor [mails about flagged products](#find-the-held-product-behind-an-alert); on staging, check them by hand. A flagged product needs the [hold command](#release-a-held-product).
 
 **Product presence (`INSIGNIA_PRODUCT_PRESENCE_SWEEP`, on by default, `off` disables).** Each pass reads at most 5 shops, up to 100 products per shop. It rests 5 minutes after a pass that was not full or whose selection failed, and an hour on a shop whose read failed (a 401 included; it forces no refresh). `PRODUCT_PRESENCE_UNAVAILABLE` (`queue_job_rejected`) is such a failed read; nothing is written. It logs `product_presence` with a count when it marks setups.
 
@@ -598,6 +611,7 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 
 **Failure modes:**
 - Profile and EUR record don't match (one changed without the other, or a wrong `activeVersionRef`): every EUR quote fails closed as a 5xx outage for buyers in the listed countries. USD is unaffected.
+- Missing `INSIGNIA_RELEASE_PROFILE` in web: it starts without a word and `/live` stays 200, but every admin and buyer route that needs its services answers 503 until web restarts with a valid value. Staff order and artwork routes answer 401 instead, because they cannot sign anyone in. No log line names the cause. A worker with purchases enabled exits at start instead. An empty or unknown value stops both at start.
 - Unparseable EUR record: every buyer route is down until web restarts with a valid value. The promote check on the exact string prevents this.
 - Blank EUR record: EUR buyers get the polite `422 UNSUPPORTED_MARKET` refusal. USD is unaffected.
 
@@ -671,6 +685,21 @@ psql_owner() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c lock_t
 Most migrations need none. One that needs steps beyond the commands above gets a short subsection here, named after it: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Give a longer procedure its own file and link it here. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on staging and production, move the steps to the history and keep the row.
 
 A migration with its own runbook: [88, the shop erasure window](privacy-uninstall-window/README.md). Values for a database that still needs an [earlier one](../../docs/history/runbook-through-2026-12-19.md#applied-migrations) are in the history. The [Staging 5 renewal grant](../../docs/history/runbook-through-2026-12-19.md#quote-renewal-grant-on-staging-5) is applied; a fresh installation gets it from [web role provisioning](../m8-journey/web-runtime-grants.sql).
+
+#### 89: operator hold view
+
+`20261220000100_operator_hold_view.sql` adds the view `m5_operator_holds` and grants the production monitor one column of it. Apply it **before** the images. Staging does that by itself; it has no monitor role, so the grant is skipped there.
+
+1. Before the apply, count what will alert: `SELECT count(*) FROM public.m5_activation_state WHERE kind='OPERATOR_HOLD' AND hold IS NOT NULL;`. Each one is in the mail within minutes of the new `snapshot` image.
+2. Apply it with the [commands](#apply-a-migration-through-the-guarded-schema-owner).
+3. Read the grant back. This must give `t`:
+   ```sql
+   SELECT has_column_privilege('insignia_monitor','public.m5_operator_holds','kind','SELECT');
+   ```
+   If it gives `f`, run as the schema owner (an error means the monitor role does not exist there, so no monitor reads it): `GRANT SELECT (kind) ON public.m5_operator_holds TO insignia_monitor;`
+4. Release the images.
+
+**In the wrong order** (new `snapshot` image without the view or the grant) the whole database snapshot fails: `processing` and `deletion` both become unknown and the monitor mails a warning for each. Nothing reports healthy by mistake, and buyers, merchants and the other services notice nothing. Apply the missing step; the next snapshot, within a minute, recovers without a restart.
 
 ## Upgrade the queue schema from 48 to 49
 

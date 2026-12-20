@@ -44,7 +44,7 @@ interface ShopifyVariantMatrix {
     nameSource?: 'generic-selection' | 'default-variant';
     availableSizeIds: string[];
   }[];
-  sizes: { id: string; label: string }[];
+  sizes: { id: string; label: string; labelSource?: 'generic-selection' }[];
   variantMatrix: VariantMatrixCell[];
   optionNames: string[];
   rowOptionNames: string[];
@@ -55,7 +55,7 @@ interface ShopifyVariantMatrix {
       display: 'swatch' | 'named-choice';
       labelSource?: 'generic-selection';
     };
-    columnOption: { label: string };
+    columnOption: { label: string; labelSource?: 'generic-selection' };
   };
 }
 
@@ -109,6 +109,8 @@ export function buildShopifyVariantMatrix(
     return unsupported('inconsistent-option-names');
   const columnOptionNames = optionNames.filter((name) => !rowOptionNames.includes(name));
   const columnOptionName = columnOptionNames.join(' / ') || 'Selection';
+  // Without a column option the only column is a placeholder; the Designer names it in the buyer's language.
+  const columnSource = columnOptionNames.length ? {} : { labelSource: 'generic-selection' as const };
   const rows = new Map<string, ShopifyVariantMatrix['colors'][number]>();
   const rowSwatches = new Map<string, string | null>();
   const columns = new Map<string, ShopifyVariantMatrix['sizes'][number]>();
@@ -170,7 +172,7 @@ export function buildShopifyVariantMatrix(
       };
       rows.set(rowId, row);
     }
-    if (!columns.has(columnId)) columns.set(columnId, { id: columnId, label: columnValue });
+    if (!columns.has(columnId)) columns.set(columnId, { id: columnId, label: columnValue, ...columnSource });
     if (variant.available) row.availableSizeIds.push(columnId);
     variantMatrix.push({ rowId, columnId, variantId: variant.id, available: variant.available });
   }
@@ -193,7 +195,7 @@ export function buildShopifyVariantMatrix(
         display: [...rows.keys()].every((id) => rowSwatches.get(id)) ? 'swatch' : 'named-choice',
         ...(rowOptionNames.length ? {} : { labelSource: 'generic-selection' as const }),
       },
-      columnOption: { label: columnOptionName },
+      columnOption: { label: columnOptionName, ...columnSource },
     },
   };
 }

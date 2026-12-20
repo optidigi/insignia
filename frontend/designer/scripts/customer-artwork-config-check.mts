@@ -206,10 +206,7 @@ test('canonical old-order upload-only projection renders exact accepted variant 
     slots: [slot],
     imageUrls: {},
   });
-  const config = artwork.buildCustomerArtworkConfig(
-    { ...source, selectedSetup: undefined, ...projection },
-    'USD',
-  );
+  const config = artwork.buildCustomerArtworkConfig({ ...source, selectedSetup: undefined, ...projection }, 'USD');
   assert.equal(config.artworkOnly, true);
   assert.equal(config.previewUnavailable, true);
   assert.deepEqual(config.positions[0]?.dimensions, [5]);

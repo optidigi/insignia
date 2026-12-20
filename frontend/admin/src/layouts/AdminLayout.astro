@@ -1,8 +1,8 @@
 ---
 import '../styles/admin-editor.css';
+import { type AdminMessageKey, createAdminTranslator } from '@insignia/ui-localization/admin';
 import AdminNavigation from '../components/AdminNavigation.astro';
 import AdminPageSkeleton from '../components/AdminPageSkeleton';
-import { createAdminTranslator, type AdminMessageKey } from '@insignia/ui-localization/admin';
 
 interface Props {
   titleKey: Extract<AdminMessageKey, `admin-shell:titles.${string}`>;

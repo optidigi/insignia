@@ -6,6 +6,7 @@ export default function AdminDisclosure({ label, children }: { label: string; ch
   const id = useId();
   return (
     <s-stack gap="base">
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the rule cannot know the role of Polaris's s-button. */}
       <s-button
         variant="tertiary"
         icon={open ? 'chevron-up' : 'chevron-down'}

@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { build } from 'esbuild';
-const bundle = await build({ entryPoints: [new URL('../src/customer-language-policy.ts', import.meta.url).pathname], bundle: true, write: false, format: 'esm' });
-const { resolveCustomerHostLocale } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0]!.text).toString('base64')}`) as typeof import("../src/customer-language-policy");
+
+const bundle = await build({
+  entryPoints: [new URL('../src/customer-language-policy.ts', import.meta.url).pathname],
+  bundle: true,
+  write: false,
+  format: 'esm',
+});
+const { resolveCustomerHostLocale } = (await import(
+  `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0]!.text).toString('base64')}`
+)) as typeof import('../src/customer-language-policy');
 
 test('the active storefront locale wins over browser detection, including valid unsupported store languages', () => {
   assert.equal(resolveCustomerHostLocale('fr-CA', ['de-CH', 'nl']), 'fr-CA');

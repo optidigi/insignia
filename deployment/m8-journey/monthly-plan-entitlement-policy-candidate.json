@@ -17,7 +17,14 @@
     {
       "planHandle": "insignia-pro",
       "policyId": "monthly-pro",
-      "features": ["m5.configure", "m5.required", "m5.logo-later", "m5.production-options", "m5.pricing", "m5.production-tools"],
+      "features": [
+        "m5.configure",
+        "m5.required",
+        "m5.logo-later",
+        "m5.production-options",
+        "m5.pricing",
+        "m5.production-tools"
+      ],
       "billing": "recurring-only"
     }
   ]

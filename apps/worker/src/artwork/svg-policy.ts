@@ -1,4 +1,5 @@
 import { SaxesParser } from 'saxes';
+import { MAX_EDGE, MAX_PIXELS } from './limits.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const XLINK = 'http://www.w3.org/1999/xlink';
@@ -123,8 +124,8 @@ const SVG_LIMITS = {
   expansion: 100_000,
   // Each filtered element is rasterized separately; this bounds blur/composite work well inside the wall clock.
   filteredElements: 1_000,
-  rasterPixels: 40_000_000,
-  rasterEdge: 12_000,
+  rasterPixels: MAX_PIXELS,
+  rasterEdge: MAX_EDGE,
 } as const;
 
 const reject = (reason: string): never => {

@@ -11,6 +11,7 @@ import { adminPageHeaders } from '../../../../server/admin/page-headers';
 
 const productId = Astro.params.productId ?? '';
 if (!/^[1-9][0-9]*$/.test(productId)) return Astro.rewrite(`/admin/not-found${Astro.url.search}`);
+
 import { monthlyBillingEnabled } from '../../../../server/admin/monthly-billing';
 
 const apiKey = adminPageHeaders(Astro.url, Astro.response.headers, 'storage');

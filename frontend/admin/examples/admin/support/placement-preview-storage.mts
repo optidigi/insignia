@@ -1,9 +1,9 @@
 /** Tab-local draft bridge used only by the loopback admin preview. */
 
+import type { PlacementPublicationState } from '../../../src/islands/selected-product-publication.ts';
+import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 import type { ProductConfigurationSummary } from '../../../src/shared/admin-view.js';
 import { isVariantPhotoExample, variantPhotoExamples } from './placement-variant-photo-examples.mts';
-import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
-import type { PlacementPublicationState } from '../../../src/islands/selected-product-publication.ts';
 
 const SETUP_EXAMPLE_STORAGE_KEY = 'insignia-placement-example';
 const placementDraftPrefix = 'insignia-placement-preview-v2:';
