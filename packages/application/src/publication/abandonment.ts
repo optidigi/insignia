@@ -19,6 +19,8 @@ export const ABANDON_AFTER_MIN_MS = 300_000;
 export const ABANDON_AFTER_MAX_MS = 86_400_000;
 export const RELEASE_WAIT_FLAG_DEFAULT_MS = 86_400_000;
 export const ABANDON_CLAIM_STALE_DEFAULT_MS = 120_000;
+/** Quiet time after which a `RESTORATION_PENDING` product goes to the operator (#1161 C). */
+export const RESTORATION_PENDING_FLAG_MS = 1_800_000;
 
 export type AbandonmentAuthority = 'PROVED_NOT_DISPATCHED' | 'SETTLED_BY_TRUSTED_OPERATOR';
 export type PublicationAbandonmentClaim = Readonly<{
@@ -40,6 +42,8 @@ export type AbandonmentFlagReason =
   | 'release_wait_after_writes'
   | 'acquisition_unsettled'
   | 'hold_not_owned'
+  | 'installation_changed'
+  | 'restoration_stopped'
   | 'product_changed'
   | 'claim_fenced'
   | 'claim_unsettled'
@@ -94,7 +98,7 @@ export function decideAbandonment(input: {
   const c = input.candidate;
   if (!['HELD', 'WAITING_RELEASE', 'ACQUISITION_PENDING'].includes(c.kind) || !c.hold)
     return { kind: 'SKIP', reason: 'not_candidate' };
-  // Installation changed or operation superseded: the existing activation fence records OPERATOR_HOLD.
+  // Installation changed (stoppedHoldReason flags it) or operation superseded (the activation fence does).
   // `acknowledged` and `observed` are live statuses past field writes (flagged below, never claimed).
   if (
     !['requested', 'acknowledged', 'observed'].includes(c.status) ||
@@ -143,6 +147,25 @@ export function decideAbandonment(input: {
       compensationReserved: true,
     },
   };
+}
+
+/**
+ * #1161 C: an unfinished hold that nothing will finish, flagged without reading Shopify. After a
+ * reinstall its request is always refused; an activated publication's restore is left only to its own
+ * request, so a quiet one is taken to have stopped. `ABANDON_*` rows keep their own rules.
+ */
+export function stoppedHoldReason(
+  c: Pick<AbandonmentCandidate, 'kind' | 'hold' | 'installationCurrent' | 'quietSince' | 'now'> &
+    Readonly<{ /** A newer installation than the operation's is active. */ installationReplaced: boolean }>,
+): AbandonmentFlagReason | null {
+  if (!c.hold || ['OPERATOR_HOLD', 'RESTORED', 'RESOLVED', 'ABANDON_CLAIMED', 'ABANDON_RESTORED'].includes(c.kind))
+    return null;
+  if (c.installationReplaced) return 'installation_changed';
+  return c.kind === 'RESTORATION_PENDING' &&
+    c.installationCurrent &&
+    c.now.getTime() - c.quietSince.getTime() >= RESTORATION_PENDING_FLAG_MS
+    ? 'restoration_stopped'
+    : null;
 }
 
 /** A NOT_DISPATCHED receipt not yet consumed into the claim: T2 may rearm once (§4.5). */

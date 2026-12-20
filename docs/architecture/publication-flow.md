@@ -94,12 +94,14 @@ Before each status write its claim commits in its own transaction. After a crash
 | `HELD`, phase `prepared` | DRAFT | Worker claims and restores it after 10 quiet minutes | The product is not exactly as held (`product_changed`) or Insignia cannot prove it took the hold (`hold_not_owned`) |
 | `HELD`, later phase | DRAFT | Worker flags it after 10 quiet minutes (`fields_written`) | As above, or the fields no longer match at activation |
 | `WAITING_RELEASE`, with hold | DRAFT | Worker flags it after 24 hours (`release_wait_after_writes`) | As above |
-| `RESTORATION_PENDING` | DRAFT, new revision live | Waits for the same request | Only in a race |
-| `RESTORATION_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) if no receipt followed the last try. With an unused or unclear receipt it never does | The Shopify read right after the claim fails, the fields or product changed, or the restored product is not exactly the original. In that last case one write sets it back to DRAFT first |
+| `RESTORATION_PENDING` | DRAFT, new revision live | The same request can still finish it. Worker flags it after 30 quiet minutes (`restoration_stopped`) | Only in a race |
+| `RESTORATION_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) if no receipt followed the last try. With an unused or unclear receipt it does not, because `resolve` accepts that state without a flag | The Shopify read right after the claim fails, the fields or product changed, or the restored product is not exactly the original. In that last case one write sets it back to DRAFT first |
 | `ABANDON_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) | The restore was unclear (`restore_ambiguous`) or did not match (`restore_conflict`), or the publish changed (`claim_fenced`) |
 | `ABANDON_RESTORED` | Original | Worker finishes it: phase `abandoned`, operation `failed` | Never |
 
-**Race:** an uninstall, key change or newer publish that lands between two steps of a running publish makes the next activation step record `OPERATOR_HOLD`. A request sent after a reinstall does not get that far: it is refused with `INSTALLATION_CHANGED`, and the state stays as it was.
+**Reinstall:** a request from before a reinstall is refused with `INSTALLATION_CHANGED`, so nothing finishes its hold. Once the new installation is active, the next worker pass flags every unfinished hold of an older one, in any state above (`installation_changed`; an abandonment claim gets `claim_fenced`).
+
+**Race:** an uninstall, key change or newer publish that lands between two steps of a running publish makes the next activation step record `OPERATOR_HOLD`.
 
 The result of a restore is stored as a receipt in the hold:
 
@@ -126,15 +128,15 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 
 The server finishes a publish even when the merchant closes the tab. A publish stops mainly when web restarts, because web does not wait for running publishes on SIGTERM. It also stops when a step fails or the admin session ends between steps, and the tab does not send it again.
 
-These stops have no way out, or only the same request from the same tab. A new publish of the product is blocked:
+Only the same request from the same tab can finish these stops. A new publish of the product is blocked:
 
 | Stopped at | Product status | Way out today |
 | --- | --- | --- |
-| `RESTORATION_PENDING` | DRAFT, although the new revision is live | The same request |
-| `HOLD_INTENT`, `ACQUISITION_PENDING`, `HELD`, `RESTORATION_PENDING` or `WAITING_RELEASE` with a hold, then a reinstall | DRAFT, or unchanged if the hold was not taken yet | None: the old request is refused |
 | A hold whose phase is `conflict` | DRAFT | None |
 | `HOLD_INTENT`, or `WAITING_RELEASE` without a hold | Unchanged | The same request |
 | A publish in the same mode, after `prepare` | Unchanged, but its fields can be half-written | The same request |
 | `prepared`, before the first activation step | Unchanged | The same request |
+
+A flagged hold does not alert anyone. It gives one warn log line (`publication_abandonment`) and counts in the gauge `insignia_publication_holds_flagged`, but no alert or heartbeat check reads either. The operator learns of it from the logs, or from a merchant whose editor asks for support.
 
 The fixes are tracked in [#1161](https://github.com/Optidigi/insignia/issues/1161).

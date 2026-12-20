@@ -63,7 +63,7 @@ Not eligible, and what happens once quiet:
 | `HELD` failing E6 (legacy hold version, no owned receipt) | Flag: reason `hold_not_owned` |
 | E8 observation throttled or failed (`AvailabilityProviderUnavailableError`), or `CONFLICT` with `current: null`. The latter covers non-transient read failures such as `credential_inactive` or `query_cost_exceeded`, which observe nothing. | `SKIP` (no change; next pass; warn log when it repeats) |
 | E8 observation `CONFLICT` with a non-null `current` that differs from the owned held snapshot (product changed by someone else) | Flag: reason `product_changed` |
-| Installation changed, operation superseded | The existing activation fence already records `OPERATOR_HOLD`; B does nothing |
+| Installation changed, operation superseded | The existing activation fence already records `OPERATOR_HOLD`; B does nothing. Since #1161 the worker flags a hold of a replaced installation, because its request never gets that far |
 | `OPERATOR_HOLD` (any cause) | B does nothing; part A only |
 | `HOLD_INTENT`, `WAITING_HOLD`, `WAITING_RELEASE` without a hold (product never changed), stuck same-mode publishes | B does nothing; small follow-up later (§12) |
 | Activated operations (`RESTORATION_*`) | Not restored by B; the stale-claim rule covers `RESTORATION_CLAIMED` (§4.4) |

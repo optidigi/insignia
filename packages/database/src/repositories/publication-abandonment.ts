@@ -13,9 +13,11 @@ import {
   CREDENTIAL_MARGIN_MS,
   decideAbandonment,
   type ProductAvailabilityHoldV3Port,
+  RESTORATION_PENDING_FLAG_MS,
   restorationClaimStale,
   type StoredAvailabilityHold,
   settleAbandonmentReceipt,
+  stoppedHoldReason,
 } from '@insignia/application';
 import { type Kysely, sql, type Transaction } from 'kysely';
 import type { Database } from '../client/database.js';
@@ -67,6 +69,7 @@ type Locked = Identity & {
   operationSequence: string;
   configSequence: string;
   installationCurrent: boolean;
+  installationReplaced: boolean;
   quietSince: Date;
   now: Date;
 };
@@ -131,6 +134,7 @@ async function lockSix(tx: Transaction<Database>, id: Identity): Promise<Locked 
     operationSequence: o.sequence,
     configSequence: c.sequence,
     installationCurrent: o.generation === generation && installation.rows[0]?.active === true,
+    installationReplaced: BigInt(o.generation) < BigInt(generation) && installation.rows[0]?.active === true,
     quietSince: a.quiet_since,
     now: a.now,
   };
@@ -437,6 +441,17 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
     });
   }
 
+  /** #1161 C: a hold nothing will finish goes to the operator; never read, claimed or restored here. */
+  async function flagStopped(id: Identity) {
+    return database.transaction().execute(async (tx) => {
+      const row = await lockSix(tx, id);
+      const reason = row && stoppedHoldReason(row);
+      if (!reason) return false;
+      await flag(tx, row, [reason]);
+      return true;
+    });
+  }
+
   /**
    * #466 A, the worker's part in an operator claim: only B's stale rule, never a rearm or a
    * dispatch (those stay with the command). A claim the command left without a settled receipt
@@ -492,15 +507,26 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
       if (options.mode === 'off') return result;
       const started = clock();
       const limits = ABANDONMENT_PASS_LIMITS;
+      const replaced = sql`(s.current_generation > o.installation_generation AND i.deactivated_at IS NULL)`;
       const scan = (after: Cursor | null) =>
-        sql<Identity & { kind: ActivationStateKind; operationGeneration: string; cursorAt: string; operator: boolean }>`
+        sql<
+          Identity & {
+            kind: ActivationStateKind;
+            operationGeneration: string;
+            cursorAt: string;
+            operator: boolean;
+            replaced: boolean;
+          }
+        >`
         SELECT a.shop_id AS "shopId", a.config_id AS "configId", a.operation_id AS "operationId", a.kind,
           o.installation_generation::text AS "operationGeneration", a.updated_at::text AS "cursorAt",
-          a.hold#>>'{abandonmentClaim,authority}' IS NOT DISTINCT FROM 'SETTLED_BY_TRUSTED_OPERATOR' AS operator
+          a.hold#>>'{abandonmentClaim,authority}' IS NOT DISTINCT FROM 'SETTLED_BY_TRUSTED_OPERATOR' AS operator,
+          ${replaced} AS replaced
         FROM m5_activation_state a
         JOIN publication_operations o USING (shop_id, config_id, operation_id)
         JOIN m4_publication_progress p USING (shop_id, config_id, operation_id)
         JOIN shops s ON s.shop_id=a.shop_id
+        JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation
         WHERE a.hold IS NOT NULL AND a.kind NOT IN ('RESTORED','RESOLVED')
           -- #466 A: an operator claim is the command's until B's stale bound; then only the stale rule.
           AND NOT (a.kind='ABANDON_CLAIMED' AND a.hold#>>'{abandonmentClaim,authority}'='SETTLED_BY_TRUSTED_OPERATOR'
@@ -516,6 +542,9 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
             AND greatest(o.requested_at,p.updated_at,a.updated_at) <= clock_timestamp() - ${options.abandonAfterMs} * interval '1 millisecond')
           OR (a.kind='WAITING_RELEASE' AND s.current_generation=o.installation_generation
             AND greatest(o.requested_at,p.updated_at,a.updated_at) <= clock_timestamp() - ${options.releaseWaitFlagMs} * interval '1 millisecond')
+          OR (a.kind='RESTORATION_PENDING' AND s.current_generation=o.installation_generation AND i.deactivated_at IS NULL
+            AND greatest(o.requested_at,p.updated_at,a.updated_at) <= clock_timestamp() - ${RESTORATION_PENDING_FLAG_MS} * interval '1 millisecond')
+          OR (${replaced} AND a.kind NOT IN ('OPERATOR_HOLD','ABANDON_RESTORED'))
           OR a.kind='ABANDON_CLAIMED'
           OR (a.kind='ABANDON_RESTORED' AND p.phase='prepared')
           OR (a.kind='RESTORATION_CLAIMED'
@@ -534,8 +563,6 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
         try {
           if (row.kind === 'ABANDON_RESTORED') {
             if (result.finalized < limits.finalizes && (await finalize(row))) result.finalized++;
-          } else if (row.kind === 'RESTORATION_CLAIMED') {
-            if (result.flagged < limits.flags && (await staleActivated(row))) result.flagged++;
           } else if (row.kind === 'ABANDON_CLAIMED' && row.operator) {
             if (result.flagged < limits.flags && (await staleOperatorClaim(row))) result.flagged++;
           } else if (row.kind === 'ABANDON_CLAIMED') {
@@ -546,6 +573,10 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
               result.restored++;
               if (await finalize(row)) result.finalized++;
             } else if (outcome === 'flagged') result.flagged++;
+          } else if (row.replaced || row.kind === 'RESTORATION_PENDING') {
+            if (result.flagged < limits.flags && (await flagStopped(row))) result.flagged++;
+          } else if (row.kind === 'RESTORATION_CLAIMED') {
+            if (result.flagged < limits.flags && (await staleActivated(row))) result.flagged++;
           } else {
             if (result.flagged >= limits.flags) continue;
             const t1 = await claim(row, row.kind, claims < limits.claims);

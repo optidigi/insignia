@@ -1781,6 +1781,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       expect(pass).toMatchObject({ restored: 1, finalized: 1 });
       expect(await progressPhase(f)).toBe('abandoned');
       expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
+      // #1161 C needs no further grant.
+      const old = await fixture('required', 'ACTIVE');
+      await old.prepareHold();
+      await core.transactions.run((tx) => core.tenants.startInstallation(tx, old.identity.shopId));
+      expect(
+        await old
+          .abandonment({ onRowError: (error) => errors.push(error) }, worker)
+          .runPass({ shopIds: [old.identity.shopId] }),
+      ).toMatchObject({ flagged: 1 });
+      expect(errors).toEqual([]);
     } finally {
       await worker.close();
       await owner.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
@@ -1892,6 +1902,132 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       { event: 'FLAGGED', from_kind: 'RESTORATION_CLAIMED', detail: { reasons: ['claim_unsettled'] } },
     ]);
     expect(f.providerWrites).toEqual(['DRAFT']);
+  });
+
+  /** Leaves a real hold in the given unfinished state, as a stopped publish would. */
+  const stopAt = async (f: Fixture, kind: string) => {
+    const advance = () => f.restart().advance(f.identity);
+    if (kind === 'HOLD_INTENT') await advance();
+    else if (kind === 'ACQUISITION_PENDING') {
+      await advance();
+      f.failMutation = true;
+      await advance().catch(() => undefined);
+    } else {
+      await f.prepareHold();
+      if (kind !== 'HELD') {
+        await f.publish();
+        f.releaseMissing = kind === 'WAITING_RELEASE';
+        await advance();
+        f.releaseMissing = false;
+        if (kind === 'RESTORATION_CLAIMED') {
+          f.failMutation = true;
+          await advance();
+        }
+      }
+    }
+    expect((await activationRow(f))?.kind).toBe(kind);
+  };
+  /** Moves the request's last activity back in time; the triggers would stamp it with now. */
+  const quietFor = (f: Fixture, minutes: number) =>
+    database.transaction().execute(async (tx) => {
+      await sql`SET LOCAL session_replication_role=replica`.execute(tx);
+      const at = sql`clock_timestamp() - ${minutes} * interval '1 minute'`;
+      const row = sql`shop_id=${f.identity.shopId} AND operation_id=${f.identity.operationId}`;
+      await sql`UPDATE publication_operations SET requested_at=${at} WHERE ${row}`.execute(tx);
+      await sql`UPDATE m4_publication_progress SET updated_at=${at} WHERE ${row}`.execute(tx);
+      await sql`UPDATE m5_activation_state SET updated_at=${at} WHERE ${row}`.execute(tx);
+    });
+
+  it.each([
+    'HOLD_INTENT',
+    'ACQUISITION_PENDING',
+    'HELD',
+    'WAITING_RELEASE',
+    'RESTORATION_PENDING',
+    'RESTORATION_CLAIMED',
+  ])(
+    '#1161 C: a %s hold of an older installation is flagged once a newer one is active, then resolves',
+    async (kind) => {
+      const f = await fixture('required', 'ACTIVE');
+      await stopAt(f, kind);
+      // Production bounds: without the reinstall nothing here is due yet.
+      const pass = (mode: 'flag' | 'restore') =>
+        f
+          .abandonment({ mode, abandonAfterMs: 600_000, releaseWaitFlagMs: 86_400_000, claimStaleMs: 120_000 })
+          .runPass({ shopIds: [f.identity.shopId] });
+      expect(await pass('restore')).toMatchObject({ flagged: 0 });
+      await deactivate(f);
+      expect(await pass('restore')).toMatchObject({ flagged: 0 });
+      await core.transactions.run((tx) => core.tenants.startInstallation(tx, f.identity.shopId));
+      const before = {
+        writes: [...f.providerWrites],
+        reads: f.availabilityReads,
+        hold: (await activationRow(f))?.hold,
+      };
+      expect(await pass('flag')).toEqual({ restored: 0, finalized: 0, flagged: 1, flaggedHolds: 1 });
+      expect(await activationRow(f)).toMatchObject({ kind: 'OPERATOR_HOLD', hold: before.hold });
+      expect(await auditRows(f)).toMatchObject([
+        {
+          event: 'FLAGGED',
+          from_kind: kind,
+          to_kind: 'OPERATOR_HOLD',
+          detail: { reasons: ['installation_changed'] },
+        },
+      ]);
+      expect(await pass('restore')).toMatchObject({ flagged: 0, flaggedHolds: 1 });
+      expect((await f.restart().advance(f.identity)).kind).toBe('OPERATOR_HOLD');
+      expect(f.providerWrites).toEqual(before.writes);
+      expect(f.availabilityReads).toBe(before.reads);
+      // The operator puts the product back by hand, and the hold no longer blocks the product.
+      f.providerProductStatus = 'ACTIVE';
+      expect((await f.operator().resolve({ ...f.identity, commandKey: 'old' })).kind).toBe('RESOLVED');
+      expect(await core.configs.getAvailabilityRecovery(f.identity.shopId, f.identity.configId)).toBeNull();
+      expect(f.providerWrites).toEqual(before.writes);
+    },
+  );
+
+  it.each(['flag', 'restore'] as const)(
+    '#1161 C: %s mode flags RESTORATION_PENDING after 30 quiet minutes; the same request then stops and resolve ends it',
+    async (mode) => {
+      const f = await fixture('required', 'ACTIVE');
+      await stopAt(f, 'RESTORATION_PENDING');
+      const pass = () => f.abandonment({ mode }).runPass({ shopIds: [f.identity.shopId] });
+      await quietFor(f, 29);
+      expect(await pass()).toMatchObject({ flagged: 0 });
+      await quietFor(f, 31);
+      const reads = f.availabilityReads;
+      expect(await pass()).toEqual({ restored: 0, finalized: 0, flagged: 1, flaggedHolds: 1 });
+      expect(await auditRows(f)).toMatchObject([
+        { event: 'FLAGGED', from_kind: 'RESTORATION_PENDING', detail: { reasons: ['restoration_stopped'] } },
+      ]);
+      expect((await f.restart().advance(f.identity)).kind).toBe('OPERATOR_HOLD');
+      expect(f.availabilityReads).toBe(reads);
+      f.providerProductStatus = 'ACTIVE';
+      expect((await f.operator().resolve({ ...f.identity, commandKey: 'stopped' })).kind).toBe('RESTORED');
+      expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVE');
+      expect((await core.configs.getConfig(f.identity.shopId, f.identity.configId))?.effectiveRevisionId).toBe(
+        f.revisionId,
+      );
+      expect(f.providerWrites).toEqual(['DRAFT']);
+    },
+  );
+
+  it('#1161 C: a request that resumes a quiet RESTORATION_PENDING while the pass runs still finishes', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    await stopAt(f, 'RESTORATION_PENDING');
+    await quietFor(f, 31);
+    const gate = gated();
+    f.beforeRead = gate.wait;
+    const advance = f.restart().advance(f.identity); // holds the shop lock at its first field read
+    await gate.atGate;
+    const pass = f.abandonment().runPass({ shopIds: [f.identity.shopId] });
+    await waitFor(async () => (await lockWaiters('%FROM shops%FOR UPDATE%')) > 0);
+    f.beforeRead = undefined;
+    gate.release();
+    expect((await advance).kind).toBe('ACTIVE');
+    expect(await pass).toMatchObject({ flagged: 0 });
+    expect((await activationRow(f))?.kind).toBe('RESTORED');
+    expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
   });
 
   it('a crash after compensation leaves the committed v3 claim and never replays either write', async () => {
