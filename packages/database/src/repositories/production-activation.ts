@@ -1,4 +1,6 @@
 import {
+  type ActivationAdvanceOptions,
+  type ActivationIdentity,
   type ActivationReadinessPort,
   activationDigest,
   availabilityV3HeldSafe,
@@ -9,7 +11,7 @@ import {
   sameAvailabilityV3,
   type TrustedAvailabilityRecoveryAuthorityPort,
 } from '@insignia/application';
-import type { Kysely } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 import type { Database } from '../client/database.js';
 import { PgActivationStore } from './activation.js';
 import { createAvailabilityRecovery } from './availability-recovery.js';
@@ -34,8 +36,7 @@ export type ProductionActivationOptions = {
   beforeWrite?: () => boolean;
   recoveryAuthority?: TrustedAvailabilityRecoveryAuthorityPort;
 };
-/** Scoped server-only factory. Raw executor, store sessions and commit never escape. */
-export function createProductionActivation(database: Kysely<Database>, options: ProductionActivationOptions) {
+function createActivation(database: Kysely<Database>, options: ProductionActivationOptions) {
   if (!/^[1-9][0-9]*$/.test(options.appId)) throw new Error('Invalid trusted app identity');
   const store = new PgActivationStore(database, options.appClientId, options.beforeWrite);
   const now = options.now ?? (() => new Date());
@@ -129,5 +130,27 @@ export function createProductionActivation(database: Kysely<Database>, options: 
     recover: createAvailabilityRecovery(database, { ...options, now }),
     advance: coordinator.advance,
     read: (identity: Parameters<typeof store.read>[0]) => store.read(identity),
+  };
+}
+
+/** Scoped server-only factory. Raw executor, store sessions and commit never escape. */
+export function createProductionActivation(database: Kysely<Database>, options: ProductionActivationOptions) {
+  return {
+    ...createActivation(database, options),
+    /** #1161: one advance of a publish at a time. An advance commits its claim and sends the status write in two
+     * transactions; another request between them would find a claim without its write and stop for the operator.
+     * The lock and both transactions use one connection, so a crash releases them together.
+     * The pool's server timeout (45 s) must fire before its client timeout (50 s): a client that gave up on the lock first
+     * would return its connection to the pool, where the lock could still be granted and stay held. */
+    advance: (identity: ActivationIdentity, advanceOptions?: ActivationAdvanceOptions) =>
+      database.connection().execute(async (connection) => {
+        const lock = sql`hashtextextended(${`publication-advance:${identity.shopId}:${identity.operationId}`},0)`;
+        await sql`SELECT pg_advisory_lock(${lock})`.execute(connection);
+        try {
+          return await createActivation(connection, options).advance(identity, advanceOptions);
+        } finally {
+          await sql`SELECT pg_advisory_unlock(${lock})`.execute(connection);
+        }
+      }),
   };
 }

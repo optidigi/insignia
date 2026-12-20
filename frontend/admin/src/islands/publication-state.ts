@@ -1,4 +1,4 @@
-import type { PublicationState } from '../shared/admin-view.ts';
+import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
 
 const publicationInProgress = new Set<PublicationState>([
   'PUBLISH_REQUESTED',
@@ -13,6 +13,32 @@ const publicationInProgress = new Set<PublicationState>([
 ]);
 
 export const isMerchantPublicationContinuing = (state: PublicationState) => publicationInProgress.has(state);
+
+/** #1161: a publish nobody runs any more, which anyone who may edit can continue by sending the same request again. */
+export const isMerchantPublicationStopped = (publication: NonNullable<ConfigView['config']>['publication']) =>
+  publication.quiet === true &&
+  !!publication.requestKey &&
+  !!publication.sourceDraftVersion &&
+  isMerchantPublicationContinuing(publication.state) &&
+  publication.state !== 'ABANDONMENT_RESTORING';
+
+/** #1161: a refused Continue, and whether the publish was seen quiet since. Until then its last recorded steps may be
+ * the refused request's own. */
+export type ContinuedRefusal = 'refused' | 'quiet';
+/** The refusal after a new read of its publish, or null when it no longer applies: the publish ended, is being
+ * restored, or runs again from another tab. A `support` refusal also outlasts those, and the advice to publish again
+ * after a restore. */
+export function continuedRefusalAfter(
+  refusal: ContinuedRefusal,
+  publication: NonNullable<ConfigView['config']>['publication'],
+  support: boolean,
+): ContinuedRefusal | null {
+  const { state } = publication;
+  if (isMerchantPublicationStopped(publication)) return 'quiet';
+  const continuing = isMerchantPublicationContinuing(state);
+  if (support) return continuing || state === 'ABANDONED_RESTORED' ? refusal : null;
+  return refusal === 'refused' && continuing && state !== 'ABANDONMENT_RESTORING' ? refusal : null;
+}
 
 export const isMerchantPublicationOperatorBlocked = (state: PublicationState) =>
   state === 'OPERATOR_HOLD' ||

@@ -1046,6 +1046,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publicationActions.reviewView': object;
   'editor:placementWorkflowPreview.publicationActions.setMovementArea': object;
   'editor:placementWorkflowPreview.publicationHoldNeedsSupport': object;
+  'editor:placementWorkflowPreview.publicationStopped': object;
+  'editor:placementWorkflowPreview.publicationStoppedContinue': object;
   'editor:placementWorkflowPreview.publish': object;
   'editor:placementWorkflowPreview.publishErrors.conflict': object;
   'editor:placementWorkflowPreview.publishErrors.shopifyBusy': object;

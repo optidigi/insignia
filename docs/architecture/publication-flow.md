@@ -25,7 +25,7 @@ Two records follow one publish. Both belong to the same operation, and each has 
 | **Operator command** | `inspect`, `restore`, `resolve` | [`operator-hold.ts`](../../packages/application/src/publication/operator-hold.ts) decides, [`publication-hold-operator.ts`](../../packages/database/src/repositories/publication-hold-operator.ts) and [`availability-recovery.ts`](../../packages/database/src/repositories/availability-recovery.ts) act |
 | **SQL triggers** | Refuse every transition not listed here and keep the audit. They never move a state themselves | [`20261114000100_publication_abandonment.sql`](../../packages/database/migrations/20261114000100_publication_abandonment.sql) holds the current versions |
 
-Every step locks the shop row first, so web, worker and operator never work on one shop at the same time. Only the same request (the same idempotency key, kept in the merchant's browser tab) can continue a publish.
+Every step locks the shop row first, so web, worker and operator never work on one shop at the same time. Only the same request (the same idempotency key) can continue a publish. The server names it to every tab, so any tab with edit rights can send it again once the publish has been quiet for a minute (the **Continue publication** button). Two tabs at once take turns per activation step, so each status write is sent once.
 
 ## Progress
 
@@ -130,7 +130,7 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 
 On SIGTERM web keeps serving while publishes run, for at most 35 seconds, and then exits ([`publication-drain.ts`](../../apps/web/src/server/publication-drain.ts)). Without a running publish it exits at once, as does a second signal.
 
-- **A publish that arrives meanwhile** starts nothing. Once the running ones are done it gets `resend` with `retryAfterMs` (20 seconds), and the editor sends the same request again after that wait, when the new container is up. If that fails, the merchant still has Retry.
+- **A publish that arrives meanwhile** starts nothing. Once the running ones are done it gets `resend` with `retryAfterMs` (20 seconds), and the editor sends the same request again after that wait, when the new container is up. If that fails, the merchant still has Retry, or **Continue publication** in another tab.
 - **Other requests** are served while web waits, but web waits for none of them by itself.
 - **The log** has one `web_publications_drained` line for a stop that waited: how many publishes ran, how long web waited, and `finished` (info) or `cut_off` (warn).
 
@@ -138,15 +138,13 @@ On SIGTERM web keeps serving while publishes run, for at most 35 seconds, and th
 
 The server finishes a publish even when the merchant closes the tab, and a deploy or restart lets running publishes finish first ([when web stops](#when-web-stops)). A publish can still stop halfway when web crashes or is killed, when it needs longer than that wait, or when a step fails or the admin session ends between steps and the tab does not send it again.
 
-After these stops a new publish of the product is blocked. Only the tab that started the publish can send "the same request" again:
+After such a stop a new publish of the product is blocked. Any tab with edit rights can go on from the last step with **Continue publication**, for the draft version that publish was sent for. What remains:
 
-| Stopped at | Product status | Way out today |
-| --- | --- | --- |
-| `RESTORATION_PENDING` | DRAFT, although the new revision is live | The same request, or the operator once it is flagged after 24 hours |
-| `HOLD_INTENT`, or `WAITING_RELEASE` without a hold | Unchanged | The same request |
-| A publish in the same mode, after `prepare` | Unchanged, but its fields can be half-written | The same request |
-| `prepared`, before the first activation step | Unchanged | The same request |
+- **Nothing continues a stopped publish by itself.** Until someone does:
+  - `RESTORATION_PENDING` leaves the product DRAFT although the new revision is live. The worker flags it for the operator after 24 hours.
+  - `HOLD_INTENT`, `WAITING_RELEASE` without a hold, and a publish that stopped after `prepare` without an activation step leave the product status unchanged. The worker does not flag them; after a reinstall it flags only a `HOLD_INTENT` that has a hold.
+  - A publish in the same mode can leave its fields half-written. The worker does not flag it.
+- **A stop between a claim and its Shopify answer can need the operator.** Continuing at `ACQUISITION_PENDING` records `OPERATOR_HOLD` unless the product was DRAFT already, because the write may have been sent. At `RESTORATION_CLAIMED` with an unclear or used receipt it only looks again and never writes.
+- **A flagged hold does not alert anyone.** It gives one warn log line (`publication_abandonment`) and counts in the gauge `insignia_publication_holds_flagged`, but no alert or heartbeat check reads either. The operator learns of it from the logs, or from a merchant whose editor asks for support.
 
-A flagged hold does not alert anyone. It gives one warn log line (`publication_abandonment`) and counts in the gauge `insignia_publication_holds_flagged`, but no alert or heartbeat check reads either. The operator learns of it from the logs, or from a merchant whose editor asks for support.
-
-The fixes are tracked in [#1161](https://github.com/Optidigi/insignia/issues/1161).
+Background: [#1161](https://github.com/Optidigi/insignia/issues/1161).
