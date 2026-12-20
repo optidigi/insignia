@@ -122,7 +122,7 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 `resolve` does not touch Insignia's fields. The stopped publish ends in phase `operator-hold`, or stays `conflict` if it was. The next publish never looks at that row. Its `prepare` reads the product's `registration` and `policy` again:
 
 - Still the values of the live publish, or with none live both absent or left by an earlier installation: it goes ahead. This is so when only the shop-wide `public_config` conflicted.
-- Half-written, or changed by someone else: it is refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written, and the merchant reads "This product's Insignia fields in Shopify need support before it can be published." That lasts until support corrects the fields.
+- Half-written, or changed by someone else: it is refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written to Shopify, and the editor asks the merchant to contact support. That lasts until support corrects the fields.
 
 ## Known gaps
 
