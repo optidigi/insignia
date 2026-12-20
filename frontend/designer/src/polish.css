@@ -198,6 +198,12 @@
 .compact-quantity-row + .compact-quantity-row {
   border-top: 1px solid var(--line);
 }
+/* A product without variants has nothing to name beside its quantity, so the field stands on its own. */
+.compact-quantities:not(:has(.compact-quantity-identity)),
+.compact-quantities:not(:has(.compact-quantity-identity)) > .compact-quantity-row {
+  border: 0;
+  padding: 0;
+}
 .compact-quantity-identity {
   display: flex;
   flex-direction: column;

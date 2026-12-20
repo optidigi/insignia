@@ -149,3 +149,29 @@ test('missing, malformed, conflicting and composite swatches fall back without f
   assert.equal(composite.status, 'ready');
   if (composite.status === 'ready') assert.equal(composite.optionPresentation.rowOption.display, 'named-choice');
 });
+
+test("a product without variants is marked as such, with the IDs older drafts and cart lines may hold (#1167)", () => {
+  const tuple = "005b005b0022005400690074006c00650022002c002200440065006600610075006c00740020005400690074006c00650022005d005d";
+  for (const grouping of [undefined, ["Title"]]) {
+    const result = buildShopifyVariantMatrix({ variants: [variant("101", [["Title", "Default Title"]])] }, grouping);
+    assert.equal(result.status, "ready");
+    if (result.status !== "ready") return;
+    assert.equal(result.colors[0]?.nameSource, "default-variant");
+    const [rowId, columnId] = grouping ? [`row_${tuple}`, "column_005b005d"] : ["row_005b005d", `column_${tuple}`];
+    assert.deepEqual(result.variantMatrix, [{ rowId, columnId, variantId: "101", available: true }]);
+    assert.deepEqual([result.colors[0]?.id, result.sizes[0]?.id], [rowId, columnId]);
+  }
+});
+
+test("a real Title option, another option or a second variant keeps its own names", () => {
+  for (const variants of [
+    [variant("101", [["Title", "Hardcover"]])],
+    [variant("101", [["Color", "Default Title"]])],
+    [variant("101", [["Title", "Default Title"], ["Size", "M"]])],
+    [variant("101", [["Title", "Default Title"]]), variant("102", [["Title", "Signed"]])],
+  ]) {
+    const result = options(variants);
+    assert.equal(result.status, "ready");
+    if (result.status === "ready") assert.ok(result.colors.every((row) => row.nameSource !== "default-variant"));
+  }
+});

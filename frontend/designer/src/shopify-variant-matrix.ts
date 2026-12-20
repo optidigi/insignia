@@ -41,7 +41,7 @@ interface ShopifyVariantMatrix {
     id: string;
     name: string;
     hex?: string;
-    nameSource?: 'generic-selection';
+    nameSource?: 'generic-selection' | 'default-variant';
     availableSizeIds: string[];
   }[];
   sizes: { id: string; label: string }[];
@@ -74,6 +74,17 @@ function tupleId(prefix: string, tuple: readonly (readonly string[])[]): string 
   for (let index = 0; index < serialized.length; index += 1)
     encoded += serialized.charCodeAt(index).toString(16).padStart(4, '0');
   return `${prefix}_${encoded}`;
+}
+
+/**
+ * Shopify gives a product without variants one technical variant, `Title: Default Title`. Buyers never see those
+ * words (#1167), as in Shopify's own themes. Its IDs stay derived from the option like any other.
+ */
+export function isDefaultVariant(
+  variants: readonly { selectedOptions?: readonly { name: string; value: string }[] | null }[],
+): boolean {
+  const options = variants.length === 1 ? variants[0]?.selectedOptions : undefined;
+  return options?.length === 1 && options[0]?.name === 'Title' && options[0].value === 'Default Title';
 }
 
 /** Projects only actual Shopify option tuples. It never guesses product categories or swatches from names. */
@@ -163,6 +174,7 @@ export function buildShopifyVariantMatrix(
     if (variant.available) row.availableSizeIds.push(columnId);
     variantMatrix.push({ rowId, columnId, variantId: variant.id, available: variant.available });
   }
+  if (isDefaultVariant(variants)) for (const row of rows.values()) row.nameSource = 'default-variant';
   const rowLabel = rowOptionNames.length ? rowOptionNames.join(' / ') : 'Selection';
   return {
     status: 'ready',

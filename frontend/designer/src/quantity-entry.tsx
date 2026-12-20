@@ -62,6 +62,7 @@ export function QuantityEntry({
       colorRows.some((row) => (quantities[`${row}:${size.id}`] ?? 0) !== 0),
   );
   const longList = layout.kind === 'list' && config.sizes.length > 12;
+  const unnamed = config.colors[0]?.nameSource === 'default-variant';
   const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
 
   function rowName(row: ProductConfig['colors'][number] | undefined): string {
@@ -94,10 +95,9 @@ export function QuantityEntry({
         : Number.isFinite(value)
           ? `${value || (stepper ? 0 : '')}`
           : '';
-    const name = t('customer:quantities.fieldLabel', {
-      rowName: rowName(row),
-      sizeLabel: size.label,
-    });
+    const name = unnamed
+      ? t('customer:quantities.productFieldLabel', { productName: config.productName })
+      : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label });
     const input = (
       <input
         id={target}
@@ -207,10 +207,12 @@ export function QuantityEntry({
             const size = config.sizes.find((size) => size.id === sizeId);
             const name =
               row && size
-                ? t('customer:quantities.selectionName', {
-                    rowName: rowName(row),
-                    sizeLabel: size.label,
-                  })
+                ? unnamed
+                  ? config.productName
+                  : t('customer:quantities.selectionName', {
+                      rowName: rowName(row),
+                      sizeLabel: size.label,
+                    })
                 : t('customer:quantities.unavailableSelection');
             return (
               <div className="quantity-recovery-row" key={key}>
@@ -256,10 +258,12 @@ export function QuantityEntry({
             const secondary = config.sizes.length > 1 ? rowName(row) : size.label;
             return (
               <div className="compact-quantity-row" key={`${row.id}:${size.id}`}>
-                <div className="compact-quantity-identity">
-                  <strong>{primary}</strong>
-                  <span>{secondary}</span>
-                </div>
+                {!unnamed && (
+                  <div className="compact-quantity-identity">
+                    <strong>{primary}</strong>
+                    <span>{secondary}</span>
+                  </div>
+                )}
                 {cell.available ? (
                   field(cell, null, true)
                 ) : (

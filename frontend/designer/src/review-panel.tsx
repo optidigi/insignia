@@ -142,24 +142,28 @@ export function ReviewPanel({
                       <span className="mini-swatch" style={{ background: row.color.hex }} aria-hidden="true" />
                     )}
                     <span>
-                      {row.color.nameSource === 'generic-selection'
-                        ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
-                        : row.color.name}
+                      {row.color.nameSource === 'default-variant'
+                        ? config.productName
+                        : row.color.nameSource === 'generic-selection'
+                          ? (config.optionPresentation?.columnOption.label ?? t('customer:options.selectionFallback'))
+                          : row.color.name}
                     </span>
                   </h4>
                   <span className="review-option-count">{t('customer:review.itemCount', { count })}</span>
                 </div>
-                <dl className={`review-size-list${rowOption.display === 'named-choice' ? ' named-choice-list' : ''}`}>
-                  {row.sizes.map((size) => (
-                    <div key={size.id}>
-                      <dt>{size.label}</dt>
-                      <dd>
-                        <span aria-hidden="true">× </span>
-                        {size.quantity}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+                {row.color.nameSource !== 'default-variant' && (
+                  <dl className={`review-size-list${rowOption.display === 'named-choice' ? ' named-choice-list' : ''}`}>
+                    {row.sizes.map((size) => (
+                      <div key={size.id}>
+                        <dt>{size.label}</dt>
+                        <dd>
+                          <span aria-hidden="true">× </span>
+                          {size.quantity}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </li>
             );
           })}
