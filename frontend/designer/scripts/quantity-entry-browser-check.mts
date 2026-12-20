@@ -73,6 +73,8 @@ const priced = (count: number) => ({
 async function assertBlocked(page: Page, message: string) {
   await page.locator('.panel-footer .primary-button').click();
   assert.equal(await page.locator('.app').getAttribute('data-step'), '1', `${message} must not continue to Review`);
+  // The summary takes focus a frame after the refused click; text typed before that would be lost.
+  await page.locator('.validation-summary:focus').waitFor();
 }
 
 for (const [engine] of engines) for (const layout of Object.keys(layouts) as (keyof typeof layouts)[]) {
