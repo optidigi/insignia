@@ -17,6 +17,8 @@ GRANT SELECT (kind,expires_at,erased_at,shop_id,installation_generation) ON publ
 GRANT SELECT (expires_at,shop_id,installation_generation) ON public.buyer_sessions TO :"monitor_role";
 GRANT SELECT (expires_at) ON public.design_drafts TO :"monitor_role";
 GRANT SELECT (facts_erased_at,forget_after) ON public.webhook_obligation_facts TO :"monitor_role";
+-- Products held for the operator; never grant m5_activation_state itself, its hold is a payload.
+GRANT SELECT (kind) ON public.m5_operator_holds TO :"monitor_role";
 GRANT SELECT (retain_private_until) ON public.quote_proposals TO :"monitor_role";
 
 -- Customer artwork authority remains private; monitoring receives lifecycle metadata only.
