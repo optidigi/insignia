@@ -458,7 +458,6 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       const names = await migrationNames();
       expect(names).toHaveLength(91);
       expect(names.slice(-32)).toEqual([
-        '20261112000300_buyer_visitor_sliding_window.sql',
         '20261112000400_buyer_visitor_issued_optional.sql',
         '20261112000500_buyer_visitor_drop_issued.sql',
         '20261112000600_buyer_session_quota_indexes.sql',
