@@ -19,6 +19,7 @@ fi
 digest=${BASH_REMATCH[2]}
 case ${BASH_REMATCH[1]} in
   docker/library/node) repository=library/node ;;
+  docker/library/postgres) repository=library/postgres ;;
   nginx/nginx-unprivileged) repository=nginxinc/nginx-unprivileged ;;
   *) echo "::error::No other registry is known for $from" >&2 && exit 2 ;;
 esac

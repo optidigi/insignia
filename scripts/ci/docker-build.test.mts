@@ -101,6 +101,7 @@ test('a base that is not pinned by digest never builds', (t) => {
 
 test('every base CI builds has another registry to fall back to', (t) => {
   for (const [file, repository] of [
+    ['.github/actions/postgres/Dockerfile', 'library/postgres'],
     ['apps/site/Dockerfile', 'nginxinc/nginx-unprivileged'],
     ['deployment/alerts/Dockerfile.heartbeat', 'library/node'],
     ['deployment/release-verifier/Dockerfile', 'library/node'],

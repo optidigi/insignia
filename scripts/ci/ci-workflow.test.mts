@@ -142,15 +142,19 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
   ])
     assert.throws(() => workflowSafety(changed));
 });
-test('CI names its PostgreSQL image once, by PG18 tag and digest, and every use is an alias of it', () => {
+test('CI names its PostgreSQL image once, by PG18 tag and digest, and every database job starts it', () => {
   // Renovate reads a digest-only pin as `latest`, so a digest bump once proposed PostgreSQL 19 here
   // (#763); the tag keeps engine majors manual.
-  const [pin = '', ...uses] = [...workflowSource('ci').matchAll(/^ +(?:image|POSTGRES_IMAGE): (.+)$/gm)].map(
-    ([, image]) => image,
+  assert.match(
+    readFileSync(join(root, '.github/actions/postgres/Dockerfile'), 'utf8'),
+    /^FROM public\.ecr\.aws\/docker\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}$/m,
   );
-  assert.match(pin, /^&postgres-image public\.ecr\.aws\/docker\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}$/);
-  // The shared service block of four jobs and the PostgreSQL the worker image test starts.
-  assert.deepEqual(uses, ['*postgres-image', '*postgres-image']);
+  const source = workflowSource('ci');
+  // A service container has no other registry to fall back to.
+  assert.doesNotMatch(source, /^ +services:/m);
+  for (const job of ['database', 'qualification', 'web-backend', 'packages', 'web-images'])
+    assert.ok(stepsOf(source, job).block.includes('      - uses: ./.github/actions/postgres\n'), job);
+  assert.match(source, /^ +POSTGRES_IMAGE: insignia-ci-postgres$/m);
   assert.match(
     readFileSync(join(root, 'scripts/worker/image-runtime.test.mts'), 'utf8'),
     /process\.env\.POSTGRES_IMAGE;/,
