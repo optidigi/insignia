@@ -329,7 +329,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('M4 production publication jou
     });
   });
 
-  it('prepare commits the journal, its progress and the outbox event together, or none of them', async () => {
+  it('prepare rolls back the journal and its progress when the outbox write fails', async () => {
     const f = await fixture();
     const publisher = new PgProductionPublication(database, new FakeRemote(), '101');
     // Another event already holds the business key of the next request, so its outbox write, the last one, fails.
