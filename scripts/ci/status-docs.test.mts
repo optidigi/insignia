@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { classifyStatusDocs } from './status-docs.mts';
+import { root } from './workflow-source.mts';
 
 const state = 'docs/delivery/state.md';
-const root = resolve(import.meta.dirname, '../..');
 type Fixture = {
   cwd: string;
   git: (...args: string[]) => string;

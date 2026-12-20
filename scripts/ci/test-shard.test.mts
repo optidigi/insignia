@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { shardFiles, weightOf } from './test-shard.mts';
-
-const root = resolve(import.meta.dirname, '../..');
+import { root } from './workflow-source.mts';
 
 test('storefront shards run every test file exactly once and split the slow browser files evenly', () => {
   const files = readdirSync(join(root, 'apps/storefront/test'))

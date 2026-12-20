@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, type SpawnSyncReturns, spawnSync } from 'node:child_process';
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -142,14 +142,19 @@ test('the one CI workflow keeps full-route gates, one shared build and the datab
   ])
     assert.throws(() => workflowSafety(changed));
 });
-test('CI names its PostgreSQL image once, by PG18 tag and digest', () => {
+test('CI names its PostgreSQL image once, by PG18 tag and digest, and every use is an alias of it', () => {
   // Renovate reads a digest-only pin as `latest`, so a digest bump once proposed PostgreSQL 19 here
-  // (#763); the tag keeps engine majors manual. Other jobs alias this pin.
-  const pins = execFileSync('git', ['grep', '-hoE', '[^ ]*postgres(:[^/ ]|@)[^ ]*', '--', '.github'], {
-    cwd: root,
-    encoding: 'utf8',
-  });
-  assert.match(pins, /^public\.ecr\.aws\/docker\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}\n$/);
+  // (#763); the tag keeps engine majors manual.
+  const [pin = '', ...uses] = [...workflowSource('ci').matchAll(/^ +(?:image|POSTGRES_IMAGE): (.+)$/gm)].map(
+    ([, image]) => image,
+  );
+  assert.match(pin, /^&postgres-image public\.ecr\.aws\/docker\/library\/postgres:18\.\d+-trixie@sha256:[0-9a-f]{64}$/);
+  // The shared service block of four jobs and the PostgreSQL the worker image test starts.
+  assert.deepEqual(uses, ['*postgres-image', '*postgres-image']);
+  assert.match(
+    readFileSync(join(root, 'scripts/worker/image-runtime.test.mts'), 'utf8'),
+    /process\.env\.POSTGRES_IMAGE;/,
+  );
 });
 test('CI runs every scripts/ci test file', () => {
   const source = workflowSource('ci');

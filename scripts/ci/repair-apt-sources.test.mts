@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-
-const root = resolve(import.meta.dirname, '../..');
+import { root } from './workflow-source.mts';
 
 test('packages.microsoft.com apt sources are disabled, whatever their format, and others are left alone', () => {
   const apt = mkdtempSync(join(tmpdir(), 'insignia-apt-'));
