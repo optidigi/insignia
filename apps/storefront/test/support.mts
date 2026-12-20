@@ -18,6 +18,17 @@ export async function createStorefrontTestServer(config: InlineConfig = {}): Pro
   try {
     const { createServer } = await import('vite');
     const server = await createServer({ ...config, cacheDir });
+    const listen = server.listen.bind(server);
+    // For port 0, Vite finds a free port, releases it and then binds it, so a concurrent test can take it in between.
+    server.listen = async (...args) => {
+      for (let attempt = 1; ; attempt++)
+        try {
+          return await listen(...args);
+        } catch (error) {
+          if (attempt === 5 || !(error instanceof Error && /^Port \d+ is already in use$/.test(error.message)))
+            throw error;
+        }
+    };
     const close = server.close.bind(server);
     let closing: Promise<void> | undefined;
     server.close = () =>

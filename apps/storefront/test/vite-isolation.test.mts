@@ -84,3 +84,23 @@ test('a fixture closed while its post-scan dependency bundle runs leaves no opti
   await bundleClosed;
   await assert.rejects(access(server.config.cacheDir), 'a closed fixture must not recreate its optimizer cache');
 });
+
+test('a server whose free port is taken before it binds tries another one', async () => {
+  const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } });
+  const http = server.httpServer;
+  assert(http);
+  const listen = http.listen.bind(http);
+  let binds = 0;
+  http.listen = ((...args: Parameters<typeof listen>) => {
+    if (++binds > 1) return listen(...args);
+    queueMicrotask(() => http.emit('error', Object.assign(new Error('taken'), { code: 'EADDRINUSE' })));
+    return http;
+  }) as typeof http.listen;
+  try {
+    await server.listen();
+    assert.equal(binds, 2);
+    assert((await fetch(`http://127.0.0.1:${serverPort(http)}/`)).ok);
+  } finally {
+    await server.close();
+  }
+});
