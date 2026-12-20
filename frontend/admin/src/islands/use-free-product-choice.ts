@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { chooseFreeProduct } from '../shared/free-product-choice';
+import { productNumber } from '../shared/product-number.ts';
 import type { useMonthlyBilling } from '../shared/use-monthly-billing.js';
-import { productNumber, seeFreeProductSlot, unseenFreeProductSlot } from './free-product-slot';
+import { seeFreeProductSlot, unseenFreeProductSlot } from './free-product-slot';
 
 /** `chosen-live`: chosen from the notice of a published product, not from a publish refusal. */
 type FreeChoice = 'idle' | 'saving' | 'chosen' | 'chosen-live' | 'changed' | 'owner' | 'failed';

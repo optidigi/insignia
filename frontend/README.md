@@ -29,8 +29,8 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 | `admin/src` | Merchant UI components, pages, browser workflows, reducers and styles |
 | `admin/examples/admin` | Optional local demo host, example orders/catalogs, fake responses and browser storage |
 | `admin/src/islands/SelectedProductEditor.tsx`, `SelectedProductContainer.tsx` | Selected product presentation and authenticated backend composition |
-| `admin/src/islands/selected-product-notices.ts`, `selected-product-publish-dialog.tsx` | The editor's notices and publish-issue texts, and its publish review |
 | `admin/src/islands/use-free-product-choice.ts`, `free-product-slot.ts` | Choosing the edited product for Free from its editor, and what the editor knows about the product that holds Free |
+| `admin/src/islands/selected-product-notices.ts`, `selected-product-publish-dialog.tsx` | The editor's notices and publish-issue texts, and its publish review |
 | `admin/src/placement` | Selected placement model, editor/dialog reducers, history, calibration, canvas helpers, variant photos, photo assignment, image usage, customer preview, setup copy and Method-manager state, plus the placement UI components and CSS (canvas, outline sorting, image measurement, size and method settings, image picker and view image dialog, Method manager, variant photo panel, setup-copy dialog/review/destinations), used by production and the examples |
 | `admin/examples/admin/support/placement-*` | Local preview storage/publication adapters, setup-copy demo ports and entry, Method library, demo scenarios and the standalone placement preview |
 | `admin/src/islands/SelectedMethods.tsx`, `MethodsContainer.tsx` | Selected Methods presentation and authenticated catalogue composition |

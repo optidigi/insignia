@@ -1,4 +1,5 @@
 import type { BillingView } from '@insignia/contracts';
+import { productNumber } from '../shared/product-number.ts';
 
 /** Which product holds Free's one live place, as far as the editor has seen. */
 export type FreeProductSlot = {
@@ -24,8 +25,6 @@ export const unseenFreeProductSlot: FreeProductSlot = {
   active: null,
   publishes: 0,
 };
-
-export const productNumber = (productId: string) => /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(productId)?.[1];
 
 /**
  * The slot after a render's reads. Seeing the same reads again changes nothing.

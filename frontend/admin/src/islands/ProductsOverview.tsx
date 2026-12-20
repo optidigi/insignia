@@ -17,6 +17,7 @@ import { authenticatedJson } from '../shared/admin-request';
 import type { CatalogProduct } from '../shared/admin-view';
 import { chooseFreeProduct as chooseFreeProductFor } from '../shared/free-product-choice';
 import { productConfigurationCsv } from '../shared/product-configuration-export';
+import { productNumber } from '../shared/product-number.ts';
 import { isProductCursorStack, productConfigHref, productCursorTrail } from '../shared/products-return-path';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import {
@@ -42,7 +43,6 @@ function isConfigurationFilter(value: string): value is ConfigurationFilter {
     value === 'unavailable'
   );
 }
-const productNumber = (id: string) => /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(id)?.[1];
 
 function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);

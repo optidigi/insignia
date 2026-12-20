@@ -11,6 +11,7 @@ import { placementDraftEqual } from '../placement/placement-history.mts';
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
+import { productNumber } from '../shared/product-number.ts';
 import {
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
@@ -175,7 +176,7 @@ export function createSelectedProductClient(input: {
   onEditPermission?: (canEdit: boolean) => void;
   wait?: (ms: number) => Promise<void>;
 }) {
-  const number = /^gid:\/\/shopify\/Product\/([1-9][0-9]*)$/.exec(input.productId)?.[1];
+  const number = productNumber(input.productId);
   if (!number) throw new Error('Invalid product identity');
   const endpoint = `/api/admin/products/${number}/config`;
   const transport: Request =
