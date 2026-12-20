@@ -115,12 +115,14 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 | Situation | Way out | Result |
 | --- | --- | --- |
 | Phase `prepared`, hold owned, no restore started, same installation, product and fields unchanged | `restore`, with the digest from a recent `inspect` | `ABANDON_RESTORED`; the merchant can publish again |
-| Any other hold, unless the phase is `conflict` | Put the product back by hand in Shopify admin, then `resolve`. It only reads Shopify and refuses until the product equals its original state | `RESTORED` if this publish is the live one, otherwise `RESOLVED`, operation `failed`, and the product is open for a new publish |
-| Phase `conflict` | None today. `resolve` fails because the progress trigger lets nothing follow `conflict` | The hold stays `OPERATOR_HOLD` (gap below) |
+| Any other hold | Put the product back by hand in Shopify admin, then `resolve`. It only reads Shopify and refuses until the product equals its original state | `RESTORED` if this publish is the live one, otherwise `RESOLVED`, operation `failed`, and the product is open for a new publish |
 | The app was uninstalled | Reinstall first: `resolve` needs the current installation's token, and `restore` refuses a hold from an earlier one | Then put it back by hand and `resolve`, as above |
 | `OPERATOR_HOLD` without a hold (`no_operator_hold`) | No command. Insignia never took the product offline | Support |
 
-`resolve` does not touch Insignia's fields. If field writes had started, the next publish can be refused with `PUBLICATION_ANCHOR_CONFLICT` until support corrects them.
+`resolve` does not touch Insignia's fields. The stopped publish ends in phase `operator-hold`, or stays `conflict` if it was. The next publish never looks at that row. Its `prepare` reads the product's `registration` and `policy` again:
+
+- Still the values of the live publish, or with none live both absent or left by an earlier installation: it goes ahead. This is so when only the shop-wide `public_config` conflicted.
+- Half-written, or changed by someone else: it is refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written to Shopify, and the editor asks the merchant to contact support. That lasts until support corrects the fields.
 
 ## When web stops
 
@@ -140,7 +142,6 @@ These stops have no way out, or only the same request from the same tab. A new p
 | --- | --- | --- |
 | `RESTORATION_PENDING` | DRAFT, although the new revision is live | The same request |
 | `HOLD_INTENT`, `ACQUISITION_PENDING`, `HELD`, `RESTORATION_PENDING` or `WAITING_RELEASE` with a hold, then a reinstall | DRAFT, or unchanged if the hold was not taken yet | None: the old request is refused |
-| A hold whose phase is `conflict` | DRAFT | None |
 | `HOLD_INTENT`, or `WAITING_RELEASE` without a hold | Unchanged | The same request |
 | A publish in the same mode, after `prepare` | Unchanged, but its fields can be half-written | The same request |
 | `prepared`, before the first activation step | Unchanged | The same request |

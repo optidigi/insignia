@@ -150,8 +150,11 @@ export function createAvailabilityRecovery(
         await sql`UPDATE publication_operations SET status='failed',failed_at=clock_timestamp(),failure_class='availability-resolved'
           WHERE shop_id=${request.shopId} AND config_id=${request.configId} AND operation_id=${request.operationId}
           AND status IN ('requested','acknowledged','observed')`.execute(tx);
+        // `conflict` is terminal too and stays as the record of why the publish stopped.
         await sql`UPDATE m4_publication_progress SET phase='operator-hold',version=version+1 WHERE shop_id=${request.shopId}
-          AND config_id=${request.configId} AND operation_id=${request.operationId} AND phase <> 'active'`.execute(tx);
+          AND config_id=${request.configId} AND operation_id=${request.operationId} AND phase NOT IN ('active','conflict')`.execute(
+          tx,
+        );
         await sql`DELETE FROM m5_current_publication_pointer WHERE shop_id=${request.shopId} AND config_id=${request.configId}
           AND revision_id=${operation.revision_id} AND ${operation.operation_id}=${operation.revision_id} AND installation_generation=${operation.installation_generation}::bigint`.execute(
           tx,
