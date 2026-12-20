@@ -5,7 +5,8 @@ declare global {
   interface Window {
     shopify: {
       idToken(): Promise<string>;
-      config?: { shop: string };
+      config?: { shop: string; locale?: string };
+      user?(): Promise<{ locale?: string }>;
       app?: { extensions(): Promise<unknown> };
       loading?(active: boolean): void;
       scopes?: {

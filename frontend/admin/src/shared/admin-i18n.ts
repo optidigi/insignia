@@ -13,6 +13,7 @@ import { withEmbeddedContext } from './embedded-context.ts';
 const controllerSlot: unique symbol = Symbol.for('insignia.admin.locale.controller.v1');
 const installedSlot: unique symbol = Symbol.for('insignia.admin.locale.installed.v1');
 const hostLocaleSlot: unique symbol = Symbol.for('insignia.admin.locale.host.v1');
+const choiceSlot: unique symbol = Symbol.for('insignia.admin.locale.choice.v1');
 const preferenceSlot: unique symbol = Symbol.for('insignia.admin.locale.preference.v1');
 const preferenceStorageSlot: unique symbol = Symbol.for('insignia.admin.locale.preference-storage.v1');
 export const ADMIN_LANGUAGE_PREFERENCE_KEY = 'insignia.admin.language.v1';
@@ -21,6 +22,7 @@ type LocalizedDocument = Document & {
   [controllerSlot]?: AdminLocaleController;
   [installedSlot]?: boolean;
   [hostLocaleSlot]?: string | null;
+  [choiceSlot]?: ReturnType<AdminLocaleController['setLocale']>;
   [preferenceSlot]?: SupportedLanguage | null;
   [preferenceStorageSlot]?: PreferenceStorage;
 };
@@ -34,25 +36,52 @@ function previewExpansion(document: Document): boolean {
   return ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.searchParams.get('__i18n') === 'expanded';
 }
 
-function adminHostLocale(document: Document): string | null {
-  if (previewExpansion(document)) return 'en-XA';
-  const host = document.defaultView as unknown as { shopify?: { config?: { locale?: unknown } } } | null;
-  let value: unknown;
-  try {
-    value = host?.shopify?.config?.locale;
-  } catch {
-    // A host bootstrap failure must still allow a complete local fallback.
-  }
-  return typeof value === 'string' && value.length <= 128
-    ? value
-    : (document.documentElement.dataset.adminRequestedLocale ?? new URL(document.URL).searchParams.get('locale'));
+type AppBridge = { config?: { locale?: unknown }; user?: () => Promise<{ locale?: unknown }> };
+const appBridge = (document: Document) => (document.defaultView as unknown as { shopify?: AppBridge } | null)?.shopify;
+
+/** The staff member's regional format refines the host language, e.g. `en` to `en-NL`; it never changes it. */
+function withRegionalFormat(hostLocale: string | null, regional: unknown): string | null {
+  if (typeof regional !== 'string' || regional.length > 128) return hostLocale;
+  return !hostLocale || regional.split('-')[0] === hostLocale.split('-')[0] ? regional : hostLocale;
 }
 
-/** The host language is a per-document constant even when Insignia uses another language. */
+/**
+ * App Bridge first copies the URL's `locale` to `config.locale` and later replaces it with the regional format, so
+ * the URL decides the language and `config.locale` at most adds the region.
+ */
+function adminHostLocale(document: Document): string | null {
+  if (previewExpansion(document)) return 'en-XA';
+  const requested =
+    document.documentElement.dataset.adminRequestedLocale || new URL(document.URL).searchParams.get('locale');
+  try {
+    return withRegionalFormat(requested, appBridge(document)?.config?.locale);
+  } catch {
+    // A host bootstrap failure must still allow a complete local fallback.
+    return requested;
+  }
+}
+
+/** The host's language stays the same in a document, even when Insignia uses another; its region can arrive later. */
 export function originalAdminHostLocale(document: Document): string | null {
   const owner = document as LocalizedDocument;
   if (owner[hostLocaleSlot] === undefined) owner[hostLocaleSlot] = adminHostLocale(document);
   return owner[hostLocaleSlot] ?? null;
+}
+
+/** `user()` is App Bridge's own source for the regional format, so every load ends with the same formats. */
+async function adoptRegionalFormat(document: Document, controller: AdminLocaleController): Promise<void> {
+  try {
+    const hostLocale = originalAdminHostLocale(document);
+    const regional = withRegionalFormat(hostLocale, (await appBridge(document)?.user?.())?.locale);
+    if (regional === hostLocale) return;
+    const owner = document as LocalizedDocument;
+    owner[hostLocaleSlot] = regional;
+    // A language the merchant is choosing right now is stored once it has loaded; never cancel it.
+    await owner[choiceSlot];
+    if (readAdminLanguagePreference(document) === null) await controller.setLocale(regional);
+  } catch {
+    // Without an answer the page keeps the host language's own formats.
+  }
 }
 
 /** A missing, inaccessible or malformed browser preference means automatic host language. */
@@ -108,6 +137,13 @@ export function writeAdminLanguagePreference(document: Document, value: Supporte
   }
 }
 
+/** Shows the merchant's choice; the caller stores it once it is activated. */
+export function chooseAdminLanguage(document: Document, preference: SupportedLanguage | null) {
+  const choice = getAdminLocaleController(document).setLocale(preference ?? originalAdminHostLocale(document));
+  (document as LocalizedDocument)[choiceSlot] = choice;
+  return choice;
+}
+
 /** One browser document, including separately bundled preview roots, owns one controller. */
 export function getAdminLocaleController(document: Document): AdminLocaleController {
   const owner = document as LocalizedDocument;
@@ -147,8 +183,7 @@ function adminLocaleHref(href: string, document: Document, requestedLocale: stri
   try {
     const url = new URL(href, document.URL);
     if (url.origin !== new URL(document.URL).origin || !url.pathname.startsWith('/admin/')) return href;
-    if (!requestedLocale || requestedLocale === 'en') url.searchParams.delete('locale');
-    else url.searchParams.set('locale', requestedLocale);
+    if (requestedLocale) url.searchParams.set('locale', requestedLocale);
     return withEmbeddedContext(`${url.pathname}${url.search}${url.hash}`, document.URL);
   } catch {
     return href;
@@ -160,7 +195,6 @@ export function installAdminLocalization(document: Document): void {
   if (owner[installedSlot]) return;
   owner[installedSlot] = true;
   const controller = getAdminLocaleController(document);
-  const hostLocale = originalAdminHostLocale(document);
   const syncMetadata = () => {
     const snapshot = controller.getSnapshot();
     document.documentElement.lang = snapshot.lang;
@@ -213,7 +247,10 @@ export function installAdminLocalization(document: Document): void {
     document.dispatchEvent(new Event('insignia:admin-locale-ready'));
   };
   controller.subscribe(syncMetadata);
-  void controller.setLocale(readAdminLanguagePreference(document) ?? hostLocale).then(syncMetadata);
+  void controller
+    .setLocale(readAdminLanguagePreference(document) ?? originalAdminHostLocale(document))
+    .then(syncMetadata)
+    .then(() => adoptRegionalFormat(document, controller));
   document.addEventListener(
     'click',
     (event) => {
@@ -234,19 +271,21 @@ export function installAdminLocalization(document: Document): void {
         );
       if (!link || link.hasAttribute('download') || link.getAttribute('target') === '_blank') return;
       const href = link.getAttribute('href');
-      if (href) link.setAttribute('href', adminLocaleHref(href, document, hostLocale));
+      if (href) link.setAttribute('href', adminLocaleHref(href, document, originalAdminHostLocale(document)));
     },
     true,
   );
   document.defaultView?.addEventListener('pageshow', (event) => {
     if (event.persisted)
-      void controller.setLocale(refreshAdminLanguagePreference(document) ?? hostLocale).then(syncMetadata);
+      void controller
+        .setLocale(refreshAdminLanguagePreference(document) ?? originalAdminHostLocale(document))
+        .then(syncMetadata);
   });
   document.defaultView?.addEventListener('storage', (event) => {
     if (event.key !== ADMIN_LANGUAGE_PREFERENCE_KEY && event.key !== null) return;
     const owner = document as LocalizedDocument;
     owner[preferenceSlot] = parseLanguagePreference(event.newValue);
     owner[preferenceStorageSlot] = 'durable';
-    void controller.setLocale(owner[preferenceSlot] ?? hostLocale).then(syncMetadata);
+    void controller.setLocale(owner[preferenceSlot] ?? originalAdminHostLocale(document)).then(syncMetadata);
   });
 }

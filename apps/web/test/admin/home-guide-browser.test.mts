@@ -101,6 +101,8 @@ async function openMerchantPage(
     acknowledged?: GuideStep[];
     orders?: 'none' | 'test-only';
     locale?: string;
+    /** The staff member's regional format, and whether App Bridge has it at once or after `answerRegional`. */
+    regional?: { locale: string; arrives: 'early' | 'late' };
     viewport?: { width: number; height: number };
     /** Every admin read answers 403 "Read permission required", as for a fresh install without product access. */
     readDenied?: boolean;
@@ -121,25 +123,43 @@ async function openMerchantPage(
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, [], 'Merchant page must not throw unhandled browser errors'));
-  await page.addInitScript((read) => {
-    // Record top-level navigations instead of leaving the synthetic admin.
-    const opened: [string, string][] = [];
-    Object.assign(window, { openedForTest: opened });
-    window.open = (url, target) => {
-      opened.push([String(url), String(target)]);
-      return null;
-    };
-    window.shopify = {
-      config: { shop: 'example.myshopify.com' },
-      idToken: async () => 'synthetic-home-guide',
-      app: {
-        extensions: async () => {
-          if (read === 'reject') throw new Error('Synthetic App Bridge failure');
-          return read;
+  await page.addInitScript(
+    ({ read, locale, regional }) => {
+      // Record top-level navigations instead of leaving the synthetic admin.
+      const opened: [string, string][] = [];
+      Object.assign(window, { openedForTest: opened });
+      window.open = (url, target) => {
+        opened.push([String(url), String(target)]);
+        return null;
+      };
+      const answered =
+        regional?.arrives === 'late'
+          ? new Promise((resolve) => document.addEventListener('test:regional', resolve, { once: true }))
+          : undefined;
+      window.shopify = {
+        config: {
+          shop: 'example.myshopify.com',
+          ...(regional ? { locale: regional.arrives === 'early' ? regional.locale : locale } : {}),
         },
-      },
-    };
-  }, embedRead[scenario.embed]);
+        ...(regional
+          ? {
+              user: async () => {
+                await answered;
+                return { locale: regional.locale };
+              },
+            }
+          : {}),
+        idToken: async () => 'synthetic-home-guide',
+        app: {
+          extensions: async () => {
+            if (read === 'reject') throw new Error('Synthetic App Bridge failure');
+            return read;
+          },
+        },
+      };
+    },
+    { read: embedRead[scenario.embed], locale: scenario.locale, regional: scenario.regional },
+  );
   await page.route('**/*', (route) =>
     new URL(route.request().url()).origin === server.base ? route.continue() : route.abort('blockedbyclient'),
   );
@@ -686,6 +706,101 @@ test('Home says when a new store can publish while its checkout setup is still p
     assert.equal(await page.getByText(/still being set up/).count(), 0);
     await page.close();
   }
+});
+
+/** App Bridge answers `user()` now, and the page has had its turn to handle that. */
+async function answerRegional(page: Page) {
+  await page.locator('html[data-admin-ready="true"]').waitFor();
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event('test:regional'));
+    await window.shopify.user?.();
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+}
+
+for (const arrives of ['early', 'late'] as const) {
+  const open = (t: Parameters<typeof openMerchantPage>[0], locale: string, regional: string) =>
+    openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      orders: 'test-only',
+      locale,
+      regional: { locale: regional, arrives },
+    });
+
+  test(`dates and numbers follow the staff member's regional format when it arrives ${arrives}`, {
+    timeout: 30000,
+  }, async (t) => {
+    const page = await open(t, 'en', 'en-NL');
+    await answerRegional(page);
+    await page.locator('html[data-admin-ready="true"][data-admin-format-locale="en-NL"]').waitFor();
+    const date = new Intl.DateTimeFormat('en-NL', { dateStyle: 'medium', timeZone: 'UTC' });
+    await page
+      .getByText(date.format(new Date(testOrder.orderCreatedAt)), { exact: false })
+      .first()
+      .waitFor();
+    // The next page starts with the same formats.
+    await page.getByRole('link', { name: /#1001/ }).first().click();
+    await page.waitForURL((url) => url.pathname.startsWith('/admin/orders'));
+    assert.equal(new URL(page.url()).searchParams.get('locale'), 'en-NL');
+  });
+
+  test(`a regional format in another language never changes the page's language when it arrives ${arrives}`, {
+    timeout: 30000,
+  }, async (t) => {
+    const page = await open(t, 'nl', 'en-US');
+    await answerRegional(page);
+    const html = page.locator('html');
+    assert.equal(await html.getAttribute('lang'), 'nl');
+    assert.equal(await html.getAttribute('data-admin-format-locale'), 'nl');
+  });
+}
+
+test('an unsupported regional format keeps the host locale', { timeout: 30000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    locale: 'en-GB',
+    regional: { locale: 'pl-PL', arrives: 'late' },
+  });
+  await answerRegional(page);
+  assert.equal(await page.locator('html').getAttribute('data-admin-format-locale'), 'en-GB');
+});
+
+const lateRegional = { embed: 'active', locale: 'en', regional: { locale: 'en-NL', arrives: 'late' } } as const;
+const storedLanguage = (page: Page) => page.evaluate(() => localStorage.getItem('insignia.admin.language.v1'));
+
+test('a late regional format never cancels a language that is still loading', { timeout: 30000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/settings', lateRegional);
+  await page.locator('html[data-admin-ready="true"]').waitFor();
+  const loading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  t.after(() => release.resolve());
+  await page.route(/\/admin-nl\.[^/]+\.js$/, async (route) => {
+    loading.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  const language = page.locator('#admin-language').getByRole('combobox');
+  await language.selectOption('nl');
+  await loading.promise;
+  await answerRegional(page);
+  release.resolve();
+  await page.locator('html[lang="nl"][data-admin-format-locale="nl"]').waitFor();
+  assert.equal(await storedLanguage(page), 'nl');
+  // Back to automatic, the page uses the region that arrived meanwhile.
+  await language.selectOption({ index: 0 });
+  await page.locator('html[lang="en"][data-admin-format-locale="en-NL"]').waitFor();
+  assert.equal(await storedLanguage(page), null);
+});
+
+test('a stored language survives a late regional format', { timeout: 30000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/settings', lateRegional);
+  await page.locator('html[data-admin-ready="true"]').waitFor();
+  await page.evaluate(() => localStorage.setItem('insignia.admin.language.v1', 'de'));
+  await page.reload();
+  await answerRegional(page);
+  const html = page.locator('html');
+  assert.equal(await html.getAttribute('lang'), 'de');
+  assert.equal(await html.getAttribute('data-admin-format-locale'), 'de');
 });
 
 test('axe: the Home setup guide has no violations', { timeout: 60000 }, async (t) => {
