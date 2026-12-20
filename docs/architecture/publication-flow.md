@@ -142,7 +142,7 @@ After such a stop a new publish of the product is blocked. Any tab with edit rig
 
 - **Nothing continues a stopped publish by itself.** Until someone does:
   - `RESTORATION_PENDING` leaves the product DRAFT although the new revision is live. The worker flags it for the operator after 24 hours.
-  - `HOLD_INTENT`, `WAITING_RELEASE` without a hold, and a publish that stopped after `prepare` without an activation step leave the product status unchanged. The worker does not flag them, except after a reinstall.
+  - `HOLD_INTENT`, `WAITING_RELEASE` without a hold, and a publish that stopped after `prepare` without an activation step leave the product status unchanged. The worker does not flag them; after a reinstall it flags only a `HOLD_INTENT` that has a hold.
   - A publish in the same mode can leave its fields half-written. The worker does not flag it.
 - **A stop between a claim and its Shopify answer can need the operator.** Continuing at `ACQUISITION_PENDING` records `OPERATOR_HOLD` unless the product was DRAFT already, because the write may have been sent. At `RESTORATION_CLAIMED` with an unclear or used receipt it only looks again and never writes.
 - **A flagged hold does not alert anyone.** It gives one warn log line (`publication_abandonment`) and counts in the gauge `insignia_publication_holds_flagged`, but no alert or heartbeat check reads either. The operator learns of it from the logs, or from a merchant whose editor asks for support.

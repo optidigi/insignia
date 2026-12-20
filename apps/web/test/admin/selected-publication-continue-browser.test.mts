@@ -29,6 +29,7 @@ function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet
     quiet: initial.quiet ?? false,
     /** A request refused before its first step records nothing. */
     staysQuiet: false,
+    refuseSave: false,
     request: initial.state ? { key: 'original:publish', draftVersion: '1' } : null,
     published: null as SelectedProductSetup | null,
     sent: [] as { key: string | undefined; body: unknown }[],
@@ -56,10 +57,16 @@ function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet
       const body = JSON.parse(request.postData() ?? '{}');
       if (body.action === 'save') {
         assert.equal(body.draftVersion, String(server.version));
+        if (server.refuseSave)
+          return route.fulfill({
+            status: 422,
+            json: { kind: 'invalid', code: 'SETUP_SIZE_INVALID', message: 'Invalid size' },
+          });
         server.draft = MerchantDraftSchema.parse(body.draft);
         server.version++;
         return route.fulfill({ json: { kind: 'saved', draftVersion: String(server.version) } });
       }
+      if (body.action === 'reconcile') return route.fulfill({ json: { kind: 'resolved' } });
       assert.equal(body.action, 'publish');
       server.sent.push({ key: request.headers()['idempotency-key'], body });
       if (!server.request) {
@@ -259,4 +266,100 @@ test('#1161: while Continue waits for a server that is stopping, the tab keeps s
     json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-selected-111' },
   });
   await page.locator('s-banner[tone="success"]').getByText('Published', { exact: true }).waitFor();
+});
+
+test('#1161: the refusal goes away once another tab runs the publish again', { timeout: 60_000 }, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  server.staysQuiet = true;
+  const { page } = await tab();
+  server.answer.resolve(refusedPlan);
+  const read = page.waitForResponse(
+    (entry) => entry.request().method() === 'GET' && entry.url().endsWith('/config') && server.sent.length === 1,
+  );
+  await continueButton(page).click();
+  await page.getByText(planText).waitFor();
+  await read;
+  server.quiet = false;
+  await page.getByText(progress, { exact: true }).waitFor();
+  assert.equal(await page.getByText(planText).count(), 0);
+  assert.equal(await continueButton(page).count(), 0);
+});
+
+test('#1161: a refusal that comes while the merchant types elsewhere leaves focus there, and stays', {
+  timeout: 60_000,
+}, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'ACTIVATION_WAITING_RELEASE', quiet: true });
+  const { page } = await tab();
+  const first = server.answer;
+  await continueButton(page).click();
+  await page.getByText(progress, { exact: true }).waitFor();
+  server.answer = Promise.withResolvers();
+  server.answer.resolve(refusedPlan);
+  first.resolve({
+    status: 202,
+    json: { kind: 'accepted', state: 'ACTIVATION_WAITING_RELEASE', revisionId: 'revision-selected-111' },
+  });
+  await placementName(page).fill('');
+  await page.keyboard.type('Typed');
+  const field = await page.evaluateHandle(() => document.activeElement);
+  await page.getByText(planText).waitFor();
+  // The second send's own steps are less than a minute old, so the publish is not quiet: the reason stays all the same.
+  await page.waitForTimeout(6_000);
+  assert.equal(await page.getByText(planText).count(), 1);
+  assert.equal(await page.evaluate((before) => document.activeElement === before, field), true);
+  await page.keyboard.type(' name');
+  assert.equal(await placementName(page).inputValue(), 'Typed name');
+  assert.equal(server.sent.length, 2);
+});
+
+test('#1161: a publish that finishes while the merchant is outside the app takes no focus', {
+  timeout: 60_000,
+}, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { page } = await tab();
+  await continueButton(page).click();
+  await focused(page, progress);
+  // As when the merchant clicked an empty spot and then the Shopify admin's search.
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    document.hasFocus = () => false;
+  });
+  server.state = 'ACTIVE';
+  server.answer.resolve({
+    status: 202,
+    json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-selected-111' },
+  });
+  await page.locator('s-banner[tone="success"]').getByText('Published', { exact: true }).waitFor();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+});
+
+test('#1161: after Continue lost access, Retry offers to continue again', { timeout: 60_000 }, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  server.staysQuiet = true;
+  const { page } = await tab();
+  server.answer.resolve({ status: 403, json: { error: 'Forbidden' } });
+  await continueButton(page).click();
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await page.locator('s-banner').filter({ hasText: stopped }).waitFor();
+  await continueButton(page).waitFor();
+});
+
+test("#1161: a refused Continue leaves the tab's own refused save on screen", { timeout: 60_000 }, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  server.staysQuiet = true;
+  server.refuseSave = true;
+  const { page } = await tab();
+  const saveText = /^A decoration size must be more than 0%/;
+  await editName(page, 'Unsaved name');
+  await hostSave(page);
+  await page.getByText(saveText).waitFor();
+  server.answer.resolve(refusedPlan);
+  const refused = page.waitForResponse((entry) => entry.request().method() === 'POST' && entry.status() === 422);
+  await continueButton(page).click();
+  await refused;
+  await continueButton(page).waitFor();
+  assert.equal(await page.getByText(saveText).count(), 1);
+  assert.equal(await page.getByText(planText).count(), 0);
+  assert.equal(await placementName(page).inputValue(), 'Unsaved name');
 });

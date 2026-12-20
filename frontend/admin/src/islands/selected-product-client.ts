@@ -453,10 +453,12 @@ export function createSelectedProductClient(input: {
   }
   /** Sends a publish request: its key and these bytes are what make a later send the same request. #468: while the
    * server answers that the staff session ended between steps, it is sent again as soon as a new session token is
-   * available, and the server resumes from its persisted step. `resending` hears each such answer. */
+   * available, and the server resumes from its persisted step. `resending` hears each such answer.
+   * `waited` runs after the wait a stopping server asks for, and throws when the request must not be sent any more. */
   async function sendPublish(
     publish: { requestKey: string; authority: string; configId: string; draftVersion: string },
     resending?: (revisionId: string | undefined) => void,
+    waited?: () => Promise<void>,
   ) {
     const send = async (resendValidityMs?: number) =>
       publishSchema.parse(
@@ -479,7 +481,10 @@ export function createSelectedProductClient(input: {
       resending?.(accepted.revisionId);
       // The server stopped it and is not running it: whoever sent it offers to continue at once.
       if (resent === maxResends) throw new SelectedProductPublicationInProgress();
-      if (accepted.retryAfterMs) await wait(accepted.retryAfterMs);
+      if (accepted.retryAfterMs) {
+        await wait(accepted.retryAfterMs);
+        if (waited) await waited();
+      }
       accepted = await send(accepted.minimumValidityMs);
     }
     return accepted;
@@ -794,13 +799,14 @@ export function createSelectedProductClient(input: {
       };
       const inProgress = (state: string) =>
         isMerchantPublicationContinuing(state as PublicationState) && state !== 'ABANDONMENT_RESTORING';
-      await sendWhileInProgress(
-        async () => inProgress((await sendPublish(publish)).state),
-        async () => {
-          const publication = (await read()).config?.publication;
-          return publication?.requestKey === publish.requestKey && inProgress(publication.state);
-        },
-      );
+      const shown = async () => {
+        const publication = (await read()).config?.publication;
+        return publication?.requestKey === publish.requestKey && inProgress(publication.state);
+      };
+      const waited = async () => {
+        if (!(await shown())) throw new Error('The stopped publication ended or was replaced');
+      };
+      await sendWhileInProgress(async () => inProgress((await sendPublish(publish, undefined, waited)).state), shown);
     },
     save: (setup: SelectedProductSetup) => write(setup, false),
     publish: (setup: SelectedProductSetup) => write(setup, true),

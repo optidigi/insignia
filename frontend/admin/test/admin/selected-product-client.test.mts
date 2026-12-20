@@ -2344,6 +2344,26 @@ test('#1161: a continued publish the server leaves in progress is sent again whi
   }
 });
 
+test('#1161: after the wait a stopping server asks for, Continue sends nothing for a publish that ended or was replaced', async () => {
+  const resend = { kind: 'resend', minimumValidityMs: 30000, retryAfterMs: 20_000 };
+  for (const [change, sends] of [
+    [{}, 2],
+    [{ requestKey: 'newer:publish' }, 1],
+    [{ state: 'ACTIVE' }, 1],
+    [{ state: 'ABANDONMENT_RESTORING' }, 1],
+  ] as const) {
+    const publication: object = {};
+    const f = stoppedElsewhere(publication);
+    await f.client.load();
+    Object.assign(publication, change);
+    f.answers.push(resend);
+    if (sends === 2) await f.client.continueStopped();
+    else await assert.rejects(f.client.continueStopped(), /ended or was replaced/);
+    assert.deepEqual(f.waits, [20_000]);
+    assert.equal(f.sent.length, sends, JSON.stringify(change));
+  }
+});
+
 test('#1161: a publish that is running, being restored or held, or a read-only tab, sends nothing', async () => {
   for (const [publication, canEdit] of [
     [{ quiet: false }, true],

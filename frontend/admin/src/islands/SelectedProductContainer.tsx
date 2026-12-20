@@ -12,7 +12,7 @@ import { launchCustomerPreview } from '../placement/placement-customer-preview.m
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
-import type { ConfigView, PublicationState } from '../shared/admin-view';
+import type { ConfigView } from '../shared/admin-view';
 import { sessionStore } from '../shared/browser-storage';
 import {
   type ConfigRejection,
@@ -29,6 +29,8 @@ import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { LegacyVariantPhotoError } from './legacy-variant-photos';
 import { createLibraryMethod } from './method-catalog-transport';
 import {
+  type ContinuedRefusal,
+  continuedRefusalAfter,
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
   isMerchantPublicationSettledFailure,
@@ -65,10 +67,7 @@ type Remote =
   | 'failed'
   | 'conflict'
   /** `continued`: the refusal of a stopped publish this tab sent again (#1161), not of this tab's own edit. */
-  | { kind: 'rejected'; rejection: ConfigRejection; continued?: true };
-/** A support refusal takes precedence over the older advice to publish again. */
-const supportRefusalStands = (state: PublicationState, rejection: ConfigRejection | null) =>
-  state === 'ABANDONED_RESTORED' && rejection?.code === 'PUBLICATION_ANCHOR_CONFLICT';
+  | { kind: 'rejected'; rejection: ConfigRejection; continued?: ContinuedRefusal };
 type Client = ReturnType<typeof createSelectedProductClient>;
 type Media = ReturnType<typeof createSelectedProductMedia>;
 /** A publish request that ended without an answer (client deadline or lost response) may still be
@@ -122,7 +121,8 @@ function SelectedProductContainer({
   const statusCheckWaiting = useRef(false);
   /** #1161: this tab is sending a stopped publish again, or did; its outcome is then shown here. */
   const [continued, setContinued] = useState<'no' | 'sending' | 'sent'>('no');
-  const continueBusy = useRef(false);
+  /** The client that is sending it: a reload's new client is free to send. */
+  const continueBusy = useRef<Client | null>(null);
   /** The banner with the publication's own state: progress, stopped, finished or a server-projected notice. */
   const publicationBanner = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState<PlacementProduct | undefined>();
@@ -219,15 +219,16 @@ function SelectedProductContainer({
         if (reviewed !== bindings.current) updateBindings(reviewed);
         if (!owned.hasPending())
           setRemote((previous) => {
-            const now = fresh.config?.publication.state;
-            // A refused Continue says nothing more once that publish ended, for example from another tab.
-            const ended =
-              typeof previous === 'object' &&
-              previous.continued &&
-              !!now &&
-              !isMerchantPublicationContinuing(now) &&
-              !supportRefusalStands(now, previous.rejection);
-            return previous === 'pending' || ended ? (now === 'FAILED' ? 'failed' : 'idle') : previous;
+            const observed = fresh.config?.publication;
+            if (typeof previous === 'object' && previous.continued && observed) {
+              const continued = continuedRefusalAfter(
+                previous.continued,
+                observed,
+                previous.rejection.code === 'PUBLICATION_ANCHOR_CONFLICT',
+              );
+              if (continued) return continued === previous.continued ? previous : { ...previous, continued };
+            } else if (previous !== 'pending') return previous;
+            return observed?.state === 'FAILED' ? 'failed' : 'idle';
           });
       } catch {
         /* The request boundary removes private state on authorization loss. Transient reads preserve edits. */
@@ -334,6 +335,7 @@ function SelectedProductContainer({
     client.current?.dispose();
     observeProduct({ type: 'read-started', request: version });
     setHistoricalReview(null);
+    setContinued('no');
     let ownedMedia: Media | null = null;
     try {
       if (!copyPorts) throw new Error('Pending write custody unavailable');
@@ -444,7 +446,11 @@ function SelectedProductContainer({
   // A new store's wait (spec §6.2), said before a publish; a refused publish already says it in its own banner.
   const storePreparing = useStorePreparingUntil(view?.storePreparingUntil);
   const state = view?.config?.publication.state;
-  const notice = state && !supportRefusalStands(state, rejected) ? publicationNotice(state) : null;
+  // A current support refusal takes precedence over the older advice to publish again.
+  const notice =
+    state && !(state === 'ABANDONED_RESTORED' && rejected?.code === 'PUBLICATION_ANCHOR_CONFLICT')
+      ? publicationNotice(state)
+      : null;
   /** A publish this tab did not send, or whose key it lost: running somewhere, or stopped until someone continues it.
    * A tab that holds the request has the write-state banner with Retry instead. */
   const elsewhere =
@@ -489,6 +495,14 @@ function SelectedProductContainer({
     if (!refusalShown) return;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
+        // A refused Continue can come minutes after the click, when the merchant is working somewhere else.
+        const focused = document.activeElement;
+        if (
+          typeof remote === 'object' &&
+          remote.continued &&
+          !(document.hasFocus() && (focused === document.body || publicationBanner.current?.contains(focused)))
+        )
+          return;
         scrollInPage(refusalNotice.current, 'start');
         refusalNotice.current?.focus({ preventScroll: true });
       });
@@ -497,8 +511,8 @@ function SelectedProductContainer({
   }, [refusalShown]);
   useEffect(() => {
     // Continue and the banners after it replace each other: focus the one shown now rather than leaving it on the page
-    // body. Focus the merchant moved elsewhere meanwhile stays there.
-    if (continued !== 'no' && document.activeElement === document.body)
+    // body. Focus the merchant moved elsewhere meanwhile stays there, also outside this frame (the Shopify admin).
+    if (continued !== 'no' && document.hasFocus() && document.activeElement === document.body)
       (publicationBanner.current ?? refusalNotice.current)?.focus({ preventScroll: true });
   }, [continued, state, remote]);
   async function retry() {
@@ -528,8 +542,8 @@ function SelectedProductContainer({
    * the ordinary status read refreshes only the publication, so edits stay. */
   async function continueStopped() {
     const owned = client.current;
-    if (!owned || continueBusy.current) return;
-    continueBusy.current = true;
+    if (!owned || continueBusy.current === owned) return;
+    continueBusy.current = owned;
     setContinued('sending');
     setRemote((previous) => (typeof previous === 'object' && previous.continued ? 'idle' : previous));
     let rejection: ConfigRejection | null = null;
@@ -539,11 +553,15 @@ function SelectedProductContainer({
       // A refusal says why. After any other failure the status read shows whether it is still stopped.
       rejection = configRejectionFrom(error);
     } finally {
-      continueBusy.current = false;
+      if (continueBusy.current === owned) continueBusy.current = null;
     }
     if (client.current !== owned) return;
     activity.current++;
-    if (rejection) setRemote({ kind: 'rejected', rejection, continued: true });
+    // This tab's own unresolved or refused write keeps its banner.
+    if (rejection) {
+      const refused: Remote = { kind: 'rejected', rejection, continued: 'refused' };
+      setRemote((previous) => (previous === 'idle' ? refused : previous));
+    }
     // It no longer counts as stopped until a read started after this says so.
     else
       setView((previous) =>
