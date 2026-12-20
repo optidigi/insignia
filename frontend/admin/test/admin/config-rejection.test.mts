@@ -298,7 +298,7 @@ test('a publish refused as incomplete says the coded problem in the merchant lan
   );
   assert.equal(
     configRejectionText(required(configRejectionFrom(issue('media-changed'))), en),
-    'This setup isn’t ready to publish: A product photo changed in Shopify. Choose it again, then publish.',
+    'This setup isn’t ready to publish: A product photo this setup uses was changed or removed in Shopify. Choose a photo again, then publish.',
   );
   for (const language of languages) {
     const { t } = createAdminTranslator(language);

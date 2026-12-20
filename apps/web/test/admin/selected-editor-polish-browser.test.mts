@@ -264,8 +264,14 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
     route.request().method() === 'GET'
       ? route.fulfill({
           json: {
-            ...selectedConfigView(structuredClone(draft), '1', true, 'ACTIVE'),
-            product: { ...product, images: [] },
+            ...selectedConfigView(
+              structuredClone(draft),
+              '1',
+              true,
+              'ACTIVE',
+              structuredClone(required(draft.selectedSetup)),
+            ),
+            product: { ...product, images: [], imagesTruncated: false },
           },
         })
       : route.fallback(),
@@ -275,6 +281,6 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
   await notice.waitFor();
   assert.equal(
     (await notice.innerText()).trim(),
-    'A product photo changed in Shopify. Choose it again and publish to update what shoppers see when they customize.',
+    'A product photo this setup uses was changed or removed in Shopify. Choose a photo again and publish to update what shoppers see when they customize.',
   );
 });
