@@ -107,6 +107,7 @@ export interface AdminMessageTable {
   'admin-shell:titles.order': object;
   'admin-shell:titles.orders': object;
   'admin-shell:titles.permissions': object;
+  'admin-shell:titles.privacy': object;
   'admin-shell:titles.products': object;
   'admin-shell:titles.settings': object;
   'admin-shell:titles.storefront': object;
@@ -2180,6 +2181,7 @@ export interface AdminMessageTable {
   'settings:privacyRequests.orderName': { number: string };
   'settings:privacyRequests.orderReference': object;
   'settings:privacyRequests.refresh': object;
+  'settings:privacyRequests.refreshed': object;
   'settings:privacyRequests.request': object;
   'settings:privacyRequests.requestedOrders': object;
   'settings:privacyRequests.requestName': { requestId: string };

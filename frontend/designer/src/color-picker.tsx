@@ -5,6 +5,7 @@ import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
 import { swatchInk } from './garment-preview';
 import { IconCheck } from './legacy-icons';
+import { LiveMessage } from './live-message';
 import { resolveOptionPresentation } from './option-presentation';
 
 interface ColorPickerProps {
@@ -55,14 +56,16 @@ export function ColorPicker({ colors, selected, presentation, onChoose }: ColorP
         controls={resultsId}
         inputRef={inputRef}
       />
-      <span className="sr-only" role="status" aria-atomic="true">
-        {query.trim()
-          ? t('customer:options.optionResults', {
-              filteredCount: filtered.length,
-              totalCount: colors.length,
-            })
-          : ''}
-      </span>
+      <LiveMessage
+        text={
+          query.trim()
+            ? t('customer:options.optionResults', {
+                filteredCount: filtered.length,
+                totalCount: colors.length,
+              })
+            : ''
+        }
+      />
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users can scroll the results without visiting each option. */}
       <section className="color-results" ref={resultsRef} id={resultsId} aria-label={optionLabel} tabIndex={0}>
         <fieldset className={`color-grid${isNamedChoice ? ' named-choice-grid' : ''}`} aria-label={optionLabel}>

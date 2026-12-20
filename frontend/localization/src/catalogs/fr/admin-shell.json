@@ -24,7 +24,7 @@
     "loadingOrderAndArtwork": "Chargement de la commande et du visuel"
   },
   "titles": {
-    "home": "Insignia",
+    "home": "Accueil",
     "products": "Produits",
     "orders": "Commandes",
     "order": "Commande",
@@ -33,6 +33,7 @@
     "settings": "Paramètres",
     "billing": "Facturation",
     "permissions": "Autorisations de l’application",
+    "privacy": "Demandes de confidentialité des clients",
     "storefront": "Configuration de la boutique en ligne",
     "unavailable": "Application indisponible",
     "translations": "Traductions",

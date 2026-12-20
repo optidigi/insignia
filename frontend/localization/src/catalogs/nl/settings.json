@@ -206,6 +206,7 @@
   "privacyRequests": {
     "title": "Privacyverzoeken van klanten",
     "refresh": "Verzoeken vernieuwen",
+    "refreshed": "Verzoeken vernieuwd.",
     "heading": "Gegevensverzoeken",
     "instructions": "Download van elke bestelling de beschikbare gegevens en het oorspronkelijke ontwerpbestand, en geef ze daarna via de privacyprocedure van je winkel aan de klant die het verzoek heeft gedaan. Door hier te downloaden, bevestig je niet dat de klant de gegevens heeft ontvangen.",
     "retention": "Exports bevatten alleen gegevens die nu nog worden bewaard. Gewiste of verlopen ontwerpbestanden zijn niet meer beschikbaar.",

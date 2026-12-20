@@ -207,6 +207,7 @@
   "privacyRequests": {
     "title": "Demandes de confidentialité des clients",
     "refresh": "Actualiser les demandes",
+    "refreshed": "Demandes actualisées.",
     "heading": "Demandes de données",
     "instructions": "Téléchargez les données disponibles de chaque commande ainsi que le visuel original, puis transmettez-les au client à l’origine de la demande selon la procédure de confidentialité de votre boutique. Le téléchargement effectué ici ne confirme pas la remise des données au client.",
     "retention": "Les exports contiennent uniquement les données encore conservées. Les visuels effacés ou expirés ne sont plus disponibles.",

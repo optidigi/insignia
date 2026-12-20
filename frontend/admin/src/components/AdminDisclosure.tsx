@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
-import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
+import { useAdminLocale } from '../shared/admin-i18n.js';
 
 export default function AdminDisclosure({
   label,
@@ -10,20 +11,17 @@ export default function AdminDisclosure({
   children: ComponentChildren;
   actionLabels?: { show: string; hide: string };
 }) {
+  const { t } = useAdminLocale();
   const [open, setOpen] = useState(false);
-  const id = useId();
-  const trigger = useRef<HTMLElementTagNameMap['s-button']>(null);
-  useLayoutEffect(() => {
-    // App Home's Collapsible migration uses ARIA attributes on the public host.
-    trigger.current?.setAttribute('aria-expanded', String(open));
-    trigger.current?.setAttribute('aria-controls', id);
-  }, [open, id]);
+  // The name says whether it is open: s-button does not pass aria-expanded on to the button that has the focus.
+  const name = open
+    ? (actionLabels?.hide ?? t('orders:items.hideVariantBreakdown', { summary: label }))
+    : (actionLabels?.show ?? t('orders:items.showVariantBreakdown', { summary: label }));
   return (
     <s-stack gap="base">
       <div class="admin-action-wrap">
         <s-button
-          ref={trigger}
-          accessibilityLabel={actionLabels ? (open ? actionLabels.hide : actionLabels.show) : undefined}
+          accessibilityLabel={name}
           variant="tertiary"
           inlineSize="fill"
           icon={open ? 'chevron-up' : 'chevron-down'}
@@ -32,9 +30,7 @@ export default function AdminDisclosure({
           <span class="admin-action-label admin-action-label--start">{label}</span>
         </s-button>
       </div>
-      <div id={id} hidden={!open}>
-        {children}
-      </div>
+      <div hidden={!open}>{children}</div>
     </s-stack>
   );
 }

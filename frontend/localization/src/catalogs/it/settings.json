@@ -207,6 +207,7 @@
   "privacyRequests": {
     "title": "Richieste dei clienti sulla privacy",
     "refresh": "Aggiorna richieste",
+    "refreshed": "Richieste aggiornate.",
     "heading": "Richieste di dati",
     "instructions": "Scarica i dati disponibili di ogni ordine e la relativa grafica originale, poi, seguendo la procedura sulla privacy del tuo negozio, forniscili al cliente che ha fatto la richiesta. Il download effettuato qui non conferma la consegna al cliente.",
     "retention": "Le esportazioni includono solo i dati ancora conservati. La grafica cancellata o scaduta non è più disponibile.",

@@ -206,6 +206,7 @@
   "privacyRequests": {
     "title": "Customer privacy requests",
     "refresh": "Refresh requests",
+    "refreshed": "Requests refreshed.",
     "heading": "Data requests",
     "instructions": "Download each available order record and its original artwork, then provide them to the requesting customer through your store’s privacy process. Downloading here does not confirm delivery to the customer.",
     "retention": "Exports include only records that are still retained. Erased or expired artwork stays unavailable.",

@@ -24,7 +24,7 @@
     "loadingOrderAndArtwork": "Bestelling en ontwerp laden"
   },
   "titles": {
-    "home": "Insignia",
+    "home": "Startpagina",
     "products": "Producten",
     "orders": "Bestellingen",
     "order": "Bestelling",
@@ -33,6 +33,7 @@
     "settings": "Instellingen",
     "billing": "Facturering",
     "permissions": "App-machtigingen",
+    "privacy": "Privacyverzoeken van klanten",
     "storefront": "Webshop instellen",
     "unavailable": "App niet beschikbaar",
     "translations": "Vertalingen",

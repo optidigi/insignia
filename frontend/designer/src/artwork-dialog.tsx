@@ -1,6 +1,6 @@
 import { ARTWORK_MAX_MIB, ARTWORK_UPLOAD_ACCEPT } from '@insignia/contracts';
 import type { TargetedEvent } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { useLocale } from './customer-locale';
 import type { DesignerState } from './designer-state';
 import { ArtworkFile, FileName } from './file-name';
@@ -35,8 +35,16 @@ export function ArtworkDialogBody({
   const { t } = useLocale();
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const zoneRef = useRef<HTMLElement>(null);
   const uploading = upload.kind === 'reading';
   const fileName = upload.kind === 'idle' ? undefined : upload.fileName;
+  // Starting or cancelling an upload removes the button that was pressed. While uploading, the focus goes to the zone
+  // around Cancel upload and not to that button: a second press of Enter would cancel the upload.
+  // Moving the focus can cut the alert short, so the buttons after a failure also say the cause.
+  useEffect(() => {
+    if (document.activeElement !== document.body) return;
+    (upload.kind === 'reading' ? zoneRef.current : zoneRef.current?.querySelector('button'))?.focus();
+  }, [upload.kind]);
   function choose(file: File | undefined) {
     if (!file) return;
     if (fileRef.current) fileRef.current.value = '';
@@ -45,7 +53,10 @@ export function ArtworkDialogBody({
   return (
     <div className="artwork-dialog-body">
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Keyboard users can open the file chooser with Browse files. */}
-      <div
+      <section
+        ref={zoneRef}
+        aria-label={fileName}
+        tabIndex={-1}
         className={`upload-zone ${uploading ? 'is-uploading' : ''} ${error ? 'has-error' : ''} ${dragging ? 'dragging' : ''}`}
         onDragOver={(e) => {
           e.preventDefault();
@@ -65,7 +76,7 @@ export function ArtworkDialogBody({
         ) : (
           <IconCloudUpload size={32} />
         )}
-        <strong role={uploading ? 'status' : undefined} aria-live="polite">
+        <strong aria-live="polite" aria-atomic="true">
           {error
             ? t('customer:artwork.uploadErrorTitle')
             : uploading
@@ -88,7 +99,12 @@ export function ArtworkDialogBody({
             </p>
             <div className="upload-failure-actions">
               {upload.kind === 'failed' && (upload.reason === 'session-limited' || upload.reason === 'rate-limited') ? (
-                <button type="button" className="secondary-button" onClick={onClose}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  aria-describedby="artwork-upload-error"
+                  onClick={onClose}
+                >
                   {t('customer:artwork.closeUploadError')}
                 </button>
               ) : (
@@ -96,11 +112,21 @@ export function ArtworkDialogBody({
                   {upload.kind === 'failed' &&
                     ['upload-failed', 'processing-failed', 'processing-timeout'].includes(upload.reason) &&
                     retryFile?.name === fileName && (
-                      <button type="button" className="primary-button" onClick={() => choose(retryFile ?? undefined)}>
+                      <button
+                        type="button"
+                        className="primary-button"
+                        aria-describedby="artwork-upload-error"
+                        onClick={() => choose(retryFile ?? undefined)}
+                      >
                         {t('customer:artwork.retryUpload')}
                       </button>
                     )}
-                  <button type="button" className="secondary-button" onClick={() => fileRef.current?.click()}>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    aria-describedby="artwork-upload-error"
+                    onClick={() => fileRef.current?.click()}
+                  >
                     {t('customer:artwork.chooseAnotherFile')}
                   </button>
                 </>
@@ -131,7 +157,7 @@ export function ArtworkDialogBody({
           hidden
           onChange={(e: TargetedEvent<HTMLInputElement>) => choose(e.currentTarget.files?.[0])}
         />
-      </div>
+      </section>
       {artworks.length > 0 && (
         <>
           <div className="section-label">

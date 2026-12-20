@@ -242,10 +242,11 @@
   font-size: 20px;
   touch-action: manipulation;
 }
-.quantity-stepper button:enabled:hover {
+.quantity-stepper button:enabled:not([aria-disabled]):hover {
   background: var(--surface-hover);
 }
-.quantity-stepper button:disabled {
+.quantity-stepper button:is(:disabled, [aria-disabled]) {
+  cursor: default;
   opacity: 0.35;
 }
 .quantity-stepper input {

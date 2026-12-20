@@ -38,6 +38,7 @@ import {
   IconShoppingCart,
   IconX,
 } from './legacy-icons';
+import { LiveMessage } from './live-message';
 import type { Artwork, ColorId, Design, Position, PositionId, Print, View } from './model';
 import { createProductModel, isValidQuantity } from './model';
 import { resolveOptionPresentation } from './option-presentation';
@@ -291,7 +292,7 @@ function DesignerSession({
     colors.length > 1 || (colors[0]?.nameSource !== 'generic-selection' && colors[0]?.nameSource !== 'default-variant');
   const isNamedChoice = rowOption.display === 'named-choice' || colors.some((choice) => !choice.hex);
   const artworkOnly = previewOnly || config.artworkOnly === true;
-  const quantityStepHeading = t('customer:steps.quantities');
+  const stepNames = [t('customer:steps.artwork'), t('customer:steps.quantities'), t('customer:steps.review')];
   const quantitiesLayout = useMemo(() => quantityLayout(config), [config]);
   const firstPosition = positions[0];
   const firstColor = colors[0];
@@ -409,7 +410,7 @@ function DesignerSession({
   );
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const summaryRef = useRef<HTMLElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const appRef = useRef<HTMLDivElement>(null);
   const skipLinkRef = useRef<HTMLAnchorElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -994,10 +995,6 @@ function DesignerSession({
     dispatch({ type: 'artwork-applied', positionId, artworkId: id });
     closeModal();
   }
-  function cancelArtworkUpload() {
-    runtime.cancelUpload();
-    window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.upload-zone button')?.focus());
-  }
   async function upload(file: File) {
     const target = modal.kind === 'artwork' ? modal.positionId : active;
     retryFile.current = file;
@@ -1013,12 +1010,17 @@ function DesignerSession({
       showValidation();
       return;
     }
-    // The footer button stays where it was; move focus to the new step so Tab reaches its content first (#502).
-    // Only while focus is still on the control that advanced: never take it from wherever the buyer moved it since.
-    const advancedFrom = document.activeElement;
-    dispatch({ type: 'step-advanced' });
+    changeStep({ type: 'step-advanced' });
+  }
+  function changeStep(event: DesignerEvent) {
+    // The footer buttons stay below the new step; move focus to the step, which says its name and lets Tab reach its
+    // content first (#502). Only while focus is still on the control that was pressed, or lost because that control
+    // went away: never take it from wherever the buyer moved it since.
+    const pressed = document.activeElement;
+    dispatch(event);
     window.requestAnimationFrame(() => {
-      if (document.activeElement === advancedFrom) panelRef.current?.focus({ preventScroll: true });
+      if (document.activeElement === pressed || document.activeElement === document.body)
+        panelRef.current?.focus({ preventScroll: true });
     });
   }
   function addToCart() {
@@ -1107,6 +1109,16 @@ function DesignerSession({
   }
   const unappliedDraft = hasUnappliedDraft(workflow);
   const footerBusy = workflow.commit.kind === 'pending' || (step === 2 && workflow.commit.kind === 'preparing');
+  // The footer button is disabled while it works, which drops the focus of the buyer who pressed it.
+  const footerRef = useRef<HTMLButtonElement>(null);
+  const footerPressed = useRef(false);
+  useEffect(() => {
+    if (footerBusy || !footerPressed.current) return;
+    footerPressed.current = false;
+    if (document.activeElement !== document.body) return;
+    const target = footerRef.current?.disabled ? panelRef.current : footerRef.current;
+    target?.focus({ preventScroll: true });
+  }, [footerBusy]);
   // A failed review or Add to cart: its copy and the one action that helps come from its cause (#335, #337). A chosen
   // size that sold out since can only be changed: reviewing or adding the same selection again cannot succeed.
   const failureView =
@@ -1142,13 +1154,13 @@ function DesignerSession({
     'retry-add': { label: addLabel, run: editing && !unappliedDraft ? returnToProduct : addToCart, cart: true },
     'edit-quantities': {
       label: t('customer:review.editQuantities'),
-      run: () => dispatch({ type: 'step-selected', step: 1 }),
+      run: () => changeStep({ type: 'step-selected', step: 1 }),
       cart: false,
     },
     'replace-artwork': { label: t('customer:recovery.replaceArtwork'), run: replaceExpiredArtwork, cart: false },
     'edit-design': {
       label: t('customer:recovery.editDesign'),
-      run: () => dispatch({ type: 'step-selected', step: 0 }),
+      run: () => changeStep({ type: 'step-selected', step: 0 }),
       cart: false,
     },
     close: { label: t('common:actions.close'), run: requestReturnToProduct, cart: false },
@@ -1258,14 +1270,10 @@ function DesignerSession({
           </div>
           {!artworkOnly && (
             <nav className="steps" aria-label={t('customer:steps.designSteps')}>
-              {[
-                { key: 'artwork', label: t('customer:steps.artwork') },
-                { key: 'quantities', label: quantityStepHeading },
-                { key: 'review', label: t('customer:steps.review') },
-              ].map(({ key, label }, i) => (
+              {stepNames.map((label, i) => (
                 <button
                   type="button"
-                  key={key}
+                  key={i}
                   aria-current={step === i ? 'step' : undefined}
                   disabled={
                     workflow.commit.kind === 'pending' ||
@@ -1617,12 +1625,14 @@ function DesignerSession({
             )}
           </section>
           <section className="control-panel" aria-label={t('customer:chrome.designControls')}>
-            <div
+            {/* Named after its step, so moving focus here says where the buyer is. */}
+            <section
               className="panel-content"
               inert={workflow.commit.kind === 'pending' || !!cartCompletion}
               ref={panelRef}
               id="design-controls"
               tabIndex={-1}
+              aria-label={stepNames[step]}
             >
               <ValidationSummary issues={validationIssues} summaryRef={summaryRef} onNavigate={navigateIssue} />
               {step === 0 && (
@@ -2058,7 +2068,7 @@ function DesignerSession({
                   {error}
                 </p>
               )}
-            </div>
+            </section>
             {!artworkOnly && (prints.length > 0 || step > 0) && (
               <footer className="panel-footer">
                 {cartCompletion && (
@@ -2079,7 +2089,7 @@ function DesignerSession({
                     {failureView && (
                       <div className="cart-submit-error" role="alert">
                         <IconAlertTriangle size={18} />
-                        <span>{failureView.detail || message(failureView.message)}</span>
+                        <span id="cart-failure">{failureView.detail || message(failureView.message)}</span>
                       </div>
                     )}
                     {validationIssues.length > 0 && (
@@ -2158,18 +2168,14 @@ function DesignerSession({
                           className="back-button"
                           aria-label={t('customer:steps.previousStep')}
                           disabled={workflow.commit.kind === 'pending'}
-                          onClick={() => {
-                            dispatch({
-                              type: 'step-selected',
-                              step: step === 2 ? 1 : 0,
-                            });
-                          }}
+                          onClick={() => changeStep({ type: 'step-selected', step: step === 2 ? 1 : 0 })}
                         >
                           <IconArrowLeft size={19} />
                         </button>
                       )}
                       <button
                         type="button"
+                        ref={footerRef}
                         className={`primary-button ${step === 2 ? 'cart-button' : ''}`}
                         disabled={
                           footerBusy ||
@@ -2184,11 +2190,13 @@ function DesignerSession({
                           (step === 2 && !!failureView?.waiting)
                         }
                         aria-busy={footerBusy}
-                        onClick={
-                          step === 2
-                            ? (failureAction?.run ?? (editing && !unappliedDraft ? returnToProduct : addToCart))
-                            : goNext
-                        }
+                        // The focus this button gets back would cut the alert short, so the button says the cause too.
+                        aria-describedby={failureView ? 'cart-failure' : undefined}
+                        onClick={() => {
+                          footerPressed.current = step === 2;
+                          if (step !== 2) goNext();
+                          else (failureAction?.run ?? (editing && !unappliedDraft ? returnToProduct : addToCart))();
+                        }}
                       >
                         {footerBusy
                           ? workflow.commit.kind === 'preparing'
@@ -2212,8 +2220,9 @@ function DesignerSession({
             )}
           </section>
         </main>
+        <LiveMessage event={recovery} text={notice} />
         {notice && (
-          <div className="toast" role="status">
+          <div className="toast">
             {recovery.kind === 'message' && recovery.reason === 'draft-unavailable' ? (
               <IconAlertTriangle size={18} />
             ) : (
@@ -2341,7 +2350,7 @@ function DesignerSession({
                 artworks={artworks}
                 canDefer={canDeferArtwork(artworkTarget)}
                 onFile={(file) => void upload(file)}
-                onCancelUpload={cancelArtworkUpload}
+                onCancelUpload={() => runtime.cancelUpload()}
                 onChoose={(id) => applyArtwork(id, artworkTarget)}
                 onClose={closeModal}
               />

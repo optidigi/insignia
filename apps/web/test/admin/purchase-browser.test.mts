@@ -847,7 +847,7 @@ test('Shopify refund records describe requested facts without claiming settled p
       exact: true,
     })
     .waitFor();
-  await page.getByRole('button', { name: 'Refund details', exact: true }).click();
+  await page.getByRole('button', { name: 'Show Refund details', exact: true }).click();
   await page.getByText('Purchased shirt: 1 recorded for refund, USD 45.00', { exact: true }).waitFor();
   assert.equal(await page.getByText(/1 refunded/).count(), 0);
   current = { ...current, isTest: null };

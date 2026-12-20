@@ -24,7 +24,7 @@
     "loadingOrderAndArtwork": "Caricamento dell'ordine e della grafica"
   },
   "titles": {
-    "home": "Insignia",
+    "home": "Pagina iniziale",
     "products": "Prodotti",
     "orders": "Ordini",
     "order": "Ordine",
@@ -33,6 +33,7 @@
     "settings": "Impostazioni",
     "billing": "Fatturazione",
     "permissions": "Autorizzazioni dell'app",
+    "privacy": "Richieste dei clienti sulla privacy",
     "storefront": "Configurazione del negozio online",
     "unavailable": "Applicazione non disponibile",
     "translations": "Traduzioni",

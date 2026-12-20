@@ -207,6 +207,7 @@
   "privacyRequests": {
     "title": "Solicitudes de privacidad de clientes",
     "refresh": "Actualizar solicitudes",
+    "refreshed": "Solicitudes actualizadas.",
     "heading": "Solicitudes de datos",
     "instructions": "Descarga los datos disponibles de cada pedido y el diseño original. Después, siguiendo el proceso de privacidad de tu tienda, entrégaselos al cliente que los solicitó. Descargarlos aquí no confirma que se hayan entregado al cliente.",
     "retention": "Las exportaciones incluyen solo los datos que aún se conservan. Los diseños eliminados o caducados ya no están disponibles.",

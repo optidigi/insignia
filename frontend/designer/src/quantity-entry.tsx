@@ -1,7 +1,8 @@
-import { useId, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
 import { IconX } from './legacy-icons';
+import { LiveMessage } from './live-message';
 import { isValidQuantity, type Quantities } from './model';
 import { type QuantityCell, quantityLayout } from './quantity-layout';
 import type { ValidationIssue } from './validation-summary';
@@ -44,11 +45,12 @@ export function QuantityEntry({
   const cells = useMemo(() => new Map(layout.cells.map((cell) => [`${cell.rowId}:${cell.sizeId}`, cell])), [layout]);
   const [search, setSearch] = useState('');
   const [focusedSize, setFocusedSize] = useState<string | null>(null);
-  const headingId = useId();
-  const entryRef = useRef<HTMLElement>(null);
+  const entryRef = useRef<HTMLDivElement>(null);
   // Text the shopper typed, per field, while it differs from what the stored quantity would show.
   // Rewriting a field mid-entry moved the caret, so typing "1.5" stored 51 (#416).
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
+  // The last + or − result. Typing is already echoed by the field, so it clears this.
+  const [stepped, setStepped] = useState<{ count: number } | null>(null);
   const unavailable = Object.entries(quantities).filter(
     ([key, value]) => (value ?? 0) !== 0 && !cells.get(key)?.available,
   );
@@ -98,6 +100,15 @@ export function QuantityEntry({
     const name = unnamed
       ? t('customer:quantities.productFieldLabel', { productName: config.productName })
       : t('customer:quantities.fieldLabel', { rowName: rowName(row), sizeLabel: size.label });
+    // At a limit the button only says it is disabled and Tab skips it: a really disabled one would drop the keyboard
+    // of the buyer who pressed it.
+    const atMinimum = value <= 0;
+    const atMaximum = value >= config.maxQuantity;
+    function step(next: number) {
+      if (next < 0 || next > config.maxQuantity) return;
+      onChange(cell.rowId, cell.sizeId, next);
+      setStepped({ count: next });
+    }
     const input = (
       <input
         id={target}
@@ -131,6 +142,7 @@ export function QuantityEntry({
         onInput={(event) => {
           const text = event.currentTarget.value;
           setTyped((current) => ({ ...current, [key]: text }));
+          setStepped(null);
           onChange(row.id, size.id, enteredQuantity(text));
         }}
         onKeyDown={(event) => {
@@ -155,8 +167,10 @@ export function QuantityEntry({
             <button
               type="button"
               aria-label={t('customer:quantities.decreaseQuantity', { quantityName: name })}
-              disabled={invalid || value <= 0 || !cell.available}
-              onClick={() => onChange(row.id, size.id, value - 1)}
+              disabled={invalid || !cell.available}
+              aria-disabled={atMinimum || undefined}
+              tabIndex={atMinimum ? -1 : undefined}
+              onClick={() => step(value - 1)}
             >
               −
             </button>
@@ -164,8 +178,10 @@ export function QuantityEntry({
             <button
               type="button"
               aria-label={t('customer:quantities.increaseQuantity', { quantityName: name })}
-              disabled={invalid || value >= config.maxQuantity || !cell.available}
-              onClick={() => onChange(row.id, size.id, value + 1)}
+              disabled={invalid || !cell.available}
+              aria-disabled={atMaximum || undefined}
+              tabIndex={atMaximum ? -1 : undefined}
+              onClick={() => step(value + 1)}
             >
               +
             </button>
@@ -183,15 +199,9 @@ export function QuantityEntry({
   }
 
   return (
-    <section
-      ref={entryRef}
-      tabIndex={-1}
-      aria-labelledby={headingId}
-      className={`quantity-entry quantity-entry-${layout.kind}`}
-      data-quantity-layout={layout.kind}
-    >
+    <div ref={entryRef} className={`quantity-entry quantity-entry-${layout.kind}`} data-quantity-layout={layout.kind}>
       <div className="section-heading">
-        <h2 id={headingId}>{t('customer:quantities.heading')}</h2>
+        <h2>{t('customer:quantities.heading')}</h2>
       </div>
       {unavailable.length > 0 && (
         <section
@@ -235,7 +245,7 @@ export function QuantityEntry({
                       (
                         entryRef.current?.querySelector<HTMLElement>(
                           'input[inputmode="numeric"]:enabled, .quantity-recovery-row button',
-                        ) ?? entryRef.current
+                        ) ?? document.getElementById('design-controls')
                       )?.focus(),
                     );
                   }}
@@ -363,6 +373,10 @@ export function QuantityEntry({
           {t('customer:quantities.noOptionsAvailable')}
         </p>
       )}
-    </section>
+      <LiveMessage
+        event={stepped}
+        text={stepped ? t('customer:quantities.quantityCount', { count: stepped.count }) : ''}
+      />
+    </div>
   );
 }
