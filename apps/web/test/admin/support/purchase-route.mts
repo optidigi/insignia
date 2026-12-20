@@ -6,7 +6,7 @@ import type { PurchaseView } from '@insignia/contracts';
 import type { Page } from 'playwright';
 
 export const purchaseId = 'd841ee12-2075-4101-b3bc-429ad31a4059';
-/** A paid order with one customized shirt whose logo is still to come; `ERASED` has lost its design. */
+/** An unpaid order with one customized shirt whose logo is still to come; `ERASED` has lost its design. */
 export function purchaseView(state: PurchaseView['artworkState'] = 'PENDING_ARTWORK'): PurchaseView {
   return {
     version: 'm8-purchase-v1',
@@ -94,6 +94,10 @@ export async function startAdminServer(env: Record<string, string> = {}) {
   child.stdout.on('data', (x) => (log += x));
   child.stderr.on('data', (x) => (log += x));
   const exited = new Promise((r) => child.once('close', r));
+  const stop = async () => {
+    child.kill('SIGTERM');
+    await exited;
+  };
   let base: string | undefined;
   for (let i = 0; i < 100; i++) {
     base = log.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
@@ -104,11 +108,10 @@ export async function startAdminServer(env: Record<string, string> = {}) {
     }
     await new Promise((r) => setTimeout(r, 50));
   }
-  assert.ok(base, log);
-  const stop = async () => {
-    child.kill('SIGTERM');
-    await exited;
-  };
+  if (!base) {
+    await stop();
+    assert.fail(log);
+  }
   return { base, stop };
 }
 

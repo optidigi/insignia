@@ -79,7 +79,7 @@ export async function bundleDesignerModule(name: string, conditions?: string[]):
 }
 
 /** The frame script built from source, in place of the built storefront's. */
-export async function bundleDesignerFrame(): Promise<string> {
+async function bundleDesignerFrame(): Promise<string> {
   const bundle = await build({
     entryPoints: [new URL('../src/designer/frame.tsx', import.meta.url).pathname],
     bundle: true,
