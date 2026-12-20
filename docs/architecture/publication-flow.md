@@ -25,7 +25,7 @@ Two records follow one publish. Both belong to the same operation, and each has 
 | **Operator command** | `inspect`, `restore`, `resolve` | [`operator-hold.ts`](../../packages/application/src/publication/operator-hold.ts) decides, [`publication-hold-operator.ts`](../../packages/database/src/repositories/publication-hold-operator.ts) and [`availability-recovery.ts`](../../packages/database/src/repositories/availability-recovery.ts) act |
 | **SQL triggers** | Refuse every transition not listed here and keep the audit. They never move a state themselves | [`20261114000100_publication_abandonment.sql`](../../packages/database/migrations/20261114000100_publication_abandonment.sql) holds the current versions |
 
-Every step locks the shop row first, so web, worker and operator never work on one shop at the same time. Only the same request (the same idempotency key, kept in the merchant's browser tab) can continue a publish.
+Every step locks the shop row first, so web, worker and operator never work on one shop at the same time. Only the same request (the same idempotency key) can continue a publish. The server names it to every tab, so any tab with edit rights can send it again once the publish has been quiet for a minute (the **Continue publication** button). Two tabs at once take turns per activation step, so each status write is sent once.
 
 ## Progress
 
@@ -124,17 +124,15 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 
 ## Known gaps
 
-The server finishes a publish even when the merchant closes the tab. A publish stops mainly when web restarts, because web does not wait for running publishes on SIGTERM. It also stops when a step fails or the admin session ends between steps, and the tab does not send it again.
+The server finishes a publish even when the merchant closes the tab. A publish stops mainly when web restarts, because web does not wait for running publishes on SIGTERM. It also stops when a step fails or the admin session ends between steps, and the tab does not send it again. From any tab with edit rights, **Continue publication** goes on from the last step, with the draft version that publish was sent for.
 
-These stops have no way out, or only the same request from the same tab. A new publish of the product is blocked:
+These stops have no way out. A new publish of the product is blocked:
 
-| Stopped at | Product status | Way out today |
-| --- | --- | --- |
-| `RESTORATION_PENDING` | DRAFT, although the new revision is live | The same request |
-| `HOLD_INTENT`, `ACQUISITION_PENDING`, `HELD`, `RESTORATION_PENDING` or `WAITING_RELEASE` with a hold, then a reinstall | DRAFT, or unchanged if the hold was not taken yet | None: the old request is refused |
-| A hold whose phase is `conflict` | DRAFT | None |
-| `HOLD_INTENT`, or `WAITING_RELEASE` without a hold | Unchanged | The same request |
-| A publish in the same mode, after `prepare` | Unchanged, but its fields can be half-written | The same request |
-| `prepared`, before the first activation step | Unchanged | The same request |
+| Stopped at | Product status |
+| --- | --- |
+| `HOLD_INTENT`, `ACQUISITION_PENDING`, `HELD`, `RESTORATION_PENDING` or `WAITING_RELEASE` with a hold, then a reinstall | DRAFT, or unchanged if the hold was not taken yet. The old request is refused |
+| A hold whose phase is `conflict` | DRAFT |
+
+Until someone continues it, a stop at `RESTORATION_PENDING` leaves the product DRAFT although the new revision is live, and a same-mode publish stopped after `prepare` can leave its fields half-written.
 
 The fixes are tracked in [#1161](https://github.com/Optidigi/insignia/issues/1161).
