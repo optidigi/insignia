@@ -5,7 +5,7 @@ import { type PricingInput, priceProposal } from './evaluate.js';
 /** Authoring targets only; native currency/primary-Market qualification remains a separate admission requirement. */
 export function validateLeanConfig(input: PublishedConfig): PublishedConfig {
   const config = publishConfigValue(input);
-  if (!['EUR', 'USD'].includes(config.shopCurrency)) throw new Error('Lean shop currency is unsupported');
+  if (!['EUR', 'USD', 'GBP'].includes(config.shopCurrency)) throw new Error('Lean shop currency is unsupported');
   for (const rule of config.pricingRules) {
     if (
       rule.role !== 'unit' ||
