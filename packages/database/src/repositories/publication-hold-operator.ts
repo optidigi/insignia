@@ -61,6 +61,11 @@ export type PublicationHoldOperatorOptions = {
   fields(input: { credentials: Credentials }): {
     read(target: OperatorFieldTarget): Promise<{ compareDigest: string } | null>;
   };
+  /** The catalog's product presence read (#945) with one prebound token: rejects unless Shopify gives a
+   * definite answer for exactly this shop. */
+  presence(token: Usable): {
+    productPresence(shopGid: string, productNumbers: readonly string[]): Promise<{ deleted: readonly string[] }>;
+  };
   onEvent?(event: PublicationAbandonmentEvent): void;
   /** The provider clock of the availability port, for the resolution's decision times. */
   now?: () => Date;
@@ -110,7 +115,11 @@ export type OperatorHoldInspection = {
   };
   installation: { operationGeneration: string; currentGeneration: string | null; current: boolean };
   shopify: {
-    product: { state: string; equalsHeld: boolean; equalsBefore: boolean } | { unavailable: true } | null;
+    product:
+      | { state: string; equalsHeld: boolean; equalsBefore: boolean }
+      | { deleted: true }
+      | { unavailable: true }
+      | null;
     registration: FieldFinding;
     policy: FieldFinding;
     /** Shop-wide; for information only (design §2.2). */
@@ -165,6 +174,12 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
       scope.shopId === shopId &&
       scope.installationGeneration === generation &&
       scope.appClientId === options.appClientId,
+    productDeleted: async (scope: AvailabilityScope, productId: string) => {
+      // The installation changed after this token was acquired.
+      if (scope.installationGeneration !== generation) throw new OperatorCommandError('credential_unavailable');
+      const number = productId.slice('gid://shopify/Product/'.length);
+      return (await options.presence(token).productPresence(scope.shopifyShopId, [number])).deleted.includes(number);
+    },
   });
   const token = async (shopId: string, generation: string | null): Promise<Usable | null> => {
     if (!generation) return null;
@@ -268,7 +283,9 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
       const snapshot = await options.availability(binding).snapshot(scope, productId, anchors);
       product = { kind: 'read', snapshot };
     } catch {
-      product = { kind: 'unavailable' };
+      // A deleted product fails the snapshot like any unclear read: say which one it is.
+      const deleted = await binding.productDeleted(scope, productId).catch(() => false);
+      product = { kind: deleted ? 'deleted' : 'unavailable' };
     }
     const tenant = {
       shopId: row.shopId,
@@ -357,7 +374,9 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
         product: !product
           ? null
           : product.kind !== 'read'
-            ? { unavailable: true }
+            ? product.kind === 'deleted'
+              ? { deleted: true }
+              : { unavailable: true }
             : {
                 state: product.snapshot.state,
                 equalsHeld: operatorProductHeld(hold, examined.live) || swap(v3?.held, product.snapshot),
@@ -500,7 +519,8 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
     },
 
     /** The existing observation-only resolution (`OPERATOR_HOLD`/`RESTORATION_CLAIMED` → RESOLVED or
-     * RESTORED). The confirmed command is its trusted authority; it never writes to Shopify. */
+     * RESTORED), from the exact original state or from Shopify's answer that the product no longer exists.
+     * The confirmed command is its trusted authority; it never writes to Shopify. */
     async resolve(input: {
       shopId: string;
       configId: string;
@@ -526,6 +546,7 @@ export function createPublicationHoldOperator(database: Kysely<Database>, option
       const recover = createAvailabilityRecovery(database, {
         appClientId: options.appClientId,
         availability: { snapshot: port.snapshot, acquire: unsupported, observe: unsupported, restore: unsupported },
+        productDeleted: binding.productDeleted,
         now,
         maxObservationAgeMs: 60_000,
         recoveryAuthority: {

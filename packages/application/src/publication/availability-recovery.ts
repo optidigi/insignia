@@ -9,12 +9,24 @@ import {
   validAvailabilityV3,
 } from './availability-v3.js';
 
+/** Shopify's definite answer that the shop has no such product. Like the exact original state it ends a hold:
+ * nothing is left to put back. A failed or unclear read is never recorded as one. */
+export type ProductAbsence = Readonly<{
+  version: 'm5-product-absence-v1';
+  scope: AvailabilityScope;
+  productId: string;
+  observedAt: string;
+}>;
+export type RecoveryObservation = ProductAvailabilitySnapshotV3 | ProductAbsence;
+const isProductAbsence = (value: RecoveryObservation): value is ProductAbsence =>
+  value.version === 'm5-product-absence-v1';
+
 export type AvailabilityRecoveryRequest = ActivationIdentity & { commandKey: string };
 export type AvailabilityRecoveryContext = AvailabilityRecoveryRequest &
   Readonly<{
     currentScope: AvailabilityScope;
     hold: AvailabilityHoldV3;
-    observed: ProductAvailabilitySnapshotV3;
+    observed: RecoveryObservation;
   }>;
 /** Server-owned, authenticated operator decision source. A browser value, generic
  * environment JSON or automatic status match is not this authority. No production
@@ -37,18 +49,20 @@ export type AvailabilityRecoveryDecision = AvailabilityRecoveryRequest &
 export type AvailabilityRecoveryResolution = AvailabilityRecoveryRequest &
   Readonly<{
     version: 'm5-availability-resolution-v3';
-    outcome: 'ORIGINAL_STATE_OBSERVED';
+    outcome: 'ORIGINAL_STATE_OBSERVED' | 'PRODUCT_DELETED_OBSERVED';
     currentScope: AvailabilityScope;
     originalHold: AvailabilityHoldV3;
-    reviewedObservation: ProductAvailabilitySnapshotV3;
-    observed: ProductAvailabilitySnapshotV3;
+    reviewedObservation: RecoveryObservation;
+    observed: RecoveryObservation;
     decision: AvailabilityRecoveryDecision;
     activationEvidenceDigest: string | null;
     createdAt: string;
   }>;
 
 /** Provider identity/version/state, deliberately excluding the fresh read timestamp. */
-export function availabilitySnapshotIdentityDigest(snapshot: ProductAvailabilitySnapshotV3): string {
+export function availabilitySnapshotIdentityDigest(snapshot: RecoveryObservation): string {
+  if (isProductAbsence(snapshot))
+    return activationDigest({ version: snapshot.version, scope: snapshot.scope, productId: snapshot.productId });
   if (!validAvailabilityV3(snapshot)) throw new Error('Invalid v3 recovery observation');
   return activationDigest({
     version: snapshot.version,
@@ -146,10 +160,10 @@ export function validateAvailabilityRecoveryDecision(
   return structuredClone(record) as unknown as AvailabilityRecoveryDecision;
 }
 
-/** Observation-only closure. Does not attribute the remote restoration to this
+/** Observation-only closure: the exact original state, or no product at all. Does not attribute the remote restoration to this
  * process and never authorizes a write over drift. Current installation scope may
  * differ after reinstall; original product/shop/app identity must remain exact. */
-export function assertOriginalAvailabilityObserved(context: AvailabilityRecoveryContext): void {
+export function recoveryOutcome(context: AvailabilityRecoveryContext): AvailabilityRecoveryResolution['outcome'] {
   const before = context.hold.before,
     current = context.observed,
     scope = context.currentScope;
@@ -159,10 +173,13 @@ export function assertOriginalAvailabilityObserved(context: AvailabilityRecovery
     scope.shopId !== context.shopId ||
     scope.appClientId !== before.scope.appClientId ||
     scope.shopifyShopId !== before.scope.shopifyShopId ||
-    !availabilityV3Qualified(before) ||
-    !availabilityV3Qualified(current) ||
     activationDigest(current.scope) !== activationDigest(scope) ||
-    !sameAvailabilityV3({ ...before, scope }, current)
+    current.productId !== before.productId ||
+    (!isProductAbsence(current) &&
+      (!availabilityV3Qualified(before) ||
+        !availabilityV3Qualified(current) ||
+        !sameAvailabilityV3({ ...before, scope }, current)))
   )
     throw new Error('Original v3 availability not observed; operator hold retained');
+  return isProductAbsence(current) ? 'PRODUCT_DELETED_OBSERVED' : 'ORIGINAL_STATE_OBSERVED';
 }

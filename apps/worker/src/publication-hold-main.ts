@@ -2,6 +2,8 @@ import { createAdminReadCredentialSource } from '@insignia/application';
 import { createDurableCore, reportPoolClientErrors } from '@insignia/database';
 import { createObservability, databasePoolErrorReporter } from '@insignia/observability';
 import {
+  createCatalogReader,
+  createCatalogTransport,
   createPublicationAdminAdapter,
   createPublicationAdminHttpTransport,
   createShopifyAvailabilityHoldV3Port,
@@ -80,6 +82,8 @@ process.exitCode = await runPublicationHoldCommand(process.argv.slice(2), {
         createShopifyAvailabilityHoldV3Port({ credentials, isCurrent, fetchImpl: globalThis.fetch.bind(globalThis) }),
       fields: ({ credentials }) =>
         createPublicationAdminAdapter({ transport: createPublicationAdminHttpTransport({ credentials }) }),
+      presence: ({ shopDomain, accessToken }) =>
+        createCatalogReader(createCatalogTransport({ shop: shopDomain, accessToken })),
     });
   },
 });

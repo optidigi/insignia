@@ -421,22 +421,23 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
     });
   }
 
-  /** Activated path (§4.4): a stale RESTORATION_CLAIMED goes to the operator; never restored here. */
+  /** Activated path (§4.4): a stale RESTORATION_CLAIMED goes to the operator, and one whose own request
+   * may still send its restore once only after the long bound; never restored here. */
   async function staleActivated(id: Identity) {
     return database.transaction().execute(async (tx) => {
       const row = await lockSix(tx, id);
       const hold = row?.hold;
       if (!row || row.kind !== 'RESTORATION_CLAIMED' || hold?.version !== 'm5-availability-hold-v3') return false;
-      if (
-        !restorationClaimStale({
-          hold,
-          claimUpdatedAt: row.activationUpdatedAt,
-          now: row.now,
-          staleMs: options.claimStaleMs,
-        })
-      )
-        return false;
-      await flag(tx, row, ['claim_unsettled']);
+      const reason = restorationClaimStale({
+        hold,
+        claimUpdatedAt: row.activationUpdatedAt,
+        now: row.now,
+        staleMs: options.claimStaleMs,
+      })
+        ? 'claim_unsettled'
+        : stoppedHoldReason(row, options.releaseWaitFlagMs);
+      if (!reason) return false;
+      await flag(tx, row, [reason]);
       return true;
     });
   }

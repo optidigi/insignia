@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { activationDigest } from './activation.js';
 import {
-  assertOriginalAvailabilityObserved,
   availabilitySnapshotIdentityDigest,
+  recoveryOutcome,
   validateAvailabilityRecoveryDecision,
 } from './availability-recovery.js';
 import {
@@ -56,7 +56,7 @@ test('v3 trusted recovery binds semantic observation and exact v3 decision witho
     hold: { version: 'm5-availability-hold-v3' as const, operationId: 'op', before: snapshot, held: null },
     observed,
   };
-  expect(() => assertOriginalAvailabilityObserved(context)).not.toThrow();
+  expect(() => recoveryOutcome(context)).not.toThrow();
   expect(availabilitySnapshotIdentityDigest(observed)).toBe(availabilitySnapshotIdentityDigest(snapshot));
   const decision = {
     version: 'm5-availability-recovery-decision-v3',
