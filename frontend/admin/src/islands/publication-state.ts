@@ -1,4 +1,4 @@
-import type { PublicationState } from '../shared/admin-view.ts';
+import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
 
 const publicationInProgress = new Set<PublicationState>([
   'PUBLISH_REQUESTED',
@@ -13,6 +13,14 @@ const publicationInProgress = new Set<PublicationState>([
 ]);
 
 export const isMerchantPublicationContinuing = (state: PublicationState) => publicationInProgress.has(state);
+
+/** #1161: a publish nobody runs any more, which anyone who may edit can continue by sending the same request again. */
+export const isMerchantPublicationStopped = (publication: NonNullable<ConfigView['config']>['publication']) =>
+  publication.quiet === true &&
+  !!publication.requestKey &&
+  !!publication.sourceDraftVersion &&
+  isMerchantPublicationContinuing(publication.state) &&
+  publication.state !== 'ABANDONMENT_RESTORING';
 
 export const isMerchantPublicationOperatorBlocked = (state: PublicationState) =>
   state === 'OPERATOR_HOLD' ||

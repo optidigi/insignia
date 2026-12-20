@@ -1071,6 +1071,8 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.publicationActions.reviewView': {},
   'editor:placementWorkflowPreview.publicationActions.setMovementArea': {},
   'editor:placementWorkflowPreview.publicationHoldNeedsSupport': {},
+  'editor:placementWorkflowPreview.publicationStopped': {},
+  'editor:placementWorkflowPreview.publicationStoppedContinue': {},
   'editor:placementWorkflowPreview.publish': {},
   'editor:placementWorkflowPreview.publishErrors.conflict': {},
   'editor:placementWorkflowPreview.publishErrors.shopifyBusy': {},

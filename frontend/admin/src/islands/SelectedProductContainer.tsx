@@ -32,6 +32,7 @@ import {
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
   isMerchantPublicationSettledFailure,
+  isMerchantPublicationStopped,
   publicationNotice,
 } from './publication-state';
 import { PlacementEditor, type ProductEditorAdapter, type ProductPublicationResult } from './SelectedProductEditor';
@@ -110,6 +111,8 @@ function SelectedProductContainer({
   /** A requested status read that found another read in flight runs once that read ends: the read in flight may
    * have started before the publish, so a write overtook it and it is discarded. */
   const statusCheckWaiting = useRef(false);
+  /** This tab is sending a stopped publish again (#1161). */
+  const [continuing, setContinuing] = useState(false);
   const [settled, setSettled] = useState<PlacementProduct | undefined>();
   /** The draft the current publish's own save stored, when that publish is then refused. */
   const publishSaved = useRef<PlacementProduct | null>(null);
@@ -426,6 +429,16 @@ function SelectedProductContainer({
     state && !(state === 'ABANDONED_RESTORED' && rejected?.code === 'PUBLICATION_ANCHOR_CONFLICT')
       ? publicationNotice(state)
       : null;
+  /** A publish this tab did not send, or whose key it lost: running somewhere, or stopped until someone continues it.
+   * A tab that holds the request has the write-state banner with Retry instead. */
+  const elsewhere =
+    !!state &&
+    !notice &&
+    remote === 'idle' &&
+    isMerchantPublicationContinuing(state) &&
+    !client.current?.hasPending() &&
+    view?.config?.publication;
+  const stopped = !!elsewhere && !continuing && isMerchantPublicationStopped(elsewhere);
   /** The existing review states stay in the write-state banner; a state with its own notice does not. */
   const reviewInBanner = publicationNeedsReview && !notice;
   const eligibility = view?.config?.publishEligibility;
@@ -479,6 +492,33 @@ function SelectedProductContainer({
           ? error.draftReplaced
           : !publishing && !owned.reachedPublication() && isDraftConflict(error);
       setRemote(failedRemote(owned, error, conflict ? 'conflict' : 'failed'));
+    }
+  }
+  /** #1161: the merchant continues a publish that stopped, here or in another tab. The editor's draft is not part of it:
+   * the ordinary status read refreshes only the publication, so edits stay. */
+  async function continueStopped() {
+    const owned = client.current;
+    if (!owned || continuing) return;
+    setContinuing(true);
+    try {
+      await owned.continueStopped();
+    } catch (error) {
+      // A refusal says why and what to do. After any other failure the status read shows whether it is still stopped.
+      const rejection = configRejectionFrom(error);
+      if (client.current === owned && rejection) setRemote({ kind: 'rejected', rejection });
+    } finally {
+      // It no longer counts as stopped until a read started after this says so.
+      activity.current++;
+      setView((previous) =>
+        previous?.config
+          ? {
+              ...previous,
+              config: { ...previous.config, publication: { ...previous.config.publication, quiet: false } },
+            }
+          : previous,
+      );
+      setContinuing(false);
+      requestStatusCheck((count) => count + 1);
     }
   }
   function isDraftConflict(error: unknown): boolean {
@@ -795,6 +835,24 @@ function SelectedProductContainer({
       {/* #466: the server-projected publication notice has its own banner; the write-state banner below
           keeps its own retry, rejection and reload behaviour (one owner per state). */}
       {notice && <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>}
+      {elsewhere && !stopped && (
+        <s-banner tone="info">{t('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
+      )}
+      {stopped && (
+        <s-banner tone="warning">
+          <s-stack gap="small-200">
+            <s-paragraph>{t('editor:placementWorkflowPreview.publicationStopped')}</s-paragraph>
+            {canEdit.current && (
+              <s-paragraph>{t('editor:placementWorkflowPreview.publicationStoppedContinue')}</s-paragraph>
+            )}
+          </s-stack>
+          {canEdit.current && (
+            <s-button slot="secondary-actions" onClick={() => void continueStopped()}>
+              {t('editor:configuration.publicationContinue')}
+            </s-button>
+          )}
+        </s-banner>
+      )}
       {storePreparing !== null && rejected?.code !== 'STORE_PREPARING' && (
         <s-banner tone="info" data-store-preparing="">
           {storePreparingNoticeText(storePreparing, t, formatLocale, 'editor')}

@@ -4,6 +4,7 @@ import {
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
   isMerchantPublicationSettledFailure,
+  isMerchantPublicationStopped,
   publicationNotice,
 } from '../../src/islands/publication-state.ts';
 import type { PublicationState } from '../../src/shared/admin-view.ts';
@@ -29,4 +30,30 @@ test('#466: each abandoned-hold state has one classification and one notice', ()
     assert.equal(classified, kind, state);
     assert.deepEqual(publicationNotice(state), notice, state);
   }
+});
+
+test('#1161: only a continuing publish that is quiet, names its request and is not being restored has stopped', () => {
+  const publication = {
+    state: 'ACTIVATED_RESTORATION_PENDING' as PublicationState,
+    quiet: true,
+    requestKey: 'original:publish',
+    sourceDraftVersion: '2',
+    revisionId: 'revision',
+    reason: null,
+    requiresAllChannelHold: null,
+    functionReadiness: null,
+  };
+  assert.equal(isMerchantPublicationStopped(publication), true);
+  for (const changed of [
+    { quiet: false },
+    { quiet: undefined },
+    { requestKey: null },
+    { sourceDraftVersion: null },
+    ...(
+      ['DRAFT', 'ACTIVE', 'FAILED', 'CONFLICT', 'OPERATOR_HOLD', 'RESTORATION_CONFLICT', 'HOLD_NEEDS_SUPPORT'] as const
+    ).map((state) => ({ state })),
+    { state: 'ABANDONMENT_RESTORING' as const },
+    { state: 'ABANDONED_RESTORED' as const },
+  ])
+    assert.equal(isMerchantPublicationStopped({ ...publication, ...changed }), false, JSON.stringify(changed));
 });

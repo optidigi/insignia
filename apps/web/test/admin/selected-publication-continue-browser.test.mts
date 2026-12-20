@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { MerchantDraftSchema, type SelectedProductSetup } from '@insignia/contracts';
+import type { Page } from 'playwright';
+import type { PublicationState } from '../../src/shared/admin-view.ts';
+import { required } from './support/fixtures.mts';
+import { draft, editName, fixture, hostSave, selectedConfigView, storedIntent } from './support/selected-browser.mts';
+
+const progress = 'Publishing. This can take a minute or two; this page updates when it finishes.';
+const stopped =
+  'Publishing stopped before it finished. Until it finishes, this product may be unavailable in your store.';
+const placementName = (page: Page) => page.getByRole('textbox', { name: /^Placement name/ });
+const continueButton = (page: Page) => page.getByRole('button', { name: 'Continue publication', exact: true });
+
+/** #1161: one server for several tabs of the same product. Its first publish is cut off after the product went offline,
+ * as when web restarts; the next one is held until the test releases its answer. */
+function sharedServer(t: TestContext, initial: { state?: PublicationState; quiet?: boolean } = {}) {
+  const server = {
+    draft: structuredClone(draft),
+    version: 1,
+    state: initial.state ?? ('DRAFT' as PublicationState),
+    quiet: initial.quiet ?? false,
+    request: initial.state ? { key: 'original:publish', draftVersion: '1' } : null,
+    published: null as SelectedProductSetup | null,
+    sent: [] as { key: string | undefined; body: unknown }[],
+    answer: Promise.withResolvers<{ status: number; json: object }>(),
+  };
+  const view = () => {
+    const read = selectedConfigView(server.draft, String(server.version), true, 'DRAFT', server.published);
+    const { publication } = required(read.config);
+    if (server.request)
+      Object.assign(publication, {
+        state: server.state,
+        revisionId: 'revision-selected-111',
+        activeRevisionId: server.state === 'ACTIVE' ? 'revision-selected-111' : null,
+        sourceDraftVersion: server.request.draftVersion,
+        requestKey: server.request.key,
+        quiet: server.quiet,
+      });
+    return read;
+  };
+  async function tab(scenario: { readOnly?: boolean } = {}) {
+    const f = await fixture(t, scenario);
+    await f.page.route('**/api/admin/products/111/config', async (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ json: view() });
+      const body = JSON.parse(request.postData() ?? '{}');
+      if (body.action === 'save') {
+        assert.equal(body.draftVersion, String(server.version));
+        server.draft = MerchantDraftSchema.parse(body.draft);
+        server.version++;
+        return route.fulfill({ json: { kind: 'saved', draftVersion: String(server.version) } });
+      }
+      assert.equal(body.action, 'publish');
+      server.sent.push({ key: request.headers()['idempotency-key'], body });
+      if (!server.request) {
+        server.request = {
+          key: required(request.headers()['idempotency-key']),
+          draftVersion: String(body.draftVersion),
+        };
+        server.state = 'HELD_ACTIVATION_PENDING';
+        return route.abort('connectionreset');
+      }
+      server.quiet = false;
+      return route.fulfill(await server.answer.promise);
+    });
+    await f.open();
+    return f;
+  }
+  return { server, tab };
+}
+
+test('#1161: another tab continues a stopped publish; its unsaved edits stay and are not published', {
+  timeout: 90_000,
+}, async (t) => {
+  const { server, tab } = sharedServer(t);
+  const first = await tab();
+  await editName(first.page, 'Published name');
+  await first.page
+    .locator('s-button[slot="primary-action"]')
+    .filter({ hasText: /^Publish$/ })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
+  await first.page
+    .locator('s-modal')
+    .filter({ hasText: 'Publish setup' })
+    .getByRole('button', { name: 'Publish', exact: true })
+    .click();
+  await first.page.getByText(progress, { exact: true }).first().waitFor();
+  assert.equal(await continueButton(first.page).count(), 0, 'the tab that sent it has its own Retry');
+  // Leave the editor, so this tab stops sending. The fixture still needs a page to photograph.
+  await first.page.goto(new URL('/closed', first.page.url()).href);
+
+  // While a request may still be running it, the second tab shows progress and offers nothing.
+  const { page } = await tab();
+  await page.getByText(progress, { exact: true }).waitFor();
+  assert.equal(await continueButton(page).count(), 0);
+  await editName(page, 'Unsaved name');
+  server.quiet = true;
+  const banner = page.locator('s-banner').filter({ hasText: stopped });
+  await banner.waitFor();
+  assert.equal(await banner.getAttribute('tone'), 'warning');
+
+  await continueButton(page).press('Enter');
+  await page.getByText(progress, { exact: true }).waitFor();
+  assert.equal(await banner.count(), 0);
+  assert.equal(server.sent.length, 2);
+  assert.deepEqual(server.sent[1], server.sent[0], 'the same request: key, configuration and draft version');
+  server.state = 'ACTIVE';
+  server.published = required(server.draft.selectedSetup);
+  server.answer.resolve({
+    status: 202,
+    json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-selected-111' },
+  });
+  await page.getByText(progress, { exact: true }).waitFor({ state: 'detached' });
+  assert.equal(await page.locator('s-banner:visible').count(), 0, 'published: nothing left to say');
+  assert.equal(await placementName(page).inputValue(), 'Unsaved name');
+  assert.equal(await storedIntent(page), null);
+  // The edits are still this tab's to save, and saving publishes nothing.
+  await hostSave(page);
+  await page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
+  assert.equal(server.draft.selectedSetup?.product.views[0]?.placements[0]?.name, 'Unsaved name');
+  assert.equal(server.published.product.views[0]?.placements[0]?.name, 'Published name');
+  assert.equal(server.sent.length, 2);
+});
+
+test('#1161: read-only staff see that a publish stopped, without the action', { timeout: 60_000 }, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'ACTIVATED_RESTORATION_PENDING', quiet: true });
+  const { page } = await tab({ readOnly: true });
+  await page.locator('s-banner').filter({ hasText: stopped }).waitFor();
+  assert.equal(await continueButton(page).count(), 0);
+  assert.equal(server.sent.length, 0);
+});
+
+for (const [state, text] of [
+  ['ABANDONMENT_RESTORING', /Insignia is putting your product back as it was/],
+  ['HOLD_NEEDS_SUPPORT', /Contact support and mention this product/],
+  ['OPERATOR_HOLD', /Publication requires review/],
+] as const)
+  test(`#1161: ${state} keeps its own text and offers no way to continue`, { timeout: 60_000 }, async (t) => {
+    const { page } = await sharedServer(t, { state, quiet: true }).tab();
+    await page.locator('s-banner').filter({ hasText: text }).waitFor();
+    assert.equal(await page.getByText(stopped).count(), 0);
+    assert.equal(await continueButton(page).count(), 0);
+  });
+
+test('#1161: after a reinstall the refusal says so once, and continuing is no longer offered', {
+  timeout: 60_000,
+}, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'ACTIVATION_WAITING_HOLD', quiet: true });
+  const { page } = await tab();
+  server.answer.resolve({
+    status: 422,
+    json: { kind: 'invalid', code: 'INSTALLATION_CHANGED', message: 'Publication belongs to a prior installation' },
+  });
+  await continueButton(page).click();
+  server.quiet = true;
+  await page.getByText(/^Insignia was reinstalled after this publish started/).waitFor();
+  // Longer than one poll: the state read still says stopped, the refusal stands.
+  await page.waitForTimeout(6_000);
+  assert.equal(await continueButton(page).count(), 0);
+  assert.equal(server.sent.length, 1);
+});
+
+test('#1161: an answer that did not come leaves the publish to continue again', { timeout: 60_000 }, async (t) => {
+  const { server, tab } = sharedServer(t, { state: 'REMOTE_PENDING', quiet: true });
+  const { page } = await tab();
+  server.answer.resolve({ status: 503, json: { error: 'Admin service unavailable' } });
+  await continueButton(page).click();
+  server.quiet = true;
+  await page.locator('s-banner').filter({ hasText: stopped }).waitFor();
+  await continueButton(page).waitFor();
+  assert.equal(server.sent.length, 1);
+});
