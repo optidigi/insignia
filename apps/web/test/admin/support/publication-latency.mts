@@ -193,7 +193,7 @@ export function releaseModel(config: ReleaseModel) {
   return {
     stats,
     clock,
-    /** A publication step's release check, as production.ts `verifyPublicationRelease`. */
+    /** A publication step's release check, as `verify` in publication-authority.ts. */
     async verify() {
       const started = clock();
       const collected = stats.synchronous;
@@ -209,7 +209,7 @@ export function releaseModel(config: ReleaseModel) {
         stats.collectedBy.push(stats.synchronous - collected);
       }
     },
-    /** The release part of production.ts `publicationAuthorityFresh`, on the step's own evidence. */
+    /** `mayWrite` in publication-authority.ts, on the step's own evidence. */
     fresh() {
       const at = clock();
       const observed = Date.parse(verified?.record.attestation.observedAt ?? '');
@@ -564,7 +564,7 @@ export async function firstPublication(
     canRead: true,
     canEdit: true,
   };
-  // The session part of production.ts's publicationAuthorityFresh, checked before every write.
+  // The session part of the write gate (`actor.expiresAtMs`), checked before every write.
   const authorityFresh = () => actor.expiresAtMs > Date.now() && (release?.fresh() ?? true);
   const catalog = {
     get: async (_actor: unknown, gid: string) => {

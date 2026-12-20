@@ -28,7 +28,7 @@ type Evidence = NonNullable<Awaited<ReturnType<TrustedReleaseEvidenceRecordsPort
  * One publication step on an injected clock, as production.ts composes it: the demand-driven reader
  * (over `lastingReleaseRecords` unless `raw`), a collector that, like the collector process, answers
  * with a stored record still fresh RELEASE_REFRESH_LEAD_MS ahead and otherwise collects for 5 s, and the release part of
- * the write gate (`publicationAuthorityFresh`) on the step's own evidence after its write budget.
+ * the write gate (`mayWrite` in publication-authority.ts) on the step's own evidence after its write budget.
  */
 function release(input: { recordAgeMs: number | null; raw?: boolean }) {
   let now = 1_800_000_000_000;
