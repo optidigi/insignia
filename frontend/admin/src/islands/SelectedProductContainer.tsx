@@ -12,7 +12,7 @@ import { launchCustomerPreview } from '../placement/placement-customer-preview.m
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
-import type { ConfigView } from '../shared/admin-view';
+import type { ConfigView, PublicationState } from '../shared/admin-view';
 import { sessionStore } from '../shared/browser-storage';
 import {
   type ConfigRejection,
@@ -59,7 +59,16 @@ import { selectedProductFromConfig, UnsupportedHistoricalPricingError } from './
 import { useFreeProductChoice } from './use-free-product-choice';
 
 /** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
-type Remote = 'idle' | 'pending' | 'failed' | 'conflict' | { kind: 'rejected'; rejection: ConfigRejection };
+type Remote =
+  | 'idle'
+  | 'pending'
+  | 'failed'
+  | 'conflict'
+  /** `continued`: the refusal of a stopped publish this tab sent again (#1161), not of this tab's own edit. */
+  | { kind: 'rejected'; rejection: ConfigRejection; continued?: true };
+/** A support refusal takes precedence over the older advice to publish again. */
+const supportRefusalStands = (state: PublicationState, rejection: ConfigRejection | null) =>
+  state === 'ABANDONED_RESTORED' && rejection?.code === 'PUBLICATION_ANCHOR_CONFLICT';
 type Client = ReturnType<typeof createSelectedProductClient>;
 type Media = ReturnType<typeof createSelectedProductMedia>;
 /** A publish request that ended without an answer (client deadline or lost response) may still be
@@ -111,8 +120,11 @@ function SelectedProductContainer({
   /** A requested status read that found another read in flight runs once that read ends: the read in flight may
    * have started before the publish, so a write overtook it and it is discarded. */
   const statusCheckWaiting = useRef(false);
-  /** This tab is sending a stopped publish again (#1161). */
-  const [continuing, setContinuing] = useState(false);
+  /** #1161: this tab is sending a stopped publish again, or did; its outcome is then shown here. */
+  const [continued, setContinued] = useState<'no' | 'sending' | 'sent'>('no');
+  const continueBusy = useRef(false);
+  /** The banner with the publication's own state: progress, stopped, finished or a server-projected notice. */
+  const publicationBanner = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState<PlacementProduct | undefined>();
   /** The draft the current publish's own save stored, when that publish is then refused. */
   const publishSaved = useRef<PlacementProduct | null>(null);
@@ -206,9 +218,17 @@ function SelectedProductContainer({
         const reviewed = currentProductMethodReviews(bindings.current, records.current);
         if (reviewed !== bindings.current) updateBindings(reviewed);
         if (!owned.hasPending())
-          setRemote((previous) =>
-            previous === 'pending' ? (fresh.config?.publication.state === 'FAILED' ? 'failed' : 'idle') : previous,
-          );
+          setRemote((previous) => {
+            const now = fresh.config?.publication.state;
+            // A refused Continue says nothing more once that publish ended, for example from another tab.
+            const ended =
+              typeof previous === 'object' &&
+              previous.continued &&
+              !!now &&
+              !isMerchantPublicationContinuing(now) &&
+              !supportRefusalStands(now, previous.rejection);
+            return previous === 'pending' || ended ? (now === 'FAILED' ? 'failed' : 'idle') : previous;
+          });
       } catch {
         /* The request boundary removes private state on authorization loss. Transient reads preserve edits. */
       } finally {
@@ -424,21 +444,25 @@ function SelectedProductContainer({
   // A new store's wait (spec §6.2), said before a publish; a refused publish already says it in its own banner.
   const storePreparing = useStorePreparingUntil(view?.storePreparingUntil);
   const state = view?.config?.publication.state;
-  // A current support refusal takes precedence over the older advice to publish again.
-  const notice =
-    state && !(state === 'ABANDONED_RESTORED' && rejected?.code === 'PUBLICATION_ANCHOR_CONFLICT')
-      ? publicationNotice(state)
-      : null;
+  const notice = state && !supportRefusalStands(state, rejected) ? publicationNotice(state) : null;
   /** A publish this tab did not send, or whose key it lost: running somewhere, or stopped until someone continues it.
    * A tab that holds the request has the write-state banner with Retry instead. */
   const elsewhere =
     !!state &&
     !notice &&
-    remote === 'idle' &&
     isMerchantPublicationContinuing(state) &&
     !client.current?.hasPending() &&
     view?.config?.publication;
-  const stopped = !!elsewhere && !continuing && isMerchantPublicationStopped(elsewhere);
+  /** Sending it again can still help after any refusal but these: a failed plan check, for example, is refused too. */
+  const refusedForGood =
+    !!rejected && (configRejectionNeedsReload(rejected) || rejected.code === 'PUBLICATION_ANCHOR_CONFLICT');
+  const stopped =
+    !!elsewhere &&
+    continued !== 'sending' &&
+    (remote === 'idle' || (!!rejected && !refusedForGood)) &&
+    isMerchantPublicationStopped(elsewhere);
+  const runsElsewhere = !!elsewhere && !stopped && remote === 'idle';
+  const finished = continued !== 'no' && remote === 'idle' && (state === 'ACTIVE' || state === 'FAILED') ? state : null;
   /** The existing review states stay in the write-state banner; a state with its own notice does not. */
   const reviewInBanner = publicationNeedsReview && !notice;
   const eligibility = view?.config?.publishEligibility;
@@ -471,6 +495,12 @@ function SelectedProductContainer({
     });
     return () => cancelAnimationFrame(frame);
   }, [refusalShown]);
+  useEffect(() => {
+    // Continue and the banners after it replace each other: focus the one shown now rather than leaving it on the page
+    // body. Focus the merchant moved elsewhere meanwhile stays there.
+    if (continued !== 'no' && document.activeElement === document.body)
+      (publicationBanner.current ?? refusalNotice.current)?.focus({ preventScroll: true });
+  }, [continued, state, remote]);
   async function retry() {
     if (!client.current) return;
     const owned = client.current;
@@ -498,17 +528,24 @@ function SelectedProductContainer({
    * the ordinary status read refreshes only the publication, so edits stay. */
   async function continueStopped() {
     const owned = client.current;
-    if (!owned || continuing) return;
-    setContinuing(true);
+    if (!owned || continueBusy.current) return;
+    continueBusy.current = true;
+    setContinued('sending');
+    setRemote((previous) => (typeof previous === 'object' && previous.continued ? 'idle' : previous));
+    let rejection: ConfigRejection | null = null;
     try {
       await owned.continueStopped();
     } catch (error) {
-      // A refusal says why and what to do. After any other failure the status read shows whether it is still stopped.
-      const rejection = configRejectionFrom(error);
-      if (client.current === owned && rejection) setRemote({ kind: 'rejected', rejection });
+      // A refusal says why. After any other failure the status read shows whether it is still stopped.
+      rejection = configRejectionFrom(error);
     } finally {
-      // It no longer counts as stopped until a read started after this says so.
-      activity.current++;
+      continueBusy.current = false;
+    }
+    if (client.current !== owned) return;
+    activity.current++;
+    if (rejection) setRemote({ kind: 'rejected', rejection, continued: true });
+    // It no longer counts as stopped until a read started after this says so.
+    else
       setView((previous) =>
         previous?.config
           ? {
@@ -517,9 +554,8 @@ function SelectedProductContainer({
             }
           : previous,
       );
-      setContinuing(false);
-      requestStatusCheck((count) => count + 1);
-    }
+    setContinued('sent');
+    requestStatusCheck((count) => count + 1);
   }
   function isDraftConflict(error: unknown): boolean {
     return !!error && typeof error === 'object' && 'status' in error && error.status === 409 && !isShopifyBusy(error);
@@ -673,6 +709,7 @@ function SelectedProductContainer({
           async save(product) {
             const owned = client.current!;
             activity.current++;
+            setContinued((previous) => (previous === 'sent' ? 'no' : previous));
             try {
               const value = await owned.save({
                 version: 'selected-product-setup-v1',
@@ -692,6 +729,7 @@ function SelectedProductContainer({
           async publish(product): Promise<ProductPublicationResult> {
             const owned = client.current!;
             free.reset();
+            setContinued('no');
             const savedBefore = owned.view()?.config?.draftVersion;
             publishSaved.current = null;
             activity.current++;
@@ -834,24 +872,37 @@ function SelectedProductContainer({
       )}
       {/* #466: the server-projected publication notice has its own banner; the write-state banner below
           keeps its own retry, rejection and reload behaviour (one owner per state). */}
-      {notice && <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>}
-      {elsewhere && !stopped && (
-        <s-banner tone="info">{t('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
-      )}
-      {stopped && (
-        <s-banner tone="warning">
-          <s-stack gap="small-200">
-            <s-paragraph>{t('editor:placementWorkflowPreview.publicationStopped')}</s-paragraph>
-            {canEdit.current && (
-              <s-paragraph>{t('editor:placementWorkflowPreview.publicationStoppedContinue')}</s-paragraph>
-            )}
-          </s-stack>
-          {canEdit.current && (
-            <s-button slot="secondary-actions" onClick={() => void continueStopped()}>
-              {t('editor:configuration.publicationContinue')}
-            </s-button>
+      {(notice || runsElsewhere || stopped || finished) && (
+        <div ref={publicationBanner} tabIndex={-1}>
+          {notice && <s-banner tone={notice.tone}>{t(`editor:placementWorkflowPreview.${notice.key}`)}</s-banner>}
+          {runsElsewhere && (
+            <s-banner tone="info">{t('editor:placementWorkflowPreview.realPublicationProgress')}</s-banner>
           )}
-        </s-banner>
+          {finished && (
+            <s-banner tone={finished === 'ACTIVE' ? 'success' : 'critical'}>
+              {t(
+                finished === 'ACTIVE'
+                  ? 'editor:placementWorkflowPreview.realPublished'
+                  : 'editor:placementWorkflowPreview.realPublicationFailed',
+              )}
+            </s-banner>
+          )}
+          {stopped && (
+            <s-banner tone="warning">
+              <s-stack gap="small-200">
+                <s-paragraph>{t('editor:placementWorkflowPreview.publicationStopped')}</s-paragraph>
+                {canEdit.current && (
+                  <s-paragraph>{t('editor:placementWorkflowPreview.publicationStoppedContinue')}</s-paragraph>
+                )}
+              </s-stack>
+              {canEdit.current && (
+                <s-button slot="secondary-actions" onClick={() => void continueStopped()}>
+                  {t('editor:configuration.publicationContinue')}
+                </s-button>
+              )}
+            </s-banner>
+          )}
+        </div>
       )}
       {storePreparing !== null && rejected?.code !== 'STORE_PREPARING' && (
         <s-banner tone="info" data-store-preparing="">

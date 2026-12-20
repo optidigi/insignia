@@ -2258,6 +2258,7 @@ function stoppedElsewhere(publication: object = {}, canEdit = true) {
     newKey: () => {
       throw new Error('Must reuse original identity');
     },
+    wait: async () => {},
     request: async (path, init, resendValidityMs) => {
       if (path.endsWith('preferences')) return { ...preferences, canEdit };
       if (init) {
@@ -2300,6 +2301,27 @@ test('#1161: any tab continues a stopped publish with its original key and draft
   assert.deepEqual(f.sent, [request, { ...request, resendValidityMs: 30000 }]);
   assert.equal(f.custody(), null);
   assert.equal(f.client.view(), before, 'the draft this tab holds is untouched');
+});
+
+test('#1161: a continued publish the server leaves in progress is sent again while it still shows it', async () => {
+  const waiting = { kind: 'accepted', state: 'ACTIVATION_WAITING_RELEASE', revisionId: 'stopped-revision' };
+  const f = stoppedElsewhere();
+  await f.client.load();
+  const before = f.client.view();
+  f.answers.push(waiting, waiting);
+  await f.client.continueStopped();
+  assert.equal(f.sent.length, 3, 'until the server answered ACTIVE');
+  assert.equal(f.client.view(), before, 'the reads in between replace no draft');
+  // Another tab finished it, or the operator holds it: the read says so and nothing is sent again.
+  for (const state of ['ACTIVE', 'OPERATOR_HOLD'] as const) {
+    const publication: { state?: string } = {};
+    const other = stoppedElsewhere(publication);
+    await other.client.load();
+    publication.state = state;
+    other.answers.push(waiting);
+    await other.client.continueStopped();
+    assert.equal(other.sent.length, 1, state);
+  }
 });
 
 test('#1161: a publish that is running, being restored or held, or a read-only tab, sends nothing', async () => {

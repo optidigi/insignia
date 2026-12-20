@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { placementDraftEqual } from '../placement/placement-draft.mts';
 
 import { authenticatedJson } from '../shared/admin-request.ts';
-import type { ConfigView } from '../shared/admin-view.ts';
+import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
 import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
 import { productNumber } from '../shared/product-number.ts';
 import {
@@ -481,6 +481,18 @@ export function createSelectedProductClient(input: {
     }
     return accepted;
   }
+  /** An accepted request the server left in progress continues only when it is sent again: `send` it while it is still
+   * in progress, with a `check` (a read) first, so a publication that settled meanwhile is never sent again. Past the
+   * bound it is left to the merchant. */
+  async function sendWhileInProgress(send: () => Promise<boolean>, check: () => Promise<boolean>) {
+    const deadline = now() + PUBLICATION_CONTINUE_LIMIT_MS;
+    while (await send()) {
+      if (now() + PUBLICATION_CONTINUE_INTERVAL_MS > deadline) throw new SelectedProductPublicationInProgress();
+      await wait(PUBLICATION_CONTINUE_INTERVAL_MS);
+      assertCurrent();
+      if (!(await check())) return;
+    }
+  }
   async function continuePublication(value: z.infer<typeof custodySchema>) {
     publicationReached = true;
     if (current?.config && isMerchantPublicationOperatorBlocked(current.config.publication.state))
@@ -507,19 +519,16 @@ export function createSelectedProductClient(input: {
     // settles from it instead of reading the product back first; the editor's next status read refreshes the rest.
     const answered = async ({ accepted, recorded }: Awaited<ReturnType<typeof sendUntilAccepted>>) =>
       answeredActive(accepted, value, recorded) ?? refresh();
-    const deadline = now() + PUBLICATION_CONTINUE_LIMIT_MS;
-    let view = await answered(await sendUntilAccepted());
-    // An accepted request the server left in progress continues only when it is sent again: re-send it
-    // while the server still shows this exact request in progress, reading first so a publication that
-    // settled meanwhile is never sent again. Past the bound, custody stays and Retry is offered.
-    while (!settlePublication(view, value) && continuesOwnPublication(view, value)) {
-      if (now() + PUBLICATION_CONTINUE_INTERVAL_MS > deadline) throw new SelectedProductPublicationInProgress();
-      await wait(PUBLICATION_CONTINUE_INTERVAL_MS);
-      assertCurrent();
-      view = await refresh();
-      if (settlePublication(view, value) || !continuesOwnPublication(view, value)) break;
-      view = await answered(await sendUntilAccepted());
-    }
+    let view!: ConfigView;
+    const inProgress = (seen: ConfigView) => {
+      view = seen;
+      return !settlePublication(view, value) && continuesOwnPublication(view, value);
+    };
+    // Past the bound, custody stays and Retry is offered.
+    await sendWhileInProgress(
+      async () => inProgress(await answered(await sendUntilAccepted())),
+      async () => inProgress(await refresh()),
+    );
     return view;
   }
   /** #656: the view after a publish answer that reports this exact request ACTIVE: its revision, the one the server
@@ -774,12 +783,21 @@ export function createSelectedProductClient(input: {
       const config = current?.config;
       if (!config || !scope?.canEdit || !isMerchantPublicationStopped(config.publication))
         throw new Error('No stopped publication to continue');
-      await sendPublish({
+      const publish = {
         requestKey: config.publication.requestKey!,
         authority: scope.authority,
         configId: config.configId,
         draftVersion: config.publication.sourceDraftVersion!,
-      });
+      };
+      const inProgress = (state: string) =>
+        isMerchantPublicationContinuing(state as PublicationState) && state !== 'ABANDONMENT_RESTORING';
+      await sendWhileInProgress(
+        async () => inProgress((await sendPublish(publish)).state),
+        async () => {
+          const publication = (await read()).config?.publication;
+          return publication?.requestKey === publish.requestKey && inProgress(publication.state);
+        },
+      );
     },
     save: (setup: SelectedProductSetup) => write(setup, false),
     publish: (setup: SelectedProductSetup) => write(setup, true),

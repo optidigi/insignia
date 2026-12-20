@@ -1064,7 +1064,7 @@
     "publicationAbandonmentRestoring": "Publishing didn’t finish. Insignia is putting your product back as it was; this page updates when it’s done.",
     "publicationHoldNeedsSupport": "Publishing didn’t finish and this product may be unavailable in your store. Insignia support has to check it before it can be restored. Contact support and mention this product.",
     "publicationStopped": "Publishing stopped before it finished. Until it finishes, this product may be unavailable in your store.",
-    "publicationStoppedContinue": "Continuing publishes the version saved at that time. Later changes stay in your draft.",
+    "publicationStoppedContinue": "Continuing publishes the version that publishing started with. Later changes stay in your draft.",
     "legacyWidthScale": "Width scale (%)",
     "legacyHeightScale": "Height scale (%)",
     "realHistoricalPricingReview": "This configuration uses prices that this editor cannot represent safely. Its saved draft and published prices remain unchanged. Review the pricing before converting it.",
