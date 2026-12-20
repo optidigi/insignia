@@ -153,7 +153,7 @@ export const PUBLICATION_RESEND_VALIDITY_MS = 30_000;
 function resendWhenSessionEnds(actor: Actor, revisionId?: string): Extract<Outcome, { kind: 'resend' }> | null {
   return actor.expiresAtMs - Date.now() < PUBLICATION_STEP_MARGIN_MS ? resendOutcome(revisionId) : null;
 }
-function resendOutcome(revisionId?: string): Extract<Outcome, { kind: 'resend' }> {
+export function resendOutcome(revisionId?: string): Extract<Outcome, { kind: 'resend' }> {
   return {
     kind: 'resend',
     ...(revisionId ? { revisionId } : {}),

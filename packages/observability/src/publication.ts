@@ -41,6 +41,25 @@ const PUBLICATION_ABANDONMENT_REASONS = [
 ] as const;
 export type PublicationAbandonmentReason = (typeof PUBLICATION_ABANDONMENT_REASONS)[number];
 
+export type PublicationDrainDiagnostic = {
+  publications: number;
+  durationMs: number;
+  outcome: 'finished' | 'cut_off';
+};
+
+export function drainDetails(input: RuntimeLogDetails) {
+  const drain = input.publicationDrain;
+  if (
+    !drain ||
+    !Number.isSafeInteger(drain.publications) ||
+    drain.publications < 1 ||
+    !Number.isSafeInteger(drain.durationMs) ||
+    drain.durationMs < 0 ||
+    !['finished', 'cut_off'].includes(drain.outcome)
+  )
+    throw new Error('Invalid publication drain diagnostic');
+  return { publications: drain.publications, durationMs: drain.durationMs, outcome: drain.outcome };
+}
 export function functionBlockingDetails(input: RuntimeLogDetails) {
   if (!FUNCTION_BLOCKING_STAGES.includes(input.functionBlockingStage as FunctionBlockingStage))
     throw new Error('Invalid Function blocking diagnostic');

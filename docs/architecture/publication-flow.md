@@ -122,9 +122,17 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 
 `resolve` does not touch Insignia's fields. If field writes had started, the next publish can be refused with `PUBLICATION_ANCHOR_CONFLICT` until support corrects them.
 
+## When web stops
+
+On SIGTERM web keeps serving while publishes run, for at most 35 seconds, and then exits ([`publication-drain.ts`](../../apps/web/src/server/publication-drain.ts)). Without a running publish it exits at once, as does a second signal.
+
+- **A publish that arrives meanwhile** starts nothing. Once the running ones are done it gets `resend` with `retryAfterMs` (20 seconds), and the editor sends the same request again after that wait, when the new container is up. If that fails, the merchant still has Retry.
+- **Other requests** are served while web waits, but web waits for none of them by itself.
+- **The log** has one `web_publications_drained` line for a stop that waited: how many publishes ran, how long web waited, and `finished` (info) or `cut_off` (warn).
+
 ## Known gaps
 
-The server finishes a publish even when the merchant closes the tab. A publish stops mainly when web restarts, because web does not wait for running publishes on SIGTERM. It also stops when a step fails or the admin session ends between steps, and the tab does not send it again.
+The server finishes a publish even when the merchant closes the tab, and a deploy or restart lets running publishes finish first ([when web stops](#when-web-stops)). A publish can still stop halfway when web crashes or is killed, when it needs longer than that wait, or when a step fails or the admin session ends between steps and the tab does not send it again.
 
 These stops have no way out, or only the same request from the same tab. A new publish of the product is blocked:
 

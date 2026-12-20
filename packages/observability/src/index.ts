@@ -13,6 +13,7 @@ import { databasePoolErrorDetails } from './database-pool.js';
 import { RUNTIME_EVENTS, type RuntimeEvent, type RuntimeLogDetails } from './events.js';
 import {
   abandonmentDetails,
+  drainDetails,
   functionBlockingDetails,
   PUBLICATION_ABANDONMENT_OUTCOMES,
   type PublicationAbandonmentOutcome,
@@ -100,6 +101,7 @@ function eventDetails(event: RuntimeEvent, input: RuntimeLogDetails) {
   if (event === 'store_functions_blocking') return functionBlockingDetails(input);
   if (event === 'publication_preparation_stopped') return preparationStoppedDetails(input);
   if (event === 'publication_abandonment') return abandonmentDetails(input);
+  if (event === 'web_publications_drained') return drainDetails(input);
   if (event === 'admin_authentication') return authenticationDetails(input);
   return safeDetails(input);
 }

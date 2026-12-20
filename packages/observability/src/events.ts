@@ -12,6 +12,7 @@ import type {
   FunctionBlockingStage,
   PublicationAbandonmentOutcome,
   PublicationAbandonmentReason,
+  PublicationDrainDiagnostic,
 } from './publication.js';
 import type { ArtworkTimingDiagnostic, ConfigTimingDiagnostic, PublicationTimingDiagnostic } from './request-timing.js';
 import type {
@@ -79,6 +80,9 @@ export const RUNTIME_EVENTS = [
   'offline_credential_refresh_unpersisted',
   /** Error: the web server could not bind its address; the process exits non-zero. */
   'web_listen_failed',
+  /** #1161: web got its stop signal while publishes ran and waited for them: info when all finished, warn when the limit
+   * or a second signal cut one off. Names how many ran and how long web waited only. A stop without one logs nothing. */
+  'web_publications_drained',
   /** #466 abandoned publication hold: restored/finalized at info; flagged/ambiguous/conflict at warn. */
   'publication_abandonment',
   /** Info (#945): the presence sweep marked setups whose Shopify product was deleted; names the internal shop id,
@@ -165,6 +169,8 @@ export interface RuntimeLogDetails {
   reasons?: readonly PublicationAbandonmentReason[];
   /** publication_preparation_stopped only: a bounded upper-snake-case step name. */
   preparationStage?: string;
+  /** web_publications_drained only. */
+  publicationDrain?: PublicationDrainDiagnostic;
   /** store_functions_blocking only, with the `correlationId` of the request that ran the check. */
   functionBlockingStage?: FunctionBlockingStage;
   /** request_origin_denied only. */
