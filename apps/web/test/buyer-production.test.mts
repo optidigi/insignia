@@ -15,12 +15,9 @@ type Input = Omit<ProductionBuyerInputs, 'core' | 'clock' | 'readVariantAvailabi
 
 import assert from 'node:assert/strict';
 import { createHash, createHmac, createPrivateKey, randomUUID, sign } from 'node:crypto';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
-import { createRequestFromNodeRequest, writeResponse } from 'astro/app/node';
 import { createContext } from 'astro/middleware';
 import { PRODUCTION, STAGING } from '../../../scripts/release/profile-fixture.mts';
 import { onRequest } from '../src/middleware.ts';

@@ -108,7 +108,7 @@ function scopeKey(scope: PricingScope): string {
   }
 }
 
-export function publishConfigValue(input: PublishedConfig): PublishedConfig {
+export function validatePublishedConfig(input: PublishedConfig): PublishedConfig {
   if (!input || input.version !== PUBLISHED_CONFIG_VERSION) throw new Error('unsupported published config version');
   assertId(input.shopId, 'shop ID');
   assertId(input.productId, 'product ID');
@@ -197,5 +197,3 @@ export function publishConfigValue(input: PublishedConfig): PublishedConfig {
   }
   return cloneFrozen(input);
 }
-
-export const validatePublishedConfig = publishConfigValue;

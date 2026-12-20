@@ -850,7 +850,7 @@ test('post-order reuse of existing artwork waits for the attachment port and nev
       upload: async () => {
         throw new Error('unused');
       },
-      apply: async (artwork, request) => {
+      apply: async (_artwork, request) => {
         assert.equal(request.target, 'back');
         return new Promise((resolve) => {
           settle = resolve;

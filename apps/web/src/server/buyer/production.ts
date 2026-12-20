@@ -1,5 +1,4 @@
 import {
-  type AcceptedQuoteResult,
   type ArtworkScope,
   BuyerRejectedError,
   bindProviderSubscription,
@@ -12,7 +11,7 @@ import {
   type QuoteAuthorityPorts,
   type QuoteRenewalStore,
 } from '@insignia/application';
-import { currencyExponent, DOMAIN_V3, decodeHeaderV3 } from '@insignia/cart-authorization';
+import { currencyExponent } from '@insignia/cart-authorization';
 import type { DurableCore } from '@insignia/database';
 import { parseMinor } from '@insignia/domain';
 import {

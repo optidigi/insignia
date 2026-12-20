@@ -13,7 +13,7 @@ import {
   SHOPIFY_APPS,
 } from '../../packages/shopify/src/runtime-release-profile.ts';
 import { qualifyReleaseAppendInput, type ReleaseAppendInput } from './append.mts';
-import { collectFreshTrustedRelease } from './collector.mts';
+import { collectFreshTrustedRelease, OPTIONAL_GRANTS } from './collector.mts';
 import { fixture } from './collector-fixture.mts';
 import { PRODUCTION } from './profile-fixture.mts';
 import {
@@ -126,6 +126,34 @@ test('both apps declare the same scopes, so all profiles share one grant list', 
   assert.deepEqual(scopes('shopify.app.staging.toml'), scopes('shopify.app.prod.toml'));
   // #962: the Storefront scope is not a profile grant; the collector treats it as optional.
   assert(!releaseProfile(PRODUCTION.name).grants.includes('unauthenticated_read_product_listings'));
+});
+
+test('each profile requires exactly the scopes its app TOML requests, as Shopify grants them', () => {
+  const optionalGrant = (scope: string) => OPTIONAL_GRANTS.includes(scope);
+  for (const runtime of RUNTIME_RELEASE_PROFILES) {
+    const config = runtime.app === SHOPIFY_APPS.production ? 'shopify.app.prod.toml' : 'shopify.app.staging.toml';
+    const toml = read(config);
+    const required = toml.match(/^scopes = "([^"]+)"$/m)?.[1]?.split(',') ?? [];
+    const optional = [...(toml.match(/^optional_scopes = \[([^\]]*)\]$/m)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map(
+      (match) => match[1] ?? '',
+    );
+    assert.ok(required.length > 0, config);
+    // A granted write_ scope brings its read_ scope, and the store's access scope list names both.
+    const granted = new Set(
+      required.flatMap((scope) => (scope.startsWith('write_') ? [scope, `read_${scope.slice(6)}`] : [scope])),
+    );
+    const { grants } = releaseProfile(runtime.name);
+    // A fresh install passes the collector, and the collector demands nothing the app does not request.
+    assert.deepEqual(
+      [...granted].filter((scope) => !optionalGrant(scope)).sort(),
+      grants.filter((scope) => !optionalGrant(scope)).sort(),
+      `${runtime.name}: ${config}`,
+    );
+    for (const scope of grants.filter(optionalGrant))
+      assert.ok(granted.has(scope) || optional.includes(scope), `${runtime.name}: ${scope} is not requested`);
+    for (const scope of optional)
+      assert.ok(optionalGrant(scope), `${config}: optional ${scope} must be an optional grant`);
+  }
 });
 
 for (const runtime of RUNTIME_RELEASE_PROFILES) {

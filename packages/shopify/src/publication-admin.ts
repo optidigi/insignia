@@ -4,7 +4,6 @@ import { isUsableCredential, SHOPIFY_ADMIN_API_VERSION } from '@insignia/applica
 import type { AdminCredentialSource } from './contextual-pricing.js';
 import { jsonObject } from './json-object.js';
 
-export const PUBLICATION_ADMIN_API_VERSION = SHOPIFY_ADMIN_API_VERSION;
 export type PublicationField = 'public_config' | 'registration' | 'policy';
 export type PublicationTenant = {
   shopId: string;

@@ -8,8 +8,6 @@ import { currencyExponent } from './currency.ts';
 export const DOMAIN = Buffer.from('Insignia\0WholeQuoteAuthorization\0v2\0', 'ascii');
 export const HEADER_BYTES = 92;
 export const MEMBER_BYTES = 22;
-export const ENVELOPE_ATTRIBUTE = '_insignia_quote_v2';
-export const MEMBER_ATTRIBUTE = '_insignia_member_v2';
 const U32 = 0xffffffff;
 const U64 = (1n << 64n) - 1n;
 export interface Header {

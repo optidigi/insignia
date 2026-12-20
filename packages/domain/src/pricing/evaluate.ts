@@ -1,6 +1,6 @@
 import type { ComponentAmount, PricingRule, PublishedConfig } from '../config/model.js';
 import type { CustomizationGroup } from '../customization/identity.js';
-import { canonicalCustomizationKey, normalizeCustomizationGroups } from '../customization/identity.js';
+import { canonicalDesignIdentity, normalizeCustomizationGroups } from '../customization/identity.js';
 import {
   checkedMinor,
   parseMinor,
@@ -391,7 +391,7 @@ export function priceProposal(input: PricingInput): ProposalEconomics {
   for (const group of normalized) {
     const config = configMap.get(`${group.productId}\u0000${group.configRevisionId}`);
     if (!config) fail('missing published configuration');
-    const canonicalIdentity = canonicalCustomizationKey(group);
+    const canonicalIdentity = canonicalDesignIdentity(group);
     const setup = resolveComponents(config, 'setup', group.design.placements, quantity, input);
     const unit = resolveComponents(config, 'unit', group.design.placements, quantity, input);
     const groupQuantity = group.variants.reduce((sum, variant) => safeQuantitySum(sum, variant.quantity), 0);

@@ -14,6 +14,14 @@ Keep existing inspection-only DB login, scoped R2 profile, allocated endpoint/bu
 
 The bootstrap is `start.mts`. Read current deployed identity from state and independently verify the artifact manifest; source changes require affected-boundary qualification before deployment.
 
+### Merchant preview cleanup flag
+
+`INSIGNIA_M8_MERCHANT_PREVIEW_CLEANUP_ENABLED` is read only by the inspector ([artwork-main.ts](../../apps/worker/src/artwork-main.ts)). With the value `1`, each maintenance pass also deletes the stored files of retired, unused or abandoned merchant preview images (the product images the merchant editor shows), up to 20 at a time, and the startup role check expects the merchant-preview grants of [merchant-preview-runtime-grants.sql](../m8-journey/merchant-preview-runtime-grants.sql). The web app has its own switch for merchant previews, `INSIGNIA_M8_MERCHANT_PREVIEWS_ENABLED`, set in infra's Compose file.
+
+It is set in the unit's environment file, `/srv/secrets/insignia/<env>/files/inspection.env` (infra's `secrets/insignia/<env>.files/inspection.env.sops`), with the socket and storage profile.
+
+Missing, or any value other than `1`: no merchant preview cleanup runs, and the role check expects a role without the merchant-preview grants. A role that holds them, as production's has since 14 November 2026, fails that check: the inspector logs `Artwork host initialization unavailable`, exits with status 1 and never opens the readiness socket, and each restart fails the same way. New artwork uploads are then refused with 503 until the value is back. Setting `1` for a role without the grants fails the same way.
+
 ## Qualification for a changed artifact or deployment
 
 Local tests prove fixture relocation, manifest tamper rejection, secret/external-symlink exclusion and unit boundaries. Runtime CI additionally packages the actual portable worker and imports its real sharp/saxes decoder without a checkout; this is not a hostile-file sandbox or native deployment pass. Source head from CI can be its synthetic merge build; verify its tree/parents against normal integration before deployment.

@@ -92,8 +92,12 @@ test('unready, redirect, oversized and stalled private responses refuse within t
       mode = value;
       await assert.rejects(ensureArtworkInspectionReady({ socketPath }));
     }
-    await assert.rejects(ensureArtworkInspectionReady({ socketPath, url: 'http://127.0.0.1/artwork-ready' }));
-    await assert.rejects(ensureArtworkInspectionReady({ url: 'https://example.com/artwork-ready' }));
+    // A missing or relative socket path is a configuration error, refused before any connection.
+    await assert.rejects(ensureArtworkInspectionReady({}), /Artwork inspection configuration invalid/);
+    await assert.rejects(
+      ensureArtworkInspectionReady({ socketPath: 'artwork-readiness/ready.sock' }),
+      /Artwork inspection configuration invalid/,
+    );
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -111,7 +111,7 @@ export const PurchaseViewSchema = z.strictObject({
   /** The shop's IANA time zone, on the order detail read only; times show in it (UTC when absent). */
   timeZone: shopTimeZone.optional(),
 });
-export const PurchaseListSchema = z.strictObject({
+export const PurchaseListViewSchema = z.strictObject({
   version: z.literal('m8-purchase-list-v1'),
   items: z.array(PurchaseViewSchema).max(100),
   nextCursor: z.string().uuid().nullable(),
@@ -131,7 +131,6 @@ export const PurchasePrivateUrlSchema = z.strictObject({
 });
 export type PurchaseView = z.infer<typeof PurchaseViewSchema>;
 export type PurchaseGroup = z.infer<typeof PurchaseGroupSchema>;
-export const PurchaseListViewSchema = PurchaseListSchema;
 export const PurchaseReconcileSchema = z.strictObject({});
 
 export const PurchaseOriginalDownloadSchema = PurchasePrivateUrlSchema.extend({

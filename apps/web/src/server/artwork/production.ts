@@ -58,10 +58,7 @@ export async function createProductionArtworkServices(
     recordAdminFailure: (failure) => adminServices()?.recordAdminFailure?.(failure),
     recordBuyerFailure: (failure) => logger.error('buyer_request_failed', failure),
     async ensureInspectionReady() {
-      await ensureArtworkInspectionReady({
-        socketPath: env.ARTWORK_WORKER_READY_SOCKET,
-        url: env.ARTWORK_WORKER_READY_URL,
-      });
+      await ensureArtworkInspectionReady({ socketPath: env.ARTWORK_WORKER_READY_SOCKET });
     },
   };
 }

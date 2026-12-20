@@ -14,9 +14,11 @@ function managementUrl(shop: string, appHandle: string): string | null {
 
 type BoundSubscription = ActiveSubscriptionSnapshot & { tenantShopId: string; installationGeneration: string };
 const logger = createObservability().logger;
+/** Standard's nominal monthly listing rate, in USD. */
+const STANDARD_MONTHLY_AMOUNT = '49.99';
 const monthlyPlans: ReadonlyMap<string, NonNullable<BillingView['plan']>> = new Map([
   ['insignia-free', { name: 'Insignia Free', monthlyAmount: '0.00' }],
-  ['insignia-standard', { name: 'Insignia Standard', monthlyAmount: '49.99' }],
+  ['insignia-standard', { name: 'Insignia Standard', monthlyAmount: STANDARD_MONTHLY_AMOUNT }],
   ['insignia-pro', { name: 'Insignia Pro', monthlyAmount: '69.99' }],
 ]);
 
@@ -113,9 +115,9 @@ export function createMerchantBillingReader(ports: {
         (await freeProduct(actor, ports.readFreeProduct, ports.readFreeProductDeleted))),
       // The nominal Standard rate is known for the 30-day option.
       standardPrice:
-        !snapshot || billingPeriod === 'ANNUAL' || (plan && plan.monthlyAmount !== '49.99')
+        !snapshot || billingPeriod === 'ANNUAL' || (plan && plan.monthlyAmount !== STANDARD_MONTHLY_AMOUNT)
           ? null
-          : { amount: '49.99', currency: 'USD', intervalDays: 30 },
+          : { amount: STANDARD_MONTHLY_AMOUNT, currency: 'USD', intervalDays: 30 },
       recurringPrice,
       // Shopify charges development stores $0 for a recognized paid plan.
       developmentTerms:

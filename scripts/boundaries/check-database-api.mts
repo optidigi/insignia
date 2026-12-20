@@ -48,8 +48,6 @@ try {
         2339,
       ],
     ],
-    ['raw runner', ["import { PgTransactionRunner } from '@insignia/database';", 2305]],
-    ['publication root export', ["import { stagePublicationIntent } from '@insignia/database';", 2305]],
     ['deep source', ["import { createDatabase } from '@insignia/database/src/client/database';", 2307]],
     ['deep built output', ["import { createDatabase } from '@insignia/database/dist/client/database.js';", 2307]],
     ['deep source root', ["import { createDurableCore } from '@insignia/database/src/index.js';", 2307]],

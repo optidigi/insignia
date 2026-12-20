@@ -1,6 +1,6 @@
 // #656 O2: one aliased document per availability read. These tests pin the document cost, the per-field
 // fail-closed checks, the follow-up documents and snapshot equality with the serial read.
-import { type AvailabilityScope, activationDigest, type ProductAvailabilitySnapshotV3 } from '@insignia/application';
+import { type AvailabilityScope, activationDigest } from '@insignia/application';
 import { expect, test, vi } from 'vitest';
 import {
   AVAILABILITY_V3_ANCHORS_PER_DOCUMENT,

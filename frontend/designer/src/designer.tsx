@@ -285,7 +285,6 @@ function DesignerSession({
     rowOption.labelSource === 'generic-selection'
       ? t('customer:options.selectionFallback')
       : (config.optionPresentation?.rowOption.label ?? t('customer:options.genericLabel'));
-  const columnOptionLabel = config.optionPresentation?.columnOption.label ?? t('customer:options.genericLabel');
   // A one-option product has only a generic row ("Selection"): its option is chosen per quantity. A product without
   // variants has nothing to choose at all.
   const hasRowChoice =
@@ -611,7 +610,9 @@ function DesignerSession({
     }, 0);
   }
   const unit = unitPrice(prints);
-  const policy = positionFor(active);
+  // Not used for its value: positionFor throws when a refreshed configuration no longer has the active position.
+  // The render has always stopped there; dropping the call would change that until the case is handled on purpose.
+  positionFor(active);
   function positioningColorIds(): ColorId[] {
     const ordered = colorRows.filter((id) => colorQuantity(id) > 0);
     return [...new Set(step === 0 || !ordered.length ? [color, ...ordered] : ordered)];
@@ -1494,7 +1495,6 @@ function DesignerSession({
                     return (
                       <InlineArtwork
                         key={`${p.id}:${art.id}`}
-                        config={artworkOnly ? { ...config, artworkOnly: true } : config}
                         position={pos}
                         print={p}
                         artwork={art}

@@ -41,7 +41,7 @@ function keysResult(value: unknown): asserts value is Record<string, unknown> {
 // read_all_orders: a store keeps verifying until its staff accepts the newly required scope.
 // unauthenticated_read_product_listings (#962, required from app version 10): the same, so stores keep
 // verifying until their staff accept it. Without it the buyer path keeps the shop-wide Admin stock check.
-const OPTIONAL_GRANTS: readonly string[] = [
+export const OPTIONAL_GRANTS: readonly string[] = [
   'read_product_listings',
   'read_all_orders',
   'unauthenticated_read_product_listings',

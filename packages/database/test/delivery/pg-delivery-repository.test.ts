@@ -2,9 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { newOutboxEvent } from '@insignia/application';
 import { sql } from 'kysely';
 import { describe, expect, it } from 'vitest';
+import { withTransaction } from '../../src/client/database.js';
 import { CONFIG_DRAFT_STORAGE_VERSION } from '../../src/repositories/config.js';
 import { PgOutboxRepository } from '../../src/repositories/delivery/pg-outbox-repository.js';
-import { PgTransactionRunner } from '../../src/repositories/delivery/pg-transaction-runner.js';
 import { createTestShop, openTestDatabase, openTestDurableCore } from '../support/postgres.js';
 
 function event(shopId: string, businessKey: string, installationGeneration: string | null = null) {
@@ -40,7 +40,6 @@ describe('durable delivery tables on PostgreSQL 18', () => {
     try {
       const { shopId } = await createTestShop(database);
       const outbox = new PgOutboxRepository(database);
-      const transactions = new PgTransactionRunner(database);
       const future = new Date('2099-01-01T00:00:00.000Z');
       const insertInbox = (receivedAt: Date, purgeAfter: Date) =>
         database
@@ -85,11 +84,11 @@ describe('durable delivery tables on PostgreSQL 18', () => {
         ),
       ).rejects.toThrow();
       const oversized = { ...event(shopId, randomUUID()), payload: { text: 'x'.repeat(8 * 1024 * 1024 + 1) } };
-      await expect(transactions.run((transaction) => outbox.add(transaction, oversized))).rejects.toThrow(
+      await expect(withTransaction(database, (transaction) => outbox.add(transaction, oversized))).rejects.toThrow(
         'durable size limit',
       );
       await expect(
-        transactions.run((transaction) =>
+        withTransaction(database, (transaction) =>
           outbox.add(transaction, {
             ...event(shopId, randomUUID()),
             occurredAt: future,
@@ -99,9 +98,9 @@ describe('durable delivery tables on PostgreSQL 18', () => {
         ),
       ).rejects.toThrow();
       const existing = event(shopId, randomUUID());
-      await transactions.run((transaction) => outbox.add(transaction, existing));
+      await withTransaction(database, (transaction) => outbox.add(transaction, existing));
       await expect(
-        transactions.run((transaction) =>
+        withTransaction(database, (transaction) =>
           outbox.add(transaction, {
             ...existing,
             id: randomUUID(),
@@ -124,12 +123,11 @@ describe('durable delivery tables on PostgreSQL 18', () => {
     try {
       const { shopId } = await createTestShop(database);
       const outbox = new PgOutboxRepository(database);
-      const transactions = new PgTransactionRunner(database);
       for (const payload of [{ amount: Number.NaN }, { omitted: undefined }, [undefined], { limit: Infinity }]) {
         const candidate = { ...event(shopId, randomUUID()), payload };
-        await expect(transactions.run((transaction) => outbox.add(transaction, candidate))).rejects.toBeInstanceOf(
-          TypeError,
-        );
+        await expect(
+          withTransaction(database, (transaction) => outbox.add(transaction, candidate)),
+        ).rejects.toBeInstanceOf(TypeError);
       }
       expect(await outbox.claim(shopId, new Date(), randomUUID(), new Date(Date.now() + 30_000), 10)).toEqual([]);
     } finally {
@@ -143,7 +141,7 @@ describe('durable delivery tables on PostgreSQL 18', () => {
       const { shopId } = await createTestShop(database);
       const outbox = new PgOutboxRepository(database);
       const outboxEvent = event(shopId, randomUUID());
-      await new PgTransactionRunner(database).run((transaction) => outbox.add(transaction, outboxEvent));
+      await withTransaction(database, (transaction) => outbox.add(transaction, outboxEvent));
       const owner = randomUUID();
       const claimed = await outbox.claim(shopId, new Date(), owner, new Date(Date.now() + 30_000), 1);
       expect(claimed.map((row) => row.id)).toEqual([outboxEvent.id]);
@@ -164,7 +162,7 @@ describe('durable delivery tables on PostgreSQL 18', () => {
       const { shopId } = await createTestShop(database);
       const outbox = new PgOutboxRepository(database);
       const candidate = { ...event(shopId, randomUUID()), availableAt: new Date(Date.now() + 60_000) };
-      await new PgTransactionRunner(database).run((transaction) => outbox.add(transaction, candidate));
+      await withTransaction(database, (transaction) => outbox.add(transaction, candidate));
       const claimedFuture = new Date(Date.now() + 120_000);
       expect(
         await outbox.claim(shopId, claimedFuture, randomUUID(), new Date(claimedFuture.getTime() + 30_000), 1),
@@ -231,7 +229,7 @@ describe('durable delivery tables on PostgreSQL 18', () => {
       const outboxLeft = new PgOutboxRepository(left);
       const outboxRight = new PgOutboxRepository(right);
       const outboxEvent = event(shopId, randomUUID());
-      await new PgTransactionRunner(left).run((transaction) => outboxLeft.add(transaction, outboxEvent));
+      await withTransaction(left, (transaction) => outboxLeft.add(transaction, outboxEvent));
       const now = new Date();
       const firstLeaseUntil = new Date(now.getTime() + 30_000);
       const leftToken = randomUUID();
