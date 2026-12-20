@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID, sign } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { type PurchaseObservation, type PurchasePorts, reconcilePurchase } from '@insignia/application';
 import { decodeEnvelope, decodeMember, encodeHeader, wholeQuoteSignBytes } from '@insignia/cart-authorization';
 import { canonicalDesignIdentity } from '@insignia/domain';
@@ -406,6 +407,47 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       ),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     await expect(repo.cleanupDue(1001)).rejects.toThrow(/invalid purchase cleanup budget/);
+  });
+
+  it('records each part of a split signed line as its own purchase line, idempotently, and refuses a part of another economic line', async () => {
+    // A "Buy X get Y" discount split signed line 0 into order lines 55 (quantity 1) and 57 (quantity 2).
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db);
+    const binding = input.bindings[0]!;
+    const part = { ...binding.lines[0]!, orderLineId: 'gid://shopify/LineItem/57', quantity: 2 };
+    input.bindings = [{ ...binding, lines: [binding.lines[0]!, part, binding.lines[1]!] }];
+    represented(input);
+    const p = requirePurchase(await repo.reconcile(input));
+    expect(p.bindings[0]?.lines.map((line) => [line.lineIndex, line.orderLineId, line.quantity])).toEqual([
+      [0, 'gid://shopify/LineItem/55', 1],
+      [0, 'gid://shopify/LineItem/57', 2],
+      [1, 'gid://shopify/LineItem/56', 1],
+    ]);
+    const again = requirePurchase(
+      await repo.reconcile({ ...input, order: { ...input.order, updatedAt: '2026-10-13T10:00:30.000Z' } }),
+    );
+    expect(again.bindings).toEqual(p.bindings);
+    expect(again.observations.map((observation) => observation.exception)).toEqual([null, null]);
+    for (const [column, value] of [
+      ['variant_id', '2'],
+      ['unit_price_minor', '1000'],
+      ['product_id', 'gid://shopify/Product/999'],
+    ] as const) {
+      const row = { product_id: fixture.productId, variant_id: '1', unit_price_minor: '1001', [column]: value };
+      await expect(
+        sql`INSERT INTO purchase_lines VALUES(${fixture.shopId},${fixture.generation}::bigint,${p.purchaseId}::uuid,${binding.authorizationSetId}::uuid,'gid://shopify/LineItem/58',0,${row.product_id},${row.variant_id},1,${row.unit_price_minor}::numeric)`.execute(
+          db,
+        ),
+        column,
+      ).rejects.toMatchObject({ code: '23514' });
+    }
+    const migration = await readFile(
+      new URL('../migrations/20261221000100_split_purchase_lines.sql', import.meta.url),
+      'utf8',
+    );
+    await expect(sql.raw(migration.split('-- migrate:down')[1]!).execute(db)).rejects.toThrow(
+      'split purchase lines exist',
+    );
   });
 
   it('retains economic authorization after design erasure and preserves paid qualification without reopening artwork', async () => {

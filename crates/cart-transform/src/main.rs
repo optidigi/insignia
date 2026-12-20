@@ -407,11 +407,67 @@ mod tests {
         assert_eq!(amounts(&run(reordered)), ["30.34", "30.33"]);
     }
 
+    /// Checkout may split one signed line into parts with the identical carrier (owner decision,
+    /// 21 December 2026). Every part is priced at its signed unit and carries the same short ref.
+    fn split(input: &Value, line: usize, id: &str, quantities: [i64; 2]) -> Value {
+        let mut out = input.clone();
+        let lines = out["cart"]["lines"].as_array_mut().unwrap();
+        let mut part = lines[line].clone();
+        part["id"] = id.into();
+        part["quantity"] = quantities[1].into();
+        lines[line]["quantity"] = quantities[0].into();
+        lines.push(part);
+        out
+    }
+
     #[test]
-    fn duplicate_mixed_forged_and_oversized_carriers_emit_no_partial_operation() {
-        let mut duplicate = fixture();
-        duplicate["cart"]["lines"][1]["line"]["value"] = carrier(&fixture(), 0).into();
-        assert_eq!(count(duplicate), 0);
+    fn every_part_of_a_split_signed_line_is_priced_at_its_signed_unit() {
+        let input = split(&fixture(), 0, "gid://shopify/CartLine/7", [2, 1]);
+        let out = run(input.clone());
+        assert_eq!(amounts(&out), ["30.33", "30.34", "30.33"]);
+        let operations = out["operations"].as_array().unwrap();
+        for (op, (line, index)) in operations.iter().zip([(0, 0u8), (1, 1), (2, 0)]) {
+            assert_eq!(
+                op["lineExpand"]["cartLineId"],
+                input["cart"]["lines"][line]["id"]
+            );
+            assert_eq!(
+                op["lineExpand"]["expandedCartItems"][0]["attributes"][0]["value"],
+                cart_authorization::ref_v3(&[0x33; 16], index)
+            );
+        }
+        // An identical carrier copied onto another line of the same signed variant is the same split.
+        let mut copied = fixture();
+        copied["cart"]["lines"][1]["line"]["value"] = carrier(&fixture(), 0).into();
+        assert_eq!(amounts(&run(copied)), ["30.33", "30.33"]);
+    }
+
+    #[test]
+    fn a_split_part_that_fails_any_check_emits_no_partial_operation() {
+        let base = split(&fixture(), 0, "gid://shopify/CartLine/7", [2, 1]);
+        let mut different_carrier = base.clone();
+        let mut bytes = carrier(&base, 2).into_bytes();
+        let at = cart_authorization::PREFIX_V3_CHARS + 30;
+        bytes[at] = if bytes[at] == b'A' { b'B' } else { b'A' };
+        different_carrier["cart"]["lines"][2]["line"]["value"] =
+            String::from_utf8(bytes).unwrap().into();
+        assert_eq!(count(different_carrier), 0);
+        let mut different_variant = base.clone();
+        different_variant["cart"]["lines"][2]["merchandise"]["id"] =
+            "gid://shopify/ProductVariant/9007199254740994".into();
+        assert_eq!(count(different_variant), 0);
+        let mut plan = base.clone();
+        plan["cart"]["lines"][2]["sellingPlanAllocation"] =
+            json!({"sellingPlan":{"id":"gid://shopify/SellingPlan/1"}});
+        assert_eq!(count(plan), 0);
+        let mut over = base;
+        over["cart"]["lines"][0]["quantity"] = 5000.into();
+        over["cart"]["lines"][2]["quantity"] = 5000.into();
+        assert_eq!(count(over), 0, "parts are summed against the unit bound");
+    }
+
+    #[test]
+    fn mixed_forged_and_oversized_carriers_emit_no_partial_operation() {
         let other = named("33-signed-0-ordinary");
         let mut mixed = fixture();
         mixed["cart"]["lines"][1]["line"]["value"] = carrier(&other, 32).into();

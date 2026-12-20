@@ -4,7 +4,8 @@
 //! per-line records (index, real variant, unit price). Each customized cart line carries the shared
 //! 236-character signed prefix, its own record and its inclusion proof. Quantity is not signed.
 //! A cart holds at most one set: the signature is verified once per cart and every line is checked
-//! against the same prefix and root.
+//! against the same prefix and root. Checkout may split one signed line into several cart lines
+//! (e.g. a "Buy X get Y" discount); an index may repeat only with the byte-identical carrier.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use ed25519_dalek::Signature;
 use sha2::{Digest, Sha512_256};
@@ -312,9 +313,11 @@ pub struct VerifiedLinesV3 {
 ///
 /// Set-level checks and the single signature verification come from the first line's prefix; every
 /// line must carry the byte-identical prefix (one set per cart). Per line: canonical tail of the exact
-/// signed depth, index below the signed count and unique in the cart, signed real variant, no selling
-/// plan, Merkle inclusion and (Validation) the observed pre-discount unit price. Quantities are only
-/// bounded, never compared with any signed value.
+/// signed depth, index below the signed count, signed real variant, no selling plan, Merkle inclusion
+/// and (Validation) the observed pre-discount unit price. A split signed line repeats its index: every
+/// part must carry the byte-identical carrier (so the same signed variant) and pass every per-line
+/// check; distinct indices are bounded by the signed count. Quantities are only bounded, summed over
+/// all parts, never compared with any signed value.
 pub fn verify_lines_v3(
     lines: &[CartLineV3<'_>],
     expected: &ExpectedContext<'_>,
@@ -333,7 +336,7 @@ pub fn verify_lines_v3(
     let prefix_chars = &first[..PREFIX_V3_CHARS];
     let prefix = decode_prefix_v3(prefix_chars)?;
     let h = &prefix.header;
-    if u16::from(h.count) > expected.max_buckets || lines.len() > usize::from(h.count) {
+    if u16::from(h.count) > expected.max_buckets {
         return Err(Error::Incomplete);
     }
     if h.generation != expected.generation
@@ -350,7 +353,7 @@ pub fn verify_lines_v3(
         return Err(Error::Expired);
     }
     let line_chars = PREFIX_V3_CHARS + tail_chars(h.depth);
-    let mut seen = 0u32;
+    let mut carriers: [Option<&[u8]>; MAX_LINES_V3 as usize] = [None; MAX_LINES_V3 as usize];
     let mut quantity = 0u32;
     let mut total = 0u64;
     let mut claims = Vec::with_capacity(lines.len());
@@ -367,11 +370,11 @@ pub fn verify_lines_v3(
         if tail.index >= h.count || tail.variant != line.variant {
             return Err(Error::Line);
         }
-        let bit = 1u32 << tail.index;
-        if seen & bit != 0 {
+        // A repeated index is a split part of one signed line: only the identical carrier may repeat.
+        let first = carriers[usize::from(tail.index)].get_or_insert(carrier);
+        if *first != carrier {
             return Err(Error::Duplicate);
         }
-        seen |= bit;
         if require_observed_price
             && line.observed_unit_minor.ok_or(Error::MissingPrice)? != tail.unit_minor
         {

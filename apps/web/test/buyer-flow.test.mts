@@ -918,11 +918,27 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
   );
   const subset = await (await state(lines.slice(0, 1))).json();
   assert.equal(subset.repairRequired, false);
-  // Tampered, duplicated, foreign-set and historical v2 carriers still need review.
   const first = lines[0];
   assert.ok(first);
   const carrier = String(first.properties._insignia_line_v3);
-  assert.equal((await state([first, { ...first, key: 'copy' }])).status, 409, 'duplicate index');
+  // A discount split one signed line into two cart lines with the identical carrier (owner decision,
+  // 21 December 2026): no review, and the parts' quantities add up.
+  const split = await state([first, { ...first, key: 'split', quantity: 1 }]);
+  assert.equal(split.status, 200, await split.clone().text());
+  const splitState = await split.json();
+  assert.equal(splitState.repairRequired, false);
+  assert.deepEqual(
+    splitState.groups.flatMap((group: { variants: unknown[] }) => group.variants),
+    [{ variantId: first.variantId, quantity: first.quantity + 1 }],
+  );
+  // A different carrier or variant on the same signed index, tampered, foreign-set and historical v2 carriers still need review.
+  assert.equal(
+    (await state([first, { ...first, key: 'split', properties: { _insignia_line_v3: alterLastChar(carrier) } }]))
+      .status,
+    409,
+    'different carrier on a split index',
+  );
+  assert.equal((await state([first, { ...first, key: 'split', variantId: '999' }])).status, 409, 'different variant');
   assert.equal(
     (await state([{ ...first, properties: { _insignia_line_v3: alterLastChar(carrier) } }])).status,
     409,

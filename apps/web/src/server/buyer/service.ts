@@ -997,7 +997,6 @@ export function createBuyerServices(input: {
     ) {
       if (!lines.length) return { groups: [], repairRequired: false };
       const groups = new Map<string, BuyerDesiredGroup>(),
-        indexes = new Set<number>(),
         sets = new Set<string>(),
         quoteIds = new Set<string>();
       let expired = false;
@@ -1035,14 +1034,15 @@ export function createBuyerServices(input: {
             'cart set not owned by this session',
             (await checkoutRejects(scope, header)) ? 'NOT_OWNED_EXPIRED' : 'NOT_OWNED',
           );
+        // Every line carries its index's stored carrier on the signed variant. A discount may split one signed
+        // line into several cart lines (CART-LINE-V3.md, split lines): they repeat that same carrier, and their
+        // quantities add up below. A different carrier or variant on an index reviews here.
         if (
           owned.authorization.envelopeCarrier !== decoded.prefix ||
           owned.authorization.members[record.index]?.carrier !== carrier ||
           record.variantId !== line.variantId
         )
           return review();
-        if (indexes.has(record.index)) return review();
-        indexes.add(record.index);
         if (localDay(clock(), owned.quote.shopTimezone).ordinal > header.validThroughDay) expired = true;
         const economicLine = owned.quote.economics.lines[record.index];
         if (!economicLine) return review();
