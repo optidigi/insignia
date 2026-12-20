@@ -161,6 +161,10 @@ rehearse('step 5: carries tokens, keys, publications, quotes and files, and leav
     const [restored, present] = await same(query, [sale.shopId]);
     expect(restored, query).toEqual(present);
   }
+  // A publication that was taken back stays so.
+  expect(
+    await value(copy, 'SELECT count(*) FROM m5_current_publication_pointer WHERE shop_id=$1', [state.withdrawn]),
+  ).toBe('0');
   // New rows do not collide with carried ones.
   expect(
     await value(
@@ -211,6 +215,23 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
       state.expiring,
     ]),
   ).toBe('0');
+  // Webhooks that expired since the copy expire here too, with the same facts and route as in the saved database.
+  const { expiringWebhooks } = state;
+  expect(
+    await value(copy, "SELECT count(*) FROM inbox_messages WHERE id=ANY($1::uuid[]) AND erasure_state='erased'", [
+      expiringWebhooks,
+    ]),
+  ).toBe('6');
+  const left = (database: string) =>
+    value(
+      database,
+      `SELECT array_agg(concat_ws('|', w.inbox_id, w.captured_fields, t.topic, t.domain_digest) ORDER BY w.inbox_id)
+       FROM webhook_obligation_facts w LEFT JOIN shopify_expired_transport t USING (inbox_id) WHERE inbox_id=ANY($1::uuid[])`,
+      // The erasure in step 6 already removed the orders of the returned and the erased shop.
+      [expiringWebhooks.filter((_, index) => index !== 2 && index !== 4)],
+    );
+  expect(await left(copy)).toEqual(await left(saved));
+  expect(await left(copy)).toHaveLength(4);
 });
 
 rehearse('step 8: the checks pass', () => {

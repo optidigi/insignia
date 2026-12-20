@@ -17,7 +17,7 @@ This replaces the live database with an older copy and then brings that copy up 
 Two limits decide whether to continue:
 
 - **Four hours.** Shopify [retries a failed webhook 8 times over 4 hours](https://shopify.dev/docs/apps/build/webhooks/troubleshoot) and then gives up; it can also delete a subscription that was created through the Admin API, as each shop's uninstall webhook is. Be back well before that, or go back to the present database.
-- **The erasures since the copy.** Step 6 must repeat them all, or the copy may not go live. A copy from before migration 88 needs [that migration](../privacy-uninstall-window/README.md#2-backups-and-dumps) first (step 4).
+- **The erasures since the copy.** Step 6 must repeat them all, or the copy may not go live. A copy from before migration 88 needs [that migration](../privacy-uninstall-window/README.md#2-backups-and-dumps) first (step 4). **A copy from before migration `20261123000100` cannot be used**: that migration makes a random key for the erasure records, so the copy gets another key than the present database has, and step 6 refuses it.
 
 ### What is lost for good
 
@@ -54,13 +54,14 @@ Check before you stop anything:
 
 ```sh
 docker exec -i "$DB" pg_restore -l < "$DUMP" | grep -E 'Archive created|Dumped from|Dumped by'  # its time; 18.x twice
-docker exec -i "$DB" pg_restore -l < "$DUMP" | grep -c 'TABLE DATA'                           # 91 at migration 89
+docker exec -i "$DB" pg_restore -l < "$DUMP" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # 89 at migration 89
 docker run --rm --network none --entrypoint grep "$IMG" -c insignia_release_owner scripts/operations/backup-expiry.mts  # 1
+docker exec "$DB" psql -X -At -w -h 127.0.0.1 -U insignia -d insignia -c 'SELECT 1'           # 1, without a password
 sql -d insignia < "$SQL/checks.sql" > "$W/checks-live.txt" && head -2 "$W/checks-live.txt"    # ledger|89|… and queue|49
 du -sh "$DATA/postgres"                                                                       # free space: at least 3 times this
 ```
 
-The third line prints `0` on an operations image from before this procedure. Then [pull one by hand](../README.md#promote-to-production) that has it and the same migrations as the live ledger, and set `IMG` to it.
+The second line leaves out the queue's daily `queue_stats_<date>` tables, whose number changes. If the fourth asks for a password, stop: steps 6 and 7 connect the same way. The third prints `0` on an operations image from before this procedure. Then [pull one by hand](../README.md#promote-to-production) that has it and the same migrations as the live ledger, and set `IMG` to it.
 
 ## 2. Stop the writers
 
@@ -87,7 +88,7 @@ The verifier may take up to 5 minutes 20 seconds to stop. The host health check 
 
 ```sh
 docker exec "$DB" pg_dump -U insignia -d insignia -Fc > "$W/before.dump"
-docker exec -i "$DB" pg_restore -l < "$W/before.dump" | grep -c 'TABLE DATA'   # the same number as in step 1
+docker exec -i "$DB" pg_restore -l < "$W/before.dump" | grep 'TABLE DATA' | grep -vcE 'queue_stats_[0-9]+ '   # as in step 1, at the same migration
 sha256sum "$W/before.dump" | tee "$W/before.sha256"
 ```
 
@@ -120,7 +121,7 @@ Then run the last two lines again until they print `same`. Any other difference:
 
 ## 5. Carry forward
 
-[carry-forward.sql](carry-forward.sql) copies from the present database into the copy what the outside world already relies on. Where both have a row, the present one wins; a row that only the copy has stays, except for a shop that was erased and installed again. It is one transaction, writes only to the copy, checks every foreign key and prints counts only.
+[carry-forward.sql](carry-forward.sql) copies from the present database into the copy what the outside world already relies on. Where both have a row, the present one wins; a row that only the copy has stays, except for a shop that was erased and installed again, and for a publication that was taken back since. It is one transaction, writes only to the copy, checks every foreign key and prints counts only.
 
 | Group | What | Why |
 | --- | --- | --- |
@@ -129,7 +130,7 @@ Then run the last two lines again until they print `same`. Any other difference:
 | `quotes` | Accepted quotes and what they authorize | Carts signed after the copy stay valid for up to 3 days, and their orders need the quote |
 | `orders` (can be skipped) | Orders, designs, artwork added to them | Shopify has the order, but not the design: nobody else can tell the merchant what to print |
 | `config` (can be skipped) | Product setups, publications, methods, preferences | Shopify and the storefront show the last published setup; an older one here blocks the product with `PUBLICATION_ANCHOR_CONFLICT` |
-| `receipts` | Release records, webhook receipts | No webhook is handled twice |
+| `receipts` | Release records, webhook receipts | No webhook is lost. One that still waited in the copy is handled a second time, as when Shopify repeats it; an old uninstall then ends as `stale` |
 
 Dry run first:
 
@@ -151,7 +152,7 @@ Then run it for real, with the same `skip`:
 sql -v saved=insignia -v skip=none -d "$COPY" < "$SQL/carry-forward.sql" | tee "$W/carry.txt"
 ```
 
-The last line is `carry forward finished; extensions: plpgsql`. A failure leaves the copy as it was. `another session uses…`: run it again, it was the container's own health check.
+The last line is `carry forward finished; extensions: plpgsql`. A failure leaves the copy as it was. `another session uses…`: run it again, it was the container's own health check. If it repeats, look for a program you forgot in step 2.
 
 ## 6. Repeat every erasure
 
@@ -162,7 +163,7 @@ ops insignia scripts/privacy/restore-exclusions.mts export /work/exclusions.json
 ops "$COPY" scripts/privacy/restore-exclusions.mts import /work/exclusions.json    # {"readiness":"HOLD_…","receipts":…}
 ```
 
-`receipts` must equal `exportedReceipts`. On `Erasure exclusion operation failed` nothing was imported, **and the copy may not go live**. Run it once more in case of the health check; otherwise stop and go back (step 9 has the commands). After a successful import, a second one is refused: to repeat this step, drop the copy and start again at step 4. In `finalization`, `drained` is done; `storage_pending` and `dependency_pending` finish by themselves once the worker runs and has deleted the files.
+`receipts` must equal `exportedReceipts`. On `Erasure exclusion operation failed` nothing was imported, **and the copy may not go live**. Run it once more, in case the health check or PostgreSQL's autovacuum was connected; otherwise stop and go back (step 9 has the commands). After a successful import, a second one is refused: to repeat this step, drop the copy and start again at step 4. In `finalization`, `drained` is done; `storage_pending` and `dependency_pending` finish by themselves once the worker runs and has deleted the files.
 
 ## 7. Repeat every expiry
 
@@ -171,6 +172,8 @@ ops "$COPY" scripts/operations/backup-expiry.mts /work/expiry.json   # {"databas
 ```
 
 It removes what has passed its deadline since the copy and marks expired files for deletion. `HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION` is its fixed answer for a backup; steps 5 and 8 are that check here.
+
+On `Expiry replay failed` nothing was changed, **and the copy may not go live**: it still holds data past its deadline. The line ends with PostgreSQL's error code and the constraint, if there is one. Run it once more, in case the health check was connected. If it fails again, do not repair the copy by hand: start the services again on the present database ([go back](#go-back)) and find the cause on the copy, which stays beside it.
 
 ## 8. Check the copy
 
@@ -193,10 +196,21 @@ swap() { # swap <present> <new name for it> <database that becomes insignia>; re
 swap insignia "$SAVED" "$COPY"
 sql -d postgres -c "SELECT datname FROM pg_database WHERE datname LIKE 'insignia%' ORDER BY 1"   # insignia and insignia_before_<T>
 docker start insignia-prod-signer-1 insignia-prod-verifier-1
+docker ps --filter name=insignia-prod --format '{{.Names}} {{.Status}}'                          # db, signer and verifier healthy
+```
+
+**Last moment to go back without loss.** The inspector starts deleting files from the bucket at once.
+
+```sh
 systemctl --user -M serveradmin@ start insignia-prod-inspector.service
 docker start insignia-prod-worker-1; sleep 60
 docker logs --since 2m insignia-prod-worker-1 2>&1 | grep -cE '"level":(50|60)'                  # 0
 curl -fsS http://127.0.0.1:9464/ready                                                             # succeeds
+```
+
+If the count is not 0 or `/ready` fails, **do not start web**, so no buyer or merchant reaches the copy. Read the errors: `docker logs --since 5m insignia-prod-worker-1 2>&1 | grep -E '"level":(50|60)'`. A single failed call to Shopify repeats by itself: wait two minutes and run both checks again. If errors keep coming, stop the worker and the inspector and ask the owner. What was deleted from the bucket is gone, so fixing the cause comes before going back.
+
+```sh
 docker start insignia-prod-web-1 insignia-prod-heartbeat-1 insignia-prod-snapshot-1
 docker ps --filter name=insignia-prod --format '{{.Names}} {{.Status}}'                          # seven, healthy within 3 minutes
 ```
@@ -209,9 +223,16 @@ Then, before you let deploys run again:
 
 ### Go back
 
-**Until you start the worker or web** nothing is lost: `swap insignia "$COPY" "$SAVED"`, then start the services as above. If you never swapped, only start the services.
+**Until you start the inspector** nothing is lost. The swap is refused while a service is connected, so stop what step 9 started:
 
-**After that**, the old database misses what was written since: new tokens above all. Going back is then a new restore, with the present database as the one to carry from.
+```sh
+docker stop insignia-prod-verifier-1 insignia-prod-signer-1
+swap insignia "$COPY" "$SAVED"
+```
+
+Then start the services in the order of step 9. If you never swapped, only start them.
+
+**After that**, the old database misses what was written since, new tokens above all, and it may name files that are gone from the bucket. Going back is then a new restore, with the present database as the one to carry from.
 
 If the old database itself was dropped: `createdb` and `pg_restore` as in step 4, with the name `insignia` and `$W/before.dump`, then `GRANT CONNECT ON DATABASE insignia TO insignia_monitor`.
 
@@ -230,13 +251,13 @@ If the old database itself was dropped: `createdb` and `pg_restore` as in step 4
 | Step | Time |
 | --- | --- |
 | 3. Save the present database | 2 s |
-| 4. Build the copy; bring it to the present schema | 4 s; 0.3 s |
+| 4. Build the copy; bring it to the present schema | 4 s; 0.3 s (1 s for five migrations and the queue) |
 | 5. Carry forward, dry run and real | 0.6 s each |
 | 6. Export and import the erasures | 2 s |
 | 7, 8. Expiry; checks | 0.5 s; 0.2 s |
 | 9. Swap, or swap back | 0.1 s |
 
-The rest of the half hour is an estimate: stopping the services (the verifier alone can take 5 minutes), reading the report, starting and looking. Also tried: rows deleted from the present database (they came back from the copy, next to the newer ones), `skip=config,orders`, a connected session during the swap (it waits up to 5 seconds), going back, and restoring `before.dump`.
+A copy that was five migrations behind (84, queue 48) passed the same steps. The rest of the half hour is an estimate: stopping the services (the verifier alone can take 5 minutes), reading the report, starting and looking. Also tried: rows deleted from the present database (they came back from the copy, next to the newer ones), `skip=config,orders`, a connected session during the swap (it waits up to 5 seconds), going back, and restoring `before.dump`.
 
 **What went wrong and is corrected above**
 
@@ -245,6 +266,9 @@ The rest of the half hour is an estimate: stopping the services (the verifier al
 - The grant on the database itself is not in a dump.
 - A shop that was erased and installed again after the copy kept its old setups and methods. They now go.
 - Reading orders again from Shopify does not bring back a design whose quote has expired. Orders are now carried.
+- A webhook that expired after the copy stopped the expiry replay, or the import of the erasures. Only what fits the copy's own receipt is now carried, and step 7 expires the rest again.
+- A publication that was taken back after the copy came back with it, and step 8 refused the copy. It now stays away.
+- The inspector deletes files as soon as it starts, so the last moment to go back without loss is before that.
 
 CI repeats steps 4 to 8 on every full run (`packages/database/test/database-restore-rehearsal.test.ts`). It also fails when a migration adds a table that [carry-forward.sql](carry-forward.sql) neither carries nor leaves out on purpose.
 

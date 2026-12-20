@@ -119,6 +119,22 @@ export function databaseRestoreFixture(owner: Pool) {
     ]);
   }
 
+  /** A webhook whose body passes its deadline between the copy and the restore. */
+  async function expiringWebhook(shopDomain: string, topic: string) {
+    const { id } = await createShopifyWebhookRepository(db).receive({
+      shopDomain,
+      topic,
+      apiVersion: '2026-10',
+      deliveryId: randomUUID(),
+      triggeredAt: new Date(),
+      eventId: null,
+      name: null,
+      rawBody: Buffer.from(JSON.stringify({ id: 453, myshopify_domain: shopDomain })),
+    });
+    await owner.query("UPDATE inbox_messages SET purge_after=clock_timestamp()+interval '2 seconds' WHERE id=$1", [id]);
+    return id;
+  }
+
   async function before() {
     const sale = await purchaseFixture(db);
     await credential(sale.shopId);
@@ -157,8 +173,18 @@ export function databaseRestoreFixture(owner: Pool) {
     const digest = await window.destination(uninstalling, 1);
     const waiting = await window.receive(uninstalling, 'app/uninstalled', { digest });
     await queued(waiting);
+    // A publication that the operator takes back after the copy.
+    const withdrawn = await publishedShop(db);
+    await credential(withdrawn.shopId);
+    await pointer(withdrawn, withdrawn.revisionId);
+    const expiringWebhooks: string[] = []; // An order and an unknown sender, for a live, a returned and an erased shop.
+    for (const { shopDomain } of [uninstalling, successor, erasedLater])
+      for (const topic of ['orders/create', 'app/uninstalled'])
+        expiringWebhooks.push(await expiringWebhook(shopDomain, topic));
     return {
       sale,
+      withdrawn: withdrawn.shopId,
+      expiringWebhooks,
       oldOrder,
       customer: { shopId: customer.shopId, shopifyShopId: customer.shopifyShopId },
       customerOrder,
@@ -265,7 +291,15 @@ export function databaseRestoreFixture(owner: Pool) {
     await owner.query("UPDATE pgboss.job SET state='completed',completed_on=clock_timestamp() WHERE id=$1", [
       state.waiting,
     ]);
+    // As availability-recovery.ts and publication-abandonment.ts do.
+    await owner.query('DELETE FROM m5_current_publication_pointer WHERE shop_id=$1', [state.withdrawn]);
     await sql`SELECT pg_sleep(2)`.execute(db);
+    for (const id of state.expiringWebhooks) await owner.query('SELECT expire_shopify_webhook_bytes($1)', [id]);
+    await owner.query(
+      'UPDATE shopify_webhook_deliveries SET queue_cleanup_pending=false WHERE inbox_id=ANY($1::uuid[])',
+      [state.expiringWebhooks],
+    );
+    await owner.query('SELECT expire_shopify_webhook_routes(100)');
     await owner.query('SELECT public.cleanup_purchase_payloads(1000)');
     return { added: added.shopId, addedAndErased };
   }

@@ -21,7 +21,8 @@ DO $$ BEGIN
     RAISE EXCEPTION 'run on an insignia_recovery_ database, with saved= another database and skip= none, config or orders';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_stat_activity
-      WHERE datname IN (current_database(), current_setting('carry.saved')) AND pid <> pg_backend_pid()) THEN
+      WHERE datname IN (current_database(), current_setting('carry.saved')) AND pid <> pg_backend_pid()
+        AND backend_type = 'client backend') THEN
     RAISE EXCEPTION 'another session uses the copy or the saved database';
   END IF;
 END $$;
@@ -55,7 +56,7 @@ CREATE TEMP TABLE live_shop ON COMMIT DROP AS
 CREATE TEMP TABLE returned_shop ON COMMIT DROP AS
   SELECT DISTINCT f.shop_id FROM carry.shop_privacy_fences f JOIN live_shop USING (shop_id);
 
--- replace: the saved row wins; a row that only the copy has stays. add: only rows the copy does not have.
+-- replace: the saved row wins; a row that only the copy has stays, except a publication pointer. add: only rows the copy does not have.
 -- A table that is not listed stays as it is in the copy.
 CREATE TEMP TABLE carried (position serial, grp text, tbl text, mode text) ON COMMIT DROP;
 INSERT INTO carried (grp, tbl, mode) VALUES
@@ -131,6 +132,10 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       WHEN t.tbl = 'uninstall_delivery_authority' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)
         AND capability_digest IN (SELECT capability_digest FROM public.uninstall_destinations)'
       WHEN t.tbl = 'inbox_messages' THEN '(shop_id IS NULL OR shop_id IN (SELECT shop_id FROM live_shop))'
+      -- Only what fits the copy's own receipt. One that expired since is still whole there: step 7 expires it again.
+      WHEN t.tbl = 'webhook_obligation_facts' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages WHERE erasure_state = ''erased'')'
+      WHEN t.tbl = 'shopify_expired_transport' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)
+        AND inbox_id NOT IN (SELECT inbox_id FROM public.shopify_webhook_deliveries)'
       WHEN t.tbl = 'shop_privacy_identity' THEN 'shop_id NOT IN (SELECT e.shop_id FROM erased_shop e JOIN public.shops USING (shop_id))'
       WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = format('public.%I', t.tbl)::regclass AND attname = 'shop_id')
         THEN 'shop_id IN (SELECT shop_id FROM live_shop)'
@@ -150,6 +155,10 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       WHERE shop_id IN (SELECT shop_id FROM erased_shop) AND %3$s ON CONFLICT DO NOTHING', t.tbl, names, t.wanted);
   END LOOP;
 END $$;
+-- A publication that was taken back since must not return.
+DELETE FROM public.m5_current_publication_pointer c WHERE EXISTS (SELECT 1 FROM carried WHERE grp = 'config')
+  AND shop_id IN (SELECT shop_id FROM live_shop) AND NOT EXISTS (SELECT 1 FROM carry.m5_current_publication_pointer s
+    WHERE s.shop_id = c.shop_id AND s.config_id = c.config_id);
 UPDATE public.shops c SET current_generation = s.current_generation
   FROM carry.shops s JOIN erased_shop USING (shop_id) WHERE c.shop_id = s.shop_id AND c.current_generation < s.current_generation;
 -- Without the orders, nothing in the copy refers to artwork uploaded since, so a later customer erasure could not
