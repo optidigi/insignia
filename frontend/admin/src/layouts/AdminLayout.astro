@@ -31,7 +31,7 @@ const { t } = localization;
       import { installAdminNavigation } from '../shared/admin-navigation';
       import { installAdminLocalization } from '../shared/admin-i18n';
       installAdminLocalization(document);
-      if (document.documentElement.dataset.adminReady !== 'true') installAdminNavigation();
+      installAdminNavigation();
     </script>
     <script is:inline async src="https://cdn.shopify.com/shopifycloud/polaris-2.0.js"></script>
   </head>

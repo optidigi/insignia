@@ -61,6 +61,9 @@ const staticPages = new Map([
   ['unavailable.astro', 503],
   ['[...path].astro', 404],
 ]);
+// The pages whose islands fetch artwork from storage.
+const storagePages = new Set(['orders/index.astro', 'orders/[purchaseId].astro', 'products/[productId]/config.astro']);
+const storage = 'https://storage.example';
 const sample: Record<string, string> = {
   '[productId]': '111',
   '[purchaseId]': '11111111-1111-4111-8111-111111111111',
@@ -94,6 +97,7 @@ test('every admin route sends a CSP that allows exactly the inline scripts it sh
   const server = await startBuilt('web', {
     PATH: process.env.PATH,
     SHOPIFY_CLIENT_ID: '11111111111111111111111111111111',
+    ARTWORK_R2_ENDPOINT: storage,
   });
   t.after(server.stop);
   const directives = builtClientDirectives();
@@ -148,6 +152,7 @@ test('every admin route sends a CSP that allows exactly the inline scripts it sh
       assert.equal(response.status, 404, route);
       assert.ok(!/<(?:script|astro-island)\b/.test(html), `${route} renders no scripts or islands`);
       assert.match(source, /adminPageHeaders\(Astro\.url, Astro\.response\.headers\);/);
+      assert.doesNotMatch(source, /Content-Security-Policy/, `${route} leaves its policy to adminPageHeaders`);
       const headers = new Headers();
       adminPageHeaders(new URL(`${server.url}${route}${query}`), headers);
       assertPolicy(headers, route, used);
@@ -156,7 +161,9 @@ test('every admin route sends a CSP that allows exactly the inline scripts it sh
     const staticPage = staticPages.get(file);
     assert.equal(response.status, staticPage ?? 200, route);
     assertPolicy(response.headers, route, used);
-    const allowed = scriptHashes(response.headers.get('content-security-policy') ?? '', route);
+    const csp = response.headers.get('content-security-policy') ?? '';
+    assert.equal(directive(csp, 'connect-src')?.includes(storage), storagePages.has(file), `${route} and storage`);
+    const allowed = scriptHashes(csp, route);
     const rendered = new Set<string>();
     for (const match of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)) {
       const hash = sha256(match[1] ?? '');
