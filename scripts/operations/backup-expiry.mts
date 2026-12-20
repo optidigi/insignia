@@ -11,9 +11,10 @@ import { clearRestoredWebhookJobs } from '../privacy/restore-webhook-queue.mts';
 export async function replayExpiry(client: PoolClient) {
   await client.query('BEGIN');
   try {
+    // Production's release records belong to their own role; the schema owner owns every other table.
     const owner = (
       await client.query<{ allowed: boolean }>(
-        `SELECT current_database() ~ '^insignia_recovery_[a-z0-9_]{1,40}$' AND current_user=session_user AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)) AS allowed`,
+        `SELECT current_database() ~ '^insignia_recovery_[a-z0-9_]{1,40}$' AND current_user=session_user AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND pg_get_userbyid(c.relowner) NOT IN (current_user,'insignia_release_owner')) AS allowed`,
       )
     ).rows[0]?.allowed;
     if (
@@ -109,20 +110,23 @@ function requiredOutput(): string {
 async function main() {
   assert(process.env.DATABASE_URL, 'Explicit isolated target required');
   const target = new URL(process.env.DATABASE_URL);
+  // The loopback address serves a one-off container inside the database container's own network.
+  const loopback = target.host === '127.0.0.1' && target.search === '';
   const socket = target.searchParams.get('host');
   if (
     !/^\/insignia_recovery_[a-z0-9_]{1,40}$/.test(target.pathname) ||
-    !socket?.startsWith('/') ||
-    socket.includes(',') ||
+    (!loopback && (!socket?.startsWith('/') || socket.includes(','))) ||
     process.env.PGHOSTADDR ||
     process.env.PGSERVICE ||
     process.env.PGSERVICEFILE ||
     process.env.PGOPTIONS
   )
     throw Error('Explicit isolated target required');
-  const info = await lstat(socket);
-  if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid?.() || info.mode & 0o077)
-    throw Error('Private socket required');
+  if (!loopback) {
+    const info = await lstat(socket ?? '');
+    if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid?.() || info.mode & 0o077)
+      throw Error('Private socket required');
+  }
   const { Pool }: typeof import('pg') = createRequire(new URL('../../apps/worker/package.json', import.meta.url))('pg');
   const pool = new Pool({ connectionString: target.href, max: 1 });
   const client = await pool.connect();
