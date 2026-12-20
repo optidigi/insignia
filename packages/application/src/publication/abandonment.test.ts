@@ -5,6 +5,7 @@ import {
   parseAbandonmentConfig,
   restorationClaimStale,
   settleAbandonmentReceipt,
+  stoppedHoldReason,
 } from './abandonment.js';
 import { activationDigest } from './activation.js';
 import type {
@@ -250,4 +251,44 @@ test('worker bounds: default off and 10 minutes, accepted range 5 minutes to 24 
     expect(() => parseAbandonmentConfig({ INSIGNIA_PUBLICATION_ABANDON_AFTER_MS: value })).toThrow();
   expect(() => parseAbandonmentConfig({ INSIGNIA_PUBLICATION_ABANDONMENT: 'on' })).toThrow();
   expect(parseAbandonmentConfig({ INSIGNIA_PUBLICATION_ABANDONMENT: 'restore' }).mode).toBe('restore');
+});
+
+test('#1161 C: a replaced installation flags every unfinished hold; a quiet restore is flagged after the release-wait bound', () => {
+  const reason = (
+    kind: AbandonmentCandidate['kind'],
+    patch: Partial<Parameters<typeof stoppedHoldReason>[0]> = {},
+    quietHours = 25,
+  ) =>
+    stoppedHoldReason(
+      {
+        kind,
+        hold,
+        installationCurrent: true,
+        installationReplaced: false,
+        quietSince: new Date(now.getTime() - quietHours * 3_600_000),
+        now,
+        ...patch,
+      },
+      86_400_000,
+    );
+  const replaced = { installationCurrent: false, installationReplaced: true };
+  const unfinished = [
+    'WAITING_RELEASE',
+    'HOLD_INTENT',
+    'ACQUISITION_PENDING',
+    'HELD',
+    'RESTORATION_PENDING',
+    'RESTORATION_CLAIMED',
+  ] as const;
+  for (const kind of unfinished) {
+    expect(reason(kind, replaced, 0)).toBe('installation_changed');
+    expect(reason(kind, { ...replaced, hold: null })).toBeNull();
+    // Uninstalled without a reinstall: an operator could not resolve it yet.
+    expect(reason(kind, { installationCurrent: false })).toBeNull();
+    expect(reason(kind)).toBe(kind === 'RESTORATION_PENDING' ? 'restoration_stopped' : null);
+  }
+  expect(reason('RESTORATION_PENDING', {}, 24)).toBe('restoration_stopped');
+  expect(reason('RESTORATION_PENDING', {}, 23.99)).toBeNull();
+  for (const kind of ['OPERATOR_HOLD', 'RESTORED', 'RESOLVED', 'ABANDON_CLAIMED', 'ABANDON_RESTORED'] as const)
+    expect(reason(kind, replaced)).toBeNull();
 });

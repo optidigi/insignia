@@ -63,10 +63,10 @@ Not eligible, and what happens once quiet:
 | `HELD` failing E6 (legacy hold version, no owned receipt) | Flag: reason `hold_not_owned` |
 | E8 observation throttled or failed (`AvailabilityProviderUnavailableError`), or `CONFLICT` with `current: null`. The latter covers non-transient read failures such as `credential_inactive` or `query_cost_exceeded`, which observe nothing. | `SKIP` (no change; next pass; warn log when it repeats) |
 | E8 observation `CONFLICT` with a non-null `current` that differs from the owned held snapshot (product changed by someone else) | Flag: reason `product_changed` |
-| Installation changed, operation superseded | The existing activation fence already records `OPERATOR_HOLD`; B does nothing |
+| Installation changed, operation superseded | The existing activation fence already records `OPERATOR_HOLD`; B does nothing. Since #1161 the worker flags a hold of a replaced installation, because its request never gets that far |
 | `OPERATOR_HOLD` (any cause) | B does nothing; part A only |
 | `HOLD_INTENT`, `WAITING_HOLD`, `WAITING_RELEASE` without a hold (product never changed), stuck same-mode publishes | B does nothing; small follow-up later (§12) |
-| Activated operations (`RESTORATION_*`) | Not restored by B; the stale-claim rule covers `RESTORATION_CLAIMED` (§4.4) |
+| Activated operations (`RESTORATION_*`) | Not restored by B; the stale-claim rule covers `RESTORATION_CLAIMED` (§4.4). Since #1161 a quiet `RESTORATION_PENDING` is flagged after the 24-hour bound |
 
 Flag reasons go to the warn log line and the audit row's `detail`. No hold JSON key is added for them.
 
@@ -262,7 +262,7 @@ Function release and projection readiness are not required: the product returns 
 
 - **Where:** a new pass in the existing 30-second reconciliation loop (`apps/worker/src/reconciliation.ts`), error class `PUBLICATION_ABANDONMENT_UNAVAILABLE`. No pg-boss queue.
 - **Bounded pass:** at most 2 claims (T1 → T2 → T3) and a 20-second budget per pass, so restores never starve the other recovery passes. The pass also finalizes up to 10 pending T3s and flags up to 10 rows. Neither of those calls Shopify except for E8; flagging needs no observation.
-- **Scan:** `kind IN ('HELD','WAITING_RELEASE','ACQUISITION_PENDING','ABANDON_CLAIMED','ABANDON_RESTORED','RESTORATION_CLAIMED')` with `hold IS NOT NULL`, current installation, quiet, stale or not yet finalized, ordered by `updated_at`. `RESTORATION_CLAIMED` is checked only by the stale-claim rule; the worker never restores an activated publication. The partial index `m5_activation_unresolved_hold` covers the scan.
+- **Scan:** `kind IN ('HELD','WAITING_RELEASE','ACQUISITION_PENDING','ABANDON_CLAIMED','ABANDON_RESTORED','RESTORATION_CLAIMED')` with `hold IS NOT NULL`, current installation, quiet, stale or not yet finalized, ordered by `updated_at`. `RESTORATION_CLAIMED` is checked only by the stale-claim rule; the worker never restores an activated publication. The partial index `m5_activation_unresolved_hold` covers the scan. #1161 added `RESTORATION_PENDING` and every unfinished hold of a replaced installation; they are only flagged.
 - **Bounds:**
   - `INSIGNIA_PUBLICATION_ABANDON_AFTER_MS`: default 600000 (10 minutes), accepted range 5 minutes to 24 hours.
   - `INSIGNIA_PUBLICATION_RELEASE_WAIT_FLAG_MS`: default 86400000 (24 hours); applies to `WAITING_RELEASE` with a hold.

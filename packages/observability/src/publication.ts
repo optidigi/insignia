@@ -26,6 +26,8 @@ const PUBLICATION_ABANDONMENT_REASONS = [
   'release_wait_after_writes',
   'acquisition_unsettled',
   'hold_not_owned',
+  'installation_changed',
+  'restoration_stopped',
   'product_changed',
   'claim_fenced',
   'claim_unsettled',
