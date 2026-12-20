@@ -19,6 +19,13 @@ The owner plans a server-wide refactor of app and database naming after the App 
 - **Fixed address `10.0.7.250`** (staging `10.250.7.250`). The host artwork inspector reaches the database by IP from `inspection.env`, which infra installs from `secrets/insignia/<env>.files/`. Keep a fixed address or give the inspector another route.
 - **Folder name.** `deployment/m5-runtime` is a historical name for the live runbook and grants.
 
+## Products held for the operator
+
+Gaps that the [publication flow](../architecture/publication-flow.md) lists and nobody has hit yet:
+
+- A hold on a product that was deleted in Shopify cannot be ended by `restore` or `resolve`, so its alert repeats until the shop's erasure. Give `resolve` a way to close it.
+- A `RESTORATION_CLAIMED` with an unused or unclear receipt needs the operator but is not flagged, so it does not alert.
+
 ## Rehearsed live restore
 
 Production has no rehearsed way to put a database copy back in service ([what is known](../../deployment/m5-runtime/README.md#restore-the-production-database)). Write the procedure and rehearse it on an isolated copy. Done when it covers stopping the writers, saving the current database first, choosing a deploy snapshot or an encrypted backup, the queue schema step, repeating every erasure and expiry since the copy, reconciling artwork objects and Shopify orders, the checks before going live again, and a measured duration.
@@ -40,5 +47,4 @@ IDs are from the 26 November audit; the [record](../history/technical-audit-2026
 | INS-21 | **Retain pending measurement.** [Designer startup](../../apps/storefront/src/designer/frame.tsx) bounds the Latin font wait and loads other faces after open. Measure cold start, fallback and layout shift before changing typography behavior. |
 | INS-25 | **Deferred cleanup.** The startup stub is gone ([#719](https://github.com/Optidigi/insignia/issues/719)). Account for historical obligations before retiring the separate durable usage machinery. |
 | INS-27 | **Measure.** [Rust decoder](../../crates/cart-authorization/src/line_v3.rs) checks canonical base64 beyond decoding. Require differential rejection tests and Wasm instruction evidence before simplifying. |
-| INS-31 | **Deferred cleanup.** [Editor](../../frontend/admin/src/islands/SelectedProductEditor.tsx) and [publication](../../apps/web/src/server/merchant-config.ts) compose several responsibilities. Extract where a tested change makes state ownership clearer. |
 | INS-34 | **Deferred cleanup.** [Verifier receipts](../../scripts/release/collector.mts) mark the deployed digest and SDK HTTP attempts unasserted. Clarify legacy OAuth counts without rewriting historical receipts. |
