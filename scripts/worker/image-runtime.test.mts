@@ -21,8 +21,6 @@ import {
 } from './image-observations.mts';
 
 const root = resolve(import.meta.dirname, '../..');
-const postgresImage =
-  'public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579';
 const health = `/usr/local/bin/node -e "fetch('http://127.0.0.1:4301/ready').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"`;
 
 // This script is sent over Docker exec stdin; no executable mount or image modification.
@@ -114,6 +112,8 @@ test('actual built worker image qualifies OS isolation, frozen inventory, readin
       process.env.M5_WORKER_PACKAGE_ENTRY,
       'M5_WORKER_PACKAGE_ENTRY is required; no skipped image qualification',
     );
+    const postgresImage = process.env.POSTGRES_IMAGE;
+    assert.ok(postgresImage, 'POSTGRES_IMAGE is required: the PostgreSQL pin of .github/workflows/ci.yml');
     const packageEntry = resolve(process.env.M5_WORKER_PACKAGE_ENTRY);
     const packageRoot = dirname(dirname(packageEntry));
     const { collectWorkerInventory } = await import('../../scripts/runtime/worker-inventory.mts');

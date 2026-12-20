@@ -93,15 +93,21 @@ test('every image base and engine pin equals .node-version', async () => {
   );
 });
 
+const ciFiles = ['.github/workflows/*.yml', '.github/actions/*.yml'];
+
 test('every CI Node setup reads .node-version instead of spelling a version', async () => {
-  const literals = grep('node-version:', '.github/workflows/*.yml');
+  const literals = grep('node-version:', ...ciFiles);
   assert.deepEqual(
     literals.map(({ at, text }) => `${at} ${text.trim()}`),
     [],
     'use node-version-file: .node-version so CI cannot drift from the pin',
   );
-  const setups = grep('uses: actions/setup-node@', '.github/workflows/*.yml');
-  assert.ok(setups.length >= 6, 'ci_node_setups_not_found');
+  const setups = grep('uses: actions/setup-node@', ...ciFiles);
+  // The build job, the shared restore-workspace action and image custody.
+  assert.deepEqual(
+    setups.map(({ file }) => file),
+    ['.github/actions/restore-workspace/action.yml', '.github/workflows/ci.yml', '.github/workflows/images.yml'],
+  );
   const unpinned: string[] = [];
   for (const { file, at } of setups) {
     const lines = (await readFile(`${root}/${file}`, 'utf8')).split('\n');

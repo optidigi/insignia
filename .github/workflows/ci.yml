@@ -46,7 +46,7 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
         run: |
-          node --test scripts/ci/status-docs.test.mts scripts/ci/release-scope.test.mts scripts/ci/release-source.test.mts scripts/ci/docker-build.test.mts
+          node --test scripts/ci/ci-workflow.test.mts scripts/ci/status-docs.test.mts scripts/ci/release-scope.test.mts scripts/ci/release-source.test.mts scripts/ci/image-custody.test.mts scripts/ci/docker-build.test.mts scripts/ci/repair-apt-sources.test.mts scripts/ci/test-shard.test.mts
           node scripts/ci/status-docs.mts
           # Pull requests outside the release path skip packaging and images; merge groups and pushes never do.
           node scripts/ci/release-scope.mts
@@ -161,20 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ matrix.history == 'full' && '0' || '1' }}
-      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Download workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: workspace-build-${{ github.sha }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - uses: ./.github/actions/restore-workspace
       # The browser binaries download from Playwright's CDN in seconds; the slow part is the
       # Ubuntu mirror serving their system packages, so the cache keeps those .deb files.
       - name: Browser system package cache key
@@ -259,8 +246,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        # Docker Official Image for PG18 on ECR Public. The one pin: every other use is an alias of it.
+        image: &postgres-image public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_USER: insignia_test
           POSTGRES_PASSWORD: insignia_test
@@ -276,20 +263,7 @@ jobs:
       DATABASE_URL: postgres://insignia_test:insignia_test@localhost:5432/insignia_test?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Download workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: workspace-build-${{ github.sha }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - uses: ./.github/actions/restore-workspace
       - run: corepack pnpm check:database
       - name: Qualify restricted web journey grants with actual LOGINs
         run: WEB_RUNTIME_GRANTS_TEST_URL="$DATABASE_URL" CREDENTIAL_RECONNECT_TEST=1 corepack pnpm --filter @insignia/database exec vitest run test/web-runtime-grants.test.ts
@@ -325,20 +299,7 @@ jobs:
       INSIGNIA_REQUIRE_PG_TOOLS_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Download workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: workspace-build-${{ github.sha }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - uses: ./.github/actions/restore-workspace
       - name: PostgreSQL 18 programs on the runner
         run: |
           "$INSIGNIA_PG_BIN/initdb" --version | tee /dev/stderr | grep -q '(PostgreSQL) 18\.'
@@ -361,10 +322,9 @@ jobs:
     if: needs.build.outputs.route == 'full'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    services:
+    services: &runtime-services
       postgres:
-        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: *postgres-image
         env:
           POSTGRES_USER: synthetic_runtime_owner
           POSTGRES_PASSWORD: insignia_test
@@ -381,20 +341,7 @@ jobs:
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Download workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: workspace-build-${{ github.sha }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - uses: ./.github/actions/restore-workspace
       - name: Owner trusted-release collector local accounting and process controls
         run: node --test --test-concurrency=1 scripts/release/collector.test.mts scripts/release/owner-boundaries.test.mts scripts/release/launch.test.mts scripts/release/launch-archive.test.mts scripts/release/profiles.test.mts scripts/release/tenant-binding.test.mts scripts/release/promote-check.test.mts scripts/release/immutable-code.test.mts scripts/release/private-pipe.test.mts
       - name: Current signing and historical settlement controls
@@ -434,40 +381,13 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1/2, 2/2]
-    services:
-      postgres:
-        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
-        env:
-          POSTGRES_USER: synthetic_runtime_owner
-          POSTGRES_PASSWORD: insignia_test
-          POSTGRES_DB: insignia_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U synthetic_runtime_owner -d insignia_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    services: *runtime-services
     env:
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Download workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: workspace-build-${{ github.sha }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - uses: ./.github/actions/restore-workspace
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
         run: corepack pnpm db:migrate
@@ -490,41 +410,14 @@ jobs:
     if: needs.build.outputs.route == 'full' && needs.build.outputs.release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    services:
-      postgres:
-        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
-        env:
-          POSTGRES_USER: synthetic_runtime_owner
-          POSTGRES_PASSWORD: insignia_test
-          POSTGRES_DB: insignia_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U synthetic_runtime_owner -d insignia_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    services: *runtime-services
     env:
       KEEP_RUNTIME_ARCHIVES: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Download workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: workspace-build-${{ github.sha }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - uses: ./.github/actions/restore-workspace
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
         run: corepack pnpm db:migrate
@@ -598,41 +491,14 @@ jobs:
     if: needs.build.outputs.route == 'full' && needs.build.outputs.release == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 25
-    services:
-      postgres:
-        # Docker Official Image for PG18 on ECR Public; tag and digest move together (Renovate group, status-docs test).
-        image: public.ecr.aws/docker/library/postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
-        env:
-          POSTGRES_USER: synthetic_runtime_owner
-          POSTGRES_PASSWORD: insignia_test
-          POSTGRES_DB: insignia_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U synthetic_runtime_owner -d insignia_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    services: *runtime-services
     env:
       KEEP_RUNTIME_ARCHIVES: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')) }}
       DATABASE_URL: postgres://synthetic_runtime_owner:insignia_test@localhost:5432/insignia_test?sslmode=disable
       INSIGNIA_REQUIRE_POSTGRES_TEST: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # pnpm must be on PATH before setup-node so it can locate and restore the pnpm store.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: npm install --global --ignore-scripts --no-audit --no-fund corepack@0.36.0
-      - run: corepack pnpm install --frozen-lockfile
-      - name: Download workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: workspace-build-${{ github.sha }}
-          path: ${{ runner.temp }}
-      - run: tar -xzf "$RUNNER_TEMP/workspace-build.tar.gz"
+      - uses: ./.github/actions/restore-workspace
       - name: Initialize runtime schema
         # The database job owns migration idempotence and the full database suite on the same image.
         run: corepack pnpm db:migrate
@@ -667,6 +533,7 @@ jobs:
           M5_WORKER_PACKAGE_ENTRY: /tmp/insignia-m5-024-worker/dist/main.js
           M5_IMAGE_EVIDENCE_DIR: ${{ runner.temp }}/m5-024-image-evidence
           M5_IMAGE_ARTIFACT_DIR: ${{ runner.temp }}/m5-024-worker-image
+          POSTGRES_IMAGE: *postgres-image
         run: node --test scripts/worker/image-artifact.test.mts scripts/worker/image-observations.test.mts scripts/worker/image-runtime.test.mts
       - name: Immutable worker image identity controls
         env:
