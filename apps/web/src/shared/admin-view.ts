@@ -68,6 +68,8 @@ export interface ConfigView {
       revisionId: string | null;
       sourceDraftVersion: string | null;
       requestKey: string | null;
+      /** #1161: no step of this request was recorded for a minute, so no tab is running it any more. */
+      quiet?: boolean;
       activeRevisionId?: string | null;
       reason: string | null;
       requiresAllChannelHold: boolean | null;

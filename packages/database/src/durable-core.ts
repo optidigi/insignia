@@ -290,6 +290,8 @@ export interface DurableCore {
       /** The pointer's request never prepared an operation and is older than
        * UNPREPARED_PUBLICATION_LAPSE, by the database clock (never for a historical operation). */
       unpreparedLapsed?: boolean;
+      /** The pointer's request recorded no step for QUIET_PUBLICATION, by the database clock: none is running it. */
+      quiet?: boolean;
     } | null>;
     /** #466: the config's newest operation (current generation) when its hold was claimed or
      * restored as abandoned. A derived input; the next publication's sequence ends it. */
@@ -469,6 +471,9 @@ export interface DurableCore {
 /** A publish request whose operation is still unprepared this long after it was committed has
  * stopped (its request prepares within seconds); it lapses as abandoned (spec §6.2). */
 const UNPREPARED_PUBLICATION_LAPSE = '10 minutes';
+/** #1161: a publish request runs its steps for at most one minute (web's PUBLICATION_REQUEST_DEADLINE_MS) and
+ * records each one, so a publish without a new step for that long has stopped. */
+const QUIET_PUBLICATION = '1 minute';
 
 /** The caller supplies a dedicated pool; no raw database or executor escapes. */
 export function createDurableCore(pool: Pool, options: { credentialKeys?: CredentialKeyRing } = {}): DurableCore {
@@ -515,9 +520,12 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       reconciliation_kind: string | null;
       hold_present: boolean | null;
       unprepared_lapsed: boolean;
+      quiet: boolean;
     }>`SELECT pointer.revision_id, pointer.source_draft_version::text,
         operation.operation_id IS NULL
           AND clock_timestamp() - pointer.updated_at >= ${UNPREPARED_PUBLICATION_LAPSE}::interval AS unprepared_lapsed,
+        clock_timestamp() - greatest(pointer.updated_at, progress.updated_at, activation.updated_at)
+          >= ${QUIET_PUBLICATION}::interval AS quiet,
         pointer.idempotency_key, geometry.mode, operation.operation_id,
         progress.phase, progress.prior_mode, operation.status, activation.kind AS activation_kind,
         activation.hold IS NOT NULL AS hold_present,
@@ -555,6 +563,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
         reconciliationKind: selected.reconciliation_kind,
         holdPresent: selected.hold_present === true,
         unpreparedLapsed: selected.unprepared_lapsed === true,
+        quiet: selected.quiet,
       };
     }
     const historical = await sql<{

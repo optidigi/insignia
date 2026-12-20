@@ -694,6 +694,7 @@ export function createMerchantConfigService(input: {
           revisionId: abandonedView?.revisionId ?? progress?.revisionId ?? config.effectiveRevisionId,
           sourceDraftVersion: abandonedView ? abandonedView.sourceDraftVersion : (progress?.sourceDraftVersion ?? null),
           requestKey: abandonedView ? abandonedView.requestKey : (progress?.requestKey ?? null),
+          quiet: progress?.quiet ?? false,
           activeRevisionId: config.effectiveRevisionId,
           reason: otherRecovery
             ? 'A prior installation or publication retains an availability hold. Operator recovery is required.'

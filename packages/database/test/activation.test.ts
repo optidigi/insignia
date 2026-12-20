@@ -2423,6 +2423,34 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       f.identity.operationId,
     );
   });
+  it('#1161: two requests that continue one stopped publish send one status write each way, also when the first stalls between its claim and its write', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    expect((await f.restart().advance(f.identity)).kind).toBe('WAITING_HOLD');
+    const both = () => Promise.all([f.restart(), f.restart()].map((request) => request.advance(f.identity)));
+    const later = () => new Promise<void>((resolve) => setTimeout(resolve, 200));
+    // The first request commits its claim once the second is waiting, and begins the transaction of its write late.
+    let claimed = false;
+    sqlGate = (text) => {
+      if (!claimed && text.startsWith('UPDATE m5_activation_state SET kind=')) {
+        claimed = true;
+        return later();
+      }
+      if (!claimed || text !== 'begin') return undefined;
+      sqlGate = undefined;
+      return later();
+    };
+    try {
+      expect((await both()).map((result) => result.kind)).toEqual(['HELD', 'HELD']);
+      expect(sqlGate).toBeUndefined();
+    } finally {
+      sqlGate = undefined;
+    }
+    expect(f.providerWrites).toEqual(['DRAFT']);
+    await f.publish();
+    await both();
+    expect((await both()).map((result) => result.kind)).toEqual(['ACTIVE', 'ACTIVE']);
+    expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
+  });
   it('same-mode second revision activates without acquiring another hold', async () => {
     const f = await fixture('required', 'ACTIVE', true);
     await f.prepareHold();
