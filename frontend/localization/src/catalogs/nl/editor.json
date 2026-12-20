@@ -96,7 +96,6 @@
     "destinationView": "Doel-aanzicht",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Kopieert het ontwerpgebied, de decoratieformaten, methoden en prijzen. Pas het gebied aan de doelafbeelding aan.",
     "useAndNext": "Gebruiken en verdergaan",
-    "measurementInvalid": "Kies twee verschillende punten binnen de afbeelding en voer een positieve afstand in.",
     "productSetup": "Productconfiguratie",
     "products": "Producten",
     "productCouldNotBeLoaded": "Product kon niet worden geladen",
@@ -417,7 +416,9 @@
       "setupIncomplete": "Voeg ten minste één aanzicht, decoratieplek en methode toe."
     },
     "defaultNamesNotice": "Klanten zien de namen van aanzichten en decoratieplekken zoals ze hier staan. Deze hebben nog hun standaardnaam: {{names}}. Je kunt ze hernoemen voordat je publiceert.",
-    "productPhotoRemoved": "Een productfoto is in Shopify gewijzigd. Kies hem opnieuw en publiceer, zodat klanten de juiste foto zien als ze personaliseren."
+    "productPhotoRemoved": "Een productfoto is in Shopify gewijzigd. Kies hem opnieuw en publiceer, zodat klanten de juiste foto zien als ze personaliseren.",
+    "measurementLengthInvalid": "Voer een lengte groter dan 0 in.",
+    "measurementPointsInvalid": "Kies twee verschillende punten binnen de afbeelding."
   },
   "placementValidation": {
     "errors": {

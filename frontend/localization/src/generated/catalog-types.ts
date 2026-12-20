@@ -955,7 +955,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.maxArtworkSizeGuidance': object;
   'editor:placementWorkflowPreview.measureImage': object;
   'editor:placementWorkflowPreview.measurementExplanation': { distance: string; imageName: string };
-  'editor:placementWorkflowPreview.measurementInvalid': object;
+  'editor:placementWorkflowPreview.measurementLengthInvalid': object;
+  'editor:placementWorkflowPreview.measurementPointsInvalid': object;
   'editor:placementWorkflowPreview.moreActions': object;
   'editor:placementWorkflowPreview.moreActionsFor': { itemName: string };
   'editor:placementWorkflowPreview.moreActionsForSelectedPlacement': object;
@@ -2067,6 +2068,7 @@ export interface AdminMessageTable {
   'products:filter.editConfiguration': object;
   'products:filter.onThisPage': { configuration: string };
   'products:filter.products': object;
+  'products:freeProduct.badge': object;
   'products:freeProduct.choose': object;
   'products:freeProduct.confirm': object;
   'products:freeProduct.deleted': object;
@@ -2081,6 +2083,7 @@ export interface AdminMessageTable {
   'products:shopifyStatus.active': object;
   'products:shopifyStatus.archived': object;
   'products:shopifyStatus.draft': object;
+  'products:shopifyStatus.hidden': object;
   'products:shopifyStatus.unknown': object;
   'products:shopifyStatus.unlisted': object;
   'products:summary.methods': object;

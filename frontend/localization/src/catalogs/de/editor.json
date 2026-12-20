@@ -806,7 +806,6 @@
     "destinationView": "Zielansicht",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Kopiert Motivbereich, Größen, Verfahren und Preise. Passen Sie den Bereich an das Zielbild an.",
     "useAndNext": "Verwenden und weiter",
-    "measurementInvalid": "Wählen Sie zwei verschiedene Punkte im Bild aus und geben Sie eine positive Länge ein.",
     "productSetup": "Produkteinrichtung",
     "products": "Produkte",
     "productCouldNotBeLoaded": "Produkt konnte nicht geladen werden",
@@ -1127,7 +1126,9 @@
       "setupIncomplete": "Fügen Sie mindestens eine Ansicht, eine Veredelungsposition und ein Verfahren hinzu."
     },
     "defaultNamesNotice": "Die Kundschaft sieht die Namen von Ansichten und Veredelungspositionen so, wie sie hier stehen. Diese haben noch ihren Standardnamen: {{names}}. Sie können sie vor dem Veröffentlichen umbenennen.",
-    "productPhotoRemoved": "Ein Produktfoto wurde in Shopify geändert. Wählen Sie es erneut aus und veröffentlichen Sie, damit die Kundschaft beim Personalisieren das aktuelle Foto sieht."
+    "productPhotoRemoved": "Ein Produktfoto wurde in Shopify geändert. Wählen Sie es erneut aus und veröffentlichen Sie, damit die Kundschaft beim Personalisieren das aktuelle Foto sieht.",
+    "measurementLengthInvalid": "Geben Sie eine Länge über 0 ein.",
+    "measurementPointsInvalid": "Wählen Sie zwei verschiedene Punkte im Bild aus."
   },
   "placementValidation": {
     "errors": {

@@ -831,7 +831,6 @@
     "destinationView": "Vue de destination",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Copie la zone du visuel, les tailles, les techniques et les prix. Ajustez la zone à l’image de destination.",
     "useAndNext": "Utiliser et continuer",
-    "measurementInvalid": "Choisissez deux points distincts dans l’image et saisissez une distance positive.",
     "productSetup": "Configuration du produit",
     "products": "Produits",
     "productCouldNotBeLoaded": "Impossible de charger le produit",
@@ -1165,7 +1164,9 @@
       "setupIncomplete": "Ajoutez au moins une vue, un emplacement et une technique."
     },
     "defaultNamesNotice": "Les clients voient les noms des vues et des emplacements tels qu’ils sont écrits. Ceux-ci ont encore leur nom par défaut : {{names}}. Vous pouvez les renommer avant de publier.",
-    "productPhotoRemoved": "Une photo du produit a changé dans Shopify. Choisissez-la à nouveau et publiez pour mettre à jour ce que voient les clients lorsqu’ils personnalisent."
+    "productPhotoRemoved": "Une photo du produit a changé dans Shopify. Choisissez-la à nouveau et publiez pour mettre à jour ce que voient les clients lorsqu’ils personnalisent.",
+    "measurementLengthInvalid": "Saisissez une longueur supérieure à 0.",
+    "measurementPointsInvalid": "Choisissez deux points distincts dans l’image."
   },
   "placementValidation": {
     "errors": {

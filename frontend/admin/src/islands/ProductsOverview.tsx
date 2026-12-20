@@ -538,6 +538,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                 const variantCount = productVariantCount(product);
                 const configuration = configurationState(product);
                 const { status } = product;
+                const freeProductId = billing.view?.freeProductId;
                 const shopifyStatus =
                   status === 'ACTIVE' || status === 'ARCHIVED' || status === 'DRAFT' || status === 'UNLISTED'
                     ? shopifyStatusLabels[status]
@@ -608,7 +609,21 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                             {configurationLabels[configuration]}
                           </s-badge>
                         )}
-                        <s-text color="subdued">{shopifyStatus}</s-text>
+                        {!!freeProductId && productNumber(product.id) === freeProductId && (
+                          <s-badge tone="info">{t('products:freeProduct.badge')}</s-badge>
+                        )}
+                        {status === 'DRAFT' || status === 'ARCHIVED' ? (
+                          // Shoppers cannot see a Draft or Archived product, published setup or not (T3b-3).
+                          <>
+                            <s-text interestFor={`product-hidden-${id}`}>
+                              <s-badge tone="warning">{shopifyStatus}</s-badge>
+                              <s-text accessibilityVisibility="exclusive">{` ${t('products:shopifyStatus.hidden')}`}</s-text>
+                            </s-text>
+                            <s-tooltip id={`product-hidden-${id}`}>{t('products:shopifyStatus.hidden')}</s-tooltip>
+                          </>
+                        ) : (
+                          <s-text color="subdued">{shopifyStatus}</s-text>
+                        )}
                       </s-stack>
                     </ResourceTableCell>
                     <ResourceTableCell>

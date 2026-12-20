@@ -61,7 +61,11 @@ export function PlacementMeasurementControls({
             name="reference-length"
             suffix="cm"
             value={measurement.distance}
-            error={measurement.error ? translateUi('editor:placementWorkflowPreview.measurementInvalid') : ''}
+            error={
+              measurement.error === 'distance-invalid'
+                ? translateUi('editor:placementWorkflowPreview.measurementLengthInvalid')
+                : ''
+            }
             onValue={(value) => dispatch({ type: 'measurement-distance-changed', value })}
           />
         </div>
@@ -71,6 +75,9 @@ export function PlacementMeasurementControls({
           </s-button>
         </div>
       </form>
+      {measurement.error === 'points-invalid' && (
+        <s-text tone="critical">{translateUi('editor:placementWorkflowPreview.measurementPointsInvalid')}</s-text>
+      )}
       <details
         class="placement-details"
         open={measurement.coordinatesOpen}

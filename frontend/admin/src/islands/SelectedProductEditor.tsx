@@ -78,6 +78,7 @@ import {
 import {
   initialPlacementDialogState,
   initialPlacementWorkspaceState,
+  measurementErrorReason,
   placementDialogReducer,
   placementDialogTargetMatches,
   placementWorkspaceReducer,
@@ -1266,7 +1267,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       // The line was drawn on another view or image: never apply it here and never fail silently.
       // Restart measuring on the visible image with the existing message, or leave measuring cleanly.
       if (startMeasurementFor(view, selectedId))
-        dispatchWorkspace({ type: 'measurement-error', reason: 'measurement-invalid' });
+        dispatchWorkspace({ type: 'measurement-error', reason: 'points-invalid' });
       else cancelCalibration();
       return;
     }
@@ -1285,7 +1286,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     ) {
       dispatchWorkspace({
         type: 'measurement-error',
-        reason: 'measurement-invalid',
+        reason: measurementErrorReason(decimalOrNaN(workspaceMode.distance)),
       });
       return;
     }

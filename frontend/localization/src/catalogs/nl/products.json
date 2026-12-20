@@ -6,7 +6,8 @@
     "saved": "Free-product geselecteerd.",
     "failed": "Het Free-product kon niet worden geselecteerd. Controleer je abonnement en probeer het opnieuw.",
     "ownerRequired": "Alleen de winkeleigenaar kan het Free-product kiezen.",
-    "deleted": "Het product dat je voor Free hebt gekozen, is verwijderd in Shopify. Kies een ander product."
+    "deleted": "Het product dat je voor Free hebt gekozen, is verwijderd in Shopify. Kies een ander product.",
+    "badge": "Free-product"
   },
   "pageTitle": "Producten",
   "actions": {
@@ -50,7 +51,8 @@
     "archived": "Shopify: Gearchiveerd",
     "draft": "Shopify: Concept",
     "unlisted": "Shopify: Niet vermeld",
-    "unknown": "Shopify: Onbekende status"
+    "unknown": "Shopify: Onbekende status",
+    "hidden": "Niet zichtbaar voor klanten in Shopify"
   },
   "results": {
     "shown_one": "{{formattedCount}} product getoond op deze pagina.",

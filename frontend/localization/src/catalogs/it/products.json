@@ -6,7 +6,8 @@
     "saved": "Prodotto Free selezionato.",
     "failed": "Impossibile selezionare il prodotto Free. Verifica il piano e riprova.",
     "ownerRequired": "Solo il proprietario del negozio può scegliere il prodotto Free.",
-    "deleted": "Il prodotto che hai scelto per Free è stato eliminato in Shopify. Scegli un altro prodotto."
+    "deleted": "Il prodotto che hai scelto per Free è stato eliminato in Shopify. Scegli un altro prodotto.",
+    "badge": "Prodotto Free"
   },
   "pageTitle": "Prodotti",
   "actions": {
@@ -51,7 +52,8 @@
     "archived": "Shopify: Archiviato",
     "draft": "Shopify: Bozza",
     "unlisted": "Shopify: Non in elenco",
-    "unknown": "Shopify: Stato sconosciuto"
+    "unknown": "Shopify: Stato sconosciuto",
+    "hidden": "Non visibile ai clienti in Shopify"
   },
   "results": {
     "shown_one": "{{formattedCount}} prodotto mostrato in questa pagina.",

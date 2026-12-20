@@ -23,7 +23,7 @@ export type PlacementWorkspaceMode =
       distance: string;
       coordinatesOpen: boolean;
       pointInputs: Partial<Record<`${'a' | 'b'}-${'x' | 'y'}`, string>>;
-      error: 'measurement-invalid' | null;
+      error: MeasurementError | null;
     }
   | { kind: 'size-preview'; viewId: string; placementId: string; sizeId: string }
   | { kind: 'group-area-edit'; viewId: string; placementId: string; groupKey: string };
@@ -62,7 +62,7 @@ export type PlacementWorkspaceEvent =
   | { type: 'measurement-redraw-requested' }
   | { type: 'measurement-coordinates-toggled'; open: boolean }
   | { type: 'measurement-point-changed'; point: 'a' | 'b'; axis: 'x' | 'y'; value: string; fraction: number | null }
-  | { type: 'measurement-error'; reason: 'measurement-invalid' }
+  | { type: 'measurement-error'; reason: MeasurementError }
   | { type: 'measurement-committed'; viewId: string; imageUrl: string }
   | { type: 'group-area-edit-started'; viewId: string; placementId: string; groupKey: string }
   | { type: 'size-preview-toggled'; viewId: string; placementId: string; sizeId: string }
@@ -77,6 +77,12 @@ function sameTarget(mode: PlacementWorkspaceMode, viewId: string, placementId: s
 }
 
 /** Selection changes end only the interaction attached to a different target. */
+/** Why a measurement cannot be applied: the length, or the two points (the same, outside the image, or drawn on
+ * another image). The length is checked first, since it is the field the merchant types into. */
+export type MeasurementError = 'distance-invalid' | 'points-invalid';
+export const measurementErrorReason = (distanceCm: number): MeasurementError =>
+  Number.isFinite(distanceCm) && distanceCm > 0 ? 'points-invalid' : 'distance-invalid';
+
 export function placementWorkspaceReducer(
   state: PlacementWorkspaceState,
   event: PlacementWorkspaceEvent,

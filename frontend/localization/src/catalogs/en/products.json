@@ -6,7 +6,8 @@
     "saved": "Free product selected.",
     "failed": "Could not select the Free product. Check the current plan and try again.",
     "ownerRequired": "Only the store owner can choose the Free product.",
-    "deleted": "The product you chose for Free was deleted in Shopify. Choose another product."
+    "deleted": "The product you chose for Free was deleted in Shopify. Choose another product.",
+    "badge": "Free product"
   },
   "pageTitle": "Products",
   "actions": {
@@ -50,7 +51,8 @@
     "archived": "Shopify: Archived",
     "draft": "Shopify: Draft",
     "unlisted": "Shopify: Unlisted",
-    "unknown": "Shopify: Unknown status"
+    "unknown": "Shopify: Unknown status",
+    "hidden": "Not visible to shoppers in Shopify"
   },
   "results": {
     "shown_one": "{{formattedCount}} product shown on this page.",

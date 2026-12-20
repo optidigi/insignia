@@ -806,7 +806,6 @@
     "destinationView": "Destination view",
     "copiesTheArtworkAreaSizesMethodsAndPricesAdjustTheAreaToFitTheDestinationImage": "Copies the artwork area, sizes, methods and prices. Adjust the area to fit the destination image.",
     "useAndNext": "Use and next",
-    "measurementInvalid": "Choose two different points inside the image and enter a positive distance.",
     "productSetup": "Product setup",
     "products": "Products",
     "productCouldNotBeLoaded": "Product could not be loaded",
@@ -1127,7 +1126,9 @@
       "setupIncomplete": "Add at least one view, placement and method."
     },
     "defaultNamesNotice": "Shoppers see view and placement names as written. These still have their default name: {{names}}. You can rename them before you publish.",
-    "productPhotoRemoved": "A product photo changed in Shopify. Choose it again and publish to update what shoppers see when they customize."
+    "productPhotoRemoved": "A product photo changed in Shopify. Choose it again and publish to update what shoppers see when they customize.",
+    "measurementLengthInvalid": "Enter a length above 0.",
+    "measurementPointsInvalid": "Choose two different points inside the image."
   },
   "placementValidation": {
     "errors": {
