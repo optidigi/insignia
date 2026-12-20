@@ -1332,6 +1332,118 @@ test('the stock fallback replaces the half of a split line it paired, and remove
   assert.equal(journal.state, null);
 });
 
+/**
+ * An automatic "Buy 2 get 1 free" on variant 42, as on the staging store on 20 December 2026: after every write
+ * Shopify splits each signed line of 42 (one variant and properties) into a paid line and a free line, here a third
+ * of the units, with new keys; a write that changes the quantity merges and splits it again. Every part keeps the
+ * signed line's properties, so the cart holds more lines than the adapter added.
+ */
+function buyTwoGetOne(initial: AjaxItem[]) {
+  const remote = provider(initial);
+  let generation = 0;
+  const split = () => {
+    generation++;
+    const items = remote.items;
+    const merged: AjaxItem[] = [];
+    for (const item of items) {
+      const same = merged.find(
+        (other) =>
+          item.properties[LINE] &&
+          other.variant_id === item.variant_id &&
+          JSON.stringify(other.properties) === JSON.stringify(item.properties),
+      );
+      if (same) same.quantity += item.quantity;
+      else merged.push({ ...item });
+    }
+    const next = merged.flatMap((item, index) => {
+      const free = item.variant_id === 42 && item.properties[LINE] ? Math.floor(item.quantity / 3) : 0;
+      if (!free) return [item];
+      return [
+        { ...item, key: `42:paid-${generation}-${index}`, quantity: item.quantity - free },
+        { ...item, key: `42:free-${generation}-${index}`, quantity: free },
+      ];
+    });
+    items.splice(0, items.length, ...next);
+  };
+  split();
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    const response = await remote.fetchImpl(input, init);
+    if (init.method !== 'POST' || !response.ok) return response;
+    split();
+    return Response.json({ items: remote.items, attributes: {}, currency: 'EUR' });
+  };
+  return {
+    fetchImpl,
+    requests: remote.requests,
+    get items() {
+      return remote.items;
+    },
+  };
+}
+
+test('an added signed line that the discount splits still applies, compared by its summed quantity', async () => {
+  const journal = memoryJournal();
+  const remote = buyTwoGetOne([ordinary, line43]);
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply(setB(3, 3), { expectedFingerprint: before.fingerprint });
+  assert.equal(result.status, 'applied', result.reason);
+  assert.deepEqual(customizedOf(remote.items), [
+    [42, 2, b42],
+    [42, 1, b42],
+    [43, 3, b43],
+  ]);
+  assert.equal(journal.state, null);
+  assert.equal(journal.flag, false);
+});
+
+test('re-signing a split old line onto a new line that is split again applies', async () => {
+  const journal = memoryJournal();
+  const remote = buyTwoGetOne([ordinary, line42, line43]);
+  assert.equal(customizedOf(remote.items).length, 3, 'the old 42 line starts split');
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply(setB(6, 3), { expectedFingerprint: before.fingerprint });
+  assert.equal(result.status, 'applied', result.reason);
+  assert.deepEqual(customizedOf(remote.items), [
+    [42, 4, b42],
+    [42, 2, b42],
+    [43, 3, b43],
+  ]);
+  assert.equal(journal.state, null);
+});
+
+test('a split line already at its quantity is left alone, and a resize sets the summed quantity', async () => {
+  const journal = memoryJournal();
+  const remote = buyTwoGetOne([
+    ordinary,
+    { ...line42, properties: { [LINE]: required(b42) } },
+    { ...line43, properties: { [LINE]: required(b43) } },
+  ]);
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal });
+  let before = await cart.read();
+  // Reopening the cart's own set: 43 is one line of 3, and 42 is split into 2 + 1, the requested 3 in total.
+  const same = await cart.apply(setB(3, 3), { expectedFingerprint: before.fingerprint });
+  assert.equal(same.status, 'applied', same.reason);
+  assert.equal(remote.requests.filter((r) => r.method === 'POST').length, 0, 'nothing to write');
+  for (const [quantity, parts] of [
+    [7, [5, 2]],
+    [2, [2]],
+  ] as const) {
+    before = await cart.read();
+    const resized = await cart.apply(setB(quantity, 3), { expectedFingerprint: before.fingerprint });
+    assert.equal(resized.status, 'applied', `${quantity}: ${resized.reason}`);
+    assert.deepEqual(
+      customizedOf(remote.items)
+        .filter(([variant]) => variant === 42)
+        .map(([, q]) => q),
+      parts,
+      String(quantity),
+    );
+  }
+  assert.equal(journal.state, null);
+});
+
 test('when the in-place replacement is refused too, every swapped line gets its old carrier back (B2)', async () => {
   const journal = memoryJournal();
   // 43 has exactly the 3 in the cart, so raising it to 4 is refused after 42 was already swapped.
