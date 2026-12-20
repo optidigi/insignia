@@ -66,7 +66,7 @@ Not eligible, and what happens once quiet:
 | Installation changed, operation superseded | The existing activation fence already records `OPERATOR_HOLD`; B does nothing. Since #1161 the worker flags a hold of a replaced installation, because its request never gets that far |
 | `OPERATOR_HOLD` (any cause) | B does nothing; part A only |
 | `HOLD_INTENT`, `WAITING_HOLD`, `WAITING_RELEASE` without a hold (product never changed), stuck same-mode publishes | B does nothing; small follow-up later (§12) |
-| Activated operations (`RESTORATION_*`) | Not restored by B; the stale-claim rule covers `RESTORATION_CLAIMED` (§4.4). Since #1161 a quiet `RESTORATION_PENDING` is flagged after the 24-hour bound |
+| Activated operations (`RESTORATION_*`) | Not restored by B; the stale-claim rule covers `RESTORATION_CLAIMED` (§4.4). Since #1161 a quiet `RESTORATION_PENDING` is flagged after the 24-hour bound; since December 2026 so is a `RESTORATION_CLAIMED` with an unused no-dispatch receipt, and one with an unclear receipt falls under the stale-claim rule |
 
 Flag reasons go to the warn log line and the audit row's `detail`. No hold JSON key is added for them.
 
@@ -405,7 +405,7 @@ insignia-publication-hold resolve --shop <shopId> --config <configId> --operatio
   - Recomputes the digest and **hard-refuses** if it differs from `--inspect-digest`, if the activation version moved, if the inspect is older than 10 minutes, or if live `registration` or `policy` differs from the prior digests.
   - Then calls `m5_operator_claim_abandoned_hold(...)`. This `SECURITY DEFINER` function is owned by the schema owner, and only the dedicated operator role can execute it (not web, not worker). It locks the six rows `FOR UPDATE` in canonical order, rechecks the activation version, and writes `OPERATOR_HOLD → ABANDON_CLAIMED` with `SETTLED_BY_TRUSTED_OPERATOR`, the command key and the inspect digest.
   - Then runs B's T2 and T3. Outcomes and states are B's.
-- **`resolve`:** the existing observation-only path (`createAvailabilityRecovery` → `RESOLVED`). The CLI supplies the trusted authority port from the confirmed command. Use it when Shopify already shows the original state.
+- **`resolve`:** the existing observation-only path (`createAvailabilityRecovery` → `RESOLVED`). The CLI supplies the trusted authority port from the confirmed command. Use it when Shopify already shows the original state, or no longer has the product.
 - **Audit:** every run, including `inspect`, writes one structured log line. `restore` and `resolve` are also recorded in the database (abandonment audit, resolution row). A command key is single-use per shop.
 - **Runbook** (`deployment/m5-runtime/README.md`): when to use each subcommand, and what "safe" means. For holds where product fields were already written (`registration` or `policy` differ from prior), `restore` refuses. Then either the merchant continues the publish, or the owner restores the product by hand in Shopify admin and runs `resolve`. If the store was reinstalled since the hold (E4 fails, the operation belongs to an old installation), `restore` also refuses. Only the manual route is open: restore the product by hand in Shopify admin, then run `resolve`. The same applies when the product no longer equals the held snapshot.
 

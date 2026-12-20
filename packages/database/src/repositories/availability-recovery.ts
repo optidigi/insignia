@@ -2,11 +2,13 @@ import {
   type AvailabilityRecoveryContext,
   type AvailabilityRecoveryRequest,
   type AvailabilityRecoveryResolution,
+  type AvailabilityScope,
   activationDigest,
-  assertOriginalAvailabilityObserved,
+  availabilitySnapshotIdentityDigest,
   type ProductAvailabilityHoldV3Port,
+  type RecoveryObservation,
+  recoveryOutcome,
   type StoredAvailabilityHold,
-  sameAvailabilityV3,
   type TrustedAvailabilityRecoveryAuthorityPort,
   validateAvailabilityRecoveryDecision,
 } from '@insignia/application';
@@ -21,6 +23,9 @@ export function createAvailabilityRecovery(
   options: {
     appClientId: string;
     availability: ProductAvailabilityHoldV3Port;
+    /** Whether Shopify answers that the shop has no such product; rejects on any unclear read. Asked only
+     * after a failed snapshot. Without it a deleted product stays unresolved. */
+    productDeleted?(scope: AvailabilityScope, productId: string): Promise<boolean>;
     recoveryAuthority?: TrustedAvailabilityRecoveryAuthorityPort;
     now: () => Date;
     maxObservationAgeMs: number;
@@ -102,20 +107,36 @@ export function createAvailabilityRecovery(
         appClientId: options.appClientId,
       };
       const anchors = hold.before.effectiveAnchors.map((a) => a.publicationId);
-      const observed = await options.availability.snapshot(currentScope, hold.before.productId, anchors);
+      const observe = async (): Promise<RecoveryObservation> => {
+        try {
+          return await options.availability.snapshot(currentScope, hold.before.productId, anchors);
+        } catch (error) {
+          // A deleted product fails the snapshot like any unclear read; only the existence read tells them apart.
+          const observedAt = options.now().toISOString();
+          if (!(await options.productDeleted?.(currentScope, hold.before.productId))) throw error;
+          return {
+            version: 'm5-product-absence-v1',
+            scope: currentScope,
+            productId: hold.before.productId,
+            observedAt,
+          };
+        }
+      };
+      const observed = await observe();
       const context: AvailabilityRecoveryContext = { ...request, currentScope, hold, observed };
-      assertOriginalAvailabilityObserved(context);
+      const outcome = recoveryOutcome(context);
       // A separately reviewed settled-write decision is indispensable. Status alone
       // cannot clear an ambiguous write which may still be in flight.
       const authority = await recoveryAuthority.read(context);
-      const readback = await options.availability.snapshot(currentScope, hold.before.productId, anchors);
-      if (!sameAvailabilityV3(observed, readback)) throw new Error('Recovery observation drift');
-      assertOriginalAvailabilityObserved({ ...context, observed: readback });
+      const readback = await observe();
+      if (availabilitySnapshotIdentityDigest(observed) !== availabilitySnapshotIdentityDigest(readback))
+        throw new Error('Recovery observation drift');
+      recoveryOutcome({ ...context, observed: readback });
       const at = options.now();
       const decision = validateAvailabilityRecoveryDecision(authority, context, at, options.maxObservationAgeMs);
       const resolution: AvailabilityRecoveryResolution = {
         ...request,
-        outcome: 'ORIGINAL_STATE_OBSERVED',
+        outcome,
         currentScope,
         originalHold: hold,
         observed: readback,

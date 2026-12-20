@@ -95,7 +95,7 @@ Before each status write its claim commits in its own transaction. After a crash
 | `HELD`, later phase | DRAFT | Worker flags it after 10 quiet minutes (`fields_written`) | As above, or the fields no longer match at activation |
 | `WAITING_RELEASE`, with hold | DRAFT | Worker flags it after 24 hours (`release_wait_after_writes`) | As above |
 | `RESTORATION_PENDING` | DRAFT, new revision live | The same request can still finish it. Worker flags it after 24 hours (`restoration_stopped`) | Only in a race |
-| `RESTORATION_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) if no receipt followed the last try. With an unused or unclear receipt it does not, because `resolve` accepts that state without a flag | The Shopify read right after the claim fails, the fields or product changed, or the restored product is not exactly the original. In that last case one write sets it back to DRAFT first |
+| `RESTORATION_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) if no receipt followed the last try or the receipt is unclear. With an unused receipt the same request can still finish it, so the worker flags it after 24 hours (`restoration_stopped`) | The Shopify read right after the claim fails, the fields or product changed, or the restored product is not exactly the original. In that last case one write sets it back to DRAFT first |
 | `ABANDON_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) | The restore was unclear (`restore_ambiguous`) or did not match (`restore_conflict`), or the publish changed (`claim_fenced`) |
 | `ABANDON_RESTORED` | Original | Worker finishes it: phase `abandoned`, operation `failed` | Never |
 
@@ -108,7 +108,7 @@ The result of a restore is stored as a receipt in the hold:
 - `NOT_DISPATCHED` proves nothing was sent. It allows exactly one more try; using it is recorded before that try. After activation only the same request can use it.
 - `RESTORATION_PENDING` means the answer was unclear. After activation the state stays `RESTORATION_CLAIMED`; the same request looks again but never writes.
 
-With either receipt on a `RESTORATION_CLAIMED` hold, an operator can also put the product back by hand and run `resolve`, which accepts this state.
+With either receipt on a `RESTORATION_CLAIMED` hold, an operator can also put the product back by hand and run `resolve`, which accepts this state before the worker flags it too.
 
 The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) or `restore` (flags and restores); see the [runbook](../../deployment/m5-runtime/README.md#worker-switches-and-triage).
 
@@ -118,6 +118,7 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 | --- | --- | --- |
 | Phase `prepared`, hold owned, no restore started, same installation, product and fields unchanged | `restore`, with the digest from a recent `inspect` | `ABANDON_RESTORED`; the merchant can publish again |
 | Any other hold | Put the product back by hand in Shopify admin, then `resolve`. It only reads Shopify and refuses until the product equals its original state | `RESTORED` if this publish is the live one, otherwise `RESOLVED`, operation `failed`, and the product is open for a new publish |
+| The product was deleted in Shopify (`inspect` shows `deleted`) | `resolve`. Shopify must answer that this shop has no such product; a failed or unclear read refuses | As for any other hold; the resolution records `PRODUCT_DELETED_OBSERVED` |
 | The app was uninstalled | Reinstall first: `resolve` needs the current installation's token, and `restore` refuses a hold from an earlier one | Then put it back by hand and `resolve`, as above |
 | `OPERATOR_HOLD` without a hold (`no_operator_hold`) | No command. Insignia never took the product offline | Support |
 
@@ -145,7 +146,7 @@ After such a stop a new publish of the product is blocked. Any tab with edit rig
   - `HOLD_INTENT`, `WAITING_RELEASE` without a hold, and a publish that stopped after `prepare` without an activation step leave the product status unchanged. The worker does not flag them; after a reinstall it flags only a `HOLD_INTENT` that has a hold.
   - A publish in the same mode can leave its fields half-written. The worker does not flag it.
 - **A stop between a claim and its Shopify answer can need the operator.** Continuing at `ACQUISITION_PENDING` records `OPERATOR_HOLD` unless the product was DRAFT already, because the write may have been sent. At `RESTORATION_CLAIMED` with an unclear or used receipt it only looks again and never writes.
-- **Only a flagged hold alerts.** The production monitor counts every `OPERATOR_HOLD` that has a hold as stalled processing and mails about it ([how to find it](../../deployment/m5-runtime/README.md#find-the-held-product-behind-an-alert)). It does not count the states above before the worker flags them, a `RESTORATION_CLAIMED` with an unused or unclear receipt, or an `OPERATOR_HOLD` without a hold, where the product was never taken offline. With `INSIGNIA_PUBLICATION_ABANDONMENT=off` nothing flags a stopped publish. Staging has no monitor.
-- **A hold on a product that was deleted in Shopify cannot be ended.** `restore` and `resolve` both need the product, so the hold keeps alerting until the shop's erasure. None exists so far.
+- **Only a flagged hold alerts.** The production monitor counts every `OPERATOR_HOLD` that has a hold as stalled processing and mails about it ([how to find it](../../deployment/m5-runtime/README.md#find-the-held-product-behind-an-alert)). It does not count the states above before the worker flags them, or an `OPERATOR_HOLD` without a hold, where the product was never taken offline. With `INSIGNIA_PUBLICATION_ABANDONMENT=off` nothing flags a stopped publish. Staging has no monitor.
+- **A `HELD` publish at phase `prepared` whose product was deleted is not flagged.** The worker needs a clear product read before it restores or flags one, and skips it on every pass (`observation_empty`). Nothing is for sale and nothing alerts, but `resolve` does not accept `HELD`, so the row stays until the shop's erasure or a reinstall. None exists so far.
 
 Background: [#1161](https://github.com/Optidigi/insignia/issues/1161).

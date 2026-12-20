@@ -112,7 +112,11 @@ export async function runPublicationHoldCommand(
       outcome: 'resolved',
       reasons: [],
       kind: resolved.kind,
-      resolution: { version: resolved.resolution.version, createdAt: resolved.resolution.createdAt },
+      resolution: {
+        version: resolved.resolution.version,
+        outcome: resolved.resolution.outcome,
+        createdAt: resolved.resolution.createdAt,
+      },
     });
     return 0;
   } catch (error) {

@@ -27,6 +27,7 @@ export type OperatorHoldReason =
   | 'installation_changed'
   | 'credential_unavailable'
   | 'observation_unavailable'
+  | 'product_deleted'
   | 'product_changed'
   | 'fields_unavailable'
   | 'registration_changed'
@@ -57,7 +58,11 @@ export type OperatorLiveField =
   | Readonly<{ kind: 'unavailable' }>;
 /** Live Shopify reads with the shop's offline token; null when no usable token was available. */
 export type OperatorHoldLive = Readonly<{
-  product: Readonly<{ kind: 'read'; snapshot: ProductAvailabilitySnapshotV3 }> | Readonly<{ kind: 'unavailable' }>;
+  product:
+    | Readonly<{ kind: 'read'; snapshot: ProductAvailabilitySnapshotV3 }>
+    /** Shopify answered that the shop has no such product. */
+    | Readonly<{ kind: 'deleted' }>
+    | Readonly<{ kind: 'unavailable' }>;
   registration: OperatorLiveField;
   policy: OperatorLiveField;
 }> | null;
@@ -98,7 +103,8 @@ export function operatorRestoreReasons(facts: OperatorHoldFacts, live: OperatorH
     reasons.push('credential_unavailable');
     return reasons;
   }
-  if (live.product.kind !== 'read') reasons.push('observation_unavailable');
+  if (live.product.kind === 'deleted') reasons.push('product_deleted');
+  else if (live.product.kind !== 'read') reasons.push('observation_unavailable');
   else if (!operatorProductHeld(hold, live)) reasons.push('product_changed');
   if (live.registration.kind === 'unavailable' || live.policy.kind === 'unavailable')
     reasons.push('fields_unavailable');

@@ -13,6 +13,8 @@ import {
   availabilitySnapshotIdentityDigest,
 } from '@insignia/application';
 import {
+  createCatalogReader,
+  createCatalogTransport,
   createPublicationAdminAdapter,
   createPublicationAdminHttpTransport,
   createShopifyAvailabilityHoldV3Port,
@@ -119,6 +121,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     const failedReads = new Set<number>();
     // The next status mutation is sent but its response is lost (an ambiguous write).
     let failMutation = false;
+    // The merchant deleted the product: its node is null. The presence read can then still be unclear.
+    let productDeleted = false;
+    let presenceReply: ((answer: { shop: { id: string }; nodes: unknown[] }) => Response) | undefined;
+    let presenceReads = 0;
     const shopId = randomUUID();
     const providerShop = BigInt(`0x${shopId.replaceAll('-', '').slice(0, 12)}`).toString();
     const configId = randomUUID();
@@ -467,6 +473,14 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       restoreMismatch = false;
     const providerFetch = (async (_url: unknown, init?: RequestInit) => {
       const request = JSON.parse(String(init?.body));
+      if (request.query.includes('ProductPresence')) {
+        presenceReads++;
+        const answer = {
+          shop: { id: availabilityScope.shopifyShopId },
+          nodes: request.variables.ids.map((id: string) => (productDeleted ? null : { id })),
+        };
+        return presenceReply?.(answer) ?? Response.json({ data: answer });
+      }
       const mutation = request.query.startsWith('mutation');
       if (!mutation) availabilityReads++;
       if (!mutation && failedReads.delete(availabilityReads)) return new Response('', { status: 503 });
@@ -509,7 +523,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
                 { handle: 'read_publications' },
               ],
             },
-            node: product,
+            node: productDeleted ? null : product,
             publications: {
               nodes: [],
               pageInfo: { hasNextPage: false, hasPreviousPage: false, endCursor: null },
@@ -656,6 +670,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
             };
           },
           fields: () => ({ read: (target) => syntheticRemote.read(target as Parameters<typeof remote.read>[0]) }),
+          presence: ({ shopDomain, accessToken }) =>
+            createCatalogReader(createCatalogTransport({ shop: shopDomain, accessToken, fetchImpl: providerFetch })),
           now: () => new Date(providerClock),
           ...options,
         }),
@@ -719,6 +735,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
           },
           recoveryAuthority,
         });
+      },
+      /** The merchant deletes the product in Shopify; `presenceReply` replaces the presence read's answer. */
+      set productDeleted(value: boolean) {
+        productDeleted = value;
+      },
+      set presenceReply(value: typeof presenceReply) {
+        presenceReply = value;
+      },
+      get presenceReads() {
+        return presenceReads;
       },
       /** Someone else changes the product's status in Shopify. */
       set providerProductStatus(value: string) {
@@ -2033,23 +2059,104 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
   });
 
-  it('#1161 C: a request that resumes a quiet RESTORATION_PENDING while the pass runs still finishes', async () => {
+  /** A live publish whose restore has a receipt that did not settle it. The unused one is made with
+   * rereadingProviderRestart, as in the #466 N2 tests. */
+  const stopWithReceipt = async (f: Fixture, receipt: 'unused' | 'unclear') => {
+    if (receipt === 'unclear') await stopAt(f, 'RESTORATION_CLAIMED');
+    else {
+      await stopAt(f, 'RESTORATION_PENDING');
+      f.failProviderRead(1);
+      await f.rereadingProviderRestart().advance(f.identity);
+    }
+    expect(await activationRow(f)).toMatchObject({
+      kind: 'RESTORATION_CLAIMED',
+      hold: { restorationReceipt: { kind: receipt === 'unused' ? 'NOT_DISPATCHED' : 'RESTORATION_PENDING' } },
+    });
+  };
+  const productionPass = (f: Fixture, mode: 'flag' | 'restore' = 'restore') =>
+    f
+      .abandonment({ mode, abandonAfterMs: 600_000, releaseWaitFlagMs: 86_400_000, claimStaleMs: 120_000 })
+      .runPass({ shopIds: [f.identity.shopId] });
+  const alerts = async (f: Fixture) =>
+    (await sql`SELECT FROM m5_operator_holds WHERE shop_id=${f.identity.shopId}`.execute(database)).rows.length;
+
+  it.each([
+    ['unclear', 'flag', 1 / 60, 3 / 60, 'claim_unsettled'],
+    ['unclear', 'restore', 1 / 60, 3 / 60, 'claim_unsettled'],
+    ['unused', 'flag', 23.9, 24.1, 'restoration_stopped'],
+    ['unused', 'restore', 23.9, 24.1, 'restoration_stopped'],
+  ] as const)(
+    'a RESTORATION_CLAIMED with an %s receipt alerts in %s mode once nothing will finish it, and resolve ends it',
+    async (receipt, mode, quiet, due, reason) => {
+      const f = await fixture('required', 'ACTIVE');
+      await stopWithReceipt(f, receipt);
+      const writes = [...f.providerWrites];
+      await quietFor(f, quiet);
+      expect(await productionPass(f, mode)).toMatchObject({ flagged: 0, flaggedHolds: 0 });
+      expect(await alerts(f)).toBe(0);
+      await quietFor(f, due);
+      const reads = f.availabilityReads;
+      expect(await productionPass(f, mode)).toEqual({ restored: 0, finalized: 0, flagged: 1, flaggedHolds: 1 });
+      expect(await alerts(f)).toBe(1);
+      expect(await auditRows(f)).toMatchObject([
+        { event: 'FLAGGED', from_kind: 'RESTORATION_CLAIMED', detail: { reasons: [reason] } },
+      ]);
+      expect(f.availabilityReads).toBe(reads);
+      f.providerProductStatus = 'ACTIVE';
+      expect((await f.operator().resolve({ ...f.identity, commandKey: 'flagged' })).kind).toBe('RESTORED');
+      expect(await alerts(f)).toBe(0);
+      expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVE');
+      expect(f.providerWrites).toEqual(writes);
+    },
+  );
+
+  it.each(['unclear', 'unused'] as const)(
+    'resolve still ends a RESTORATION_CLAIMED with an %s receipt before anything flags it',
+    async (receipt) => {
+      const f = await fixture('required', 'ACTIVE');
+      await stopWithReceipt(f, receipt);
+      f.providerProductStatus = 'ACTIVE';
+      expect((await f.operator().resolve({ ...f.identity, commandKey: 'unflagged' })).kind).toBe('RESTORED');
+    },
+  );
+
+  it('an unused receipt leaves its own request a day to finish the restore; an unclear one never could', async () => {
     const f = await fixture('required', 'ACTIVE');
-    await stopAt(f, 'RESTORATION_PENDING');
-    await quietFor(f, 25);
-    const gate = gated();
-    f.beforeRead = gate.wait;
-    const advance = f.restart().advance(f.identity); // holds the shop lock at its first field read
-    await gate.atGate;
-    const pass = f.abandonment({ releaseWaitFlagMs: 86_400_000 }).runPass({ shopIds: [f.identity.shopId] });
-    await waitFor(async () => (await lockWaiters('%FROM shops%FOR UPDATE%')) > 0);
-    f.beforeRead = undefined;
-    gate.release();
-    expect((await advance).kind).toBe('ACTIVE');
-    expect(await pass).toMatchObject({ flagged: 0 });
-    expect((await activationRow(f))?.kind).toBe('RESTORED');
+    await stopWithReceipt(f, 'unused');
+    await quietFor(f, 23.9);
+    expect(await productionPass(f)).toMatchObject({ flagged: 0 });
+    expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVE');
+    expect(await productionPass(f)).toMatchObject({ flagged: 0, flaggedHolds: 0 });
     expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
+    const g = await fixture('required', 'ACTIVE');
+    await stopWithReceipt(g, 'unclear');
+    expect((await g.freshProviderRestart().advance(g.identity)).kind).toBe('ACTIVATED_RESTORATION_PENDING');
+    // Not even when the restore did arrive: only an operator can end it.
+    g.providerProductStatus = 'ACTIVE';
+    expect((await g.freshProviderRestart().advance(g.identity)).kind).toBe('OPERATOR_HOLD');
+    expect(g.providerWrites).toEqual(['DRAFT', 'lost:ACTIVE']);
   });
+
+  it.each(['RESTORATION_PENDING', 'RESTORATION_CLAIMED'])(
+    '#1161 C: a request that resumes a quiet %s while the pass runs still finishes',
+    async (kind) => {
+      const f = await fixture('required', 'ACTIVE');
+      await (kind === 'RESTORATION_CLAIMED' ? stopWithReceipt(f, 'unused') : stopAt(f, kind));
+      await quietFor(f, 25);
+      const gate = gated();
+      f.beforeRead = gate.wait;
+      const advance = f.restart().advance(f.identity); // holds the shop lock at its first field read
+      await gate.atGate;
+      const pass = f.abandonment({ releaseWaitFlagMs: 86_400_000 }).runPass({ shopIds: [f.identity.shopId] });
+      await waitFor(async () => (await lockWaiters('%FROM shops%FOR UPDATE%')) > 0);
+      f.beforeRead = undefined;
+      gate.release();
+      expect((await advance).kind).toBe('ACTIVE');
+      expect(await pass).toMatchObject({ flagged: 0 });
+      expect((await activationRow(f))?.kind).toBe('RESTORED');
+      expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
+    },
+  );
 
   it('a crash after compensation leaves the committed v3 claim and never replays either write', async () => {
     const f = await fixture('required', 'ACTIVE');
@@ -3988,6 +4095,236 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
       else await expect(prepared).rejects.toBeInstanceOf(PublicationAnchorConflictError);
     },
   );
+
+  const resolutions = async (f: Fixture) =>
+    (
+      await sql<{ resolution: Record<string, unknown> }>`SELECT resolution FROM m5_availability_resolutions
+        WHERE shop_id=${f.identity.shopId}`.execute(database)
+    ).rows.map((row) => row.resolution);
+
+  it('resolve ends the hold of a product deleted in Shopify whose publish is not live, and records why', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    await f.prepareHold();
+    await toOperatorHold(f);
+    const { inspectDigest } = await inspectOne(f);
+    f.productDeleted = true;
+    const inspected = await inspectOne(f);
+    expect(inspected.shopify.product).toEqual({ deleted: true });
+    expect(inspected.reasons).toContain('product_deleted');
+    expect(inspected.inspectDigest).toBeNull();
+    expect(await restoreWith(f, inspectDigest!, 'd-1')).toMatchObject({
+      outcome: 'refused',
+      reasons: ['product_deleted'],
+    });
+    expect(await alerts(f)).toBe(1);
+    const resolved = await f.operator().resolve({ ...f.identity, commandKey: 'd-2' });
+    const absence = {
+      version: 'm5-product-absence-v1',
+      productId: 'gid://shopify/Product/42',
+      scope: resolved.resolution.currentScope,
+      observedAt: now.toISOString(),
+    };
+    expect(resolved).toMatchObject({
+      kind: 'RESOLVED',
+      resolution: {
+        outcome: 'PRODUCT_DELETED_OBSERVED',
+        observed: absence,
+        reviewedObservation: absence,
+        activationEvidenceDigest: null,
+      },
+    });
+    expect(await resolutions(f)).toEqual([resolved.resolution]);
+    expect(await operationRow(f)).toMatchObject({ status: 'failed', failure_class: 'availability-resolved' });
+    expect(await core.configs.getAvailabilityRecovery(f.identity.shopId, f.identity.configId)).toBeNull();
+    expect(await alerts(f)).toBe(0);
+    expect((await f.operator().resolve({ ...f.identity, commandKey: 'd-2' })).resolution).toEqual(resolved.resolution);
+    expect(f.providerWrites).toEqual(['DRAFT']);
+  });
+
+  it.each(['OPERATOR_HOLD', 'RESTORATION_CLAIMED'])(
+    'resolve ends the %s of a deleted product whose publish is live, without touching the live publish',
+    async (kind) => {
+      const f = await fixture('required', 'ACTIVE');
+      await stopAt(f, 'RESTORATION_CLAIMED');
+      if (kind === 'OPERATOR_HOLD') await toOperatorHold(f);
+      const before = await core.configs.getConfig(f.identity.shopId, f.identity.configId);
+      const evidence = (await f.restart().read(f.identity))?.evidence;
+      const writes = [...f.providerWrites];
+      f.productDeleted = true;
+      expect(await f.operator().resolve({ ...f.identity, commandKey: 'live' })).toMatchObject({
+        kind: 'RESTORED',
+        resolution: { outcome: 'PRODUCT_DELETED_OBSERVED' },
+      });
+      expect(await core.configs.getConfig(f.identity.shopId, f.identity.configId)).toEqual(before);
+      expect((await f.restart().read(f.identity))?.evidence).toEqual(evidence);
+      expect(await operationRow(f)).toMatchObject({ status: 'activated', availability_resolved_at: null });
+      expect(await alerts(f)).toBe(0);
+      expect(f.providerWrites).toEqual(writes);
+    },
+  );
+
+  type PresenceAnswer = { shop: { id: string }; nodes: unknown[] };
+  it.each([
+    ['is throttled', () => new Response('', { status: 429 })],
+    ['is unauthorised', () => new Response('', { status: 401 })],
+    ['fails at Shopify', () => new Response('', { status: 503 })],
+    [
+      'has no product and a GraphQL error',
+      (data: PresenceAnswer) =>
+        Response.json({ data, errors: [{ message: 'x', extensions: { code: 'ACCESS_DENIED' } }] }),
+    ],
+    [
+      'comes from another shop',
+      (data: PresenceAnswer) => Response.json({ data: { ...data, shop: { id: 'gid://shopify/Shop/1' } } }),
+    ],
+    ['names no product at all', (data: PresenceAnswer) => Response.json({ data: { ...data, nodes: [] } })],
+  ])('resolve keeps the hold when the presence answer %s', async (_name, reply) => {
+    const f = await fixture('required', 'ACTIVE');
+    await f.prepareHold();
+    await toOperatorHold(f);
+    const before = await activationRow(f);
+    f.productDeleted = true;
+    f.presenceReply = reply;
+    expect((await inspectOne(f)).shopify.product).toEqual({ unavailable: true });
+    await expect(f.operator().resolve({ ...f.identity, commandKey: 'unclear' })).rejects.toThrow();
+    expect(await activationRow(f)).toEqual(before);
+    expect(await resolutions(f)).toEqual([]);
+    expect(await alerts(f)).toBe(1);
+    // The same command succeeds once Shopify gives a definite answer.
+    f.presenceReply = undefined;
+    expect((await f.operator().resolve({ ...f.identity, commandKey: 'unclear' })).kind).toBe('RESOLVED');
+  });
+
+  it('resolve keeps the hold of a product that exists, and asks for its presence only after a failed read', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    await f.prepareHold();
+    await toOperatorHold(f);
+    await expect(f.operator().resolve({ ...f.identity, commandKey: 'e-1' })).rejects.toThrow('operator hold retained');
+    expect(f.presenceReads).toBe(0);
+    f.failProviderRead(0);
+    await expect(f.operator().resolve({ ...f.identity, commandKey: 'e-1' })).rejects.toThrow('provider_unavailable');
+    expect(f.presenceReads).toBe(1);
+    expect((await activationRow(f))?.kind).toBe('OPERATOR_HOLD');
+    expect(await resolutions(f)).toEqual([]);
+  });
+
+  it.each(['HELD', 'RESTORATION_PENDING'])(
+    'resolve leaves a %s of a deleted product to its own request',
+    async (kind) => {
+      const f = await fixture('required', 'ACTIVE');
+      await stopAt(f, kind);
+      f.productDeleted = true;
+      await expect(f.operator().resolve({ ...f.identity, commandKey: 'own' })).rejects.toThrow(
+        'does not have an operator availability hold',
+      );
+      expect((await activationRow(f))?.kind).toBe(kind);
+      expect(f.presenceReads).toBe(0);
+    },
+  );
+
+  it('resolve of a deleted product after a reinstall asks as the current installation and never restores the old publish', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    await stopAt(f, 'RESTORATION_PENDING');
+    await toOperatorHold(f);
+    f.productDeleted = true;
+    const resolve = (operator = f.operator()) => operator.resolve({ ...f.identity, commandKey: 'reinstalled' });
+    await deactivate(f);
+    await expect(resolve()).rejects.toThrow('credential_unavailable');
+    const reinstall = () => core.transactions.run((tx) => core.tenants.startInstallation(tx, f.identity.shopId));
+    await reinstall();
+    // Reinstalled again after the token was acquired: that token's answer does not count.
+    const raced = f.operator({
+      acquireToken: async () => {
+        await reinstall();
+        return {
+          kind: 'usable',
+          shopDomain: 'synthetic.myshopify.com',
+          accessToken: 'synthetic-offline-token',
+          accessExpiresAt: new Date('2099-01-01T00:00:00Z'),
+        };
+      },
+    });
+    await expect(resolve(raced)).rejects.toThrow('credential_unavailable');
+    expect(f.presenceReads).toBe(0);
+    expect((await activationRow(f))?.kind).toBe('OPERATOR_HOLD');
+    expect(await resolve()).toMatchObject({
+      kind: 'RESOLVED',
+      resolution: {
+        outcome: 'PRODUCT_DELETED_OBSERVED',
+        currentScope: { installationGeneration: '3' },
+        originalHold: { before: { scope: { installationGeneration: '1' } } },
+      },
+    });
+  });
+
+  it('SQL accepts a deleted-product resolution only for this product, shop and review, and the migration reverts exactly', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    await f.prepareHold();
+    await toOperatorHold(f);
+    f.productDeleted = true;
+    const { resolution } = await f.operator().resolve({ ...f.identity, commandKey: 'sql' });
+    const constraint = 'm5_014_resolution_version';
+    const accepts = async (change: Record<string, unknown>) => {
+      const value = { ...resolution, ...change };
+      const result = await sql<{ ok: boolean }>`SELECT (${sql.raw(
+        (
+          await sql<{ rule: string }>`SELECT pg_get_expr(conbin,conrelid) AS rule FROM pg_constraint
+            WHERE conname=${constraint}`.execute(database)
+        ).rows[0]!.rule,
+      )}) AS ok FROM (SELECT ${f.identity.shopId}::text AS shop_id, ${f.identity.configId}::text AS config_id,
+        ${f.identity.operationId}::text AS operation_id, 'sql'::text AS command_key,
+        ${JSON.stringify(value)}::jsonb AS resolution) candidate`.execute(database);
+      return result.rows[0]!.ok;
+    };
+    const { observed, originalHold, currentScope, decision } = resolution;
+    expect(await accepts({})).toBe(true);
+    for (const change of [
+      { outcome: 'ORIGINAL_STATE_OBSERVED' },
+      { outcome: 'PRODUCT_GONE' },
+      { version: 'm5-availability-resolution-v2' },
+      { observed: originalHold.before },
+      { observed: originalHold.before, reviewedObservation: originalHold.before },
+      { observed: { ...observed, productId: 'gid://shopify/Product/43' } },
+      { observed: { ...observed, scope: { ...currentScope, installationGeneration: '9' } } },
+      { observed: { ...observed, state: 'unavailable' } },
+      { observed: null },
+      { reviewedObservation: { ...observed, productId: 'gid://shopify/Product/43' } },
+      { currentScope: { ...currentScope, shopifyShopId: 'gid://shopify/Shop/1' } },
+      { decision: { ...decision, outstandingWrites: 'UNKNOWN' } },
+      { decision: { ...decision, commandKey: 'other' } },
+      { commandKey: 'other' },
+    ])
+      expect([change, await accepts(change)]).toEqual([change, false]);
+
+    const file = await readFile(
+      new URL('../migrations/20261220000200_deleted_product_resolution.sql', import.meta.url),
+      'utf8',
+    );
+    const [up, down] = file.split('-- migrate:down') as [string, string];
+    const rule = async (executor: Pick<Kysely<Database>, 'getExecutor'>) =>
+      (
+        await sql<{ rule: string }>`SELECT pg_get_constraintdef(oid) AS rule FROM pg_constraint
+          WHERE conname=${constraint}`.execute(executor as Kysely<Database>)
+      ).rows[0]!.rule;
+    await expect(sql.raw(down).execute(database)).rejects.toThrow('deleted product resolutions exist');
+    const rollback = new Error('rollback');
+    await expect(
+      database.transaction().execute(async (tx) => {
+        const current = await rule(tx);
+        await sql`SET LOCAL session_replication_role=replica`.execute(tx);
+        await sql`DELETE FROM m5_availability_resolutions WHERE resolution->>'outcome'='PRODUCT_DELETED_OBSERVED'`.execute(
+          tx,
+        );
+        await sql.raw(down).execute(tx);
+        const earlier = await rule(tx);
+        expect(earlier).not.toContain('PRODUCT_DELETED_OBSERVED');
+        expect(current).toContain(earlier.slice('CHECK ('.length, -1));
+        await sql.raw(up).execute(tx);
+        expect(await rule(tx)).toBe(current);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
 
   it('#466 A: the command runs as its own LOGIN identity with only the granted privileges', async () => {
     const f = await fixture('required', 'ACTIVE');
