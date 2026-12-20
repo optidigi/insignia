@@ -49,7 +49,7 @@ Production ran Shopify app version 12 (`2026-10` API). No code was changed.
 | 2.1.3 | Merchant UI | Embedded admin (Home, Products, Methods, Orders, Settings) | `apps/web/src/pages` | MET |
 | 2.2.2 | Consistent embedded experience | Polaris web components (`polaris-2.0.js`), `s-app-nav` | `apps/web/src/layouts/AdminLayout.astro:28,39` | MET |
 | 2.2.3 | Latest App Bridge, script before other scripts | `cdn.shopify.com/shopifycloud/app-bridge.js` first script in head (live check) | `apps/web/src/layouts/AdminLayout.astro:23,30` | MET |
-| 2.2.4 | GraphQL Admin API | All Admin reads and writes are GraphQL | `packages/shopify/src/orders/read-order.ts:94`, `packages/shopify/src/availability-hold-v3.ts:195` | MET |
+| 2.2.4 | GraphQL Admin API | No REST Admin calls found; Admin reads and writes use GraphQL | `packages/shopify/src/orders/read-order.ts:94`, `packages/shopify/src/availability-hold-v3.ts:195` | MET |
 | 2.3.1 | Install from a Shopify surface | Managed installation, no shop-domain prompt | `shopify.app.prod.toml:39` (`use_legacy_install_flow = false`) | MET |
 | 2.3.2 / 2.3.4 | Authenticate immediately after install and reinstall | Managed install + token exchange; reinstall rehearsed | `apps/web/test/admin/managed-install-bootstrap.test.mts`; `docs/delivery/shopify-review-resubmission.md:131`; automated checks passed 18 Nov (`docs/history/delivery-2026-11-12-to-2026-12-09.md:266`) | MET |
 | 2.3.3 | Redirect to app UI after install | `application_url` is `/admin/home`; `/` redirects there (302, live) | `shopify.app.prod.toml:5`; `apps/web/test/admin/embedded-redirect.test.mts` | MET |
@@ -62,7 +62,7 @@ Production ran Shopify app version 12 (`2026-10` API). No code was changed.
 | --- | --- | --- | --- | --- |
 | 3.1.1 | Valid TLS | TLS 1.3, valid to 6 Feb 2027 (live) | live check | MET |
 | 3.1.2 | Expiring offline tokens | Stores and refreshes `refresh_token` with expiry | `packages/shopify/src/refresh.ts:91-113,186` | MET |
-| 3.1.3 | IP allowlist configured and enforced | Enforced for the production and staging apps at the host's IPv4 address `65.109.22.104/32`. The Dev Dashboard showed **Enabled** for the production app on 20 December. | `docs/history/runbook-through-2026-12-19.md:16`; `docs/history/delivery-2026-11-12-to-2026-12-09.md:333`; `docs/delivery/state.md` (Staging boundaries) | MET |
+| 3.1.3 | IP allowlist configured and enforced | Enforced for the production and staging apps at the host's IPv4 address `65.109.22.104/32`. Enforcement was saved as Enabled in November, and a one-off look at the Dev Dashboard on 20 December still showed **Enabled** for the production app. | `docs/history/runbook-through-2026-12-19.md:16`; `docs/history/delivery-2026-11-12-to-2026-12-09.md:333-336`; `docs/delivery/state.md` (Staging boundaries) | MET |
 | 3.2.1 | `read_all_orders` only if needed | Not requested | `shopify.app.prod.toml:37` | MET |
 | 3.2.2–3.2.5 | Other restricted scopes | None requested | `shopify.app.prod.toml:37-38` | MET |
 | 3.2 (general) | Only necessary scopes | All used except optional `read_product_listings` | scope table; G1 | GAP (risk) |
@@ -95,16 +95,16 @@ Production ran Shopify app version 12 (`2026-10` API). No code was changed.
 | 5.1.2 | Shows correctly in theme editor and store | Buyer checks on v11 and v12 | `docs/delivery/shopify-review-resubmission.md:14-19` | MET |
 | 5.1.3 | Setup instructions with deep links | Home shows setup status via `app.extensions()` and deep links (`addAppBlockId`, `activateAppId`) | `frontend/admin/src/shared/storefront-setup.ts:59,66`; `frontend/admin/src/islands/MerchantHomeContainer.tsx:165` | MET |
 | 5.1.5 | Collected data reaches the merchant | Artwork and orders shown in the admin | reviewer rehearsal | LIKELY MET |
-| TAE limits | 10 MB total, 100 KB Liquid, 30 blocks | Source 96 KB, 2 blocks | `extensions/insignia-theme` | MET |
+| TAE limits | 10 MB total, 100 KB Liquid, 30 blocks | Liquid about 16 KB in 2 blocks and 1 snippet; the storefront JS and CSS are built into `assets/` at release (not kept in the repo), so their size is not recorded here (see G4) | `extensions/insignia-theme`; `.gitignore:9` | MET |
 | Lighthouse (best practice; BFS 2.2.1) | Score drop at most 10 points | v12: +0.57 (EUR), −0.34 (USD) | `docs/history/delivery-2026-12-20.md#production-lighthouse-version-12` | MET |
 
 ### Built for Shopify (badge only, not needed for approval)
 
-Not applied for. Insignia does not yet meet the volume criteria (1.2.1: 50 paid installs; 1.2.2: 5 reviews). Already in place: App Bridge in head (3.1.1), theme app extension clean uninstall (3.2.1), no Asset API writes (3.2.2), `s-app-nav` (4.1.4), setup status via `app.extensions()` (4.2.3), Lighthouse within 10 points (2.2.1). Admin Web Vitals (2.1.x) are unmeasured.
+Not applied for. Insignia does not yet meet the volume criteria (1.2.1: 50 paid installs; 1.2.2: 5 reviews). Already in place: App Bridge in head (3.1.1), theme app extension clean uninstall (3.2.1), no Asset API writes (3.2.2), `s-app-nav` (4.1.4), setup status via `app.extensions()` (4.2.3), Lighthouse within 10 points (2.2.1). Admin Web Vitals (2.1.x) are unmeasured. Accessibility (4.1.1) is partly verified (G5).
 
 ## Counts
 
-Of the 44 rows above (gap table excluded): **MET 34**, **LIKELY MET 4**, **GAP 1** (unused optional scope), **OWNER-ONLY 5**.
+Of the 43 rows above (gap table excluded): **MET 33**, **LIKELY MET 4**, **GAP 1** (unused optional scope), **OWNER-ONLY 5**.
 
 ## Sources
 
