@@ -79,29 +79,19 @@ test('shown decimals change only the separator, so reading them back gives the s
 });
 
 test('a shown price uses the same decimal separator as the formatted price beside it', () => {
-  // "English (Netherlands)" writes 62,5 but €5.00, so the number's separator is the wrong one for a price.
+  // The separator can depend on the region and on the currency.
   assert.equal(localizedDecimalText('62.5', 'en-NL'), '62,5');
-  assert.equal(localizedDecimalText('5.00', 'en-NL', 'price'), '5.00');
-  for (const locale of [
-    'en',
-    'en-GB',
-    'en-NL',
-    'en-DE',
-    'en-AT',
-    'nl',
-    'nl-NL',
-    'de',
-    'de-CH',
-    'fr',
-    'fr-CH',
-    'es',
-    'it',
-  ])
-    for (const currency of ['EUR', 'USD'])
-      assert.ok(
-        formatPrice(1234n, locale, currency).includes(localizedDecimalText('12.34', locale, 'price')),
-        `${currency} in ${locale}`,
-      );
+  assert.equal(localizedDecimalText('5.00', 'en-NL', 'EUR'), '5.00');
+  assert.equal(localizedDecimalText('5.00', 'en-DK', 'USD'), '5,00');
+  for (const language of ['en', 'nl', 'de', 'fr', 'es', 'it'])
+    for (const region of ['', ...'AT BE CH CZ DE DK ES FR GB HU IT MX NL NO PL PT RO SE UA US ZA'.split(' ')]) {
+      const locale = region ? `${language}-${region}` : language;
+      for (const currency of ['EUR', 'USD'])
+        assert.ok(
+          formatPrice(1234n, locale, currency).includes(localizedDecimalText('12.34', locale, currency)),
+          `${currency} in ${locale}`,
+        );
+    }
 });
 
 test('percentage text a field showed means the exact fraction behind it; any other text is the typed number', () => {

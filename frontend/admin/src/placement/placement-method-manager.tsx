@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } fro
 import { DecimalField } from '../components/DecimalField.tsx';
 import { availablePlacementMethods, type PlacementMethodCatalog } from '../islands/selected-method-choices.ts';
 import Dialog from '../methods/method-dialog.tsx';
-import { currencyPrefix, formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
+import { formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import {
   createPlacementMethodManagerState,
@@ -581,9 +581,8 @@ export default function PlacementMethodManager({
                     {translateUi('editor:placementMethodManager.fixedPriceDetails', { methodName: activeMethod.name })}
                   </s-paragraph>
                   <DecimalField
-                    kind="price"
+                    currency={currency}
                     label={translateUi('editor:placementMethodManager.pricePerPlacementPerGarment')}
-                    prefix={currencyPrefix(currency)}
                     value={activeMethod.amount}
                     error={managerErrorMessage(errors[activeMethod.id] ?? null, translateUi)}
                     details={translateUi('editor:placementMethodManager.freePriceDetails')}
@@ -614,12 +613,11 @@ export default function PlacementMethodManager({
                         {stateReason && <s-text color="subdued">{priceStateMessage(stateReason, translateUi)}</s-text>}
                       </div>
                       <DecimalField
-                        kind="price"
+                        currency={currency}
                         label={translateUi('editor:placementMethodManager.priceForSize', {
                           sizeName: size.name || translateUi('editor:placementMethodManager.sizeFallback'),
                         })}
                         labelAccessibilityVisibility="exclusive"
-                        prefix={currencyPrefix(currency)}
                         value={value}
                         placeholder={translateUi('editor:placementMethodManager.notOffered')}
                         error={error}

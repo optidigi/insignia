@@ -1,7 +1,7 @@
 /** The decoration methods offered at one placement, with their prices. */
 import type { EditorMethod } from '@insignia/contracts';
 import { DecimalField } from '../components/DecimalField.tsx';
-import { currencyPrefix, formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
+import { formatPrice, parsePrice } from '../methods/method-workflow-prices.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { type EditorPlacement, type PlacementProduct, placementSetupIssue } from './placement-workflow-model.mts';
 
@@ -190,12 +190,11 @@ export default function PlacementMethodSettings({
                           <span>{size.name || translateUi('editor:placementWorkflowPreview.unnamedSize')}</span>
                           {/* Polaris money and number fields are number inputs, which discard a typed comma. */}
                           <DecimalField
-                            kind="price"
+                            currency={currency}
                             label={translateUi('editor:placementWorkflowPreview.priceForSize', {
                               sizeName: size.name || translateUi('editor:placementWorkflowPreview.unnamedSize'),
                             })}
                             labelAccessibilityVisibility="exclusive"
-                            prefix={currencyPrefix(currency)}
                             value={size.prices[method.id] ?? ''}
                             placeholder={translateUi('editor:placementWorkflowPreview.notOffered')}
                             error={fieldError(`sizes.${size.id}.prices.${method.id}`)}
