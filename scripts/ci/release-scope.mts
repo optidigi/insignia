@@ -10,7 +10,7 @@ const releasePath = [
   /^deployment\//,
   /^scripts\/(?:worker|runtime|release|ci|operations)\//,
   /(?:^|\/)(?:Dockerfile|Containerfile)[^/]*$/,
-  /^\.github\/workflows\//,
+  /^\.github\/(?:workflows|actions)\//,
   /(?:^|\/)package\.json$/,
   /^(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version)$/,
   /^apps\/web\/test\/admin\/selected-publication-stress-browser\.test\.mts$/,

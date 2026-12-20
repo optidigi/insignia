@@ -17,6 +17,7 @@ test('release-path changes select packaging and images on pull requests', () => 
     'scripts/operations/heartbeat-snapshot.mts',
     'apps/site/Dockerfile',
     '.github/workflows/ci.yml',
+    '.github/actions/restore-workspace/action.yml',
     'apps/web/package.json',
     'pnpm-lock.yaml',
     '.node-version',
