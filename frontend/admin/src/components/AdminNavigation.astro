@@ -1,6 +1,9 @@
 ---
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
-interface Props { locale?: string | null }
+
+interface Props {
+  locale?: string | null;
+}
 const { t } = createAdminTranslator(Astro.props.locale);
 ---
 <!-- App Bridge renders these destinations in Shopify's sidebar/mobile menu. -->

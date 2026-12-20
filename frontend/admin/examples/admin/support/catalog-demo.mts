@@ -1,8 +1,12 @@
 /** Stateful local catalog fixtures. No provider connection, publication or production writes. */
+
+import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { type MerchantDraft, MerchantDraftSchema } from '@insignia/contracts';
-import { createHash } from 'node:crypto';
-const sha256CanonicalJson = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+const sha256CanonicalJson = (value: unknown): string =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
 import { formatMinor, validateLeanConfig } from '@insignia/domain';
 import { type GeometryV1, validateGeometryBridge } from '@insignia/ui-visualizer/geometry';
 import type { CatalogProduct, CommandOutcome, ConfigView } from '../../../src/shared/admin-view.js';

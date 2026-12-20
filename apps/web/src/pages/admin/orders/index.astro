@@ -1,9 +1,8 @@
 ---
 import OrdersOverview from '../../../../../../frontend/admin/src/islands/OrdersOverview';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
-import { adminPageHeaders } from '../../../server/admin/page-headers';
-
 import { monthlyBillingEnabled } from '../../../server/admin/monthly-billing';
+import { adminPageHeaders } from '../../../server/admin/page-headers';
 
 const apiKey = adminPageHeaders(Astro.url, Astro.response.headers, 'storage');
 if (!apiKey) return Astro.rewrite('/admin/unavailable');

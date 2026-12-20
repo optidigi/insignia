@@ -13,9 +13,18 @@ const photos = (color: string) => ({
   back: `https://photos.test/${color}-back.png`,
 });
 const config = configSchema.parse({
-  id: 'artwork-preview-fixture', name: 'Artwork preview fixture', description: 'Artwork preview fixture.',
-  storeName: 'Fixture store', productName: 'Fixture product', productDescription: 'Artwork preview fixture.',
-  basePrice: 1000, currency: 'EUR', locale: 'en-GB', preview: 'photo', maxQuantity: 99, artworkLater: true,
+  id: 'artwork-preview-fixture',
+  name: 'Artwork preview fixture',
+  description: 'Artwork preview fixture.',
+  storeName: 'Fixture store',
+  productName: 'Fixture product',
+  productDescription: 'Artwork preview fixture.',
+  basePrice: 1000,
+  currency: 'EUR',
+  locale: 'en-GB',
+  preview: 'photo',
+  maxQuantity: 99,
+  artworkLater: true,
   sizes: [{ id: 'small', label: 'Small' }],
   colors: [
     { id: 'white', name: 'White', hex: '#ffffff', availableSizeIds: ['small'], images: photos('white') },
@@ -26,9 +35,17 @@ const config = configSchema.parse({
     { id: 'back', label: 'Back', illustration: 'back' },
   ],
   positions: ['front', 'back'].map((view) => ({
-    id: view, name: view === 'front' ? 'Front print' : 'Back print', view, x: 50, y: 45, width: 20,
+    id: view,
+    name: view === 'front' ? 'Front print' : 'Back print',
+    view,
+    x: 50,
+    y: 45,
+    width: 20,
     ...(view === 'front' && { movementArea: { x: 50, y: 45, width: 40, height: 40 } }),
-    price: 100, dimensions: [10], sizePrices: [100], methodIds: ['screen'],
+    price: 100,
+    dimensions: [10],
+    sizePrices: [100],
+    methodIds: ['screen'],
   })),
   methods: [{ id: 'screen', label: 'Screen printing', surcharge: 0 }],
 });
@@ -36,7 +53,10 @@ const config = configSchema.parse({
 const search = new URLSearchParams(location.search);
 const expiresInMs = Number(search.get('expiresInMs') ?? 0);
 const artwork = (id: string): Artwork => ({
-  id, name: `${id}.svg`, width: 10, height: 10,
+  id,
+  name: `${id}.svg`,
+  width: 10,
+  height: 10,
   url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill='red' d='M0 0h10v10H0z'/%3E%3C/svg%3E",
   ...(expiresInMs && { previewExpiresAt: new Date(Date.now() + expiresInMs).toISOString() }),
 });
@@ -74,9 +94,15 @@ const root = document.getElementById('root') as HTMLElement;
 fixture.show = ({ suspended = false, isOpen = true }) =>
   render(
     <Designer
-      config={config} ports={ports} isOpen={isOpen} suspended={suspended} onOpenChange={() => undefined}
+      config={config}
+      ports={ports}
+      isOpen={isOpen}
+      suspended={suspended}
+      onOpenChange={() => undefined}
       onPreviewFailure={(url) => fixture.failures.push(url)}
-      initialPrints={initialPrints} initialArtworks={initialArtworks} locale="en-GB"
+      initialPrints={initialPrints}
+      initialArtworks={initialArtworks}
+      locale="en-GB"
     />,
     root,
   );

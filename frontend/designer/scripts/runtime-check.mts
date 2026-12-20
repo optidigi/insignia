@@ -373,7 +373,9 @@ test('the per-visitor session limit fails the upload with its own reason and the
     fileName: 'new.png',
   });
   // The owner's upload quota is a different limit, with its own reason and wait (#337).
-  const quota = (await failWith(Object.assign(new Error('quota'), { status: 429, code: 'RATE_LIMITED', retryAfter: 60 }))) as {
+  const quota = (await failWith(
+    Object.assign(new Error('quota'), { status: 429, code: 'RATE_LIMITED', retryAfter: 60 }),
+  )) as {
     reason?: string;
     retryAfterSeconds?: number;
   };
@@ -690,7 +692,7 @@ test('real quote preparation preserves the draft, issues no cart effect, and fin
   assert.equal(state.commit.kind, 'idle');
   assert.equal(state.open, true);
   assert.deepEqual(state.prints, before);
-  state = designerReducer(state, {type:'step-selected',step:2});
+  state = designerReducer(state, { type: 'step-selected', step: 2 });
   await runtime.commit();
   assert.equal(cartWrites, 1);
   assert.equal(requests[0]?.idempotencyKey, requests[1]?.idempotencyKey);
@@ -699,51 +701,92 @@ test('real quote preparation preserves the draft, issues no cart effect, and fin
 });
 
 test('quantity-step preparation is reused on Review and changed intent cancels stale preparation', async () => {
-  let state = designerReducer(ready(), {type:'step-selected',step:1});
-  const pending: {request:CartRequest; finish:()=>void}[] = [];
-  const runtime = createDesignerRuntime({
-    artwork:{upload:async()=>{throw Error('unused');}},
-    cart:{commit:async()=>{throw Error('no purchase during preparation');}},
-    review:{prepare:request=>new Promise<void>(finish=>pending.push({request,finish}))},
-  },()=>state,event=>{state=designerReducer(state,event);});
-  const first=runtime.commit(true);
-  assert.equal(state.commit.kind,'preparing');
-  assert.equal(state.step,1);
-  assert.equal(runtime.reviewIntentId,pending[0]?.request.idempotencyKey);
-  state=designerReducer(state,{type:'quantity-entered',color:'white',size:'s',value:3});
-  assert.equal(runtime.reviewIntentId,undefined,'retired intent cannot own partial review data');
+  let state = designerReducer(ready(), { type: 'step-selected', step: 1 });
+  const pending: { request: CartRequest; finish: () => void }[] = [];
+  const runtime = createDesignerRuntime(
+    {
+      artwork: {
+        upload: async () => {
+          throw Error('unused');
+        },
+      },
+      cart: {
+        commit: async () => {
+          throw Error('no purchase during preparation');
+        },
+      },
+      review: { prepare: (request) => new Promise<void>((finish) => pending.push({ request, finish })) },
+    },
+    () => state,
+    (event) => {
+      state = designerReducer(state, event);
+    },
+  );
+  const first = runtime.commit(true);
+  assert.equal(state.commit.kind, 'preparing');
+  assert.equal(state.step, 1);
+  assert.equal(runtime.reviewIntentId, pending[0]?.request.idempotencyKey);
+  state = designerReducer(state, { type: 'quantity-entered', color: 'white', size: 's', value: 3 });
+  assert.equal(runtime.reviewIntentId, undefined, 'retired intent cannot own partial review data');
   runtime.cancelPreparation();
-  assert.equal(pending[0]?.request.signal.aborted,true);
-  const second=runtime.commit(true);
-  assert.equal(pending[1]?.request.design.quantities['white:s'],3);
-  pending[0]?.finish(); await first;
-  assert.equal(runtime.prepared,false,'late old result cannot qualify new quantities');
-  pending[1]?.finish(); await second;
-  assert.equal(runtime.prepared,true);
-  state=designerReducer(state,{type:'step-selected',step:2});
+  assert.equal(pending[0]?.request.signal.aborted, true);
+  const second = runtime.commit(true);
+  assert.equal(pending[1]?.request.design.quantities['white:s'], 3);
+  pending[0]?.finish();
+  await first;
+  assert.equal(runtime.prepared, false, 'late old result cannot qualify new quantities');
+  pending[1]?.finish();
+  await second;
+  assert.equal(runtime.prepared, true);
+  state = designerReducer(state, { type: 'step-selected', step: 2 });
   await runtime.commit(true);
-  assert.equal(pending.length,2,'entering Review reuses the settled quantity-step quote');
+  assert.equal(pending.length, 2, 'entering Review reuses the settled quantity-step quote');
 });
 
 test('returning to an older intent after replacing its review prepares a matching attempt again', async () => {
-  let state=designerReducer(ready(),{type:'step-selected',step:1});
-  const requests:CartRequest[]=[];
-  const releases:(()=>void)[]=[];
-  const runtime=createDesignerRuntime({artwork:{upload:async()=>{throw Error('unused');}},cart:{commit:async()=>{throw Error('no cart write');}},review:{prepare:request=>{
-    requests.push(request);return new Promise<void>(resolve=>releases.push(resolve));
-  }}},()=>state,event=>{state=designerReducer(state,event);});
-  const first=runtime.commit(true);releases[0]?.();await first;
-  assert.equal(runtime.prepared,true);
-  state=designerReducer(state,{type:'quantity-entered',color:'white',size:'s',value:3});
-  const second=runtime.commit(true);
-  state=designerReducer(state,{type:'quantity-entered',color:'white',size:'s',value:2});
+  let state = designerReducer(ready(), { type: 'step-selected', step: 1 });
+  const requests: CartRequest[] = [];
+  const releases: (() => void)[] = [];
+  const runtime = createDesignerRuntime(
+    {
+      artwork: {
+        upload: async () => {
+          throw Error('unused');
+        },
+      },
+      cart: {
+        commit: async () => {
+          throw Error('no cart write');
+        },
+      },
+      review: {
+        prepare: (request) => {
+          requests.push(request);
+          return new Promise<void>((resolve) => releases.push(resolve));
+        },
+      },
+    },
+    () => state,
+    (event) => {
+      state = designerReducer(state, event);
+    },
+  );
+  const first = runtime.commit(true);
+  releases[0]?.();
+  await first;
+  assert.equal(runtime.prepared, true);
+  state = designerReducer(state, { type: 'quantity-entered', color: 'white', size: 's', value: 3 });
+  const second = runtime.commit(true);
+  state = designerReducer(state, { type: 'quantity-entered', color: 'white', size: 's', value: 2 });
   runtime.cancelPreparation();
-  assert.equal(runtime.prepared,false,'the previous displayed proposal no longer owns the current attempt');
-  const third=runtime.commit(true);
-  releases[1]?.();releases[2]?.();await Promise.all([second,third]);
-  assert.equal(requests.length,3);
-  assert.notEqual(requests[0]?.idempotencyKey,requests[2]?.idempotencyKey);
-  assert.equal(runtime.prepared,true);
+  assert.equal(runtime.prepared, false, 'the previous displayed proposal no longer owns the current attempt');
+  const third = runtime.commit(true);
+  releases[1]?.();
+  releases[2]?.();
+  await Promise.all([second, third]);
+  assert.equal(requests.length, 3);
+  assert.notEqual(requests[0]?.idempotencyKey, requests[2]?.idempotencyKey);
+  assert.equal(runtime.prepared, true);
 });
 
 test('restored cart review can reauthorize unchanged choices without inventing dirty production edits', async () => {
@@ -927,9 +970,22 @@ test('changing only a production choice after failure creates a distinct attempt
   initial.rules = { ...initial.rules, productionOptions: [{ id: 'packing', valueIds: ['plain', 'gift'] }] };
   initial.productionChoices = { packing: 'plain' };
   const requests: CartRequest[] = [];
-  const h = harness({ artwork: { upload: async () => { throw Error('unused'); } }, cart: {
-    commit: async (request) => { requests.push(request); throw Error('application failed'); },
-  } }, initial);
+  const h = harness(
+    {
+      artwork: {
+        upload: async () => {
+          throw Error('unused');
+        },
+      },
+      cart: {
+        commit: async (request) => {
+          requests.push(request);
+          throw Error('application failed');
+        },
+      },
+    },
+    initial,
+  );
   await h.runtime.commit();
   h.dispatch({ type: 'production-option-selected', optionId: 'packing', valueId: 'gift' });
   await h.runtime.commit();
@@ -943,16 +999,39 @@ test('preview renewal updates media without changing intent or dialogs, and term
   let state = ready();
   const expiresAt = new Date(Date.now() + 1000).toISOString();
   state.artworks = state.artworks.map((artwork) => ({ ...artwork, previewExpiresAt: expiresAt }));
-  const prints = structuredClone(state.prints), quantities = structuredClone(state.quantities);
-  const ports: DesignerPorts = { artwork: {
-    upload: async () => { throw Error('unused'); },
-    renew: async (artwork) => ({ ...artwork, url: '/renewed.png', previewExpiresAt: new Date(Date.now() + 60000).toISOString() }),
-  }, cart: { commit: async () => { throw Error('unused'); } } };
-  const runtime = createDesignerRuntime(ports, () => state, (event) => { state = designerReducer(state, event); });
+  const prints = structuredClone(state.prints),
+    quantities = structuredClone(state.quantities);
+  const ports: DesignerPorts = {
+    artwork: {
+      upload: async () => {
+        throw Error('unused');
+      },
+      renew: async (artwork) => ({
+        ...artwork,
+        url: '/renewed.png',
+        previewExpiresAt: new Date(Date.now() + 60000).toISOString(),
+      }),
+    },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
+  };
+  const runtime = createDesignerRuntime(
+    ports,
+    () => state,
+    (event) => {
+      state = designerReducer(state, event);
+    },
+  );
   await runtime.renew(state.artworks[0]!);
   assert.equal(state.artworks[0]?.url, '/renewed.png');
-  assert.deepEqual(state.prints, prints); assert.deepEqual(state.quantities, quantities);
-  ports.artwork.renew = async () => { throw Object.assign(Error('gone'), { status: 410 }); };
+  assert.deepEqual(state.prints, prints);
+  assert.deepEqual(state.quantities, quantities);
+  ports.artwork.renew = async () => {
+    throw Object.assign(Error('gone'), { status: 410 });
+  };
   await runtime.renew(state.artworks[0]!);
   assert.equal(state.artworks.length, 0);
   assert.deepEqual(state.prints, prints);
@@ -961,22 +1040,49 @@ test('preview renewal updates media without changing intent or dialogs, and term
 /** One expired artwork preview whose renewals answer from a list: an error status, a network failure, or a fresh URL. */
 function expiredPreview(answers: ('network' | 'fresh' | { status: number; retryAfter?: number })[]) {
   let state = ready();
-  state.artworks = state.artworks.map((artwork) => ({ ...artwork, previewExpiresAt: new Date(Date.now() - 1).toISOString() }));
+  state.artworks = state.artworks.map((artwork) => ({
+    ...artwork,
+    previewExpiresAt: new Date(Date.now() - 1).toISOString(),
+  }));
   const requests: UploadRequest[] = [];
-  const dispatch = (event: DesignerEvent) => { state = designerReducer(state, event); };
-  const runtime = createDesignerRuntime({ artwork: {
-    upload: async () => { throw Error('unused'); },
-    renew: async (artwork, request) => {
-      requests.push(request);
-      const answer = answers[requests.length - 1] ?? 'network';
-      if (answer === 'network') throw TypeError('Failed to fetch');
-      if (answer !== 'fresh') throw Object.assign(Error('refused'), answer);
-      return { ...artwork, url: '/renewed.png', previewExpiresAt: new Date(Date.now() + 300_000).toISOString() };
+  const dispatch = (event: DesignerEvent) => {
+    state = designerReducer(state, event);
+  };
+  const runtime = createDesignerRuntime(
+    {
+      artwork: {
+        upload: async () => {
+          throw Error('unused');
+        },
+        renew: async (artwork, request) => {
+          requests.push(request);
+          const answer = answers[requests.length - 1] ?? 'network';
+          if (answer === 'network') throw TypeError('Failed to fetch');
+          if (answer !== 'fresh') throw Object.assign(Error('refused'), answer);
+          return { ...artwork, url: '/renewed.png', previewExpiresAt: new Date(Date.now() + 300_000).toISOString() };
+        },
+      },
+      cart: {
+        commit: async () => {
+          throw Error('unused');
+        },
+      },
     },
-  }, cart: { commit: async () => { throw Error('unused'); } } }, () => state, dispatch);
-  return { runtime, requests, dispatch, get artwork() { return state.artworks[0]; } };
+    () => state,
+    dispatch,
+  );
+  return {
+    runtime,
+    requests,
+    dispatch,
+    get artwork() {
+      return state.artworks[0];
+    },
+  };
 }
-const settle = async () => { for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
+const settle = async () => {
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+};
 
 test('an expired preview returns by itself after a transient renewal failure, with a bounded number of requests', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-18T12:00:00Z') });
@@ -997,7 +1103,10 @@ test('an expired preview returns by itself after a transient renewal failure, wi
 
   const offline = expiredPreview([]);
   const abandoned = offline.runtime.renew(offline.artwork!);
-  for (let minute = 0; minute < 30; minute++) { await settle(); t.mock.timers.tick(60_000); }
+  for (let minute = 0; minute < 30; minute++) {
+    await settle();
+    t.mock.timers.tick(60_000);
+  }
   assert.equal(await abandoned, false);
   assert.equal(offline.requests.length, 4);
   assert.equal(offline.artwork?.url, '', 'the artwork itself is kept');
@@ -1005,7 +1114,12 @@ test('an expired preview returns by itself after a transient renewal failure, wi
 
 test('a preview renewal stops at a final refusal, a long rate limit, a replaced preview and a closed Designer', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-18T12:00:00Z') });
-  const elapse = async () => { for (let minute = 0; minute < 5; minute++) { await settle(); t.mock.timers.tick(60_000); } };
+  const elapse = async () => {
+    for (let minute = 0; minute < 5; minute++) {
+      await settle();
+      t.mock.timers.tick(60_000);
+    }
+  };
   for (const status of [403, 404, 410]) {
     const gone = expiredPreview(['network', { status }, 'fresh']);
     const renewed = gone.runtime.renew(gone.artwork!);
@@ -1023,8 +1137,16 @@ test('a preview renewal stops at a final refusal, a long rate limit, a replaced 
   const replaced = expiredPreview(['network', 'fresh']);
   const superseded = replaced.runtime.renew(replaced.artwork!);
   await settle();
-  const current = { ...replaced.artwork!, url: '/picked-again.png', previewExpiresAt: new Date(Date.now() + 300_000).toISOString() };
-  replaced.dispatch({ type: 'artwork-preview-refreshed', artwork: current, expectedExpiry: replaced.artwork!.previewExpiresAt });
+  const current = {
+    ...replaced.artwork!,
+    url: '/picked-again.png',
+    previewExpiresAt: new Date(Date.now() + 300_000).toISOString(),
+  };
+  replaced.dispatch({
+    type: 'artwork-preview-refreshed',
+    artwork: current,
+    expectedExpiry: replaced.artwork!.previewExpiresAt,
+  });
   await elapse();
   assert.equal(await superseded, false);
   assert.equal(replaced.requests.length, 1);
@@ -1039,9 +1161,19 @@ test('a preview renewal stops at a final refusal, a long rate limit, a replaced 
   assert.equal(closed.requests.length, 1);
 });
 
- test('required quote review is not edited content and same-design editing never discards a draft', () => {
+test('required quote review is not edited content and same-design editing never discards a draft', () => {
   let state = ready();
-  state = { ...state, editing: 'saved', requiresCartReview: true, baseline: { id: 'saved', prints: structuredClone(state.prints), quantities: structuredClone(state.quantities), variants: [] } };
+  state = {
+    ...state,
+    editing: 'saved',
+    requiresCartReview: true,
+    baseline: {
+      id: 'saved',
+      prints: structuredClone(state.prints),
+      quantities: structuredClone(state.quantities),
+      variants: [],
+    },
+  };
   assert.equal(hasDraftChanges(state), false);
   assert.equal(hasUnappliedDraft(state), true);
   assert.equal(productDesignEditRequiresConfirmation(state, 'other'), false);
@@ -1054,7 +1186,19 @@ test('a preview renewal stops at a final refusal, a long rate limit, a replaced 
 test('upload progress keeps selected intent unchanged and cancelled progress cannot revive an upload', async () => {
   const deferred = delayed();
   let request: UploadRequest | undefined;
-  const app = harness({ artwork: { upload: async (_file, next) => { request = next; return deferred.promise; } }, cart: { commit: async () => { throw Error('unused'); } } });
+  const app = harness({
+    artwork: {
+      upload: async (_file, next) => {
+        request = next;
+        return deferred.promise;
+      },
+    },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
+  });
   app.dispatch({ type: 'step-selected', step: 0 });
   app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
   const before = structuredClone(app.state.prints);
@@ -1079,16 +1223,29 @@ for (const [phase, status, reason] of [
   ['processing', 503, 'processing-failed'],
   ['processing', 422, 'inspection-rejected'],
   ['processing', 410, 'artwork-expired'],
-] as const) test(`real upload failure reports ${reason} without applying unverified artwork`, async () => {
-  const app = harness({ artwork: { upload: async (_file, request) => { request.onProgress?.(phase); throw Object.assign(Error('private provider detail'), { status }); } }, cart: { commit: async () => { throw Error('unused'); } } });
-  app.dispatch({ type: 'step-selected', step: 0 });
-  app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
-  const before = structuredClone(app.state.prints);
-  await app.runtime.upload(new File(['image'], 'failure.png', { type: 'image/png' }), 'front');
-  assert.equal(app.state.upload.kind === 'failed' && app.state.upload.reason, reason);
-  assert.deepEqual(app.state.prints, before);
-  assert.equal(app.state.modal.kind, 'artwork');
-});
+] as const)
+  test(`real upload failure reports ${reason} without applying unverified artwork`, async () => {
+    const app = harness({
+      artwork: {
+        upload: async (_file, request) => {
+          request.onProgress?.(phase);
+          throw Object.assign(Error('private provider detail'), { status });
+        },
+      },
+      cart: {
+        commit: async () => {
+          throw Error('unused');
+        },
+      },
+    });
+    app.dispatch({ type: 'step-selected', step: 0 });
+    app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
+    const before = structuredClone(app.state.prints);
+    await app.runtime.upload(new File(['image'], 'failure.png', { type: 'image/png' }), 'front');
+    assert.equal(app.state.upload.kind === 'failed' && app.state.upload.reason, reason);
+    assert.deepEqual(app.state.prints, before);
+    assert.equal(app.state.modal.kind, 'artwork');
+  });
 
 test('an upload rejected for its pixel size or decode memory reports its own reason only for that 422 (#445)', async () => {
   for (const [error, reason] of [
@@ -1100,7 +1257,19 @@ test('an upload rejected for its pixel size or decode memory reports its own rea
     [{ status: 503, reason: 'DIMENSIONS_TOO_LARGE' }, 'processing-failed'],
     [{ status: 503, reason: 'TOO_LARGE_TO_PROCESS' }, 'processing-failed'],
   ] as const) {
-    const app = harness({ artwork: { upload: async (_file, request) => { request.onProgress?.('processing'); throw Object.assign(Error('private provider detail'), error); } }, cart: { commit: async () => { throw Error('unused'); } } });
+    const app = harness({
+      artwork: {
+        upload: async (_file, request) => {
+          request.onProgress?.('processing');
+          throw Object.assign(Error('private provider detail'), error);
+        },
+      },
+      cart: {
+        commit: async () => {
+          throw Error('unused');
+        },
+      },
+    });
     app.dispatch({ type: 'step-selected', step: 0 });
     app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
     await app.runtime.upload(new File(['image'], 'huge.png', { type: 'image/png' }), 'front');
@@ -1111,9 +1280,25 @@ test('an upload rejected for its pixel size or decode memory reports its own rea
 
 test('restored unpurchased edits compare against accepted cart intent, and reverting removes only the dirty warning', () => {
   const original = ready();
-  const baseline = { id: 'restored', prints: structuredClone(original.prints), quantities: structuredClone(original.quantities), variants: [] };
-  let state = createDesignerState({ rules: original.rules, view: original.view, color: original.color, prints: original.prints, active: original.active, expanded: original.expanded, artworks: original.artworks, designerOpen: true, requiresCartReview: true,
-    initialDesign: { ...baseline, quantities: { 'white:s': 4 } }, initialBaseline: baseline });
+  const baseline = {
+    id: 'restored',
+    prints: structuredClone(original.prints),
+    quantities: structuredClone(original.quantities),
+    variants: [],
+  };
+  let state = createDesignerState({
+    rules: original.rules,
+    view: original.view,
+    color: original.color,
+    prints: original.prints,
+    active: original.active,
+    expanded: original.expanded,
+    artworks: original.artworks,
+    designerOpen: true,
+    requiresCartReview: true,
+    initialDesign: { ...baseline, quantities: { 'white:s': 4 } },
+    initialBaseline: baseline,
+  });
   assert.equal(hasDraftChanges(state), true);
   assert.equal(productDesignEditRequiresConfirmation(state, 'other'), true);
   state = designerReducer(state, { type: 'quantity-entered', color: 'white', size: 's', value: 2 });
@@ -1123,34 +1308,80 @@ test('restored unpurchased edits compare against accepted cart intent, and rever
 });
 
 test('terminal decline retires only the failed attempt; unchanged intent needs fresh preparation and separate consent', async () => {
-  const requests: CartRequest[] = []; const preparations: CartRequest[] = [];
-  const h = harness({artwork:{upload:async()=>{throw Error('unused')}},review:{prepare:async request=>{preparations.push(request)}},cart:{commit:async request=>{requests.push(request);throw Object.assign(Error('declined'),{acceptanceOutcome:'declined'});}}});
-  await h.runtime.commit(true); await h.runtime.commit();
+  const requests: CartRequest[] = [];
+  const preparations: CartRequest[] = [];
+  const h = harness({
+    artwork: {
+      upload: async () => {
+        throw Error('unused');
+      },
+    },
+    review: {
+      prepare: async (request) => {
+        preparations.push(request);
+      },
+    },
+    cart: {
+      commit: async (request) => {
+        requests.push(request);
+        throw Object.assign(Error('declined'), { acceptanceOutcome: 'declined' });
+      },
+    },
+  });
+  await h.runtime.commit(true);
+  await h.runtime.commit();
   const artworks = structuredClone(h.state.artworks);
   await h.runtime.commit(true);
-  assert.equal(preparations.length,2);
-  assert.notEqual(preparations[1]?.idempotencyKey,requests[0]?.idempotencyKey);
-  assert.equal(requests.length,1);
-  assert.deepEqual(h.state.artworks,artworks);
+  assert.equal(preparations.length, 2);
+  assert.notEqual(preparations[1]?.idempotencyKey, requests[0]?.idempotencyKey);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(h.state.artworks, artworks);
   await h.runtime.commit();
-  assert.equal(requests[1]?.idempotencyKey,preparations[1]?.idempotencyKey);
+  assert.equal(requests[1]?.idempotencyKey, preparations[1]?.idempotencyKey);
 });
 
 test('a definite cart refusal shows its own message and lets Review prepare again', async () => {
   const preparations: CartRequest[] = [];
-  let refusal: Record<string, unknown> = {cartRejected:true,stock:true,detail:'Only 2 left.'};
-  const h = harness({artwork:{upload:async()=>{throw Error('unused')}},review:{prepare:async request=>{preparations.push(request)}},cart:{commit:async()=>{throw Object.assign(Error('refused'),refusal);}}});
-  await h.runtime.commit(true); await h.runtime.commit();
-  assert.deepEqual(h.state.commit, { kind: 'failed', cause: 'cart-rejected-stock', preparation: false, detail: 'Only 2 left.' });
+  let refusal: Record<string, unknown> = { cartRejected: true, stock: true, detail: 'Only 2 left.' };
+  const h = harness({
+    artwork: {
+      upload: async () => {
+        throw Error('unused');
+      },
+    },
+    review: {
+      prepare: async (request) => {
+        preparations.push(request);
+      },
+    },
+    cart: {
+      commit: async () => {
+        throw Object.assign(Error('refused'), refusal);
+      },
+    },
+  });
+  await h.runtime.commit(true);
+  await h.runtime.commit();
+  assert.deepEqual(h.state.commit, {
+    kind: 'failed',
+    cause: 'cart-rejected-stock',
+    preparation: false,
+    detail: 'Only 2 left.',
+  });
   // A refusal that is not about stock keeps neutral wording (NB3).
-  refusal = {cartRejected:true,stock:false};
+  refusal = { cartRejected: true, stock: false };
   await h.runtime.commit();
   assert.deepEqual(h.state.commit, { kind: 'failed', cause: 'cart-rejected', preparation: false });
   // An undone add never shows Shopify's words, even if a detail travels with it.
-  refusal = {cartRejected:true,stock:true,undone:'stock',detail:'Only 50 items were added to your cart due to availability.'};
+  refusal = {
+    cartRejected: true,
+    stock: true,
+    undone: 'stock',
+    detail: 'Only 50 items were added to your cart due to availability.',
+  };
   await h.runtime.commit();
   assert.deepEqual(h.state.commit, { kind: 'failed', cause: 'cart-undone-stock', preparation: false });
-  refusal = {cartRejected:true,stock:false,undone:'unconfirmed'};
+  refusal = { cartRejected: true, stock: false, undone: 'unconfirmed' };
   await h.runtime.commit();
   assert.deepEqual(h.state.commit, { kind: 'failed', cause: 'cart-unconfirmed', preparation: false });
   await h.runtime.commit(true);
@@ -1160,19 +1391,41 @@ test('a definite cart refusal shows its own message and lets Review prepare agai
 test('late declined response from a canceled commit cannot retire the resumed attempt', async () => {
   let reject!: (error: Error) => void;
   const requests: CartRequest[] = [];
-  const h = harness({artwork:{upload:async()=>{throw Error('unused')}},cart:{commit:async request=>{requests.push(request); if(requests.length===1) return new Promise((_resolve,no)=>{reject=no}); throw Error('unknown');}}});
-  const first = h.runtime.commit(); h.runtime.cancel();
+  const h = harness({
+    artwork: {
+      upload: async () => {
+        throw Error('unused');
+      },
+    },
+    cart: {
+      commit: async (request) => {
+        requests.push(request);
+        if (requests.length === 1)
+          return new Promise((_resolve, no) => {
+            reject = no;
+          });
+        throw Error('unknown');
+      },
+    },
+  });
+  const first = h.runtime.commit();
+  h.runtime.cancel();
   await h.runtime.commit();
-  reject(Object.assign(Error('late decline'),{acceptanceOutcome:'declined'})); await first;
+  reject(Object.assign(Error('late decline'), { acceptanceOutcome: 'declined' }));
+  await first;
   await h.runtime.commit();
-  assert.equal(requests[0]?.idempotencyKey,requests[1]?.idempotencyKey);
-  assert.equal(requests[1]?.idempotencyKey,requests[2]?.idempotencyKey);
+  assert.equal(requests[0]?.idempotencyKey, requests[1]?.idempotencyKey);
+  assert.equal(requests[1]?.idempotencyKey, requests[2]?.idempotencyKey);
 });
 
 test('prepared readiness expires without retiring the original attempt identity', async () => {
   const now = Date.now();
   const originalNow = Date.now;
-  const app = harness({ artwork: { upload: async () => ({}) }, review: { prepare: async () => ({ expiresAt: new Date(now + 1000).toISOString() }) }, cart: { commit: async (request) => receipt(request) } });
+  const app = harness({
+    artwork: { upload: async () => ({}) },
+    review: { prepare: async () => ({ expiresAt: new Date(now + 1000).toISOString() }) },
+    cart: { commit: async (request) => receipt(request) },
+  });
   try {
     await app.runtime.commit(true);
     const identity = app.runtime.reviewIntentId;
@@ -1180,15 +1433,26 @@ test('prepared readiness expires without retiring the original attempt identity'
     Date.now = () => now + 1001;
     assert.equal(app.runtime.prepared, false);
     assert.equal(app.runtime.reviewIntentId, identity);
-  } finally { Date.now = originalNow; }
+  } finally {
+    Date.now = originalNow;
+  }
 });
 
 test('refreshed terms require a separate Add without reporting cart failure', async () => {
   let calls = 0;
-  const app = harness({ artwork: { upload: async () => ({}) }, cart: { commit: async (request) => {
-    if (++calls === 1) throw Object.assign(new Error('Review refreshed terms'), { reviewRequired: true, expiresAt: new Date(Date.now() + 60000).toISOString() });
-    return receipt(request);
-  } } });
+  const app = harness({
+    artwork: { upload: async () => ({}) },
+    cart: {
+      commit: async (request) => {
+        if (++calls === 1)
+          throw Object.assign(new Error('Review refreshed terms'), {
+            reviewRequired: true,
+            expiresAt: new Date(Date.now() + 60000).toISOString(),
+          });
+        return receipt(request);
+      },
+    },
+  });
   await app.runtime.commit();
   assert.equal(app.state.commit.kind, 'idle');
   assert.equal(app.state.completion, null);
@@ -1202,11 +1466,16 @@ test('refresh preparation is cancellable and its late result cannot clear newer 
   const held = delayed();
   const newer = delayed();
   const requests: CartRequest[] = [];
-  const app = harness({ artwork: { upload: async () => ({}) }, cart: { commit: async (request) => {
-    requests.push(request);
-    request.onPreparing?.();
-    return requests.length === 1 ? held.promise : newer.promise;
-  } } });
+  const app = harness({
+    artwork: { upload: async () => ({}) },
+    cart: {
+      commit: async (request) => {
+        requests.push(request);
+        request.onPreparing?.();
+        return requests.length === 1 ? held.promise : newer.promise;
+      },
+    },
+  });
   const first = app.runtime.commit();
   assert.equal(app.state.commit.kind, 'preparing');
   app.runtime.cancelPreparation();
@@ -1229,11 +1498,22 @@ test('an ambiguous dispatched attempt replays its identity after the presentatio
   const originalNow = Date.now;
   const requests: CartRequest[] = [];
   let preparations = 0;
-  const app = harness({ artwork: { upload: async () => ({}) }, review: { prepare: async () => { preparations++; return { expiresAt: new Date(now + 1000).toISOString() }; } }, cart: { commit: async (request) => {
-    requests.push(request);
-    if (requests.length === 1) throw Error('Unknown acceptance');
-    return receipt(request);
-  } } });
+  const app = harness({
+    artwork: { upload: async () => ({}) },
+    review: {
+      prepare: async () => {
+        preparations++;
+        return { expiresAt: new Date(now + 1000).toISOString() };
+      },
+    },
+    cart: {
+      commit: async (request) => {
+        requests.push(request);
+        if (requests.length === 1) throw Error('Unknown acceptance');
+        return receipt(request);
+      },
+    },
+  });
   try {
     await app.runtime.commit(true);
     await app.runtime.commit();
@@ -1244,16 +1524,24 @@ test('an ambiguous dispatched attempt replays its identity after the presentatio
     await app.runtime.commit();
     assert.equal(requests[1].idempotencyKey, requests[0].idempotencyKey);
     assert.equal(requests[1].design.id, requests[0].design.id);
-  } finally { Date.now = originalNow; }
+  } finally {
+    Date.now = originalNow;
+  }
 });
 
 test('preflight failure has no dispatched acceptance and loses expired readiness', async () => {
   const now = Date.now();
   const originalNow = Date.now;
-  const app = harness({ artwork: { upload: async () => ({}) }, review: { prepare: async () => ({ expiresAt: new Date(now + 1000).toISOString() }) }, cart: { commit: async (request) => {
-    request.onPreparing?.();
-    throw Error('Cart read unavailable');
-  } } });
+  const app = harness({
+    artwork: { upload: async () => ({}) },
+    review: { prepare: async () => ({ expiresAt: new Date(now + 1000).toISOString() }) },
+    cart: {
+      commit: async (request) => {
+        request.onPreparing?.();
+        throw Error('Cart read unavailable');
+      },
+    },
+  });
   try {
     await app.runtime.commit(true);
     await app.runtime.commit();
@@ -1261,60 +1549,117 @@ test('preflight failure has no dispatched acceptance and loses expired readiness
     assert.equal(app.state.commit.kind === 'failed' && app.state.commit.preparation, true);
     Date.now = () => now + 1001;
     assert.equal(app.runtime.prepared, false);
-  } finally { Date.now = originalNow; }
+  } finally {
+    Date.now = originalNow;
+  }
 });
-
 
 test('verified inline completion retains media expiry and renewal while rejecting editing and resubmission', async () => {
   const initial = ready();
-  initial.rules = { ...initial.rules, variantMatrix: [{ rowId: 'white', columnId: 's', variantId: '7', available: true }] };
-  const app = harness({ artwork: { upload: async () => ({}) }, cart: { commit: async request => ({ ...receipt(request), authority: 'shopify' }) } }, initial);
+  initial.rules = {
+    ...initial.rules,
+    variantMatrix: [{ rowId: 'white', columnId: 's', variantId: '7', available: true }],
+  };
+  const app = harness(
+    {
+      artwork: { upload: async () => ({}) },
+      cart: { commit: async (request) => ({ ...receipt(request), authority: 'shopify' }) },
+    },
+    initial,
+  );
   await app.runtime.commit();
   assert.equal(app.state.completion?.authority, 'shopify');
   const current = app.state.artworks[0]!;
-  const expired = designerReducer(app.state, { type: 'artwork-preview-expired', id: current.id, expectedExpiry: current.previewExpiresAt });
+  const expired = designerReducer(app.state, {
+    type: 'artwork-preview-expired',
+    id: current.id,
+    expectedExpiry: current.previewExpiresAt,
+  });
   assert.equal(expired.artworks[0]?.url, '', 'expired capability cannot stay presented while navigation is blocked');
   const fresh = { ...current, url: 'https://example.test/renewed.png', previewExpiresAt: '2099-02-01T00:00:00Z' };
-  const renewed = designerReducer(expired, { type: 'artwork-preview-refreshed', artwork: fresh, expectedExpiry: current.previewExpiresAt });
+  const renewed = designerReducer(expired, {
+    type: 'artwork-preview-refreshed',
+    artwork: fresh,
+    expectedExpiry: current.previewExpiresAt,
+  });
   assert.equal(renewed.artworks[0]?.url, fresh.url);
-  const unavailable = designerReducer(renewed, { type: 'artwork-unavailable', id: fresh.id, expectedExpiry: fresh.previewExpiresAt });
-  assert.equal(unavailable.artworks.some(artwork => artwork.id === fresh.id), false);
+  const unavailable = designerReducer(renewed, {
+    type: 'artwork-unavailable',
+    id: fresh.id,
+    expectedExpiry: fresh.previewExpiresAt,
+  });
+  assert.equal(
+    unavailable.artworks.some((artwork) => artwork.id === fresh.id),
+    false,
+  );
   assert.equal(unavailable.completion, app.state.completion, 'lifecycle changes preserve verified completion');
   assert.equal(designerReducer(unavailable, { type: 'step-selected', step: 0 }), unavailable);
   assert.equal(canCommitDesign(unavailable), false);
   const closed = designerReducer(unavailable, { type: 'close-requested' });
   assert.equal(closed.open, false);
   assert.equal(closed.modal.kind, 'closed');
-  assert.equal(closed.completion, null, 'closing retires the inline completion as the existing product-return action does');
+  assert.equal(
+    closed.completion,
+    null,
+    'closing retires the inline completion as the existing product-return action does',
+  );
 });
-
 
 test('a cart over the signed-set capacity fails preparation as a cart limit, not an unavailable quote (#335)', async () => {
   const limit = () => Object.assign(Error('Cart limit reached'), { code: 'CAPACITY_EXCEEDED' });
   const reviewing = harness({
     artwork: { upload: async () => ({}) },
-    review: { prepare: async () => { throw limit(); } },
-    cart: { commit: async () => { throw Error('no purchase during preparation'); } },
+    review: {
+      prepare: async () => {
+        throw limit();
+      },
+    },
+    cart: {
+      commit: async () => {
+        throw Error('no purchase during preparation');
+      },
+    },
   });
   await reviewing.runtime.commit(true);
   assert.deepEqual(reviewing.state.commit, { kind: 'failed', cause: 'capacity', preparation: true });
   const adding = harness({
     artwork: { upload: async () => ({}) },
-    cart: { commit: async request => { request.onPreparing?.(); throw limit(); } },
+    cart: {
+      commit: async (request) => {
+        request.onPreparing?.();
+        throw limit();
+      },
+    },
   });
   await adding.runtime.commit();
   assert.deepEqual(adding.state.commit, { kind: 'failed', cause: 'capacity', preparation: true });
   const lines = harness({
     artwork: { upload: async () => ({}) },
-    review: { prepare: async () => { throw Object.assign(limit(), { cartLines: true }); } },
-    cart: { commit: async () => { throw Error('unused'); } },
+    review: {
+      prepare: async () => {
+        throw Object.assign(limit(), { cartLines: true });
+      },
+    },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
   });
   await lines.runtime.commit(true);
   assert.deepEqual(lines.state.commit, { kind: 'failed', cause: 'cart-lines', preparation: true });
   const other = harness({
     artwork: { upload: async () => ({}) },
-    review: { prepare: async () => { throw Error('Quote unavailable'); } },
-    cart: { commit: async () => { throw Error('unused'); } },
+    review: {
+      prepare: async () => {
+        throw Error('Quote unavailable');
+      },
+    },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
   });
   await other.runtime.commit(true);
   assert.deepEqual(other.state.commit, { kind: 'failed', cause: 'unknown', preparation: true });
@@ -1322,26 +1667,48 @@ test('a cart over the signed-set capacity fails preparation as a cart limit, not
 
 test('a buyer error code becomes one failure cause, with a bounded wait only where the cause names one (#337)', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const failing = (fields: Record<string, unknown>) => () => Promise.reject(Object.assign(Error('Raw English server message'), fields));
+  const failing = (fields: Record<string, unknown>) => () =>
+    Promise.reject(Object.assign(Error('Raw English server message'), fields));
   const reviewing = harness({
     artwork: { upload: async () => ({}) },
     review: { prepare: failing({ status: 409, code: 'BUSY', retryAfter: 2 }) },
-    cart: { commit: async () => { throw Error('unused'); } },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
   });
   await reviewing.runtime.commit(true);
-  assert.deepEqual(reviewing.state.commit, { kind: 'failed', cause: 'busy', preparation: true, retryAfterSeconds: 2, waiting: true });
+  assert.deepEqual(reviewing.state.commit, {
+    kind: 'failed',
+    cause: 'busy',
+    preparation: true,
+    retryAfterSeconds: 2,
+    waiting: true,
+  });
   // #362 follow-up: the session limit at Add to cart, with no upload before it.
   const adding = harness({
     artwork: { upload: async () => ({}) },
     cart: { commit: failing({ status: 429, code: 'SESSION_RATE_LIMITED', retryAfter: 1500.4 }) },
   });
   await adding.runtime.commit();
-  assert.deepEqual(adding.state.commit, { kind: 'failed', cause: 'session-limited', preparation: false, retryAfterSeconds: 1501 });
+  assert.deepEqual(adding.state.commit, {
+    kind: 'failed',
+    cause: 'session-limited',
+    preparation: false,
+    retryAfterSeconds: 1501,
+  });
   // An unknown code is a generic failure; a wait beyond the one-hour window is capped.
   for (const [fields, expected] of [
     [{ code: 'NOT_A_BUYER_CODE' }, { kind: 'failed', cause: 'unknown', preparation: false }],
-    [{ code: 'RATE_LIMITED', retryAfter: 1e12 }, { kind: 'failed', cause: 'rate-limited', preparation: false, retryAfterSeconds: 3600, waiting: true }],
-    [{ code: 'CART_BUSY', retryAfter: -5 }, { kind: 'failed', cause: 'cart-busy', preparation: false }],
+    [
+      { code: 'RATE_LIMITED', retryAfter: 1e12 },
+      { kind: 'failed', cause: 'rate-limited', preparation: false, retryAfterSeconds: 3600, waiting: true },
+    ],
+    [
+      { code: 'CART_BUSY', retryAfter: -5 },
+      { kind: 'failed', cause: 'cart-busy', preparation: false },
+    ],
   ] as const) {
     const h = harness({ artwork: { upload: async () => ({}) }, cart: { commit: failing(fields) } });
     await h.runtime.commit();
@@ -1349,14 +1716,22 @@ test('a buyer error code becomes one failure cause, with a bounded wait only whe
   }
 });
 
-
 test('REVIEW_REQUIRED at Add to cart is a definite no-commit: Retry reviews again under a new key (#337)', async () => {
   const commits: CartRequest[] = [];
   const preparations: CartRequest[] = [];
   const h = harness({
     artwork: { upload: async () => ({}) },
-    review: { prepare: async (request) => { preparations.push(request); } },
-    cart: { commit: async (request) => { commits.push(request); throw Object.assign(Error('Review required'), { status: 409, code: 'REVIEW_REQUIRED' }); } },
+    review: {
+      prepare: async (request) => {
+        preparations.push(request);
+      },
+    },
+    cart: {
+      commit: async (request) => {
+        commits.push(request);
+        throw Object.assign(Error('Review required'), { status: 409, code: 'REVIEW_REQUIRED' });
+      },
+    },
   });
   await h.runtime.commit(true);
   await h.runtime.commit();
@@ -1364,7 +1739,11 @@ test('REVIEW_REQUIRED at Add to cart is a definite no-commit: Retry reviews agai
   assert.equal(commitFailureView(h.state.commit as never, 'en').action, 'retry-review');
   await h.runtime.commit(true);
   assert.equal(preparations.length, 2, 'Retry prepares the current terms again');
-  assert.notEqual(preparations[1]?.idempotencyKey, commits[0]?.idempotencyKey, 'the rejected acceptance key is retired');
+  assert.notEqual(
+    preparations[1]?.idempotencyKey,
+    commits[0]?.idempotencyKey,
+    'the rejected acceptance key is retired',
+  );
   assert.equal(commits.length, 1);
 });
 
@@ -1373,21 +1752,42 @@ test('Retry waits for Retry-After on BUSY and RATE_LIMITED; the runtime owns the
   let calls = 0;
   const h = harness({
     artwork: { upload: async () => ({}) },
-    cart: { commit: async () => { calls++; throw Object.assign(Error('Busy'), { status: 409, code: 'BUSY', retryAfter: 3 }); } },
+    cart: {
+      commit: async () => {
+        calls++;
+        throw Object.assign(Error('Busy'), { status: 409, code: 'BUSY', retryAfter: 3 });
+      },
+    },
   });
   await h.runtime.commit();
-  assert.deepEqual(h.state.commit, { kind: 'failed', cause: 'busy', preparation: false, retryAfterSeconds: 3, waiting: true });
+  assert.deepEqual(h.state.commit, {
+    kind: 'failed',
+    cause: 'busy',
+    preparation: false,
+    retryAfterSeconds: 3,
+    waiting: true,
+  });
   assert.equal(commitFailureView(h.state.commit as never, 'en').waiting, true);
   await h.runtime.commit();
   assert.equal(calls, 1, 'nothing is re-sent while the wait runs');
   t.mock.timers.tick(2999);
   assert.equal(h.state.commit.kind === 'failed' && 'waiting' in h.state.commit && h.state.commit.waiting, true);
   t.mock.timers.tick(1);
-  assert.deepEqual(h.state.commit, { kind: 'failed', cause: 'busy', preparation: false, retryAfterSeconds: 3, waiting: false });
+  assert.deepEqual(h.state.commit, {
+    kind: 'failed',
+    cause: 'busy',
+    preparation: false,
+    retryAfterSeconds: 3,
+    waiting: false,
+  });
   await h.runtime.commit();
   assert.equal(calls, 2, 'Add to cart repeats once the wait has passed');
   // Without Retry-After there is nothing to wait for.
-  assert.deepEqual(commitFailure({ code: 'RATE_LIMITED' }, true), { cause: 'rate-limited', preparation: true, waiting: false });
+  assert.deepEqual(commitFailure({ code: 'RATE_LIMITED' }, true), {
+    cause: 'rate-limited',
+    preparation: true,
+    waiting: false,
+  });
 });
 
 test('each failure cause routes its own primary action; the cart lock is never a review failure (#337)', () => {
@@ -1413,7 +1813,11 @@ test('an exhausted session quota names the session limit and offers only Close, 
     const reviewing = harness({
       artwork: { upload: async () => ({}) },
       review: { prepare: failing },
-      cart: { commit: async () => { throw Error('unused'); } },
+      cart: {
+        commit: async () => {
+          throw Error('unused');
+        },
+      },
     });
     await reviewing.runtime.commit(true);
     assert.deepEqual(reviewing.state.commit, { kind: 'failed', cause: 'session-quota', preparation: true });
@@ -1429,9 +1833,18 @@ test('an exhausted session quota names the session limit and offers only Close, 
     });
   // The reason is whitelisted for RATE_LIMITED only; without it the per-minute limit keeps Retry.
   for (const [fields, expected] of [
-    [{ status: 409, code: 'BUSY', reason: 'SESSION_QUOTA' }, { kind: 'failed', cause: 'busy', preparation: false, waiting: false }],
-    [{ status: 429, code: 'RATE_LIMITED', reason: 'OTHER' }, { kind: 'failed', cause: 'rate-limited', preparation: false, waiting: false }],
-    [{ status: 429, code: 'RATE_LIMITED' }, { kind: 'failed', cause: 'rate-limited', preparation: false, waiting: false }],
+    [
+      { status: 409, code: 'BUSY', reason: 'SESSION_QUOTA' },
+      { kind: 'failed', cause: 'busy', preparation: false, waiting: false },
+    ],
+    [
+      { status: 429, code: 'RATE_LIMITED', reason: 'OTHER' },
+      { kind: 'failed', cause: 'rate-limited', preparation: false, waiting: false },
+    ],
+    [
+      { status: 429, code: 'RATE_LIMITED' },
+      { kind: 'failed', cause: 'rate-limited', preparation: false, waiting: false },
+    ],
   ] as const) {
     const h = harness({
       artwork: { upload: async () => ({}) },
@@ -1448,17 +1861,21 @@ test('explicit preparation Retry recovers a transient preflight read before quot
   let cartReadAvailable = false;
   const app = harness({
     artwork: { upload: async () => ({}) },
-    review: { prepare: async request => {
-      preparations.push(request);
-      return { expiresAt: new Date(Date.now() + 60000).toISOString() };
-    } },
-    cart: { commit: async request => {
-      commits.push(request);
-      request.onPreparing?.();
-      if (!cartReadAvailable) throw Error('Transient preflight read');
-      request.onMutating?.();
-      return receipt(request);
-    } },
+    review: {
+      prepare: async (request) => {
+        preparations.push(request);
+        return { expiresAt: new Date(Date.now() + 60000).toISOString() };
+      },
+    },
+    cart: {
+      commit: async (request) => {
+        commits.push(request);
+        request.onPreparing?.();
+        if (!cartReadAvailable) throw Error('Transient preflight read');
+        request.onMutating?.();
+        return receipt(request);
+      },
+    },
   });
   await app.runtime.commit(true);
   await app.runtime.commit();
@@ -1496,7 +1913,11 @@ test('close confirmation keeps draft, cancels safely and resumes exact intent', 
 });
 
 test('a resumable draft opens behind the continue prompt as an unsaved new design (#347)', () => {
-  const draft = { id: 'draft', prints: [{ id: 'front', artworkId: 'logo', method: 'print', size: 0 }], quantities: { 'white:s': 3 } };
+  const draft = {
+    id: 'draft',
+    prints: [{ id: 'front', artworkId: 'logo', method: 'print', size: 0 }],
+    quantities: { 'white:s': 3 },
+  };
   const base = ready();
   const offered = createDesignerState({
     rules: base.rules,
@@ -1559,7 +1980,19 @@ test('empty clean design closes without asking for confirmation', () => {
 test('closing an active upload asks without aborting and can keep the same request running', async () => {
   const deferred = delayed();
   let request!: UploadRequest;
-  const app = harness({ artwork: { upload: async (_file, value) => { request = value; return deferred.promise; } }, cart: { commit: async () => { throw Error('unused'); } } });
+  const app = harness({
+    artwork: {
+      upload: async (_file, value) => {
+        request = value;
+        return deferred.promise;
+      },
+    },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
+  });
   app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
   const pending = app.runtime.upload(new File(['image'], 'pending.png', { type: 'image/png' }), 'front');
   app.dispatch({ type: 'upload-close-requested' });
@@ -1576,11 +2009,19 @@ test('closing an active upload asks without aborting and can keep the same reque
 test('upload success or failure while interruption confirmation is open settles to the real result', async () => {
   for (const outcome of ['success', 'failure'] as const) {
     const deferred = delayed();
-    const app = harness({ artwork: { upload: async () => deferred.promise }, cart: { commit: async () => { throw Error('unused'); } } });
+    const app = harness({
+      artwork: { upload: async () => deferred.promise },
+      cart: {
+        commit: async () => {
+          throw Error('unused');
+        },
+      },
+    });
     app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
     const pending = app.runtime.upload(new File(['image'], 'pending.png', { type: 'image/png' }), 'front');
     app.dispatch({ type: 'upload-close-requested' });
-    if (outcome === 'success') deferred.resolve({ id: 'accepted', name: 'pending.png', url: '/pending.png', width: 10, height: 10 });
+    if (outcome === 'success')
+      deferred.resolve({ id: 'accepted', name: 'pending.png', url: '/pending.png', width: 10, height: 10 });
     else deferred.reject(new Error('unavailable'));
     await pending;
     assert.equal(app.state.modal.kind, outcome === 'success' ? 'closed' : 'artwork');
@@ -1591,12 +2032,24 @@ test('upload success or failure while interruption confirmation is open settles 
 test('an upload finishing while closing the customizer keeps the close decision with the real result', async () => {
   for (const outcome of ['success', 'failure'] as const) {
     const deferred = delayed();
-    const app = harness({ artwork: { upload: async () => deferred.promise }, cart: { commit: async () => { throw Error('unused'); } } });
+    const app = harness({
+      artwork: { upload: async () => deferred.promise },
+      cart: {
+        commit: async () => {
+          throw Error('unused');
+        },
+      },
+    });
     app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
     const pending = app.runtime.upload(new File(['image'], 'pending.png', { type: 'image/png' }), 'front');
     app.dispatch({ type: 'close-requested' });
-    assert.deepEqual(app.state.modal, { kind: 'confirm-upload-cancel', positionId: 'front', destination: 'customizer' });
-    if (outcome === 'success') deferred.resolve({ id: 'accepted', name: 'pending.png', url: '/pending.png', width: 10, height: 10 });
+    assert.deepEqual(app.state.modal, {
+      kind: 'confirm-upload-cancel',
+      positionId: 'front',
+      destination: 'customizer',
+    });
+    if (outcome === 'success')
+      deferred.resolve({ id: 'accepted', name: 'pending.png', url: '/pending.png', width: 10, height: 10 });
     else deferred.reject(new Error('unavailable'));
     await pending;
     assert.equal(app.state.open, true);
@@ -1608,7 +2061,18 @@ test('an upload finishing while closing the customizer keeps the close decision 
 });
 
 test('closing the customizer from a rejected upload asks without carrying the stale upload error', async () => {
-  const app = harness({ artwork: { upload: async () => { throw Error('unused'); } }, cart: { commit: async () => { throw Error('unused'); } } });
+  const app = harness({
+    artwork: {
+      upload: async () => {
+        throw Error('unused');
+      },
+    },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
+  });
   app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
   await app.runtime.upload(new File(['%PDF'], 'doc.pdf', { type: 'application/pdf' }), 'front');
   assert.equal(app.state.upload.kind, 'failed');
@@ -1629,7 +2093,11 @@ test('three rejected uploads in a row leave the next valid upload able to finish
         return { id: 'logo-asset', name: file.name, url: '/logo.png', width: 10, height: 10 };
       },
     },
-    cart: { commit: async () => { throw Error('unused'); } },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
   });
   app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
   const rejected: string[] = [];
@@ -1650,7 +2118,9 @@ test('three rejected uploads in a row leave the next valid upload able to finish
   assert.equal(requests.length, 2, 'only server-checked files reach the upload port');
 });
 
-test('an artwork check that outlasts the client timeout ends with a retryable message and aborts the check', { timeout: 5000 }, async () => {
+test('an artwork check that outlasts the client timeout ends with a retryable message and aborts the check', {
+  timeout: 5000,
+}, async () => {
   let request!: UploadRequest;
   const app = harness(
     {
@@ -1660,11 +2130,17 @@ test('an artwork check that outlasts the client timeout ends with a retryable me
           value.onProgress?.('uploading');
           value.onProgress?.('processing');
           return new Promise((_resolve, reject) =>
-            value.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true }),
+            value.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+              once: true,
+            }),
           );
         },
       },
-      cart: { commit: async () => { throw Error('unused'); } },
+      cart: {
+        commit: async () => {
+          throw Error('unused');
+        },
+      },
     },
     ready(),
     { processingTimeoutMs: 20 },
@@ -1681,7 +2157,9 @@ test('an artwork check that outlasts the client timeout ends with a retryable me
   assert.equal(app.state.modal.kind, 'artwork');
 });
 
-test('the client check timeout covers only the checking phase and is cleared by a result', { timeout: 5000 }, async () => {
+test('the client check timeout covers only the checking phase and is cleared by a result', {
+  timeout: 5000,
+}, async () => {
   for (const phase of ['uploading', 'settled'] as const) {
     const deferred = delayed();
     let request!: UploadRequest;
@@ -1698,7 +2176,11 @@ test('the client check timeout covers only the checking phase and is cleared by 
             return deferred.promise;
           },
         },
-        cart: { commit: async () => { throw Error('unused'); } },
+        cart: {
+          commit: async () => {
+            throw Error('unused');
+          },
+        },
       },
       ready(),
       { processingTimeoutMs: 20 },
@@ -1719,7 +2201,19 @@ test('the client check timeout covers only the checking phase and is cleared by 
 test('confirmed upload cancellation retains previous artwork and ignores the late result', async () => {
   const deferred = delayed();
   let request!: UploadRequest;
-  const app = harness({ artwork: { upload: async (_file, value) => { request = value; return deferred.promise; } }, cart: { commit: async () => { throw Error('unused'); } } });
+  const app = harness({
+    artwork: {
+      upload: async (_file, value) => {
+        request = value;
+        return deferred.promise;
+      },
+    },
+    cart: {
+      commit: async () => {
+        throw Error('unused');
+      },
+    },
+  });
   app.dispatch({ type: 'modal-opened', modal: { kind: 'artwork', positionId: 'front' } });
   const pending = app.runtime.upload(new File(['image'], 'pending.png', { type: 'image/png' }), 'front');
   const previous = structuredClone(app.state.prints);
@@ -1737,7 +2231,19 @@ test('confirmed upload cancellation retains previous artwork and ignores the lat
 test('public close request preserves the existing pending-cart cancel and late-receipt behavior', async () => {
   const deferred = delayed();
   let request!: CartRequest;
-  const app = harness({ artwork: { upload: async () => { throw Error('unused'); } }, cart: { commit: async value => { request = value; return deferred.promise; } } });
+  const app = harness({
+    artwork: {
+      upload: async () => {
+        throw Error('unused');
+      },
+    },
+    cart: {
+      commit: async (value) => {
+        request = value;
+        return deferred.promise;
+      },
+    },
+  });
   const pending = app.runtime.commit();
   assert.equal(app.state.commit.kind, 'pending');
   app.dispatch({ type: 'close-requested' });
@@ -1752,7 +2258,6 @@ test('public close request preserves the existing pending-cart cancel and late-r
   assert.equal(app.state.prints[0].artworkId, 'logo');
 });
 
-
 test('a stale close gesture cannot add a confirmation to a closed workflow during a design switch', () => {
   const closed = designerReducer(ready(), { type: 'product-return-requested' });
   const stale = designerReducer(closed, { type: 'close-requested' });
@@ -1762,13 +2267,24 @@ test('a stale close gesture cannot add a confirmation to a closed workflow durin
   assert.equal(resumed.modal.kind, 'closed');
 });
 
-function expiringHarness(ports: { prepare: DesignerPorts['review'] extends infer R ? R extends { prepare: infer P } ? P : never : never; commit(request: CartRequest): Promise<unknown> }) {
-  return harness({ artwork: { upload: async () => ({}) }, review: { prepare: ports.prepare }, cart: { commit: ports.commit } });
+function expiringHarness(ports: {
+  prepare: DesignerPorts['review'] extends infer R ? (R extends { prepare: infer P } ? P : never) : never;
+  commit(request: CartRequest): Promise<unknown>;
+}) {
+  return harness({
+    artwork: { upload: async () => ({}) },
+    review: { prepare: ports.prepare },
+    cart: { commit: ports.commit },
+  });
 }
 async function withClock<T>(offset: number, run: () => Promise<T> | T): Promise<T> {
   const originalNow = Date.now;
   Date.now = () => originalNow() + offset;
-  try { return await run(); } finally { Date.now = originalNow; }
+  try {
+    return await run();
+  } finally {
+    Date.now = originalNow;
+  }
 }
 
 test('an expired displayed quote stays addable and the port can re-propose and apply it in the same click', async () => {
@@ -1802,7 +2318,10 @@ test('an expired quote whose fresh terms changed returns to the normal review st
     commit: async (request) => {
       if (++calls === 1) {
         request.onPreparing?.();
-        throw Object.assign(new Error('Review the refreshed quote'), { reviewRequired: true, expiresAt: new Date(Date.now() + 300_000).toISOString() });
+        throw Object.assign(new Error('Review the refreshed quote'), {
+          reviewRequired: true,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        });
       }
       return receipt(request);
     },
@@ -1829,7 +2348,9 @@ test('returning to an expired quote refreshes it once, silently, without a busy 
       if (preparations.length === 2) await held.promise;
       return { expiresAt: new Date(Date.now() + 300_000).toISOString() };
     },
-    commit: async () => { throw Error('no cart write'); },
+    commit: async () => {
+      throw Error('no cart write');
+    },
   });
   assert.equal(app.runtime.refreshExpired(), false, 'nothing displayed yet');
   await app.runtime.commit(true);
@@ -1883,7 +2404,9 @@ test('a failed silent refresh shows the existing preparation retry state', async
       if (++preparations === 2) throw Object.assign(Error('Entitlement unavailable'), { status: 503 });
       return { expiresAt: new Date(Date.now() + 300_000).toISOString() };
     },
-    commit: async () => { throw Error('no cart write'); },
+    commit: async () => {
+      throw Error('no cart write');
+    },
   });
   await app.runtime.commit(true);
   await withClock(301_000, async () => {
@@ -1896,11 +2419,27 @@ test('a failed silent refresh shows the existing preparation retry state', async
 test('reducer: refreshing is cancellable and only its own request can fail it', () => {
   const state = designerReducer(ready(), { type: 'step-selected', step: 2 });
   const design = { id: 'design', prints: state.prints, quantities: state.quantities };
-  const refreshing = designerReducer(state, { type: 'cart-commit-requested', requestId: 'r', design, preparation: true, refresh: true });
+  const refreshing = designerReducer(state, {
+    type: 'cart-commit-requested',
+    requestId: 'r',
+    design,
+    preparation: true,
+    refresh: true,
+  });
   assert.equal(refreshing.commit.kind, 'refreshing');
-  assert.equal(designerReducer(refreshing, { type: 'cart-commit-failed', requestId: 'other', failure: { cause: 'unknown', preparation: true } }), refreshing);
+  assert.equal(
+    designerReducer(refreshing, {
+      type: 'cart-commit-failed',
+      requestId: 'other',
+      failure: { cause: 'unknown', preparation: true },
+    }),
+    refreshing,
+  );
   assert.equal(designerReducer(refreshing, { type: 'cart-commit-canceled' }).commit.kind, 'idle');
-  assert.equal(designerReducer(refreshing, { type: 'cart-commit-requested', requestId: 'add', design }).commit.kind, 'pending');
+  assert.equal(
+    designerReducer(refreshing, { type: 'cart-commit-requested', requestId: 'add', design }).commit.kind,
+    'pending',
+  );
 });
 
 test('an unfinished design reports each meaningful change under one stable draft ID; Start new uses another (#366)', async () => {
@@ -1953,7 +2492,11 @@ test('an unfinished design reports each meaningful change under one stable draft
 
 test('a design offered behind "Continue your design?" is not reported until the buyer continues it (#366)', () => {
   const reports: unknown[] = [];
-  const draft = { id: 'earlier', prints: [{ id: 'front', artworkId: 'logo', method: 'print', size: 0 }], quantities: {} };
+  const draft = {
+    id: 'earlier',
+    prints: [{ id: 'front', artworkId: 'logo', method: 'print', size: 0 }],
+    quantities: {},
+  };
   let state = createDesignerState({
     rules: ready().rules,
     view: 'front',
@@ -1989,7 +2532,8 @@ function draftReports() {
     artwork: { upload: async () => ({ id: 'x', name: 'x', url: '/x', width: 1, height: 1 }) },
     cart: { commit: async (request: CartRequest) => receipt(request) },
     draft: {
-      changed: (design: { id: string; prints: unknown[] }) => events.push(`changed ${design.id} ${design.prints.length}`),
+      changed: (design: { id: string; prints: unknown[] }) =>
+        events.push(`changed ${design.id} ${design.prints.length}`),
       reverted: (id: string) => events.push(`reverted ${id}`),
     },
   } as unknown as DesignerPorts;
@@ -2004,7 +2548,11 @@ test('a chosen size that sells out stays in the draft, so it is there when it re
   } as unknown as DesignerPorts;
   // `m` was chosen while it was for sale; the refreshed configuration says it no longer is.
   const state: DesignerState = { ...matrixReady(), step: 2, quantities: { 'white:s': 1, 'white:m': 2 } };
-  createDesignerRuntime(ports, () => state, () => {}).reportDraft();
+  createDesignerRuntime(
+    ports,
+    () => state,
+    () => {},
+  ).reportDraft();
   assert.deepEqual(reported[0]?.variants, [
     { variantId: '9007199254740993123', quantity: 1 },
     { variantId: '1002', quantity: 2 },
@@ -2015,9 +2563,13 @@ test('a chosen size that sells out stays in the draft, so it is there when it re
 test('a reported design that is emptied again tells the host, so a reload does not offer what was removed (#366)', () => {
   const { events, ports } = draftReports();
   let state = designerReducer(ready(), { type: 'quantity-entered', color: 'white', size: 's', value: 0 });
-  const runtime = createDesignerRuntime(ports, () => state, (event) => {
-    state = designerReducer(state, event);
-  });
+  const runtime = createDesignerRuntime(
+    ports,
+    () => state,
+    (event) => {
+      state = designerReducer(state, event);
+    },
+  );
   runtime.reportDraft();
   const id = String(events[0]).split(' ')[1];
   state = designerReducer(state, { type: 'position-removed', positionId: 'front' });
@@ -2032,7 +2584,11 @@ test('a reported design that is emptied again tells the host, so a reload does n
 
 test('a cart line edited and then undone back to the cart tells the host (#366)', () => {
   const { events, ports } = draftReports();
-  const line = { id: 'line', prints: [{ id: 'front', artworkId: 'logo', method: 'print', size: 0 }], quantities: { 'white:s': 2 } };
+  const line = {
+    id: 'line',
+    prints: [{ id: 'front', artworkId: 'logo', method: 'print', size: 0 }],
+    quantities: { 'white:s': 2 },
+  };
   let state = createDesignerState({
     rules: ready().rules,
     view: 'front',
@@ -2044,9 +2600,13 @@ test('a cart line edited and then undone back to the cart tells the host (#366)'
     designerOpen: true,
     initialDesign: line,
   });
-  const runtime = createDesignerRuntime(ports, () => state, (event) => {
-    state = designerReducer(state, event);
-  });
+  const runtime = createDesignerRuntime(
+    ports,
+    () => state,
+    (event) => {
+      state = designerReducer(state, event);
+    },
+  );
   runtime.reportDraft();
   assert.deepEqual(events, [], 'the unchanged cart line is not a draft');
   state = designerReducer(state, { type: 'quantity-entered', color: 'white', size: 's', value: 5 });
@@ -2058,7 +2618,11 @@ test('a cart line edited and then undone back to the cart tells the host (#366)'
 
 test('a continued design keeps its draft and is not saved again until the buyer changes it (#366)', () => {
   const { events, ports } = draftReports();
-  const draft = { id: 'earlier', prints: [{ id: 'front', artworkId: 'logo', method: 'print', size: 0 }], quantities: {} };
+  const draft = {
+    id: 'earlier',
+    prints: [{ id: 'front', artworkId: 'logo', method: 'print', size: 0 }],
+    quantities: {},
+  };
   let state = createDesignerState({
     rules: ready().rules,
     view: 'front',
