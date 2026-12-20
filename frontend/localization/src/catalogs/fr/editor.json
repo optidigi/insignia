@@ -1154,7 +1154,7 @@
       "variantsUnavailable": "Ce produit a plus de 250 variantes, ou Shopify ne les a pas toutes renvoyées. Seuls les produits ayant jusqu’à 250 variantes peuvent être personnalisés.",
       "variantsChanged": "Les options ou les variantes du produit ont changé dans Shopify. Rechargez la page, vérifiez les groupes de photos, puis publiez à nouveau.",
       "mediaNotOwned": "Une vue utilise une image qui n’appartient pas à ce produit. Choisissez l’une des images du produit.",
-      "mediaChanged": "Une photo du produit a changé dans Shopify. Choisissez-la à nouveau, puis publiez.",
+      "mediaChanged": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez de nouveau une photo, puis publiez.",
       "requiredMode": "La personnalisation doit être obligatoire pour ce produit.",
       "imageRequired": "Choisissez une image de produit pour chaque vue.",
       "imageDimensionsChanged": "Une image du produit a changé de taille dans Shopify. Vérifiez l’alignement du visuel et calibrez à nouveau l’image.",
@@ -1164,7 +1164,7 @@
       "setupIncomplete": "Ajoutez au moins une vue, un emplacement et une technique."
     },
     "defaultNamesNotice": "Les clients voient les noms des vues et des emplacements tels qu’ils sont écrits. Ceux-ci ont encore leur nom par défaut : {{names}}. Vous pouvez les renommer avant de publier.",
-    "productPhotoRemoved": "Une photo du produit a changé dans Shopify. Choisissez-la à nouveau et publiez pour mettre à jour ce que voient les clients lorsqu’ils personnalisent.",
+    "productPhotoRemoved": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez de nouveau une photo et publiez pour mettre à jour ce que voient les clients lorsqu’ils personnalisent.",
     "measurementLengthInvalid": "Saisissez une longueur supérieure à 0.",
     "measurementPointsInvalid": "Choisissez deux points distincts dans l’image."
   },

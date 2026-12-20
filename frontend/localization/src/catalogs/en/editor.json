@@ -1116,7 +1116,7 @@
       "variantsUnavailable": "This product has more than 250 variants, or Shopify didn’t return all of them. Only products with up to 250 variants can be customized.",
       "variantsChanged": "The product’s options or variants changed in Shopify. Reload the page, check the photo groups, then publish again.",
       "mediaNotOwned": "A view uses an image that isn’t one of this product’s images. Choose one of the product’s own images.",
-      "mediaChanged": "A product photo changed in Shopify. Choose it again, then publish.",
+      "mediaChanged": "A product photo this setup uses was changed or removed in Shopify. Choose a photo again, then publish.",
       "requiredMode": "Customization must be required for this product.",
       "imageRequired": "Choose a product image for every view.",
       "imageDimensionsChanged": "A product image changed size in Shopify. Check the artwork alignment and calibrate the image again.",
@@ -1126,7 +1126,7 @@
       "setupIncomplete": "Add at least one view, placement and method."
     },
     "defaultNamesNotice": "Shoppers see view and placement names as written. These still have their default name: {{names}}. You can rename them before you publish.",
-    "productPhotoRemoved": "A product photo changed in Shopify. Choose it again and publish to update what shoppers see when they customize.",
+    "productPhotoRemoved": "A product photo this setup uses was changed or removed in Shopify. Choose a photo again and publish to update what shoppers see when they customize.",
     "measurementLengthInvalid": "Enter a length above 0.",
     "measurementPointsInvalid": "Choose two different points inside the image."
   },

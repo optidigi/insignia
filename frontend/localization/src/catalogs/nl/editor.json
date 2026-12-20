@@ -406,7 +406,7 @@
       "variantsUnavailable": "Dit product heeft meer dan 250 varianten, of Shopify gaf ze niet allemaal door. Alleen producten met maximaal 250 varianten kunnen worden gepersonaliseerd.",
       "variantsChanged": "De opties of varianten van het product zijn in Shopify gewijzigd. Laad de pagina opnieuw, controleer de fotogroepen en publiceer daarna opnieuw.",
       "mediaNotOwned": "Een aanzicht gebruikt een afbeelding die niet bij dit product hoort. Kies een van de eigen afbeeldingen van het product.",
-      "mediaChanged": "Een productfoto is in Shopify gewijzigd. Kies hem opnieuw en publiceer daarna.",
+      "mediaChanged": "Een productfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies opnieuw een foto en publiceer daarna.",
       "requiredMode": "Personalisatie moet verplicht zijn voor dit product.",
       "imageRequired": "Kies een productafbeelding voor elk aanzicht.",
       "imageDimensionsChanged": "Een productafbeelding heeft in Shopify een ander formaat gekregen. Controleer de uitlijning van het ontwerp en kalibreer de afbeelding opnieuw.",
@@ -416,7 +416,7 @@
       "setupIncomplete": "Voeg ten minste één aanzicht, decoratieplek en methode toe."
     },
     "defaultNamesNotice": "Klanten zien de namen van aanzichten en decoratieplekken zoals ze hier staan. Deze hebben nog hun standaardnaam: {{names}}. Je kunt ze hernoemen voordat je publiceert.",
-    "productPhotoRemoved": "Een productfoto is in Shopify gewijzigd. Kies hem opnieuw en publiceer, zodat klanten de juiste foto zien als ze personaliseren.",
+    "productPhotoRemoved": "Een productfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies opnieuw een foto en publiceer, zodat klanten de juiste foto zien als ze personaliseren.",
     "measurementLengthInvalid": "Voer een lengte groter dan 0 in.",
     "measurementPointsInvalid": "Kies twee verschillende punten binnen de afbeelding."
   },

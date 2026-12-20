@@ -1116,7 +1116,7 @@
       "variantsUnavailable": "Dieses Produkt hat mehr als 250 Varianten, oder Shopify hat nicht alle übermittelt. Nur Produkte mit bis zu 250 Varianten können personalisiert werden.",
       "variantsChanged": "Die Optionen oder Varianten des Produkts wurden in Shopify geändert. Laden Sie die Seite neu, prüfen Sie die Fotogruppen und veröffentlichen Sie dann erneut.",
       "mediaNotOwned": "Eine Ansicht verwendet ein Bild, das nicht zu diesem Produkt gehört. Wählen Sie eines der Bilder des Produkts.",
-      "mediaChanged": "Ein Produktfoto wurde in Shopify geändert. Wählen Sie es erneut aus und veröffentlichen Sie dann.",
+      "mediaChanged": "Ein Produktfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie erneut ein Foto aus und veröffentlichen Sie dann.",
       "requiredMode": "Die Personalisierung muss für dieses Produkt erforderlich sein.",
       "imageRequired": "Wählen Sie für jede Ansicht ein Produktbild aus.",
       "imageDimensionsChanged": "Die Größe eines Produktbilds hat sich in Shopify geändert. Prüfen Sie die Ausrichtung des Motivs und kalibrieren Sie das Bild erneut.",
@@ -1126,7 +1126,7 @@
       "setupIncomplete": "Fügen Sie mindestens eine Ansicht, eine Veredelungsposition und ein Verfahren hinzu."
     },
     "defaultNamesNotice": "Die Kundschaft sieht die Namen von Ansichten und Veredelungspositionen so, wie sie hier stehen. Diese haben noch ihren Standardnamen: {{names}}. Sie können sie vor dem Veröffentlichen umbenennen.",
-    "productPhotoRemoved": "Ein Produktfoto wurde in Shopify geändert. Wählen Sie es erneut aus und veröffentlichen Sie, damit die Kundschaft beim Personalisieren das aktuelle Foto sieht.",
+    "productPhotoRemoved": "Ein Produktfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie erneut ein Foto aus und veröffentlichen Sie, damit die Kundschaft beim Personalisieren das aktuelle Foto sieht.",
     "measurementLengthInvalid": "Geben Sie eine Länge über 0 ein.",
     "measurementPointsInvalid": "Wählen Sie zwei verschiedene Punkte im Bild aus."
   },
