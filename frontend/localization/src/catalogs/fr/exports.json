@@ -90,7 +90,6 @@
       "sizeUnavailable": "Taille du visuel indisponible",
       "methodName": "Technique : {{methodName}}",
       "decorationSize": "Taille du visuel : {{sizeName}}",
-      "configuredSize": "Taille configurée : {{width}} × {{height}} mm",
       "physicalSizeUnconfigured": "Taille physique non configurée",
       "artworkNeeded": "Ne pas produire : visuel requis",
       "placementFallback": "Emplacement {{formattedNumber}}",
@@ -99,7 +98,8 @@
       "garmentViewFallback": "Vue de l’article",
       "decorationInstructions": "Instructions de personnalisation",
       "garmentPlacementUnavailable": "Aperçu de l’emplacement sur l’article indisponible.",
-      "endOfDesign": "Fin de la personnalisation {{formattedNumber}}"
+      "endOfDesign": "Fin de la personnalisation {{formattedNumber}}",
+      "printArea": "Zone d’impression : max. {{width}} × {{height}} mm"
     }
   },
   "batch": {

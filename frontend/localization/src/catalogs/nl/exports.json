@@ -89,7 +89,6 @@
       "sizeUnavailable": "Decoratieformaat niet beschikbaar",
       "methodName": "Decoratiemethode: {{methodName}}",
       "decorationSize": "Decoratieformaat: {{sizeName}}",
-      "configuredSize": "Ingesteld formaat {{width}} × {{height}} mm",
       "physicalSizeUnconfigured": "Fysiek formaat niet ingesteld",
       "artworkNeeded": "Niet beginnen: ontwerp ontbreekt",
       "placementFallback": "Decoratieplek {{formattedNumber}}",
@@ -98,7 +97,8 @@
       "garmentViewFallback": "Productaanzicht",
       "decorationInstructions": "Decoratie-instructies",
       "garmentPlacementUnavailable": "Voorbeeld van de decoratieplek op het product is niet beschikbaar.",
-      "endOfDesign": "Einde van ontwerp {{formattedNumber}}"
+      "endOfDesign": "Einde van ontwerp {{formattedNumber}}",
+      "printArea": "Drukvlak: max. {{width}} × {{height}} mm"
     }
   },
   "batch": {

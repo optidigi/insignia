@@ -89,7 +89,6 @@
       "sizeUnavailable": "Veredelungsgröße nicht verfügbar",
       "methodName": "Verfahren: {{methodName}}",
       "decorationSize": "Veredelungsgröße: {{sizeName}}",
-      "configuredSize": "Konfigurierte Größe {{width}} × {{height}} mm",
       "physicalSizeUnconfigured": "Physische Größe nicht konfiguriert",
       "artworkNeeded": "Zurückgestellt: Motiv erforderlich",
       "placementFallback": "Veredelungsposition {{formattedNumber}}",
@@ -98,7 +97,8 @@
       "garmentViewFallback": "Produktansicht",
       "decorationInstructions": "Veredelungshinweise",
       "garmentPlacementUnavailable": "Vorschau der Veredelungsposition am Produkt nicht verfügbar.",
-      "endOfDesign": "Ende der Gestaltung {{formattedNumber}}"
+      "endOfDesign": "Ende der Gestaltung {{formattedNumber}}",
+      "printArea": "Druckbereich: max. {{width}} × {{height}} mm"
     }
   },
   "batch": {

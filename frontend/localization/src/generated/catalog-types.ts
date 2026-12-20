@@ -1424,7 +1424,6 @@ export interface AdminMessageTable {
   'exports:productionSheet.pageSelectLabel': object;
   'exports:productionSheet.pdf.artworkNeeded': object;
   'exports:productionSheet.pdf.artworkReference': { formattedNumber: string };
-  'exports:productionSheet.pdf.configuredSize': { height: string; width: string };
   'exports:productionSheet.pdf.continuedSection': { section: string };
   'exports:productionSheet.pdf.customizedItem': object;
   'exports:productionSheet.pdf.decorationInstructions': object;
@@ -1443,6 +1442,7 @@ export interface AdminMessageTable {
   'exports:productionSheet.pdf.missingArtwork': object;
   'exports:productionSheet.pdf.physicalSizeUnconfigured': object;
   'exports:productionSheet.pdf.placementFallback': { formattedNumber: string };
+  'exports:productionSheet.pdf.printArea': { height: string; width: string };
   'exports:productionSheet.pdf.quantity': object;
   'exports:productionSheet.pdf.sizeUnavailable': object;
   'exports:productionSheet.pdf.variantUnavailable': object;

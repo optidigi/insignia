@@ -89,7 +89,6 @@
       "sizeUnavailable": "Decoration size unavailable",
       "methodName": "Method: {{methodName}}",
       "decorationSize": "Decoration size: {{sizeName}}",
-      "configuredSize": "Configured size {{width}} × {{height}} mm",
       "physicalSizeUnconfigured": "Physical size not configured",
       "artworkNeeded": "Hold: artwork needed",
       "placementFallback": "Placement {{formattedNumber}}",
@@ -98,7 +97,8 @@
       "garmentViewFallback": "Garment view",
       "decorationInstructions": "Decoration instructions",
       "garmentPlacementUnavailable": "Garment placement preview unavailable.",
-      "endOfDesign": "End of design {{formattedNumber}}"
+      "endOfDesign": "End of design {{formattedNumber}}",
+      "printArea": "Print area: max. {{width}} × {{height}} mm"
     }
   },
   "batch": {
