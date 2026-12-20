@@ -686,13 +686,7 @@ psql_owner() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c lock_t
 
 Most migrations need none. One that needs steps beyond the commands above gets a short subsection here, named after it: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Give a longer procedure its own file and link it here. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on staging and production, move the steps to the history and keep the row.
 
-A migration with its own runbook: [88, the shop erasure window](privacy-uninstall-window/README.md). [89, the operator hold view](../../docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production), is applied on both; that record has the steps for a database that still needs it. Values for a database that still needs an [earlier one](../../docs/history/runbook-through-2026-12-19.md#applied-migrations) are in the history. The [Staging 5 renewal grant](../../docs/history/runbook-through-2026-12-19.md#quote-renewal-grant-on-staging-5) is applied; a fresh installation gets it from [web role provisioning](../m8-journey/web-runtime-grants.sql).
-
-#### 90: deleted product resolution
-
-`20261220000200_deleted_product_resolution.sql` lets `m5_availability_resolutions` record that Shopify no longer has a held product. It replaces one check constraint and keeps the earlier rule for every other outcome. Staging applies it by itself; on production apply it by hand with the [commands](#apply-a-migration-through-the-guarded-schema-owner), before the images. It needs no grant and no readback, and the running images work with it unchanged.
-
-**In the wrong order** (new worker image without it) only `resolve` for a deleted product fails, as `error`, and records nothing. Apply the migration and run the command again.
+A migration with its own runbook: [88, the shop erasure window](privacy-uninstall-window/README.md). [89, the operator hold view](../../docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production), and [90, the deleted product resolution](../../docs/history/delivery-2026-12-20.md#migration-90-on-staging-and-production), are applied on both; those records have the steps for a database that still needs them. Values for a database that still needs an [earlier one](../../docs/history/runbook-through-2026-12-19.md#applied-migrations) are in the history. The [Staging 5 renewal grant](../../docs/history/runbook-through-2026-12-19.md#quote-renewal-grant-on-staging-5) is applied; a fresh installation gets it from [web role provisioning](../m8-journey/web-runtime-grants.sql).
 
 ## Upgrade the queue schema from 48 to 49
 

@@ -3,7 +3,7 @@
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases. Earlier rounds are in the [review evidence through 16 December](../history/shopify-review-through-2026-12-16.md).
 
 **Left to do:**
-1. **Owner:** paste the reviewed private v5 instructions into Shopify ([instructions](#private-reviewer-instructions)).
+1. **Owner:** paste the private v6 instructions into Shopify ([instructions](#private-reviewer-instructions)).
 2. **Owner:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
 3. **Owner:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
 
@@ -11,6 +11,8 @@ This is the live checklist. The owner decides when to resubmit ([active assignme
 
 Shopify reported the behavior below. The Market switch ([#835](https://github.com/Optidigi/insignia/pull/835)) and Browse files ([#834](https://github.com/Optidigi/insignia/pull/834)) fixes are active on staging and production. Evidence for the current submission:
 
+- [Reviewer rehearsal on production v12](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12), 20 December: the full instructions on the live app, a fresh install, all country switches, Browse files and a test order.
+- [v12 Lighthouse checks](../history/delivery-2026-12-20.md#production-lighthouse-version-12), 20 December: within the mobile benchmark on both test stores.
 - [Staging 11 buyer checks](#16-december-staging-11-buyer-checks): the Philippines start, USD checkout arrival and a paid EUR test order.
 - [Production v11 readback](#16-december-production-v11-release-readback): the EUR test order and USD checkout.
 - [Production v12 buyer checks](../history/delivery-2026-12-19.md#production-staging-12-activation), 19 December: USD and EUR quote, cart and checkout, and the Belgium refusal, with the gaps listed there.
@@ -114,11 +116,11 @@ On 13 December, a v2 draft replaced the unfilled 10 December template after an i
 - On the reviewer product, the Designer labels match the draft, and Placement 1 adds USD 5.00 to the USD 10.00 base.
 - On the Staging 6 USD fixture, choosing Philippines, Belgium or Spain shows Customise disabled as “Sold out”, not the unavailable explanation. Shopify reports every variant unavailable in those Markets. Choosing United States opens the Designer without a redirect. This differs from the [10 December result](../history/shopify-review-through-2026-12-16.md#10-december-staging-verification). [#947](https://github.com/Optidigi/insignia/pull/947) fixes it on [Staging 7](../history/shopify-review-through-2026-12-16.md#13-december-staging-7-unsupported-market-release); production still showed the Staging 6 behaviour on 13 December while its candidate awaited activation.
 
-The private v5 draft was reviewed outside Git on 15 December. The owner still needs to paste it
-into Shopify and resubmit. A separate incognito check on the USD development storefront reached
-the password gate only. The protected reviewer fixture was untouched. Reviewer-equivalent login
-and the independent walkthrough using v5 remain unverified. The November rehearsal used the
-instructions saved in Shopify at that time.
+On 20 December the instructions were followed completely on production v12 ([rehearsal](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12)),
+including the storefront password in a private window, and corrected where they were unclear. The
+result is the private v6 text, outside Git. The owner still needs to paste it into Shopify and
+resubmit. Opening the Shopify admin with a reviewer's own login remains unverified; the November
+rehearsal did that with the instructions saved in Shopify at that time.
 
 ## Other review items
 
