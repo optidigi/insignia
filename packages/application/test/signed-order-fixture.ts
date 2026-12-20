@@ -1,19 +1,14 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import type { HistoricalPurchaseOffer, VerifiedOrder } from '@insignia/application';
-import { localDay } from '@insignia/application';
+import type { AcceptedQuote, HistoricalPurchaseOffer, VerifiedOrder } from '@insignia/application';
 import { encodeHeader, encodeMember, wholeQuoteSignBytes } from '@insignia/cart-authorization';
 
-type AcceptedQuote = HistoricalPurchaseOffer['quote'];
-function required<T>(value: T | null | undefined): T {
-  if (value == null) throw new Error('Fixture value missing');
-  return value;
-}
-
-/** A correctly signed v2 offer and an order that carries it (adapted from the application's
- * reconciliation fixture), so worker tests reach real binding and checkout admission. */
+/**
+ * A correctly signed v2 offer and an order that carries it, so a test reaches real binding and checkout
+ * admission. The worker tests load this file with plain Node, so it imports only types of this package.
+ */
 export function signedOrderFixture() {
   const createdAt = '2026-10-20T10:00:00.000Z';
-  const day = localDay(new Date(createdAt), 'Europe/Berlin').ordinal;
+  const day = Date.UTC(2026, 9, 20) / 86_400_000; // createdAt's day in Berlin
   const quoteId = '11111111-1111-4111-8111-111111111111';
   const setId = '22222222-2222-4222-8222-222222222222';
   const generation = '33333333-3333-4333-8333-333333333333';
@@ -42,7 +37,7 @@ export function signedOrderFixture() {
     encodeHeader(header),
     sign(null, wholeQuoteSignBytes(header, members), pair.privateKey),
   ]).toString('base64url');
-  const carriers = members.map((member) => encodeMember(member).toString('base64url'));
+  const carrierOf = (member: (typeof members)[number]) => encodeMember(member).toString('base64url');
   const quote: AcceptedQuote = {
     schemaVersion: 'm4-accepted-quote-v1',
     acceptedDate: '2026-10-01',
@@ -108,7 +103,7 @@ export function signedOrderFixture() {
       lastValidDay: day + 3,
       validThroughDay: day + 2,
       envelopeCarrier: envelope,
-      members: carriers.map((carrier, lineIndex) => ({ carrier, lineIndex })),
+      members: members.map((member, lineIndex) => ({ carrier: carrierOf(member), lineIndex })),
     },
     issuance: {
       issuedAt: '2026-10-20T08:00:00.000Z',
@@ -151,7 +146,7 @@ export function signedOrderFixture() {
       sellingPlanId: null,
       attributes: [
         { key: '_insignia_quote_v2', value: envelope },
-        { key: '_insignia_member_v2', value: required(carriers[member.index]) },
+        { key: '_insignia_member_v2', value: carrierOf(member) },
       ],
     })),
     transactions: [

@@ -1,7 +1,7 @@
 import type { HistoricalPurchaseOffer, VerifiedOrder } from '@insignia/application';
 import type { DurableCore } from '@insignia/database';
+import { signedOrderFixture } from '../../../packages/application/test/signed-order-fixture.ts';
 import { orderFixture } from './support/order-fixture.mts';
-import { signedOrderFixture } from './support/signed-order-fixture.mts';
 
 type Observation = Parameters<DurableCore['purchases']['reconcile']>[0];
 type Failure = Parameters<DurableCore['purchases']['failPurchaseReconciliation']>[0];

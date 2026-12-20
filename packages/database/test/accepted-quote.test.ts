@@ -15,11 +15,18 @@ import type { Database } from '../src/client/database.js';
 import { withTransaction } from '../src/client/database.js';
 import { createDurableCore } from '../src/durable-core.js';
 import { PgAcceptedQuoteRepository } from '../src/repositories/accepted-quote.js';
-import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
-import { createPublicationRepository } from '../src/repositories/publication.js';
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { signLinesV3 } from './support/line-v3.js';
-import { createTestShop, openTestDatabase } from './support/postgres.js';
+import { openTestDatabase } from './support/postgres.js';
+import { publishedShop } from './support/purchase-fixture.js';
+
+/** Lean pricing: one final surcharge, which real acceptance can price. */
+const finalUnitRule = {
+  id: 'final-unit',
+  scope: { kind: 'step', placementId: 'front', methodId: 'method', stepId: 'step' },
+  role: 'unit',
+  rate: { kind: 'fixed', amount: { shopDecimal: '0.01', presentmentOverrides: [] } },
+};
 
 describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL authority', () => {
   let database: Kysely<Database>;
@@ -30,107 +37,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
     await database?.destroy();
   });
 
-  async function effectiveFixture() {
-    const { shopId, generation } = await createTestShop(database);
-    const shopifyShopId = (BigInt(`0x${shopId.replaceAll('-', '').slice(0, 15)}`) + 1n).toString();
-    await sql`UPDATE shops SET shopify_shop_id = ${shopifyShopId} WHERE shop_id = ${shopId}`.execute(database);
-    const configId = randomUUID();
-    const productId = randomUUID();
-    const revisionId = randomUUID();
-    const repository = createConfigRepositoryInternal(database);
-    await repository.createConfig({
-      shopId,
-      configId,
-      externalProductId: productId,
-      draftSchemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
-      draftValue: {},
-    });
-    const revision = await repository.createRevision({
-      shopId,
-      configId,
-      revisionId,
-      schemaVersion: 'm2-published-config-v1',
-      publishedValue: {
-        version: 'm2-published-config-v1',
-        shopId,
-        productId,
-        revisionId,
-        shopCurrency: 'USD',
-        methods: [{ id: 'method' }],
-        placements: [{ id: 'front', allowedMethodIds: ['method'], allowedStepIds: ['step'], logoLaterAllowed: false }],
-        productionOptions: [],
-        pricingRules: [
-          {
-            id: 'final-unit',
-            scope: { kind: 'step', placementId: 'front', methodId: 'method', stepId: 'step' },
-            role: 'unit',
-            rate: { kind: 'fixed', amount: { shopDecimal: '0.01', presentmentOverrides: [] } },
-          },
-        ],
-      },
-    });
-    const operationId = randomUUID();
-    await withTransaction(database, async (transaction) => {
-      await createPublicationRepository(transaction).request({
-        shopId,
-        configId,
-        operationId,
-        revisionId,
-        installationGeneration: generation,
-        expectedProjection: { synthetic: true },
-      });
-    });
-    await withTransaction(database, async (transaction) => {
-      expect(await createPublicationRepository(transaction).acknowledge(shopId, configId, operationId)).toBe(
-        'acknowledged',
-      );
-    });
-    await withTransaction(database, async (transaction) => {
-      expect(
-        await createPublicationRepository(transaction).observe({
-          shopId,
-          configId,
-          operationId,
-          projection: { synthetic: true },
-        }),
-      ).toBe('observed');
-    });
-    await withTransaction(database, async (transaction) => {
-      expect(await createPublicationRepository(transaction).activate(shopId, configId, operationId)).toBe('activated');
-    });
-    const identity = await sql<{ authorization_generation: string; authorization_epoch: string }>`
-      SELECT authorization_generation::text, authorization_epoch::text FROM installation_generations
-      WHERE shop_id = ${shopId} AND generation = ${generation}::bigint`.execute(database);
-    const authorizationGeneration = identity.rows[0]?.authorization_generation;
-    const authorizationEpoch = Number(identity.rows[0]?.authorization_epoch);
-    if (!authorizationGeneration || !Number.isInteger(authorizationEpoch)) throw new Error('missing 000300 identity');
-    const keys = generateKeyPairSync('ed25519');
-    const publicKey = keys.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
-    const publicKeyFingerprint = createHash('sha256').update(publicKey).digest('hex');
-    await sql`INSERT INTO signing_keys (shop_id, installation_generation, authorization_generation, key_id,
-      public_key, public_key_fingerprint, private_envelope, wrapping_key_id, state, first_valid_day, last_valid_day)
-      VALUES (${shopId}, ${generation}::bigint, ${authorizationGeneration}::uuid, 7,
-        ${publicKey}, ${publicKeyFingerprint}, '{"v":1}'::jsonb, 'synthetic', 'active', 20000, 21000)`.execute(
-      database,
-    );
-    return {
-      shopId,
-      shopifyShopId,
-      generation,
-      configId,
-      productId,
-      revisionId,
-      operationId,
-      contentHash: revision.contentHash,
-      authorizationGeneration,
-      authorizationEpoch,
-      keys,
-      publicKeyFingerprint,
-    };
-  }
-
   it('reads and validates the effective revision in one database statement', async () => {
-    const value = await effectiveFixture();
+    const value = await publishedShop(database, { pricingRules: [finalUnitRule] });
     let statements = 0;
     const observed = database.withPlugin({
       transformQuery({ node }) {
@@ -153,7 +61,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
   });
 
   it('stores a non-metered quote, replays the same key, and forbids mutation', async () => {
-    const value = await effectiveFixture();
+    const value = await publishedShop(database, { pricingRules: [finalUnitRule] });
     const quoteId = randomUUID();
     const setId = randomUUID();
     const acceptedDay = Math.floor(Date.UTC(2026, 8, 29) / 86400000);
@@ -460,7 +368,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
   });
 
   it('acquires catalog credentials during acceptance and persists the exact signed Lean unit price', async () => {
-    const value = await effectiveFixture();
+    const value = await publishedShop(database, { pricingRules: [finalUnitRule] });
     const credentialKeys = { currentKeyId: 'accept-test', keys: { 'accept-test': Buffer.alloc(32, 29) } };
     const core = createDurableCore(new Pool({ connectionString: process.env.DATABASE_URL }), { credentialKeys });
     // A separate real connection models the production catalog credential boundary.
