@@ -416,7 +416,8 @@
       "priceRequired": "Stel een prijs in voor elke methode die je gebruikt.",
       "setupIncomplete": "Voeg ten minste één aanzicht, decoratieplek en methode toe."
     },
-    "defaultNamesNotice": "Klanten zien de namen van aanzichten en decoratieplekken zoals ze hier staan. Deze hebben nog hun standaardnaam: {{names}}. Je kunt ze hernoemen voordat je publiceert."
+    "defaultNamesNotice": "Klanten zien de namen van aanzichten en decoratieplekken zoals ze hier staan. Deze hebben nog hun standaardnaam: {{names}}. Je kunt ze hernoemen voordat je publiceert.",
+    "productPhotoRemoved": "Een productfoto is in Shopify gewijzigd. Kies hem opnieuw en publiceer, zodat klanten de juiste foto zien als ze personaliseren."
   },
   "placementValidation": {
     "errors": {

@@ -1260,6 +1260,7 @@
       "priceRequired": "Define un precio para cada técnica que uses.",
       "setupIncomplete": "Añade al menos una vista, una zona y una técnica."
     },
-    "defaultNamesNotice": "Los clientes ven los nombres de las vistas y zonas tal como están escritos. Estos aún tienen su nombre predeterminado: {{names}}. Puedes cambiarles el nombre antes de publicar."
+    "defaultNamesNotice": "Los clientes ven los nombres de las vistas y zonas tal como están escritos. Estos aún tienen su nombre predeterminado: {{names}}. Puedes cambiarles el nombre antes de publicar.",
+    "productPhotoRemoved": "Una foto del producto ha cambiado en Shopify. Vuelve a elegirla y publica para actualizar lo que ven los clientes al personalizar."
   }
 }

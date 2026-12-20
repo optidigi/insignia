@@ -1025,6 +1025,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.pricesPerItemAtPlacement': object;
   'editor:placementWorkflowPreview.priceUnavailable': object;
   'editor:placementWorkflowPreview.productCouldNotBeLoaded': object;
+  'editor:placementWorkflowPreview.productPhotoRemoved': object;
   'editor:placementWorkflowPreview.products': object;
   'editor:placementWorkflowPreview.productSetup': object;
   'editor:placementWorkflowPreview.publicationAbandonedRestored': object;

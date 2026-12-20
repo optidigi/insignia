@@ -57,7 +57,11 @@ import { createSelectedProductCopyPorts } from './selected-product-copy';
 import { createSelectedProductMedia } from './selected-product-media';
 import { IDLE_POLL_MS } from './selected-product-polling';
 import type { PlacementPublicationIssue } from './selected-product-publication';
-import { selectedProductFromConfig, UnsupportedHistoricalPricingError } from './selected-product-view';
+import {
+  productPhotoRemovedInShopify,
+  selectedProductFromConfig,
+  UnsupportedHistoricalPricingError,
+} from './selected-product-view';
 import { useFreeProductChoice } from './use-free-product-choice';
 
 /** `rejected`: the server refused the write and nothing is pending, so the merchant fixes the edit and saves anew. */
@@ -445,6 +449,11 @@ function SelectedProductContainer({
   const rejected = typeof remote === 'object' ? remote.rejection : null;
   // A new store's wait (spec §6.2), said before a publish; a refused publish already says it in its own banner.
   const storePreparing = useStorePreparingUntil(view?.storePreparingUntil);
+  // A published product photo removed in Shopify stays in the Designer until the merchant chooses again (T3b-2).
+  const photoRemoved = useMemo(
+    () => !!view?.config?.publication.activeRevisionId && productPhotoRemovedInShopify(view),
+    [view],
+  );
   const state = view?.config?.publication.state;
   // A current support refusal takes precedence over the older advice to publish again.
   const notice =
@@ -927,6 +936,11 @@ function SelectedProductContainer({
       {storePreparing !== null && rejected?.code !== 'STORE_PREPARING' && (
         <s-banner tone="info" data-store-preparing="">
           {storePreparingNoticeText(storePreparing, t, formatLocale, 'editor')}
+        </s-banner>
+      )}
+      {photoRemoved && (
+        <s-banner tone="warning" data-product-photo-removed="">
+          {t('editor:placementWorkflowPreview.productPhotoRemoved')}
         </s-banner>
       )}
       {free.chosen && (

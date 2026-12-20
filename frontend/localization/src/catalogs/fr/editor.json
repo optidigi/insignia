@@ -1164,7 +1164,8 @@
       "priceRequired": "Définissez un prix pour chaque technique utilisée.",
       "setupIncomplete": "Ajoutez au moins une vue, un emplacement et une technique."
     },
-    "defaultNamesNotice": "Les clients voient les noms des vues et des emplacements tels qu’ils sont écrits. Ceux-ci ont encore leur nom par défaut : {{names}}. Vous pouvez les renommer avant de publier."
+    "defaultNamesNotice": "Les clients voient les noms des vues et des emplacements tels qu’ils sont écrits. Ceux-ci ont encore leur nom par défaut : {{names}}. Vous pouvez les renommer avant de publier.",
+    "productPhotoRemoved": "Une photo du produit a changé dans Shopify. Choisissez-la à nouveau et publiez pour mettre à jour ce que voient les clients lorsqu’ils personnalisent."
   },
   "placementValidation": {
     "errors": {

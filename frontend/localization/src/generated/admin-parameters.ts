@@ -1050,6 +1050,7 @@ export const adminParameterContracts = {
   'editor:placementWorkflowPreview.pricesPerItemAtPlacement': {},
   'editor:placementWorkflowPreview.priceUnavailable': {},
   'editor:placementWorkflowPreview.productCouldNotBeLoaded': {},
+  'editor:placementWorkflowPreview.productPhotoRemoved': {},
   'editor:placementWorkflowPreview.products': {},
   'editor:placementWorkflowPreview.productSetup': {},
   'editor:placementWorkflowPreview.publicationAbandonedRestored': {},

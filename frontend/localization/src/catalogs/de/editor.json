@@ -1126,7 +1126,8 @@
       "priceRequired": "Legen Sie für jedes verwendete Verfahren einen Preis fest.",
       "setupIncomplete": "Fügen Sie mindestens eine Ansicht, eine Veredelungsposition und ein Verfahren hinzu."
     },
-    "defaultNamesNotice": "Die Kundschaft sieht die Namen von Ansichten und Veredelungspositionen so, wie sie hier stehen. Diese haben noch ihren Standardnamen: {{names}}. Sie können sie vor dem Veröffentlichen umbenennen."
+    "defaultNamesNotice": "Die Kundschaft sieht die Namen von Ansichten und Veredelungspositionen so, wie sie hier stehen. Diese haben noch ihren Standardnamen: {{names}}. Sie können sie vor dem Veröffentlichen umbenennen.",
+    "productPhotoRemoved": "Ein Produktfoto wurde in Shopify geändert. Wählen Sie es erneut aus und veröffentlichen Sie, damit die Kundschaft beim Personalisieren das aktuelle Foto sieht."
   },
   "placementValidation": {
     "errors": {
