@@ -22,3 +22,6 @@ extensions/insignia-cart-*/target/
 frontend/*/dist/
 frontend/*/dist-library/
 frontend/*/.astro/
+# Local Claude Code files
+.claude/worktrees/
+.claude/settings.local.json

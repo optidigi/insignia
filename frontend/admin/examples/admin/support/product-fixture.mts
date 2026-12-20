@@ -1,6 +1,7 @@
-import type { ConfigView } from '../../../src/shared/admin-view.js';
 import type { MerchantDraft } from '@insignia/contracts';
 import type { GeometryV1 } from '@insignia/ui-visualizer/geometry';
+import type { ConfigView } from '../../../src/shared/admin-view.js';
+
 type EditorDraft = Omit<MerchantDraft, 'geometry'> & { geometry: GeometryV1 };
 
 const id = 'gid://shopify/Product/111';

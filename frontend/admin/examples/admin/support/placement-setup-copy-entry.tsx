@@ -1,12 +1,12 @@
 /** Local preview bridge. Kept out of the deployed Products bundle. */
 import { render } from 'preact';
-import { AdminLocaleProvider, getAdminLocaleController } from '../../../src/shared/admin-i18n.js';
 import { launchCustomerPreview } from '../../../src/placement/placement-customer-preview.mts';
-import { readPlacementPreviewProduct, readPlacementSetupExample } from './placement-preview-storage.mts';
 import PlacementSetupCopyDialog from '../../../src/placement/placement-setup-copy-dialog.tsx';
+import { placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
+import { AdminLocaleProvider, getAdminLocaleController } from '../../../src/shared/admin-i18n.js';
+import { readPlacementPreviewProduct, readPlacementSetupExample } from './placement-preview-storage.mts';
 import { createDemoPlacementSetupCopyPorts } from './placement-setup-copy-demo.mts';
 import { applyPlacementSetupExample } from './placement-workflow-examples.mts';
-import { placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 
 const root = document.createElement('div');
 root.id = 'placement-setup-copy-preview';

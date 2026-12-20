@@ -9,17 +9,10 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "resolveJsonModule": true
   },
-  "include": [
-    "src/inline-css.d.ts",
-    "test/**/*.mts",
-    "scripts/**/*.mts",
-    "vite.config.ts"
-  ],
+  "include": ["src/inline-css.d.ts", "test/**/*.mts", "scripts/**/*.mts", "vite.config.ts"],
   "exclude": [
     "test/selected-removal.test.mts",
     "test/selected-quote-expiry.test.mts",

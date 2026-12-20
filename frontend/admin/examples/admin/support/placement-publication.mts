@@ -1,6 +1,11 @@
 /** Local-preview publication validation; this is not a Shopify publication adapter. */
 
 import {
+  type PlacementPublishResult,
+  placementPublicationIssues,
+} from '../../../src/islands/selected-product-publication.ts';
+import { type PlacementProduct, placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
+import {
   inspectPlacementPreviewState,
   type PlacementPreviewState,
   type PlacementPreviewStorage,
@@ -8,8 +13,6 @@ import {
   resolvePlacementPreviewStorage,
   writePlacementPreviewState,
 } from './placement-preview-storage.mts';
-import { placementProductSchema, type PlacementProduct } from '../../../src/placement/placement-workflow-model.mts';
-import { placementPublicationIssues, type PlacementPublishResult } from '../../../src/islands/selected-product-publication.ts';
 /** The local preview reports the same outcomes as the editor's production publication port. */
 export type PublishPlacementPreviewResult = PlacementPublishResult;
 

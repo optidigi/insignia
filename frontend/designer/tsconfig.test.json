@@ -1,18 +1,10 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "exactOptionalPropertyTypes": false,
     "noUncheckedIndexedAccess": false,
     "allowImportingTsExtensions": true
   },
-  "include": [
-    "src",
-    "scripts/**/*.mts",
-    "scripts/fixtures/*.tsx",
-    "vite.library.config.ts",
-    "vite.config.ts"
-  ]
+  "include": ["src", "scripts/**/*.mts", "scripts/fixtures/*.tsx", "vite.library.config.ts", "vite.config.ts"]
 }

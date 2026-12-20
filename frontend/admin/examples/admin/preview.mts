@@ -6,12 +6,12 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { PurchaseViewSchema } from '@insignia/contracts';
 import { build, transform } from 'esbuild';
+import { methodPreviewSchema } from '../../src/methods/method-configuration.mts';
 import { PurchaseListViewSchema } from '../../src/shared/purchase-presentation.ts';
 import { createCatalogDemo } from './support/catalog-demo.mts';
 import { jsonRecord } from './support/fixtures.mts';
 import { loadLegacyDemoCatalog } from './support/legacy-demo-catalog.mts';
 import { createMethodCatalogDemo, methodCatalogDemoCollections } from './support/method-catalog-demo.mts';
-import { methodPreviewSchema } from '../../src/methods/method-configuration.mts';
 import { methodDetailSkeletonMarkup, methodIndexSkeletonMarkup } from './support/method-skeletons.mts';
 import {
   cellKey,

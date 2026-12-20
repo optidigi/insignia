@@ -1,0 +1,60 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  // `check:style` is `biome check .`, so this file alone decides what is style-checked.
+  // Build output and other files git ignores are skipped.
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "**",
+      // Prose. Biome would pad tables and rewrite lists on every edit.
+      "!**/*.md",
+      // Rust Functions and their Shopify extension files. The released module and input query hashes pin their bytes.
+      "!crates",
+      "!extensions",
+      // Golden vectors and provider captures: hashed or compared byte for byte.
+      "!packages/cart-authorization/fixtures/*.json",
+      "!packages/shopify/fixtures",
+      // Artwork inputs that must stay exactly as uploaded, broken ones included.
+      "!apps/worker/test/fixtures/artwork",
+      // Records of what was observed or shown to Shopify.
+      "!docs/delivery/evidence",
+      "!apps/site/public/review-*"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "single" } },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "overrides": [
+    {
+      // These are written with single quotes, and the workflow tests match their text.
+      "includes": [".github/workflows/ci.yml", ".github/workflows/images.yml", "pnpm-workspace.yaml"],
+      "yaml": { "formatter": { "quoteStyle": "single" } }
+    },
+    {
+      "includes": ["frontend/admin/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off",
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    },
+    {
+      // Biome reads only an Astro file's frontmatter, so it takes what the markup uses for unused,
+      // and `biome check --write` would delete it.
+      "includes": ["**/*.astro"],
+      "linter": {
+        "rules": {
+          "correctness": { "noUnusedImports": "off", "noUnusedVariables": "off" },
+          "style": { "useImportType": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["apps/*/test/**"],
+      "linter": { "rules": { "performance": { "useDomNodeTextContent": "off" } } }
+    }
+  ]
+}

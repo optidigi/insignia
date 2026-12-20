@@ -6,11 +6,7 @@
     "emitDeclarationOnly": true,
     "outDir": "dist-library/types",
     "rootDir": "src",
-    "types": [
-      "vite/client"
-    ]
+    "types": ["vite/client"]
   },
-  "include": [
-    "src/public.ts"
-  ]
+  "include": ["src/public.ts"]
 }

@@ -1,7 +1,5 @@
 /** Server-side fixture adaptation for the preview-only placement workflow. */
 
-import { loadLegacyDemoCatalog } from './legacy-demo-catalog.mts';
-import { demoAssetOrigin } from './order-demo.mts';
 import {
   type EditorPlacement,
   type EditorProductImage,
@@ -10,6 +8,8 @@ import {
   type PlacementSize,
   placementProductSchema,
 } from '../../../src/placement/placement-workflow-model.mts';
+import { loadLegacyDemoCatalog } from './legacy-demo-catalog.mts';
+import { demoAssetOrigin } from './order-demo.mts';
 
 const methodSeeds = [
   { id: 'demo-method-printing', name: 'Printing', pricing: 'fixed' as const, amount: '5.00' },
