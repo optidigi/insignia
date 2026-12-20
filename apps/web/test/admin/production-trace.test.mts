@@ -8,6 +8,7 @@ import type { createShopifyAvailabilityHoldV3Port, TrustedReleaseEvidenceRecord 
 import { abstractFetch, setAbstractFetchFunc } from '@shopify/shopify-api/runtime';
 import { build, type Plugin } from 'esbuild';
 import { Pool } from 'pg';
+import { PRODUCTION } from '../../../../scripts/release/profile-fixture.mts';
 import type { createProductionAdminServices } from '../../src/server/admin/production.ts';
 import type { createMerchantConfigService } from '../../src/server/merchant-config.ts';
 import { uninstallSubscriptionFixture } from '../support/uninstall-subscription.mts';
@@ -232,6 +233,7 @@ async function composition(env: Record<string, string> = {}) {
       SHOPIFY_CLIENT_SECRET: secret,
       APP_URL: 'https://synthetic.example',
       INSIGNIA_SHOPIFY_APP_ID: '123',
+      INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
       INSIGNIA_STORE_SETUP_ENABLED: '1',
       INSIGNIA_M7_BUYER_ENABLED: '1',
       INSIGNIA_CREDENTIAL_KEY_ID: 'trace',
