@@ -357,6 +357,7 @@ test('discarding to leave the Method editor retires the dialog and save bar befo
   const leaveId = await leave.getAttribute('id');
   await leave.getByRole('button', { name: 'Discard', exact: true }).click();
   await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');
+  assert.equal(new URL(f.page.url()).searchParams.get('locale'), 'en', 'the next page keeps the host language');
   assertRetiredBeforeNavigation(
     await f.page.evaluate(() => window.previousPageSaveBarEvents),
     'method-draft-save-bar',
