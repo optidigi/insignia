@@ -353,6 +353,8 @@
     "publicationAbandonedRestored": "Het publiceren is niet afgerond, dus je product staat weer zoals het was. Publiceer opnieuw wanneer je klaar bent.",
     "publicationAbandonmentRestoring": "Het publiceren is niet afgerond. Insignia zet je product terug zoals het was; deze pagina wordt bijgewerkt zodra dat klaar is.",
     "publicationHoldNeedsSupport": "Het publiceren is niet afgerond en dit product is mogelijk niet beschikbaar in je winkel. De ondersteuning van Insignia moet het controleren voordat het kan worden hersteld. Neem contact op met de ondersteuning en vermeld dit product.",
+    "publicationStopped": "Het publiceren is gestopt voordat het klaar was. Tot het is afgerond, is dit product mogelijk niet beschikbaar in je winkel.",
+    "publicationStoppedContinue": "Als je doorgaat, wordt de versie gepubliceerd waarmee het publiceren begon. Latere wijzigingen blijven in je concept.",
     "legacyWidthScale": "Breedteschaal (%)",
     "legacyHeightScale": "Hoogteschaal (%)",
     "realHistoricalPricingReview": "Deze configuratie gebruikt prijzen die deze editor niet veilig kan weergeven. Het opgeslagen concept en de gepubliceerde prijzen blijven ongewijzigd. Controleer de prijzen vóór omzetting.",

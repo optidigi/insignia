@@ -272,6 +272,7 @@ exports[`the admin composition does the same work, in the same order, with the s
     "sql select shops x5",
     "release read",
     "sql select shops x3",
+    "sql select",
     "sql begin",
     "sql select shops for update x2",
     "sql select product_configs for update",
@@ -279,7 +280,8 @@ exports[`the admin composition does the same work, in the same order, with the s
     "sql select m4_publication_progress for update",
     "sql select m5_activation_state",
     "sql rollback",
-    "sql update m5_activation_state"
+    "sql update m5_activation_state",
+    "sql select"
   ],
   "advance without a release": [
     "sql select shops",

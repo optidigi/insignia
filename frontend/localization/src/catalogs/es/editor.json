@@ -1195,6 +1195,8 @@
     "publicationAbandonedRestored": "La publicación no se completó, así que tu producto ha vuelto a como estaba. Publica de nuevo cuando quieras.",
     "publicationAbandonmentRestoring": "La publicación no se completó. Insignia está devolviendo tu producto a como estaba; esta página se actualizará cuando termine.",
     "publicationHoldNeedsSupport": "La publicación no se completó y es posible que este producto no esté disponible en tu tienda. El equipo de soporte de Insignia tiene que revisarlo antes de poder restaurarlo. Ponte en contacto con el equipo de soporte e indica este producto.",
+    "publicationStopped": "La publicación se detuvo antes de terminar. Hasta que termine, es posible que este producto no esté disponible en tu tienda.",
+    "publicationStoppedContinue": "Si continúas, se publicará la versión con la que empezó la publicación. Los cambios posteriores se quedarán en tu borrador.",
     "legacyWidthScale": "Escala de anchura (%)",
     "legacyHeightScale": "Escala de altura (%)",
     "realHistoricalPricingReview": "Esta configuración usa precios que el editor no puede representar de forma segura. El borrador guardado y los precios publicados permanecen sin cambios. Revisa los precios antes de convertirla.",

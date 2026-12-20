@@ -25,11 +25,13 @@ for (const ending of [
   'active-epoch-drift',
   'active-destroyed-key',
   'restoration-pending',
+  'continued-in-two-tabs',
 ])
   test(`real admin HTTP publish commits PG v3 activation and immutable evidence: ${ending}`, {
     skip: !database,
   }, async () => {
-    const core = createDurableCore(new Pool({ connectionString: database }));
+    const pool = new Pool({ connectionString: database });
+    const core = createDurableCore(pool);
     try {
       let shopId = randomUUID(),
         configId = randomUUID(),
@@ -229,7 +231,7 @@ for (const ending of [
         transform: strip(build.transform),
         validation: strip(build.validation),
       };
-      let releaseReady = true;
+      let releaseReady = ending !== 'continued-in-two-tabs';
       let eligible = true;
       const readiness = createServerActivationReadiness(
         {
@@ -313,6 +315,56 @@ for (const ending of [
           { kind: 'config', productId: `gid://shopify/Product/${productId}` },
         );
       const response = await publish('m5-018-first-publication');
+      if (ending === 'continued-in-two-tabs') {
+        // #1161: the publish stopped, and its tab is gone. Every other tab reads the same request from the server.
+        const view = async () => required((await configs.read(actor, `gid://shopify/Product/${productId}`)).config);
+        assert.equal((await response.json()).state, 'ACTIVATION_WAITING_RELEASE');
+        releaseReady = true;
+        const { draft, publication: stopped } = await view();
+        const requestKey = required(stopped.requestKey);
+        assert.equal(requestKey, 'm5-018-first-publication');
+        assert.equal(stopped.sourceDraftVersion, '1');
+        // It counts as stopped only a minute after its last record, whichever of the three was last.
+        const records = ['m5_current_publication_pointer', 'm4_publication_progress', 'm5_activation_state'];
+        for (const aged of [0, 1, 2, 3]) {
+          assert.equal((await view()).publication.quiet, aged === records.length, `${aged} records are a minute old`);
+          if (records[aged])
+            await pool.query(`BEGIN; SET LOCAL session_replication_role='replica';
+              UPDATE ${records[aged]} SET updated_at=updated_at-interval '1 minute' WHERE shop_id='${shopId}'; COMMIT`);
+        }
+        // Someone saves a newer draft before the publish is continued.
+        const newer = await core.transactions.run((tx) =>
+          core.configs.updateDraft(tx, {
+            shopId,
+            configId,
+            expectedVersion: '1',
+            schemaVersion: 'm3-config-draft-v1',
+            draftValue: { ...MerchantDraftSchema.parse(draft), labels: { placements: { front: 'Newer name' } } },
+          }),
+        );
+        assert.equal(newer.kind, 'updated');
+        // Read-only staff cannot continue it, and the key belongs to the draft it was sent with.
+        actor.canEdit = false;
+        assert.equal((await publish(requestKey)).status, 403);
+        actor.canEdit = true;
+        draftVersion = '2';
+        assert.equal((await publish(requestKey)).status, 409);
+        draftVersion = required(stopped.sourceDraftVersion);
+        assert.equal(mutationCount, 0);
+        const answers = await Promise.all([publish(requestKey), publish(requestKey)]);
+        for (const answer of answers) {
+          assert.equal(answer.status, 202);
+          assert.equal((await answer.json()).revisionId, stopped.revisionId);
+        }
+        const after = await view();
+        assert.equal(after.publication.state, 'ACTIVE');
+        assert.equal(after.publication.activeRevisionId, stopped.revisionId);
+        assert.equal(after.publication.sourceDraftVersion, '1', 'The newer draft is not published');
+        assert.equal(after.draftVersion, '2');
+        assert.equal(status, 'ACTIVE');
+        assert.equal(mutationCount, 2, 'One hold and one restore, whoever sent them');
+        return;
+      }
       if (ending === 'restoration-pending') {
         assert.equal(response.status, 503, 'A lost restore response remains unavailable');
         const oldPointer = await core.configs.getCurrentPublication(shopId, configId);

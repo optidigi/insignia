@@ -2262,3 +2262,118 @@ test('#656: a saved view naming another product or installation stops the publis
       await assert.rejects(client.load(), /no longer available/, 'the editor is disposed');
   }
 });
+
+/** #1161: a product whose publish stopped in another tab; it was sent for draft version 2, and version 3 was saved since. */
+function stoppedElsewhere(publication: object = {}, canEdit = true) {
+  const f = fixture();
+  const sent: { key: string | null; authority: string | null; body: unknown; resendValidityMs?: number }[] = [];
+  const answers: object[] = [];
+  const waits: number[] = [];
+  const client = createSelectedProductClient({
+    productId: product.id,
+    storage: f.storage,
+    newKey: () => {
+      throw new Error('Must reuse original identity');
+    },
+    wait: async (ms) => {
+      waits.push(ms);
+    },
+    request: async (path, init, resendValidityMs) => {
+      if (path.endsWith('preferences')) return { ...preferences, canEdit };
+      if (init) {
+        const headers = new Headers(init.headers);
+        sent.push({
+          key: headers.get('Idempotency-Key'),
+          authority: headers.get('X-Insignia-Setup-Authority'),
+          body: JSON.parse(String(init.body)),
+          ...(resendValidityMs ? { resendValidityMs } : {}),
+        });
+        return answers.shift() ?? { kind: 'accepted', state: 'ACTIVE', revisionId: 'stopped-revision' };
+      }
+      const value = configView('3');
+      Object.assign(value.config.publication, {
+        state: 'HELD_ACTIVATION_PENDING',
+        revisionId: 'stopped-revision',
+        sourceDraftVersion: '2',
+        requestKey: 'original:publish',
+        quiet: true,
+        ...publication,
+      });
+      return value;
+    },
+  });
+  const custody = () => f.storage.getItem(`insignia:selected-product-write:v1:${preferences.shop}:${product.id}`);
+  return { client, sent, answers, waits, custody };
+}
+
+test('#1161: any tab continues a stopped publish with its original key and draft version, and takes no custody', async () => {
+  const f = stoppedElsewhere();
+  await f.client.load();
+  const before = f.client.view();
+  f.answers.push({ kind: 'resend', minimumValidityMs: 30000, retryAfterMs: 20_000 });
+  await f.client.continueStopped();
+  assert.deepEqual(f.waits, [20_000], 'a stopping server asks for a wait first');
+  const request = {
+    key: 'original:publish',
+    authority: preferences.authority,
+    body: { action: 'publish', configId: before?.config?.configId, draftVersion: '2' },
+  };
+  assert.deepEqual(f.sent, [request, { ...request, resendValidityMs: 30000 }]);
+  assert.equal(f.custody(), null);
+  assert.equal(f.client.view(), before, 'the draft this tab holds is untouched');
+});
+
+test('#1161: a continued publish the server leaves in progress is sent again while it still shows it', async () => {
+  const waiting = { kind: 'accepted', state: 'ACTIVATION_WAITING_RELEASE', revisionId: 'stopped-revision' };
+  const f = stoppedElsewhere();
+  await f.client.load();
+  const before = f.client.view();
+  f.answers.push(waiting, waiting);
+  await f.client.continueStopped();
+  assert.equal(f.sent.length, 3, 'until the server answered ACTIVE');
+  assert.equal(f.client.view(), before, 'the reads in between replace no draft');
+  // Another tab finished it, or the operator holds it: the read says so and nothing is sent again.
+  for (const state of ['ACTIVE', 'OPERATOR_HOLD'] as const) {
+    const publication: { state?: string } = {};
+    const other = stoppedElsewhere(publication);
+    await other.client.load();
+    publication.state = state;
+    other.answers.push(waiting);
+    await other.client.continueStopped();
+    assert.equal(other.sent.length, 1, state);
+  }
+});
+
+test('#1161: after the wait a stopping server asks for, Continue sends nothing for a publish that ended or was replaced', async () => {
+  const resend = { kind: 'resend', minimumValidityMs: 30000, retryAfterMs: 20_000 };
+  for (const [change, sends] of [
+    [{}, 2],
+    [{ requestKey: 'newer:publish' }, 1],
+    [{ state: 'ACTIVE' }, 1],
+    [{ state: 'ABANDONMENT_RESTORING' }, 1],
+  ] as const) {
+    const publication: object = {};
+    const f = stoppedElsewhere(publication);
+    await f.client.load();
+    Object.assign(publication, change);
+    f.answers.push(resend);
+    if (sends === 2) await f.client.continueStopped();
+    else await assert.rejects(f.client.continueStopped(), /ended or was replaced/);
+    assert.deepEqual(f.waits, [20_000]);
+    assert.equal(f.sent.length, sends, JSON.stringify(change));
+  }
+});
+
+test('#1161: a publish that is running, being restored or held, or a read-only tab, sends nothing', async () => {
+  for (const [publication, canEdit] of [
+    [{ quiet: false }, true],
+    [{ state: 'ABANDONMENT_RESTORING' }, true],
+    [{ state: 'OPERATOR_HOLD' }, true],
+    [{}, false],
+  ] as const) {
+    const f = stoppedElsewhere(publication, canEdit);
+    await f.client.load();
+    await assert.rejects(f.client.continueStopped(), /No stopped publication/);
+    assert.deepEqual(f.sent, []);
+  }
+});

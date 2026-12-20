@@ -9,13 +9,14 @@ import { z } from 'zod';
 import { placementDraftEqual } from '../placement/placement-draft.mts';
 
 import { authenticatedJson } from '../shared/admin-request.ts';
-import type { ConfigView } from '../shared/admin-view.ts';
+import type { ConfigView, PublicationState } from '../shared/admin-view.ts';
 import { configRejectionFrom, EDIT_PERMISSION_REQUIRED } from '../shared/config-rejection.ts';
 import { productNumber } from '../shared/product-number.ts';
 import {
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
   isMerchantPublicationSettledFailure,
+  isMerchantPublicationStopped,
 } from './publication-state.ts';
 
 // Compare persisted JSON values without depending on database object-key order.
@@ -450,66 +451,92 @@ export function createSelectedProductClient(input: {
     }
     return continuePublication(value);
   }
+  /** Sends a publish request: its key and these bytes are what make a later send the same request. #468: while the
+   * server answers that the staff session ended between steps, it is sent again as soon as a new session token is
+   * available, and the server resumes from its persisted step. `resending` hears each such answer.
+   * `waited` runs after the wait a stopping server asks for, and throws when the request must not be sent any more. */
+  async function sendPublish(
+    publish: { requestKey: string; authority: string; configId: string; draftVersion: string },
+    resending?: (revisionId: string | undefined) => void,
+    waited?: () => Promise<void>,
+  ) {
+    const send = async (resendValidityMs?: number) =>
+      publishSchema.parse(
+        await request(
+          endpoint,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Idempotency-Key': publish.requestKey,
+              'X-Insignia-Setup-Authority': publish.authority,
+            },
+            body: jsonBody({ action: 'publish', configId: publish.configId, draftVersion: publish.draftVersion }),
+          },
+          resendValidityMs,
+        ),
+      );
+    let accepted = await send();
+    for (let resent = 0; accepted.kind === 'resend'; resent++) {
+      resending?.(accepted.revisionId);
+      // The server stopped it and is not running it: whoever sent it offers to continue at once.
+      if (resent === maxResends) throw new SelectedProductPublicationInProgress();
+      if (accepted.retryAfterMs) {
+        await wait(accepted.retryAfterMs);
+        if (waited) await waited();
+      }
+      accepted = await send(accepted.minimumValidityMs);
+    }
+    return accepted;
+  }
+  /** An accepted request the server left in progress continues only when it is sent again: `send` it while it is still
+   * in progress, with a `check` (a read) first, so a publication that settled meanwhile is never sent again. Past the
+   * bound it is left to the merchant. */
+  async function sendWhileInProgress(send: () => Promise<boolean>, check: () => Promise<boolean>) {
+    const deadline = now() + PUBLICATION_CONTINUE_LIMIT_MS;
+    while (await send()) {
+      if (now() + PUBLICATION_CONTINUE_INTERVAL_MS > deadline) throw new SelectedProductPublicationInProgress();
+      await wait(PUBLICATION_CONTINUE_INTERVAL_MS);
+      assertCurrent();
+      if (!(await check())) return;
+    }
+  }
   async function continuePublication(value: z.infer<typeof custodySchema>) {
     publicationReached = true;
     if (current?.config && isMerchantPublicationOperatorBlocked(current.config.publication.state))
       throw new Error('The existing publication requires operator reconciliation');
-    if (!value.configId || !value.draftVersion) throw new Error('Publication identity unavailable');
-    const send = (resendValidityMs?: number) =>
-      request(
-        endpoint,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Idempotency-Key': `${value.key}:publish`,
-            'X-Insignia-Setup-Authority': value.authority,
-          },
-          body: jsonBody({ action: 'publish', configId: value.configId, draftVersion: value.draftVersion }),
-        },
-        resendValidityMs,
-      );
-    // #468: the staff session ended between publication steps. Re-send the same request (same key and
-    // bytes) as soon as a new session token is available; the server resumes from its persisted step.
+    const { configId, draftVersion } = value;
+    if (!configId || !draftVersion) throw new Error('Publication identity unavailable');
+    const accept = (revisionId: string | undefined) => {
+      if (!revisionId || revisionId === value.acceptedRevisionId) return;
+      value = { ...value, acceptedRevisionId: revisionId };
+      store(value);
+    };
     const sendUntilAccepted = async () => {
       // The revision a retry of this custody already recorded for its key. The server answers a key with its stored
       // result, so an answer naming another revision is not taken as this request's settlement (#656).
       const recorded = value.acceptedRevisionId;
-      let accepted = publishSchema.parse(await send());
-      for (let resent = 0; accepted.kind === 'resend'; resent++) {
-        if (accepted.revisionId && accepted.revisionId !== value.acceptedRevisionId) {
-          value = { ...value, acceptedRevisionId: accepted.revisionId };
-          store(value);
-        }
-        if (resent === maxResends)
-          // The server stopped it and is not running it: keep custody and offer Retry at once.
-          throw new SelectedProductPublicationInProgress();
-        if (accepted.retryAfterMs) await wait(accepted.retryAfterMs);
-        accepted = publishSchema.parse(await send(accepted.minimumValidityMs));
-      }
-      if (accepted.revisionId && accepted.revisionId !== value.acceptedRevisionId) {
-        value = { ...value, acceptedRevisionId: accepted.revisionId };
-        store(value);
-      }
+      const accepted = await sendPublish(
+        { requestKey: `${value.key}:publish`, authority: value.authority, configId, draftVersion },
+        accept,
+      );
+      accept(accepted.revisionId);
       return { accepted, recorded };
     };
     // #656: the server's answer is authoritative. When it reports this request's revision ACTIVE, the editor
     // settles from it instead of reading the product back first; the editor's next status read refreshes the rest.
     const answered = async ({ accepted, recorded }: Awaited<ReturnType<typeof sendUntilAccepted>>) =>
       answeredActive(accepted, value, recorded) ?? refresh();
-    const deadline = now() + PUBLICATION_CONTINUE_LIMIT_MS;
-    let view = await answered(await sendUntilAccepted());
-    // An accepted request the server left in progress continues only when it is sent again: re-send it
-    // while the server still shows this exact request in progress, reading first so a publication that
-    // settled meanwhile is never sent again. Past the bound, custody stays and Retry is offered.
-    while (!settlePublication(view, value) && continuesOwnPublication(view, value)) {
-      if (now() + PUBLICATION_CONTINUE_INTERVAL_MS > deadline) throw new SelectedProductPublicationInProgress();
-      await wait(PUBLICATION_CONTINUE_INTERVAL_MS);
-      assertCurrent();
-      view = await refresh();
-      if (settlePublication(view, value) || !continuesOwnPublication(view, value)) break;
-      view = await answered(await sendUntilAccepted());
-    }
+    let view!: ConfigView;
+    const inProgress = (seen: ConfigView) => {
+      view = seen;
+      return !settlePublication(view, value) && continuesOwnPublication(view, value);
+    };
+    // Past the bound, custody stays and Retry is offered.
+    await sendWhileInProgress(
+      async () => inProgress(await answered(await sendUntilAccepted())),
+      async () => inProgress(await refresh()),
+    );
     return view;
   }
   /** #656: the view after a publish answer that reports this exact request ACTIVE: its revision, the one the server
@@ -756,6 +783,30 @@ export function createSelectedProductClient(input: {
           draft: { ...MerchantDraftSchema.parse(current.config.draft), shopCurrency: currency },
         },
       };
+    },
+    /** #1161: continues the stopped publish this product shows, whichever tab started it, by sending that request
+     * again: the server goes on from its last step with the draft version the request was sent for. This tab takes no
+     * custody of it and its draft does not change, so editing and saving go on; status reads show the outcome. */
+    continueStopped: async () => {
+      const config = current?.config;
+      if (!config || !scope?.canEdit || !isMerchantPublicationStopped(config.publication))
+        throw new Error('No stopped publication to continue');
+      const publish = {
+        requestKey: config.publication.requestKey!,
+        authority: scope.authority,
+        configId: config.configId,
+        draftVersion: config.publication.sourceDraftVersion!,
+      };
+      const inProgress = (state: string) =>
+        isMerchantPublicationContinuing(state as PublicationState) && state !== 'ABANDONMENT_RESTORING';
+      const shown = async () => {
+        const publication = (await read()).config?.publication;
+        return publication?.requestKey === publish.requestKey && inProgress(publication.state);
+      };
+      const waited = async () => {
+        if (!(await shown())) throw new Error('The stopped publication ended or was replaced');
+      };
+      await sendWhileInProgress(async () => inProgress((await sendPublish(publish, undefined, waited)).state), shown);
     },
     save: (setup: SelectedProductSetup) => write(setup, false),
     publish: (setup: SelectedProductSetup) => write(setup, true),

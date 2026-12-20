@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  continuedRefusalAfter,
   isMerchantPublicationContinuing,
   isMerchantPublicationOperatorBlocked,
   isMerchantPublicationSettledFailure,
+  isMerchantPublicationStopped,
   publicationNotice,
 } from '../../src/islands/publication-state.ts';
 import type { PublicationState } from '../../src/shared/admin-view.ts';
@@ -28,5 +30,49 @@ test('#466: each abandoned-hold state has one classification and one notice', ()
           : 'none';
     assert.equal(classified, kind, state);
     assert.deepEqual(publicationNotice(state), notice, state);
+  }
+});
+
+const publication = {
+  state: 'ACTIVATED_RESTORATION_PENDING' as PublicationState,
+  quiet: true,
+  requestKey: 'original:publish',
+  sourceDraftVersion: '2',
+  revisionId: 'revision',
+  reason: null,
+  requiresAllChannelHold: null,
+  functionReadiness: null,
+};
+test('#1161: only a continuing publish that is quiet, names its request and is not being restored has stopped', () => {
+  assert.equal(isMerchantPublicationStopped(publication), true);
+  for (const changed of [
+    { quiet: false },
+    { quiet: undefined },
+    { requestKey: null },
+    { sourceDraftVersion: null },
+    ...(
+      ['DRAFT', 'ACTIVE', 'FAILED', 'CONFLICT', 'OPERATOR_HOLD', 'RESTORATION_CONFLICT', 'HOLD_NEEDS_SUPPORT'] as const
+    ).map((state) => ({ state })),
+    { state: 'ABANDONMENT_RESTORING' as const },
+    { state: 'ABANDONED_RESTORED' as const },
+  ])
+    assert.equal(isMerchantPublicationStopped({ ...publication, ...changed }), false, JSON.stringify(changed));
+});
+
+test('#1161: a refused Continue is shown until its publish ends, is restored or runs again', () => {
+  const after = (refusal: 'refused' | 'quiet', state: PublicationState, quiet: boolean, support = false) =>
+    continuedRefusalAfter(refusal, { ...publication, state, quiet }, support);
+  const stoppedAt = 'ACTIVATED_RESTORATION_PENDING';
+  assert.equal(after('refused', stoppedAt, true), 'quiet');
+  assert.equal(after('quiet', stoppedAt, true), 'quiet');
+  assert.equal(after('refused', stoppedAt, false), 'refused', "the last steps are the refused request's own");
+  assert.equal(after('quiet', stoppedAt, false), null, 'another tab runs it again');
+  for (const refusal of ['refused', 'quiet'] as const) {
+    for (const state of ['ABANDONMENT_RESTORING', 'ABANDONED_RESTORED', 'ACTIVE', 'FAILED', 'OPERATOR_HOLD'] as const)
+      assert.equal(after(refusal, state, true), null, state);
+    for (const state of [stoppedAt, 'ABANDONMENT_RESTORING', 'ABANDONED_RESTORED'] as const)
+      assert.equal(after(refusal, state, false, true), refusal, `support: ${state}`);
+    for (const state of ['ACTIVE', 'FAILED', 'OPERATOR_HOLD'] as const)
+      assert.equal(after(refusal, state, false, true), null, `support: ${state}`);
   }
 });
