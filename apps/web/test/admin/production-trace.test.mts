@@ -14,6 +14,7 @@ import type { createMerchantConfigService } from '../../src/server/merchant-conf
 import { uninstallSubscriptionFixture } from '../support/uninstall-subscription.mts';
 import { required } from './support/fixtures.mts';
 import { store, tenant } from './support/function-store.mts';
+import { traceStatements } from './support/statement-trace.mts';
 
 /**
  * What the production admin composition does, step by step: every SQL statement, Shopify call, token exchange,
@@ -167,17 +168,7 @@ async function composition(env: Record<string, string> = {}) {
   };
 
   const pool = new Pool({ connectionString: required(database) });
-  pool.on('connect', (connection) => {
-    const query = connection.query.bind(connection);
-    connection.query = ((...args: unknown[]) => {
-      const input = args[0] as string | { text: string };
-      const text = (typeof input === 'string' ? input : input.text).replaceAll('"', '').replace(/\s+/g, ' ').trim();
-      const table = /(?:from|into|update)\s+(?:public\.)?(\w+)/i.exec(text)?.[1];
-      const lock = /for (update|share)\b/i.exec(text)?.[0];
-      trace.push(['sql', text.split(' ')[0], table, lock].filter(Boolean).join(' ').toLowerCase());
-      return Reflect.apply(query, connection, args);
-    }) as typeof connection.query;
-  });
+  traceStatements(pool, trace);
   const oldFetch = globalThis.fetch;
   const oldSdkFetch = abstractFetch;
   const exchange = (body: string) => {

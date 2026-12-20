@@ -95,6 +95,8 @@ export type PublicationPreviewSources = {
   /** Settles once nothing started is still running. Holds no bytes. */
   settled: Promise<void>;
 };
+/** The Partner subscription read a plan decision was made on. */
+type SubscriptionRead = NonNullable<Awaited<PublishReadAhead['eligibility']>>;
 /** #656 O3: a publish request's reads that have no effect, started alongside its fresh staff exchange
  * (`readAhead`). `publish` uses them only for the same shop, installation, product, config and draft version,
  * after that exchange has confirmed the staff member, and only once the gates they feed have passed. */
@@ -390,6 +392,60 @@ function validatedDraft(
   }
   return { ...draft, geometry };
 }
+/** One Publish request, as its route read it. */
+type PublishRequest = {
+  configId: string;
+  draftVersion: string;
+  idempotencyKey: string;
+  authority?: string;
+  /** The route's own catalog read of this product for this request, read again when absent (#713, #656). */
+  product?: CatalogProduct;
+  /** This request's reads started alongside its fresh staff exchange (#656 O3). */
+  readAhead?: PublishReadAhead;
+};
+/** #656 O3: reads started before this request's staff exchange stand only for the same installation and draft. */
+function usableReadAhead(actor: Actor, productId: string, data: PublishRequest): PublishReadAhead | undefined {
+  const ahead = data.readAhead;
+  return ahead &&
+    ahead.actor.shopId === actor.shopId &&
+    ahead.actor.tenantShopId === actor.tenantShopId &&
+    ahead.actor.installationGeneration === actor.installationGeneration &&
+    ahead.productId === productId &&
+    ahead.configId === data.configId &&
+    ahead.draftVersion === data.draftVersion
+    ? ahead
+    : undefined;
+}
+/** What passed admission; its command checks again, under locks, that it still holds. */
+type AdmittedPublish = {
+  kind: 'admitted';
+  capturedDraftDigest: string;
+  shopCurrency: string;
+  eligibility: Eligibility;
+  previewAssets: { imageRevisionId: string; assetId: string }[];
+};
+/** What a completed publish command that recorded no revision answers, now and on every replay. */
+const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
+  conflict: { kind: 'conflict', message: 'Draft changed. Reload before publication.' },
+  open: { kind: 'conflict', message: 'A publication request is already in progress' },
+  'free-product': {
+    kind: 'invalid',
+    code: 'FREE_PRODUCT_TAKEN',
+    noEffect: true,
+    message: FREE_PRODUCT_TAKEN_REASON,
+  },
+  invalid: {
+    kind: 'invalid',
+    code: 'PUBLICATION_INCOMPLETE',
+    message: 'At least one view, placement and method is required',
+  },
+  currency: {
+    kind: 'invalid',
+    code: 'SHOP_CURRENCY_CHANGED',
+    message: 'Shop currency changed. Reload and review the draft.',
+  },
+};
+
 /** Commands bind every product read and mutation to the verified current M3 tenant. */
 export function createMerchantConfigService(input: {
   core: DurableCore;
@@ -559,6 +615,13 @@ export function createMerchantConfigService(input: {
   }
   function command(actor: Actor, namespace: string, key: string, request: unknown) {
     return { shopId: actor.tenantShopId, namespace, key, requestDigest: sha256CanonicalJson(request) };
+  }
+  function publishCommand(
+    actor: Actor,
+    productId: string,
+    { idempotencyKey, configId, draftVersion }: Pick<PublishRequest, 'idempotencyKey' | 'configId' | 'draftVersion'>,
+  ) {
+    return command(actor, 'm5-publish-config', idempotencyKey, { productId, configId, draftVersion });
   }
   /** #466: the projected state of this request when its hold was claimed or restored as abandoned. */
   async function abandonedOutcome(actor: Actor, configId: string, requestKey: string): Promise<Outcome | null> {
@@ -740,6 +803,493 @@ export function createMerchantConfigService(input: {
     void Promise.resolve()
       .then(() => prepare(actor))
       .catch(() => undefined);
+  }
+  /** Whether the plan lets one publish request publish a draft. An allowed paid plan is reused for that same draft
+   * within PUBLICATION_ELIGIBILITY_REUSE_MS of the read it was decided on; a refusal or Free is decided again. */
+  function publishEligibility(actor: Actor, productId: string) {
+    const allowed = new Map<string, number>();
+    /** #656 O4: the Partner read behind this request's pre-command decision, kept only when that decision
+     * allowed a paid plan. Set only for a new command (a replay or resend makes no pre-command decision), so
+     * only that command's post-command decisions use it, within the reuse window from when the read started. */
+    let commandSubscription: SubscriptionRead | null = null;
+    /** `precommand`: only the pre-command decision passes it, with `early`, the subscription read started with
+     * the request's staff exchange (#656 O3); it reads again if that read failed. */
+    async function eligible(
+      draft: MerchantDraft,
+      precommand?: { early?: PublishReadAhead['eligibility'] },
+    ): ReturnType<typeof input.eligibility> {
+      const key = sha256CanonicalJson(draft);
+      let checkedAt = Date.now();
+      const reused = allowed.get(key);
+      if (reused !== undefined && checkedAt - reused < PUBLICATION_ELIGIBILITY_REUSE_MS)
+        return { allowed: true, reason: null };
+      let subscription: SubscriptionRead | null = null;
+      const result = await publicationStage('eligibility', async () => {
+        if (precommand) {
+          const early = precommand.early ? await precommand.early : null;
+          if (early) subscription = early;
+          else {
+            const startedAt = Date.now();
+            subscription = { decide: await input.readEligibility(actor), startedAt };
+          }
+        } else if (commandSubscription && checkedAt - commandSubscription.startedAt < PUBLICATION_ELIGIBILITY_REUSE_MS)
+          // #656 O4: a new command's post-command decision is made for the immutable revision, on the Partner read
+          // its pre-command decision used; the plan is as old as that read. Past the window, it reads again.
+          subscription = commandSubscription;
+        if (!subscription) return input.eligibility(actor, draft, productId);
+        // A decision is as old as the read it used: it is reused from when that read started.
+        checkedAt = subscription.startedAt;
+        return subscription.decide(draft, productId);
+      }).catch(
+        (): Awaited<ReturnType<typeof input.eligibility>> => ({ allowed: false, reason: 'Entitlement unavailable' }),
+      );
+      // Free also depends on the merchant's current local product choice.
+      const lasting = result.allowed && !result.singleProduct;
+      if (lasting) allowed.set(key, checkedAt);
+      else allowed.delete(key);
+      if (precommand) commandSubscription = lasting ? (subscription as SubscriptionRead | null) : null;
+      return result;
+    }
+    return eligible;
+  }
+  /** Everything a new publish must pass before its command: its draft is current and complete, its methods and plan
+   * allow it, its customer previews are stored and the store is prepared. Records nothing about the publication. */
+  async function admitPublish(
+    actor: Actor,
+    productId: string,
+    data: PublishRequest,
+    {
+      catalogProduct,
+      eligible,
+      ahead,
+    }: {
+      catalogProduct: CatalogProduct;
+      eligible: ReturnType<typeof publishEligibility>;
+      ahead: PublishReadAhead | undefined;
+    },
+  ): Promise<Outcome | AdmittedPublish> {
+    const priorProgress = await core.configs.getCurrentPublication(actor.tenantShopId, data.configId);
+    if (
+      !publicationSettled(priorProgress) ||
+      (await core.configs.getAvailabilityRecovery(actor.tenantShopId, data.configId))
+    )
+      return { kind: 'conflict', message: 'A publication request is already in progress' };
+    const before = await core.configs.getConfig(actor.tenantShopId, data.configId);
+    if (!before || before.externalProductId !== productNumber(productId) || before.draftVersion !== data.draftVersion)
+      return { kind: 'conflict', message: 'Draft changed. Reload before publication.' };
+    let snapshot: ReturnType<typeof validatedDraft>;
+    try {
+      snapshot = validatedDraft(before.draftValue, actor, productId);
+    } catch (error) {
+      return invalidDraft(error);
+    }
+    if (snapshot.mode !== 'required')
+      return {
+        kind: 'invalid',
+        code: 'REQUIRED_MODE_REQUIRED',
+        noEffect: true,
+        message: 'All configured products require customization. Save the required policy before publishing.',
+      };
+    if (
+      snapshot.placements.some((placement) =>
+        placement.allowedStepIds.some((id) => !snapshot.geometry.steps.find((step) => step.id === id)?.physicalMm),
+      )
+    )
+      return {
+        kind: 'invalid',
+        code: 'PRODUCTION_DIMENSIONS_REQUIRED',
+        noEffect: true,
+        message: 'Actual production dimensions are required for every configured decoration size before publication.',
+      };
+    if (snapshot.selectedSetup && !data.authority)
+      throw new SelectedSetupAuthorityError('Selected setup authority required');
+    const capturedDraftDigest = sha256CanonicalJson(snapshot);
+    const draftUnchanged = async (tx: DurableTransaction) => {
+      await currentLocked(actor, tx, data.authority);
+      const checked = await core.configs.getConfigForUpdate(tx, actor.tenantShopId, data.configId);
+      return (
+        !!checked &&
+        checked.externalProductId === productNumber(productId) &&
+        checked.draftVersion === data.draftVersion &&
+        sha256CanonicalJson(validatedDraft(checked.draftValue, actor, productId)) === capturedDraftDigest
+      );
+    };
+    const selectedSetup = snapshot.selectedSetup;
+    if (selectedSetup) {
+      const methodAdmission = await core.transactions.run(async (tx) => {
+        if (!(await draftUnchanged(tx))) return 'conflict';
+        const current = await selectedMethodPublicationIsCurrent(core, tx, actor, selectedSetup, snapshot.shopCurrency);
+        return current ? 'current' : 'review';
+      });
+      if (methodAdmission === 'conflict')
+        return { kind: 'conflict', noEffect: true, message: 'Draft changed. Reload before publication.' };
+      if (methodAdmission === 'review')
+        return {
+          kind: 'invalid',
+          code: 'METHOD_REVIEW_REQUIRED',
+          noEffect: true,
+          message:
+            'Method defaults changed or a method was deleted. Save and review the current draft before publishing.',
+        };
+    }
+    const selectedProblems = selectedPublicationProblems(snapshot, catalogProduct);
+    if (selectedProblems.length)
+      return {
+        kind: 'invalid',
+        code: 'PUBLICATION_INCOMPLETE',
+        message: selectedProblems[0]!,
+        validationIssues: selectedProblems.map((message) => ({ path: 'selectedSetup', message })),
+      };
+    if (snapshot.geometry.views.length === 0 || snapshot.placements.length === 0 || snapshot.methods.length === 0)
+      return {
+        kind: 'invalid',
+        code: 'PUBLICATION_INCOMPLETE',
+        message: 'At least one view, placement and method is required',
+      };
+    // Two independent provider reads, run together; a changed currency is still reported first.
+    // The subscription read is drained before a currency failure is rethrown.
+    const checkingEligibility = eligible(snapshot, { early: ahead?.eligibility });
+    // Handled now so a rejection while the currency read is pending is never unhandled; awaited below.
+    checkingEligibility.catch(() => undefined);
+    const shopCurrency = await publicationStage('shop-currency', () => input.catalog.shopCurrency(actor)).catch(
+      async (error) => {
+        await checkingEligibility.catch(() => undefined);
+        throw error;
+      },
+    );
+    const eligibility = await checkingEligibility;
+    if (snapshot.shopCurrency !== shopCurrency)
+      return {
+        kind: 'invalid',
+        code: 'SHOP_CURRENCY_CHANGED',
+        message: 'Shop currency changed. Reload and review the draft.',
+      };
+    if (!eligibility.allowed)
+      return {
+        kind: 'invalid',
+        code: eligibility.code ?? 'PLAN_FEATURE_REQUIRED',
+        noEffect: true,
+        message: eligibility.reason ?? 'Publication feature unavailable',
+      };
+    const capture = input.capturePublicationPreviews;
+    if (!capture) throw new Error('Complete customer previews are unavailable');
+    const beforeCapture = resendWhenSessionEnds(actor);
+    if (beforeCapture) return beforeCapture;
+    const previewAssets = await publicationStage('preview-capture', async () => {
+      // #656 O3: started before the gates, but only read; capture's writes start here, after them.
+      const sources = ahead ? await ahead.previews : null;
+      return capture(actor, {
+        productId,
+        configId: data.configId,
+        draftVersion: data.draftVersion,
+        idempotencyKey: data.idempotencyKey,
+        draft: structuredClone(snapshot),
+        ...(sources ? { sources } : {}),
+      });
+    });
+    const verified = await publicationStage('preview-verify', async () =>
+      (await core.transactions.run(draftUnchanged))
+        ? selectedPreviewCoverage(actor, productNumber(productId), snapshot.geometry, previewAssets)
+        : ('conflict' as const),
+    );
+    if (verified === 'conflict') return { kind: 'conflict', message: 'Draft changed. Reload before publication.' };
+    if (!verified) throw new Error('Complete customer previews are unavailable');
+    const beforePreparation = resendWhenSessionEnds(actor);
+    if (beforePreparation) return beforePreparation;
+    const prepare = input.preparePublication;
+    if (prepare) {
+      const preparation = await publicationStage('preparation', () => prepare(actor));
+      if (!preparation.ready && preparation.resend) return resendOutcome();
+      // Release collection is bounded by the session: one cut short by it is resent, not denied.
+      if (!preparation.ready)
+        return (
+          resendWhenSessionEnds(actor) ?? {
+            kind: 'invalid',
+            code: preparation.code ?? 'PUBLICATION_UNAVAILABLE',
+            ...(preparation.code === 'STORE_PREPARING' && preparation.readyAt ? { readyAt: preparation.readyAt } : {}),
+            noEffect: true,
+            message: preparation.reason ?? 'Publication preparation unavailable',
+          }
+        );
+    }
+    return { kind: 'admitted', capturedDraftDigest, shopCurrency, eligibility, previewAssets };
+  }
+  /** Commits the admitted draft as an immutable revision with its publication intent, under the tenant and config
+   * locks, or refuses it (REFUSED_PUBLISH) when what was admitted no longer holds. */
+  async function recordPublish(
+    actor: Actor,
+    productId: string,
+    data: PublishRequest,
+    { capturedDraftDigest, shopCurrency, eligibility, previewAssets }: AdmittedPublish,
+  ): Promise<string> {
+    const { resultRef } = await publicationStage('command', () =>
+      executeCommand(
+        commandTransactions(actor, data.authority),
+        core.commands,
+        publishCommand(actor, productId, data),
+        async (tx) => {
+          const config = await core.configs.getConfigForUpdate(tx, actor.tenantShopId, data.configId);
+          if (
+            !config ||
+            config.externalProductId !== productNumber(productId) ||
+            config.draftVersion !== data.draftVersion
+          )
+            return 'conflict';
+          // The config row serializes different command keys for the same draft.
+          const currentPublication = await core.configs.getCurrentPublicationInTransaction(
+            tx,
+            actor.tenantShopId,
+            data.configId,
+          );
+          if (
+            !publicationSettled(currentPublication) ||
+            (await core.configs.getAvailabilityRecoveryInTransaction(tx, actor.tenantShopId, data.configId))
+          )
+            return 'open';
+          const draft = validatedDraft(config.draftValue, actor, productId);
+          if (sha256CanonicalJson(draft) !== capturedDraftDigest) return 'conflict';
+          if (draft.shopCurrency !== shopCurrency) return 'currency';
+          const geometry = draft.geometry as GeometryV1;
+          if (geometry.views.length === 0 || draft.placements.length === 0 || draft.methods.length === 0)
+            return 'invalid';
+          if (eligibility.singleProduct) {
+            const selected = await core.preferences.readFreeProduct(
+              actor.tenantShopId,
+              actor.installationGeneration,
+              tx,
+            );
+            const numericProductId = productNumber(productId);
+            // #945: a choice the decision found deleted in Shopify is replaced; any other choice still holds.
+            const replaceable = selected === null || selected === eligibility.staleFreeProduct;
+            if (selected !== numericProductId && !replaceable) return 'free-product';
+            // The replaced choice is gone from Shopify: its stored setup is marked, never removed, so live
+            // reads (the Home checklist, method changes) skip it from now on.
+            if (selected !== null && selected !== numericProductId)
+              await core.configs.markShopifyDeleted(tx, actor.tenantShopId, selected);
+            if (selected !== numericProductId)
+              await core.preferences.chooseFreeProduct(
+                tx,
+                actor.tenantShopId,
+                actor.installationGeneration,
+                numericProductId,
+              );
+          }
+          const revisionId = randomUUID();
+          const published = draftPublished(draft, actor, productId, revisionId);
+          const { revisionContentHash: _discard, ...content } = published;
+          await core.configs.createValidatedRevision(tx, {
+            shopId: actor.tenantShopId,
+            configId: data.configId,
+            revisionId,
+            publishedValue: content,
+            geometry: { version: GEOMETRY_VERSION, value: geometry },
+            presentation: {
+              version: 'm5-presentation-v1',
+              labels: draft.labels ?? {},
+              ...(draft.selectedSetup ? { selectedSetup: draft.selectedSetup } : {}),
+            },
+            previewAssets,
+            sourceDraftVersion: data.draftVersion,
+            sourceInstallationGeneration: actor.installationGeneration,
+            mode: draft.mode,
+            createdByRef: actor.staffId,
+          });
+          await core.configs.setCurrentPublicationPointer(tx, {
+            shopId: actor.tenantShopId,
+            configId: data.configId,
+            revisionId,
+            installationGeneration: actor.installationGeneration,
+            sourceDraftVersion: data.draftVersion,
+            idempotencyKey: data.idempotencyKey,
+          });
+          const occurredAt = new Date();
+          await core.outbox.add(
+            tx,
+            newOutboxEvent({
+              shopId: actor.tenantShopId,
+              installationGeneration: actor.installationGeneration,
+              eventType: 'm5.publication.intent',
+              schemaVersion: 1,
+              aggregateRef: data.configId,
+              businessKey: revisionId,
+              payload: {
+                configId: data.configId,
+                revisionId,
+                installationGeneration: actor.installationGeneration,
+                sourceDraftVersion: data.draftVersion,
+                idempotencyKey: data.idempotencyKey,
+              },
+              occurredAt,
+              availableAt: occurredAt,
+              retentionClass: 'publication-intent',
+              purgeAfter: new Date(occurredAt.getTime() + 180 * 86400000),
+            }),
+          );
+          return `${revisionId}:${draft.mode}`;
+        },
+      ),
+    );
+    return resultRef;
+  }
+  /** The draft a recorded revision was made of, complete with its stored previews; null when the shop currency has
+   * changed since. `shopCurrency` is this request's own read, made again when absent. */
+  async function recordedDraft(
+    actor: Actor,
+    configId: string,
+    revisionId: string,
+    mode: 'required' | 'optional',
+    shopCurrency: string | null,
+  ): Promise<MerchantDraft | null> {
+    // A command can commit its immutable revision before prepare or advance reaches Shopify.
+    // Recovery must authorize that exact revision again; the editable draft may have changed.
+    const revision = await core.configs.getValidatedPublishedRevision(actor.tenantShopId, revisionId);
+    const geometry = await core.configs.getRevisionGeometry(actor.tenantShopId, revisionId);
+    if (!revision || revision.configId !== configId || !geometry || geometry.mode !== mode)
+      throw new Error('Immutable publication revision unavailable');
+    const published = PublishedConfigSchema.parse(revision.publishedValue);
+    if (
+      published.shopCurrency !==
+      (shopCurrency ?? (await publicationStage('shop-currency', () => input.catalog.shopCurrency(actor))))
+    )
+      return null;
+    const presentation = await core.configs.getRevisionPresentation(actor.tenantShopId, revisionId);
+    if (presentation?.selectedSetup) {
+      const frozen = await core.merchantPreviews.getForRevision(
+        { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration },
+        { productId: published.productId, revisionId },
+      );
+      if (
+        !(await selectedPreviewCoverage(
+          actor,
+          published.productId,
+          geometry.value as GeometryV1,
+          frozen.map((row) => ({ imageRevisionId: row.imageRevisionId, assetId: row.assetId })),
+        ))
+      )
+        throw new Error('Immutable customer previews are unavailable');
+    }
+    return MerchantDraftSchema.parse({
+      version: 'm5-merchant-draft-v1',
+      mode,
+      shopCurrency: published.shopCurrency,
+      methods: published.methods,
+      placements: published.placements,
+      productionOptions: published.productionOptions,
+      pricingRules: published.pricingRules,
+      geometry: geometry.value,
+    });
+  }
+  /** Advances a prepared publication and its activation, one persisted step at a time, until it is active, waits for
+   * something this request cannot do, stops making progress or the session cannot cover the next step. */
+  async function advancePublish(
+    actor: Actor,
+    {
+      configId,
+      revisionId,
+      draft,
+      eligible,
+      publication,
+      prepared,
+    }: {
+      configId: string;
+      revisionId: string;
+      draft: MerchantDraft;
+      eligible: ReturnType<typeof publishEligibility>;
+      publication: Publication;
+      prepared: Awaited<ReturnType<Publication['prepare']>>;
+    },
+  ): Promise<Outcome> {
+    const { operationId } = prepared;
+    let phase: string = prepared.phase;
+    const activation = input.activation?.(actor);
+    let reconciliationFailure: 'CONFLICT' | 'OPERATOR_HOLD' | null = null;
+    let progressToken = phase;
+    let unchanged = 0;
+    let activationKind: ActivationResult['kind'] | null = null;
+    // #656 O4: set right after the step whose activation decision committed (its publication step reported the
+    // remote fields ready). The next step restores availability without first running the publication's active
+    // check of the three fields: the restore reads and exactly checks the same fields itself, later, before its
+    // claim can lead to a write (spec §6.2: every check at dispatch). Later steps run that check as before.
+    let restoreNext = false;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      if (activation) {
+        await current(actor);
+        const eligibility = await eligible(draft);
+        if (!eligibility.allowed)
+          return {
+            kind: 'invalid',
+            code: eligibility.code ?? 'PLAN_FEATURE_REQUIRED',
+            message: eligibility.reason ?? 'Publication feature unavailable',
+          };
+      }
+      const restoring = restoreNext;
+      restoreNext = false;
+      let advanced: Awaited<ReturnType<Publication['advance']>> | null = null;
+      if (!restoring) {
+        // The stop points: between persisted steps, before each advance that can write to a provider.
+        const beforePublicationStep = resendWhenSessionEnds(actor, revisionId);
+        if (beforePublicationStep) return beforePublicationStep;
+        advanced = await publicationStage('publication-advance', () =>
+          publication.advance(actor.tenantShopId, configId, operationId),
+        );
+        phase = advanced.phase;
+        if (advanced.kind === 'ABANDONED') break; // #466: claimed or restored; nothing was read or written
+        if (advanced.kind === 'CONFLICT' || advanced.kind === 'OPERATOR_HOLD') {
+          reconciliationFailure = advanced.kind;
+          break;
+        }
+      }
+      // While activation is HELD (or a same-mode PUBLICATION_PENDING), a PENDING step leaves it
+      // where it was: activation only waits for the remaining field writes. PENDING means a field
+      // was written and read back, or a write was retryable (network/ambiguous) or not dispatched.
+      // Either way the next step re-checks its admission (the owned hold) before any write, so
+      // re-running activation here would only repeat that observation (#436). Every other outcome,
+      // including ADMISSION_PENDING, runs activation.
+      const activationWaiting: boolean =
+        advanced?.kind === 'PENDING' && (activationKind === 'HELD' || activationKind === 'PUBLICATION_PENDING');
+      const beforeActivationStep = activation && !activationWaiting ? resendWhenSessionEnds(actor, revisionId) : null;
+      if (beforeActivationStep) return beforeActivationStep;
+      const activated: Pick<ActivationResult, 'kind'> | null = activation
+        ? activationWaiting
+          ? { kind: activationKind! }
+          : await publicationStage('activation-advance', () =>
+              activation.advance(
+                { shopId: actor.tenantShopId, configId, operationId },
+                // #656 O4: a step that commits the hold intent goes on to acquire the hold.
+                { acquireAfterHoldIntent: true },
+              ),
+            )
+        : null;
+      activationKind = activated?.kind ?? null;
+      if (activated?.kind === 'ABANDONED') break;
+      restoreNext =
+        advanced?.kind === 'REMOTE_READY_ACTIVATION_PENDING' && activated?.kind === 'ACTIVATED_RESTORATION_PENDING';
+      // A restore step skips `publication.advance`, so it repeats the previous step's phase once: `unchanged`
+      // can reach 1 there, but not 2, since the next step advances the publication again.
+      const token = `${phase}:${activated?.kind ?? advanced?.kind}`;
+      unchanged = token === progressToken ? unchanged + 1 : 0;
+      progressToken = token;
+      if (activated && ['WAITING_RELEASE', 'OPERATOR_HOLD', 'ACTIVE'].includes(activated.kind)) break;
+      if ((!activation && advanced?.kind !== 'PENDING') || unchanged >= 2) break;
+    }
+    const observed = await core.configs.getCurrentPublication(actor.tenantShopId, configId);
+    const recorded = await core.configs.getConfig(actor.tenantShopId, configId);
+    const abandonment = await core.configs.getPublicationAbandonment(actor.tenantShopId, configId);
+    return {
+      kind: 'accepted',
+      revisionId,
+      state:
+        reconciliationFailure ??
+        projectActivationPublicationState({
+          abandonedLatest: abandonment?.revisionId === revisionId && abandonment.kind === 'ABANDON_RESTORED',
+          phase: activation && observed?.operationId === revisionId ? observed.phase : phase,
+          effectiveOperationId: recorded?.effectiveOperationId ?? null,
+          operationId: revisionId,
+          activationKind: observed?.operationId === revisionId ? observed.activationKind : null,
+          reconciliationKind: observed?.operationId === revisionId ? observed.reconciliationKind : null,
+          operationStatus: observed?.operationId === revisionId ? observed.status : undefined,
+        }),
+    };
   }
   const service = {
     async reconcile(
@@ -966,13 +1516,7 @@ export function createMerchantConfigService(input: {
       const controller = new AbortController();
       // The command and the config, read first (milliseconds): a recorded command needs neither read below.
       const recorded = Promise.all([
-        core.commands.lookup(
-          command(actor, 'm5-publish-config', data.idempotencyKey, {
-            productId,
-            configId: data.configId,
-            draftVersion: data.draftVersion,
-          }),
-        ),
+        core.commands.lookup(publishCommand(actor, productId, data)),
         core.configs.getConfig(actor.tenantShopId, data.configId),
       ]);
       // A replay or resend decides after its command, with its own Partner read: reading here too would
@@ -1020,405 +1564,42 @@ export function createMerchantConfigService(input: {
         settled: Promise.all([eligibility, previews.then((sources) => sources?.settled)]).then(() => {}),
       };
     },
-    async publish(
-      actor: Actor,
-      productId: string,
-      data: {
-        configId: string;
-        draftVersion: string;
-        idempotencyKey: string;
-        authority?: string;
-        /** The route's own catalog read of this product for this request, read again when absent (#713, #656). */
-        product?: CatalogProduct;
-        /** This request's reads started alongside its fresh staff exchange (#656 O3). */
-        readAhead?: PublishReadAhead;
-      },
-    ): Promise<Outcome> {
+    async publish(actor: Actor, productId: string, data: PublishRequest): Promise<Outcome> {
       // #468: the publish runs under this request's staff session. It starts the next step only
       // while the session can cover it, so it stops between persisted steps, never inside one; the
       // client re-sends the same idempotent request with a new session token and the work resumes
       // from the persisted command, previews, release evidence and publication state.
-      const continuing = (revisionId?: string) => resendWhenSessionEnds(actor, revisionId);
-      // #656 O3: reads started before this request's staff exchange stand only for the same installation and draft.
-      const ahead =
-        data.readAhead &&
-        data.readAhead.actor.shopId === actor.shopId &&
-        data.readAhead.actor.tenantShopId === actor.tenantShopId &&
-        data.readAhead.actor.installationGeneration === actor.installationGeneration &&
-        data.readAhead.productId === productId &&
-        data.readAhead.configId === data.configId &&
-        data.readAhead.draftVersion === data.draftVersion
-          ? data.readAhead
-          : undefined;
+      const ahead = usableReadAhead(actor, productId, data);
       // Anything else is dropped now.
       if (!ahead) data.readAhead?.abort();
       // #466: an abandoned request is answered before any resend, and never resent or resumed.
       const abandoned = await abandonedOutcome(actor, data.configId, data.idempotencyKey);
       if (abandoned) return abandoned;
-      const stop = continuing();
+      const stop = resendWhenSessionEnds(actor);
       if (stop) return stop;
       const catalogProduct = await publicationStage('product-read', () => product(actor, productId, data.product));
       if (data.authority) await core.transactions.run((tx) => currentLocked(actor, tx, data.authority));
-      const allowed = new Map<string, number>();
-      type SubscriptionRead = NonNullable<Awaited<PublishReadAhead['eligibility']>>;
-      /** #656 O4: the Partner read behind this request's pre-command decision, kept only when that decision
-       * allowed a paid plan. Set only for a new command (a replay or resend makes no pre-command decision), so
-       * only that command's post-command decisions use it, within the reuse window from when the read started. */
-      let commandSubscription: SubscriptionRead | null = null;
-      /** `precommand`: only the pre-command decision passes it, with `early`, the subscription read started with
-       * the request's staff exchange (#656 O3); it reads again if that read failed. */
-      async function eligible(
-        draft: MerchantDraft,
-        precommand?: { early?: PublishReadAhead['eligibility'] },
-      ): ReturnType<typeof input.eligibility> {
-        const key = sha256CanonicalJson(draft);
-        let checkedAt = Date.now();
-        const reused = allowed.get(key);
-        if (reused !== undefined && checkedAt - reused < PUBLICATION_ELIGIBILITY_REUSE_MS)
-          return { allowed: true, reason: null };
-        let subscription: SubscriptionRead | null = null;
-        const result = await publicationStage('eligibility', async () => {
-          if (precommand) {
-            const early = precommand.early ? await precommand.early : null;
-            if (early) subscription = early;
-            else {
-              const startedAt = Date.now();
-              subscription = { decide: await input.readEligibility(actor), startedAt };
-            }
-          } else if (
-            commandSubscription &&
-            checkedAt - commandSubscription.startedAt < PUBLICATION_ELIGIBILITY_REUSE_MS
-          )
-            // #656 O4: a new command's post-command decision is made for the immutable revision, on the Partner read
-            // its pre-command decision used; the plan is as old as that read. Past the window, it reads again.
-            subscription = commandSubscription;
-          if (!subscription) return input.eligibility(actor, draft, productId);
-          // A decision is as old as the read it used: it is reused from when that read started.
-          checkedAt = subscription.startedAt;
-          return subscription.decide(draft, productId);
-        }).catch(
-          (): Awaited<ReturnType<typeof input.eligibility>> => ({ allowed: false, reason: 'Entitlement unavailable' }),
-        );
-        // Free also depends on the merchant's current local product choice.
-        const lasting = result.allowed && !result.singleProduct;
-        if (lasting) allowed.set(key, checkedAt);
-        else allowed.delete(key);
-        if (precommand) commandSubscription = lasting ? (subscription as SubscriptionRead | null) : null;
-        return result;
-      }
+      const eligible = publishEligibility(actor, productId);
       // Set when this request admits a new intent; a replay or recovery reads the currency again.
       let requestShopCurrency: string | null = null;
-      const identity = command(actor, 'm5-publish-config', data.idempotencyKey, {
-        productId,
-        configId: data.configId,
-        draftVersion: data.draftVersion,
-      });
+      const identity = publishCommand(actor, productId, data);
       const prior = await core.commands.lookup(identity);
       if (prior && prior.requestDigest !== identity.requestDigest)
         return { kind: 'conflict', message: 'Idempotency key was used for another request' };
       let resultRef = prior?.status === 'completed' ? prior.resultRef : null;
       if (!resultRef) {
-        const priorProgress = await core.configs.getCurrentPublication(actor.tenantShopId, data.configId);
-        if (
-          !publicationSettled(priorProgress) ||
-          (await core.configs.getAvailabilityRecovery(actor.tenantShopId, data.configId))
-        )
-          return { kind: 'conflict', message: 'A publication request is already in progress' };
-        const before = await core.configs.getConfig(actor.tenantShopId, data.configId);
-        if (
-          !before ||
-          before.externalProductId !== productNumber(productId) ||
-          before.draftVersion !== data.draftVersion
-        )
-          return { kind: 'conflict', message: 'Draft changed. Reload before publication.' };
-        let snapshot: ReturnType<typeof validatedDraft>;
-        try {
-          snapshot = validatedDraft(before.draftValue, actor, productId);
-        } catch (error) {
-          return invalidDraft(error);
-        }
-        if (snapshot.mode !== 'required')
-          return {
-            kind: 'invalid',
-            code: 'REQUIRED_MODE_REQUIRED',
-            noEffect: true,
-            message: 'All configured products require customization. Save the required policy before publishing.',
-          };
-        if (
-          snapshot.placements.some((placement) =>
-            placement.allowedStepIds.some((id) => !snapshot.geometry.steps.find((step) => step.id === id)?.physicalMm),
-          )
-        )
-          return {
-            kind: 'invalid',
-            code: 'PRODUCTION_DIMENSIONS_REQUIRED',
-            noEffect: true,
-            message:
-              'Actual production dimensions are required for every configured decoration size before publication.',
-          };
-        if (snapshot.selectedSetup && !data.authority)
-          throw new SelectedSetupAuthorityError('Selected setup authority required');
-        const capturedDraftDigest = sha256CanonicalJson(snapshot);
-        const selectedSetup = snapshot.selectedSetup;
-        if (selectedSetup) {
-          const methodAdmission = await core.transactions.run(async (tx) => {
-            await currentLocked(actor, tx, data.authority);
-            const checked = await core.configs.getConfigForUpdate(tx, actor.tenantShopId, data.configId);
-            if (
-              !checked ||
-              checked.externalProductId !== productNumber(productId) ||
-              checked.draftVersion !== data.draftVersion ||
-              sha256CanonicalJson(validatedDraft(checked.draftValue, actor, productId)) !== capturedDraftDigest
-            )
-              return 'conflict';
-            const current = await selectedMethodPublicationIsCurrent(
-              core,
-              tx,
-              actor,
-              selectedSetup,
-              snapshot.shopCurrency,
-            );
-            return current ? 'current' : 'review';
-          });
-          if (methodAdmission === 'conflict')
-            return { kind: 'conflict', noEffect: true, message: 'Draft changed. Reload before publication.' };
-          if (methodAdmission === 'review')
-            return {
-              kind: 'invalid',
-              code: 'METHOD_REVIEW_REQUIRED',
-              noEffect: true,
-              message:
-                'Method defaults changed or a method was deleted. Save and review the current draft before publishing.',
-            };
-        }
-        const selectedProblems = selectedPublicationProblems(snapshot, catalogProduct);
-        if (selectedProblems.length)
-          return {
-            kind: 'invalid',
-            code: 'PUBLICATION_INCOMPLETE',
-            message: selectedProblems[0]!,
-            validationIssues: selectedProblems.map((message) => ({ path: 'selectedSetup', message })),
-          };
-        if (snapshot.geometry.views.length === 0 || snapshot.placements.length === 0 || snapshot.methods.length === 0)
-          return {
-            kind: 'invalid',
-            code: 'PUBLICATION_INCOMPLETE',
-            message: 'At least one view, placement and method is required',
-          };
-        // Two independent provider reads, run together; a changed currency is still reported first.
-        // The subscription read is drained before a currency failure is rethrown.
-        const checkingEligibility = eligible(snapshot, { early: ahead?.eligibility });
-        // Handled now so a rejection while the currency read is pending is never unhandled; awaited below.
-        checkingEligibility.catch(() => undefined);
-        const shopCurrency = await publicationStage('shop-currency', () => input.catalog.shopCurrency(actor)).catch(
-          async (error) => {
-            await checkingEligibility.catch(() => undefined);
-            throw error;
-          },
-        );
-        const eligibility = await checkingEligibility;
-        if (snapshot.shopCurrency !== shopCurrency)
-          return {
-            kind: 'invalid',
-            code: 'SHOP_CURRENCY_CHANGED',
-            message: 'Shop currency changed. Reload and review the draft.',
-          };
-        if (!eligibility.allowed)
-          return {
-            kind: 'invalid',
-            code: eligibility.code ?? 'PLAN_FEATURE_REQUIRED',
-            noEffect: true,
-            message: eligibility.reason ?? 'Publication feature unavailable',
-          };
-        if (!input.capturePublicationPreviews) throw new Error('Complete customer previews are unavailable');
-        const beforeCapture = continuing();
-        if (beforeCapture) return beforeCapture;
-        const capture = input.capturePublicationPreviews;
-        const previewAssets = capture
-          ? await publicationStage('preview-capture', async () => {
-              // #656 O3: started before the gates, but only read; capture's writes start here, after them.
-              const sources = ahead ? await ahead.previews : null;
-              return capture(actor, {
-                productId,
-                configId: data.configId,
-                draftVersion: data.draftVersion,
-                idempotencyKey: data.idempotencyKey,
-                draft: structuredClone(snapshot),
-                ...(sources ? { sources } : {}),
-              });
-            })
-          : undefined;
-        {
-          const verified = await publicationStage('preview-verify', async () => {
-            const stillCurrent = await core.transactions.run(async (tx) => {
-              await currentLocked(actor, tx, data.authority);
-              const checked = await core.configs.getConfigForUpdate(tx, actor.tenantShopId, data.configId);
-              return (
-                !!checked &&
-                checked.externalProductId === productNumber(productId) &&
-                checked.draftVersion === data.draftVersion &&
-                sha256CanonicalJson(validatedDraft(checked.draftValue, actor, productId)) === capturedDraftDigest
-              );
-            });
-            return stillCurrent
-              ? selectedPreviewCoverage(actor, productNumber(productId), snapshot.geometry, previewAssets)
-              : ('conflict' as const);
-          });
-          if (verified === 'conflict')
-            return { kind: 'conflict', message: 'Draft changed. Reload before publication.' };
-          if (!verified) throw new Error('Complete customer previews are unavailable');
-          const beforePreparation = continuing();
-          if (beforePreparation) return beforePreparation;
-          const prepare = input.preparePublication;
-          if (prepare) {
-            const preparation = await publicationStage('preparation', () => prepare(actor));
-            if (!preparation.ready && preparation.resend) return resendOutcome();
-            // Release collection is bounded by the session: one cut short by it is resent, not denied.
-            if (!preparation.ready)
-              return (
-                continuing() ?? {
-                  kind: 'invalid',
-                  code: preparation.code ?? 'PUBLICATION_UNAVAILABLE',
-                  ...(preparation.code === 'STORE_PREPARING' && preparation.readyAt
-                    ? { readyAt: preparation.readyAt }
-                    : {}),
-                  noEffect: true,
-                  message: preparation.reason ?? 'Publication preparation unavailable',
-                }
-              );
-          }
-        }
+        const admitted = await admitPublish(actor, productId, data, { catalogProduct, eligible, ahead });
+        if (admitted.kind !== 'admitted') return admitted;
         // Preparation and the durable command are one span: the command commits under the session.
-        const beforeCommand = continuing();
+        const beforeCommand = resendWhenSessionEnds(actor);
         if (beforeCommand) return beforeCommand;
-        const result = await publicationStage('command', () =>
-          executeCommand(commandTransactions(actor, data.authority), core.commands, identity, async (tx) => {
-            const config = await core.configs.getConfigForUpdate(tx, actor.tenantShopId, data.configId);
-            if (
-              !config ||
-              config.externalProductId !== productNumber(productId) ||
-              config.draftVersion !== data.draftVersion
-            )
-              return 'conflict';
-            // The config row serializes different command keys for the same draft.
-            const currentPublication = await core.configs.getCurrentPublicationInTransaction(
-              tx,
-              actor.tenantShopId,
-              data.configId,
-            );
-            if (
-              !publicationSettled(currentPublication) ||
-              (await core.configs.getAvailabilityRecoveryInTransaction(tx, actor.tenantShopId, data.configId))
-            )
-              return 'open';
-            const draft = validatedDraft(config.draftValue, actor, productId);
-            if (sha256CanonicalJson(draft) !== capturedDraftDigest) return 'conflict';
-            if (draft.shopCurrency !== shopCurrency) return 'currency';
-            const geometry = draft.geometry as GeometryV1;
-            if (geometry.views.length === 0 || draft.placements.length === 0 || draft.methods.length === 0)
-              return 'invalid';
-            if (eligibility.singleProduct) {
-              const selected = await core.preferences.readFreeProduct(
-                actor.tenantShopId,
-                actor.installationGeneration,
-                tx,
-              );
-              const numericProductId = productNumber(productId);
-              // #945: a choice the decision found deleted in Shopify is replaced; any other choice still holds.
-              const replaceable = selected === null || selected === eligibility.staleFreeProduct;
-              if (selected !== numericProductId && !replaceable) return 'free-product';
-              // The replaced choice is gone from Shopify: its stored setup is marked, never removed, so live
-              // reads (the Home checklist, method changes) skip it from now on.
-              if (selected !== null && selected !== numericProductId)
-                await core.configs.markShopifyDeleted(tx, actor.tenantShopId, selected);
-              if (selected !== numericProductId)
-                await core.preferences.chooseFreeProduct(
-                  tx,
-                  actor.tenantShopId,
-                  actor.installationGeneration,
-                  numericProductId,
-                );
-            }
-            const revisionId = randomUUID();
-            const published = draftPublished(draft, actor, productId, revisionId);
-            const { revisionContentHash: _discard, ...content } = published;
-            await core.configs.createValidatedRevision(tx, {
-              shopId: actor.tenantShopId,
-              configId: data.configId,
-              revisionId,
-              publishedValue: content,
-              geometry: { version: GEOMETRY_VERSION, value: geometry },
-              presentation: {
-                version: 'm5-presentation-v1',
-                labels: draft.labels ?? {},
-                ...(draft.selectedSetup ? { selectedSetup: draft.selectedSetup } : {}),
-              },
-              ...(previewAssets ? { previewAssets } : {}),
-              sourceDraftVersion: data.draftVersion,
-              sourceInstallationGeneration: actor.installationGeneration,
-              mode: draft.mode,
-              createdByRef: actor.staffId,
-            });
-            await core.configs.setCurrentPublicationPointer(tx, {
-              shopId: actor.tenantShopId,
-              configId: data.configId,
-              revisionId,
-              installationGeneration: actor.installationGeneration,
-              sourceDraftVersion: data.draftVersion,
-              idempotencyKey: data.idempotencyKey,
-            });
-            const occurredAt = new Date();
-            await core.outbox.add(
-              tx,
-              newOutboxEvent({
-                shopId: actor.tenantShopId,
-                installationGeneration: actor.installationGeneration,
-                eventType: 'm5.publication.intent',
-                schemaVersion: 1,
-                aggregateRef: data.configId,
-                businessKey: revisionId,
-                payload: {
-                  configId: data.configId,
-                  revisionId,
-                  installationGeneration: actor.installationGeneration,
-                  sourceDraftVersion: data.draftVersion,
-                  idempotencyKey: data.idempotencyKey,
-                },
-                occurredAt,
-                availableAt: occurredAt,
-                retentionClass: 'publication-intent',
-                purgeAfter: new Date(occurredAt.getTime() + 180 * 86400000),
-              }),
-            );
-            return `${revisionId}:${draft.mode}`;
-          }),
-        );
-        resultRef = result.resultRef;
-        requestShopCurrency = shopCurrency;
+        resultRef = await recordPublish(actor, productId, data, admitted);
+        requestShopCurrency = admitted.shopCurrency;
       }
       // #656 O3: past capture, or never capturing (a recorded command), nothing read ahead is used again.
       data.readAhead?.abort();
-      if (resultRef === 'conflict') return { kind: 'conflict', message: 'Draft changed. Reload before publication.' };
-      if (resultRef === 'open') return { kind: 'conflict', message: 'A publication request is already in progress' };
-      if (resultRef === 'free-product')
-        return {
-          kind: 'invalid',
-          code: 'FREE_PRODUCT_TAKEN',
-          noEffect: true,
-          message: FREE_PRODUCT_TAKEN_REASON,
-        };
-      if (resultRef === 'invalid')
-        return {
-          kind: 'invalid',
-          code: 'PUBLICATION_INCOMPLETE',
-          message: 'At least one view, placement and method is required',
-        };
-      if (resultRef === 'currency')
-        return {
-          kind: 'invalid',
-          code: 'SHOP_CURRENCY_CHANGED',
-          message: 'Shop currency changed. Reload and review the draft.',
-        };
+      const refused = REFUSED_PUBLISH[resultRef];
+      if (refused) return refused;
       const [revisionId, mode] = resultRef.split(':');
       if (!revisionId || (mode !== 'required' && mode !== 'optional'))
         throw new Error('Invalid durable publish result');
@@ -1434,7 +1615,7 @@ export function createMerchantConfigService(input: {
         return { kind: 'accepted', revisionId, state: 'ABANDONED_RESTORED' };
       if (existing && existing.operationId !== revisionId && existing.phase !== 'active')
         return { kind: 'conflict', message: 'A newer publication request exists' };
-      const beforeRecovery = continuing(revisionId);
+      const beforeRecovery = resendWhenSessionEnds(actor, revisionId);
       if (beforeRecovery) return beforeRecovery;
       if (
         !input.activation &&
@@ -1456,48 +1637,13 @@ export function createMerchantConfigService(input: {
           }),
         };
       }
-      // A command can commit its immutable revision before prepare or advance reaches Shopify.
-      // Recovery must authorize that exact revision again; the editable draft may have changed.
-      const revision = await core.configs.getValidatedPublishedRevision(actor.tenantShopId, revisionId);
-      const geometry = await core.configs.getRevisionGeometry(actor.tenantShopId, revisionId);
-      if (!revision || revision.configId !== data.configId || !geometry || geometry.mode !== mode)
-        throw new Error('Immutable publication revision unavailable');
-      const published = PublishedConfigSchema.parse(revision.publishedValue);
-      if (
-        published.shopCurrency !==
-        (requestShopCurrency ?? (await publicationStage('shop-currency', () => input.catalog.shopCurrency(actor))))
-      )
+      const immutableDraft = await recordedDraft(actor, data.configId, revisionId, mode, requestShopCurrency);
+      if (!immutableDraft)
         return {
           kind: 'invalid',
           code: 'SHOP_CURRENCY_CHANGED',
           message: 'Shop currency changed. Reload and review the draft.',
         };
-      const presentation = await core.configs.getRevisionPresentation(actor.tenantShopId, revisionId);
-      if (presentation?.selectedSetup) {
-        const frozen = await core.merchantPreviews.getForRevision(
-          { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration },
-          { productId: published.productId, revisionId },
-        );
-        if (
-          !(await selectedPreviewCoverage(
-            actor,
-            published.productId,
-            geometry.value as GeometryV1,
-            frozen.map((row) => ({ imageRevisionId: row.imageRevisionId, assetId: row.assetId })),
-          ))
-        )
-          throw new Error('Immutable customer previews are unavailable');
-      }
-      const immutableDraft = MerchantDraftSchema.parse({
-        version: 'm5-merchant-draft-v1',
-        mode,
-        shopCurrency: published.shopCurrency,
-        methods: published.methods,
-        placements: published.placements,
-        productionOptions: published.productionOptions,
-        pricingRules: published.pricingRules,
-        geometry: geometry.value,
-      });
       const currentEligibility = await eligible(immutableDraft);
       if (!currentEligibility.allowed)
         return {
@@ -1529,96 +1675,14 @@ export function createMerchantConfigService(input: {
           };
         throw error;
       }
-      let phase: string = prepared.phase;
-      const activation = input.activation?.(actor);
-      let reconciliationFailure: 'CONFLICT' | 'OPERATOR_HOLD' | null = null;
-      let progressToken = phase;
-      let unchanged = 0;
-      let activationKind: ActivationResult['kind'] | null = null;
-      // #656 O4: set right after the step whose activation decision committed (its publication step reported the
-      // remote fields ready). The next step restores availability without first running the publication's active
-      // check of the three fields: the restore reads and exactly checks the same fields itself, later, before its
-      // claim can lead to a write (spec §6.2: every check at dispatch). Later steps run that check as before.
-      let restoreNext = false;
-      for (let attempt = 0; attempt < 16; attempt++) {
-        if (activation) {
-          await current(actor);
-          const eligibility = await eligible(immutableDraft);
-          if (!eligibility.allowed)
-            return {
-              kind: 'invalid',
-              code: eligibility.code ?? 'PLAN_FEATURE_REQUIRED',
-              message: eligibility.reason ?? 'Publication feature unavailable',
-            };
-        }
-        const restoring = restoreNext;
-        restoreNext = false;
-        let advanced: Awaited<ReturnType<Publication['advance']>> | null = null;
-        if (!restoring) {
-          // The stop points: between persisted steps, before each advance that can write to a provider.
-          const beforePublicationStep = continuing(revisionId);
-          if (beforePublicationStep) return beforePublicationStep;
-          advanced = await publicationStage('publication-advance', () =>
-            publication.advance(actor.tenantShopId, data.configId, prepared.operationId),
-          );
-          phase = advanced.phase;
-          if (advanced.kind === 'ABANDONED') break; // #466: claimed or restored; nothing was read or written
-          if (advanced.kind === 'CONFLICT' || advanced.kind === 'OPERATOR_HOLD') {
-            reconciliationFailure = advanced.kind;
-            break;
-          }
-        }
-        // While activation is HELD (or a same-mode PUBLICATION_PENDING), a PENDING step leaves it
-        // where it was: activation only waits for the remaining field writes. PENDING means a field
-        // was written and read back, or a write was retryable (network/ambiguous) or not dispatched.
-        // Either way the next step re-checks its admission (the owned hold) before any write, so
-        // re-running activation here would only repeat that observation (#436). Every other outcome,
-        // including ADMISSION_PENDING, runs activation.
-        const activationWaiting: boolean =
-          advanced?.kind === 'PENDING' && (activationKind === 'HELD' || activationKind === 'PUBLICATION_PENDING');
-        const beforeActivationStep = activation && !activationWaiting ? continuing(revisionId) : null;
-        if (beforeActivationStep) return beforeActivationStep;
-        const activated: Pick<ActivationResult, 'kind'> | null = activation
-          ? activationWaiting
-            ? { kind: activationKind! }
-            : await publicationStage('activation-advance', () =>
-                activation.advance(
-                  { shopId: actor.tenantShopId, configId: data.configId, operationId: prepared.operationId },
-                  // #656 O4: a step that commits the hold intent goes on to acquire the hold.
-                  { acquireAfterHoldIntent: true },
-                ),
-              )
-          : null;
-        activationKind = activated?.kind ?? null;
-        if (activated?.kind === 'ABANDONED') break;
-        restoreNext =
-          advanced?.kind === 'REMOTE_READY_ACTIVATION_PENDING' && activated?.kind === 'ACTIVATED_RESTORATION_PENDING';
-        // A restore step skips `publication.advance`, so it repeats the previous step's phase once: `unchanged`
-        // can reach 1 there, but not 2, since the next step advances the publication again.
-        const token = `${phase}:${activated?.kind ?? advanced?.kind}`;
-        unchanged = token === progressToken ? unchanged + 1 : 0;
-        progressToken = token;
-        if (activated && ['WAITING_RELEASE', 'OPERATOR_HOLD', 'ACTIVE'].includes(activated.kind)) break;
-        if ((!activation && advanced?.kind !== 'PENDING') || unchanged >= 2) break;
-      }
-      const observed = await core.configs.getCurrentPublication(actor.tenantShopId, data.configId);
-      const recorded = await core.configs.getConfig(actor.tenantShopId, data.configId);
-      const abandonment = await core.configs.getPublicationAbandonment(actor.tenantShopId, data.configId);
-      return {
-        kind: 'accepted',
+      return advancePublish(actor, {
+        configId: data.configId,
         revisionId,
-        state:
-          reconciliationFailure ??
-          projectActivationPublicationState({
-            abandonedLatest: abandonment?.revisionId === revisionId && abandonment.kind === 'ABANDON_RESTORED',
-            phase: activation && observed?.operationId === revisionId ? observed.phase : phase,
-            effectiveOperationId: recorded?.effectiveOperationId ?? null,
-            operationId: revisionId,
-            activationKind: observed?.operationId === revisionId ? observed.activationKind : null,
-            reconciliationKind: observed?.operationId === revisionId ? observed.reconciliationKind : null,
-            operationStatus: observed?.operationId === revisionId ? observed.status : undefined,
-          }),
-      };
+        draft: immutableDraft,
+        eligible,
+        publication,
+        prepared,
+      });
     },
   };
   return {
@@ -1633,15 +1697,7 @@ export function createMerchantConfigService(input: {
       } catch (error) {
         const resend = resendWhenSessionEnds(actor);
         if (!resend) throw error;
-        const receipt = await core.commands
-          .lookup(
-            command(actor, 'm5-publish-config', data.idempotencyKey, {
-              productId,
-              configId: data.configId,
-              draftVersion: data.draftVersion,
-            }),
-          )
-          .catch(() => null);
+        const receipt = await core.commands.lookup(publishCommand(actor, productId, data)).catch(() => null);
         const committed =
           receipt?.status === 'completed'
             ? /^([a-f0-9-]{36}):(?:required|optional)$/.exec(receipt.resultRef ?? '')
