@@ -44,10 +44,13 @@ export function percentFraction(shown: ShownPercents, field: string, text: strin
   return number === null ? null : (shown.get(`${field} ${canonicalDecimalText(text)}`) ?? number / 100);
 }
 
-/** Readable decimal text with the separator of the app's number format. The digits never change, and invalid text is kept. */
-export function localizedDecimalText(value: string, formatLocale: string): string {
+/**
+ * Readable decimal text with the separator of the app's number format. The digits never change, and invalid text is
+ * kept. A price needs its currency: `en-NL` writes 62,5 but €5.00, and `en-DK` writes €5.00 but 5,00 US$.
+ */
+export function localizedDecimalText(value: string, formatLocale: string, currency?: string): string {
   if (!parseDecimalText(value)) return value;
-  const separator = new Intl.NumberFormat(formatLocale)
+  const separator = new Intl.NumberFormat(formatLocale, currency ? { style: 'currency', currency } : undefined)
     .formatToParts(1.5)
     .find(({ type }) => type === 'decimal')?.value;
   const canonical = canonicalDecimalText(value);

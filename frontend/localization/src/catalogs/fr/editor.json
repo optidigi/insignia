@@ -1100,7 +1100,7 @@
     "publicationAbandonmentRestoring": "La publication n’a pas abouti. Insignia remet votre produit dans son état précédent ; cette page se met à jour une fois l’opération terminée.",
     "publicationHoldNeedsSupport": "La publication n’a pas abouti et ce produit est peut-être indisponible dans votre boutique. L’assistance Insignia doit le vérifier avant de pouvoir le rétablir. Contactez l’assistance en indiquant ce produit.",
     "publicationStopped": "La publication s’est arrêtée avant la fin. Tant qu’elle n’est pas terminée, ce produit est peut-être indisponible dans votre boutique.",
-    "publicationStoppedContinue": "Si vous continuez, la version avec laquelle la publication a commencé sera publiée. Les modifications ultérieures resteront dans votre brouillon.",
+    "publicationStoppedContinue": "Si vous continuez, la configuration sera publiée telle qu’elle était au lancement de la publication. Les modifications ultérieures resteront dans votre brouillon.",
     "legacyWidthScale": "Échelle de largeur (%)",
     "legacyHeightScale": "Échelle de hauteur (%)",
     "realHistoricalPricingReview": "Cette configuration utilise des prix que cet éditeur ne peut pas représenter de façon sûre. Le brouillon enregistré et les prix publiés restent inchangés. Vérifiez les prix avant la conversion.",

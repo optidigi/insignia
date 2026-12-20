@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalPriceText, parsePrice } from '../../src/methods/method-workflow-prices.mts';
+import { canonicalPriceText, formatPrice, parsePrice } from '../../src/methods/method-workflow-prices.mts';
 import {
   canonicalDecimalText,
   localizedDecimalText,
@@ -76,6 +76,22 @@ test('shown decimals change only the separator, so reading them back gives the s
     for (const text of ['0.00', '5.00', '5,00', '12345.60'])
       assert.equal(minor(localizedDecimalText(text, locale)), minor(text), `${text} in ${locale}`);
   for (const text of ['1.234,5', '7,5,0', 'abc', '7,', '']) assert.equal(localizedDecimalText(text, 'de'), text);
+});
+
+test('a shown price uses the same decimal separator as the formatted price beside it', () => {
+  // The separator can depend on the region and on the currency.
+  assert.equal(localizedDecimalText('62.5', 'en-NL'), '62,5');
+  assert.equal(localizedDecimalText('5.00', 'en-NL', 'EUR'), '5.00');
+  assert.equal(localizedDecimalText('5.00', 'en-DK', 'USD'), '5,00');
+  for (const language of ['en', 'nl', 'de', 'fr', 'es', 'it'])
+    for (const region of ['', ...'AT BE CH CZ DE DK ES FR GB HU IT MX NL NO PL PT RO SE UA US ZA'.split(' ')]) {
+      const locale = region ? `${language}-${region}` : language;
+      for (const currency of ['EUR', 'USD'])
+        assert.ok(
+          formatPrice(1234n, locale, currency).includes(localizedDecimalText('12.34', locale, currency)),
+          `${currency} in ${locale}`,
+        );
+    }
 });
 
 test('percentage text a field showed means the exact fraction behind it; any other text is the typed number', () => {

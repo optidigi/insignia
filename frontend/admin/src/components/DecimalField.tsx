@@ -1,18 +1,18 @@
 import type { ComponentProps } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { canonicalPriceText, parsePrice } from '../methods/method-workflow-prices.mts';
+import { canonicalPriceText, currencyPrefix, parsePrice } from '../methods/method-workflow-prices.mts';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { canonicalDecimalText, localizedDecimalText } from '../shared/decimal-input.mts';
 
 type TextFieldProps = ComponentProps<'s-text-field'>;
-type Props = Omit<TextFieldProps, 'value' | 'onInput' | 'onChange' | 'ref'> & {
+type Props = Omit<TextFieldProps, 'value' | 'prefix' | 'onInput' | 'onChange' | 'ref'> & {
   value: string;
   /** Called on every edit with the canonical form of the typed text, or with the text itself while it is unreadable. */
   onValue(text: string): void;
   /** Called after the merchant leaves the field or presses Enter, with the settled text. */
   onCommit?(text: string): void;
-  /** `price` settles a valid entry to exact two-decimal text; `number` only unifies the separator. */
-  kind?: 'price' | 'number';
+  /** Makes it a price in this currency: a valid entry settles to exact two-decimal text. */
+  currency?: string;
 };
 
 /**
@@ -21,7 +21,7 @@ type Props = Omit<TextFieldProps, 'value' | 'onInput' | 'onChange' | 'ref'> & {
  * does not forward `inputMode`, so the decimal keypad is requested on the rendered input directly.
  * Values stay dot text; only the settled text on screen uses the app language's separator.
  */
-export function DecimalField({ onValue, onCommit, kind = 'number', value, ...field }: Props) {
+export function DecimalField({ onValue, onCommit, currency, value, ...field }: Props) {
   const { formatLocale } = useAdminLocale();
   // While the merchant types, the field keeps their exact text; rewriting it would move the caret.
   const [typing, setTyping] = useState<string | null>(null);
@@ -34,8 +34,8 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   }, []);
   // Text that will be refused is kept exactly as typed.
   const shown = (text: string) =>
-    kind === 'price' && parsePrice(text).kind === 'invalid' ? text : localizedDecimalText(text, formatLocale);
-  const settle = kind === 'price' ? canonicalPriceText : canonicalDecimalText;
+    currency && parsePrice(text).kind === 'invalid' ? text : localizedDecimalText(text, formatLocale, currency);
+  const settle = currency ? canonicalPriceText : canonicalDecimalText;
   // Text back at what the field showed before typing is not a new value.
   const stored = (typed: string) =>
     canonicalDecimalText(typed) === canonicalDecimalText(started.current) ? started.current : settle(typed);
@@ -49,6 +49,7 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   return (
     <s-text-field
       {...field}
+      prefix={currency && currencyPrefix(currency)}
       ref={host}
       value={typing !== null && settle(typing) === settle(value) ? typing : shown(value)}
       onInput={(event) => {

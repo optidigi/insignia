@@ -15,7 +15,7 @@ import Dialog from '../methods/method-dialog.tsx';
 import MethodIndex from '../methods/method-index.tsx';
 import { downloadMethodSummary, duplicateConfiguration, methodPreviewLimit } from '../methods/method-management.mts';
 import MethodSummary from '../methods/method-summary.tsx';
-import { canonicalPriceText, currencyPrefix } from '../methods/method-workflow-prices.mts';
+import { canonicalPriceText } from '../methods/method-workflow-prices.mts';
 import {
   confirmMethodNavigation,
   createMethodWorkflowState,
@@ -688,7 +688,7 @@ export default function SelectedMethods({
                       {currencyMismatch && !priceCurrencyReviewed && (
                         <s-banner tone="warning">
                           {t('methods:workflow.copy.currencyReview', {
-                            amount: `${storedCurrency} ${localizedDecimalText(editor.amount, formatLocale)}`,
+                            amount: `${storedCurrency} ${localizedDecimalText(editor.amount, formatLocale, storedCurrency)}`,
                             currency,
                           })}
                         </s-banner>
@@ -696,11 +696,10 @@ export default function SelectedMethods({
                       {editor.pricing === 'fixed' ? (
                         <div class="method-price-field">
                           <DecimalField
-                            kind="price"
+                            currency={currency}
                             data-invalid={!!errors.amount}
                             label={t('methods:workflow.fields.pricePerLocation')}
                             name="method-amount"
-                            prefix={currencyPrefix(currency)}
                             value={currencyMismatch && !priceCurrencyReviewed ? '' : editor.amount}
                             error={errors.amount ? t('methods:workflow.copy.priceRequired') : ''}
                             details={t('methods:workflow.fields.priceHelp')}
