@@ -19,15 +19,7 @@ import {
   placementCalibrationSchema,
 } from '../placement/placement-calibration.mts';
 import { placementColor } from '../placement/placement-canvas-tools.mts';
-import {
-  commitPlacementDraftChange,
-  createPlacementHistory,
-  endPlacementHistoryGroup,
-  placementDraftEqual,
-  redoPlacementHistory,
-  resetPlacementHistory,
-  undoPlacementHistory,
-} from '../placement/placement-history.mts';
+import { placementDraftEqual, usePlacementDraft } from '../placement/placement-draft.mts';
 import { PlacementImageScale, PlacementMeasurementControls } from '../placement/placement-measurement.tsx';
 import PlacementMethodManager from '../placement/placement-method-manager.tsx';
 import PlacementMethodSettings from '../placement/placement-method-settings.tsx';
@@ -38,6 +30,7 @@ import {
   nextUnassignedPhotoGroup,
   placementPhotoPickerReducer,
 } from '../placement/placement-photo-assignment.mts';
+import { photoLoadReducer } from '../placement/placement-photo-load.mts';
 import type { PlacementSetupCopyPorts } from '../placement/placement-setup-copy-dialog.tsx';
 import PlacementSetupCopyDialog from '../placement/placement-setup-copy-dialog.tsx';
 import PlacementSizeSettings from '../placement/placement-size-settings.tsx';
@@ -222,18 +215,18 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const { t: translateUi, formatLocale } = useAdminLocale();
   const [writeBusy, setWriteBusy] = useState(false);
   const writeBusyRef = useRef(false);
-  function adoptSettled(settled: PlacementProduct, confirmedBindings = adapter.getBindings?.() ?? {}) {
-    commitPlacementDraftChange(
-      history.current,
-      { product: currentProduct.current, bindings: currentBindings.current },
-      { product: settled, bindings: confirmedBindings },
-    );
-    currentBindings.current = confirmedBindings;
+  /** The product together with its prices' origin, which the adapter owns: they are edited, saved and undone as one. */
+  const snapshot = (product: PlacementProduct): EditorSnapshot => ({
+    product,
+    bindings: adapter.getBindings?.() ?? {},
+  });
+  const { draft, latestDraft, changeDraft, editDraft, startUndoStep, endUndoStep } = usePlacementDraft(() =>
+    snapshot(initial),
+  );
+  const { product } = draft.current;
+  function adoptSettled(settled: PlacementProduct) {
+    changeDraft({ type: 'adopted', confirmed: snapshot(settled) });
     shownPositions.current.clear();
-    currentProduct.current = settled;
-    renderProduct(settled);
-    setSaved(settled);
-    savedBindings.current = confirmedBindings;
   }
   useEffect(() => {
     if (!adapter.settled) return;
@@ -241,32 +234,30 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       adoptSettled(adapter.settled);
       return;
     }
-    setSaved(adapter.settled);
-    savedBindings.current = adapter.getBindings?.() ?? {};
+    changeDraft({ type: 'saved', saved: snapshot(adapter.settled) });
   }, [adapter.settled]);
   useEffect(() => {
     setPublication(adapter.publication);
   }, [adapter.publication]);
-  const [saved, setSaved] = useState(initial);
-  const currentBindings = useRef<MethodBindings>(adapter.getBindings?.() ?? {});
-  const savedBindings = useRef(currentBindings.current);
   const [publication, setPublication] = useState(adapter.publication);
-  const [product, renderProduct] = useState(initial);
   const [historyNotice, setHistoryNotice] = useState<'change-undone' | 'change-redone' | null>(null);
-  const currentProduct = useRef(initial);
   const interactionTargetRevision = useRef(0);
   const selectedViewId = useRef(initial.views[0]?.id ?? '');
   const photoSessionGuard = useRef({ sessionId: '', pickerRevision: -1 });
   const claimedPhotoSubmissions = useRef(new Set<string>());
   const claimedMethodCommits = useRef(new Set<string>());
   const [photoPicker, dispatchPhotoPicker] = useReducer(placementPhotoPickerReducer, closedPlacementPhotoPicker);
-  const history = useRef(createPlacementHistory<EditorSnapshot>());
-  const historyGroup = useRef<string | undefined>(undefined);
-  const groupSequence = useRef(0);
-  function invalidatePhotoPickerContext(productId: string, viewId: string, targetRevision: number) {
+  /** The product or the selected view changed under an open photo picker or Method dialog. */
+  function invalidatePhotoPickerContext() {
+    interactionTargetRevision.current += 1;
     const staleSessionId = photoSessionGuard.current.sessionId;
     photoSessionGuard.current = { sessionId: '', pickerRevision: -1 };
-    dispatchPhotoPicker({ type: 'context-invalidated', productId, viewId, targetRevision });
+    dispatchPhotoPicker({
+      type: 'context-invalidated',
+      productId: latestDraft().current.product.id,
+      viewId: selectedViewId.current,
+      targetRevision: interactionTargetRevision.current,
+    });
     if (staleSessionId) dispatchPhotoPicker({ type: 'closed', sessionId: staleSessionId });
   }
   /** Product edits are refused while read-only or while a save or publication is in flight. */
@@ -278,31 +269,19 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     change: PlacementProduct | ((current: PlacementProduct) => PlacementProduct),
     origin: 'editor' | 'photo-picker' = 'editor',
   ): boolean {
-    const current = currentProduct.current;
     if (editsRefused()) return false;
+    const current = latestDraft().current.product;
     let next = pruneVariantPhotoAssignments(typeof change === 'function' ? change(current) : change);
     next = adapter.productChanging?.(current, next) ?? next;
-    const nextBindings = adapter.getBindings?.() ?? currentBindings.current;
-    if (
-      !commitPlacementDraftChange(
-        history.current,
-        { product: current, bindings: currentBindings.current },
-        { product: next, bindings: nextBindings },
-        historyGroup.current,
-      )
-    )
-      return false;
-    currentBindings.current = nextBindings;
-    currentProduct.current = next;
-    renderProduct(next);
-    interactionTargetRevision.current += 1;
-    if (origin === 'editor')
-      invalidatePhotoPickerContext(next.id, selectedViewId.current, interactionTargetRevision.current);
+    if (!editDraft(snapshot(next))) return false;
+    if (origin === 'editor') invalidatePhotoPickerContext();
+    else interactionTargetRevision.current += 1;
     return true;
   }
-  function endHistoryGroup() {
-    historyGroup.current = undefined;
-    endPlacementHistoryGroup(history.current);
+  /** A write the server accepted: its product is shown, and is what the save bar compares with from now on. */
+  function settleWritten(written: PlacementProduct) {
+    setProduct(written);
+    changeDraft({ type: 'saved', saved: { product: written, bindings: latestDraft().current.bindings } });
   }
   const requestedSelection = new URLSearchParams(location.search);
   const initialPhotoGroups = getVariantPhotoGroups(initial);
@@ -405,46 +384,21 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const [activePhotoGroup, setActivePhotoGroupState] = useState<string | null>(initialEditorSelection.appearanceKey);
   selections.current.set(product, { viewId, selectedId, appearanceKey: activePhotoGroup });
   const [alignmentFocusRequested, setAlignmentFocusRequested] = useState(false);
-  const [failedPhotoUrls, setFailedPhotoUrls] = useState<string[]>([]);
-  const [readyPhotoUrls, setReadyPhotoUrls] = useState<string[]>([]);
-  const [photoRetryRevisions, setPhotoRetryRevisions] = useState<Record<string, number>>({});
-  const [pendingPhotoUrls, setPendingPhotoUrls] = useState<string[]>([]);
-  function retryPhoto(url: string) {
-    setPendingPhotoUrls((current) => (current.includes(url) ? current : [...current, url]));
-    setReadyPhotoUrls((current) => current.filter((item) => item !== url));
-    setPhotoRetryRevisions((current) => ({ ...current, [url]: (current[url] ?? 0) + 1 }));
-  }
+  const [photoLoads, dispatchPhotoLoad] = useReducer(photoLoadReducer, {});
   function photoLoadStatus(url: string, failed: boolean, source: 'thumbnail' | 'canvas' = 'thumbnail') {
     if (!failed && source === 'thumbnail' && url === canvasView?.imageUrl) return;
-    setPendingPhotoUrls((current) => (current.includes(url) ? current.filter((item) => item !== url) : current));
-    setFailedPhotoUrls((current) =>
-      failed
-        ? current.includes(url)
-          ? current
-          : [...current, url]
-        : current.includes(url)
-          ? current.filter((item) => item !== url)
-          : current,
-    );
-    setReadyPhotoUrls((current) =>
-      failed
-        ? current.includes(url)
-          ? current.filter((value) => value !== url)
-          : current
-        : current.includes(url)
-          ? current
-          : [...current, url],
-    );
+    dispatchPhotoLoad({ type: failed ? 'failed' : 'ready', url });
   }
   function imageLoadIssues(candidate: PlacementProduct): PlacementPublicationIssue[] {
     return getVariantPhotoGroups(candidate).flatMap((group) =>
       candidate.views.flatMap((item) => {
         const resolved = resolveVariantPhotoView(candidate, item.id, group.key);
-        return failedPhotoUrls.includes(resolved.view.imageUrl) || pendingPhotoUrls.includes(resolved.view.imageUrl)
+        const status = photoLoads[resolved.view.imageUrl]?.status;
+        return status === 'failed' || status === 'retrying'
           ? [
               {
                 key: `variantPhotos.${item.id}.${group.key}.load`,
-                reason: pendingPhotoUrls.includes(resolved.view.imageUrl) ? 'image-loading' : 'image-unavailable',
+                reason: status === 'retrying' ? 'image-loading' : 'image-unavailable',
                 viewId: item.id,
                 groupKey: group.key,
               },
@@ -476,6 +430,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const activePhoto = photoGroups.find((group) => group.key === activePhotoGroup);
   const photoView = view ? resolveVariantPhotoView(product, view.id, activePhoto?.key) : null;
   const canvasView = photoView?.view ?? view;
+  const canvasPhotoLoad = canvasView && photoLoads[canvasView.imageUrl];
+  const canvasPhotoReady = canvasPhotoLoad?.status === 'ready';
   const photoAssignment = product.variantPhotos?.assignments.find(
     (item) => item.viewId === view?.id && item.groupKey === activePhoto?.key,
   );
@@ -501,8 +457,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   function setViewId(nextViewId: string) {
     if (selectedViewId.current !== nextViewId) {
       selectedViewId.current = nextViewId;
-      interactionTargetRevision.current += 1;
-      invalidatePhotoPickerContext(currentProduct.current.id, nextViewId, interactionTargetRevision.current);
+      invalidatePhotoPickerContext();
     }
     updateEditorSelection({ viewId: nextViewId });
     setViewIdState(nextViewId);
@@ -574,12 +529,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     writeEditorSelection();
   }, [photoGroupSignature, selectionStorageKey]);
   useEffect(() => {
-    if (!alignmentFocusRequested || !canvasView || !readyPhotoUrls.includes(canvasView.imageUrl)) return;
+    if (!alignmentFocusRequested || !canvasPhotoReady) return;
     requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-confirm-variant-alignment]')?.focus({ preventScroll: true });
       setAlignmentFocusRequested(false);
     });
-  }, [alignmentFocusRequested, canvasView?.imageUrl, readyPhotoUrls]);
+  }, [alignmentFocusRequested, canvasView?.imageUrl, canvasPhotoReady]);
   function choosePhotoGroup(key: string | null) {
     if (!prepareSelectionChange()) return;
     setAlignmentFocusRequested(false);
@@ -771,11 +726,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   const removal = removing ? locateOutlineItem(product, removing) : null;
   const copySourceData = copySource ? locateOutlineItem(product, copySource) : null;
-  const dirty =
-    !placementDraftEqual(currentBindings.current, savedBindings.current) ||
-    !placementDraftEqual(product, saved) ||
-    geometryInput !== null ||
-    movementEditing;
+  const dirty = !placementDraftEqual(draft.current, draft.saved) || geometryInput !== null || movementEditing;
   const publishedCurrent =
     !!publication?.published &&
     !adapter.pending() &&
@@ -1255,9 +1206,9 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       });
       return;
     }
-    endHistoryGroup();
+    endUndoStep();
     patchPlacement({ movementRect: { ...movementDraft } });
-    endHistoryGroup();
+    endUndoStep();
     if (view) dispatchWorkspace({ type: 'movement-edit-committed', viewId: view.id, placementId: placement.id });
     setNotice((current) =>
       current?.kind === 'message' && current.reason.startsWith('movement-edit-before-') ? null : current,
@@ -1334,20 +1285,20 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       });
       return;
     }
-    endHistoryGroup();
+    endUndoStep();
     patchView({ calibration: parsed.data });
-    endHistoryGroup();
+    endUndoStep();
     dispatchWorkspace({ type: 'measurement-committed', viewId: view.id, imageUrl: view.imageUrl });
   }
   function clearMeasurement() {
-    endHistoryGroup();
+    endUndoStep();
     patchView({ calibration: undefined });
-    endHistoryGroup();
+    endUndoStep();
     cancelCalibration();
   }
   function openMethodEditor(methodId?: string) {
     if (!placement || !prepareSelectionChange()) return;
-    endHistoryGroup();
+    endUndoStep();
     setExpandedMethodIds([]);
     dispatchDialog({
       type: 'method-manager-opened',
@@ -1528,9 +1479,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       writeBusyRef.current = false;
       setWriteBusy(false);
     }
-    setProduct(candidate);
-    setSaved(candidate);
-    savedBindings.current = currentBindings.current;
+    settleWritten(candidate);
     setGeometryInput(null);
     cancelDrawingTask();
     setNotice({ kind: 'message', reason: 'draft-saved' });
@@ -1555,7 +1504,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (calibrationEditing || methodDraft || copyingSetup || imageProcessing) return;
     const candidate = prepareSelectionChange();
     if (!candidate) return;
-    endHistoryGroup();
+    endUndoStep();
     dispatchDialog({
       type: 'publish-opened',
       id: uid(),
@@ -1614,7 +1563,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       return;
     }
     if (result.status === 'changed') {
-      adoptSettled(result.product, adapter.getBindings?.() ?? currentBindings.current);
+      adoptSettled(result.product);
       dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
       setNotice({ kind: 'message', reason: 'draft-changed' });
       return;
@@ -1642,9 +1591,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       });
       return;
     }
-    setProduct(result.state.draft);
-    setSaved(result.state.draft);
-    savedBindings.current = currentBindings.current;
+    settleWritten(result.state.draft);
     setPublication(result.state);
     setErrors({});
     dispatchDialog({ type: 'dialog-closed', id: publishReview.id });
@@ -1699,20 +1646,17 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     if (writeBusyRef.current || adapter.pending()) return;
     cancelCalibration();
     cancelMovementAreaEdit();
-    currentBindings.current = savedBindings.current;
-    adapter.restoreBindings?.(savedBindings.current);
-    currentProduct.current = saved;
-    renderProduct(saved);
-    interactionTargetRevision.current += 1;
-    invalidatePhotoPickerContext(saved.id, selectedViewId.current, interactionTargetRevision.current);
-    resetPlacementHistory(history.current);
+    changeDraft({ type: 'discarded' });
+    const restored = latestDraft().current;
+    adapter.restoreBindings?.(restored.bindings);
+    invalidatePhotoPickerContext();
     shownPositions.current.clear();
-    endHistoryGroup();
+    endUndoStep();
     dispatchWorkspace({ type: 'mode-canceled' });
     setGeometryInput(null);
     setErrors({});
     if (dialog.kind === 'discard') dispatchDialog({ type: 'dialog-closed', id: dialog.id });
-    const restoredView = saved.views.find((item) => item.id === viewId) ?? saved.views[0];
+    const restoredView = restored.product.views.find((item) => item.id === viewId) ?? restored.product.views[0];
     setViewId(restoredView?.id ?? '');
     setSelectedId(
       restoredView?.placements.some((area) => area.id === selectedId)
@@ -1732,7 +1676,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   const previewSize = placement?.sizes.find((size) => size.id === previewSizeId) ?? placement?.sizes[0];
   function restoreHistory(direction: 'undo' | 'redo') {
     if (adapter.readOnly || movementEditing || calibrationEditing || writeBusyRef.current || adapter.pending()) return;
-    endHistoryGroup();
+    endUndoStep();
     if (geometryInput) {
       if (direction === 'redo') return;
       setGeometryInput(null);
@@ -1740,23 +1684,16 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       setNotice({ kind: 'message', reason: 'position-reverted' });
       return;
     }
-    const result =
-      direction === 'undo'
-        ? undoPlacementHistory(history.current, { product: currentProduct.current, bindings: currentBindings.current })
-        : redoPlacementHistory(history.current, { product: currentProduct.current, bindings: currentBindings.current });
-    if (!result.changed) return;
-    currentBindings.current = result.state.bindings;
-    adapter.restoreBindings?.(result.state.bindings);
-    currentProduct.current = result.state.product;
-    renderProduct(result.state.product);
-    interactionTargetRevision.current += 1;
-    invalidatePhotoPickerContext(result.state.product.id, selectedViewId.current, interactionTargetRevision.current);
-    const selection = selections.current.get(result.state.product) ?? {
+    if (!changeDraft({ type: direction === 'undo' ? 'undone' : 'redone' })) return;
+    const restored = latestDraft().current;
+    adapter.restoreBindings?.(restored.bindings);
+    invalidatePhotoPickerContext();
+    const selection = selections.current.get(restored.product) ?? {
       viewId,
       selectedId,
       appearanceKey: activePhotoGroup,
     };
-    const restoredGroups = getVariantPhotoGroups(result.state.product);
+    const restoredGroups = getVariantPhotoGroups(restored.product);
     setActivePhotoGroup(
       selection.appearanceKey === null
         ? null
@@ -1764,8 +1701,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           ? selection.appearanceKey
           : (restoredGroups[0]?.key ?? null),
     );
-    const nextView =
-      result.state.product.views.find((item) => item.id === selection.viewId) ?? result.state.product.views[0];
+    const nextView = restored.product.views.find((item) => item.id === selection.viewId) ?? restored.product.views[0];
     setViewId(nextView?.id ?? '');
     setSelectedId(
       selection.selectedId === null || nextView?.placements.some((item) => item.id === selection.selectedId)
@@ -1852,17 +1788,17 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       ref={main}
       onInputCapture={() => {
         // Typing is one undo step until the field loses focus or the pointer is released, such as on a button.
-        historyGroup.current ??= `field:${++groupSequence.current}`;
+        startUndoStep();
       }}
-      onFocusOut={endHistoryGroup}
+      onFocusOut={endUndoStep}
       onPointerDownCapture={(event) => {
         if (event.target instanceof Element && event.target.closest('.placement-canvas')) {
-          endHistoryGroup();
-          historyGroup.current = `gesture:${++groupSequence.current}`;
+          endUndoStep();
+          startUndoStep();
         }
       }}
-      onPointerUpCapture={() => queueMicrotask(endHistoryGroup)}
-      onPointerCancelCapture={() => queueMicrotask(endHistoryGroup)}
+      onPointerUpCapture={() => queueMicrotask(endUndoStep)}
+      onPointerCancelCapture={() => queueMicrotask(endUndoStep)}
     >
       {/* Dialogs stay outside this inert region: a modal must not have an inert ancestor. */}
       <div class="placement-workflow-content" inert={writeBusy || adapter.pending() || adapter.readOnly}>
@@ -2001,7 +1937,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     disabled={!!adapter.readOnly || writeBusy || adapter.pending()}
                     onClick={() => {
                       if (adapter.readOnly || writeBusyRef.current || adapter.pending()) return;
-                      const next = adapter.reviewMethod?.(currentProduct.current, review.methodId, 'keep');
+                      const next = adapter.reviewMethod?.(latestDraft().current.product, review.methodId, 'keep');
                       if (next) setProduct(next);
                     }}
                   >
@@ -2011,7 +1947,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     disabled={!!adapter.readOnly || writeBusy || adapter.pending()}
                     onClick={() => {
                       if (adapter.readOnly || writeBusyRef.current || adapter.pending()) return;
-                      const next = adapter.reviewMethod?.(currentProduct.current, review.methodId, 'remove');
+                      const next = adapter.reviewMethod?.(latestDraft().current.product, review.methodId, 'remove');
                       if (next) setProduct(next);
                     }}
                   >
@@ -2039,14 +1975,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             data-editor-control="undo"
             icon="undo"
             accessibilityLabel={translateUi('editor:placementWorkflowPreview.undo')}
-            disabled={movementEditing || calibrationEditing || (!geometryInput && !history.current.past.length)}
+            disabled={movementEditing || calibrationEditing || (!geometryInput && !draft.past.length)}
             onClick={() => restoreHistory('undo')}
           />
           <s-button
             data-editor-control="redo"
             icon="redo"
             accessibilityLabel={translateUi('editor:placementWorkflowPreview.redo')}
-            disabled={movementEditing || calibrationEditing || !!geometryInput || !history.current.future.length}
+            disabled={movementEditing || calibrationEditing || !!geometryInput || !draft.future.length}
             onClick={() => restoreHistory('redo')}
           />
         </div>
@@ -2418,7 +2354,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         calibrationEditing ||
                         writeBusy ||
                         adapter.pending() ||
-                        (!geometryInput && !history.current.past.length)
+                        (!geometryInput && !draft.past.length)
                       }
                       onClick={() => restoreHistory('undo')}
                     />
@@ -2433,7 +2369,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                         writeBusy ||
                         adapter.pending() ||
                         !!geometryInput ||
-                        !history.current.future.length
+                        !draft.future.length
                       }
                       onClick={() => restoreHistory('redo')}
                     />
@@ -2657,7 +2593,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   </s-text>
                   <s-button
                     data-confirm-variant-alignment
-                    disabled={!canvasView || !readyPhotoUrls.includes(canvasView.imageUrl)}
+                    disabled={!canvasPhotoReady}
                     onClick={() => {
                       setProduct((current) => confirmVariantPhotoAlignment(current, view.id, activePhoto.key));
                       requestAnimationFrame(() =>
@@ -2672,7 +2608,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             )}
             {view && canvasView?.imageUrl ? (
               <PlacementCanvas
-                key={`${canvasView.imageUrl}:${photoRetryRevisions[canvasView.imageUrl] ?? 0}`}
+                key={`${canvasView.imageUrl}:${canvasPhotoLoad?.retries ?? 0}`}
                 view={canvasView}
                 onImageStatus={(status) => {
                   if (status === 'ready' || status === 'image-error')
@@ -3271,10 +3207,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                       onChange={setProduct}
                       onChooseImage={openVariantImagePicker}
                       onImageStatus={photoLoadStatus}
-                      failedImageUrls={failedPhotoUrls}
-                      pendingImageUrls={pendingPhotoUrls}
-                      imageRetryRevisions={photoRetryRevisions}
-                      onRetryImage={retryPhoto}
+                      imageLoads={photoLoads}
+                      onRetryImage={(url) => dispatchPhotoLoad({ type: 'retrying', url })}
                       onReviewAlignment={(key) => {
                         choosePhotoGroup(key);
                         if (matchMedia('(max-width: 800px)').matches) {
@@ -3429,7 +3363,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               dialog.id !== methodDialog.id ||
               !placementDialogTargetMatches(
                 dialog,
-                currentProduct.current,
+                latestDraft().current.product,
                 { viewId: selectedViewId.current, placementId: editorSelectionRef.current.placementId },
                 interactionTargetRevision.current,
               ) ||
@@ -3437,7 +3371,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             )
               return;
             claimedMethodCommits.current.add(methodDialog.id);
-            endHistoryGroup();
+            endUndoStep();
             adapter.methodsApplied?.(placement.id, change, choices, editedIds, editedCells);
             setProduct((current) => {
               const imported = importPlacementMethods(current, change.methodIds, choices, editedIds);
@@ -3457,7 +3391,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             });
             setErrors({});
             setNotice(null);
-            endHistoryGroup();
+            endUndoStep();
             dispatchDialog({ type: 'dialog-closed', id: methodDialog.id });
           }}
         />
