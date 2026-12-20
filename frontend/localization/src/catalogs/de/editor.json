@@ -1063,7 +1063,7 @@
     "publicationAbandonedRestored": "Die Veröffentlichung wurde nicht abgeschlossen, daher ist Ihr Produkt wieder wie vorher. Veröffentlichen Sie erneut, sobald Sie bereit sind.",
     "publicationAbandonmentRestoring": "Die Veröffentlichung wurde nicht abgeschlossen. Insignia stellt Ihr Produkt wieder so her, wie es war; diese Seite wird aktualisiert, sobald das erledigt ist.",
     "publicationHoldNeedsSupport": "Die Veröffentlichung wurde nicht abgeschlossen, und dieses Produkt ist in Ihrem Shop möglicherweise nicht verfügbar. Der Insignia-Support muss es prüfen, bevor es wiederhergestellt werden kann. Wenden Sie sich an den Support und nennen Sie dieses Produkt.",
-    "publicationStopped": "Die Veröffentlichung wurde vor dem Abschluss unterbrochen. Bis sie abgeschlossen ist, ist dieses Produkt in Ihrem Shop möglicherweise nicht verfügbar.",
+    "publicationStopped": "Die Veröffentlichung wurde unterbrochen. Bis sie abgeschlossen ist, kann es sein, dass dieses Produkt in Ihrem Shop nicht verfügbar ist.",
     "publicationStoppedContinue": "Beim Fortsetzen wird die Version veröffentlicht, mit der die Veröffentlichung begonnen hat. Spätere Änderungen bleiben in Ihrem Entwurf.",
     "legacyWidthScale": "Breitenskalierung (%)",
     "legacyHeightScale": "Höhenskalierung (%)",

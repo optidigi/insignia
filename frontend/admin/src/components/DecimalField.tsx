@@ -34,7 +34,7 @@ export function DecimalField({ onValue, onCommit, kind = 'number', value, ...fie
   }, []);
   // Text that will be refused is kept exactly as typed.
   const shown = (text: string) =>
-    kind === 'price' && parsePrice(text).kind === 'invalid' ? text : localizedDecimalText(text, formatLocale);
+    kind === 'price' && parsePrice(text).kind === 'invalid' ? text : localizedDecimalText(text, formatLocale, kind);
   const settle = kind === 'price' ? canonicalPriceText : canonicalDecimalText;
   // Text back at what the field showed before typing is not a new value.
   const stored = (typed: string) =>

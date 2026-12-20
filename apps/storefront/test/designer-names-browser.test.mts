@@ -229,9 +229,9 @@ const quantityNames = {
   en: ['Tote bag quantity', 'Decrease Tote bag quantity', 'Increase Tote bag quantity'],
   nl: ['Aantal voor Tote bag', 'Aantal voor Tote bag verlagen', 'Aantal voor Tote bag verhogen'],
   de: ['Menge für Tote bag', 'Menge für Tote bag verringern', 'Menge für Tote bag erhöhen'],
-  fr: ['Quantité pour Tote bag', 'Diminuer Quantité pour Tote bag', 'Augmenter Quantité pour Tote bag'],
-  es: ['Cantidad de Tote bag', 'Reducir Cantidad de Tote bag', 'Aumentar Cantidad de Tote bag'],
-  it: ['Quantità di Tote bag', 'Riduci Quantità di Tote bag', 'Aumenta Quantità di Tote bag'],
+  fr: ['Quantité pour Tote bag', 'Quantité pour Tote bag : diminuer', 'Quantité pour Tote bag : augmenter'],
+  es: ['Cantidad de Tote bag', 'Cantidad de Tote bag: reducir', 'Cantidad de Tote bag: aumentar'],
+  it: ['Quantità di Tote bag', 'Quantità di Tote bag: riduci', 'Quantità di Tote bag: aumenta'],
 };
 for (const [locale, names] of Object.entries(quantityNames))
   for (const [setup, source] of Object.entries(setups).filter(([setup]) => setup === 'selected' || locale === 'en'))

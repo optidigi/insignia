@@ -311,3 +311,14 @@ test('the German Method page shows and saves the same price', { timeout: 30000 }
   assert.equal((await saveMethod(f.page)).status(), 200);
   assert.equal(f.records()[0]?.configuration.amount, '4.25');
 });
+
+test('in English (Netherlands) the price field shows the same amount as the summary', { timeout: 30000 }, async (t) => {
+  const f = await methodsFixture(t);
+  await f.page.goto(`${f.base}/admin/methods/${methodId}?locale=en-NL`);
+  const price = f.page.locator('s-text-field[name="method-amount"]').getByRole('textbox');
+  await price.waitFor();
+  await price.fill('12,34');
+  await price.blur();
+  assert.equal(await price.inputValue(), '12.34');
+  await f.page.getByText('US$12.34', { exact: false }).first().waitFor();
+});

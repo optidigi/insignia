@@ -688,7 +688,7 @@ export default function SelectedMethods({
                       {currencyMismatch && !priceCurrencyReviewed && (
                         <s-banner tone="warning">
                           {t('methods:workflow.copy.currencyReview', {
-                            amount: `${storedCurrency} ${localizedDecimalText(editor.amount, formatLocale)}`,
+                            amount: `${storedCurrency} ${localizedDecimalText(editor.amount, formatLocale, 'price')}`,
                             currency,
                           })}
                         </s-banner>
