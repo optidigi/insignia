@@ -266,7 +266,7 @@ test('Free: a publish that takes the empty Free slot shows no notice and reads B
   await f.page.waitForTimeout(500);
   assert.equal(await notice(f.page).count(), 0, 'The product that took Free is not told it is not the Free product');
   assert.equal(await f.page.evaluate(() => window.freeNoticeSeen), false, 'The notice never flashed');
-  assert.ok(server.billingReads > readsBefore, 'Billing is read again after the publish');
+  assert.equal(server.billingReads, readsBefore + 1, 'Billing is read again once after the publish');
 });
 
 test('a publish on a paid plan reads Billing no more than before', { timeout: 30000 }, async (t) => {

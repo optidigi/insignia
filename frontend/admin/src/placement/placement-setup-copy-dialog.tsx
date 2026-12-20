@@ -1,6 +1,8 @@
 /** Selected staged copy dialog; persistence and catalog ownership are supplied by its host. */
+
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useAdminLocale } from '../shared/admin-i18n.js';
+import { productNumber } from '../shared/product-number.ts';
 import PlacementCopyDestinations from './placement-copy-destinations.tsx';
 import {
   type CopyPlacementSetupError,
@@ -591,8 +593,8 @@ export default function PlacementSetupCopyDialog({
   }, [catalog]);
   function productLabel(id: string, title: string) {
     if (!duplicateTitles.has(title)) return title;
-    const productNumber = /^gid:\/\/shopify\/Product\/([0-9]+)$/.exec(id)?.[1];
-    return `${title} · ${productNumber ? `#${productNumber}` : id}`;
+    const number = productNumber(id);
+    return `${title} · ${number ? `#${number}` : id}`;
   }
   const sourceOptions = savedSources;
   const visibleTargets = useMemo(
