@@ -290,7 +290,7 @@ export interface DurableCore {
       /** The pointer's request never prepared an operation and is older than
        * UNPREPARED_PUBLICATION_LAPSE, by the database clock (never for a historical operation). */
       unpreparedLapsed?: boolean;
-      /** The pointer's request recorded no step for QUIET_PUBLICATION, by the database clock: none is running it. */
+      /** The pointer's request recorded no step for QUIET_PUBLICATION, by the database clock. */
       quiet?: boolean;
     } | null>;
     /** #466: the config's newest operation (current generation) when its hold was claimed or
@@ -471,8 +471,9 @@ export interface DurableCore {
 /** A publish request whose operation is still unprepared this long after it was committed has
  * stopped (its request prepares within seconds); it lapses as abandoned (spec §6.2). */
 const UNPREPARED_PUBLICATION_LAPSE = '10 minutes';
-/** #1161: a publish request runs its steps for at most one minute (web's PUBLICATION_REQUEST_DEADLINE_MS) and
- * records each one, so a publish without a new step for that long has stopped. */
+/** #1161: a publish request starts steps for at most one minute (web's PUBLICATION_REQUEST_DEADLINE_MS) and records
+ * each one, so a publish without a new step for that long has almost certainly stopped. A last slow step can still be
+ * running; continuing is safe then too, because activation steps take turns (createProductionActivation). */
 const QUIET_PUBLICATION = '1 minute';
 
 /** The caller supplies a dedicated pool; no raw database or executor escapes. */

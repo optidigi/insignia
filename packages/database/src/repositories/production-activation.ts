@@ -139,7 +139,9 @@ export function createProductionActivation(database: Kysely<Database>, options: 
     ...createActivation(database, options),
     /** #1161: one advance of a publish at a time. An advance commits its claim and sends the status write in two
      * transactions; another request between them would find a claim without its write and stop for the operator.
-     * The lock and both transactions use one connection, so a crash releases them together. */
+     * The lock and both transactions use one connection, so a crash releases them together.
+     * The pool's server timeout (45 s) must fire before its client timeout (50 s): a client that gave up on the lock first
+     * would return its connection to the pool, where the lock could still be granted and stay held. */
     advance: (identity: ActivationIdentity, advanceOptions?: ActivationAdvanceOptions) =>
       database.connection().execute(async (connection) => {
         const lock = sql`hashtextextended(${`publication-advance:${identity.shopId}:${identity.operationId}`},0)`;
