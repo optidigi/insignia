@@ -20,6 +20,7 @@ lines (name, line) AS (
     FROM live JOIN m5_current_publication_pointer p USING (shop_id)
   UNION ALL SELECT 'erased shops', concat_ws('|', f.shop_id, f.installation_generation) FROM shop_privacy_fences f
   UNION ALL SELECT 'erased orders', concat_ws('|', f.shop_id, f.order_id) FROM customer_order_erasure_fences f
+    JOIN customer_privacy_receipts r ON r.inbox_id = f.source_inbox_id WHERE r.operation = 'ERASURE_STAGED' -- a shop's own erasure removes its fences
   UNION ALL SELECT 'privacy requests', concat_ws('|', r.inbox_id, r.operation) FROM customer_privacy_receipts r
 ), names (name) AS (VALUES ('shops and installations'), ('access tokens'), ('signing keys'), ('uninstall addresses'),
   ('publications'), ('erased shops'), ('erased orders'), ('privacy requests'))

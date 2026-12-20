@@ -140,7 +140,7 @@ sed 's/^COMMIT;$/ROLLBACK;/' "$SQL/carry-forward.sql" | docker exec -i "$DB" psq
 
 **Read the report before you continue.** It has one line for each table that differs: rows in the copy, in the present database, only in the present one, only in the copy, and after the carry. This is where the damage shows:
 
-- **`only in copy`** in a carried table: these rows were deleted since the copy, and the copy brings them back. That is the repair if the damage was a deletion. A few are normal where the app itself deletes: expired receipts, and what an erasure removed (step 6 removes it again).
+- **`only in copy`** in a carried table: these rows were deleted since the copy, and the copy brings them back. That is the repair if the damage was a deletion. A few are normal where the app itself deletes: expired receipts, and what an erasure removed (step 6 removes it again). Deleted publication pointers (`m5_current_publication_pointer`) do not come back, because the app deletes them itself when a publication is taken back. If the damage deleted publications, use `skip=config`.
 - **`only in saved`** should fit what happened since the copy.
 - **`not carried`** tables stay as they are in the copy: step 6 repeats the erasure records, and the rest is what [gets lost](#what-is-lost-for-good).
 - **Wrong values instead of missing rows**: the report cannot show them, and the carry copies them too. If the damage is in `config` or `orders`, skip that group: `skip=config`, `skip=orders` or `skip=config,orders`. Skipped setups go back to the copy, and every product published since must be published again, some of them [by the operator](../README.md#release-a-held-product). Skipped orders are read again from Shopify ([step 10](#10-after)).
@@ -230,7 +230,7 @@ docker stop insignia-prod-verifier-1 insignia-prod-signer-1
 swap insignia "$COPY" "$SAVED"
 ```
 
-Then start the services in the order of step 9. If you never swapped, only start them.
+Then start the services in the order of step 9, look at the app and a product page, and let deploys run again: `systemctl start infra-sync.timer infra-sync-all.timer tracker.timer`. If you never swapped, skip the two commands above and do the rest. The copy `$COPY` and the folder `$W` now have the same 7-day deadline as the old data in [step 10](#10-after): `dropdb` `$COPY` instead of `$SAVED`.
 
 **After that**, the old database misses what was written since, new tokens above all, and it may name files that are gone from the bucket. Going back is then a new restore, with the present database as the one to carry from.
 
@@ -268,6 +268,7 @@ A copy that was five migrations behind (84, queue 48) passed the same steps. The
 - Reading orders again from Shopify does not bring back a design whose quote has expired. Orders are now carried.
 - A webhook that expired after the copy stopped the expiry replay, or the import of the erasures. Only what fits the copy's own receipt is now carried, and step 7 expires the rest again.
 - A publication that was taken back after the copy came back with it, and step 8 refused the copy. It now stays away.
+- A shop that was uninstalled, erased, or installed again around the time of the copy stopped the carry or left its erasure open, because some of its webhook and artwork rows do not name the shop. They now follow the shop.
 - The inspector deletes files as soon as it starts, so the last moment to go back without loss is before that.
 
 CI repeats steps 4 to 8 on every full run (`packages/database/test/database-restore-rehearsal.test.ts`). It also fails when a migration adds a table that [carry-forward.sql](carry-forward.sql) neither carries nor leaves out on purpose.

@@ -112,6 +112,40 @@ export function databaseRestoreFixture(owner: Pool) {
     await window.privateUninstall(shop, 1);
     await window.redact(shop);
   }
+  /** A customer who sent artwork through the link of an order. */
+  async function customerArtwork(shopId: string) {
+    const [purchaseId, eventId, capability] = [randomUUID(), randomUUID(), randomBytes(32).toString('hex')];
+    await owner.query(
+      `INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor)
+       VALUES($1,$2,1,'gid://shopify/Order/1',clock_timestamp(),'USD',2001)`,
+      [purchaseId, shopId],
+    );
+    await owner.query(
+      `INSERT INTO purchase_artwork_events(event_id,shop_id,installation_generation,purchase_id,version,kind) VALUES($1,$2,1,$3,1,'LOCK')`,
+      [eventId, shopId, purchaseId],
+    );
+    await owner.query(
+      `INSERT INTO customer_artwork_grants(capability_hash,shop_id,installation_generation,purchase_id,request_id,purpose,slots,expires_at)
+       VALUES($1,$2,1,$3,gen_random_uuid(),'merchant','[{}]',clock_timestamp()+interval '1 day')`,
+      [capability, shopId, purchaseId],
+    );
+    await owner.query('INSERT INTO customer_artwork_submissions VALUES($1,gen_random_uuid(),$1,$2)', [
+      capability,
+      eventId,
+    ]);
+  }
+  /** Both webhooks of one uninstall: the one for the whole app names no installation, the private one does. */
+  async function uninstall(shop: WindowShop) {
+    const generic = await window.receive(shop, 'app/uninstalled');
+    await window.privateUninstall(shop, 1);
+    return generic;
+  }
+  /** The worker closes the webhook for the whole app and finishes the erasure. */
+  async function eraseAndFinish(shop: WindowShop) {
+    await window.redact(shop);
+    await owner.query('SELECT cover_generic_uninstall_cleanup(100)');
+    await window.drain(shop.shopId, [1]);
+  }
   async function queued(inboxId: string) {
     await owner.query("INSERT INTO pgboss.job(id,name,data) VALUES($1,'insignia.shopify-webhook.v1',$2)", [
       inboxId,
@@ -173,6 +207,19 @@ export function databaseRestoreFixture(owner: Pool) {
     const digest = await window.destination(uninstalling, 1);
     const waiting = await window.receive(uninstalling, 'app/uninstalled', { digest });
     await queued(waiting);
+    // Uninstalled before the copy and erased after it; the last one is then installed again.
+    const [goneClosed, goneOpen, goneAndBack, leftClosed, leftOpen, underWay] = [
+      await installed(),
+      await installed(),
+      await installed(),
+      await installed(),
+      await installed(),
+      await installed(),
+    ];
+    await customerArtwork(goneAndBack.shopId);
+    const generics = [await uninstall(goneClosed), await uninstall(goneOpen), await uninstall(goneAndBack)];
+    generics.push(await uninstall(underWay));
+    await window.redact(underWay);
     // A publication that the operator takes back after the copy.
     const withdrawn = await publishedShop(db);
     await credential(withdrawn.shopId);
@@ -195,6 +242,13 @@ export function databaseRestoreFixture(owner: Pool) {
       erasedBefore,
       uninstalling,
       waiting,
+      goneClosed,
+      goneOpen,
+      goneAndBack,
+      leftClosed,
+      leftOpen,
+      underWay,
+      generics,
     };
   }
 
@@ -264,6 +318,7 @@ export function databaseRestoreFixture(owner: Pool) {
     const added = await publishedShop(db);
     await credential(added.shopId);
     const addedAndErased = await installed();
+    await customerArtwork(addedAndErased.shopId); // Its order stays fenced here until the erasure has finished.
     await erase(addedAndErased);
     await erase(state.erasedLater);
     await window.drain(state.erasedLater.shopId, [1]);
@@ -291,6 +346,18 @@ export function databaseRestoreFixture(owner: Pool) {
     await owner.query("UPDATE pgboss.job SET state='completed',completed_on=clock_timestamp() WHERE id=$1", [
       state.waiting,
     ]);
+    // Uninstalled and erased since: finished, and (last) not yet started when the worker stopped.
+    state.generics.push(await uninstall(state.leftClosed));
+    await eraseAndFinish(state.leftClosed);
+    await eraseAndFinish(state.goneClosed);
+    await window.drain(state.underWay.shopId, [1]);
+    await window.redact(state.goneAndBack);
+    await window.reinstall(state.goneAndBack, 2);
+    await credential(state.goneAndBack.shopId, 2);
+    await window.drain(state.goneAndBack.shopId, [1]);
+    state.generics.push(await uninstall(state.leftOpen));
+    await window.redact(state.leftOpen);
+    await window.redact(state.goneOpen);
     // As availability-recovery.ts and publication-abandonment.ts do.
     await owner.query('DELETE FROM m5_current_publication_pointer WHERE shop_id=$1', [state.withdrawn]);
     await sql`SELECT pg_sleep(2)`.execute(db);

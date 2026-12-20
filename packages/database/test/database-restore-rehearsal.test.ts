@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolConfig } from 'pg';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { installQueue } from '../../../scripts/database/install-queue.mts';
 import { replayExpiry } from '../../../scripts/operations/backup-expiry.mts';
 import { readMigrations } from '../../../scripts/operations/guarded-migration.mts';
@@ -21,6 +21,8 @@ import { databaseRestoreFixture, type RestoreState } from './support/database-re
 const tools = process.env.INSIGNIA_PG_BIN;
 const required = process.env.INSIGNIA_REQUIRE_PG_TOOLS_TEST === '1';
 const rehearse = it.runIf(Boolean(tools) || required);
+// Longer than the 5 seconds that the carry waits for a lock, so that its own error shows.
+vi.setConfig({ testTimeout: 30_000 });
 const runbook = fileURLToPath(new URL('../../../deployment/m5-runtime/database-restore/', import.meta.url));
 const migrations = readMigrations(fileURLToPath(new URL('../migrations/', import.meta.url)));
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
@@ -127,9 +129,9 @@ rehearse('step 5: the dry run reports every table and changes nothing', async ()
   const dryRun = (skip: string) =>
     file(copy, 'carry-forward.sql', (text) => text.replace(/^COMMIT;$/m, 'ROLLBACK;'), skip);
   expect(dryRun('none')[0]).toBe('table|group|in copy|in saved|only in saved|only in copy|after');
-  expect(dryRun('none')).toContain('purchase_orders|orders|2|3|1|0|3');
+  expect(dryRun('none')).toContain('purchase_orders|orders|3|4|2|1|3');
   // Without a damaged group the rest still holds together.
-  expect(dryRun('config,orders')).toContain('purchase_orders|not carried|2|3|1|0|2');
+  expect(dryRun('config,orders')).toContain('purchase_orders|not carried|3|4|2|1|2');
   expect(file(copy, 'ready.sql')).toEqual(before);
   // Every table is carried, or left alone on purpose.
   const sql = readFileSync(join(runbook, 'carry-forward.sql'), 'utf8');
@@ -189,6 +191,24 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
       [state.erasedLater.shopId, changes.addedAndErased.shopId, state.erasedBefore.shopId],
     ]),
   ).toBe('0');
+  // Uninstalled and erased since the copy, or only erased since: drained here, without the webhook's body, also
+  // when the present database had not finished.
+  for (const [shop, finished] of [
+    ['underWay', '1'],
+    ['goneClosed', '1'],
+    ['goneOpen', '0'],
+    ['leftClosed', '1'],
+    ['leftOpen', '0'],
+  ] as const) {
+    const drained = 'SELECT count(*) FROM shop_privacy_finalization WHERE shop_id=$1 AND drained_at IS NOT NULL';
+    expect(await value(saved, drained, [state[shop].shopId]), shop).toBe(finished);
+    expect(await value(copy, drained, [state[shop].shopId]), shop).toBe('1');
+  }
+  expect(
+    await value(copy, "SELECT count(*) FROM inbox_messages WHERE id=ANY($1::uuid[]) AND payload=''::bytea", [
+      state.generics,
+    ]),
+  ).toBe('6');
   // Erased once and installed again: nothing of the first installation that the saved database already lost.
   for (const table of ['method_catalog', 'signing_keys', 'shop_credentials', 'uninstall_destinations']) {
     const count = `SELECT count(*) FROM ${table} WHERE shop_id=$1 AND ${table === 'method_catalog' ? 'true' : 'installation_generation=1'}`;

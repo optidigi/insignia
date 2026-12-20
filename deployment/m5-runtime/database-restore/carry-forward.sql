@@ -14,6 +14,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL client_min_messages = warning;
+SET LOCAL jit = off; -- one query is costed high enough to load the compiler, for milliseconds of work
 SELECT set_config('carry.skip', :'skip', true), set_config('carry.saved', :'saved', true);
 DO $$ BEGIN
   IF current_database() !~ '^insignia_recovery_[a-z0-9_]{1,40}$' OR current_setting('carry.saved') = current_database()
@@ -121,8 +122,12 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
     EXECUTE format('DELETE FROM public.%1$I c WHERE shop_id IN (SELECT shop_id FROM returned_shop)
       AND NOT EXISTS (SELECT 1 FROM carry.%1$I s WHERE %2$s)', t.tbl, carry.same_key(t.tbl, 'c', 's'));
   END LOOP;
+  -- The same for what belongs to those rows but names no shop itself.
   DELETE FROM public.quote_issuance_confirmations WHERE set_id NOT IN (SELECT set_id FROM public.quote_authorization_sets);
   DELETE FROM public.uninstall_destination_events WHERE capability_digest NOT IN (SELECT capability_digest FROM public.uninstall_destinations);
+  DELETE FROM public.uninstall_delivery_authority WHERE capability_digest NOT IN (SELECT capability_digest FROM public.uninstall_destinations);
+  DELETE FROM public.customer_artwork_submissions WHERE capability_hash NOT IN (SELECT capability_hash FROM public.customer_artwork_grants)
+    OR event_id NOT IN (SELECT event_id FROM public.purchase_artwork_events);
   FOR t IN SELECT * FROM carried ORDER BY position LOOP
     SELECT string_agg(format('%I', attname), ',' ORDER BY attnum) INTO names FROM pg_attribute
       WHERE attrelid = format('public.%I', t.tbl)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
@@ -136,6 +141,8 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
       WHEN t.tbl = 'webhook_obligation_facts' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages WHERE erasure_state = ''erased'')'
       WHEN t.tbl = 'shopify_expired_transport' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)
         AND inbox_id NOT IN (SELECT inbox_id FROM public.shopify_webhook_deliveries)'
+      -- It names the shop, also an erased one; its receipt does not. The erasure finds the receipt only through it.
+      WHEN t.tbl = 'generic_uninstall_scopes' THEN 'inbox_id IN (SELECT id FROM public.inbox_messages)'
       WHEN t.tbl = 'shop_privacy_identity' THEN 'shop_id NOT IN (SELECT e.shop_id FROM erased_shop e JOIN public.shops USING (shop_id))'
       WHEN EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = format('public.%I', t.tbl)::regclass AND attname = 'shop_id')
         THEN 'shop_id IN (SELECT shop_id FROM live_shop)'
