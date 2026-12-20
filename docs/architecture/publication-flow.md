@@ -126,9 +126,17 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 - Still the values of the live publish, or with none live both absent or left by an earlier installation: it goes ahead. This is so when only the shop-wide `public_config` conflicted.
 - Half-written, or changed by someone else: it is refused with `PUBLICATION_ANCHOR_CONFLICT` before anything is written to Shopify, and the editor asks the merchant to contact support. That lasts until support corrects the fields.
 
+## When web stops
+
+On SIGTERM web keeps serving while publishes run, for at most 35 seconds, and then exits ([`publication-drain.ts`](../../apps/web/src/server/publication-drain.ts)). Without a running publish it exits at once, as does a second signal.
+
+- **A publish that arrives meanwhile** starts nothing. Once the running ones are done it gets `resend` with `retryAfterMs` (20 seconds), and the editor sends the same request again after that wait, when the new container is up. If that fails, the merchant still has Retry.
+- **Other requests** are served while web waits, but web waits for none of them by itself.
+- **The log** has one `web_publications_drained` line for a stop that waited: how many publishes ran, how long web waited, and `finished` (info) or `cut_off` (warn).
+
 ## Known gaps
 
-The server finishes a publish even when the merchant closes the tab. A publish stops mainly when web restarts, because web does not wait for running publishes on SIGTERM. It also stops when a step fails or the admin session ends between steps, and the tab does not send it again.
+The server finishes a publish even when the merchant closes the tab, and a deploy or restart lets running publishes finish first ([when web stops](#when-web-stops)). A publish can still stop halfway when web crashes or is killed, when it needs longer than that wait, or when a step fails or the admin session ends between steps and the tab does not send it again.
 
 After these stops a new publish of the product is blocked. Only the tab that started the publish can send "the same request" again:
 

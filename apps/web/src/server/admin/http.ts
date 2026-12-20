@@ -17,8 +17,9 @@ import {
   ShopifyAdminUnavailableError,
 } from '@insignia/shopify';
 import { type ConfigRejectionCode, EDIT_PERMISSION_REQUIRED } from '../../shared/config-rejection.ts';
-import { ConfigProductNotFoundError, PUBLICATION_REQUEST_DEADLINE_MS } from '../merchant-config.ts';
+import { ConfigProductNotFoundError, PUBLICATION_REQUEST_DEADLINE_MS, resendOutcome } from '../merchant-config.ts';
 import { logOriginDenial } from '../observability.ts';
+import { isStopping, RESTART_WAIT_MS, runPublication } from '../publication-drain.ts';
 import { SelectedEditPermissionError, SelectedSetupAuthorityError } from '../selected-product.ts';
 import { selectedMediaUrlsValid } from '../selected-product-media-urls.ts';
 import { AdminAuthenticationBusyError, type AdminAuthenticationOptions, AdminRecoveryAuthorityError } from './auth.ts';
@@ -736,26 +737,34 @@ async function handleAuthenticatedAdminRequest(
             : {}),
         });
       };
-      const result = await timePublication(
-        publish,
-        (settled) =>
-          'error' in settled
-            ? { outcome: 'failure' }
-            : settled.value instanceof Response
-              ? { outcome: 'refused' }
-              : settled.value.kind === 'accepted'
-                ? { outcome: 'accepted', state: settled.value.state }
-                : {
-                    outcome:
-                      settled.value.kind === 'resend' ||
-                      settled.value.kind === 'conflict' ||
-                      settled.value.kind === 'invalid'
-                        ? settled.value.kind
-                        : 'failure',
-                  },
-        services.recordPublicationTiming,
+      const timed = () =>
+        timePublication(
+          publish,
+          (settled) =>
+            'error' in settled
+              ? { outcome: 'failure' }
+              : settled.value instanceof Response
+                ? { outcome: 'refused' }
+                : settled.value.kind === 'accepted'
+                  ? { outcome: 'accepted', state: settled.value.state }
+                  : {
+                      outcome:
+                        settled.value.kind === 'resend' ||
+                        settled.value.kind === 'conflict' ||
+                        settled.value.kind === 'invalid'
+                          ? settled.value.kind
+                          : 'failure',
+                    },
+          services.recordPublicationTiming,
+        );
+      // #1161: a stopping web finishes the publishes it runs and starts no other.
+      const result = await runPublication<Response | CommandOutcome>(timed, resendOutcome);
+      if (result instanceof Response) return result;
+      return outcome(
+        services,
+        'publish',
+        result.kind === 'resend' && isStopping() ? { ...result, retryAfterMs: RESTART_WAIT_MS } : result,
       );
-      return result instanceof Response ? result : outcome(services, 'publish', result);
     }
     if (
       request.method === 'PUT' &&

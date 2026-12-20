@@ -238,11 +238,19 @@ Before you select effects, privately freeze the prior images, applied migration 
 
 Infra's [compose.yaml](https://github.com/Optidigi/infra/blob/main/apps/insignia/compose.yaml) is the whole runtime. A release changes only image pins, `INSIGNIA_RELEASE_PROFILE`, the verifier manifest and the EUR record; any other change is a reviewed infra change first. Keep:
 
-- the web command `/usr/local/bin/node /srv/insignia/web/dist/server/entry.mjs`, `init: true`, non-root users, read-only root filesystems, `cap_drop: ALL` and the bounded stop grace;
+- the web command `/usr/local/bin/node /srv/insignia/web/dist/server/entry.mjs`, `init: true`, non-root users, read-only root filesystems, `cap_drop: ALL` and the bounded stop grace. Web's `stop_grace_period` must stay at 40 s: web waits up to 35 s for running publishes ([below](#web-during-a-deploy));
 - the single host rule, the database address, aliases and data binds;
 - the signer on the private network only, without port or router labels;
 - the worker on the private network plus its own egress network, without the proxy network, capabilities or a writable code mount. Its offline-credential refresh needs outbound DNS and TLS, which a rendered file cannot prove;
 - the release-verification directory, mounted read-only in web and worker, with host-path creation disabled. Collector credentials, append custody and the receiver stay outside the app containers. After recreating web, inspect the actual verifier binding and obtain fresh observations before admission; old evidence keeps its real expiry.
+
+### Web during a deploy
+
+Compose stops the old web container before it starts the new one, so the app is down for a moment on every deploy: about 6 seconds on staging on 20 December 2026, from the stop signal until the new container was healthy. Until then Traefik has no route to web.
+
+When publishes are running, web first lets them finish, for at most 35 seconds, and keeps serving: it stays healthy and Traefik keeps routing to it ([what happens to a publish](../../docs/architecture/publication-flow.md#when-web-stops)). That moves the short downtime; it does not lengthen it. The other replaced containers do not wait for web, from Docker Compose 5.7.0 on (the host has 5.8.1; older versions stop every replaced service before they start any): no service in infra's Compose file depends on another, so the signer and the verifier are back within seconds while web still waits.
+
+Such a stop logs one `web_publications_drained` line, at warn level with `cut_off` when a publish did not finish. Then check that store's product ([held products](#release-a-held-product)).
 
 ## Cloudflare-only origin
 

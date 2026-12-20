@@ -1486,6 +1486,32 @@ test('a lost pooled connection logs only its pool, error class and code, and nev
   assert.doesNotMatch(output, /SECRET/);
 });
 
+test('a drained stop logs only how many publishes ran, how long web waited and how it ended', () => {
+  let output = '';
+  const { logger } = createObservability({
+    stream: new Writable({
+      write(chunk, _encoding, callback) {
+        output += chunk;
+        callback();
+      },
+    }),
+  });
+  const drain = { publications: 2, durationMs: 4200, outcome: 'finished' as const };
+  logger.info('web_publications_drained', { publicationDrain: { ...drain, shop: 'SECRET' } as never });
+  const entry = parseRecord(lastLine(output));
+  assert.deepEqual(entry, { level: 30, time: entry.time, event: 'web_publications_drained', ...drain });
+  for (const invalid of [
+    undefined,
+    { ...drain, publications: 0 },
+    { ...drain, durationMs: -1 },
+    { ...drain, outcome: 'x' },
+  ])
+    assert.throws(
+      () => logger.info('web_publications_drained', { publicationDrain: invalid as never }),
+      /Invalid publication drain diagnostic/,
+    );
+});
+
 test('products left out of a batched eligibility answer log only the error class, site and counts', () => {
   let output = '';
   const { logger } = createObservability({

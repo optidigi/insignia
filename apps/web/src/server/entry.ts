@@ -1,5 +1,6 @@
 import { startServer } from '@astrojs/node/server.js';
 import { assertSelectedRuntimeAppIdentity } from '@insignia/shopify';
+import { finishPublicationsOnStop } from './publication-drain.js';
 
 /**
  * Built server entry (`dist/server/entry.mjs`). The adapter's own autostart drops a listen failure: its process-wide
@@ -12,6 +13,7 @@ const LISTEN_ERRORS = ['EADDRINUSE', 'EADDRNOTAVAIL', 'EACCES'] as const;
 // A deployment whose Shopify app is not its release profile's app never starts (exit 1, before listening).
 assertSelectedRuntimeAppIdentity(process.env);
 const { server, done } = startServer();
+finishPublicationsOnStop(server.server);
 done.catch(async (error: unknown) => {
   // Only a failed bind is fatal; any later server error keeps the adapter's existing behavior.
   if (server.server.listening) return;

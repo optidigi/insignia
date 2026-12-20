@@ -948,15 +948,19 @@ for (const outcome of ['ACTIVE', 'FAILED', 'ABANDONED_RESTORED'] as const)
   });
 
 /** #468: a publish whose staff session ended between steps; the server answers `resend` `stops` times. */
-function continuingPublication(stops: number) {
+function continuingPublication(stops: number, retryAfterMs?: number) {
   const f = fixture();
   let saved = false,
     published = false;
+  const waits: { ms: number; sent: number }[] = [];
   const sent: { key: string | null; body: string; resendValidityMs: number | undefined }[] = [];
   const client = createSelectedProductClient({
     productId: product.id,
     storage: f.storage,
     newKey: () => key,
+    wait: async (ms) => {
+      waits.push({ ms, sent: sent.length });
+    },
     request: async (path, init, resendValidityMs) => {
       if (path.endsWith('preferences')) return preferences;
       if (init?.method === 'PUT') {
@@ -975,6 +979,7 @@ function continuingPublication(stops: number) {
             revisionId: 'new-revision',
             minimumValidityMs: 30000,
             message: 'Publication is still in progress.',
+            ...(retryAfterMs ? { retryAfterMs } : {}),
           };
         published = true;
         return { kind: 'accepted', state: 'ACTIVE', revisionId: 'new-revision' };
@@ -989,7 +994,7 @@ function continuingPublication(stops: number) {
       return value;
     },
   });
-  return { client, sent, storage: f.storage };
+  return { client, sent, waits, storage: f.storage };
 }
 
 test('#468: a resend answer re-sends the same publish once with the requested token validity', async () => {
@@ -1005,6 +1010,17 @@ test('#468: a resend answer re-sends the same publish once with the requested to
   assert.equal(second?.key, first?.key);
   assert.equal(second?.body, first?.body, 'the same request bytes');
   assert.equal(f.client.hasPending(), false, 'settled');
+  assert.deepEqual(f.waits, [], 'sent at once');
+});
+
+test('#1161: a resend from a stopping server is sent again only after the wait it asks for', async () => {
+  const f = continuingPublication(1, 20_000);
+  await f.client.load();
+  const view = await f.client.publish(setup);
+  assert.equal(view.config?.publication.state, 'ACTIVE');
+  assert.deepEqual(f.waits, [{ ms: 20_000, sent: 1 }], 'between the first send and the second');
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.sent[1]?.key, f.sent[0]?.key);
 });
 
 test('#468: a publish that keeps answering resend offers Retry at once, not a followed wait or endless resends', async () => {
