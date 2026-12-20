@@ -534,7 +534,8 @@ export function createAjaxCartAdapter({
        * allocation, so a write that changes which lines an automatic discount reaches re-keys other lines; and a
        * write naming a key no longer in the cart lands on another line of that variant instead of failing. A discount
        * can also split one line into several with the same properties, so each lookup claims a different cart line:
-       * the line's own key if it is still there, else one of the same quantity, else any unclaimed match.
+       * first its own key with the same quantity, then any line of the same quantity (a discount can move a key between
+       * halves without changing their quantities), then its own key, else any unclaimed match.
        */
       const keysIn = (cart: CartSnapshot) => {
         const claimed = new Set<string>();
@@ -547,8 +548,9 @@ export function createAjaxCartAdapter({
               JSON.stringify(candidate.properties) === JSON.stringify(line.properties),
           );
           const match =
-            matches.find((candidate) => candidate.key === line.key) ??
+            matches.find((candidate) => candidate.key === line.key && candidate.quantity === line.quantity) ??
             matches.find((candidate) => candidate.quantity === line.quantity) ??
+            matches.find((candidate) => candidate.key === line.key) ??
             matches[0];
           if (match) claimed.add(match.key);
           return match?.key;
