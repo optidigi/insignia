@@ -1928,10 +1928,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     expect((await activationRow(f))?.kind).toBe(kind);
   };
   /** Moves the request's last activity back in time; the triggers would stamp it with now. */
-  const quietFor = (f: Fixture, minutes: number) =>
+  const quietFor = (f: Fixture, hours: number) =>
     database.transaction().execute(async (tx) => {
       await sql`SET LOCAL session_replication_role=replica`.execute(tx);
-      const at = sql`clock_timestamp() - ${minutes} * interval '1 minute'`;
+      const at = sql`clock_timestamp() - ${hours} * interval '1 hour'`;
       const row = sql`shop_id=${f.identity.shopId} AND operation_id=${f.identity.operationId}`;
       await sql`UPDATE publication_operations SET requested_at=${at} WHERE ${row}`.execute(tx);
       await sql`UPDATE m4_publication_progress SET updated_at=${at} WHERE ${row}`.execute(tx);
@@ -1987,14 +1987,15 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
   );
 
   it.each(['flag', 'restore'] as const)(
-    '#1161 C: %s mode flags RESTORATION_PENDING after 30 quiet minutes; the same request then stops and resolve ends it',
+    '#1161 C: %s mode flags RESTORATION_PENDING after 24 quiet hours; the same request then stops and resolve ends it',
     async (mode) => {
       const f = await fixture('required', 'ACTIVE');
       await stopAt(f, 'RESTORATION_PENDING');
-      const pass = () => f.abandonment({ mode }).runPass({ shopIds: [f.identity.shopId] });
-      await quietFor(f, 29);
+      const pass = () =>
+        f.abandonment({ mode, releaseWaitFlagMs: 86_400_000 }).runPass({ shopIds: [f.identity.shopId] });
+      await quietFor(f, 23.9);
       expect(await pass()).toMatchObject({ flagged: 0 });
-      await quietFor(f, 31);
+      await quietFor(f, 24.1);
       const reads = f.availabilityReads;
       expect(await pass()).toEqual({ restored: 0, finalized: 0, flagged: 1, flaggedHolds: 1 });
       expect(await auditRows(f)).toMatchObject([
@@ -2012,15 +2013,26 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
     },
   );
 
+  it('#1161 C: a request that comes back after two hours still finishes the restore', async () => {
+    const f = await fixture('required', 'ACTIVE');
+    await stopAt(f, 'RESTORATION_PENDING');
+    await quietFor(f, 2);
+    const pass = () => f.abandonment({ releaseWaitFlagMs: 86_400_000 }).runPass({ shopIds: [f.identity.shopId] });
+    expect(await pass()).toMatchObject({ flagged: 0, restored: 0 });
+    expect((await f.restart().advance(f.identity)).kind).toBe('ACTIVE');
+    expect(await pass()).toMatchObject({ flagged: 0, flaggedHolds: 0 });
+    expect(f.providerWrites).toEqual(['DRAFT', 'ACTIVE']);
+  });
+
   it('#1161 C: a request that resumes a quiet RESTORATION_PENDING while the pass runs still finishes', async () => {
     const f = await fixture('required', 'ACTIVE');
     await stopAt(f, 'RESTORATION_PENDING');
-    await quietFor(f, 31);
+    await quietFor(f, 25);
     const gate = gated();
     f.beforeRead = gate.wait;
     const advance = f.restart().advance(f.identity); // holds the shop lock at its first field read
     await gate.atGate;
-    const pass = f.abandonment().runPass({ shopIds: [f.identity.shopId] });
+    const pass = f.abandonment({ releaseWaitFlagMs: 86_400_000 }).runPass({ shopIds: [f.identity.shopId] });
     await waitFor(async () => (await lockWaiters('%FROM shops%FOR UPDATE%')) > 0);
     f.beforeRead = undefined;
     gate.release();

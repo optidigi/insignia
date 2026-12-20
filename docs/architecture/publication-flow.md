@@ -94,7 +94,7 @@ Before each status write its claim commits in its own transaction. After a crash
 | `HELD`, phase `prepared` | DRAFT | Worker claims and restores it after 10 quiet minutes | The product is not exactly as held (`product_changed`) or Insignia cannot prove it took the hold (`hold_not_owned`) |
 | `HELD`, later phase | DRAFT | Worker flags it after 10 quiet minutes (`fields_written`) | As above, or the fields no longer match at activation |
 | `WAITING_RELEASE`, with hold | DRAFT | Worker flags it after 24 hours (`release_wait_after_writes`) | As above |
-| `RESTORATION_PENDING` | DRAFT, new revision live | The same request can still finish it. Worker flags it after 30 quiet minutes (`restoration_stopped`) | Only in a race |
+| `RESTORATION_PENDING` | DRAFT, new revision live | The same request can still finish it. Worker flags it after 24 hours (`restoration_stopped`) | Only in a race |
 | `RESTORATION_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) if no receipt followed the last try. With an unused or unclear receipt it does not, because `resolve` accepts that state without a flag | The Shopify read right after the claim fails, the fields or product changed, or the restored product is not exactly the original. In that last case one write sets it back to DRAFT first |
 | `ABANDON_CLAIMED` | Unknown: the restore may have been sent | Worker flags it after 2 minutes (`claim_unsettled`) | The restore was unclear (`restore_ambiguous`) or did not match (`restore_conflict`), or the publish changed (`claim_fenced`) |
 | `ABANDON_RESTORED` | Original | Worker finishes it: phase `abandoned`, operation `failed` | Never |
@@ -128,10 +128,11 @@ The worker acts only when `INSIGNIA_PUBLICATION_ABANDONMENT` is `flag` (flags) o
 
 The server finishes a publish even when the merchant closes the tab. A publish stops mainly when web restarts, because web does not wait for running publishes on SIGTERM. It also stops when a step fails or the admin session ends between steps, and the tab does not send it again.
 
-Only the same request from the same tab can finish these stops. A new publish of the product is blocked:
+After these stops a new publish of the product is blocked. Only the tab that started the publish can send "the same request" again:
 
 | Stopped at | Product status | Way out today |
 | --- | --- | --- |
+| `RESTORATION_PENDING` | DRAFT, although the new revision is live | The same request, or the operator once it is flagged after 24 hours |
 | A hold whose phase is `conflict` | DRAFT | None |
 | `HOLD_INTENT`, or `WAITING_RELEASE` without a hold | Unchanged | The same request |
 | A publish in the same mode, after `prepare` | Unchanged, but its fields can be half-written | The same request |

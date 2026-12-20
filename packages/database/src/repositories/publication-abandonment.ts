@@ -13,7 +13,6 @@ import {
   CREDENTIAL_MARGIN_MS,
   decideAbandonment,
   type ProductAvailabilityHoldV3Port,
-  RESTORATION_PENDING_FLAG_MS,
   restorationClaimStale,
   type StoredAvailabilityHold,
   settleAbandonmentReceipt,
@@ -445,7 +444,7 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
   async function flagStopped(id: Identity) {
     return database.transaction().execute(async (tx) => {
       const row = await lockSix(tx, id);
-      const reason = row && stoppedHoldReason(row);
+      const reason = row && stoppedHoldReason(row, options.releaseWaitFlagMs);
       if (!reason) return false;
       await flag(tx, row, [reason]);
       return true;
@@ -540,10 +539,8 @@ export function createAbandonmentFence(database: Kysely<Database>, options: Publ
           } AND (
           (a.kind IN ('HELD','ACQUISITION_PENDING') AND s.current_generation=o.installation_generation
             AND greatest(o.requested_at,p.updated_at,a.updated_at) <= clock_timestamp() - ${options.abandonAfterMs} * interval '1 millisecond')
-          OR (a.kind='WAITING_RELEASE' AND s.current_generation=o.installation_generation
+          OR (a.kind IN ('WAITING_RELEASE','RESTORATION_PENDING') AND s.current_generation=o.installation_generation
             AND greatest(o.requested_at,p.updated_at,a.updated_at) <= clock_timestamp() - ${options.releaseWaitFlagMs} * interval '1 millisecond')
-          OR (a.kind='RESTORATION_PENDING' AND s.current_generation=o.installation_generation AND i.deactivated_at IS NULL
-            AND greatest(o.requested_at,p.updated_at,a.updated_at) <= clock_timestamp() - ${RESTORATION_PENDING_FLAG_MS} * interval '1 millisecond')
           OR (${replaced} AND a.kind NOT IN ('OPERATOR_HOLD','ABANDON_RESTORED'))
           OR a.kind='ABANDON_CLAIMED'
           OR (a.kind='ABANDON_RESTORED' AND p.phase='prepared')

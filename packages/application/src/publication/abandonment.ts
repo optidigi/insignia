@@ -19,8 +19,6 @@ export const ABANDON_AFTER_MIN_MS = 300_000;
 export const ABANDON_AFTER_MAX_MS = 86_400_000;
 export const RELEASE_WAIT_FLAG_DEFAULT_MS = 86_400_000;
 export const ABANDON_CLAIM_STALE_DEFAULT_MS = 120_000;
-/** Quiet time after which a `RESTORATION_PENDING` product goes to the operator (#1161 C). */
-export const RESTORATION_PENDING_FLAG_MS = 1_800_000;
 
 export type AbandonmentAuthority = 'PROVED_NOT_DISPATCHED' | 'SETTLED_BY_TRUSTED_OPERATOR';
 export type PublicationAbandonmentClaim = Readonly<{
@@ -152,18 +150,20 @@ export function decideAbandonment(input: {
 /**
  * #1161 C: an unfinished hold that nothing will finish, flagged without reading Shopify. After a
  * reinstall its request is always refused; an activated publication's restore is left only to its own
- * request, so a quiet one is taken to have stopped. `ABANDON_*` rows keep their own rules.
+ * request, which may still come back, so it is flagged only after the long release-wait bound.
+ * `ABANDON_*` rows keep their own rules.
  */
 export function stoppedHoldReason(
   c: Pick<AbandonmentCandidate, 'kind' | 'hold' | 'installationCurrent' | 'quietSince' | 'now'> &
     Readonly<{ /** A newer installation than the operation's is active. */ installationReplaced: boolean }>,
+  releaseWaitFlagMs: number,
 ): AbandonmentFlagReason | null {
   if (!c.hold || ['OPERATOR_HOLD', 'RESTORED', 'RESOLVED', 'ABANDON_CLAIMED', 'ABANDON_RESTORED'].includes(c.kind))
     return null;
   if (c.installationReplaced) return 'installation_changed';
   return c.kind === 'RESTORATION_PENDING' &&
     c.installationCurrent &&
-    c.now.getTime() - c.quietSince.getTime() >= RESTORATION_PENDING_FLAG_MS
+    c.now.getTime() - c.quietSince.getTime() >= releaseWaitFlagMs
     ? 'restoration_stopped'
     : null;
 }
