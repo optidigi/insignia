@@ -11,16 +11,17 @@ import { clearRestoredWebhookJobs } from '../privacy/restore-webhook-queue.mts';
 export async function replayExpiry(client: PoolClient) {
   await client.query('BEGIN');
   try {
+    // Production's release records belong to their own role; the schema owner owns every other table.
     const owner = (
       await client.query<{ allowed: boolean }>(
-        `SELECT current_database() ~ '^insignia_recovery_[a-z0-9_]{1,40}$' AND current_user=session_user AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)) AS allowed`,
+        `SELECT current_database() ~ '^insignia_recovery_[a-z0-9_]{1,40}$' AND current_user=session_user AND NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND pg_get_userbyid(c.relowner)<>current_user AND NOT (c.relname='trusted_release_records' AND pg_get_userbyid(c.relowner)='insignia_release_owner')) AS allowed`,
       )
     ).rows[0]?.allowed;
     if (
       owner !== true ||
       (
         await client.query(
-          'SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() LIMIT 1',
+          "SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend' LIMIT 1",
         )
       ).rowCount
     )
@@ -106,25 +107,32 @@ function requiredOutput(): string {
   assert(process.argv[2], 'Output path required');
   return process.argv[2];
 }
-async function main() {
-  assert(process.env.DATABASE_URL, 'Explicit isolated target required');
-  const target = new URL(process.env.DATABASE_URL);
+/** A restored copy behind a private socket, or on the loopback address of the database container's own network. */
+export function isolatedTarget(environment: NodeJS.ProcessEnv): { href: string; socket: string | null } {
+  assert(environment.DATABASE_URL, 'Explicit isolated target required');
+  const target = new URL(environment.DATABASE_URL);
+  const loopback = target.host === '127.0.0.1' && target.search === '';
   const socket = target.searchParams.get('host');
   if (
     !/^\/insignia_recovery_[a-z0-9_]{1,40}$/.test(target.pathname) ||
-    !socket?.startsWith('/') ||
-    socket.includes(',') ||
-    process.env.PGHOSTADDR ||
-    process.env.PGSERVICE ||
-    process.env.PGSERVICEFILE ||
-    process.env.PGOPTIONS
+    (loopback ? environment.PGPORT : !socket?.startsWith('/') || socket.includes(',')) ||
+    environment.PGHOSTADDR ||
+    environment.PGSERVICE ||
+    environment.PGSERVICEFILE ||
+    environment.PGOPTIONS
   )
     throw Error('Explicit isolated target required');
-  const info = await lstat(socket);
-  if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid?.() || info.mode & 0o077)
-    throw Error('Private socket required');
+  return { href: target.href, socket };
+}
+async function main() {
+  const { href, socket } = isolatedTarget(process.env);
+  if (socket !== null) {
+    const info = await lstat(socket);
+    if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid?.() || info.mode & 0o077)
+      throw Error('Private socket required');
+  }
   const { Pool }: typeof import('pg') = createRequire(new URL('../../apps/worker/package.json', import.meta.url))('pg');
-  const pool = new Pool({ connectionString: target.href, max: 1 });
+  const pool = new Pool({ connectionString: href, max: 1 });
   const client = await pool.connect();
   try {
     const result = await replayExpiry(client);
@@ -146,7 +154,10 @@ async function main() {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  main().catch(() => {
-    console.error('Expiry replay failed; restore readiness HOLD');
+  main().catch((error: { code?: string; constraint?: string }) => {
+    // Only PostgreSQL's error code and the constraint's name: its message can quote a row.
+    console.error(
+      ['Expiry replay failed; restore readiness HOLD', error.code, error.constraint].filter(Boolean).join(' '),
+    );
     process.exitCode = 1;
   });

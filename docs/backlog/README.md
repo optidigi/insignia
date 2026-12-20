@@ -27,7 +27,10 @@ A gap that the [publication flow](../architecture/publication-flow.md#known-gaps
 
 ## Rehearsed live restore
 
-Production has no rehearsed way to put a database copy back in service ([what is known](../../deployment/m5-runtime/README.md#restore-the-production-database)). Write the procedure and rehearse it on an isolated copy. Done when it covers stopping the writers, saving the current database first, choosing a deploy snapshot or an encrypted backup, the queue schema step, repeating every erasure and expiry since the copy, reconciling artwork objects and Shopify orders, the checks before going live again, and a measured duration.
+The [procedure](../../deployment/m5-runtime/database-restore/README.md) exists and passed on a real production snapshot, in a separate container on the production host ([results](../../deployment/m5-runtime/database-restore/README.md#rehearsals)). Open:
+
+- **Decide what to do when the live database cannot be read**, or its volume is lost. The procedure needs the live database for erasures, access tokens and signing keys, and the deploy snapshots are on the same volume. An encrypted backup off the host, which is still [owner work](../delivery/state.md#owneroperator-checklist), covers the data but not the last day of tokens and erasures.
+- **Not provable without a live restore:** that the real services start on the swapped database, that Shopify accepts the carried tokens and keys, that the worker reads all orders again, and that the bucket cleanup removes what was left over.
 
 ## Technical audit items
 

@@ -13,7 +13,7 @@
 | Apply a migration | [Guarded schema owner](#apply-a-migration-through-the-guarded-schema-owner) |
 | Change the queue schema, or abort that | [Queue schema 48 and 49](#upgrade-the-queue-schema-from-48-to-49) · [Abort](#abort-the-new-images-do-not-start) |
 | Recover from a failed deploy | [Deployment and recovery sequence](#bounded-deployment-and-recovery-sequence) |
-| Restore the production database | [Read this first](#restore-the-production-database): there is no rehearsed procedure |
+| Restore the production database | [When, and how](#restore-the-production-database) · [The procedure](database-restore/README.md) |
 | Rotate credentials | [Credential rotation](#credential-rotation-procedure) |
 | Change EUR admission | [EUR admission](#eur-admission) |
 
@@ -840,15 +840,16 @@ The upgrade changes no data, so a checkpoint restore is only for an unexpected f
 
 ### Restore the production database
 
-**No live restore of production has been rehearsed, and there is no approved procedure for it** ([backlog](../../docs/backlog/README.md#rehearsed-live-restore)). Everything written after the copy was taken is lost: orders, accepted quotes, artwork records and erasures. Treat it as the last resort, with a plan of its own.
+Follow [database-restore](database-restore/README.md). It stops the app, builds the copy beside the live database, carries forward what must not go back in time (access tokens, signing keys, publications, quotes), repeats every erasure and expiry since the copy, checks it and swaps the two. It also says what is lost for good. It is a last resort:
 
-**What exists.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, and infra keeps the newest three. A dump holds the database only, not the artwork objects. `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env` stops a failed deploy from restoring one by itself: the deploy tries the last good images, and if those fail too it stops and keeps the dump for you.
+- A failed release needs no restore: leave the live database as it is and [roll the images back](#rollback-limits) or fix forward.
+- If the live database cannot be read, no procedure covers it: stop and ask the owner.
 
-**Known to be safe:**
-- Leave the live database as it is and [roll the images back](#rollback-limits) or fix forward. A failed release needs no restore for this.
-- Restore a backup archive into an isolated database, kept on HOLD, with the [backup runbook](../backup/README.md#isolated-restore-and-mandatory-hold). It never touches production.
+**The copies that exist.** Every production deploy first dumps the database to `/srv/data/insignia/prod/_snapshots/db-<UTC time>.dump`. Only root can read that folder, infra keeps the newest three, and they are on the same volume as the database. A dump holds the database only, not the artwork objects. `AUTO_RESTORE_DB_SNAPSHOT=0` in infra's `prod.env` stops a failed deploy from restoring one by itself: that would skip every step above. The deploy tries the last good images, and if those fail too it stops and keeps the dump for you.
 
-**Never** restore a snapshot from before 14:36 UTC on 19 December 2026 without repeating the erasure: it contains the shop erased that day. Its copy first needs [migration 88 and the restore exclusions](privacy-uninstall-window/README.md#2-backups-and-dumps). Delete those snapshots by their [deadline](../../docs/delivery/state.md#active-assignment). The same goes for any later erasure that a copy predates. A copy from queue schema 48 also needs [its own step](#restore-an-archive-taken-on-queue-48).
+**Never** put a copy in service without repeating the erasures since. A copy from before 14:36 UTC on 19 December 2026 contains the shop erased that day; the last known one was [deleted on 20 December](../../docs/history/delivery-2026-12-20.md#production-snapshots-after-the-erasure).
+
+To look inside a backup archive without any effect on production, restore it into an isolated database with the [backup runbook](../backup/README.md#isolated-restore-and-mandatory-hold).
 
 ## Credential rotation procedure
 
