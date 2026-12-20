@@ -110,6 +110,6 @@ key was generated inside the schema-owner boundary by the finalizer migration
 (`shop_privacy_proof_key` in
 `20261123000100_shop_privacy_finalizer.sql`). It travels in database backups
 and is never returned by a runtime function or exclusion export. Keep it for
-as long as any fence relies on it; a restore brings back the same key
+as long as any fence relies on it; a restore of a backup taken after that migration brings back the same key
 ([restore procedure](../../deployment/m5-runtime/database-restore/README.md)).
 No runtime environment secret holds it.
