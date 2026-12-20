@@ -4396,19 +4396,22 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('PG18 scoped production activa
         phase: 'abandoned',
         status: 'failed',
       });
-      // The resolution path, through the same identity.
-      const g = await fixture('required', 'ACTIVE');
-      await g.prepareHold();
-      await toOperatorHold(g);
-      await install(g.identity.shopId);
-      g.providerProductStatus = 'ACTIVE';
-      expect(
-        (
-          await g
-            .operator({ acquireToken: commandToken(command) }, command)
-            .resolve({ ...g.identity, commandKey: 'role-cmd-2' })
-        ).kind,
-      ).toBe('RESOLVED');
+      // The resolution path, through the same identity: the original state, or a deleted product.
+      for (const deleted of [false, true]) {
+        const g = await fixture('required', 'ACTIVE');
+        await g.prepareHold();
+        await toOperatorHold(g);
+        await install(g.identity.shopId);
+        g.providerProductStatus = 'ACTIVE';
+        g.productDeleted = deleted;
+        const resolved = await g
+          .operator({ acquireToken: commandToken(command) }, command)
+          .resolve({ ...g.identity, commandKey: `role-cmd-2-${deleted}` });
+        expect([resolved.kind, resolved.resolution.outcome]).toEqual([
+          'RESOLVED',
+          deleted ? 'PRODUCT_DELETED_OBSERVED' : 'ORIGINAL_STATE_OBSERVED',
+        ]);
+      }
       await expect(
         commandPool.query('UPDATE public.shops SET current_generation=current_generation WHERE shop_id=$1', [
           f.identity.shopId,

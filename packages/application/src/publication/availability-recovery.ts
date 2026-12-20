@@ -160,9 +160,9 @@ export function validateAvailabilityRecoveryDecision(
   return structuredClone(record) as unknown as AvailabilityRecoveryDecision;
 }
 
-/** Observation-only closure: the exact original state, or no product at all. Does not attribute the remote restoration to this
- * process and never authorizes a write over drift. Current installation scope may
- * differ after reinstall; original product/shop/app identity must remain exact. */
+/** Observation-only closure: the exact original state, or no product at all. Does not attribute the
+ * remote restoration to this process and never authorizes a write over drift. Current installation scope
+ * may differ after reinstall; original product/shop/app identity must remain exact. */
 export function recoveryOutcome(context: AvailabilityRecoveryContext): AvailabilityRecoveryResolution['outcome'] {
   const before = context.hold.before,
     current = context.observed,
