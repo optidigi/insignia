@@ -138,5 +138,11 @@
   "hostBack": "Retour : {{destination}}",
   "errors": {
     "shopifyBusy": "Shopify est actuellement surchargé, rien n’a donc été modifié. Patientez quelques secondes et réessayez."
+  },
+  "help": {
+    "heading": "Aide",
+    "contactSupport": "Contacter le support",
+    "privacy": "Politique de confidentialité",
+    "terms": "Conditions d’utilisation"
   }
 }

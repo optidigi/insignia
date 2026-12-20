@@ -392,11 +392,13 @@ test('T3b-2: a saved Shopify photo that is no longer one of the product’s imag
   delete unknown.product.images;
   assert.equal(productPhotoRemovedInShopify(unknown), false, 'without a fresh image list nothing is claimed');
   const uploaded = view();
-  const setup = uploaded.config!.draft.selectedSetup!.product;
+  const draft = MerchantDraftSchema.parse(uploaded.config!.draft);
+  const setup = draft.selectedSetup!.product;
   const upload = { ...image, id: 'upload_0f0f0f0f-0000-4000-8000-000000000000', url: 'insignia-upload://a' };
   setup.images = [upload];
   setup.views[0]!.imageUrl = upload.url;
   delete setup.variantPhotos;
+  uploaded.config!.draft = draft;
   uploaded.product.images = [];
   assert.equal(productPhotoRemovedInShopify(uploaded), false, 'Insignia uploads are never Shopify photos');
 });

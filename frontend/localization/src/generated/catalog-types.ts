@@ -34,6 +34,10 @@ export interface AdminMessageTable {
   'admin-shell:errors.shopifyBusy': object;
   'admin-shell:failure.body': object;
   'admin-shell:failure.heading': object;
+  'admin-shell:help.contactSupport': object;
+  'admin-shell:help.heading': object;
+  'admin-shell:help.privacy': object;
+  'admin-shell:help.terms': object;
   'admin-shell:hostBack': { destination: string };
   'admin-shell:loading.billing': object;
   'admin-shell:loading.billingDetails': object;

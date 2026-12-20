@@ -139,19 +139,17 @@ function MerchantBilling() {
                       : translateUi('settings:merchantBilling.subscriptionRate')}
                 </s-text>
                 <div class="billing-price-value">
-                  {isFreeAmount(view.recurringPrice.amount) ? (
-                    <span class="billing-amount">{translateUi('settings:merchantBilling.freePrice')}</span>
-                  ) : (
-                    <>
-                      <span class="billing-amount">
-                        {billingMoney(view.recurringPrice.amount, view.recurringPrice.currency, formatLocale)}
-                      </span>
-                      <s-text color="subdued">
-                        {view.recurringPrice.billingPeriod === 'ANNUAL'
-                          ? translateUi('settings:merchantBilling.perYear')
-                          : translateUi('settings:merchantBilling.per30Days')}
-                      </s-text>
-                    </>
+                  <span class="billing-amount">
+                    {isFreeAmount(view.recurringPrice.amount)
+                      ? translateUi('settings:merchantBilling.freePrice')
+                      : billingMoney(view.recurringPrice.amount, view.recurringPrice.currency, formatLocale)}
+                  </span>
+                  {!isFreeAmount(view.recurringPrice.amount) && (
+                    <s-text color="subdued">
+                      {view.recurringPrice.billingPeriod === 'ANNUAL'
+                        ? translateUi('settings:merchantBilling.perYear')
+                        : translateUi('settings:merchantBilling.per30Days')}
+                    </s-text>
                   )}
                 </div>
               </div>

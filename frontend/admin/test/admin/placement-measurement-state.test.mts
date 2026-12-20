@@ -47,6 +47,7 @@ test('a URL mismatch restarts measuring on the current image without the old lin
 });
 
 test('T1-4: a missing or zero length is reported apart from points that are the same or outside the image', () => {
-  for (const length of [Number.NaN, 0, -3]) assert.equal(measurementErrorReason(length), 'distance-invalid', String(length));
+  for (const length of [Number.NaN, 0, -3])
+    assert.equal(measurementErrorReason(length), 'distance-invalid', String(length));
   assert.equal(measurementErrorReason(40), 'points-invalid');
 });

@@ -6,6 +6,7 @@ import {
   type PublicationProblem,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
 
+import { SUPPORT_EMAIL } from './help-links.ts';
 import { storeReadyTime } from './store-preparing.ts';
 
 export { EDIT_PERMISSION_REQUIRED } from '../../../../apps/web/src/shared/config-rejection.ts';
@@ -28,9 +29,6 @@ export interface ConfigRejection {
   /** PUBLICATION_INCOMPLETE: the first problem's code and the names it mentions, when this page knows the code. */
   problem?: Omit<PublicationProblem, 'message'>;
 }
-
-/** The support address the generic refusals point to; the same one as Help on Home and Settings. */
-export const SUPPORT_EMAIL = 'insignia@optidigi.nl';
 
 /** These rejections come from state that moved after the draft was made: only a reload recovers. */
 const needsReload = new Set<ConfigRejectionCode>([

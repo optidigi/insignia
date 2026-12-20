@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
-import { addViewsFromImages, defaultNamesIn, type PlacementProduct } from '../../src/placement/placement-workflow-model.mts';
+import {
+  addViewsFromImages,
+  defaultNamesIn,
+  type PlacementProduct,
+} from '../../src/placement/placement-workflow-model.mts';
 
 const image = (id: string) => ({ id, url: `https://cdn.example/${id}.png`, width: 800, height: 1000 });
 const product = (viewNames: string[]): PlacementProduct =>

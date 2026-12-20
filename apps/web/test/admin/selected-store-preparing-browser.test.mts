@@ -141,7 +141,9 @@ test('a publish refused while the store is set up brings its one explanation int
   const readyAt = new Date(Date.now() + 20 * 60_000);
   // The editor does not know the wait yet (a restart forgets it, spec §6.2), so Publish is enabled and refused.
   const f = await fixture(t, { shopifyModal: true });
-  await f.page.setViewportSize(short);
+  // Without the wait's notice above the editor the page is shorter, so the frame is too.
+  const shorter = { width: 1280, height: 360 };
+  await f.page.setViewportSize(shorter);
   let publishes = 0;
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'POST' || route.request().postDataJSON().action !== 'publish')
@@ -171,7 +173,7 @@ test('a publish refused while the store is set up brings its one explanation int
     const modal = f.page.locator('s-modal').filter({ hasText: 'Publish setup' });
     await modal.getByRole('button', { name: 'Publish', exact: true }).click();
     await modal.waitFor({ state: 'hidden' });
-    await refusalShown(f.page, short.height);
+    await refusalShown(f.page, shorter.height);
     assert.equal(publishes, attempt);
     assert.equal((await f.page.locator(refusalNotice).innerText()).trim(), text, `attempt ${attempt}`);
     assert.equal(

@@ -138,5 +138,11 @@
   "hostBack": "Volver a {{destination}}",
   "errors": {
     "shopifyBusy": "Shopify está ocupado en este momento, así que no se cambió nada. Espera unos segundos y vuelve a intentarlo."
+  },
+  "help": {
+    "heading": "Ayuda",
+    "contactSupport": "Contactar con soporte",
+    "privacy": "Política de privacidad",
+    "terms": "Términos"
   }
 }

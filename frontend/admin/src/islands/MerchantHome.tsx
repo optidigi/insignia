@@ -1,6 +1,7 @@
 import { formatExactCount } from '@insignia/ui-localization/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
+import AdminHelpSection from '../components/AdminHelpSection.js';
 import AdminResourceName from '../components/AdminResourceName.js';
 import HomeActivity from '../components/HomeActivity.js';
 import HomeGettingStarted from '../components/HomeGettingStarted.js';
@@ -931,6 +932,7 @@ export default function MerchantHome({
             <SetupGuide setup={model.setup} compact={Boolean(model.guidance)} />
           )}
       </section>
+      <AdminHelpSection />
     </s-page>
   );
 }

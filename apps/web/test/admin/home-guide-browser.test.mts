@@ -824,3 +824,31 @@ test('axe: the Home setup guide at phone width in German has no violations', { t
   await stepCheckbox(page, 'Kundentest als abgeschlossen markieren').click({ trial: true }); // preferences loaded
   await assertAccessible(page);
 });
+
+test('Home and Settings end with Help: support by email and the privacy policy and terms, in Dutch where they exist', {
+  timeout: 60000,
+}, async (t) => {
+  const links = async (page: Page) => {
+    const help = page.locator('[data-admin-help]');
+    await help.waitFor();
+    return help
+      .locator('s-link')
+      .evaluateAll((items) =>
+        items.map((item) => [item.textContent?.trim(), item.getAttribute('href'), item.getAttribute('target')]),
+      );
+  };
+  const home = await openMerchantPage(t, '/admin/home', { embed: 'active', product: 'draft' });
+  assert.deepEqual(await links(home), [
+    ['Contact support', 'mailto:insignia@optidigi.nl', '_blank'],
+    ['Privacy policy', 'https://insigniacustomizer.com/privacy', '_blank'],
+    ['Terms', 'https://insigniacustomizer.com/terms', '_blank'],
+  ]);
+  await home.close();
+  const settings = await openMerchantPage(t, '/admin/settings', { embed: 'active', locale: 'nl' });
+  assert.deepEqual(await links(settings), [
+    ['Contact opnemen met support', 'mailto:insignia@optidigi.nl', '_blank'],
+    ['Privacybeleid', 'https://insigniacustomizer.com/nl/privacy', '_blank'],
+    ['Voorwaarden', 'https://insigniacustomizer.com/nl/voorwaarden', '_blank'],
+  ]);
+  await settings.close();
+});

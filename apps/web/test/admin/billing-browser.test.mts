@@ -95,7 +95,10 @@ test('merchant billing shows current monthly and annual terms, links Shopify man
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await page.getByText('Development test terms', { exact: true }).waitFor();
   // A zero price reads as Free, without a period (T1-3).
-  await page.locator('.billing-amount').filter({ hasText: /^Free$/ }).waitFor();
+  await page
+    .locator('.billing-amount')
+    .filter({ hasText: /^Free$/ })
+    .waitFor();
   assert.equal(await page.getByText(/USD\s0\.00/).count(), 0);
   assert.equal(await page.getByText('per 30 days', { exact: true }).count(), 0);
   await page.getByText('Standard plan price', { exact: true }).waitFor();
@@ -133,7 +136,10 @@ test('merchant billing shows current monthly and annual terms, links Shopify man
   view.developmentTerms = true;
   await page.reload();
   await page.getByText('Development test terms', { exact: true }).waitFor();
-  await page.locator('.billing-amount').filter({ hasText: /^Free$/ }).waitFor();
+  await page
+    .locator('.billing-amount')
+    .filter({ hasText: /^Free$/ })
+    .waitFor();
   assert.equal(await page.getByText('per year', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Standard plan price', { exact: true }).count(), 0);
 
