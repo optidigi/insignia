@@ -175,10 +175,11 @@ async function publishingServer(t: TestContext, shortLimitMs?: number) {
   t.after(() => server.stop());
   const agent = new Agent({ keepAlive: true });
   t.after(() => agent.destroy());
-  const publish = async (key: string) => {
+  const publish = async (key: string, signal?: AbortSignal) => {
     const sent = request(`${server.url}/api/admin/products/555/config`, {
       method: 'POST',
       agent,
+      ...(signal ? { signal } : {}),
       headers: {
         Host: new URL(APP).host,
         'X-Forwarded-Proto': 'https',
@@ -264,6 +265,27 @@ test(
     t.after(() => pool.end());
     const commands = await pool.query(`select 1 from idempotency_records where idempotency_key = 'synthetic-refused'`);
     assert.equal(commands.rowCount, 0);
+  },
+);
+
+test(
+  'the stop is logged when the merchant closed the tab, so no answer is left to wait for',
+  needsDatabase,
+  async (t) => {
+    const { server, store, publish } = await publishingServer(t);
+    const tab = new AbortController();
+    const running = publish('synthetic-closed', tab.signal).catch((error: Error) => error.name);
+    await within(Promise.race([store.publishing, running]), 20_000, 'the publish');
+    const end = stopped(server, 5_000);
+    tab.abort();
+    assert.equal(await running, 'AbortError');
+    await delay(100);
+    store.release();
+    assert.equal((await end).signal, 'SIGTERM');
+    assert.deepEqual(
+      drains(server).map((drain) => drain.outcome),
+      ['finished'],
+    );
   },
 );
 

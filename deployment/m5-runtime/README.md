@@ -248,7 +248,7 @@ Infra's [compose.yaml](https://github.com/Optidigi/infra/blob/main/apps/insignia
 
 Compose stops the old web container before it starts the new one, so the app is down for a moment on every deploy: about 6 seconds on staging on 20 December 2026, from the stop signal until the new container was healthy. Until then Traefik has no route to web.
 
-When publishes are running, web first lets them finish, for at most 35 seconds, and keeps serving: it stays healthy and Traefik keeps routing to it ([what happens to a publish](../../docs/architecture/publication-flow.md#when-web-stops)). That moves the short downtime; it does not lengthen it. The other replaced containers do not wait for web: no service in infra's Compose file depends on another, so the signer and the verifier are back within seconds while web still waits.
+When publishes are running, web first lets them finish, for at most 35 seconds, and keeps serving: it stays healthy and Traefik keeps routing to it ([what happens to a publish](../../docs/architecture/publication-flow.md#when-web-stops)). That moves the short downtime; it does not lengthen it. The other replaced containers do not wait for web, from Docker Compose 5.7.0 on (the host has 5.8.1; older versions stop every replaced service before they start any): no service in infra's Compose file depends on another, so the signer and the verifier are back within seconds while web still waits.
 
 Such a stop logs one `web_publications_drained` line, at warn level with `cut_off` when a publish did not finish. Then check that store's product ([held products](#release-a-held-product)).
 

@@ -9,7 +9,8 @@ import type { Server, ServerResponse } from 'node:http';
 
 /** Docker kills web 40 s after SIGTERM (`stop_grace_period` in infra's Compose file). Web ends at most 35 s after it. */
 export const PUBLICATION_DRAIN_MS = 34_000;
-const ANSWER_MS = 1_000;
+/** What is left after that for the last answers and the log line. */
+const LAST_MS = 1_000;
 /** How long the editor waits before it re-sends a publish that a stopping web answered with `resend`. That answer
  * leaves just before web exits; a deploy then has the next container routed within about 10 s. */
 export const RESTART_WAIT_MS = 20_000;
@@ -52,16 +53,21 @@ export function finishPublicationsOnStop(server: Server): void {
     drained = Promise.race([Promise.allSettled(running).then(() => true), after(PUBLICATION_DRAIN_MS), again]);
     const finished = await drained;
     const durationMs = Math.round(performance.now() - startedAt);
+    const limit = after(LAST_MS);
+    let logged: Promise<unknown> | undefined;
     try {
       const { webObservability } = await import('./observability.js');
       webObservability.logger[finished ? 'info' : 'warn']('web_publications_drained', {
         publicationDrain: { publications, durationMs, outcome: finished ? 'finished' : 'cut_off' },
       });
+      // The signal would end the process before pino's background write.
+      logged = Promise.race([webObservability.written(), limit]);
     } catch {
       /* Logging never keeps web from stopping. */
     }
     const answered = [...answering].map((response) => new Promise((resolve) => response.once('close', resolve)));
-    await Promise.race([Promise.all(answered), after(ANSWER_MS), again]);
+    await Promise.race([Promise.all(answered), limit, again]);
+    await logged;
   }
 
   process.once('SIGTERM', async () => {
