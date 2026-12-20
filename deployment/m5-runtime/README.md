@@ -684,22 +684,7 @@ psql_owner() { ssh -o BatchMode=yes prod "docker exec -i -e PGOPTIONS='-c lock_t
 
 Most migrations need none. One that needs steps beyond the commands above gets a short subsection here, named after it: before or after the images, the separate grants file, any `transaction:false` procedure, and the readback. Give a longer procedure its own file and link it here. Add its row to the [rollback limits](#rollback-limits) in the same PR. Once it is applied on staging and production, move the steps to the history and keep the row.
 
-A migration with its own runbook: [88, the shop erasure window](privacy-uninstall-window/README.md). Values for a database that still needs an [earlier one](../../docs/history/runbook-through-2026-12-19.md#applied-migrations) are in the history. The [Staging 5 renewal grant](../../docs/history/runbook-through-2026-12-19.md#quote-renewal-grant-on-staging-5) is applied; a fresh installation gets it from [web role provisioning](../m8-journey/web-runtime-grants.sql).
-
-#### 89: operator hold view
-
-`20261220000100_operator_hold_view.sql` adds the view `m5_operator_holds` and grants the production monitor one column of it. Apply it **before** the images. Staging does that by itself; it has no monitor role, so the grant is skipped there.
-
-1. Before the apply, count what will alert: `SELECT count(*) FROM public.m5_activation_state WHERE kind='OPERATOR_HOLD' AND hold IS NOT NULL;`. Each one is in the mail within minutes of the new `snapshot` image.
-2. Apply it with the [commands](#apply-a-migration-through-the-guarded-schema-owner).
-3. Read the grant back. This must give `t`:
-   ```sql
-   SELECT has_column_privilege('insignia_monitor','public.m5_operator_holds','kind','SELECT');
-   ```
-   If it gives `f`, run as the schema owner (an error means the monitor role does not exist there, so no monitor reads it): `GRANT SELECT (kind) ON public.m5_operator_holds TO insignia_monitor;`
-4. Release the images.
-
-**In the wrong order** (new `snapshot` image without the view or the grant) the whole database snapshot fails: `processing` and `deletion` both become unknown and the monitor mails a warning for each. Nothing reports healthy by mistake, and buyers, merchants and the other services notice nothing. Apply the missing step; the next snapshot, within a minute, recovers without a restart.
+A migration with its own runbook: [88, the shop erasure window](privacy-uninstall-window/README.md). [89, the operator hold view](../../docs/history/delivery-2026-12-20.md#migration-89-on-staging-and-production), is applied on both; that record has the steps for a database that still needs it. Values for a database that still needs an [earlier one](../../docs/history/runbook-through-2026-12-19.md#applied-migrations) are in the history. The [Staging 5 renewal grant](../../docs/history/runbook-through-2026-12-19.md#quote-renewal-grant-on-staging-5) is applied; a fresh installation gets it from [web role provisioning](../m8-journey/web-runtime-grants.sql).
 
 ## Upgrade the queue schema from 48 to 49
 
