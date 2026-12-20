@@ -46,6 +46,7 @@ export const configSchema = z
         }),
         columnOption: z.strictObject({
           label: label,
+          labelSource: z.literal('generic-selection').optional(),
         }),
       })
       .optional(),
@@ -77,7 +78,7 @@ export const configSchema = z
       .array(z.strictObject({ id, label, values: z.array(z.strictObject({ id, label })).min(1).max(64) }))
       .max(32)
       .optional(),
-    sizes: z.array(z.strictObject({ id, label })).min(1),
+    sizes: z.array(z.strictObject({ id, label, labelSource: z.literal('generic-selection').optional() })).min(1),
     colors: z
       .array(
         z.strictObject({

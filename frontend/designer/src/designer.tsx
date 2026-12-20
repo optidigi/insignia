@@ -247,24 +247,35 @@ function DesignerSession({
     document.documentElement.dir = dir;
     document.title = t('customer:chrome.designerTitle', { productName: sourceConfig.productName });
   }, [ownsDocumentLanguage, lang, dir, t, sourceConfig.productName]);
-  const config = useMemo(
-    () =>
-      sourceConfig.methods.some((method) => method.translations)
-        ? {
-            ...sourceConfig,
-            methods: sourceConfig.methods.map((method) => {
-              const text =
-                method.translations?.[formatLocale] ?? method.translations?.[formatLocale.split('-')[0] ?? ''];
-              return {
-                ...method,
-                label: text?.label ?? method.defaultLabel ?? method.label,
-                description: text?.description ?? method.defaultDescription ?? method.description,
-              };
-            }),
-          }
-        : sourceConfig,
-    [sourceConfig, formatLocale],
-  );
+  const genericSelection = t('customer:options.selectionFallback');
+  const config = useMemo(() => {
+    const { methods, sizes, optionPresentation } = sourceConfig;
+    const translated = methods.some((method) => method.translations);
+    const genericColumn = optionPresentation?.columnOption.labelSource === 'generic-selection';
+    if (!translated && !genericColumn) return sourceConfig;
+    return {
+      ...sourceConfig,
+      ...(translated && {
+        methods: methods.map((method) => {
+          const text = method.translations?.[formatLocale] ?? method.translations?.[formatLocale.split('-')[0] ?? ''];
+          return {
+            ...method,
+            label: text?.label ?? method.defaultLabel ?? method.label,
+            description: text?.description ?? method.defaultDescription ?? method.description,
+          };
+        }),
+      }),
+      ...(genericColumn && {
+        sizes: sizes.map((size) =>
+          size.labelSource === 'generic-selection' ? { ...size, label: genericSelection } : size,
+        ),
+        optionPresentation: {
+          ...optionPresentation,
+          columnOption: { ...optionPresentation.columnOption, label: genericSelection },
+        },
+      }),
+    };
+  }, [sourceConfig, formatLocale, genericSelection]);
   const accordionExample = initialPrints.length > 0;
   const { colors, sizes, positions, views } = config;
   const optionPresentation = resolveOptionPresentation(config.optionPresentation);
