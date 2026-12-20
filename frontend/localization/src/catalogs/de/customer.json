@@ -246,6 +246,7 @@
     "cartLimit": "Ihr Warenkorb hat die Höchstgrenze von {{formattedMaxLines}} personalisierten Warenkorbpositionen und {{formattedMaxItems}} personalisierten Artikeln erreicht. Entfernen Sie Artikel aus Ihrem Warenkorb oder verringern Sie die Mengen, um fortzufahren.",
     "cartLineLimit": "Ihr Warenkorb enthält zu viele Artikel, um diese Gestaltung hinzuzufügen. Entfernen Sie Artikel aus Ihrem Warenkorb, um fortzufahren.",
     "reviewRequired": "Dieses Produkt hat sich seit dem Öffnen geändert, zum Beispiel beim Preis oder Bestand. Prüfen Sie Ihre Auswahl und versuchen Sie es erneut.",
+    "cartReviewRequired": "Ihre personalisierten Artikel müssen erneut geprüft werden.",
     "artworkExpired": "Ihr Motiv ist abgelaufen. Ersetzen Sie es, um fortzufahren.",
     "positionInvalid": "Die Position Ihres Motivs ist nicht mehr zulässig. Bearbeiten Sie Ihre Gestaltung, um fortzufahren.",
     "productUnavailable": "Dieses Produkt kann nicht mehr personalisiert werden. Ihr Warenkorb ist unverändert.",
@@ -271,10 +272,13 @@
     "removeAll": "Entfernung aller personalisierten Artikel prüfen",
     "confirmRemoval": "Warenkorbänderung bestätigen",
     "remainingItems": "Verbleibende personalisierte Artikel",
+    "removeAllSummary": "Alle personalisierten Artikel werden entfernt. Ihre anderen Artikel bleiben im Warenkorb.",
     "earlierSession": "In einer früheren Sitzung personalisiert",
     "earlierSessionHelp": "Ihr Warenkorb enthält personalisierte Artikel aus einer früheren Sitzung. Sie bleiben im Warenkorb, können hier aber nicht geändert werden. Öffnen Sie den Warenkorb, um zur Kasse zu gehen, oder entfernen Sie die Artikel, um erneut zu personalisieren.",
     "earlierSessionExpiredHelp": "Ihr Warenkorb enthält personalisierte Artikel aus einer früheren Sitzung, deren Preise abgelaufen sind. Sie können daher nicht bestellt werden. Entfernen Sie die Artikel, um erneut zu personalisieren.",
-    "unavailableHelp": "Die Personalisierung ist für dieses Produkt derzeit nicht verfügbar."
+    "unavailableHelp": "Die Personalisierung ist für dieses Produkt derzeit nicht verfügbar.",
+    "unresolvedWriteHelp": "Eine frühere Aktualisierung Ihres Warenkorbs wurde nicht abgeschlossen und könnte ihn noch ändern. Um erneut zu personalisieren, entfernen Sie Ihre personalisierten Artikel, auch wenn Ihr Warenkorb keine anzeigt. Ihre anderen Artikel bleiben im Warenkorb.",
+    "unverifiedHelp": "Die personalisierten Artikel in Ihrem Warenkorb können nicht geprüft werden, zum Beispiel weil einer geändert wurde oder abgelaufen ist. Um erneut zu personalisieren, entfernen Sie sie. Ihre anderen Artikel bleiben im Warenkorb."
   },
   "language": {
     "label": "Sprache",

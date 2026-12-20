@@ -529,6 +529,33 @@ export function createAjaxCartAdapter({
         line.sellingPlan === null &&
         JSON.stringify(line.properties) === JSON.stringify(bucket.properties);
       const keptLine = (bucket: CartBucket) => start.customized.find((line) => sameLine(line, bucket));
+      /**
+       * Finds lines' keys in `cart` by variant, plan and properties. Shopify's key also covers the line's discount
+       * allocation, so a write that changes which lines an automatic discount reaches re-keys other lines; and a
+       * write naming a key no longer in the cart lands on another line of that variant instead of failing. A discount
+       * can also split one line into several with the same properties, so each lookup claims a different cart line:
+       * first its own key with the same quantity, then any line of the same quantity (a discount can move a key between
+       * halves without changing their quantities), then its own key, else any unclaimed match.
+       */
+      const keysIn = (cart: CartSnapshot) => {
+        const claimed = new Set<string>();
+        return (line: CartLine) => {
+          const matches = cart.customized.filter(
+            (candidate) =>
+              !claimed.has(candidate.key) &&
+              candidate.variantId === line.variantId &&
+              candidate.sellingPlan === line.sellingPlan &&
+              JSON.stringify(candidate.properties) === JSON.stringify(line.properties),
+          );
+          const match =
+            matches.find((candidate) => candidate.key === line.key && candidate.quantity === line.quantity) ??
+            matches.find((candidate) => candidate.quantity === line.quantity) ??
+            matches.find((candidate) => candidate.key === line.key) ??
+            matches[0];
+          if (match) claimed.add(match.key);
+          return match?.key;
+        };
+      };
       const kept = new Map(
         desired.flatMap((bucket) => {
           const line = keptLine(bucket);
@@ -685,13 +712,18 @@ export function createAjaxCartAdapter({
           if (undone.reason !== 'rejected' || !undone.cart) return undone;
           saveIntent(own); // The same intent covers the fallback.
           created = rest;
+          let latest = undone.cart;
           try {
             for (const pair of pairs) {
-              await request('cart/change.js', {
-                id: pair.line.key,
-                quantity: pair.bucket.quantity,
-                properties: pair.bucket.properties,
-              });
+              const id = keysIn(latest)(pair.line);
+              if (!id) return failed('vector_mismatch');
+              latest = snapshot(
+                await request('cart/change.js', {
+                  id,
+                  quantity: pair.bucket.quantity,
+                  properties: pair.bucket.properties,
+                }),
+              );
               swapped.push(pair);
             }
             if (rest.length) await request('cart/add.js', items(rest));
@@ -713,13 +745,17 @@ export function createAjaxCartAdapter({
           removals = pool;
         }
       }
-      const updates = Object.fromEntries([
-        ...removals.map((line) => [line.key, 0] as const),
+      // Old lines are named by their keys in the witness, which may differ from their keys before the add.
+      const keyIn = keysIn(current);
+      const changes = [
+        ...removals.map((line) => [line, 0] as const),
         ...start.customized.flatMap((line) => {
           const quantity = kept.get(line.key);
-          return quantity !== undefined && quantity !== line.quantity ? [[line.key, quantity] as const] : [];
+          return quantity !== undefined && quantity !== line.quantity ? [[line, quantity] as const] : [];
         }),
-      ]);
+      ].map(([line, quantity]) => [keyIn(line), quantity] as const);
+      if (changes.some(([key]) => key === undefined)) return failed('vector_mismatch');
+      const updates = Object.fromEntries(changes);
       if (Object.keys(updates).length || legacyQuote) {
         dispatched = true;
         try {

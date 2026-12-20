@@ -2512,6 +2512,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_cartLineLimit': object;
   'settings:translations.fields.customer_recovery_cartRejected': object;
   'settings:translations.fields.customer_recovery_cartRejectedStock': object;
+  'settings:translations.fields.customer_recovery_cartReviewRequired': object;
   'settings:translations.fields.customer_recovery_cartUnconfirmed': object;
   'settings:translations.fields.customer_recovery_cartUndoneStock': object;
   'settings:translations.fields.customer_recovery_colorItemsRemoved': object;
@@ -2531,6 +2532,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_rateLimitedWait': object;
   'settings:translations.fields.customer_recovery_remainingItems': object;
   'settings:translations.fields.customer_recovery_removeAll': object;
+  'settings:translations.fields.customer_recovery_removeAllSummary': object;
   'settings:translations.fields.customer_recovery_removeGroup': object;
   'settings:translations.fields.customer_recovery_reopenFromCart': object;
   'settings:translations.fields.customer_recovery_repairHelp': object;
@@ -2542,7 +2544,9 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_unavailable': object;
   'settings:translations.fields.customer_recovery_unavailableHelp': object;
   'settings:translations.fields.customer_recovery_undo': object;
+  'settings:translations.fields.customer_recovery_unresolvedWriteHelp': object;
   'settings:translations.fields.customer_recovery_unsupportedMarket': object;
+  'settings:translations.fields.customer_recovery_unverifiedHelp': object;
   'settings:translations.fields.customer_resume_continue': object;
   'settings:translations.fields.customer_resume_help': object;
   'settings:translations.fields.customer_resume_startNew': object;
@@ -2898,6 +2902,7 @@ export interface CustomerMessageTable {
   'customer:recovery.cartLineLimit': object;
   'customer:recovery.cartRejected': object;
   'customer:recovery.cartRejectedStock': object;
+  'customer:recovery.cartReviewRequired': object;
   'customer:recovery.cartUnconfirmed': object;
   'customer:recovery.cartUndoneStock': object;
   'customer:recovery.colorItemsRemoved': { colorName: string };
@@ -2917,6 +2922,7 @@ export interface CustomerMessageTable {
   'customer:recovery.rateLimitedWait': { count: number };
   'customer:recovery.remainingItems': object;
   'customer:recovery.removeAll': object;
+  'customer:recovery.removeAllSummary': object;
   'customer:recovery.removeGroup': object;
   'customer:recovery.reopenFromCart': object;
   'customer:recovery.repairHelp': object;
@@ -2928,7 +2934,9 @@ export interface CustomerMessageTable {
   'customer:recovery.unavailable': object;
   'customer:recovery.unavailableHelp': object;
   'customer:recovery.undo': object;
+  'customer:recovery.unresolvedWriteHelp': object;
   'customer:recovery.unsupportedMarket': object;
+  'customer:recovery.unverifiedHelp': object;
   'customer:resume.continue': object;
   'customer:resume.help': object;
   'customer:resume.startNew': object;

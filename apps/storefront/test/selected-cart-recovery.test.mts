@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { portFailure } from '../../../frontend/designer/src/port-failure.ts';
 import type { CartReceipt, CartRequest } from '../../../frontend/designer/src/runtime.ts';
-import { repairOffers } from '../src/designer/repair-state.ts';
+import { type RepairState, repairOffers } from '../src/designer/repair-state.ts';
 import { shirtConfig } from './buyer-configs.mts';
 import { createLiveDesignerPorts, designerAlias } from './live-ports.mts';
 import { type AjaxBody, type AjaxItem, fetchBody, lineCarriers, requestUrl, v3Carrier } from './support.mts';
@@ -16,6 +17,8 @@ type Hooks = {
   buckets?(set: number): { variantId: string; quantity: number; properties: Record<string, string> }[];
   /** Lines already in the buyer's cart. */
   initial?: AjaxItem[];
+  /** Answers the cart-state read itself (an outage). */
+  onCartState?(): Response | undefined;
   /** Tab storage written by an earlier page of this tab. */
   storage?: Record<string, string>;
 };
@@ -27,6 +30,7 @@ function fixture(hooks: Hooks = {}) {
   const proposed: string[] = [];
   const accepted: string[] = [];
   const needsReview: boolean[] = [];
+  const repairs: RepairState[] = [];
   let proposedGroups: unknown[] = [];
   const live = createLiveDesignerPorts({
     source: shirtConfig,
@@ -38,7 +42,10 @@ function fixture(hooks: Hooks = {}) {
     locale: 'en',
     storeName: 'Store',
     storage: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => void values.set(key, value) },
-    onNeedsReview: (state) => needsReview.push(repairOffers(state, 'remove-all')),
+    onNeedsReview: (state) => {
+      repairs.push(state);
+      needsReview.push(repairOffers(state, 'remove-all'));
+    },
     fetchImpl: async (url, init = {}) => {
       const path = new URL(requestUrl(url), 'https://fixture.test').pathname;
       const body = fetchBody(init);
@@ -52,6 +59,8 @@ function fixture(hooks: Hooks = {}) {
       if (/\/designs\/[^/]+$/.test(path))
         return Response.json({ id: path.split('/').at(-1), version: 1, value: JSON.parse(String(init.body)).group });
       if (path.endsWith('/cart-state')) {
+        const answer = hooks.onCartState?.();
+        if (answer) return answer;
         // Like the server: one acceptance per cart, so lines of two signed sets need review.
         const lines: { properties: Record<string, string> }[] = JSON.parse(String(init.body)).lines;
         if (new Set(lines.map((line) => line.properties._insignia_line_v3?.slice(0, 236))).size > 1)
@@ -159,6 +168,7 @@ function fixture(hooks: Hooks = {}) {
     proposed,
     accepted,
     needsReview,
+    repairs,
     get items() {
       return items;
     },
@@ -295,6 +305,30 @@ test('a foreign edit racing the final removal still reports the exactly landed l
     ['line-1-1'],
     'the old line was replaced by the accepted one',
   );
+});
+
+test("a cart whose customized lines the server refuses offers their removal first and doesn't blame the product", async () => {
+  const app = fixture({
+    initial: [
+      { key: 'line-a', variant_id: 101, quantity: 1, properties: { _insignia_line_v3: v3Carrier('101', 8) } },
+      { key: 'line-b', variant_id: 101, quantity: 1, properties: { _insignia_line_v3: v3Carrier('101', 9) } },
+    ],
+  });
+  await assert.rejects(
+    app.live.ports.review!.prepare(app.request),
+    (error) => portFailure(error).code === 'REVIEW_REQUIRED' && portFailure(error).reason === 'CART_STATE',
+  );
+  assert.deepEqual(app.repairs, [{ cause: 'unverified-cart' }]);
+  assert.equal(app.proposed.length, 0);
+});
+
+test('a cart-state outage keeps the repair view that offers another try', async () => {
+  const app = fixture({
+    initial: [{ key: 'line-a', variant_id: 101, quantity: 1, properties: { _insignia_line_v3: v3Carrier('101', 8) } }],
+    onCartState: () => Response.json({ code: 'UNAVAILABLE', message: 'Unavailable' }, { status: 503 }),
+  });
+  await assert.rejects(app.live.ports.review!.prepare(app.request), (error) => !portFailure(error).reason);
+  assert.deepEqual(app.repairs, [{ cause: 'unavailable', canRemoveAll: true }]);
 });
 
 const refusal = (description: string) =>

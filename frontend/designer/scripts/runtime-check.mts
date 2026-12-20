@@ -11,7 +11,7 @@ import type { CartReceipt, CartRequest, DesignerPorts, UploadRequest } from '../
 const bundle = await build({
   stdin: {
     contents:
-      'export * from "./src/designer-state"; export * from "./src/runtime"; export * from "./src/demo/local-runtime"; export * from "./src/config"; export * from "./src/shopify-variant-matrix"; export * from "./src/model"; export * from "./src/commit-failure";',
+      'export * from "./src/designer-state"; export * from "./src/runtime"; export * from "./src/demo/local-runtime"; export * from "./src/config"; export * from "./src/shopify-variant-matrix"; export * from "./src/model"; export * from "./src/commit-failure"; export * from "./src/port-failure";',
     resolveDir: fileURLToPath(new URL('../', import.meta.url)),
   },
   bundle: true,
@@ -37,8 +37,10 @@ const {
   createLocalRuntime,
   commitFailure,
   commitFailureView,
+  portFailure,
 } = (await import(pathToFileURL(moduleFile).href)) as typeof import('../src/designer-state') &
   typeof import('../src/commit-failure') &
+  typeof import('../src/port-failure') &
   typeof import('../src/runtime') &
   typeof import('../src/demo/local-runtime') &
   typeof import('../src/config') &
@@ -1801,6 +1803,26 @@ test('each failure cause routes its own primary action; the cart lock is never a
   assert.equal(action(commitFailure({ code: 'CAPACITY_EXCEEDED' }, true)), 'edit-quantities');
   assert.equal(action(commitFailure({ code: 'ARTWORK_EXPIRED' }, false)), 'replace-artwork');
   assert.equal(action(commitFailure({ code: 'PRODUCT_UNAVAILABLE' }, true)), 'close');
+});
+
+test("a refusal of the cart's customized lines names them, not the product; Retry reviews again", () => {
+  for (const fields of [
+    { status: 409, code: 'REVIEW_REQUIRED', reason: 'CART_STATE' },
+    { status: 409, code: 'REVIEW_REQUIRED', details: { reason: 'CART_STATE' } },
+  ]) {
+    const failure = commitFailure(portFailure(Object.assign(Error('Raw English server message'), fields)), true);
+    assert.deepEqual(failure, { cause: 'cart-review-required', preparation: true });
+    assert.deepEqual(commitFailureView(failure, 'en'), {
+      message: { key: 'customer:recovery.cartReviewRequired', args: [] },
+      action: 'retry-review',
+      waiting: false,
+    });
+  }
+  // Any other review is still about this product.
+  assert.equal(
+    commitFailureView(commitFailure(portFailure({ status: 409, code: 'REVIEW_REQUIRED' }), true), 'en').message.key,
+    'customer:recovery.reviewRequired',
+  );
 });
 
 test('an exhausted session quota names the session limit and offers only Close, never Retry (#371)', async () => {

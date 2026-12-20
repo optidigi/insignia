@@ -1722,10 +1722,13 @@ test('failed fallback removal preserves review and never opens the native cart',
       assert.equal(attempts, 1, 'One confirmed update was attempted and failed');
       assert.equal(mutations(), 0, 'The original route recorded no successful mutation');
       assert.deepEqual(await page.evaluate(async () => (await fetch('/cart.js')).json()), before);
+      // Nothing customized remains, so no empty list or zero total: one line says what the removal does.
       assert.equal(
-        await host.getByRole('heading', { name: 'Remaining customized items', exact: true }).isVisible(),
+        await host.getByText('All customized items will be removed. Other items stay in your cart.').isVisible(),
         true,
       );
+      assert.equal(await host.getByRole('heading', { name: 'Remaining customized items', exact: true }).count(), 0);
+      assert.equal(await host.locator('.review-costs, .dialog-actions strong').count(), 0);
       assert.equal(await host.getByRole('button', { name: 'Confirm cart update', exact: true }).isVisible(), true);
       assert.equal(await host.getByRole('button', { name: 'Cancel', exact: true }).isVisible(), true);
       assert.equal(await page.locator('iframe:not([hidden])').count(), 1);

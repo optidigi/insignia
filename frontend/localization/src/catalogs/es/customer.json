@@ -252,6 +252,7 @@
     "cartLimit": "Tu carrito ha alcanzado el límite de {{formattedMaxLines}} líneas personalizadas y {{formattedMaxItems}} artículos personalizados. Elimina artículos de tu carrito o reduce las cantidades para continuar.",
     "cartLineLimit": "Tu carrito tiene demasiados artículos para añadir esta personalización. Elimina artículos de tu carrito para continuar.",
     "reviewRequired": "Este producto ha cambiado desde que lo abriste, por ejemplo su precio o su stock. Revisa tus opciones y vuelve a intentarlo.",
+    "cartReviewRequired": "Hay que volver a comprobar tus artículos personalizados.",
     "artworkExpired": "Tu archivo de diseño ha caducado. Sustitúyelo para continuar.",
     "positionInvalid": "La posición de tu diseño ya no está permitida. Edita tu diseño para continuar.",
     "productUnavailable": "Este producto ya no se puede personalizar. Tu carrito no ha cambiado.",
@@ -278,10 +279,13 @@
     "removeAll": "Revisar la eliminación de todos los artículos personalizados",
     "confirmRemoval": "Confirmar actualización del carrito",
     "remainingItems": "Artículos personalizados restantes",
+    "removeAllSummary": "Se eliminarán todos los artículos personalizados. Tus demás artículos permanecen en el carrito.",
     "earlierSession": "Personalizado en una sesión anterior",
     "earlierSessionHelp": "Tu carrito tiene artículos personalizados en una sesión anterior. Permanecen en el carrito, pero no se pueden cambiar aquí. Consulta tu carrito para finalizar la compra o elimínalos para volver a personalizar.",
     "earlierSessionExpiredHelp": "Tu carrito tiene artículos personalizados en una sesión anterior cuyos precios han caducado, por lo que no se pueden comprar. Elimínalos para volver a personalizar.",
-    "unavailableHelp": "La personalización no está disponible para este producto en este momento."
+    "unavailableHelp": "La personalización no está disponible para este producto en este momento.",
+    "unresolvedWriteHelp": "Una actualización anterior de tu carrito no terminó y aún podría cambiarlo. Para volver a personalizar, elimina tus artículos personalizados, aunque tu carrito no muestre ninguno. Tus demás artículos permanecen en el carrito.",
+    "unverifiedHelp": "No se pueden comprobar los artículos personalizados de tu carrito, por ejemplo porque uno se modificó o caducó. Para volver a personalizar, elimínalos. Tus demás artículos permanecen en el carrito."
   },
   "language": {
     "label": "Idioma",
