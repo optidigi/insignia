@@ -129,9 +129,9 @@ rehearse('step 5: the dry run reports every table and changes nothing', async ()
   const dryRun = (skip: string) =>
     file(copy, 'carry-forward.sql', (text) => text.replace(/^COMMIT;$/m, 'ROLLBACK;'), skip);
   expect(dryRun('none')[0]).toBe('table|group|in copy|in saved|only in saved|only in copy|after');
-  expect(dryRun('none')).toContain('purchase_orders|orders|3|4|2|1|3');
+  expect(dryRun('none')).toContain('purchase_orders|orders|4|4|2|2|3');
   // Without a damaged group the rest still holds together.
-  expect(dryRun('config,orders')).toContain('purchase_orders|not carried|3|4|2|1|2');
+  expect(dryRun('config,orders')).toContain('purchase_orders|not carried|4|4|2|2|2');
   expect(file(copy, 'ready.sql')).toEqual(before);
   // Every table is carried, or left alone on purpose.
   const sql = readFileSync(join(runbook, 'carry-forward.sql'), 'utf8');
@@ -195,6 +195,7 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
   // when the present database had not finished.
   for (const [shop, finished] of [
     ['underWay', '1'],
+    ['underWayAndBack', '1'],
     ['goneClosed', '1'],
     ['goneOpen', '0'],
     ['leftClosed', '1'],
@@ -208,7 +209,7 @@ rehearse('steps 6 and 7: repeats every erasure and expiry since the copy', async
     await value(copy, "SELECT count(*) FROM inbox_messages WHERE id=ANY($1::uuid[]) AND payload=''::bytea", [
       state.generics,
     ]),
-  ).toBe('6');
+  ).toBe('7');
   // Erased once and installed again: nothing of the first installation that the saved database already lost.
   for (const table of ['method_catalog', 'signing_keys', 'shop_credentials', 'uninstall_destinations']) {
     const count = `SELECT count(*) FROM ${table} WHERE shop_id=$1 AND ${table === 'method_catalog' ? 'true' : 'installation_generation=1'}`;

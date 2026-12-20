@@ -152,7 +152,7 @@ Then run it for real, with the same `skip`:
 sql -v saved=insignia -v skip=none -d "$COPY" < "$SQL/carry-forward.sql" | tee "$W/carry.txt"
 ```
 
-The last line is `carry forward finished; extensions: plpgsql`. A failure leaves the copy as it was. `another session uses…`: run it again, it was the container's own health check. If it repeats, look for a program you forgot in step 2.
+The last line is `carry forward finished; extensions: plpgsql`. A failure leaves the copy as it was. `another session uses…`: run it again, it was the container's own health check. If it repeats, look for a program you forgot in step 2. `duplicate key value violates unique constraint "…"`: a row was deleted and made again under a new ID. The name of the constraint starts with its table. If that table is in `config` or `orders`, skip that group; otherwise stop and ask the owner.
 
 ## 6. Repeat every erasure
 

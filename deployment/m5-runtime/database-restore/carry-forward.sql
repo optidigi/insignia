@@ -128,6 +128,10 @@ DO $$ DECLARE t record; names text; scope text; BEGIN
   DELETE FROM public.uninstall_delivery_authority WHERE capability_digest NOT IN (SELECT capability_digest FROM public.uninstall_destinations);
   DELETE FROM public.customer_artwork_submissions WHERE capability_hash NOT IN (SELECT capability_hash FROM public.customer_artwork_grants)
     OR event_id NOT IN (SELECT event_id FROM public.purchase_artwork_events);
+  -- An erasure finds these only through the orders deleted above, so it could never remove them, nor finish.
+  DELETE FROM public.customer_privacy_order_links c USING public.customer_privacy_receipts r WHERE r.inbox_id = c.inbox_id
+    AND r.shop_id IN (SELECT shop_id FROM returned_shop) AND NOT EXISTS (SELECT 1 FROM carry.customer_privacy_order_links s
+      WHERE s.inbox_id = c.inbox_id AND s.order_id = c.order_id);
   FOR t IN SELECT * FROM carried ORDER BY position LOOP
     SELECT string_agg(format('%I', attname), ',' ORDER BY attnum) INTO names FROM pg_attribute
       WHERE attrelid = format('public.%I', t.tbl)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '';

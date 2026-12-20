@@ -208,7 +208,8 @@ export function databaseRestoreFixture(owner: Pool) {
     const waiting = await window.receive(uninstalling, 'app/uninstalled', { digest });
     await queued(waiting);
     // Uninstalled before the copy and erased after it; the last one is then installed again.
-    const [goneClosed, goneOpen, goneAndBack, leftClosed, leftOpen, underWay] = [
+    const [goneClosed, goneOpen, goneAndBack, leftClosed, leftOpen, underWay, underWayAndBack] = [
+      await installed(),
       await installed(),
       await installed(),
       await installed(),
@@ -220,6 +221,10 @@ export function databaseRestoreFixture(owner: Pool) {
     const generics = [await uninstall(goneClosed), await uninstall(goneOpen), await uninstall(goneAndBack)];
     generics.push(await uninstall(underWay));
     await window.redact(underWay);
+    // The same with an order, and installed again after the copy.
+    await customerArtwork(underWayAndBack.shopId);
+    generics.push(await uninstall(underWayAndBack));
+    await window.redact(underWayAndBack);
     // A publication that the operator takes back after the copy.
     const withdrawn = await publishedShop(db);
     await credential(withdrawn.shopId);
@@ -248,6 +253,7 @@ export function databaseRestoreFixture(owner: Pool) {
       leftClosed,
       leftOpen,
       underWay,
+      underWayAndBack,
       generics,
     };
   }
@@ -351,6 +357,9 @@ export function databaseRestoreFixture(owner: Pool) {
     await eraseAndFinish(state.leftClosed);
     await eraseAndFinish(state.goneClosed);
     await window.drain(state.underWay.shopId, [1]);
+    await window.reinstall(state.underWayAndBack, 2);
+    await credential(state.underWayAndBack.shopId, 2);
+    await window.drain(state.underWayAndBack.shopId, [1]);
     await window.redact(state.goneAndBack);
     await window.reinstall(state.goneAndBack, 2);
     await credential(state.goneAndBack.shopId, 2);
