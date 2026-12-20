@@ -3,112 +3,21 @@ import { required } from './support/fixtures.mts';
 import { readGeometry } from './support/merchant-draft.mts';
 import './support/browser-state.mts';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import { test } from 'node:test';
 import { chromium, type Page } from 'playwright';
+import {
+  purchaseId as id,
+  serveShopifyScripts,
+  startAdminServer,
+  purchaseView as view,
+} from './support/purchase-route.mts';
 
-const id = 'd841ee12-2075-4101-b3bc-429ad31a4059';
-function view(state: PurchaseView['artworkState'] = 'PENDING_ARTWORK'): PurchaseView {
-  return {
-    version: 'm8-purchase-v1',
-    isTest: false,
-    purchaseId: id,
-    orderId: 'gid://shopify/Order/1',
-    orderCreatedAt: '2026-10-12T12:00:00Z',
-    currency: 'USD',
-    exponent: 2,
-    originalTotalMinor: '9007199254740993',
-    firstPaidAt: null,
-    financialStatus: 'PENDING',
-    cancelledAt: null,
-    exceptions: [],
-    canUploadArtwork: true,
-    canShareCustomerArtwork: false,
-    artworkVersion: 0,
-    artworkState: state,
-    refunds: [],
-    lines: [
-      {
-        orderLineId: 'line1',
-        title: 'Purchased shirt',
-        variantTitle: 'Blue / M',
-        productId: '111',
-        variantId: '11',
-        quantity: 2,
-        unitPriceMinor: '4500',
-      },
-    ],
-    groups:
-      state === 'ERASED'
-        ? []
-        : [
-            {
-              index: 0,
-              productId: '111',
-              configRevisionId: 'historical1',
-              variants: [{ variantId: '11', quantity: 2 }],
-              placements: [
-                {
-                  id: 'front',
-                  methodId: 'print',
-                  stepId: 'small',
-                  originalArtwork: { kind: 'deferred', intentId: 'intent1' },
-                  currentAssetId: null,
-                  currentExpiresAt: null,
-                  expired: false,
-                },
-              ],
-              geometry: null,
-              presentation: {
-                version: 'm5-presentation-v1',
-                labels: {
-                  methods: { print: 'Print' },
-                  placements: { front: 'Chest', back: 'Back' },
-                  steps: { small: 'Small' },
-                  views: { front: 'Front', back: 'Back' },
-                },
-              },
-              imageUrls: {},
-              payloadExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-            },
-          ],
-    artworkEvents: [],
-  };
-}
 /** `env` adds server settings, such as a monthly billing policy. */
 async function fixture(t: TestContext, env: Record<string, string> = {}) {
-  const child = spawn(
-    process.execPath,
-    [process.env.PURCHASE_BROWSER_ENTRY ?? new URL('../../dist/server/entry.mjs', import.meta.url).pathname],
-    {
-      env: {
-        PATH: process.env.PATH,
-        HOST: '127.0.0.1',
-        PORT: '0',
-        SHOPIFY_CLIENT_ID: '11111111111111111111111111111111',
-        ARTWORK_R2_ENDPOINT: 'https://private.example',
-        ...env,
-      },
-    },
-  );
-  let log = '';
-  child.stdout.on('data', (x) => (log += x));
-  child.stderr.on('data', (x) => (log += x));
-  const exited = new Promise((r) => child.once('close', r));
-  let base: string | undefined;
-  for (let i = 0; i < 100; i++) {
-    base = log.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
-    if (base) {
-      try {
-        if ((await fetch(`${base}/live`)).ok) break;
-      } catch {}
-    }
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  assert.ok(base, log);
+  const { base, stop } = await startAdminServer(env);
   const browser = await chromium.launch();
   let diagnostics = async () => {};
   t.after(async () => {
@@ -116,8 +25,7 @@ async function fixture(t: TestContext, env: Record<string, string> = {}) {
       await diagnostics();
     } finally {
       await browser.close();
-      child.kill('SIGTERM');
-      await exited;
+      await stop();
     }
   });
   const page = await browser.newPage({ reducedMotion: 'reduce' });
@@ -147,18 +55,7 @@ async function fixture(t: TestContext, env: Record<string, string> = {}) {
         body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"/>',
       }),
     );
-  await page.route('https://cdn.shopify.com/shopifycloud/app-bridge.js', (r) => r.fulfill({ body: '' }));
-  const polaris = await readFile(
-    new URL('../../../../frontend/admin/examples/fixtures/polaris-2.0.snapshot', import.meta.url),
-  );
-  assert.equal(
-    createHash('sha256').update(polaris).digest('hex'),
-    'af6e068300a7ec498092ecd2c4feb90bd93c43a2d8f75d27f65f86ae1f93d9f2',
-  );
-  await page.route('https://cdn.shopify.com/shopifycloud/polaris-2.0.js', (r) =>
-    r.fulfill({ body: polaris, contentType: 'text/javascript' }),
-  );
-  await page.route('https://cdn.shopify.com/static/fonts/**', (r) => r.fulfill({ body: '' }));
+  await serveShopifyScripts(page);
   return { page, base };
 }
 

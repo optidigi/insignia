@@ -7,37 +7,14 @@ import { createBuyerBootstrap } from '../src/server/buyer/bootstrap.ts';
 import { proposalDiagnostics, proposalTiming } from '../src/server/buyer/diagnostics.ts';
 import { createProductionBuyerServices } from '../src/server/buyer/production.ts';
 import { runSigningFence } from '../src/server/buyer/signing-fence.ts';
-import { buyerFixture, coreFixture, releaseEvidenceFixture, required } from './http-fixtures.mts';
+import {
+  buyerFixture,
+  coreFixture,
+  buyerEnvironment as environment,
+  releaseEvidenceFixture,
+  required,
+} from './http-fixtures.mts';
 
-function environment() {
-  return {
-    INSIGNIA_M7_BUYER_ENABLED: '1',
-    DATABASE_URL: 'postgres://synthetic:synthetic@127.0.0.1:58197/synthetic_m7',
-    SHOPIFY_CLIENT_ID: 'synthetic-app',
-    SHOPIFY_CLIENT_SECRET: 'synthetic-private-secret',
-    APP_URL: 'https://app.invalid',
-    ARTWORK_PROXY_PATH_PREFIX: '/apps/insignia',
-    INSIGNIA_SHOPIFY_APP_ID: '7',
-    INSIGNIA_RELEASE_PROFILE: PRODUCTION.name,
-    INSIGNIA_CREDENTIAL_KEY_ID: 'synthetic',
-    INSIGNIA_CREDENTIAL_KEY_BASE64: Buffer.alloc(32, 1).toString('base64'),
-    INSIGNIA_PARTNER_ORGANIZATION_ID: '9',
-    INSIGNIA_PARTNER_ACCESS_TOKEN: 'synthetic-partner-token',
-    INSIGNIA_M5_ENTITLEMENT_POLICY_JSON: JSON.stringify({
-      policyVersion: 'synthetic-policy',
-      maxAgeMs: 300000,
-      plans: [
-        {
-          planHandle: 'synthetic-flat',
-          billing: 'recurring-only',
-          policyId: 'synthetic-exact-policy',
-          features: ['base'],
-        },
-      ],
-    }),
-    INSIGNIA_M7_EXPECTED_FUNCTIONS_JSON: JSON.stringify({ appKey: 'synthetic-app' }),
-  };
-}
 const legacyExpectedFunctions = {
   appKey: 'synthetic-app',
   transformInputQuerySha256: 'a'.repeat(64),
