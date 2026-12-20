@@ -16,8 +16,16 @@ export type RepairState =
   | { cause: 'earlier-session'; lines: EarlierSessionCart; canRemoveAll: boolean }
   /** An unknown cart write blocks this tab until the buyer confirms a removal, even with no visible line (#339). */
   | { cause: 'unresolved-write' }
-  /** The customization cannot be shown (unreadable, incompatible or unowned): only observed removal is offered. */
+  /**
+   * The customization cannot be shown now (unavailable for the product, unreadable or incompatible): another try may
+   * help, and observed removal is offered beside it.
+   */
   | { cause: 'unavailable'; canRemoveAll: boolean }
+  /**
+   * The server refused the cart's customized lines (cart-state `REVIEW_REQUIRED`: a changed, mixed or expired set), so
+   * no design can be added beside them: removing them is the remedy and the primary action.
+   */
+  | { cause: 'unverified-cart' }
   /**
    * The storefront's current country, Market or currency is one Insignia does not serve (`UNSUPPORTED_MARKET`), so
    * the cart's customized lines cannot be re-signed here: only observed removal is offered, as the primary action.
@@ -102,9 +110,11 @@ export function repairView(state: RepairState): RepairView {
         state.canRemoveGroup,
         state.canRemoveAll,
       );
-    // Removal is the only remedy for these two, so it is the primary action and the help says why it is needed.
     case 'unavailable':
-      return state.canRemoveAll ? onlyRemoval('customer:recovery.unverifiedHelp') : review(undefined, false, false);
+      return review(undefined, false, state.canRemoveAll);
+    // Removal is the only remedy for these two, so it is the primary action and the help says why it is needed.
+    case 'unverified-cart':
+      return onlyRemoval('customer:recovery.unverifiedHelp');
     case 'unresolved-write':
       return onlyRemoval('customer:recovery.unresolvedWriteHelp');
     // Another try or a new design cannot change the storefront context, so neither is offered.
@@ -152,6 +162,7 @@ export function parseRepairState(value: unknown): RepairState | undefined {
   switch (value.cause) {
     case 'cart-changed':
     case 'unresolved-write':
+    case 'unverified-cart':
       return { cause: value.cause };
     case 'unavailable':
     case 'unsupported-context':

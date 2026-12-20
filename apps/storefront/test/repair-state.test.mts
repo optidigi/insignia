@@ -59,12 +59,19 @@ const cases: { state: RepairState; view: ReturnType<typeof summary> }[] = [
     },
   },
   {
-    state: { cause: 'unavailable', canRemoveAll: true },
+    // The server refused the cart's customized lines (changed, mixed or expired): only removal lets the buyer
+    // customize again.
+    state: { cause: 'unverified-cart' },
     view: {
       ...repairRequired,
       help: 'customer:recovery.unverifiedHelp',
       actions: ['remove-all*:customer:recovery.removeAll', retry],
     },
+  },
+  {
+    // Customization is unavailable for now or could not be read: another try may help, so removal is not pressed.
+    state: { cause: 'unavailable', canRemoveAll: true },
+    view: { ...repairRequired, actions: [removeAll, retry] },
   },
   {
     // Nothing to remove or start: the buyer is told plainly that customization isn't available now.
@@ -134,6 +141,7 @@ test('every repair cause derives its copy and actions in one place', () => {
     'unavailable',
     'unresolved-write',
     'unsupported-context',
+    'unverified-cart',
   ]);
   for (const { state, view } of cases) assert.deepEqual(summary(state), view, state.cause);
 });
@@ -143,6 +151,7 @@ test('only an offered action is reported as offered', () => {
   assert.equal(repairOffers({ cause: 'earlier-session', lines: 'valid', canRemoveAll: true }, 'start'), false);
   assert.equal(repairOffers({ cause: 'earlier-session', lines: 'valid', canRemoveAll: true }, 'retry'), false);
   assert.equal(repairOffers({ cause: 'unresolved-write' }, 'remove-all'), true);
+  assert.equal(repairOffers({ cause: 'unverified-cart' }, 'remove-all'), true);
   assert.equal(repairOffers(undefined, 'start'), false);
   assert.equal(repairOffers({ cause: 'unsupported-context', canRemoveAll: true }, 'remove-all'), true);
   assert.equal(repairOffers({ cause: 'unsupported-context', canRemoveAll: true }, 'start'), false);

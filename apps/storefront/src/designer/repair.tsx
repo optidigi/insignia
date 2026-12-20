@@ -89,27 +89,34 @@ export function DesignerRepair({
         <div className="dialog-actions">
           {review ? (
             <>
-              <h2>{t('customer:recovery.remainingItems')}</h2>
-              <dl className="review-costs">
-                {review.groups.map((group) => (
-                  <div key={group.id}>
-                    <dt>
-                      {group.label || t('customer:review.customizedProduct')} ·{' '}
-                      {t('customer:quantities.quantityCount', { count: group.quantity })}
-                    </dt>
-                    <dd>
-                      {group.totalMinor === undefined
-                        ? t('common:summary.unavailable')
-                        : quoteReviewMoney(group.totalMinor, review.currency, review.exponent, formatLocale)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <strong>
-                {review.totalMinor === undefined
-                  ? t('common:summary.unavailable')
-                  : quoteReviewMoney(review.totalMinor, review.currency, review.exponent, formatLocale)}
-              </strong>
+              {review.groups.length ? (
+                <>
+                  <h2>{t('customer:recovery.remainingItems')}</h2>
+                  <dl className="review-costs">
+                    {review.groups.map((group) => (
+                      <div key={group.id}>
+                        <dt>
+                          {group.label || t('customer:review.customizedProduct')} ·{' '}
+                          {t('customer:quantities.quantityCount', { count: group.quantity })}
+                        </dt>
+                        <dd>
+                          {group.totalMinor === undefined
+                            ? t('common:summary.unavailable')
+                            : quoteReviewMoney(group.totalMinor, review.currency, review.exponent, formatLocale)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <strong>
+                    {review.totalMinor === undefined
+                      ? t('common:summary.unavailable')
+                      : quoteReviewMoney(review.totalMinor, review.currency, review.exponent, formatLocale)}
+                  </strong>
+                </>
+              ) : (
+                // Nothing customized remains: no empty list or zero total, just what the removal does.
+                <p>{t('customer:recovery.removeAllSummary')}</p>
+              )}
               <button type="button" className="primary-button" disabled={busy} onClick={() => void action('confirm')}>
                 {t(failure?.retry ? 'common:actions.retry' : 'customer:recovery.confirmRemoval')}
               </button>

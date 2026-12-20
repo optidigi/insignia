@@ -2898,6 +2898,7 @@ export interface CustomerMessageTable {
   'customer:recovery.cartLineLimit': object;
   'customer:recovery.cartRejected': object;
   'customer:recovery.cartRejectedStock': object;
+  'customer:recovery.cartReviewRequired': object;
   'customer:recovery.cartUnconfirmed': object;
   'customer:recovery.cartUndoneStock': object;
   'customer:recovery.colorItemsRemoved': { colorName: string };
@@ -2917,6 +2918,7 @@ export interface CustomerMessageTable {
   'customer:recovery.rateLimitedWait': { count: number };
   'customer:recovery.remainingItems': object;
   'customer:recovery.removeAll': object;
+  'customer:recovery.removeAllSummary': object;
   'customer:recovery.removeGroup': object;
   'customer:recovery.reopenFromCart': object;
   'customer:recovery.repairHelp': object;

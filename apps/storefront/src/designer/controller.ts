@@ -1,5 +1,5 @@
 import type { BuyerConfig, DesiredGroup } from '../buyer';
-import { createBuyerApi, earlierSessionCart } from '../buyer';
+import { cartReadRepair, createBuyerApi } from '../buyer';
 import { createDesignerFrame } from './frame-host';
 import { desiredGroupKey, restorableDesign } from './group-key';
 import { createLiveDesignerPorts } from './live-ports';
@@ -442,7 +442,6 @@ export async function mountLiveDesigner(input: {
       // No owned choices are disclosed. Only an explicit journalled removal of observed customization is available,
       // and lines an earlier session accepted can be kept as they are (#340).
       if (!current() || signal.aborted || generation !== selectionGeneration) return;
-      const lines = earlierSessionCart(error);
       let canRemoveAll = false;
       try {
         canRemoveAll = (await probe.readCart()).customized.length > 0;
@@ -458,7 +457,7 @@ export async function mountLiveDesigner(input: {
         title: input.source.title,
         ports: probe.ports,
         locale: input.locale,
-        repair: lines ? { cause: 'earlier-session', lines, canRemoveAll } : { cause: 'unavailable', canRemoveAll },
+        repair: cartReadRepair(error, canRemoveAll),
         onClose: close,
         async onRepair(action) {
           if (action === 'cart') {

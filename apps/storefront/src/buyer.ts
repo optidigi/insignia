@@ -319,6 +319,25 @@ export function earlierSessionCart(error: unknown): EarlierSessionCart | undefin
   return value === 'valid' || value === 'expired' ? value : undefined;
 }
 export type EarlierSessionCart = 'valid' | 'expired';
+/**
+ * The repair state after the cart's customized lines could not be read for review. A refusal of the lines themselves
+ * (cart-state `REVIEW_REQUIRED`: a changed, mixed or expired set) leaves removal as the only remedy; any other
+ * failure, or a cart this tab could not read again, may pass on another try.
+ */
+export function cartReadRepair(error: unknown, canRemoveAll: boolean) {
+  const lines = earlierSessionCart(error);
+  if (lines) return { cause: 'earlier-session' as const, lines, canRemoveAll };
+  const refused =
+    !!error &&
+    typeof error === 'object' &&
+    'status' in error &&
+    error.status === 409 &&
+    'code' in error &&
+    error.code === 'REVIEW_REQUIRED';
+  return refused && canRemoveAll
+    ? { cause: 'unverified-cart' as const }
+    : { cause: 'unavailable' as const, canRemoveAll };
+}
 export function cartJournal(storage: Pick<Storage, 'getItem' | 'setItem'>, root: string) {
   if (!/^\/(?:[A-Za-z0-9_-]+\/)*$/.test(root)) throw new Error('Invalid cart root');
   const key = 'insignia-cart-unresolved-v2';

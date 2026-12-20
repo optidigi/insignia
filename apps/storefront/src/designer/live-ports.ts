@@ -9,9 +9,9 @@ import {
   advisoryFingerprint,
   type BuyerConfig,
   cartJournal,
+  cartReadRepair,
   createBuyerApi,
   type DesiredGroup,
-  earlierSessionCart,
   type QuoteProposal,
   replaceGroup,
 } from '../buyer';
@@ -229,11 +229,10 @@ export function createLiveDesignerPorts(input: {
           /* Unknown cart contents. */
         }
         signal.throwIfAborted();
-        const lines = earlierSessionCart(error);
-        input.onNeedsReview?.(
-          lines ? { cause: 'earlier-session', lines, canRemoveAll } : { cause: 'unavailable', canRemoveAll },
-          request,
-        );
+        input.onNeedsReview?.(cartReadRepair(error, canRemoveAll), request);
+        // A refusal concerns the cart's customized lines, not this product: the Designer says so.
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'REVIEW_REQUIRED')
+          Object.assign(error, { reason: 'CART_STATE' });
         throw error;
       });
       // The proposal does not wait for this read: the server re-checks the revision and re-prices
