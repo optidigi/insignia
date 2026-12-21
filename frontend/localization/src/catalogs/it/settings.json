@@ -34,7 +34,7 @@
     },
     "steps": {
       "customizeProduct": "Nell'anteprima, personalizza il prodotto e aggiungi una personalizzazione al carrello.",
-      "reviewCart": "Apri “Rivedi il carrello personalizzato” e controlla che la personalizzazione salvata si possa modificare."
+      "reviewCart": "Apri “Verifica articoli personalizzati” e controlla che la personalizzazione salvata si possa modificare."
     },
     "announcements": {
       "published": "Personalizzazioni pubblicate verificate. Apri l'anteprima del tema per provare questo prodotto.",
@@ -62,7 +62,7 @@
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "L'accesso attuale resta attivo fino al termine del periodo di prova o di fatturazione in corso su Shopify.",
     "changePending": "Modifica in sospeso",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Su Shopify è in attesa una modifica dell'abbonamento. L'accesso attuale continua a dipendere dall'abbonamento confermato.",
-    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Non puoi creare nuove personalizzazioni né pubblicare prodotti. Gli ordini esistenti e la grafica conservata restano accessibili agli account autorizzati entro i rispettivi limiti di conservazione.",
+    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Senza un piano attivo confermato, i clienti non possono acquistare i tuoi prodotti pubblicati e tu non puoi pubblicare prodotti. Gli ordini esistenti e la grafica conservata restano accessibili agli account autorizzati entro i rispettivi limiti di conservazione.",
     "billingManagementIsUnavailableContactSupport": "La gestione della fatturazione non è disponibile. Contatta l'assistenza.",
     "trialActive": "Periodo di prova attivo",
     "subscriptionActive": "Abbonamento attivo",
@@ -78,7 +78,7 @@
     "developmentTerms": "Condizioni di prova per lo sviluppo",
     "afterTrial": "Prezzo al termine del periodo di prova",
     "subscriptionRate": "Tariffa dell'abbonamento",
-    "chooseSubscription": "Scegli un abbonamento in Shopify per pubblicare prodotti e accettare nuove personalizzazioni.",
+    "chooseSubscription": "Scegli un abbonamento in Shopify per pubblicare e vendere prodotti personalizzabili.",
     "priceUnverified": "Non è stato possibile verificare il prezzo dell'abbonamento attuale.",
     "statusUnverified": "Non è stato possibile verificare lo stato della fatturazione",
     "needsAttention": "L'abbonamento richiede attenzione",

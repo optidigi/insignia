@@ -182,7 +182,7 @@
     "planRestriction": {
       "choosePlan": "Elegir un plan",
       "heading": "Revisa tu plan",
-      "description": "Revisa la facturación antes de empezar a configurar otro producto.",
+      "description": "Sin un plan activo confirmado, los clientes no pueden comprar tus productos publicados y tú no puedes publicar productos.",
       "action": "Ver facturación"
     },
     "storePreparing_one": "Tu tienda aún se está preparando para la personalización. Podrás publicar productos a partir de la {{time}}.",

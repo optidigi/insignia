@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { PurchaseListViewSchema } from '@insignia/contracts';
 import type { Frame, Page } from 'playwright';
 import { assertAccessible, assertMenusAnnounced } from './support/accessibility.mts';
+import { assertFits } from './support/fits.mts';
 import { browserFixture, preferences, routePolaris } from './support/selected-browser.mts';
 
 /** Built Home and storefront-setup pages against synthetic Shopify theme and store reads. */
@@ -96,6 +97,10 @@ async function openMerchantPage(
     publishedBeyondFirstPage?: boolean;
     /** The database-only setup-status read is unavailable. */
     setupStatusFails?: boolean;
+    /** The setup-status read never answers. */
+    setupStatusHangs?: boolean;
+    /** The product list answers 503, or never. */
+    products?: 'fail' | 'hang';
     /** Receives the body of every saved guidance command. */
     saves?: unknown[];
     acknowledged?: GuideStep[];
@@ -112,6 +117,8 @@ async function openMerchantPage(
     billing?: Record<string, unknown> | 'fail';
     /** The setup-status read names a new store's Function wait (spec §6.2). */
     storePreparingUntil?: string;
+    /** The store currency the product list names; the list omits it by default. */
+    shopCurrency?: string;
     /** Open the page in a frame of another origin, as Shopify Admin does. Read it through `appFrame`. */
     embedded?: boolean;
   },
@@ -190,21 +197,26 @@ async function openMerchantPage(
     return route.fulfill({ json: { ...preferences, guidanceVersion: String(guidanceVersion), guidance } });
   });
   await page.route(/\/api\/admin\/products(\?.*)?$/, (route) => {
+    if (scenario.products === 'hang') return;
+    if (scenario.products === 'fail') return route.fulfill({ status: 503, json: { error: 'Products unavailable' } });
     const state = scenario.product ?? 'not_configured';
+    const currency = scenario.shopCurrency ? { shopCurrency: scenario.shopCurrency } : {};
     return scenario.publishedBeyondFirstPage
-      ? route.fulfill({ json: { products: [product('not_configured')], nextCursor: 'page-2' } })
-      : route.fulfill({ json: { products: [product(state)], nextCursor: null } });
+      ? route.fulfill({ json: { products: [product('not_configured')], nextCursor: 'page-2', ...currency } })
+      : route.fulfill({ json: { products: [product(state)], nextCursor: null, ...currency } });
   });
   // Publication comes from Insignia's database, not from paging the Shopify catalog.
   await page.route(/\/api\/admin\/setup-status$/, (route) =>
-    scenario.setupStatusFails
-      ? route.fulfill({ status: 503, json: { error: 'Setup status unavailable' } })
-      : route.fulfill({
-          json: {
-            hasPublishedProduct: scenario.product === 'published',
-            ...(scenario.storePreparingUntil ? { storePreparingUntil: scenario.storePreparingUntil } : {}),
-          },
-        }),
+    scenario.setupStatusHangs
+      ? undefined
+      : scenario.setupStatusFails
+        ? route.fulfill({ status: 503, json: { error: 'Setup status unavailable' } })
+        : route.fulfill({
+            json: {
+              hasPublishedProduct: scenario.product === 'published',
+              ...(scenario.storePreparingUntil ? { storePreparingUntil: scenario.storePreparingUntil } : {}),
+            },
+          }),
   );
   await page.route(/\/api\/admin\/billing$/, (route) =>
     scenario.billing === 'fail'
@@ -677,6 +689,73 @@ for (const [name, billing] of [
     await page.waitForTimeout(500);
     assert.deepEqual(await opened(page), []);
   });
+
+test('Home says that a store’s currency isn’t supported, before it sends the merchant to buy a plan', {
+  timeout: 60000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    billing: billingView('inactive', false),
+    shopCurrency: 'GBP',
+  });
+  const notice = page.locator('s-banner[data-unsupported-currency]');
+  await notice.waitFor();
+  assert.equal(await notice.getAttribute('heading'), 'Your store’s currency isn’t supported');
+  assert.match(await notice.innerText(), /US dollars \(USD\) or euros \(EUR\)\. Your store uses GBP, so you can’t/);
+  await billingAnswered(page);
+  await page.waitForTimeout(500);
+  assert.deepEqual(await opened(page), [], 'no automatic plan selection for a store that cannot use the app');
+  assert.equal(await page.getByText('Review your plan', { exact: true }).count(), 0, 'nor an invitation to pick one');
+});
+
+test('Home shows no currency notice in a USD or EUR store, or when the currency is not known', {
+  timeout: 60000,
+}, async (t) => {
+  for (const shopCurrency of ['USD', 'EUR', undefined]) {
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      billing: billingView('inactive', false),
+      ...(shopCurrency ? { shopCurrency } : {}),
+    });
+    await page.getByText('Review your plan', { exact: true }).waitFor();
+    await page.waitForFunction(() => (window as unknown as { openedForTest: unknown[] }).openedForTest.length > 0);
+    assert.equal(await page.locator('[data-unsupported-currency]').count(), 0, String(shopCurrency));
+  }
+});
+
+for (const [name, scenario] of [
+  ['the product list fails', { products: 'fail' }],
+  ['the product list does not answer', { products: 'hang' }],
+  ['the setup status does not answer', { setupStatusHangs: true, shopCurrency: 'USD' }],
+] as const)
+  test(`Home still opens plan selection soon when ${name}`, { timeout: 30000 }, async (t) => {
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      billing: billingView('inactive', false),
+      ...scenario,
+    });
+    await billingAnswered(page);
+    await page.waitForFunction(
+      () => (window as unknown as { openedForTest: unknown[] }).openedForTest.length > 0,
+      undefined,
+      { timeout: 6000 },
+    );
+    assert.deepEqual(await opened(page), [[pricingPlans, '_top']]);
+  });
+
+for (const locale of ['de', 'nl'])
+  for (const width of [390, 1280])
+    test(`the Home currency notice fits at ${width}px in ${locale}`, { timeout: 30000 }, async (t) => {
+      const page = await openMerchantPage(t, '/admin/home', {
+        embed: 'active',
+        shopCurrency: 'GBP',
+        locale,
+        viewport: { width, height: 844 },
+      });
+      const notice = page.locator('s-banner[data-unsupported-currency]');
+      await notice.waitFor();
+      await assertFits(page, notice, `home-currency-${locale}-${width}`);
+    });
 
 test('Home says when a new store can publish while its checkout setup is still preparing, and nothing otherwise', {
   timeout: 30000,

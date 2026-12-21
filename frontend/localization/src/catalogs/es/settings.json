@@ -34,7 +34,7 @@
     },
     "steps": {
       "customizeProduct": "Personaliza el producto en la vista previa y añade una personalización al carrito.",
-      "reviewCart": "Abre «Revisar carrito personalizado» y comprueba que se pueda editar la personalización guardada."
+      "reviewCart": "Abre «Revisar artículos personalizados» y comprueba que se pueda editar la personalización guardada."
     },
     "announcements": {
       "published": "Personalizaciones publicadas comprobadas. Abre la vista previa del tema para probar este producto.",
@@ -62,7 +62,7 @@
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "El acceso actual seguirá disponible hasta que termine el periodo de prueba o de facturación vigente en Shopify.",
     "changePending": "Cambio pendiente",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Hay un cambio de suscripción pendiente en Shopify. El acceso actual seguirá según la suscripción confirmada.",
-    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "No se pueden crear personalizaciones ni publicar productos. Las cuentas autorizadas seguirán teniendo acceso a los pedidos existentes y a los diseños conservados, dentro de los plazos de retención.",
+    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Sin un plan activo confirmado, los clientes no pueden comprar tus productos publicados y tú no puedes publicar productos. Las cuentas autorizadas seguirán teniendo acceso a los pedidos existentes y a los diseños conservados, dentro de los plazos de retención.",
     "billingManagementIsUnavailableContactSupport": "La gestión de facturación no está disponible. Contacta con soporte.",
     "trialActive": "Prueba activa",
     "subscriptionActive": "Suscripción activa",
@@ -78,7 +78,7 @@
     "developmentTerms": "Condiciones de prueba para desarrollo",
     "afterTrial": "Precio después de la prueba",
     "subscriptionRate": "Precio de la suscripción",
-    "chooseSubscription": "Elige una suscripción en Shopify para publicar productos y aceptar nuevas personalizaciones.",
+    "chooseSubscription": "Elige una suscripción en Shopify para publicar y vender productos personalizables.",
     "priceUnverified": "No se pudo verificar el precio actual de la suscripción.",
     "statusUnverified": "No se pudo verificar el estado de facturación",
     "needsAttention": "La suscripción requiere atención",

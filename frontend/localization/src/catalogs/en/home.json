@@ -181,7 +181,7 @@
     "planRestriction": {
       "choosePlan": "Choose a plan",
       "heading": "Review your plan",
-      "description": "Review billing before starting a new product setup.",
+      "description": "Without a confirmed active plan, customers can’t buy your published products and you can’t publish products.",
       "action": "View billing"
     },
     "storePreparing_one": "Your store is still being set up for product customization. You can publish products from {{time}}.",

@@ -10,7 +10,7 @@ import { draft, editName, fixture, selectedConfigView, setup } from './support/s
 // marked deleted. A live holder is the publish refusal's case; paid plans carry no Free fields and show nothing.
 
 const notChosenText =
-  'This product isn’t your Free product, so customers can’t order it with a customization. Choose it for Free to let customers customize it.';
+  'This product isn’t your Free product, so customers can’t buy it. To sell it, choose it for Free or upgrade your plan.';
 const chosenLiveText = 'This product is now your Free product. Customers can customize it.';
 const notice = (page: Page) => page.locator('s-banner[tone="info"]').filter({ hasText: notChosenText });
 const chooseButton = (page: Page) =>
@@ -91,7 +91,7 @@ test('Free: a published product shows the notice while a product marked deleted 
   // Nobody live loses Free, so the confirmation names no product that will stop.
   await chooseButton(f.page).click();
   await dialog(f.page).getByRole('button', { name: 'Use this product', exact: true }).waitFor();
-  assert.equal(await dialog(f.page).getByText('will stop accepting new customizations', { exact: false }).count(), 0);
+  assert.equal(await dialog(f.page).getByText('Customers won’t be able to buy', { exact: false }).count(), 0);
 });
 
 test('Free: no notice while a live product holds Free, nor when this product is the Free product', {
@@ -179,7 +179,10 @@ test('Free: a choice made meanwhile changes nothing and the notice says so', { t
   // The next choice expects the new holder, and the confirmation now says a live product stops.
   await chooseButton(f.page).click();
   await dialog(f.page)
-    .getByText('The product currently on Free will stop accepting new customizations.', { exact: true })
+    .getByText(
+      'Customers won’t be able to buy the product currently on Free until you choose it again or upgrade your plan.',
+      { exact: true },
+    )
     .waitFor();
 });
 
