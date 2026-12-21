@@ -1,6 +1,17 @@
 import { z } from 'zod';
 import { MerchantDraftSchema, SelectedProductSetupSchema } from './merchant-draft.js';
 
+/** The refusal codes of `publishEligibility`: apps/web `PUBLISH_ELIGIBILITY_CODES`, which a test keeps equal. */
+export const AdminPublishEligibilityCodeSchema = z.enum([
+  'PLAN_FEATURE_REQUIRED',
+  'LOGO_LATER_PLAN_REQUIRED',
+  'FREE_PRODUCT_TAKEN',
+  'PUBLICATION_UNAVAILABLE',
+  'REQUIRED_MODE_REQUIRED',
+  'SHOP_CURRENCY_CHANGED',
+  'LEAN_PRICING_INVALID',
+]);
+
 const version = z.string().regex(/^(0|[1-9][0-9]{0,18})$/);
 const nullableText = z.string().max(4000).nullable();
 const optionalImage = z.string().url().nullable();
@@ -105,8 +116,8 @@ export const AdminConfigViewSchema = z.object({
       publishEligibility: z.object({
         allowed: z.boolean(),
         reason: nullableText,
-        /** Present only on Free's refusal of a second product. */
-        code: z.literal('FREE_PRODUCT_TAKEN').optional(),
+        /** Why a refusal is one, for the admin to say in the merchant's language; present on every refusal. */
+        code: AdminPublishEligibilityCodeSchema.optional(),
         /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when the server could read it. */
         freeProductTitle: z.string().min(1).optional(),
       }),

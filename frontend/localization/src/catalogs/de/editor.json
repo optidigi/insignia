@@ -1125,6 +1125,12 @@
       "priceRequired": "Legen Sie für jedes verwendete Verfahren einen Preis fest.",
       "setupIncomplete": "Fügen Sie mindestens eine Ansicht, eine Veredelungsposition und ein Verfahren hinzu."
     },
+    "publicationStatus": {
+      "failed": "Diese Veröffentlichung wurde nicht durchgeführt; was in Ihrem Shop live ist, hat sich nicht geändert.",
+      "activationPending": "Ihre Änderungen sind bei Shopify angekommen. Insignia führt die letzten Schritte aus, bevor sie live gehen.",
+      "needsReview": "Der Insignia-Support muss diese Veröffentlichung prüfen, bevor Sie erneut veröffentlichen können. Wenden Sie sich an den Support unter {{email}}.",
+      "blockedUnknown": "Veröffentlichen ist für dieses Produkt gerade nicht möglich. Wenn das Problem bleibt, wenden Sie sich an den Support unter {{email}}."
+    },
     "defaultNamesNotice": "Die Kundschaft sieht die Namen von Ansichten und Veredelungspositionen so, wie sie hier stehen. Diese haben noch ihren Standardnamen: {{names}}. Sie können sie vor dem Veröffentlichen umbenennen.",
     "productPhotoRemoved": "Ein Produktfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie erneut ein Foto aus und veröffentlichen Sie, damit die Kundschaft beim Personalisieren das aktuelle Foto sieht.",
     "measurementLengthInvalid": "Geben Sie eine Länge über 0 ein.",

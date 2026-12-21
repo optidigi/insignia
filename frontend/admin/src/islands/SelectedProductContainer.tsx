@@ -21,6 +21,7 @@ import {
   configRejectionText,
   configRejectionTone,
   freeProductTakenText,
+  publicationDetailText,
 } from '../shared/config-rejection';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
@@ -486,6 +487,7 @@ function SelectedProductContainer({
   const freeProductTaken = !reviewInBanner && rejected?.code === 'FREE_PRODUCT_TAKEN';
   /** The refusal a banner is explaining: a review state in the write-state banner says something else instead. */
   const refusalShown = reviewInBanner ? null : rejected;
+  const detail = view?.config ? publicationDetailText(view.config, t) : null;
   const freeProductTitle = eligibility?.code === 'FREE_PRODUCT_TAKEN' ? eligibility.freeProductTitle : undefined;
   const free = useFreeProductChoice({
     productId,
@@ -1053,9 +1055,7 @@ function SelectedProductContainer({
                             ? 'editor:placementWorkflowPreview.realSaveFailed'
                             : 'editor:placementWorkflowPreview.realSaveFailedNothingToRetry',
                 )}
-            {!rejected && (view.config?.publication.reason || view.config?.publishEligibility.reason) && (
-              <s-paragraph>{view.config.publication.reason ?? view.config.publishEligibility.reason}</s-paragraph>
-            )}
+            {!rejected && detail && <s-paragraph>{detail}</s-paragraph>}
             {client.current?.hasPending() &&
               !publicationProgressing &&
               rejected?.code !== 'PUBLICATION_ANCHOR_CONFLICT' && (

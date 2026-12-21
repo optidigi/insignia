@@ -981,6 +981,9 @@ test('a currency change preserves the original amounts until explicit merchant r
     config.publishEligibility = {
       allowed: MerchantDraftSchema.parse(config.draft).shopCurrency === 'EUR',
       reason: MerchantDraftSchema.parse(config.draft).shopCurrency === 'EUR' ? null : 'Shop currency changed',
+      ...(MerchantDraftSchema.parse(config.draft).shopCurrency === 'EUR'
+        ? {}
+        : { code: 'SHOP_CURRENCY_CHANGED' as const }),
     };
     return route.fulfill({ json: view });
   });

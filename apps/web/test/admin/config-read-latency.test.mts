@@ -114,7 +114,7 @@ test('#713: a changed shop currency is the reason, even when the Partner read al
   const reason = 'Shop currency changed. Review amounts and adopt the current shop currency.';
   for (const partner of [undefined, providerDown]) {
     const { view, eligibility: result } = await eligibility({ currency: async () => 'EUR', partner });
-    assert.deepEqual(result, { allowed: false, reason });
+    assert.deepEqual(result, { allowed: false, code: 'SHOP_CURRENCY_CHANGED', reason });
     assert.equal(view.config?.currentShopCurrency, 'EUR');
   }
 });
@@ -122,18 +122,45 @@ test('#713: a changed shop currency is the reason, even when the Partner read al
 test('#713: a denied entitlement keeps its own reason', async () => {
   const denied = { allowed: false, reason: 'Upgrade to publish this product.' };
   const { eligibility: result } = await eligibility({ partner: async () => async () => denied });
-  assert.deepEqual(result, denied);
+  // The admin says it by code, never by this English reason; a plan refusal without a code is the generic plan refusal.
+  assert.deepEqual(result, { ...denied, code: 'PLAN_FEATURE_REQUIRED' });
+});
+
+test('a refusal keeps its own code in the view, and Free adds the holding product', async () => {
+  const logo = {
+    allowed: false,
+    code: 'LOGO_LATER_PLAN_REQUIRED',
+    reason: 'Orders without artwork need Insignia Pro.',
+  };
+  assert.deepEqual((await eligibility({ partner: async () => async () => logo as never })).eligibility, logo);
+  const taken = {
+    allowed: false,
+    code: 'FREE_PRODUCT_TAKEN',
+    reason: 'Free holds one.',
+    freeProductTitle: 'Team hoodie',
+  };
+  assert.deepEqual((await eligibility({ partner: async () => async () => taken as never })).eligibility, taken);
+  const unnamed = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason: 'Free holds one.' };
+  assert.deepEqual((await eligibility({ partner: async () => async () => unnamed as never })).eligibility, unnamed);
 });
 
 test('#713: a failed Partner read is the generic unavailable reason', async () => {
   const { view, eligibility: result } = await eligibility({ partner: providerDown });
-  assert.deepEqual(result, { allowed: false, reason: 'Draft or entitlement unavailable' });
+  assert.deepEqual(result, {
+    allowed: false,
+    code: 'PUBLICATION_UNAVAILABLE',
+    reason: 'Draft or entitlement unavailable',
+  });
   assert.equal(view.config?.currentShopCurrency, 'USD');
 });
 
 test('#713: when the currency and Partner reads both fail, the currency failure decides, as before', async () => {
   const { view, eligibility: result } = await eligibility({ currency: providerDown, partner: providerDown });
-  assert.deepEqual(result, { allowed: false, reason: 'Draft or entitlement unavailable' });
+  assert.deepEqual(result, {
+    allowed: false,
+    code: 'PUBLICATION_UNAVAILABLE',
+    reason: 'Draft or entitlement unavailable',
+  });
   assert.equal(view.config?.currentShopCurrency, null);
 });
 
@@ -141,15 +168,15 @@ test('#713: an optional, incomplete or historical draft keeps its reason and mak
   const required = 'Configured products require customization. Review and save the required policy.';
   const unavailable = 'Draft or entitlement unavailable';
   const historical = 'This historical configuration needs a new Lean price proposal before publication.';
-  const cases: [string, unknown, string][] = [
-    ['optional', draft({ mode: 'optional' }), required],
-    ['incomplete', draft({ methods: [] }), unavailable],
-    ['unparseable', { version: 'm5-merchant-draft-v1' }, unavailable],
-    ['historical', draft({ shopCurrency: 'JPY' }), historical],
+  const cases: [string, unknown, string, string][] = [
+    ['optional', draft({ mode: 'optional' }), 'REQUIRED_MODE_REQUIRED', required],
+    ['incomplete', draft({ methods: [] }), 'PUBLICATION_UNAVAILABLE', unavailable],
+    ['unparseable', { version: 'm5-merchant-draft-v1' }, 'PUBLICATION_UNAVAILABLE', unavailable],
+    ['historical', draft({ shopCurrency: 'JPY' }), 'LEAN_PRICING_INVALID', historical],
   ];
-  for (const [name, value, reason] of cases) {
+  for (const [name, value, code, reason] of cases) {
     const { eligibility: result, calls } = await eligibility({ draft: value });
-    assert.deepEqual(result, { allowed: false, reason }, name);
+    assert.deepEqual(result, { allowed: false, code, reason }, name);
     assert.equal(calls.filter((call) => call === 'partner').length, 0, name);
     assert.equal(calls.filter((call) => call === 'currency').length, 1, name);
   }

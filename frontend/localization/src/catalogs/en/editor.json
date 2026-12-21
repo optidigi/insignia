@@ -1125,6 +1125,12 @@
       "priceRequired": "Set a price for every method you use.",
       "setupIncomplete": "Add at least one view, placement and method."
     },
+    "publicationStatus": {
+      "failed": "This publish didn’t go through, and what is live in your store is unchanged.",
+      "activationPending": "Your changes have reached Shopify. Insignia is finishing the last steps before they go live.",
+      "needsReview": "Insignia support needs to check this publish before you can publish again. Contact support at {{email}}.",
+      "blockedUnknown": "Publishing isn’t possible for this product right now. If it keeps happening, contact support at {{email}}."
+    },
     "defaultNamesNotice": "Shoppers see view and placement names as written. These still have their default name: {{names}}. You can rename them before you publish.",
     "productPhotoRemoved": "A product photo this setup uses was changed or removed in Shopify. Choose a photo again and publish to update what shoppers see when they customize.",
     "measurementLengthInvalid": "Enter a length above 0.",

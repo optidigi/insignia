@@ -3,8 +3,10 @@ import {
   CONFIG_REJECTION_CODES,
   type ConfigRejectionCode,
   PUBLICATION_PROBLEM_CODES,
+  PUBLISH_ELIGIBILITY_CODES,
   type PublicationProblem,
 } from '../../../../apps/web/src/shared/config-rejection.ts';
+import type { ConfigView, PublicationState } from './admin-view.ts';
 
 import { SUPPORT_EMAIL } from './help-links.ts';
 import { storeReadyTime } from './store-preparing.ts';
@@ -224,6 +226,60 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
     default: {
       const unhandled: never = rejection.code;
       return unhandled;
+    }
+  }
+}
+
+/** What the editor read says about a product that cannot be published right now (`publishEligibility.code`), in the
+ * merchant's language. The server's English `reason` is for logs and API clients and is never shown; a code this page
+ * does not know (or none, from an older server) says so generally. */
+export function publishBlockedText(code: string | undefined, t: Translate, freeProductTitle?: string): string {
+  const email = { email: SUPPORT_EMAIL };
+  const known = PUBLISH_ELIGIBILITY_CODES.find((candidate) => candidate === code);
+  switch (known) {
+    case 'FREE_PRODUCT_TAKEN':
+      return freeProductTakenText(t, freeProductTitle);
+    case 'PLAN_FEATURE_REQUIRED':
+      return t('editor:placementWorkflowPreview.configRejection.planFeatureRequired');
+    case 'LOGO_LATER_PLAN_REQUIRED':
+      return t('editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired');
+    case 'PUBLICATION_UNAVAILABLE':
+      return t('editor:placementWorkflowPreview.configRejection.publicationUnavailable');
+    case 'REQUIRED_MODE_REQUIRED':
+      return t('editor:placementWorkflowPreview.publicationProblems.requiredMode');
+    case 'SHOP_CURRENCY_CHANGED':
+      return t('editor:placementWorkflowPreview.configRejection.shopCurrencyChanged');
+    case 'LEAN_PRICING_INVALID':
+      return t('editor:placementWorkflowPreview.realHistoricalPricingReview');
+    case undefined:
+      return t('editor:placementWorkflowPreview.publicationStatus.blockedUnknown', email);
+    default: {
+      const unhandled: never = known;
+      return unhandled;
+    }
+  }
+}
+
+/** The line under the write-state banner about the product's publication: what its state means, else why Publish
+ * is refused. Null when there is nothing to add. Both come from stable server states and codes, never from the
+ * server's English reasons. A product waiting for support has its own notice, which says what to do. */
+export function publicationDetailText(config: NonNullable<ConfigView['config']>, t: Translate): string | null {
+  const state: PublicationState = config.publication.state;
+  const email = { email: SUPPORT_EMAIL };
+  switch (state) {
+    case 'FAILED':
+      return t('editor:placementWorkflowPreview.publicationStatus.failed');
+    case 'REMOTE_READY_ACTIVATION_PENDING':
+      return t('editor:placementWorkflowPreview.publicationStatus.activationPending');
+    case 'CONFLICT':
+    case 'OPERATOR_HOLD':
+    case 'RESTORATION_CONFLICT':
+      return t('editor:placementWorkflowPreview.publicationStatus.needsReview', email);
+    case 'HOLD_NEEDS_SUPPORT':
+      return null;
+    default: {
+      const { allowed, code, freeProductTitle } = config.publishEligibility;
+      return allowed ? null : publishBlockedText(code, t, freeProductTitle);
     }
   }
 }
