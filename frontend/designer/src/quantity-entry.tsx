@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
+import { itemCount } from './item-count';
 import { IconX } from './legacy-icons';
 import { LiveMessage } from './live-message';
 import { isValidQuantity, type Quantities } from './model';
@@ -27,6 +28,30 @@ function enteredQuantity(text: string): number {
   const trimmed = text.trim();
   if (trimmed === '') return 0;
   return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+}
+
+/**
+ * Keeps a focused quantity, with its error, above the footer and an on-screen keyboard (T4-1). Focus already scrolls
+ * the field into its scroll region; a keyboard that only shrinks the visual viewport hides it again, so this repeats
+ * on each viewport resize until the field loses focus.
+ */
+function revealAboveFooter(input: HTMLInputElement) {
+  const viewport = window.visualViewport;
+  const reveal = () => {
+    if (document.activeElement !== input) return;
+    const footerTop = input.ownerDocument.querySelector('.panel-footer')?.getBoundingClientRect().top ?? Infinity;
+    const visibleBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+    const field = input.closest('.quantity-field') ?? input;
+    const overlap = field.getBoundingClientRect().bottom + 8 - Math.min(footerTop, visibleBottom);
+    if (overlap <= 0) return;
+    const panel = input.closest('.panel-content');
+    if (panel && panel.scrollHeight > panel.clientHeight) panel.scrollBy({ top: overlap });
+    else window.scrollBy({ top: overlap });
+  };
+  window.requestAnimationFrame(reveal);
+  if (!viewport) return;
+  viewport.addEventListener('resize', reveal);
+  input.addEventListener('blur', () => viewport.removeEventListener('resize', reveal), { once: true });
 }
 
 export function QuantityEntry({
@@ -127,6 +152,7 @@ export function QuantityEntry({
           setFocusedSize(size.id);
           onSelectRow(row.id);
           event.currentTarget.select();
+          revealAboveFooter(event.currentTarget);
         }}
         onBlur={() => {
           setFocusedSize(null);
@@ -230,7 +256,7 @@ export function QuantityEntry({
                   <strong>{name}</strong>
                   <small>
                     {isValidQuantity(value ?? 0, config.maxQuantity)
-                      ? t('customer:quantities.quantityCount', { count: value ?? 0 })
+                      ? t('customer:quantities.quantityCount', itemCount(value ?? 0, formatLocale))
                       : t('customer:quantities.checkQuantity')}
                   </small>
                 </span>
@@ -311,7 +337,7 @@ export function QuantityEntry({
                     <strong>{rowName(row)}</strong>
                   </div>
                   <span className="quantity-group-count">
-                    {count > 0 ? t('customer:quantities.quantityCount', { count }) : ''}
+                    {count > 0 ? t('customer:quantities.quantityCount', itemCount(count, formatLocale)) : ''}
                   </span>
                   {colorRows.length > 1 && (
                     <button
@@ -375,7 +401,7 @@ export function QuantityEntry({
       )}
       <LiveMessage
         event={stepped}
-        text={stepped ? t('customer:quantities.quantityCount', { count: stepped.count }) : ''}
+        text={stepped ? t('customer:quantities.quantityCount', itemCount(stepped.count, formatLocale)) : ''}
       />
     </div>
   );

@@ -2419,6 +2419,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_chrome_included': object;
   'settings:translations.fields.customer_chrome_openingCart': object;
   'settings:translations.fields.customer_chrome_perItem': object;
+  'settings:translations.fields.customer_chrome_perItemFrom': object;
   'settings:translations.fields.customer_chrome_preparingQuote': object;
   'settings:translations.fields.customer_chrome_productPreview': object;
   'settings:translations.fields.customer_chrome_productView': object;
@@ -2586,6 +2587,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_review_designTotals': object;
   'settings:translations.fields.customer_review_edit': object;
   'settings:translations.fields.customer_review_editArtwork': object;
+  'settings:translations.fields.customer_review_editOption': object;
   'settings:translations.fields.customer_review_editPositionArtwork': object;
   'settings:translations.fields.customer_review_editQuantities': object;
   'settings:translations.fields.customer_review_fullFilename': object;
@@ -2595,6 +2597,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_review_methodSizeCustom': object;
   'settings:translations.fields.customer_review_previewDisclaimer': object;
   'settings:translations.fields.customer_review_pricePerItem': object;
+  'settings:translations.fields.customer_review_updated': object;
   'settings:translations.fields.customer_startup_failure': object;
   'settings:translations.fields.customer_startup_loading': object;
   'settings:translations.fields.customer_startup_retry': object;
@@ -2612,6 +2615,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_theme_darkMode': object;
   'settings:translations.fields.customer_theme_switchToDark': object;
   'settings:translations.fields.customer_theme_switchToLight': object;
+  'settings:translations.fields.customer_validation_addArtwork': object;
   'settings:translations.fields.customer_validation_adjustArtworkForPosition': object;
   'settings:translations.fields.customer_validation_check': object;
   'settings:translations.fields.customer_validation_checkDesign': object;
@@ -2809,6 +2813,7 @@ export interface CustomerMessageTable {
   'customer:chrome.included': object;
   'customer:chrome.openingCart': object;
   'customer:chrome.perItem': object;
+  'customer:chrome.perItemFrom': object;
   'customer:chrome.preparingQuote': object;
   'customer:chrome.productPreview': object;
   'customer:chrome.productView': object;
@@ -2904,7 +2909,7 @@ export interface CustomerMessageTable {
   'customer:quantities.notOffered': object;
   'customer:quantities.option': object;
   'customer:quantities.productFieldLabel': { productName: string };
-  'customer:quantities.quantityCount': { count: number };
+  'customer:quantities.quantityCount': { count: number; formattedCount: string };
   'customer:quantities.remove': object;
   'customer:quantities.removeQuantity': { selectionName: string };
   'customer:quantities.removeRowItems': { rowName: string };
@@ -2976,15 +2981,17 @@ export interface CustomerMessageTable {
   'customer:review.designTotals': object;
   'customer:review.edit': object;
   'customer:review.editArtwork': object;
+  'customer:review.editOption': { optionLabel: string };
   'customer:review.editPositionArtwork': { positionName: string };
   'customer:review.editQuantities': object;
   'customer:review.fullFilename': object;
-  'customer:review.itemCount': { count: number };
+  'customer:review.itemCount': { count: number; formattedCount: string };
   'customer:review.items': object;
   'customer:review.methodSize': { methodLabel: string; sizeLabel: string };
   'customer:review.methodSizeCustom': { customPosition: string; methodLabel: string; sizeLabel: string };
   'customer:review.previewDisclaimer': object;
   'customer:review.pricePerItem': object;
+  'customer:review.updated': object;
   'customer:startup.failure': object;
   'customer:startup.loading': object;
   'customer:startup.retry': object;
@@ -3002,6 +3009,7 @@ export interface CustomerMessageTable {
   'customer:theme.darkMode': object;
   'customer:theme.switchToDark': object;
   'customer:theme.switchToLight': object;
+  'customer:validation.addArtwork': object;
   'customer:validation.adjustArtworkForPosition': { positionName: string };
   'customer:validation.check': object;
   'customer:validation.checkDesign': object;

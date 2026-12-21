@@ -17,6 +17,9 @@ function validOverlay(input: unknown) {
   return result.overlay;
 }
 
+/** The count and its grouped text, as every item-count message receives them. */
+const items = (count: number) => ({ count, formattedCount: new Intl.NumberFormat('en').format(count) });
+
 describe('merchant-authored customer wording overlays', () => {
   it('keeps saved retired-host wording readable alongside active customer wording', () => {
     const overlay = validOverlay({
@@ -62,13 +65,44 @@ describe('merchant-authored customer wording overlays', () => {
     });
     const custom = createCustomerTranslator('fr-FR', { wordingOverlay: overlay });
     const baseline = createCustomerTranslator('fr-FR');
-    expect(custom.t('customer:quantities.quantityCount', { count: 2 })).toBe('2 choix personnalisés');
+    expect(custom.t('customer:quantities.quantityCount', items(2))).toBe('2 choix personnalisés');
     for (const count of [0, 1, 1_000_000]) {
-      expect(custom.t('customer:quantities.quantityCount', { count })).toBe(
-        baseline.t('customer:quantities.quantityCount', { count }),
+      expect(custom.t('customer:quantities.quantityCount', items(count))).toBe(
+        baseline.t('customer:quantities.quantityCount', items(count)),
       );
     }
-    expect(baseline.t('customer:quantities.quantityCount', { count: 0 })).not.toBe('0 items');
+    expect(baseline.t('customer:quantities.quantityCount', items(0))).not.toBe('0 items');
+  });
+
+  it('groups item counts, and keeps earlier merchant wording that still says {{count}}', () => {
+    expect(createCustomerTranslator('en').t('customer:quantities.quantityCount', items(1234))).toBe('1,234 items');
+    const grouped = { count: 1234, formattedCount: new Intl.NumberFormat('de-DE').format(1234) };
+    expect(createCustomerTranslator('de-DE').t('customer:review.itemCount', grouped)).toBe('1.234 Artikel');
+    // Saved before counts were grouped: the overlay stays valid and its text still renders, ungrouped.
+    const legacy = validOverlay({
+      locale: 'en-US',
+      messages: { 'customer:review.itemCount': { one: '{{count}} shirt', other: '{{count}} shirts' } },
+    });
+    expect(
+      createCustomerTranslator('en-US', { wordingOverlay: legacy }).t('customer:review.itemCount', items(1234)),
+    ).toBe('1234 shirts');
+    const current = validOverlay({
+      locale: 'en-US',
+      messages: {
+        'customer:review.itemCount': { one: '{{formattedCount}} shirt', other: '{{formattedCount}} shirts' },
+      },
+    });
+    expect(
+      createCustomerTranslator('en-US', { wordingOverlay: current }).t('customer:review.itemCount', items(1234)),
+    ).toBe('1,234 shirts');
+    // Only a plural count may stand in for its grouped text; both together, or another name, still mismatch.
+    for (const text of ['{{count}} of {{formattedCount}}', '{{total}} shirts'])
+      expect(
+        validateCustomerWordingOverlay({
+          locale: 'en-US',
+          messages: { 'customer:review.itemCount': { other: text } },
+        }),
+      ).toMatchObject({ status: 'invalid', issues: [{ code: 'placeholder-mismatch' }] });
   });
 
   it('publishes a customer-only source manifest with readable labels and groups', () => {
@@ -85,8 +119,11 @@ describe('merchant-authored customer wording overlays', () => {
     expect(quantityCount).toMatchObject({
       label: 'Quantity count',
       group: { id: 'customer.quantities', label: 'Quantities' },
-      sourceForms: { one: '{{count}} item', other: '{{count}} items' },
-      parameters: [{ name: 'count', type: 'number' }],
+      sourceForms: { one: '{{formattedCount}} item', other: '{{formattedCount}} items' },
+      parameters: [
+        { name: 'count', type: 'number' },
+        { name: 'formattedCount', type: 'string' },
+      ],
     });
     expect(uploadLimit?.label).toBe('Upload too large');
     expect(CUSTOMER_WORDING_MANIFEST.every((entry) => entry.label.length > 0)).toBe(true);
@@ -125,7 +162,7 @@ describe('merchant-authored customer wording overlays', () => {
     if (!entry) throw new Error('Customer count message is missing');
 
     expect(requiredCustomerWordingForms(entry, 'ru-RU')).toEqual(['one', 'few', 'many', 'other']);
-    expect(customerWordingSourceText(entry, 'few')).toBe('{{count}} items');
+    expect(customerWordingSourceText(entry, 'few')).toBe('{{formattedCount}} items');
     const overlay = validOverlay({
       locale: 'ru-RU',
       messages: {
@@ -137,9 +174,9 @@ describe('merchant-authored customer wording overlays', () => {
     });
     const translator = createCustomerTranslator('ru-RU', { wordingOverlay: overlay });
 
-    expect(translator.t('customer:quantities.quantityCount', { count: 1 })).toBe('1 thing');
-    expect(translator.t('customer:quantities.quantityCount', { count: 2 })).toBe('2 things-ish');
-    expect(translator.t('customer:quantities.quantityCount', { count: 5 })).toBe('5 items');
+    expect(translator.t('customer:quantities.quantityCount', items(1))).toBe('1 thing');
+    expect(translator.t('customer:quantities.quantityCount', items(2))).toBe('2 things-ish');
+    expect(translator.t('customer:quantities.quantityCount', items(5))).toBe('5 items');
     expect(translator).toMatchObject({
       activeLanguage: 'en',
       wordingLocale: 'ru-RU',
@@ -155,13 +192,13 @@ describe('merchant-authored customer wording overlays', () => {
         },
       }),
     });
-    expect(missingTargetForms.t('customer:quantities.quantityCount', { count: 2 })).toBe('2 translated things');
-    expect(missingTargetForms.t('customer:quantities.quantityCount', { count: 21 })).toBe('21 items');
+    expect(missingTargetForms.t('customer:quantities.quantityCount', items(2))).toBe('2 translated things');
+    expect(missingTargetForms.t('customer:quantities.quantityCount', items(21))).toBe('21 items');
 
     const frenchZero = createCustomerTranslator('fr-FR', {
       wordingOverlay: validOverlay({ locale: 'fr-FR', messages: {} }),
     });
-    expect(frenchZero.t('customer:quantities.quantityCount', { count: 0 })).toBe('0 article');
+    expect(frenchZero.t('customer:quantities.quantityCount', items(0))).toBe('0 article');
   });
 
   it('applies matching customer wording through the locale controller', async () => {

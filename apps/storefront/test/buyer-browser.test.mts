@@ -2886,7 +2886,7 @@ test('cart repair in an unsupported country or Market explains it at once and re
     const { page, ui, trigger, items, updates, configReads, otherRequests, cartNavigations } = context;
     await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
     await ui
-      .getByText("Customization isn't available for your country or currency. Your cart is unchanged.", {
+      .getByText("Customization isn't available for your country or currency. We didn't change your cart.", {
         exact: true,
       })
       .waitFor();

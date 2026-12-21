@@ -237,9 +237,22 @@ function placeholderCounts(value: string): ReadonlyMap<string, number> | null {
   return counts;
 }
 
-function samePlaceholders(source: string, target: string): boolean {
+function samePlaceholders(source: string, target: string, plural: boolean): boolean {
   const sourceCounts = placeholderCounts(source);
-  const targetCounts = placeholderCounts(target);
+  let targetCounts = placeholderCounts(target);
+  // Item counts once read {{count}} and now read the grouped {{formattedCount}}. A plural message still receives
+  // `count`, so a merchant's earlier wording keeps working, ungrouped, instead of invalidating the whole overlay.
+  if (
+    plural &&
+    targetCounts &&
+    sourceCounts?.has('formattedCount') &&
+    !sourceCounts.has('count') &&
+    targetCounts.has('count') &&
+    !targetCounts.has('formattedCount')
+  )
+    targetCounts = new Map(
+      [...targetCounts].map(([name, count]) => [name === 'count' ? 'formattedCount' : name, count]),
+    );
   if (!sourceCounts || !targetCounts || sourceCounts.size !== targetCounts.size) return false;
   return [...sourceCounts].every(([name, count]) => targetCounts.get(name) === count);
 }
@@ -309,7 +322,13 @@ export function validateCustomerWordingOverlay(value: unknown): CustomerWordingV
         issues.push(issue('markup-not-allowed', key, form));
         continue;
       }
-      if (!samePlaceholders(customerWordingSourceText(entry, form as CustomerWordingForm), rawText)) {
+      if (
+        !samePlaceholders(
+          customerWordingSourceText(entry, form as CustomerWordingForm),
+          rawText,
+          entry.kind === 'plural',
+        )
+      ) {
         issues.push(issue('placeholder-mismatch', key, form));
         continue;
       }

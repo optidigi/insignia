@@ -106,8 +106,8 @@ export interface DesignerState {
   /** Baseline for dirty detection; the host owns its saved-design collection. */
   baseline: Design | null;
   requiresCartReview: boolean;
-  commit:
-    | { kind: 'idle' }
+  commit: /** `reviewUpdated`: Add to cart found new terms and showed them instead of adding; the buyer checks them first. */
+    | { kind: 'idle'; reviewUpdated?: true }
     | { kind: 'preparing'; requestId: string; design: Design }
     /** Silent re-proposal of an expired, still-displayed quote; the footer stays usable. */
     | { kind: 'refreshing'; requestId: string; design: Design }
@@ -194,6 +194,8 @@ export type DesignerEvent =
   /** The runtime's Retry-After timer passed: the held Retry becomes available. */
   | { type: 'cart-commit-retry-ready' }
   | { type: 'cart-commit-canceled' }
+  /** Add to cart stopped to show refreshed terms (spec §8.3); the review now shows them. */
+  | { type: 'cart-review-renewed'; requestId: string }
   | { type: 'product-design-edit-requested'; design: Design }
   | { type: 'product-design-switch-confirmed' }
   | { type: 'new-design-requested' }
@@ -284,6 +286,7 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
       'cart-commit-succeeded',
       'cart-commit-failed',
       'cart-commit-canceled',
+      'cart-review-renewed',
       'product-return-requested',
       'close-requested',
       'location-observed',
@@ -481,6 +484,11 @@ export function designerReducer(state: DesignerState, event: DesignerEvent): Des
     case 'cart-commit-canceled':
       return state.commit.kind === 'pending' || state.commit.kind === 'preparing' || state.commit.kind === 'refreshing'
         ? { ...state, commit: { kind: 'idle' } }
+        : state;
+    case 'cart-review-renewed':
+      return (state.commit.kind === 'pending' || state.commit.kind === 'preparing') &&
+        state.commit.requestId === event.requestId
+        ? { ...state, commit: { kind: 'idle', reviewUpdated: true } }
         : state;
     case 'product-design-edit-requested':
       return requestProductDesignEdit(state, event.design);

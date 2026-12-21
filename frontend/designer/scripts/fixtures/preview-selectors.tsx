@@ -79,6 +79,12 @@ const config = configSchema.parse({
           availableSizeIds: sizeIds,
         })),
       ],
+  // Variant prices that differ make the per-item price a "from" price (T3a-2).
+  ...(parameters.has('variedPrices') && { variantBasePrices: { '100': 1000, '110': 1200 } }),
+  // A production choice adds its own Edit button on Review (T4-5).
+  ...(parameters.has('productionOption') && {
+    productionOptions: [{ id: 'finish', label: 'Finish', values: [{ id: 'matte', label: 'Matte' }] }],
+  }),
   ...(missingSize === 'matrix' && {
     variantMatrix: (
       [
