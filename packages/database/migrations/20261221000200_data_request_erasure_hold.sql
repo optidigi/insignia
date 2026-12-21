@@ -3,13 +3,18 @@
 -- immutable and nothing closes it, so one customers/data_request held the
 -- erasure of its shop for ever, past Shopify's 30 days.
 --
--- No shorter hold protects anyone. read_customer_privacy_requests is the only
--- way to a request, and answers only for the current, active installation that
--- received it; export_customer_privacy_order returns only that installation's
--- orders. Erasure of a generation needs that generation inactive, and nothing
--- reactivates one: a reinstall is a new generation. So the export has already
--- ended when erasure may start, and an active installation's own requests and
--- orders are outside the erasure of an earlier one.
+-- No shorter hold keeps an export possible. read_customer_privacy_requests is
+-- the only way to a request, and answers only for the current, active
+-- installation that received it; export_customer_privacy_order returns only that
+-- installation's orders. Erasure of a generation needs that generation inactive,
+-- and nothing reactivates one: a reinstall is a new generation. So the export
+-- has already ended when erasure may start, and an active installation's own
+-- requests and orders are outside the erasure of an earlier one.
+--
+-- One accepted cost: after a reinstall, a request can name an order of the
+-- earlier installation. The merchant could still open that order in Insignia
+-- until it was erased; the hold kept it, without artwork, and could keep it past
+-- the deadline. The deadline comes first.
 --
 -- A delivery that is not processed yet still holds: until its body is read,
 -- it is not known which shop and orders it names.

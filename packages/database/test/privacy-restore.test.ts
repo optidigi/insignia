@@ -133,7 +133,7 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       eventId: null,
       name: null,
       rawBody: Buffer.from(
-        `{"shop_id":${erasedProvider},"customer":{"id":1},"data_request":{"id":98},"orders_requested":[407]}`,
+        `{"shop_id":${erasedProvider},"customer":{"id":1},"data_request":{"id":98},"orders_requested":[407,408]}`,
       ),
     });
     await createCustomerPrivacyRepository(db).processInbox(erasedRequest.id);
@@ -464,7 +464,10 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       // The backup still holds the erased shop receipt's live facts and its
       // raw routing.
       expect(await factsOf(target, compactedExpired)).toMatchObject({ erased: false });
-      const result = await importErasureExclusions(target, exclusions);
+      // Exported while the finalizer was still deleting that request's links in batches.
+      const partlyErased = structuredClone(exclusions);
+      partlyErased.data.links.push({ inbox_id: erasedRequest.id, order_id: 'gid://shopify/Order/407' });
+      const result = await importErasureExclusions(target, reseal(partlyErased));
       expect(result.finalization.drained).toBe(1);
       // Retention-expired receipts keep the backup's own minimal facts and state.
       expect(await factsOf(target, ordinaryExpired)).toEqual(ordinaryFacts);

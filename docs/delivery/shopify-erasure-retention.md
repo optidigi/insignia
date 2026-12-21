@@ -100,8 +100,11 @@ it names. A staged data request does not hold it, whatever its age (migration
 `20261221000200_data_request_erasure_hold.sql`). The merchant can export a
 request only while the installation that received it is active, and the export
 contains only that installation's orders. Erasure needs an installation that is
-no longer active, and a reinstall never reactivates one, so holding the data
-would help nobody and could pass Shopify's 30-day deadline. Shop erasure also
+no longer active, and a reinstall never reactivates one, so a hold would not
+make an export possible, and could pass Shopify's 30-day deadline. One accepted
+cost: after a reinstall, a request can name an order of the earlier
+installation. The merchant can open that order in Insignia only until it is
+erased; the request does not postpone that. Shop erasure also
 deletes the order IDs of a request that can no longer be exported. Its receipt
 stays as minimal proof, with Shopify's request ID and counts.
 
