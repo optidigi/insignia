@@ -385,8 +385,13 @@ test('concurrent authenticated publication preparation shares one settled signin
 });
 
 test('signing consumes only its selected trusted version and preserves exact dated owner binding', async () => {
-  // The rollback release of the same app: another reviewed version than the fixture's running release.
-  const { name: profile, activeVersionRef: version } = required(
+  // The rollback release of the same app: another reviewed version than the fixture's running release, maybe with
+  // another Function build.
+  const {
+    name: profile,
+    activeVersionRef: version,
+    functionsSourceCommit: sourceCommit,
+  } = required(
     RUNTIME_RELEASE_PROFILES.find(({ name, app }) => app.appId === PRODUCTION.app.appId && name !== PRODUCTION.name),
   );
   const f = await bound();
@@ -404,10 +409,10 @@ test('signing consumes only its selected trusted version and preserves exact dat
     assert.equal(f.requests.length, 0);
     const selected = {
       ...historical,
-      expectedBuild: { ...historical.expectedBuild, appVersionRef: version },
+      expectedBuild: { ...historical.expectedBuild, appVersionRef: version, sourceCommit },
       record: {
         ...historical.record,
-        attestation: { ...historical.record.attestation, appVersionRef: version },
+        attestation: { ...historical.record.attestation, appVersionRef: version, sourceCommit },
       },
     };
     f.setReleaseReader(async (request) => {
