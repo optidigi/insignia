@@ -12,7 +12,8 @@ This is the live checklist. The owner decides when to resubmit ([active assignme
 
 Shopify reported the behavior below. The Market switch ([#835](https://github.com/Optidigi/insignia/pull/835)) and Browse files ([#834](https://github.com/Optidigi/insignia/pull/834)) fixes are active on staging and production. Evidence for the current submission:
 
-- [Production checks on v14](../history/delivery-2026-12-21.md#production-checks-on-v14), 21 December: the current release, with the v7 instructions followed on a fresh install.
+- [Final test round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), 21 December: new testers on production, and the v7 instructions followed on a fresh install.
+- [Production checks on v14](../history/delivery-2026-12-21.md#production-checks-on-v14), 21 December: the Active Shopify version.
 - [Self-review against Shopify's requirements](../history/shopify-self-review-2026-12-21.md), 21 December.
 - [Reviewer rehearsal on production v12](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12), 20 December: the full instructions on the live app, a fresh install, all country switches, Browse files and a test order.
 - [Country check on the USD production store](../history/delivery-2026-12-20.md#country-check-on-the-usd-production-store), 20 December: the Philippines (USD and PHP), Belgium, Canada and Spain were refused with an empty cart; the United States opened Designer.
@@ -124,6 +125,7 @@ On 13 December, a v2 draft replaced the unfilled 10 December template after an i
 On 20 December the instructions were followed completely on production v12 ([rehearsal](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12)),
 including the storefront password in a private window, and corrected where they were unclear. On
 21 December they were updated for v14 and followed again ([checks](../history/delivery-2026-12-21.md#production-checks-on-v14)).
+The [final round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes) followed them once more and reworded one step.
 The result is the private v7 text, outside Git. The owner still needs to paste it into Shopify and
 resubmit. Opening the Shopify admin with a reviewer's own login remains unverified; the November
 rehearsal did that with the instructions saved in Shopify at that time.
