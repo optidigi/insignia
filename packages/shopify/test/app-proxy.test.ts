@@ -36,4 +36,24 @@ describe('Shopify signed App Proxy artwork admission', () => {
     expect(await verify(duplicate)).toBeNull();
     expect(await verify(signed({ path_prefix: '/apps/other' }))).toBeNull();
   });
+  it('rejects a signed query regrouped so that a parameter value becomes another shop', async () => {
+    const original = signed({ r: 'xshop=victim-shop.myshopify.comsz=' });
+    const regrouped = new URL(original);
+    regrouped.searchParams.set('r', 'x');
+    regrouped.searchParams.set('shop', 'victim-shop.myshopify.com');
+    regrouped.searchParams.set('sz', 'shop=artwork-shop.myshopify.com');
+    expect(await verify(regrouped)).toBeNull();
+    expect(await verify(original)).toBeNull();
+  });
+  it.each<Record<string, string>>([
+    { productId: '123', country: 'NL', marketId: '456' },
+    { productId: '123', country: 'NL', marketId: '' },
+    { productIds: '123,456' },
+    { includePreview: '1' },
+  ])('accepts the storefront request %o', async (query) => {
+    for (const customer of ['', '789'])
+      expect(await verify(signed({ logged_in_customer_id: customer, ...query }))).toEqual({
+        shop: 'artwork-shop.myshopify.com',
+      });
+  });
 });

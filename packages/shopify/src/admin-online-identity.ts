@@ -141,12 +141,12 @@ function refreshableExchangeError(error: unknown): boolean {
 }
 
 /** SDK15/jose5 erase structured JWT causes. Compare only exact pinned messages locally;
- * never emit the SDK message (which contains the token), or attach its cause. Unknown
- * failures keep the aggregate stage. This classifies rejection and grants no authority. */
-function rejectedSessionStage(error: unknown, token: string): AdminOnlineIdentityStage {
+ * never emit the SDK message, or attach its cause. Unknown failures keep the aggregate
+ * stage. This classifies rejection and grants no authority. */
+function rejectedSessionStage(error: unknown): AdminOnlineIdentityStage {
   if (!(error instanceof InvalidJwtError)) return 'SESSION_TOKEN_REJECTED';
   if (error.message === 'Session token had invalid API key') return 'SESSION_TOKEN_AUDIENCE_REJECTED';
-  const wrapped = (message: string) => error.message === `Failed to parse session token '${token}': ${message}`;
+  const wrapped = (message: string) => error.message === `Failed to parse session token: ${message}`;
   if (wrapped('signature verification failed')) return 'SESSION_TOKEN_SIGNATURE_REJECTED';
   if (wrapped('"exp" claim timestamp check failed') || wrapped('"nbf" claim timestamp check failed'))
     return 'SESSION_TOKEN_TIME_REJECTED';
@@ -199,7 +199,7 @@ export function createAdminOnlineIdentity(input: {
     try {
       payload = await api.session.decodeSessionToken(token);
     } catch (error) {
-      throw new AdminOnlineIdentityError(rejectedSessionStage(error, token));
+      throw new AdminOnlineIdentityError(rejectedSessionStage(error));
     }
     if (!Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now())
       throw new AdminOnlineIdentityError('SESSION_TOKEN_TIME_REJECTED');
