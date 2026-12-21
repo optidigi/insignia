@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import type { ProductConfig } from './config';
 import { useLocale } from './customer-locale';
 import { FileName, useArtworkName } from './file-name';
+import { itemCount } from './item-count';
 import { IconChevronDown, IconChevronUp, IconCloudUpload } from './legacy-icons';
 import type { Artwork, Print, Quantities } from './model';
 import { createProductModel } from './model';
@@ -72,7 +73,12 @@ export function ReviewPanel({
         <section className="review-section" key={option.id}>
           <div className="section-label">
             <h3>{option.label}</h3>
-            <button type="button" className="text-action" onClick={onEditQuantities}>
+            <button
+              type="button"
+              className="text-action"
+              aria-label={t('customer:review.editOption', { optionLabel: option.label })}
+              onClick={onEditQuantities}
+            >
               {t('customer:review.edit')}
             </button>
           </div>
@@ -149,7 +155,9 @@ export function ReviewPanel({
                           : row.color.name}
                     </span>
                   </h4>
-                  <span className="review-option-count">{t('customer:review.itemCount', { count })}</span>
+                  <span className="review-option-count">
+                    {t('customer:review.itemCount', itemCount(count, formatLocale))}
+                  </span>
                 </div>
                 {row.color.nameSource !== 'default-variant' && (
                   <dl className={`review-size-list${rowOption.display === 'named-choice' ? ' named-choice-list' : ''}`}>
@@ -224,7 +232,7 @@ export function ReviewPanel({
                     </strong>
                     <span className="review-group-meta">
                       {group.detail && <bdi className="review-group-detail">{group.detail}</bdi>}
-                      <span>{t('customer:review.itemCount', { count: group.quantity })}</span>
+                      <span>{t('customer:review.itemCount', itemCount(group.quantity, formatLocale))}</span>
                       {current && <span>{t('customer:review.currentDesign')}</span>}
                     </span>
                   </span>

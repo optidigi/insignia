@@ -5,6 +5,8 @@ export interface ValidationIssue {
   target: string;
   message: string;
   position?: string;
+  /** The step that shows the target, when it is not the current one. */
+  step?: 0 | 1 | 2;
 }
 
 interface ValidationSummaryProps {

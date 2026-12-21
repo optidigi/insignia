@@ -404,7 +404,7 @@ test('Shopify localization redirect keeps required purchase controls hidden and 
       await dialog.frameLocator('iframe[srcdoc]').locator('.app').waitFor();
     } else {
       await dialog
-        .getByText("Customization isn't available for your country or currency. Your cart is unchanged.", {
+        .getByText("Customization isn't available for your country or currency. We didn't change your cart.", {
           exact: true,
         })
         .waitFor();

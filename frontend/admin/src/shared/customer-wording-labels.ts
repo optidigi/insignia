@@ -63,6 +63,7 @@ export const customerWordingLabels = {
   'customer:chrome.designerTitleGeneric': 'settings:translations.fields.customer_chrome_designerTitleGeneric',
   'customer:chrome.fromPrice': 'settings:translations.fields.customer_chrome_fromPrice',
   'customer:chrome.perItem': 'settings:translations.fields.customer_chrome_perItem',
+  'customer:chrome.perItemFrom': 'settings:translations.fields.customer_chrome_perItemFrom',
   'customer:chrome.fullProduct': 'settings:translations.fields.customer_chrome_fullProduct',
   'customer:chrome.focusArtwork': 'settings:translations.fields.customer_chrome_focusArtwork',
   'customer:chrome.reducePreview': 'settings:translations.fields.customer_chrome_reducePreview',
@@ -218,6 +219,8 @@ export const customerWordingLabels = {
   'customer:review.editArtwork': 'settings:translations.fields.customer_review_editArtwork',
   'customer:review.editQuantities': 'settings:translations.fields.customer_review_editQuantities',
   'customer:review.edit': 'settings:translations.fields.customer_review_edit',
+  'customer:review.editOption': 'settings:translations.fields.customer_review_editOption',
+  'customer:review.updated': 'settings:translations.fields.customer_review_updated',
   'customer:review.pricePerItem': 'settings:translations.fields.customer_review_pricePerItem',
   'customer:review.baseItem': 'settings:translations.fields.customer_review_baseItem',
   'customer:review.customizationPrice': 'settings:translations.fields.customer_review_customizationPrice',
@@ -236,6 +239,7 @@ export const customerWordingLabels = {
   'customer:review.currentDesign': 'settings:translations.fields.customer_review_currentDesign',
   'customer:review.itemCount': 'settings:translations.fields.customer_review_itemCount',
   'customer:validation.checkDesign': 'settings:translations.fields.customer_validation_checkDesign',
+  'customer:validation.addArtwork': 'settings:translations.fields.customer_validation_addArtwork',
   'customer:validation.chooseArtworkForPosition':
     'settings:translations.fields.customer_validation_chooseArtworkForPosition',
   'customer:validation.adjustArtworkForPosition':

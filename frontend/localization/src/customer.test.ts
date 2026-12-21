@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { createAdminTranslator } from './admin.js';
 import { createCustomerLocaleController, createCustomerTranslator, customerMessage } from './customer.js';
 
+/** The count and its grouped text, as every item-count message receives them. */
+const items = (count: number) => ({ count, formattedCount: new Intl.NumberFormat('en').format(count) });
+
 describe('audience-scoped translators', () => {
   it('translates synchronously with a fresh customer instance', () => {
     const first = createCustomerTranslator('en');
     const second = createCustomerTranslator('nl-NL');
 
-    expect(first.t('customer:quantities.quantityCount', { count: 1 })).toBe('1 item');
+    expect(first.t('customer:quantities.quantityCount', items(1))).toBe('1 item');
     expect(second).not.toBe(first);
-    expect(second.t('customer:quantities.quantityCount', { count: 2 })).toBe('2 artikelen');
+    expect(second.t('customer:quantities.quantityCount', items(2))).toBe('2 artikelen');
     expect(second).toMatchObject({
       requestedLocale: 'nl-NL',
       activeLanguage: 'nl',
@@ -22,8 +25,8 @@ describe('audience-scoped translators', () => {
     for (const locale of ['en', 'nl', 'de', 'fr', 'es', 'it'])
       for (const count of [1, 3]) {
         const { t } = createCustomerTranslator(locale);
-        expect(t('customer:quantities.quantityCount', { count }), `${locale} ${count}`).toBe(
-          t('customer:review.itemCount', { count }),
+        expect(t('customer:quantities.quantityCount', items(count)), `${locale} ${count}`).toBe(
+          t('customer:review.itemCount', items(count)),
         );
       }
   });

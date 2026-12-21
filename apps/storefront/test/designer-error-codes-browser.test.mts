@@ -155,10 +155,13 @@ test('every buyer error code crosses the frame bridge with its own copy and only
 
   // Nothing the buyer does here helps: Close (the usual close flow, which keeps the design).
   const closing: [Record<string, string | number>, string][] = [
-    [{ status: 410, code: 'PRODUCT_UNAVAILABLE' }, 'This product can no longer be customized. Your cart is unchanged.'],
+    [
+      { status: 410, code: 'PRODUCT_UNAVAILABLE' },
+      "This product can no longer be customized. We didn't change your cart.",
+    ],
     [
       { status: 422, code: 'UNSUPPORTED_MARKET' },
-      "Customization isn't available for your country or currency. Your cart is unchanged.",
+      "Customization isn't available for your country or currency. We didn't change your cart.",
     ],
     [
       { status: 400, code: 'COUNTRY_REQUIRED' },
@@ -166,7 +169,7 @@ test('every buyer error code crosses the frame bridge with its own copy and only
     ],
     [
       { status: 403, code: 'ENTITLEMENT_DENIED' },
-      "This store can't accept customizations right now. Your cart is unchanged.",
+      "This store can't accept customizations right now. We didn't change your cart.",
     ],
     // #362 follow-up: the session limit at review, before any upload ("Provide artwork later").
     [
@@ -253,7 +256,7 @@ test('every buyer error code crosses the frame bridge with its own copy and only
 
   // German uses the formal "Sie".
   assert.deepEqual(await fail('prepare', { status: 410, code: 'PRODUCT_UNAVAILABLE' }, 'de'), {
-    message: 'Dieses Produkt kann nicht mehr personalisiert werden. Ihr Warenkorb ist unverändert.',
+    message: 'Dieses Produkt kann nicht mehr personalisiert werden. Wir haben Ihren Warenkorb nicht geändert.',
     action: 'Schließen',
   });
   assert.deepEqual(await fail('commit', { code: 'CART_BUSY' }, 'de'), {

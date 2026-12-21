@@ -122,7 +122,8 @@ test('both apps declare the same scopes, so all profiles share one grant list', 
     read(config)
       .split('\n')
       .filter((line) => /^(scopes|optional_scopes) = /.test(line));
-  assert.equal(scopes('shopify.app.staging.toml').length, 2);
+  // No optional scopes: the unused optional read_product_listings is no longer requested.
+  assert.equal(scopes('shopify.app.staging.toml').length, 1);
   assert.deepEqual(scopes('shopify.app.staging.toml'), scopes('shopify.app.prod.toml'));
   // #962: the Storefront scope is not a profile grant; the collector treats it as optional.
   assert(!releaseProfile(PRODUCTION.name).grants.includes('unauthenticated_read_product_listings'));
@@ -252,10 +253,12 @@ for (const runtime of RUNTIME_RELEASE_PROFILES) {
   test(`${name}: the collector verifies the store installation and its scopes before its one append`, async () => {
     const granted = releaseProfile(name).grants;
     const without = (grant: string) => granted.filter((value) => value !== grant);
-    const optional = 'read_product_listings';
+    const optional = 'read_all_orders';
     for (const [state, grants, ok] of [
       ['exact', [...granted], true],
-      ['without an optional grant', without(optional), true],
+      ['with an older optional grant', [...granted, optional], true],
+      // The app no longer requests read_product_listings; a store that granted it earlier still verifies.
+      ['still holding read_product_listings', [...granted, 'read_product_listings'], true],
       // #962: a store whose staff accepted the Storefront scope keeps verifying, as does one that has not yet.
       ['with the Storefront grant', [...granted, 'unauthenticated_read_product_listings'], true],
       ['widened', [...granted, 'write_orders'], false],

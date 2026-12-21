@@ -1,5 +1,6 @@
 import { createCustomerTranslator } from '@insignia/ui-localization/customer';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { itemCount } from '../../../../frontend/designer/src/item-count';
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import { quoteReviewMoney } from '../../../../frontend/designer/src/quote-review';
@@ -97,7 +98,7 @@ export function DesignerRepair({
                       <div key={group.id}>
                         <dt>
                           {group.label || t('customer:review.customizedProduct')} ·{' '}
-                          {t('customer:quantities.quantityCount', { count: group.quantity })}
+                          {t('customer:quantities.quantityCount', itemCount(group.quantity, formatLocale))}
                         </dt>
                         <dd>
                           {group.totalMinor === undefined

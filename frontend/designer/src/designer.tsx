@@ -26,6 +26,7 @@ import {
 import { FileName, useArtworkName } from './file-name';
 import { GarmentIllustration, swatchInk } from './garment-preview';
 import { InlineArtwork, InlinePositionControls } from './inline-positioning';
+import { itemCount } from './item-count';
 import { CustomerLanguagePicker } from './language-picker';
 import {
   IconAlertTriangle,
@@ -350,6 +351,10 @@ function DesignerSession({
     isCombinationAvailable,
     canDeferArtwork,
   } = model;
+  // The base price is the cheapest variant's (live-config.ts), so the per-item price is a "from" price when they differ.
+  const variantPricesDiffer = new Set(Object.values(config.variantBasePrices ?? {})).size > 1;
+  // T5-5: Add to cart showed refreshed terms instead of adding them.
+  const reviewUpdated = step === 2 && workflow.commit.kind === 'idle' && !!workflow.commit.reviewUpdated;
   const quantityRowIds =
     quantitiesLayout.kind === 'compact' || quantitiesLayout.kind === 'single' ? colors.map((row) => row.id) : colorRows;
   const designerOpen = workflow.open;
@@ -713,6 +718,10 @@ function DesignerSession({
     attemptedStep !== step
       ? []
       : [
+          // With no placement there is no artwork issue to name, yet Review and Add to cart stay unavailable.
+          ...(prints.length === 0
+            ? [{ target: 'add-first-artwork', step: 0 as const, message: t('customer:validation.addArtwork') }]
+            : []),
           ...artworkIssues,
           ...(step === 1
             ? quantityRowIds.flatMap((c) =>
@@ -766,7 +775,7 @@ function DesignerSession({
     if (issue.position) {
       selectPosition(issue.position);
       dispatch({ type: 'step-selected', step: 0 });
-    }
+    } else if (issue.step !== undefined) dispatch({ type: 'step-selected', step: issue.step });
     window.requestAnimationFrame(() => {
       const target = document.getElementById(issue.target);
       (target?.closest('label') ?? target)?.scrollIntoView({ block: 'center' });
@@ -1648,7 +1657,12 @@ function DesignerSession({
                     <div className="empty-state">
                       <h2>{t('customer:artwork.emptyTitle')}</h2>
                       <p>{t('customer:artwork.emptyDescription')}</p>
-                      <button type="button" className="primary-button" onClick={() => requestPosition()}>
+                      <button
+                        type="button"
+                        id="add-first-artwork"
+                        className="primary-button"
+                        onClick={() => requestPosition()}
+                      >
                         {t('customer:artwork.addArtwork')}
                       </button>
                     </div>
@@ -2086,6 +2100,8 @@ function DesignerSession({
                 )}
                 {!cartCompletion && (
                   <>
+                    <LiveMessage event={workflow.commit} text={reviewUpdated ? t('customer:review.updated') : ''} />
+                    {reviewUpdated && <p className="review-updated">{t('customer:review.updated')}</p>}
                     {failureView && (
                       <div className="cart-submit-error" role="alert">
                         <IconAlertTriangle size={18} />
@@ -2107,10 +2123,11 @@ function DesignerSession({
                           : {})}
                       >
                         {qty
-                          ? t('customer:quantities.quantityCount', {
-                              count: step === 2 && quoteReview ? quoteReview.customizedQuantity : qty,
-                            })
-                          : t('customer:chrome.perItem')}
+                          ? t(
+                              'customer:quantities.quantityCount',
+                              itemCount(step === 2 && quoteReview ? quoteReview.customizedQuantity : qty, formatLocale),
+                            )
+                          : t(variantPricesDiffer ? 'customer:chrome.perItemFrom' : 'customer:chrome.perItem')}
                       </span>
                       <strong>
                         {step === 2 && quoteStatus

@@ -1456,7 +1456,8 @@ test('refreshed terms require a separate Add without reporting cart failure', as
     },
   });
   await app.runtime.commit();
-  assert.equal(app.state.commit.kind, 'idle');
+  // T5-5: the review says it changed, until the buyer acts on it.
+  assert.deepEqual(app.state.commit, { kind: 'idle', reviewUpdated: true });
   assert.equal(app.state.completion, null);
   assert.equal(app.runtime.prepared, true);
   assert.equal(calls, 1);
@@ -2351,7 +2352,7 @@ test('an expired quote whose fresh terms changed returns to the normal review st
   await app.runtime.commit(true);
   await withClock(301_000, async () => {
     await app.runtime.commit();
-    assert.equal(app.state.commit.kind, 'idle');
+    assert.deepEqual(app.state.commit, { kind: 'idle', reviewUpdated: true });
     assert.equal(app.state.completion, null);
     assert.equal(app.runtime.prepared, true);
     assert.equal(app.runtime.expired, false);

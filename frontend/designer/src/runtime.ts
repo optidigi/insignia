@@ -296,7 +296,7 @@ export function createDesignerRuntime(
           if (attempt) attempt.dispatched = false;
           preparedSignature = signature;
           preparedExpiresAt = failure.expiresAt;
-          dispatch({ type: 'cart-commit-canceled' });
+          dispatch({ type: 'cart-review-renewed', requestId });
           return;
         }
         if (!prepareOnly && failure.code === 'CART_REJECTED') {

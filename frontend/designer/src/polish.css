@@ -101,6 +101,12 @@
     scroll-margin-bottom: 160px;
   }
 }
+/* Each step's panel takes focus when the step changes; its ring matches the controls' and sits inside the
+   scroll region, so the panel's own clipping cannot hide it. */
+.panel-content:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
 /* Keep visually hidden names inside their scroll region. */
 .panel-content,
 .file-name {
@@ -134,6 +140,15 @@
   .step-number {
     display: none;
   }
+}
+.review-updated {
+  grid-column: 1 / -1;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .cart-submit-error {
   display: flex;
@@ -188,12 +203,17 @@
 .compact-quantities:empty {
   display: none;
 }
+/* Rows align to the stepper's top: an error appearing below it grows the row downward and leaves the − and +
+   buttons where the buyer is pressing them (T1-5). The name stays centred on the stepper's height. */
 .compact-quantity-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   padding: 16px;
+}
+.compact-quantity-row > .quantity-unavailable {
+  align-self: center;
 }
 .compact-quantity-row + .compact-quantity-row {
   border-top: 1px solid var(--line);
@@ -207,6 +227,8 @@
 .compact-quantity-identity {
   display: flex;
   flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -436,5 +458,53 @@
   }
   .quantity-entry .quantity-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* Phones held sideways (about 844 by 390) keep the two-column layout, where the header and the footer took most of
+   the height (T4-1). Both shrink: the price sits beside the buttons, so the step's form keeps room to scroll. */
+@media (min-width: 781px) and (max-height: 500px) {
+  .app-header {
+    min-height: 56px;
+  }
+  .panel-content {
+    padding-block: 16px;
+  }
+  .panel-footer,
+  .panel-footer:has(.validation-return) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 8px;
+    padding: 8px 24px max(8px, env(safe-area-inset-bottom));
+  }
+  .panel-footer > *,
+  .panel-footer:has(.validation-return) > * {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .panel-footer > .footer-price,
+  .panel-footer:has(.validation-return) > .footer-price {
+    grid-column: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    margin: 0;
+  }
+  .footer-price strong {
+    margin-left: 0;
+    font-size: 18px;
+  }
+  .panel-footer > .footer-buttons,
+  .panel-footer:has(.validation-return) > .footer-buttons {
+    grid-column: 2;
+  }
+  /* The Review breakdown would otherwise split the price from its buttons. */
+  .panel-footer > .footer-quote-breakdown {
+    order: -1;
+    padding-bottom: 0;
+  }
+  .validation-return {
+    justify-self: start;
   }
 }
