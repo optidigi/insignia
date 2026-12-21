@@ -1029,8 +1029,11 @@ export class InsigniaCartRepair extends HTMLElement {
       buyer.setAttribute('repair', '');
     }
     if (!notice) {
-      notice = document.createElement('div');
+      // A tag name of its own: Horizon re-renders match children by tag name, and would turn a <div> placed next to its
+      // checkout group into that group, which clearNotice() then removes together with the Check out button.
+      notice = document.createElement('insignia-cart-review');
       notice.className = 'insignia-cart-review';
+      notice.style.display = 'block';
       notice.setAttribute('role', 'status');
       notice.append(document.createElement('p'));
       this.notice = notice;
