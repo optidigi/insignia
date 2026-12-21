@@ -792,16 +792,19 @@ export function createMerchantConfigService(input: {
         publishEligibility: otherRecovery
           ? {
               allowed: false,
-              code: 'PUBLICATION_UNAVAILABLE' as const,
+              refusalCode: 'PUBLICATION_UNAVAILABLE' as const,
               reason: 'Availability recovery is required before another publication.',
             }
           : {
               allowed: eligibility.allowed,
               reason: eligibility.reason,
               // Every refusal names its code; a plan refusal without one is the generic plan refusal, as in a publish.
-              ...(eligibility.allowed ? {} : { code: eligibility.code ?? 'PLAN_FEATURE_REQUIRED' }),
-              ...(eligibility.code === 'FREE_PRODUCT_TAKEN' && eligibility.freeProductTitle
-                ? { freeProductTitle: eligibility.freeProductTitle }
+              ...(eligibility.allowed ? {} : { refusalCode: eligibility.code ?? 'PLAN_FEATURE_REQUIRED' }),
+              ...(eligibility.code === 'FREE_PRODUCT_TAKEN'
+                ? {
+                    code: eligibility.code,
+                    ...(eligibility.freeProductTitle ? { freeProductTitle: eligibility.freeProductTitle } : {}),
+                  }
                 : {}),
             },
       },

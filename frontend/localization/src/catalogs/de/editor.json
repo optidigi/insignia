@@ -1126,8 +1126,8 @@
       "setupIncomplete": "Fügen Sie mindestens eine Ansicht, eine Veredelungsposition und ein Verfahren hinzu."
     },
     "publicationStatus": {
-      "failed": "Diese Veröffentlichung wurde nicht durchgeführt; was in Ihrem Shop live ist, hat sich nicht geändert.",
-      "activationPending": "Ihre Änderungen sind bei Shopify angekommen. Insignia führt die letzten Schritte aus, bevor sie live gehen.",
+      "failed": "Diese Veröffentlichung ist fehlgeschlagen; was in Ihrem Shop live ist, hat sich nicht geändert.",
+      "activationPending": "Diese Veröffentlichung ist bei Shopify angekommen. Insignia führt die letzten Schritte aus, bevor sie live geht.",
       "needsReview": "Der Insignia-Support muss diese Veröffentlichung prüfen, bevor Sie erneut veröffentlichen können. Wenden Sie sich an den Support unter {{email}}.",
       "blockedUnknown": "Veröffentlichen ist für dieses Produkt gerade nicht möglich. Wenn das Problem bleibt, wenden Sie sich an den Support unter {{email}}."
     },

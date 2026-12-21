@@ -1127,7 +1127,7 @@
     },
     "publicationStatus": {
       "failed": "This publish didn’t go through, and what is live in your store is unchanged.",
-      "activationPending": "Your changes have reached Shopify. Insignia is finishing the last steps before they go live.",
+      "activationPending": "This publish has reached Shopify. Insignia is finishing the last steps before it goes live.",
       "needsReview": "Insignia support needs to check this publish before you can publish again. Contact support at {{email}}.",
       "blockedUnknown": "Publishing isn’t possible for this product right now. If it keeps happening, contact support at {{email}}."
     },

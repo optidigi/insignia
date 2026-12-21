@@ -1165,7 +1165,7 @@
     },
     "publicationStatus": {
       "failed": "Questa pubblicazione non è andata a buon fine e ciò che è online nel tuo negozio non è cambiato.",
-      "activationPending": "Le tue modifiche sono arrivate su Shopify. Insignia sta completando gli ultimi passaggi prima che vadano online.",
+      "activationPending": "Questa pubblicazione è arrivata su Shopify. Insignia sta completando gli ultimi passaggi prima che vada online.",
       "needsReview": "L’assistenza Insignia deve controllare questa pubblicazione prima che tu possa pubblicare di nuovo. Contatta l’assistenza all’indirizzo {{email}}.",
       "blockedUnknown": "Al momento non è possibile pubblicare questo prodotto. Se il problema continua, contatta l’assistenza all’indirizzo {{email}}."
     },

@@ -417,7 +417,7 @@
     },
     "publicationStatus": {
       "failed": "Deze publicatie is niet doorgegaan; wat live staat in je winkel is niet veranderd.",
-      "activationPending": "Je wijzigingen zijn bij Shopify aangekomen. Insignia rondt de laatste stappen af voordat ze live gaan.",
+      "activationPending": "Deze publicatie is bij Shopify aangekomen. Insignia rondt de laatste stappen af voordat die live gaat.",
       "needsReview": "Insignia-support moet deze publicatie controleren voordat je opnieuw kunt publiceren. Neem contact op met support via {{email}}.",
       "blockedUnknown": "Publiceren is op dit moment niet mogelijk voor dit product. Blijft dit gebeuren, neem dan contact op met support via {{email}}."
     },

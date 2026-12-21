@@ -230,7 +230,7 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
   }
 }
 
-/** What the editor read says about a product that cannot be published right now (`publishEligibility.code`), in the
+/** What the editor read says about a product that cannot be published right now (`publishEligibility.refusalCode`), in the
  * merchant's language. The server's English `reason` is for logs and API clients and is never shown; a code this page
  * does not know (or none, from an older server) says so generally. */
 export function publishBlockedText(code: string | undefined, t: Translate, freeProductTitle?: string): string {
@@ -278,8 +278,8 @@ export function publicationDetailText(config: NonNullable<ConfigView['config']>,
     case 'HOLD_NEEDS_SUPPORT':
       return null;
     default: {
-      const { allowed, code, freeProductTitle } = config.publishEligibility;
-      return allowed ? null : publishBlockedText(code, t, freeProductTitle);
+      const { allowed, refusalCode, freeProductTitle } = config.publishEligibility;
+      return allowed ? null : publishBlockedText(refusalCode, t, freeProductTitle);
     }
   }
 }

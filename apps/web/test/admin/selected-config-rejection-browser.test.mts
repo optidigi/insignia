@@ -329,7 +329,7 @@ function storedFormSave(
       method.translations ??= {};
     }
     const publishEligibility = options.ineligible
-      ? { allowed: false, code: 'PLAN_FEATURE_REQUIRED' as const, reason: options.ineligible }
+      ? { allowed: false, refusalCode: 'PLAN_FEATURE_REQUIRED' as const, reason: options.ineligible }
       : (options.eligibility?.() ?? view.config.publishEligibility);
     const saved = { ...view, config: { ...view.config, draft, draftVersion: '2', publishEligibility } };
     options.saved?.(saved);
@@ -712,7 +712,7 @@ for (const pause of [
               publishEligibility: {
                 allowed: false,
                 reason: RAW_REASON,
-                ...(pause === 'publication eligibility' ? { code: 'PUBLICATION_UNAVAILABLE' } : {}),
+                refusalCode: pause === 'publication eligibility' ? 'PUBLICATION_UNAVAILABLE' : 'FROM_A_NEWER_SERVER',
               },
             },
           },
@@ -725,8 +725,8 @@ for (const pause of [
     await f.open();
     await editName(f.page, 'Saved before review');
     const modal = await confirmPublish(f.page);
-    // The server's English reason is never shown: its code is said in the merchant's language, and a missing code
-    // (an older or newer server) gets the general wording.
+    // The server's English reason is never shown: its code is said in the merchant's language, and a code this
+    // page does not know (a newer server) gets the general wording.
     const message = {
       'inherited defaults': 'Inherited defaults changed.',
       'publication eligibility': 'Publishing isn’t available for this store right now',

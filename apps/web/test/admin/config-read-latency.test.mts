@@ -114,7 +114,7 @@ test('#713: a changed shop currency is the reason, even when the Partner read al
   const reason = 'Shop currency changed. Review amounts and adopt the current shop currency.';
   for (const partner of [undefined, providerDown]) {
     const { view, eligibility: result } = await eligibility({ currency: async () => 'EUR', partner });
-    assert.deepEqual(result, { allowed: false, code: 'SHOP_CURRENCY_CHANGED', reason });
+    assert.deepEqual(result, { allowed: false, refusalCode: 'SHOP_CURRENCY_CHANGED', reason });
     assert.equal(view.config?.currentShopCurrency, 'EUR');
   }
 });
@@ -123,7 +123,7 @@ test('#713: a denied entitlement keeps its own reason', async () => {
   const denied = { allowed: false, reason: 'Upgrade to publish this product.' };
   const { eligibility: result } = await eligibility({ partner: async () => async () => denied });
   // The admin says it by code, never by this English reason; a plan refusal without a code is the generic plan refusal.
-  assert.deepEqual(result, { ...denied, code: 'PLAN_FEATURE_REQUIRED' });
+  assert.deepEqual(result, { ...denied, refusalCode: 'PLAN_FEATURE_REQUIRED' });
 });
 
 test('a refusal keeps its own code in the view, and Free adds the holding product', async () => {
@@ -132,23 +132,33 @@ test('a refusal keeps its own code in the view, and Free adds the holding produc
     code: 'LOGO_LATER_PLAN_REQUIRED',
     reason: 'Orders without artwork need Insignia Pro.',
   };
-  assert.deepEqual((await eligibility({ partner: async () => async () => logo as never })).eligibility, logo);
+  assert.deepEqual((await eligibility({ partner: async () => async () => logo as never })).eligibility, {
+    allowed: false,
+    refusalCode: logo.code,
+    reason: logo.reason,
+  });
   const taken = {
     allowed: false,
     code: 'FREE_PRODUCT_TAKEN',
     reason: 'Free holds one.',
     freeProductTitle: 'Team hoodie',
   };
-  assert.deepEqual((await eligibility({ partner: async () => async () => taken as never })).eligibility, taken);
+  assert.deepEqual((await eligibility({ partner: async () => async () => taken as never })).eligibility, {
+    ...taken,
+    refusalCode: taken.code,
+  });
   const unnamed = { allowed: false, code: 'FREE_PRODUCT_TAKEN', reason: 'Free holds one.' };
-  assert.deepEqual((await eligibility({ partner: async () => async () => unnamed as never })).eligibility, unnamed);
+  assert.deepEqual((await eligibility({ partner: async () => async () => unnamed as never })).eligibility, {
+    ...unnamed,
+    refusalCode: unnamed.code,
+  });
 });
 
 test('#713: a failed Partner read is the generic unavailable reason', async () => {
   const { view, eligibility: result } = await eligibility({ partner: providerDown });
   assert.deepEqual(result, {
     allowed: false,
-    code: 'PUBLICATION_UNAVAILABLE',
+    refusalCode: 'PUBLICATION_UNAVAILABLE',
     reason: 'Draft or entitlement unavailable',
   });
   assert.equal(view.config?.currentShopCurrency, 'USD');
@@ -158,7 +168,7 @@ test('#713: when the currency and Partner reads both fail, the currency failure 
   const { view, eligibility: result } = await eligibility({ currency: providerDown, partner: providerDown });
   assert.deepEqual(result, {
     allowed: false,
-    code: 'PUBLICATION_UNAVAILABLE',
+    refusalCode: 'PUBLICATION_UNAVAILABLE',
     reason: 'Draft or entitlement unavailable',
   });
   assert.equal(view.config?.currentShopCurrency, null);
@@ -176,7 +186,7 @@ test('#713: an optional, incomplete or historical draft keeps its reason and mak
   ];
   for (const [name, value, code, reason] of cases) {
     const { eligibility: result, calls } = await eligibility({ draft: value });
-    assert.deepEqual(result, { allowed: false, code, reason }, name);
+    assert.deepEqual(result, { allowed: false, refusalCode: code, reason }, name);
     assert.equal(calls.filter((call) => call === 'partner').length, 0, name);
     assert.equal(calls.filter((call) => call === 'currency').length, 1, name);
   }

@@ -56,16 +56,19 @@ describe('admin config view: why a product cannot be published', () => {
       publishEligibility,
     },
   });
-  it('keeps a known refusal code and refuses any other', () => {
-    for (const code of AdminPublishEligibilityCodeSchema.options)
-      expect(
-        AdminConfigViewSchema.parse(view({ allowed: false, reason: 'x', code })).config?.publishEligibility.code,
-      ).toBe(code);
-    expect(
-      AdminConfigViewSchema.parse(view({ allowed: true, reason: null })).config?.publishEligibility.code,
-    ).toBeUndefined();
-    expect(
-      AdminConfigViewSchema.safeParse(view({ allowed: false, reason: 'x', code: 'FROM_A_NEWER_SERVER' })).success,
-    ).toBe(false);
+  const read = (publishEligibility: object) =>
+    AdminConfigViewSchema.parse(view(publishEligibility)).config?.publishEligibility;
+  it('keeps a known refusal code, and reads one from a newer server as none instead of failing the view', () => {
+    for (const refusalCode of AdminPublishEligibilityCodeSchema.options)
+      expect(read({ allowed: false, reason: 'x', refusalCode })?.refusalCode).toBe(refusalCode);
+    expect(read({ allowed: true, reason: null })?.refusalCode).toBeUndefined();
+    expect(read({ allowed: false, reason: 'x', refusalCode: 'FROM_A_NEWER_SERVER' })).toEqual({
+      allowed: false,
+      reason: 'x',
+    });
+  });
+  it('keeps `code` at the one value pages from before `refusalCode` parse', () => {
+    expect(read({ allowed: false, reason: 'x', code: 'FREE_PRODUCT_TAKEN' })?.code).toBe('FREE_PRODUCT_TAKEN');
+    expect(AdminConfigViewSchema.safeParse(view({ allowed: false, reason: 'x', code: 'OTHER' })).success).toBe(false);
   });
 });

@@ -364,7 +364,10 @@ const SERVER_REASONS = [
   'Remote fields read back. Function identity and activation admission remain pending.',
   'Publication requires operator review.',
 ];
-const config = (state: PublicationState, eligibility: { allowed: boolean; code?: string; reason: string | null }) =>
+const config = (
+  state: PublicationState,
+  eligibility: { allowed: boolean; refusalCode?: string; reason: string | null },
+) =>
   ({
     publication: { state, reason: 'Server reason' },
     publishEligibility: eligibility,
@@ -381,7 +384,7 @@ for (const language of languages)
       for (const reason of SERVER_REASONS) assert.ok(!text.includes(reason), `${code} shows the server reason`);
       seen.add(text);
       const shown = publicationDetailText(
-        config('DRAFT', { allowed: false, code, reason: SERVER_REASONS[0] ?? null }),
+        config('DRAFT', { allowed: false, refusalCode: code, reason: SERVER_REASONS[0] ?? null }),
         t,
       );
       assert.equal(shown, text, `${code}: the editor shows the same text`);
@@ -416,12 +419,13 @@ test('en: each refusal and publication state has its own merchant wording, and t
   );
   const detail = (state: PublicationState) => publicationDetailText(config(state, { allowed: true, reason: null }), t);
   assert.match(detail('FAILED') ?? '', /^This publish didn’t go through/);
-  assert.match(detail('REMOTE_READY_ACTIVATION_PENDING') ?? '', /^Your changes have reached Shopify/);
+  assert.match(detail('REMOTE_READY_ACTIVATION_PENDING') ?? '', /^This publish has reached Shopify/);
   for (const state of ['CONFLICT', 'OPERATOR_HOLD', 'RESTORATION_CONFLICT'] as const)
     assert.match(detail(state) ?? '', /^Insignia support needs to check this publish.*insignia@optidigi\.nl\.$/, state);
   // A state about the publication wins over the refusal, as the server's reason did; no wording means no line.
   assert.match(
-    publicationDetailText(config('FAILED', { allowed: false, code: 'PLAN_FEATURE_REQUIRED', reason: 'x' }), t) ?? '',
+    publicationDetailText(config('FAILED', { allowed: false, refusalCode: 'PLAN_FEATURE_REQUIRED', reason: 'x' }), t) ??
+      '',
     /^This publish didn’t go through/,
   );
   assert.equal(detail('ACTIVE'), null);
@@ -429,7 +433,7 @@ test('en: each refusal and publication state has its own merchant wording, and t
   // A product waiting for support has its own notice; no second, conflicting line is added to it.
   assert.equal(
     publicationDetailText(
-      config('HOLD_NEEDS_SUPPORT', { allowed: false, code: 'PUBLICATION_UNAVAILABLE', reason: 'x' }),
+      config('HOLD_NEEDS_SUPPORT', { allowed: false, refusalCode: 'PUBLICATION_UNAVAILABLE', reason: 'x' }),
       t,
     ),
     null,

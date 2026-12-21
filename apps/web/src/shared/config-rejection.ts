@@ -49,7 +49,7 @@ export const CONFIG_REJECTION_CODES = [
 export type ConfigRejectionCode = (typeof CONFIG_REJECTION_CODES)[number];
 
 /**
- * Why the editor read says a product cannot be published right now (`publishEligibility.code`), reusing the rejection
+ * Why the editor read says a product cannot be published right now (`publishEligibility.refusalCode`), reusing the rejection
  * codes a publish refused for the same reason answers with, so the admin says it in the merchant's language. The
  * English `reason` stays for logs and API clients; the admin never shows it.
  */
