@@ -42,8 +42,8 @@ const targetModules = (transform: string, validation: string) => ({
     export: 'cart_validations_generate_run',
   },
 });
-/** The Function build every listed release runs: Function API 2026-10 with serde 1.0.230 and serde_json 1.0.157,
- * merged as 959c9972 (#975). */
+/** The Function build of the production releases and Staging 12: Function API 2026-10 with serde 1.0.230 and
+ * serde_json 1.0.157, merged as 959c9972 (#975). */
 const apiVersion202610Functions = {
   sourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
   /** Its extensions' `api_version`. */
@@ -59,10 +59,10 @@ const apiVersion202610Functions = {
 };
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one accepts a split signed cart line
- * (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md) with the same API version and input queries.
- * No app version runs it yet, so, as in #975, it has no `sourceCommit` or `targetModules`: the first release that
- * ships it adds a `functionBuilds` entry with both. */
+ * (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md) with the same API version and input queries,
+ * merged as 75db1b4c (#1198). Staging 13 is the first release that ships it. */
 export const CURRENT_FUNCTION_BUILD = {
+  sourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: apiVersion202610Functions.transform.inputQuerySha256,
@@ -80,6 +80,13 @@ const functionBuilds = [
     functions: {
       ...apiVersion202610Functions,
       targetModules: targetModules('85a11ead-63e0-44c4-894d-f8e78ad4caa1', 'a3e0f5a9-ed37-4376-a448-092e3a73b470'),
+    },
+  },
+  {
+    app: SHOPIFY_APPS.staging,
+    functions: {
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('b53db9d8-e652-41c5-9612-b70a606d4714', '0e569f5b-5877-479b-8393-f9e55d84b99b'),
     },
   },
   {
