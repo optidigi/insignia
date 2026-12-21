@@ -141,7 +141,7 @@
   },
   "unsupportedCurrency": {
     "heading": "De valuta van je winkel wordt niet ondersteund",
-    "body": "Insignia werkt alleen in winkels die Amerikaanse dollars (USD) of euro’s (EUR) gebruiken. Je winkel gebruikt {{currency}}, dus je kunt met Insignia geen producten instellen of verkopen."
+    "body": "Insignia werkt alleen in winkels die Amerikaanse dollars (USD) of euro’s (EUR) gebruiken. Je winkel gebruikt {{currency}}, dus je kunt met Insignia geen producten instellen of verkopen. De winkeleigenaar kan de winkelvaluta in Shopify wijzigen via Instellingen > Algemeen."
   },
   "help": {
     "heading": "Hulp",
