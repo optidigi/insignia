@@ -11,6 +11,30 @@ Renovate opens dependency PRs daily (lock file maintenance weekly) under the [sh
 - A security update for the Function build or pg-boss opens at once, without that approval. A person still merges it. pg-boss first needs its [queue schema step](../../deployment/m5-runtime/README.md#upgrade-the-queue-schema-from-48-to-49).
 - Merged updates reach staging by themselves. Production gets them with the next [release by hand](../../deployment/m5-runtime/README.md#promote-to-production).
 
+## Split the five largest functions
+
+Tracked in [#1212](https://github.com/optidigi/insignia/issues/1212), which holds the sizes, order and done criteria. The owner deferred it until after the App Store review (21 December).
+
+The product editor, the Designer, the merchant config service, the placement canvas and the setup-copy dialog each keep most of their work in one function of 1,000 to 3,300 lines. They work and are tested, but every change there is slower and riskier. The Designer goes last, because it needs a new Shopify version.
+
+## Small points from the last test round
+
+Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes) and left until after the App Store review. None stops a merchant or shopper.
+
+**Admin**
+
+- A product cannot be taken off customization, and the browser's Back button leaves the product editor.
+- Publishing a product that is a draft in Shopify gives no warning in the editor. Only the product list shows its Shopify status.
+- After the product photo changes in Shopify, the notice has no button to choose a new one and doesn't say that the image must be measured again.
+- The buttons in the dialog that blocks publishing only return to the editor instead of opening the missing step, and the first problems show one at a time.
+- The publish wait on a new store states the time but not the reason.
+- At 390 px the Dutch editor shows "Actions" in English. Shopify's own file picker is also in English.
+- The production sheet of a product without variants has an empty variant cell.
+
+**Storefront**
+
+- Keyboard focus returns to the top of the page after a cart line is removed.
+
 ## Server refactor input (Insignia)
 
 The owner plans a server-wide refactor of app and database naming after the App Store review. Fold these leftovers into it; each needs a restart.
