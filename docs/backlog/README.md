@@ -42,7 +42,6 @@ Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-
 - **Review customized items** also shows when nothing needs a review. The cart image shows the product without the artwork.
 - The unsupported-country message has only a Close button, and the browser's Back button leaves the page instead of closing Designer.
 - Keyboard focus returns to the top of the page after a cart line is removed.
-- The browser test "a refused Add to cart gives the keyboard back to the button" failed once in CI ([run](https://github.com/optidigi/insignia/actions/runs/50841205820/job/156914521388), 21 December, Chromium) and could not be made to fail locally. If it fails again, find out whether a buyer can lose the keyboard focus there. `changeStep` and the `footerPressed` effect in `frontend/designer/src/designer.tsx` both move it.
 
 ## Restore exclusions and a returned shop
 
