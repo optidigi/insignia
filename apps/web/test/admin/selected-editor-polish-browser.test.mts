@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { MerchantDraftSchema } from '@insignia/contracts';
 import { required } from './support/fixtures.mts';
 import {
+  catalog,
   draft,
   editName,
   fixture,
@@ -222,6 +223,56 @@ test('the Add method dialog shows its whole footer in every admin language', { t
           `${locale} at ${width}px: a control ends at ${box.x + box.width}, the dialog at ${surface.x + surface.width}`,
         );
       }
+    }
+  }
+});
+
+// Same round: in a method row the price coverage was drawn over the method name and "Edit prices".
+test('a priced method row does not overlap its own texts in any admin language', { timeout: 60000 }, async (t) => {
+  const initialDraft = structuredClone(draft);
+  const method = required(required(initialDraft.selectedSetup).product.methods[0]);
+  method.pricing = 'product';
+  method.amount = '';
+  const f = await fixture(t, { initialDraft });
+  await routeMethodLibrary(f.page, [
+    {
+      ...required(catalog.methods[0]),
+      configuration: { ...required(catalog.methods[0]).configuration, pricing: 'product', amount: '' },
+    },
+  ]);
+  for (const locale of ['en', 'nl', 'de', 'fr', 'es', 'it']) {
+    await f.page.setViewportSize({ width: 1280, height: 800 });
+    await f.open(locale);
+    await f.page.locator('[data-placement-methods] .placement-section-label s-button').click();
+    const row = f.page.locator('s-modal .pm-manager__method.is-product-method.is-enabled');
+    await row.locator('.pm-manager__coverage').waitFor();
+    for (const width of [1280, 390]) {
+      await f.page.setViewportSize({ width, height: 800 });
+      const overlaps = await row.evaluate((element) => {
+        const boxes = ['.pm-manager__choice', '.pm-manager__coverage', '.pm-manager__price-action'].map((selector) => {
+          const cell = element.querySelector(selector) as Element;
+          // The text can run out of its cell. The checkbox draws its label itself, so only its cell can be measured.
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const text = range.getBoundingClientRect();
+          return { selector, box: text.width ? text : cell.getBoundingClientRect() };
+        });
+        const outer = element.getBoundingClientRect();
+        return boxes.flatMap(({ selector, box }, index) => [
+          ...(box.width && box.left >= outer.left && box.right <= outer.right ? [] : [`${selector} leaves the row`]),
+          ...boxes
+            .slice(index + 1)
+            .filter(
+              (other) =>
+                box.left < other.box.right &&
+                other.box.left < box.right &&
+                box.top < other.box.bottom &&
+                other.box.top < box.bottom,
+            )
+            .map((other) => `${selector} over ${other.selector}`),
+        ]);
+      });
+      assert.deepEqual(overlaps, [], `${locale} at ${width}px`);
     }
   }
 });
