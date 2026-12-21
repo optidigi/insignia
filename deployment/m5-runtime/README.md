@@ -577,18 +577,18 @@ The digests to release are then in the check's own `images` and `verifier manife
 
 ### Activate a production Shopify version
 
-The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing an approved candidate in Shopify, switch the profile and EUR record together in one infra commit. Production Staging 14 (v14) is Active. A Shopify rollback restores v12 with its matching profile and EUR record. There is no production v13. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [Production v12 activation](../../docs/history/delivery-2026-12-19.md#production-staging-12-activation) · [v14 candidate](../../docs/history/delivery-2026-12-21.md#staging-14-and-production-staging-14-inactive-candidates) · [v14 activation](../../docs/history/delivery-2026-12-21.md#production-release-and-v14-activation)
+The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. EUR admission compares its record with the runtime profile, and the verifier compares each store's Functions with that profile. After releasing an approved candidate in Shopify, switch the profile and EUR record together in one infra commit. Production Staging 14 (v14) is Active. Staging 15 (v15) is inactive; after its activation, Shopify rollback restores v14 with its matching profile and EUR record. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [v14 activation](../../docs/history/delivery-2026-12-21.md#production-release-and-v14-activation) · [v15 candidate](../../docs/history/delivery-2026-12-21.md#staging-15-and-production-staging-15-inactive-candidates)
 
-|  | Staging 12 (v14 rollback target) | Staging 14 (Active) |
+|  | Staging 14 (Active and v15 rollback target) | Staging 15 (inactive candidate) |
 | --- | --- | --- |
-| Shopify UTC observation | Released 19 December at 12:37:04–12 | Released 21 December at 03:34:02–11 |
-| Infra PR | [#83](https://github.com/Optidigi/infra/pull/83), merged as `fdaf97c6` | [#90](https://github.com/Optidigi/infra/pull/90), merged as `1b6cbe3b` |
-| Version | `1303231791105` | `1304594612225` |
-| Tag and profile | `prod-staging12-4b9fb6c7-20261219` | `prod-staging14-826bef01-20261221` |
-| EUR record SHA-256 | `87c7152b63f518ca5b2155577f8d8f2d381a3b3454458bcfccad7288a80f166f` | `e6be276947e7411eab14e799b896726d001caaee2441c6229ea0e15a1f295e16` ([new qualification](../../docs/history/delivery-2026-12-21.md#eur-qualification-of-the-split-line-functions)) |
-| `moduleHash` | `8df3c2c0…` | `decf4d7a…` |
-| Theme asset version | `01a28df2-1f80-7154-9688-1ea1fbba8c3c`, 22 assets (main `4b9fb6c7`) | `01a29673-5a31-7b08-becf-58039133d32c`, 22 assets (main `826bef01`) |
-| Functions | `959c9972` (API 2026-10), modules `85a11ead…` / `a3e0f5a9…` | `75db1b4c` (API 2026-10), modules `45533d90…` / `b4a9ec5e…` |
+| Shopify UTC observation | Released 21 December at 03:34:02–11 | Inactive readback 21 December at 18:05:55 |
+| Infra PR | [#90](https://github.com/Optidigi/infra/pull/90), merged as `1b6cbe3b` | Pending |
+| Version | `1304594612225` | `1305681100801` |
+| Tag and profile | `prod-staging14-826bef01-20261221` | `prod-staging15-6528984c-20261221` |
+| EUR record SHA-256 | `e6be276947e7411eab14e799b896726d001caaee2441c6229ea0e15a1f295e16` ([qualification](../../docs/history/delivery-2026-12-21.md#eur-qualification-of-the-split-line-functions)) | `61d6ffd609ff6b354e46274f6cacb56f96255566d818b7ca291086c4053df589` (rebind of the same qualification) |
+| `moduleHash` | `decf4d7a…` | `912c95ae…` |
+| Theme asset version | `01a29673-5a31-7b08-becf-58039133d32c`, 22 assets (main `826bef01`) | `01a299c7-fb0c-7b10-9719-bd0208dae0d7`, 22 assets (main `6528984c`) |
+| Functions | `75db1b4c` (API 2026-10), modules `45533d90…` / `b4a9ec5e…` | Same as Staging 14 |
 
 Never release `1248762724353` or the [NEVER_RELEASE versions](../../docs/delivery/operating-model.md#effective-resource-scope).
 
@@ -632,8 +632,9 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 
 **Rollback:**
 - Only EUR fails: set `INSIGNIA_EUR_NL_QUALIFICATION=` (blank) in infra and keep the new profile. EUR buyers get the refusal; USD keeps selling.
-- For a Shopify rollback from v14, restore Shopify v12 `1303231791105` with `shopify app release --config shopify.app.prod.toml --version prod-staging12-4b9fb6c7-20261219 --allow-updates`. If the settings switch has landed, restore the v12 profile and exact v12 EUR record in the same infra commit, preserving current image pins. Verify profile `prod-staging12-4b9fb6c7-20261219` and the full v12 EUR SHA-256 above. Never use v11 to roll back v14. The activation decision covers this rollback. Expect a short signing pause.
-- Server images older than the binding of the running profile cannot start with it. To roll the server back past the v14 binding, first put Shopify, the profile and the EUR record back on v12.
+- For a Shopify rollback from v15, restore Shopify v14 `1304594612225` with `shopify app release --config shopify.app.prod.toml --version prod-staging14-826bef01-20261221 --allow-updates`. If the settings switch has landed, restore the v14 profile and exact v14 EUR record in the same infra commit, preserving current image pins. Verify profile `prod-staging14-826bef01-20261221` and the full v14 EUR SHA-256 above. Never use v12 to roll back v15. The activation decision covers this rollback. Expect a short signing pause.
+- Server images older than the binding of the running profile cannot start with it. To roll the server back past the v15 binding, first put Shopify, the profile and the EUR record back on v14.
+- Until v15 is activated, a rollback from v14 restores v12 `1303231791105` the same way (tag and profile `prod-staging12-4b9fb6c7-20261219`, EUR SHA-256 in [Deployed identities](../../docs/delivery/state.md#deployed-identities)). Images with the v15 binding no longer list the v12 profile, so first roll the server back to an image from before it.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.
 - Read the rollback back: the previous version is the sole Active version, the version count is unchanged, and web, worker and verifier run the restored profile. Verify the EUR record digest, a fresh release record for that version and its Function modules, and service health.
 
