@@ -820,12 +820,46 @@ test('cart page marks each customized line and offers review above checkout, not
   await page.locator('cart-items .insignia-cart-line-marker', { hasText: 'needs review' }).waitFor();
   assert.deepEqual(await markers.allTextContents(), ['Customized · needs review']);
 
-  // Without customized lines no marker or review entry remains.
+  // Its review entry stays reachable in a theme that keeps the checkout column in a stacking context of its own and
+  // draws a later section (Horizon: "You may also like") over the bottom of the window.
+  await page.locator('.insignia-cart-review[data-needs-review]').waitFor();
+  await page.addStyleTag({
+    content:
+      '.cart__footer { position: sticky; top: 0; } footer { position: relative; height: 200vh; background: white; }',
+  });
+  await trigger.click({ trial: true, timeout: 5_000 });
+
+  // Horizon re-renders by reusing the first remaining child with the same tag name. The entry must not be taken for
+  // the theme's own checkout group: it would become the Check out button, and disappear with the last designed line.
+  await page.evaluate(() => {
+    const footer = document.querySelector('.cart__footer');
+    if (!footer) throw new Error('missing cart footer');
+    const next = footer.cloneNode() as HTMLElement;
+    next.innerHTML =
+      '<div class="cart__ctas" id="page-ctas"><button type="submit" name="checkout" id="checkout" form="cart">' +
+      'Check out</button></div>';
+    for (const child of [...next.children]) {
+      const match = [...footer.children].find((element) => element.tagName === child.tagName);
+      if (!match) footer.append(child);
+      else {
+        for (const { name } of [...match.attributes]) match.removeAttribute(name);
+        for (const { name, value } of [...child.attributes]) match.setAttribute(name, value);
+        match.replaceChildren(...child.childNodes);
+        footer.prepend(match);
+        while (match.nextSibling) match.nextSibling.remove();
+      }
+    }
+  });
+  await trigger.waitFor({ timeout: 5_000 });
+  assert.equal(await page.locator('#page-ctas > #checkout').count(), 1);
+
+  // Without customized lines no marker or review entry remains, and checkout does.
   items = [plain, other];
   await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
   await trigger.waitFor({ state: 'detached' });
   assert.equal(await page.locator('.insignia-cart-line-marker').count(), 0);
   assert.equal(await page.locator('.insignia-cart-review').count(), 0);
+  assert.equal(await page.locator('#checkout').isVisible(), true);
 });
 
 test('a leftover cart quote without designed lines is cleared unless this tab has an unresolved Insignia write', async (t) => {

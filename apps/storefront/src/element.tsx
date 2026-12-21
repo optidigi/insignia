@@ -915,6 +915,31 @@ export class InsigniaCartRepair extends HTMLElement {
     const anchor = group && !['FORM', 'BODY'].includes(group.tagName) ? group : checkout;
     if (anchor) anchor.before(notice);
     else this.replaceChildren(notice);
+    this.styleNotice(notice);
+  }
+  /**
+   * Only a changed cart needs a prominent box; otherwise the entry stays inline. The box floats over the page only
+   * at this embed. Above checkout it stays in the page: a theme may give that column a stacking context of its own,
+   * and later sections would then cover a floating box.
+   */
+  private styleNotice(notice: HTMLElement) {
+    const needsReview = notice.hasAttribute('data-needs-review');
+    const floating = needsReview && notice.parentElement === this;
+    Object.assign(notice.style, {
+      position: floating ? 'fixed' : '',
+      insetInline: floating ? '1rem' : '',
+      bottom: floating ? '1rem' : '',
+      zIndex: floating ? '20' : '',
+      maxWidth: floating ? '32rem' : '',
+      marginInline: floating ? 'auto' : '',
+      boxShadow: floating ? '0 0.5rem 1.5rem rgb(0 0 0 / 0.2)' : '',
+      marginBlockEnd: floating ? '' : '1rem',
+      padding: needsReview ? '1rem' : '',
+      background: needsReview ? 'Canvas' : '',
+      color: needsReview ? 'CanvasText' : '',
+      border: needsReview ? '1px solid currentColor' : '',
+      borderRadius: needsReview ? '0.5rem' : '',
+    });
   }
   private clearNotice() {
     this.notice?.remove();
@@ -1004,8 +1029,11 @@ export class InsigniaCartRepair extends HTMLElement {
       buyer.setAttribute('repair', '');
     }
     if (!notice) {
-      notice = document.createElement('div');
+      // A tag name of its own: Horizon re-renders match children by tag name, and would turn a <div> placed next to its
+      // checkout group into that group, which clearNotice() then removes together with the Check out button.
+      notice = document.createElement('insignia-cart-review');
       notice.className = 'insignia-cart-review';
+      notice.style.display = 'block';
       notice.setAttribute('role', 'status');
       notice.append(document.createElement('p'));
       this.notice = notice;
@@ -1033,41 +1061,7 @@ export class InsigniaCartRepair extends HTMLElement {
       text.style.margin = '0 0 0.75rem';
     }
     notice.toggleAttribute('data-needs-review', needsReview);
-    // Only a changed cart needs a prominent prompt; otherwise keep the existing inline edit entry.
-    Object.assign(
-      notice.style,
-      needsReview
-        ? {
-            position: 'fixed',
-            insetInline: '1rem',
-            bottom: '1rem',
-            zIndex: '20',
-            maxWidth: '32rem',
-            marginInline: 'auto',
-            padding: '1rem',
-            background: 'Canvas',
-            color: 'CanvasText',
-            border: '1px solid currentColor',
-            borderRadius: '0.5rem',
-            boxShadow: '0 0.5rem 1.5rem rgb(0 0 0 / 0.2)',
-            marginBlockEnd: '',
-          }
-        : {
-            marginBlockEnd: '1rem',
-            position: '',
-            insetInline: '',
-            bottom: '',
-            zIndex: '',
-            maxWidth: '',
-            marginInline: '',
-            padding: '',
-            background: '',
-            color: '',
-            border: '',
-            borderRadius: '',
-            boxShadow: '',
-          },
-    );
+    this.styleNotice(notice);
     let renew = notice.querySelector<HTMLButtonElement>(':scope > button.insignia-cart-renew');
     if (renewable && !renew) {
       renew = document.createElement('button');
