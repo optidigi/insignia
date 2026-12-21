@@ -303,6 +303,18 @@ test('after a republish, Remove this customization is offered only while the car
     [{ cause: 'review-required', canStart: true, canRemoveGroup: false, canRemoveAll: true }],
     'a line removed elsewhere is never offered for removal',
   );
+  // Its quantity was changed in the theme's cart meanwhile: Retry still saves the edits made here.
+  options.cartGroups = [{ ...group, variants: group.variants.map((variant) => ({ ...variant, quantity: 9 })) }];
+  app.needsReview.length = 0;
+  await assert.rejects(
+    app.live.ports.review!.prepare({ ...app.request, operation: 'updated' }),
+    /Published configuration changed/,
+  );
+  assert.deepEqual(app.needsReview, [{ cause: 'product-changed', canRemoveGroup: true, canRemoveAll: true }]);
+  const saves = () => app.log.filter((entry) => entry === 'end designs').length;
+  const before = saves();
+  assert.equal(await app.live.carryDraft(options.config), true);
+  assert.equal(saves(), before + 1);
 });
 
 test('Add on a current prepared quote never reports "Preparing quote"; a failed pre-acceptance read still does', async () => {

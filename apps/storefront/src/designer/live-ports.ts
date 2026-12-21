@@ -300,13 +300,13 @@ export function createLiveDesignerPorts(input: {
       // The current revision maps the design; an unchanged revision maps it identically after refresh.
       const group: DesiredGroup = currentGroup;
       const needsCartReview = request.operation === 'updated' && oldIndex < 0;
+      draftSaves.set(request.design.id, { group, original: previous });
+      reviewedId = request.design.id;
       let quoting:
         | Promise<{ labels: Map<string, string>; proposal: QuoteProposal; groups: DesiredGroup[] }>
         | undefined;
       if (!needsCartReview) {
         const groups = [...pendingGroups];
-        draftSaves.set(request.design.id, { group, original: previous });
-        reviewedId = request.design.id;
         // The proposal does not read the draft, so the two run concurrently. The draft only lets the buyer reopen
         // this design later, so a failed save never blocks the quote (#337). It leaves the reopen pointer as it was:
         // none, or an earlier save from this visit. The storefront has no logging channel to record it.
@@ -559,14 +559,14 @@ export function createLiveDesignerPorts(input: {
                   );
                 buildBuyerDesigner(latest, { locale: input.locale, storeName: input.storeName });
                 canStart = latest.ready;
-                canContinue = canStart && (!original || targetAvailable);
-                // Only with the same publication and cart line is the sold-out selection all there is to review. A cart
-                // line with no size left to switch to keeps the repair view, which offers its removal.
+                // An edited cart line with no size left to switch to keeps the view that offers its removal.
+                canContinue =
+                  canStart && (!original || (targetAvailable && latest.variants.some((variant) => variant.available)));
+                // Only with the same publication and cart line is the sold-out selection all there is to review.
                 if (
-                  canStart &&
+                  canContinue &&
                   latest.revisionId === source.revisionId &&
                   latest.contentHash === source.contentHash &&
-                  (!original || (targetAvailable && latest.variants.some((variant) => variant.available))) &&
                   hasSoldOutVariant(review.group, latest)
                 )
                   soldOut = latest;
@@ -840,6 +840,14 @@ export function createLiveDesignerPorts(input: {
     input.onApplied?.(reviewed.accepted?.desired ?? []);
     window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   }
+  async function discardDrafts() {
+    autosave.cancel();
+    for (const [id, saved] of draftSaves) {
+      await custody.forget(id, saved.group);
+      if (saved.original) await custody.forget(id, saved.original);
+    }
+    draftSaves.clear();
+  }
   return {
     ports,
     observe,
@@ -872,23 +880,25 @@ export function createLiveDesignerPorts(input: {
     },
     /**
      * Saves the reviewed design for the product's changed publication, so it can be reopened there: the server refuses
-     * a draft of an older one, and checks here that every choice is still offered. Refused, the last save stays.
+     * a draft of an older one, and checks here that every choice is still offered. False when it cannot be used there: it is
+     * discarded, never an older save of it offered instead. Any other failure rejects, and the open Designer keeps it.
      */
     async carryDraft(latest: BuyerConfig) {
       autosave.cancel();
       const reviewed = reviewedId === undefined ? undefined : draftSaves.get(reviewedId);
-      if (reviewedId === undefined || reviewed?.group.productId !== latest.productId) return;
+      if (reviewedId === undefined || !reviewed) throw new Error('No reviewed design to continue');
       const group = { ...reviewed.group, configRevisionId: latest.revisionId, revisionContentHash: latest.contentHash };
-      await custody.save(reviewedId, group, reviewed.original).catch(() => {});
-    },
-    async discardDrafts() {
-      autosave.cancel();
-      for (const [id, saved] of draftSaves) {
-        await custody.forget(id, saved.group);
-        if (saved.original) await custody.forget(id, saved.original);
+      try {
+        await custody.save(reviewedId, group, reviewed.original);
+        return true;
+      } catch (error) {
+        const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+        if (code !== 'REVIEW_REQUIRED' && code !== 'POSITION_INVALID' && code !== 'ARTWORK_EXPIRED') throw error;
+        await discardDrafts();
+        return false;
       }
-      draftSaves.clear();
     },
+    discardDrafts,
     prepareRemoval,
     confirmRemoval,
     selectionFor: (id: string) => reviewSelections.get(id),

@@ -732,10 +732,15 @@ export function createBuyerServices(input: {
       )
         return review();
       // A draft may have no sizes or colours yet (#366); quotes still require them.
-      validateCustomizationDraft(
-        { ...body.group, shopId: scope.shopId, version: 'm2-customization-group-v1' },
-        revision.config,
-      );
+      try {
+        validateCustomizationDraft(
+          { ...body.group, shopId: scope.shopId, version: 'm2-customization-group-v1' },
+          revision.config,
+        );
+      } catch {
+        // A choice this publication does not offer: the buyer reviews it, nothing failed here.
+        return review();
+      }
       await validatePositions(scope, [body.group]);
       const expiresAt = await privateUntil(scope, [body.group]);
       return store.saveDesign(scope, {

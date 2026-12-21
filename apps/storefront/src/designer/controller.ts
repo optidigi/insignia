@@ -73,6 +73,8 @@ export async function mountLiveDesigner(input: {
     reset = false,
     targetProduct = input.source.productId,
     signal = lifetime.signal,
+    /** Retry after a republish: whether the design was saved for this publication, or cannot be used there. */
+    carried?: boolean,
   ) {
     const generation = ++selectionGeneration;
     if (!current()) return;
@@ -194,7 +196,7 @@ export async function mountLiveDesigner(input: {
           initialArtworks: Awaited<ReturnType<typeof live.restoreArtwork>>;
         }
       | undefined;
-    let draftUnavailable = false;
+    let draftUnavailable = carried === false;
     if (!group && !reset && mapped) {
       // Reading it uses the buyer session, so it waits for the buyer to open the Designer.
       if (initiallyHidden && live.hasLatestDraft()) return;
@@ -213,8 +215,10 @@ export async function mountLiveDesigner(input: {
               resumeDraft: mapped.restore(draft.value, draft.id),
               initialArtworks: await live.restoreArtwork(draft.value, signal),
             };
-        } catch {
-          /* A draft that cannot be read now is not offered: the Designer starts clean. */
+        } catch (error) {
+          // A draft that cannot be read now is not offered and the Designer starts clean, but the design the buyer
+          // asked to keep is: the loader offers another try.
+          if (carried) throw error;
         }
     }
     /** The cart line changed natively under this Designer (#341, #397): the edit now replaces it as it is. */
@@ -274,9 +278,10 @@ export async function mountLiveDesigner(input: {
             }
             if (changed && canStart && targetAvailable) {
               // The open Designer belongs to the older publication: continue the saved design on the current one.
-              await live.carryDraft(latest);
+              const carried = await live.carryDraft(latest);
+              if (!current() || active !== record) return;
               if (!group) newDesignSource = latest;
-              await retryInitialization((signal) => show(group, false, latest.productId, signal));
+              await retryInitialization((signal) => show(group, false, latest.productId, signal, carried));
               return;
             }
             repairState = {

@@ -216,6 +216,8 @@ export function createSelectedDesignCustody(input: {
         } catch (error) {
           known.delete(id);
           const sent = unacknowledged.get(id) ?? new Set<string>();
+          // The version last known is this tab's own too: a cancelled write may never have reached the server.
+          if (previousValue) sent.add(desiredGroupKey(previousValue));
           unacknowledged.set(id, sent.add(wanted));
           if (signal?.aborted) throw error;
           // Lost acknowledgement is recovered through the same owned UUID, never an unconditional rewrite.
