@@ -475,13 +475,20 @@ test('Free: a second product says which product holds Free, and choosing this on
   // Opening the confirmation changes nothing; cancelling keeps the refusal.
   await chooseForFree(f.page).click();
   await freeDialog(f.page)
-    .getByText('“Team hoodie” will stop accepting new customizations.', { exact: true })
+    .getByText(
+      'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+      { exact: true },
+    )
     .waitFor();
   await freeDialog(f.page).getByRole('button', { name: 'Cancel', exact: true }).click();
   await freeDialog(f.page).waitFor({ state: 'hidden' });
   assert.deepEqual(free.choices, []);
 
-  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', click);
+  await confirmChoice(
+    f.page,
+    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    click,
+  );
   await f.page.getByText(chosenText, { exact: true }).waitFor();
   assert.deepEqual(free.choices, ['999'], 'The choice expects the product the page read as holding Free');
   await f.page.getByText(freeTakenText, { exact: false }).waitFor({ state: 'detached' });
@@ -523,7 +530,11 @@ test('Free: a publish request refused for the Free product shows the same refusa
   await f.page.getByText(unnamedTakenText, { exact: false }).first().waitFor();
   assert.equal(await f.page.getByText('Your Insignia plan doesn’t include', { exact: false }).count(), 0);
   // Without a known holder, the confirmation says so generically; a store live before any choice expects none (null).
-  await confirmChoice(f.page, 'The product currently on Free will stop accepting new customizations.', click);
+  await confirmChoice(
+    f.page,
+    'Customers won’t be able to buy the product currently on Free until you choose it again or upgrade your plan.',
+    click,
+  );
   await f.page.getByText(chosenText, { exact: true }).waitFor();
   assert.deepEqual(chosen, [null]);
 });
@@ -558,11 +569,14 @@ test('Free: a fast double click on the confirmation sends one choice', { timeout
   const f = await fixture(t, onFree);
   const free = await freeSlotTaken(f, () => ({ status: 200 }));
   await refusedOnFree(f, 'Double click');
-  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', (button) =>
-    button.evaluate((element: HTMLElement) => {
-      element.click();
-      element.click();
-    }),
+  await confirmChoice(
+    f.page,
+    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    (button) =>
+      button.evaluate((element: HTMLElement) => {
+        element.click();
+        element.click();
+      }),
   );
   await f.page.getByText(chosenText, { exact: true }).waitFor();
   assert.deepEqual(free.choices, ['999']);
@@ -575,7 +589,11 @@ test('Free: staff without owner access are told only the store owner can choose'
     json: { error: 'Store owner access required', code: 'STORE_OWNER_REQUIRED' },
   }));
   await refusedOnFree(f, 'Staff member');
-  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', click);
+  await confirmChoice(
+    f.page,
+    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    click,
+  );
   await f.page.getByText('Only the store owner can choose the Free product.', { exact: true }).waitFor();
   assert.equal(await f.page.getByText('Could not select the Free product.', { exact: false }).count(), 0);
   assert.equal(await f.page.getByText(chosenText, { exact: true }).count(), 0);
@@ -587,7 +605,11 @@ test('Free: any other failure to choose says so and keeps the refusal', { timeou
   const f = await fixture(t, onFree);
   await freeSlotTaken(f, () => ({ status: 403, json: { error: 'Current Free plan and store owner access required' } }));
   await refusedOnFree(f, 'Plan changed');
-  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', click);
+  await confirmChoice(
+    f.page,
+    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    click,
+  );
   await f.page
     .getByText('Could not select the Free product. Check the current plan and try again.', { exact: true })
     .waitFor();
@@ -623,7 +645,11 @@ test('Free: when another product was chosen meanwhile, nothing changes; the next
     return present();
   });
   assert.equal(watching, true, 'The watcher sees the refusal and its action');
-  await confirmChoice(f.page, '“Team hoodie” will stop accepting new customizations.', click);
+  await confirmChoice(
+    f.page,
+    'Customers won’t be able to buy “Team hoodie” until you choose it for Free again or upgrade your plan.',
+    click,
+  );
   await f.page
     .getByText(
       'Another product was chosen for Free in the meantime, so nothing was changed. Check the current choice, then try again.',
@@ -636,7 +662,11 @@ test('Free: when another product was chosen meanwhile, nothing changes; the next
   // The refusal stays and is read again: it now names Cap, and the next choice expects 888.
   await f.page.getByText(takenText('Cap'), { exact: false }).first().waitFor();
   assert.equal(await f.page.evaluate(() => window.freeRefusalLeft), false, 'No flicker while Billing is read again');
-  await confirmChoice(f.page, '“Cap” will stop accepting new customizations.', click);
+  await confirmChoice(
+    f.page,
+    'Customers won’t be able to buy “Cap” until you choose it for Free again or upgrade your plan.',
+    click,
+  );
   await f.page.getByText(chosenText, { exact: true }).waitFor();
   assert.deepEqual(free.choices, ['999', '888']);
   assert.equal(f.mutations.filter((mutation) => JSON.parse(mutation.body).action === 'publish').length, 0);

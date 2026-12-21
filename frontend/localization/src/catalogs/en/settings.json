@@ -34,7 +34,7 @@
     },
     "steps": {
       "customizeProduct": "In the preview, customize the product and add a design to the cart.",
-      "reviewCart": "Open “Review customized cart” and check that the saved design can be edited."
+      "reviewCart": "Open “Review customized items” and check that the saved design can be edited."
     },
     "announcements": {
       "published": "Published customizations checked. Open the theme preview to test this product.",
@@ -62,7 +62,7 @@
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "Current access lasts until Shopify’s current trial or billing period ends.",
     "changePending": "Change pending",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "A subscription change is pending in Shopify. Your current access continues to follow the confirmed subscription.",
-    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "New customizations and product publication are unavailable. Existing orders and retained artwork remain accessible to authorized accounts within their retention limits.",
+    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Without a confirmed active plan, customers can’t buy your published products and you can’t publish products. Existing orders and retained artwork remain accessible to authorized accounts within their retention limits.",
     "billingManagementIsUnavailableContactSupport": "Billing management is unavailable. Contact support.",
     "trialActive": "Trial active",
     "subscriptionActive": "Subscription active",
@@ -78,7 +78,7 @@
     "developmentTerms": "Development test terms",
     "afterTrial": "Price after trial",
     "subscriptionRate": "Subscription rate",
-    "chooseSubscription": "Choose a subscription in Shopify to publish products and accept new customizations.",
+    "chooseSubscription": "Choose a subscription in Shopify to publish and sell customizable products.",
     "priceUnverified": "Current subscription price could not be verified.",
     "statusUnverified": "Billing status could not be verified",
     "needsAttention": "Subscription needs attention",

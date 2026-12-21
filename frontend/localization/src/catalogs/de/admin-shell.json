@@ -139,6 +139,10 @@
   "errors": {
     "shopifyBusy": "Shopify ist gerade ausgelastet, daher wurde nichts geändert. Warten Sie einige Sekunden und versuchen Sie es erneut."
   },
+  "unsupportedCurrency": {
+    "heading": "Die Währung Ihres Shops wird nicht unterstützt",
+    "body": "Insignia funktioniert nur in Shops, die US-Dollar (USD) oder Euro (EUR) verwenden. Ihr Shop verwendet {{currency}}. Deshalb können Sie mit Insignia keine Produkte einrichten oder verkaufen."
+  },
   "help": {
     "heading": "Hilfe",
     "contactSupport": "Support kontaktieren",

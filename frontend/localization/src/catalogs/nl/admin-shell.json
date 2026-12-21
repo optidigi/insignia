@@ -139,6 +139,10 @@
   "errors": {
     "shopifyBusy": "Shopify is op dit moment druk, dus er is niets gewijzigd. Wacht een paar seconden en probeer het opnieuw."
   },
+  "unsupportedCurrency": {
+    "heading": "De valuta van je winkel wordt niet ondersteund",
+    "body": "Insignia werkt alleen in winkels die Amerikaanse dollars (USD) of euro’s (EUR) gebruiken. Je winkel gebruikt {{currency}}, dus je kunt met Insignia geen producten instellen of verkopen."
+  },
   "help": {
     "heading": "Hulp",
     "contactSupport": "Contact opnemen met support",

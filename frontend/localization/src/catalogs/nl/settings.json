@@ -34,7 +34,7 @@
     },
     "steps": {
       "customizeProduct": "Personaliseer het product in het voorbeeld en voeg een ontwerp toe aan de winkelwagen.",
-      "reviewCart": "Open ‘Gepersonaliseerde winkelwagen bekijken’ en controleer of je het opgeslagen ontwerp kunt bewerken."
+      "reviewCart": "Open ‘Gepersonaliseerde artikelen controleren’ en controleer of je het opgeslagen ontwerp kunt bewerken."
     },
     "announcements": {
       "published": "Gepubliceerde personalisaties gecontroleerd. Open het thema-voorbeeld om dit product te testen.",
@@ -62,7 +62,7 @@
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "Je huidige toegang blijft geldig totdat de huidige Shopify-proefperiode of factureringsperiode eindigt.",
     "changePending": "Wijziging in behandeling",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Een abonnementswijziging staat in Shopify in behandeling. Je huidige toegang blijft gebaseerd op het bevestigde abonnement.",
-    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Nieuwe personalisaties en productpublicatie zijn niet beschikbaar. Bestaande bestellingen en bewaarde ontwerpbestanden blijven binnen hun bewaartermijnen toegankelijk voor accounts met de juiste machtigingen.",
+    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Zonder bevestigd actief abonnement kunnen klanten je gepubliceerde producten niet kopen en kun jij geen producten publiceren. Bestaande bestellingen en bewaarde ontwerpbestanden blijven binnen hun bewaartermijnen toegankelijk voor accounts met de juiste machtigingen.",
     "billingManagementIsUnavailableContactSupport": "Facturering beheren is niet beschikbaar. Neem contact op met de ondersteuning.",
     "trialActive": "Proefperiode actief",
     "subscriptionActive": "Abonnement actief",
@@ -78,7 +78,7 @@
     "developmentTerms": "Testvoorwaarden voor ontwikkeling",
     "afterTrial": "Prijs na de proefperiode",
     "subscriptionRate": "Abonnementstarief",
-    "chooseSubscription": "Kies een abonnement in Shopify om producten te publiceren en nieuwe personalisaties te accepteren.",
+    "chooseSubscription": "Kies een abonnement in Shopify om personaliseerbare producten te publiceren en te verkopen.",
     "priceUnverified": "De huidige abonnementsprijs kon niet worden gecontroleerd.",
     "statusUnverified": "De factureringsstatus kon niet worden gecontroleerd",
     "needsAttention": "Abonnement vereist aandacht",

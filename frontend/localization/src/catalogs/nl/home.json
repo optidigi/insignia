@@ -181,7 +181,7 @@
     "planRestriction": {
       "choosePlan": "Kies een abonnement",
       "heading": "Controleer je abonnement",
-      "description": "Bekijk je facturering voordat je een nieuw product instelt.",
+      "description": "Zonder bevestigd actief abonnement kunnen klanten je gepubliceerde producten niet kopen en kun jij geen producten publiceren.",
       "action": "Facturering bekijken"
     },
     "storePreparing_one": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} producten publiceren.",

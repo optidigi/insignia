@@ -8,6 +8,8 @@ export type CatalogListInput = {
   limit: number;
   configuration?: ProductConfigurationFilter;
 };
+/** `shopCurrency` comes with an unfiltered page only; Home reads it. */
+export type CatalogPage = { products: CatalogProduct[]; nextCursor: string | null; shopCurrency?: string };
 export class CatalogQueryError extends Error {
   readonly status: 422 | 503;
   constructor(status: 422 | 503, message: string) {
@@ -26,8 +28,8 @@ const configState = (product: CatalogProduct) => product.configurationSummary?.s
 export async function filteredCatalogPage(
   scope: string,
   input: CatalogListInput,
-  read: (cursor: string | null, limit: number) => Promise<{ products: CatalogProduct[]; nextCursor: string | null }>,
-): Promise<{ products: CatalogProduct[]; nextCursor: string | null }> {
+  read: (cursor: string | null, limit: number) => Promise<CatalogPage>,
+): Promise<CatalogPage> {
   if (!input.configuration || input.configuration === 'all') return read(input.cursor, input.limit);
   const binding = createHash('sha256')
     .update(JSON.stringify([scope, input.query, input.configuration, input.limit]))

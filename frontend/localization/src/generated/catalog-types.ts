@@ -123,6 +123,8 @@ export interface AdminMessageTable {
   'admin-shell:unavailable.recoveryBody': object;
   'admin-shell:unavailable.recoveryHeading': object;
   'admin-shell:unavailable.return': object;
+  'admin-shell:unsupportedCurrency.body': { currency: string };
+  'admin-shell:unsupportedCurrency.heading': object;
   'artwork:preview.imageUnavailable': object;
   'artwork:preview.preparing': { imageDescription: string };
   'artwork:upload.accessDenied': object;
@@ -1100,6 +1102,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.realPublicationProgress': object;
   'editor:placementWorkflowPreview.realPublish': object;
   'editor:placementWorkflowPreview.realPublished': object;
+  'editor:placementWorkflowPreview.realPublishMarket': object;
+  'editor:placementWorkflowPreview.realPublishMarketEuro': object;
   'editor:placementWorkflowPreview.realPublishQuestion': object;
   'editor:placementWorkflowPreview.realReloadDraft': object;
   'editor:placementWorkflowPreview.realRemoveMethod': object;

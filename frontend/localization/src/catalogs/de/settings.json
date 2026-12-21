@@ -34,7 +34,7 @@
     },
     "steps": {
       "customizeProduct": "Passen Sie das Produkt in der Vorschau an und legen Sie eine Gestaltung in den Warenkorb.",
-      "reviewCart": "Öffnen Sie „Warenkorb mit Produktanpassungen prüfen“ und prüfen Sie, ob sich die gespeicherte Gestaltung bearbeiten lässt."
+      "reviewCart": "Öffnen Sie „Personalisierte Artikel prüfen“ und prüfen Sie, ob sich die gespeicherte Gestaltung bearbeiten lässt."
     },
     "announcements": {
       "published": "Veröffentlichte Produktanpassungen geprüft. Öffnen Sie die Theme-Vorschau, um dieses Produkt zu testen.",
@@ -62,7 +62,7 @@
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "Ihr aktueller Zugriff bleibt bis zum Ende der laufenden Testphase oder des Abrechnungszeitraums bei Shopify bestehen.",
     "changePending": "Änderung ausstehend",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Eine Änderung des Abonnements ist bei Shopify noch ausstehend. Ihr aktueller Zugriff richtet sich weiterhin nach dem bestätigten Abonnement.",
-    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Neue Produktanpassungen und Produktveröffentlichungen sind nicht verfügbar. Auf vorhandene Bestellungen und aufbewahrte Motive können berechtigte Konten innerhalb der jeweiligen Aufbewahrungsfristen weiterhin zugreifen.",
+    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Ohne bestätigten aktiven Tarif kann die Kundschaft Ihre veröffentlichten Produkte nicht kaufen, und Sie können keine Produkte veröffentlichen. Auf vorhandene Bestellungen und aufbewahrte Motive können berechtigte Konten innerhalb der jeweiligen Aufbewahrungsfristen weiterhin zugreifen.",
     "billingManagementIsUnavailableContactSupport": "Die Abrechnung kann nicht verwaltet werden. Wenden Sie sich an den Support.",
     "trialActive": "Testphase aktiv",
     "subscriptionActive": "Abonnement aktiv",
@@ -78,7 +78,7 @@
     "developmentTerms": "Entwicklungs-Testbedingungen",
     "afterTrial": "Preis nach der Testphase",
     "subscriptionRate": "Abonnementpreis",
-    "chooseSubscription": "Wählen Sie in Shopify ein Abonnement aus, um Produkte zu veröffentlichen und neue Produktanpassungen anzunehmen.",
+    "chooseSubscription": "Wählen Sie in Shopify ein Abonnement aus, um personalisierbare Produkte zu veröffentlichen und zu verkaufen.",
     "priceUnverified": "Der aktuelle Abonnementpreis konnte nicht bestätigt werden.",
     "statusUnverified": "Der Abrechnungsstatus konnte nicht bestätigt werden",
     "needsAttention": "Abonnement erfordert Aufmerksamkeit",

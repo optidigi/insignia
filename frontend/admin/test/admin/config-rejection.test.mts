@@ -277,7 +277,7 @@ test('a published product that is not the Free product is told why and what choo
   const { t } = createAdminTranslator('en');
   assert.equal(
     t(`${key}.freeProductNotChosen`),
-    'This product isn’t your Free product, so customers can’t order it with a customization. Choose it for Free to let customers customize it.',
+    'This product isn’t your Free product, so customers can’t buy it. To sell it, choose it for Free or upgrade your plan.',
   );
   assert.equal(t(`${key}.freeProductChosenLive`), 'This product is now your Free product. Customers can customize it.');
   for (const language of languages) {

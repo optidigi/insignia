@@ -8,6 +8,7 @@ import {
 import { calibratedDimensions } from '@insignia/visualizer/geometry';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
+import UnsupportedCurrencyNotice from '../components/UnsupportedCurrencyNotice';
 import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
@@ -25,6 +26,7 @@ import {
 } from '../shared/config-rejection';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
+import { unsupportedCatalogCurrency } from '../shared/shop-currency';
 import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import { LegacyVariantPhotoError } from './legacy-variant-photos';
@@ -99,6 +101,7 @@ function SelectedProductContainer({
   const [productRead, observeProduct] = useReducer(remoteReadReducer<true>, undefined, initialRemoteReadState<true>);
   const failed = productRead.phase !== 'loading' && productRead.phase !== 'ready';
   const [historicalReview, setHistoricalReview] = useState<'pricing' | 'appearance' | null>(null);
+  const [unsupportedCurrency, setUnsupportedCurrency] = useState<string | null>(null);
   const [remote, setRemote] = useState<Remote>('idle');
   /** The banner that explains a refused save or publish; the merchant may be looking at the canvas, far below it. */
   const refusalNotice = useRef<HTMLDivElement>(null);
@@ -340,6 +343,7 @@ function SelectedProductContainer({
     client.current?.dispose();
     observeProduct({ type: 'read-started', request: version });
     setHistoricalReview(null);
+    setUnsupportedCurrency(null);
     setContinued('no');
     let ownedMedia: Media | null = null;
     try {
@@ -372,10 +376,15 @@ function SelectedProductContainer({
       if (version !== requestVersion.current) return;
       const prefs = observed.current;
       if (!prefs) throw new Error('Product authority unavailable');
-      const catalogue = MethodCatalogViewSchema.parse(await authenticatedJson('/api/admin/methods?view=catalog'));
+      const catalogueAnswer = await authenticatedJson<unknown>('/api/admin/methods?view=catalog');
       if (version !== requestVersion.current) return;
-      if (!catalogue.currency || !['USD', 'EUR'].includes(catalogue.currency))
-        throw new Error('Shop currency unavailable');
+      const unsupported = unsupportedCatalogCurrency(catalogueAnswer);
+      if (unsupported) {
+        setUnsupportedCurrency(unsupported);
+        throw new Error('Shop currency unsupported');
+      }
+      const catalogue = MethodCatalogViewSchema.parse(catalogueAnswer);
+      if (!catalogue.currency) throw new Error('Shop currency unavailable');
       if (catalogue.shop !== prefs.shop || catalogue.authority !== prefs.authority)
         throw new Error('Product authority changed while loading');
       if (value.config?.currentShopCurrency && value.config.currentShopCurrency !== catalogue.currency)
@@ -865,6 +874,12 @@ function SelectedProductContainer({
         }
       : null;
   if (productRead.phase === 'missing' && !initial) return <AdminNotFound t={t} />;
+  if (failed && !initial && unsupportedCurrency)
+    return (
+      <s-page heading={t('admin-shell:routes.customizeProduct')}>
+        <UnsupportedCurrencyNotice currency={unsupportedCurrency} />
+      </s-page>
+    );
   if (failed && !initial)
     return (
       <s-page heading={t('editor:placementWorkflowPreview.productCouldNotBeLoaded')}>
