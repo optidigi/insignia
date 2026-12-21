@@ -3,15 +3,17 @@
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases. Earlier rounds are in the [review evidence through 16 December](../history/shopify-review-through-2026-12-16.md).
 
 **Left to do:**
-1. **Owner:** paste the private v7 instructions into Shopify ([instructions](#private-reviewer-instructions)).
-2. **Owner:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
-3. **Owner:** in the Partner and Dev Dashboard, check that the protected customer data request (a draft on 20 December) goes in with the submission, that the emergency contact is right, and that the listing still fits the app ([self-review](../history/shopify-self-review-2026-12-21.md)).
-4. **Owner:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
+1. **Owner, first:** complete the protected customer data request in the Dev Dashboard (a draft on 20 December). Shopify doesn't take it while the app is in review.
+2. **Owner:** paste the private v8 instructions into Shopify ([instructions](#private-reviewer-instructions)).
+3. **Owner:** in the Partner Dashboard, check the emergency contact and the listing. The listing should say that the store currency must be USD or EUR, and that customers in the store's primary Market can buy customized products. If an old approval for `read_all_orders` is still there, give it back.
+4. **Owner:** verify reviewer-equivalent login and walk through Admin and storefront from an independent session.
+5. **Owner:** review the evidence and resubmit in the Partner Dashboard ([release record](#release-record)).
 
 ## 9 December review feedback
 
 Shopify reported the behavior below. The Market switch ([#835](https://github.com/Optidigi/insignia/pull/835)) and Browse files ([#834](https://github.com/Optidigi/insignia/pull/834)) fixes are active on staging and production. Evidence for the current submission:
 
+- [Last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), 21 December: new testers and a second self-review on production v14, with every finding fixed and released.
 - [Final test round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), 21 December: new testers on production, and the v7 instructions followed on a fresh install.
 - [Production checks on v14](../history/delivery-2026-12-21.md#production-checks-on-v14), 21 December: the Active Shopify version.
 - [Self-review against Shopify's requirements](../history/shopify-self-review-2026-12-21.md), 21 December.
@@ -126,7 +128,8 @@ On 20 December the instructions were followed completely on production v12 ([reh
 including the storefront password in a private window, and corrected where they were unclear. On
 21 December they were updated for v14 and followed again ([checks](../history/delivery-2026-12-21.md#production-checks-on-v14)).
 The [final round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes) followed them once more and reworded one step.
-The result is the private v7 text, outside Git. The owner still needs to paste it into Shopify and
+The [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission) followed them again on a new store and added
+where the buyer sees the price. The result is the private v8 text, outside Git. The owner still needs to paste it into Shopify and
 resubmit. Opening the Shopify admin with a reviewer's own login remains unverified; the November
 rehearsal did that with the instructions saved in Shopify at that time.
 

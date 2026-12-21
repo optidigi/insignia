@@ -28,6 +28,19 @@ G1 was fixed the same day ([#1201](https://github.com/optidigi/insignia/pull/120
 | G4 | [Theme app extension JS size](https://shopify.dev/docs/apps/build/online-store/theme-app-extensions/configuration) | Nice to have | Shopify suggests (does not enforce) at most 10 KB compressed JS referenced by the block schema. No size record was found. The Lighthouse impact is measured and within limits. | Record the compressed bootstrap size in the next release record. |
 | G5 | Accessibility ([BFS 4.1.1](https://shopify.dev/docs/apps/launch/built-for-shopify/requirements), badge only) | Nice to have | Orca run fixed; NVDA, JAWS and VoiceOver unverified (`docs/delivery/state.md`, Unverified). Not an App Store requirement. | None before resubmission. |
 
+## Recheck later that day
+
+A second reviewer, who had not seen this document's conclusions, checked production v14 (server `ff9654f7`) against about 65 requirements from 14:10 UTC. Result: ready to submit once the owner steps are done. It corrects the text here as follows; the gap table and matrix stay as they were written.
+
+- **G1 is closed.** The matrix row "Only necessary scopes" is met since v14. Rows that cite production v12 hold for v14 too.
+- **Missing row, met:** network access for the theme and Functions is declared (`shopify.app.prod.toml:48-51`).
+- **Library:** Shopify's ID token advisories of 11 and 17 December are covered by `@shopify/shopify-api` 15.1.5, live since [#1207](https://github.com/optidigi/insignia/pull/1207).
+- **Data erasure:** the row "Act within 30 days" had exceptions. A customer data request, a delivery after the uninstall or a customer erasure that names orders could keep a shop's data for ever. Fixed in [#1215](https://github.com/optidigi/insignia/pull/1215) and [#1216](https://github.com/optidigi/insignia/pull/1216).
+- **Limits for merchants:** the admin didn't say that the store currency must be USD or EUR and that only the primary Market can buy. Fixed in [#1214](https://github.com/optidigi/insignia/pull/1214). The listing should say both.
+- **1.1.9:** the reviewer instructions didn't say where the buyer sees the price. Added in v8.
+- **Order for the owner:** Shopify doesn't take a protected customer data request while the app is in review, so complete it before submitting.
+- **Coming up:** Shopify's new IDs are no longer in order from 18 January 2027. No code depends on that order.
+
 ## Matrix
 
 ### Policy and billing
