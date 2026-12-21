@@ -42,10 +42,9 @@ const targetModules = (transform: string, validation: string) => ({
     export: 'cart_validations_generate_run',
   },
 });
-/** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
- * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one is Function API 2026-10 with serde
- * 1.0.230 and serde_json 1.0.157, merged as 959c9972 (#975). */
-export const CURRENT_FUNCTION_BUILD = {
+/** The Function build every listed release runs: Function API 2026-10 with serde 1.0.230 and serde_json 1.0.157,
+ * merged as 959c9972 (#975). */
+const apiVersion202610Functions = {
   sourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
@@ -58,19 +57,35 @@ export const CURRENT_FUNCTION_BUILD = {
     wasmSha256: '909fb140331f9f83977a5237e490dce99d2f636298d86d0f6ee43a615cfffe4c',
   },
 };
+/** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
+ * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one accepts a split signed cart line
+ * (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md) with the same API version and input queries.
+ * No app version runs it yet, so, as in #975, it has no `sourceCommit` or `targetModules`: the first release that
+ * ships it adds a `functionBuilds` entry with both. */
+export const CURRENT_FUNCTION_BUILD = {
+  apiVersion: '2026-10' as const,
+  transform: {
+    inputQuerySha256: apiVersion202610Functions.transform.inputQuerySha256,
+    wasmSha256: 'f9069a887be2b3cbb028de72661cac43a83618d17e6ee37f1468f3f61fd8b9f4',
+  },
+  validation: {
+    inputQuerySha256: apiVersion202610Functions.validation.inputQuerySha256,
+    wasmSha256: 'aa62c30bdf85f17577c66677894e3caf67b315e668792881c298a9f6b3812afc',
+  },
+};
 /** Every reviewed Function build the profiles run. Shopify gives each app its own modules for the same Wasm. */
 const functionBuilds = [
   {
     app: SHOPIFY_APPS.production,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...apiVersion202610Functions,
       targetModules: targetModules('85a11ead-63e0-44c4-894d-f8e78ad4caa1', 'a3e0f5a9-ed37-4376-a448-092e3a73b470'),
     },
   },
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...apiVersion202610Functions,
       targetModules: targetModules('7c638c18-43a5-4a72-9003-711d87051540', '43d2101a-8a26-452e-a061-b7c9bd5b11c9'),
     },
   },

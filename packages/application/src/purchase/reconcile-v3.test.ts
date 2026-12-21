@@ -202,6 +202,8 @@ async function fixture() {
   };
   return { order, offer, ports, issued, orderLine, pair };
 }
+/** The order line Shopify adds when a discount splits a signed cart line. */
+const split = 'gid://shopify/LineItem/11';
 const run = async (ports: Awaited<ReturnType<typeof fixture>>['ports']) =>
   (await reconcilePurchase(
     { shopId: 'shop', installationGeneration: '1', orderId: 'gid://shopify/Order/9' },
@@ -278,10 +280,91 @@ describe('cart-line v3 purchase reconciliation', () => {
       },
     ],
     [
-      'duplicate carrier',
-      'INVALID_AUTHORIZATION_SIGNATURE',
+      'a different carrier on a split line index',
+      'ORDER_LINE_MISMATCH',
+      ({ order, issued, orderLine }) => {
+        const bytes = Buffer.from(must(issued.carriers[0]), 'base64url');
+        bytes[200] = must(bytes[200]) ^ 1;
+        order.lines = [orderLine(0, 1), { ...orderLine(0, 2, bytes.toString('base64url')), lineId: split }];
+      },
+    ],
+    [
+      'a split part on another variant',
+      'ORDER_LINE_MISMATCH',
       ({ order, orderLine }) => {
-        order.lines = [orderLine(0, 1), { ...orderLine(0, 2), lineId: 'gid://shopify/LineItem/9' }];
+        order.lines = [
+          orderLine(0, 1),
+          { ...orderLine(0, 2), lineId: split, variantId: 'gid://shopify/ProductVariant/9' },
+        ];
+      },
+    ],
+    [
+      'a split part with the reference of another line',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        const part = orderLine(0, 2);
+        order.lines = [
+          orderLine(0, 1),
+          {
+            ...part,
+            lineId: split,
+            attributes: part.attributes.map((a) =>
+              a.key === REF_ATTRIBUTE ? { ...a, value: lineRefV3(setId.replaceAll('-', ''), 1) } : a,
+            ),
+          },
+        ];
+      },
+    ],
+    [
+      'a split part with two references',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        const part = orderLine(0, 2);
+        order.lines = [
+          orderLine(0, 1),
+          { ...part, lineId: split, attributes: [must(part.attributes[0]), ...part.attributes] },
+        ];
+      },
+    ],
+    [
+      'a split part of the same variant on another product',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        order.lines = [orderLine(0, 1), { ...orderLine(0, 2), lineId: split, productId: 'gid://shopify/Product/99' }];
+      },
+    ],
+    [
+      'split parts over 32 customized order lines',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        order.lines = Array.from({ length: 33 }, (_, i) => ({
+          ...orderLine(0, 1),
+          lineId: `gid://shopify/LineItem/${100 + i}`,
+        }));
+      },
+    ],
+    [
+      'a split part below the signed unit',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        order.lines = [orderLine(0, 1), { ...orderLine(0, 2), lineId: split, originalUnitPriceMinor: '0' }];
+      },
+    ],
+    [
+      'a split part with a selling plan',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        order.lines = [
+          orderLine(0, 1),
+          { ...orderLine(0, 2), lineId: split, sellingPlanId: 'gid://shopify/SellingPlan/1' },
+        ];
+      },
+    ],
+    [
+      'split parts summed over 10,000 customized units',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        order.lines = [orderLine(0, 5000), { ...orderLine(0, 5001), lineId: split }];
       },
     ],
     [
@@ -414,6 +497,56 @@ describe('cart-line v3 purchase reconciliation', () => {
       expect(observation.exception).toBe(exception);
       expect(observation.bindings).toEqual([]);
     });
+
+  it('binds a split signed line once per order line, summing to the ordered quantity, in a stable order', async () => {
+    // A "Buy X get Y" discount split design 0 into 3 + 2 (the free part keeps its original unit price), and
+    // every signed index is split, so there are more order lines than signed lines.
+    const { ports, order, orderLine } = await fixture();
+    const parts = [
+      orderLine(0, 3),
+      orderLine(1, 1),
+      orderLine(2, 1),
+      { ...orderLine(0, 2), lineId: split },
+      { ...orderLine(1, 1), lineId: 'gid://shopify/LineItem/12' },
+      { ...orderLine(2, 1), lineId: 'gid://shopify/LineItem/13' },
+    ];
+    order.lines = parts;
+    const observation = await run(ports);
+    expect(observation.exception).toBeNull();
+    expect(observation.bindings).toHaveLength(1);
+    const lines = must(observation.bindings[0]).lines;
+    expect(lines.map((line) => [line.lineIndex, line.orderLineId, line.quantity])).toEqual([
+      [0, 'gid://shopify/LineItem/1', 3],
+      [0, split, 2],
+      [1, 'gid://shopify/LineItem/12', 1],
+      [1, 'gid://shopify/LineItem/2', 1],
+      [2, 'gid://shopify/LineItem/13', 1],
+      [2, 'gid://shopify/LineItem/3', 1],
+    ]);
+    expect(lines.filter((line) => line.lineIndex === 0).reduce((sum, line) => sum + line.quantity, 0)).toBe(5);
+    expect(new Set(lines.filter((line) => line.lineIndex === 0).map((line) => line.unitPriceMinor))).toEqual(
+      new Set(['3034']),
+    );
+    order.lines = [...parts].reverse();
+    expect((await run(ports)).bindings).toEqual(observation.bindings);
+  });
+
+  it('binds a split part without a reference, and up to 32 customized order lines', async () => {
+    const { ports, order, orderLine } = await fixture();
+    const part = orderLine(0, 2);
+    order.lines = [
+      orderLine(0, 1),
+      { ...part, lineId: split, attributes: part.attributes.filter((a) => a.key !== REF_ATTRIBUTE) },
+    ];
+    expect((await run(ports)).exception).toBeNull();
+    order.lines = Array.from({ length: 32 }, (_, i) => ({
+      ...orderLine(0, 1),
+      lineId: `gid://shopify/LineItem/${100 + i}`,
+    }));
+    const observation = await run(ports);
+    expect(observation.exception).toBeNull();
+    expect(must(observation.bindings[0]).lines).toHaveLength(32);
+  });
 
   it('allows exactly 10,000 customized units across ordered lines', async () => {
     const { ports, order, orderLine } = await fixture();

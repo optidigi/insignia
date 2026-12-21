@@ -7,6 +7,7 @@ import {
   decodePrefixV3,
   LINE_ATTRIBUTE,
   lineRefV3,
+  MAX_LINES_V3,
   PREFIX_V3_CHARS,
   REF_ATTRIBUTE,
   verifyLineSetV3,
@@ -302,7 +303,9 @@ async function verifyOffer(
 }
 /**
  * Cart-line v3: every ordered line verifies independently against one signed set. The order's
- * quantities are the truth (quantity is not signed); a subset of the accepted quote is admitted.
+ * quantities are the truth (quantity is not signed); a subset of the accepted quote is admitted. A
+ * discount may split one signed line into several order lines with the identical carrier: each is
+ * checked and bound as its own purchase line, and their quantities sum to the ordered quantity.
  */
 async function verifyOfferV3(
   order: VerifiedOrder,
@@ -334,7 +337,17 @@ async function verifyOfferV3(
       authorization.members.length !== header.count ||
       quote.economics.lines.length !== header.count,
   );
-  if (lines.length < 1 || lines.length > header.count) fail('INCOMPLETE_AUTHORIZATION_SET');
+  if (lines.length < 1) fail('INCOMPLETE_AUTHORIZATION_SET');
+  // Split parts count as lines, as in the Functions: a checkout over 32 customized lines was never authorized.
+  if (lines.length > MAX_LINES_V3) fail('ORDER_LINE_MISMATCH');
+  // A repeated index is only a split part with the byte-identical carrier; anything else on it is not this line.
+  const byIndex = new Map<number, string>();
+  for (const [i, line] of decoded.entries()) {
+    const carrier = carriers[i] as string;
+    const first = byIndex.get(line.record.index);
+    if (first === undefined) byIndex.set(line.record.index, carrier);
+    else if (first !== carrier) fail('ORDER_LINE_MISMATCH');
+  }
   let records: ReturnType<typeof verifyLineSetV3>['records'];
   try {
     records = verifyLineSetV3(carriers, offer.publicKey).records;
@@ -379,7 +392,8 @@ async function verifyOfferV3(
         unitPriceMinor: record.unitMinor,
       };
     })
-    .sort((a, b) => a.lineIndex - b.lineIndex);
+    // Stable whatever order Shopify lists split parts in.
+    .sort((a, b) => a.lineIndex - b.lineIndex || (a.orderLineId < b.orderLineId ? -1 : 1));
   return bind(order, offer, mapped, checkout);
 }
 /** Webhook identity selects a read; its body and browser cart claims never create purchase authority. */

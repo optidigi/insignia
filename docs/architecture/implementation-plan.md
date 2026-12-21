@@ -283,9 +283,9 @@ Normalize actual physical priced items through the target-specific adapter; Qual
 1. Classify plain optional lines versus required/Insignia-marked lines from independent product policy and reserved markers. A line still carrying a v2 marker is an invalid carrier.
 2. Decode the signed prefix once and verify key, signature (once per cart), installation generation, epoch, local validity date, currency, country and market.
 3. Require every customized line to carry the same signed prefix: one acceptance per cart. Lines from different acceptances or sets reject.
-4. Per line: canonical carrier of the exact signed length, index below the signed count and unique in the cart, Merkle inclusion against the signed root. Completeness is not required: any subset of the signed lines is valid.
+4. Per line: canonical carrier of the exact signed length, index below the signed count, Merkle inclusion against the signed root. An index repeats only when checkout split one signed line: every part carries the identical carrier and passes every check, and quantities are summed per index ([split lines](CART-LINE-V3.md#split-lines), owner decision 21 December 2026). Completeness is not required: any subset of the signed lines is valid.
 5. Match the real variant to the signed record; prohibit paid customization with a selling plan. Quantity is not signed and not compared.
-6. Plain engineering bounds: at most 32 customized lines, 10,000 customized units and 200 cart lines, the Transform output bound, and checked `quantity × unitMinor` sums as overflow defence.
+6. Plain engineering bounds: at most 32 customized cart lines, 10,000 customized units summed over all lines and 200 cart lines, the Transform output bound, and checked `quantity × unitMinor` sums as overflow defence.
 7. Validator additionally compares **actual materialized pre-discount unit prices** with the signed unit, not just signature claims or a transform-generated marker.
 
 Buying a subset of an accepted offer, or other quantities, is valid at the signed unit prices. Removing every marker on an optional product creates a plain purchase with no production customization, not an entitlement to free customization. Required products still reject unsigned purchases. Markers are the per-line carriers; a leftover v2 cart-level quote attribute is ignored.

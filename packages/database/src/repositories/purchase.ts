@@ -333,7 +333,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       variant_id: string;
       quantity: number;
       unit_price_minor: string;
-    }>`SELECT purchase_id::text,set_id::text,line_id,line_index,product_id,variant_id,quantity,unit_price_minor::text FROM purchase_lines WHERE purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY line_index`.execute(
+    }>`SELECT purchase_id::text,set_id::text,line_id,line_index,product_id,variant_id,quantity,unit_price_minor::text FROM purchase_lines WHERE purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY line_index,line_id`.execute(
       executor,
     );
     const events = await sql<{
