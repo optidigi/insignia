@@ -397,10 +397,12 @@ test('signing consumes only its selected trusted version and preserves exact dat
   const f = await bound();
   try {
     const historical = f.record;
+    // Only the version differs, so only the version check can refuse this record.
+    const otherVersion = { ...historical, expectedBuild: { ...historical.expectedBuild, sourceCommit } };
     const reads: Parameters<typeof f.ports.core.trustedReleaseRecords.read>[0][] = [];
     f.setReleaseReader(async (request) => {
       reads.push(request);
-      return historical;
+      return otherVersion;
     });
     const action = createSigningOwnerAction(f.config, { ...f.ports, releaseProfile: profile });
     assert.equal((await action.status(f.actor)).state, 'WAITING_FOR_VERIFICATION');
