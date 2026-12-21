@@ -42,8 +42,8 @@ const targetModules = (transform: string, validation: string) => ({
     export: 'cart_validations_generate_run',
   },
 });
-/** The Function build of the production releases and Staging 12: Function API 2026-10 with serde 1.0.230 and
- * serde_json 1.0.157, merged as 959c9972 (#975). */
+/** The Function build of production Staging 12: Function API 2026-10 with serde 1.0.230 and serde_json 1.0.157,
+ * merged as 959c9972 (#975). */
 const apiVersion202610Functions = {
   sourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
   /** Its extensions' `api_version`. */
@@ -78,6 +78,13 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.production,
     functions: {
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('45533d90-f2ea-4aa2-9ffc-cc57cf9d032e', 'b4a9ec5e-ae07-4e46-8893-782669405f21'),
+    },
+  },
+  {
+    app: SHOPIFY_APPS.production,
+    functions: {
       ...apiVersion202610Functions,
       targetModules: targetModules('85a11ead-63e0-44c4-894d-f8e78ad4caa1', 'a3e0f5a9-ed37-4376-a448-092e3a73b470'),
     },
@@ -87,13 +94,6 @@ const functionBuilds = [
     functions: {
       ...CURRENT_FUNCTION_BUILD,
       targetModules: targetModules('b53db9d8-e652-41c5-9612-b70a606d4714', '0e569f5b-5877-479b-8393-f9e55d84b99b'),
-    },
-  },
-  {
-    app: SHOPIFY_APPS.staging,
-    functions: {
-      ...apiVersion202610Functions,
-      targetModules: targetModules('7c638c18-43a5-4a72-9003-711d87051540', '43d2101a-8a26-452e-a061-b7c9bd5b11c9'),
     },
   },
 ];
