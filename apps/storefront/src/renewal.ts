@@ -79,16 +79,30 @@ export async function renewCartPrices(input: RenewalInput): Promise<boolean> {
     idempotencyKey: crypto.randomUUID(),
   });
   const byIndex = new Map(renewed.buckets.map((bucket) => [lineIndex(bucket.properties[LINE]), bucket]));
+  // A discount can split one signed line into several cart lines with the byte-identical carrier (CART-LINE-V3.md,
+  // split lines): its parts renew together as one line of their summed quantity, which the discount may split again.
   const buckets: AcceptedCart['buckets'] = [];
-  const used = new Set<number>();
+  const parts = new Map<number, { line: (typeof baseline.customized)[number]; bucket: (typeof buckets)[number] }>();
   for (const line of baseline.customized) {
     const index = lineIndex(line.properties[LINE]);
     const renewedLine = index === undefined ? undefined : byIndex.get(index);
     // A line without a renewed carrier for its signed index (or for another variant) needs the buyer's review.
-    if (index === undefined || used.has(index) || !renewedLine || renewedLine.variantId !== line.variantId)
-      return false;
-    used.add(index);
-    buckets.push({ variantId: line.variantId, quantity: line.quantity, properties: renewedLine.properties });
+    if (index === undefined || !renewedLine || renewedLine.variantId !== line.variantId) return false;
+    const first = parts.get(index);
+    if (first) {
+      // Another line on the same index is only a part of a split line if it is the same line in every other respect.
+      if (
+        first.line.properties[LINE] !== line.properties[LINE] ||
+        first.line.variantId !== line.variantId ||
+        first.line.sellingPlan !== line.sellingPlan
+      )
+        return false;
+      first.bucket.quantity += line.quantity;
+      continue;
+    }
+    const bucket = { variantId: line.variantId, quantity: line.quantity, properties: renewedLine.properties };
+    parts.set(index, { line, bucket });
+    buckets.push(bucket);
   }
   const applied = await cart.apply(buckets, { expectedFingerprint: baseline.fingerprint });
   // late_effects_possible only repeats that an earlier unknown write was retired by explicit repair.

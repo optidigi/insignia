@@ -264,6 +264,65 @@ fn shared_negative_vectors_reject_with_the_named_rule() {
     }
 }
 
+/// Owner decision, 21 December 2026: a discount may split one signed cart line into several lines. An
+/// index may repeat only with the byte-identical carrier and the same variant; every part passes every
+/// per-line check and quantities are summed per index.
+#[test]
+fn shared_split_vectors_sum_per_index_or_reject_with_the_named_rule() {
+    let v = vectors();
+    let c = context(&v);
+    for split in v["splits"].as_array().unwrap() {
+        let name = split["name"].as_str().unwrap();
+        let lines: Vec<CartLineV3<'_>> = split["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| CartLineV3 {
+                carrier: l["carrier"].as_str().unwrap(),
+                variant: l["variantId"].as_str().unwrap().parse().unwrap(),
+                quantity: l["quantity"].as_u64().unwrap() as u32,
+                observed_unit_minor: Some(
+                    l["observedUnitMinor"].as_str().unwrap().parse().unwrap(),
+                ),
+                selling_plan: l["sellingPlan"].as_bool().unwrap(),
+            })
+            .collect();
+        let result = verify_lines_v3(&lines, &expected(&c, 20800), true);
+        if let Some(sums) = split.get("accept") {
+            let verified = result.unwrap_or_else(|e| panic!("{name} must accept: {e:?}"));
+            // One claim per cart line, in input order, so Transform prices every part.
+            assert_eq!(verified.claims.len(), lines.len(), "{name}");
+            let mut summed = std::collections::BTreeMap::<u8, u64>::new();
+            for (claim, line) in verified.claims.iter().zip(&lines) {
+                *summed.entry(claim.index).or_default() += u64::from(line.quantity);
+            }
+            let expected: std::collections::BTreeMap<u8, u64> = sums
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| (p[0].as_u64().unwrap() as u8, p[1].as_u64().unwrap()))
+                .collect();
+            assert_eq!(summed, expected, "{name}");
+        } else {
+            assert_eq!(
+                format!(
+                    "{:?}",
+                    result.err().unwrap_or_else(|| panic!("{name} must reject"))
+                ),
+                split["rust"].as_str().unwrap(),
+                "{name}"
+            );
+            // Transform does not observe the price: only a price-only vector passes without it.
+            let unpriced = verify_lines_v3(&lines, &expected(&c, 20800), false);
+            assert_eq!(
+                unpriced.is_ok(),
+                split["observedPriceOnly"] == true,
+                "{name}"
+            );
+        }
+    }
+}
+
 #[test]
 fn leaf_node_and_padding_hashes_are_domain_separated() {
     let record = [7u8; 17];

@@ -53,9 +53,14 @@ const renewedSet = lineCarriers(records, { set: 2, validThroughDay: 30000 });
 const accepted = [2, 1, 1];
 
 function fixture(
-  options: { renewable?: boolean; renew?: Response; renewedBuckets?: { variantId: string; index: number }[] } = {},
+  options: {
+    renewable?: boolean;
+    renew?: Response;
+    renewedBuckets?: { variantId: string; index: number }[];
+    initial?: AjaxItem[];
+  } = {},
 ) {
-  let items: AjaxItem[] = [
+  let items: AjaxItem[] = options.initial ?? [
     { key: 'ordinary', variant_id: 101, quantity: 3, properties: { Gift: 'Yes' } },
     { key: 'custom-0', variant_id: 102, quantity: 5, properties: { [LINE]: expired.carriers[0] ?? '' } },
     { key: 'custom-2', variant_id: 104, quantity: 1, properties: { [LINE]: expired.carriers[2] ?? '' } },
@@ -213,6 +218,47 @@ test('a renewed set without a carrier for a current line, or for another variant
     ],
   ]) {
     const f = fixture({ renewedBuckets });
+    assert.equal((await f.run()).result, false);
+    assert.deepEqual(f.writes, []);
+  }
+});
+
+/** Line 0 split by a "Buy X get Y" discount into a paid and a free part with the byte-identical carrier. */
+const splitCart = (second: Partial<AjaxItem> & Record<string, unknown> = {}): AjaxItem[] => [
+  { key: 'ordinary', variant_id: 101, quantity: 3, properties: { Gift: 'Yes' } },
+  { key: 'custom-0-paid', variant_id: 102, quantity: 3, properties: { [LINE]: expired.carriers[0] ?? '' } },
+  { key: 'custom-2', variant_id: 104, quantity: 1, properties: { [LINE]: expired.carriers[2] ?? '' } },
+  {
+    key: 'custom-0-free',
+    variant_id: 102,
+    quantity: 2,
+    properties: { [LINE]: expired.carriers[0] ?? '' },
+    ...second,
+  } as AjaxItem,
+];
+
+test('a split signed line renews as one line of its summed quantity', async () => {
+  const f = fixture({ initial: splitCart() });
+  const { result } = await f.run();
+  assert.equal(result, true);
+  assert.deepEqual(
+    f.items().map((item) => [item.key, item.variant_id, item.quantity, item.properties]),
+    [
+      ['ordinary', 101, 3, { Gift: 'Yes' }],
+      ['renewed-102', '102', 5, { [LINE]: renewedSet.carriers[0] }],
+      ['renewed-104', '104', 1, { [LINE]: renewedSet.carriers[2] }],
+    ],
+  );
+  assert.deepEqual(
+    (f.confirmBodies[0]?.vector as { quantity: number }[] | undefined)?.map((bucket) => bucket.quantity),
+    [5, 1],
+  );
+});
+
+test('two lines on one signed index that are not one split line are not renewed', async () => {
+  const other = lineCarriers(records, { set: 3, validThroughDay: 20000 }).carriers[0] ?? '';
+  for (const second of [{ properties: { [LINE]: other } }, { selling_plan_allocation: { selling_plan: { id: 7 } } }]) {
+    const f = fixture({ initial: splitCart(second) });
     assert.equal((await f.run()).result, false);
     assert.deepEqual(f.writes, []);
   }

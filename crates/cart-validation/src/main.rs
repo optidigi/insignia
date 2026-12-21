@@ -326,9 +326,12 @@ mod tests {
             bad["cart"]["lines"][0]["line"]["value"] = "bad".into();
             cases.push(("invalid carrier", bad));
             let mut bad = input.clone();
-            bad["cart"]["lines"][0]["line"]["value"] = carrier(&input, 1).into();
+            let mut bytes = carrier(&input, 1).into_bytes();
+            let at = cart_authorization::PREFIX_V3_CHARS + 30;
+            bytes[at] = if bytes[at] == b'A' { b'B' } else { b'A' };
+            bad["cart"]["lines"][0]["line"]["value"] = String::from_utf8(bytes).unwrap().into();
             bad["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "60.68".into();
-            cases.push(("duplicate carrier at its own price", bad));
+            cases.push(("different carrier on a signed index", bad));
             let mut bad = input.clone();
             bad["cart"]["lines"][1]["line"]["value"] = carrier(&other, 32).into();
             bad["cart"]["lines"][1]["cost"]["subtotalAmount"]["amount"] = "30.33".into();
@@ -368,6 +371,67 @@ mod tests {
             bad["cart"]["lines"][1]["merchandise"]["product"]["registration"] =
                 json!({"value":"22222222222222222222222222222222:1:ready"});
             cases.push(("wrong installation generation", bad));
+            for (label, bad) in cases {
+                assert!(!accepted(bad), "{label} at {step}");
+            }
+        }
+    }
+
+    /// Checkout may split one signed line into parts with the identical carrier, e.g. a "Buy X get Y"
+    /// discount (owner decision, 21 December 2026). Each part's pre-discount unit must be the signed unit.
+    fn split(input: &Value, id: &str) -> Value {
+        let mut out = input.clone();
+        let lines = out["cart"]["lines"].as_array_mut().unwrap();
+        let mut part = lines[0].clone();
+        part["id"] = id.into();
+        part["quantity"] = 1.into();
+        part["cost"]["subtotalAmount"]["amount"] = "30.33".into();
+        lines[0]["quantity"] = 2.into();
+        lines[0]["cost"]["subtotalAmount"]["amount"] = "60.66".into();
+        lines.push(part);
+        out
+    }
+
+    #[test]
+    fn split_signed_line_checks_out_when_every_part_passes() {
+        for step in checkout_steps() {
+            let input = split(&zero_based_fixture(step), "gid://shopify/CartLine/2");
+            assert!(accepted(input.clone()), "split 2 + 1 at {step}");
+            let mut copied = zero_based_fixture(step);
+            copied["cart"]["lines"][1]["line"]["value"] = carrier(&copied, 0).into();
+            copied["cart"]["lines"][1]["cost"]["subtotalAmount"]["amount"] = "30.33".into();
+            assert!(accepted(copied), "identical carrier on two lines at {step}");
+        }
+    }
+
+    #[test]
+    fn split_part_failing_any_check_rejects_checkout() {
+        for step in checkout_steps() {
+            let base = split(&zero_based_fixture(step), "gid://shopify/CartLine/2");
+            let mut cases = Vec::new();
+            let mut bad = base.clone();
+            bad["cart"]["lines"][2]["cost"]["subtotalAmount"]["amount"] = "0.00".into();
+            cases.push(("part below the signed unit", bad));
+            let mut bad = base.clone();
+            let mut bytes = carrier(&base, 2).into_bytes();
+            let at = cart_authorization::PREFIX_V3_CHARS + 30;
+            bytes[at] = if bytes[at] == b'A' { b'B' } else { b'A' };
+            bad["cart"]["lines"][2]["line"]["value"] = String::from_utf8(bytes).unwrap().into();
+            cases.push(("different carrier on the same index", bad));
+            let mut bad = base.clone();
+            bad["cart"]["lines"][2]["merchandise"]["id"] =
+                "gid://shopify/ProductVariant/9007199254740994".into();
+            cases.push(("different variant on the same index", bad));
+            let mut bad = base.clone();
+            bad["cart"]["lines"][2]["sellingPlanAllocation"] =
+                json!({"sellingPlan":{"id":"gid://shopify/SellingPlan/1"}});
+            cases.push(("selling plan on one part", bad));
+            let mut bad = base;
+            bad["cart"]["lines"][0]["quantity"] = 5000.into();
+            bad["cart"]["lines"][0]["cost"]["subtotalAmount"]["amount"] = "151650.00".into();
+            bad["cart"]["lines"][2]["quantity"] = 5000.into();
+            bad["cart"]["lines"][2]["cost"]["subtotalAmount"]["amount"] = "151650.00".into();
+            cases.push(("parts summed over the unit bound", bad));
             for (label, bad) in cases {
                 assert!(!accepted(bad), "{label} at {step}");
             }
@@ -552,6 +616,25 @@ mod tests {
         ] {
             assert_eq!(accepted(named(name)), should_accept, "{name}");
         }
+    }
+
+    /// The cap is on customized cart lines, not signed indices: a split part is one more line (owner decision,
+    /// 21 December 2026: the cap stays 32, as each line is one more Function operation).
+    #[test]
+    fn a_split_part_beyond_32_customized_cart_lines_rejects() {
+        let full = named("32-signed-168-ordinary");
+        let with_part = |replaced: usize| {
+            let mut input = full.clone();
+            let lines = input["cart"]["lines"].as_array_mut().unwrap();
+            let mut part = lines[0].clone();
+            part["id"] = "gid://shopify/CartLine/9999".into();
+            lines[replaced] = part;
+            input
+        };
+        // 31 signed lines and a part of line 0 are 32 customized lines.
+        assert!(accepted(with_part(31)));
+        // 32 signed lines and a part of line 0, in place of an ordinary line, are 33.
+        assert!(!accepted(with_part(199)));
     }
 
     #[test]

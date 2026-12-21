@@ -84,9 +84,17 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     const missing = structuredClone(valid);
     required(missing.cart.lines[1]).line = null;
     check(`unmarked-required-${label}`, missing, rejected);
-    const duplicate = structuredClone(valid);
-    required(duplicate.cart.lines[1]).line = { value: carrierOf(valid, 0) };
-    check(`duplicate-${label}`, duplicate, rejected);
+    // A discount split line 0 in two: both lines carry its byte-identical carrier and variant (CART-LINE-V3 split lines).
+    const split = structuredClone(valid),
+      part = required(split.cart.lines[1]);
+    part.line = { value: carrierOf(valid, 0) };
+    if (!transform) required(part.cost.subtotalAmount).amount = '30.33';
+    check(`split-${label}`, split, transform ? 2 : 0, transform ? ['30.33', '30.33'] : undefined);
+    const sameIndex = structuredClone(valid),
+      copied = Buffer.from(carrierOf(valid, 0));
+    copied[236 + 30] = copied[236 + 30] === 65 ? 66 : 65;
+    required(sameIndex.cart.lines[1]).line = { value: copied.toString() };
+    check(`different-carrier-same-index-${label}`, sameIndex, rejected);
     const mixed = structuredClone(valid);
     required(mixed.cart.lines[1]).line = { value: carrierOf(other, 32) };
     check(`two-sets-${label}`, mixed, rejected);

@@ -193,6 +193,25 @@ describe('purchaseOutcome', () => {
     ).toEqual(expected);
   });
 
+  it('re-reads a split signed line idempotently, part by part', () => {
+    // A discount split signed line 0 into order lines 1 (quantity 2) and 3 (quantity 1, the free part).
+    const split = order({
+      lines: [line('1'), line('2'), line('3', { variantId: 'gid://shopify/ProductVariant/1', quantity: 1 })],
+    });
+    const parts = [boundLine(0), boundLine(1), boundLine(0, { orderLineId: 'gid://shopify/LineItem/3', quantity: 1 })];
+    expect(orderCarriesBinding(split, binding({ lines: parts }))).toBe(true);
+    const stored = recorded({ lines: parts });
+    expect(purchaseOutcome(observed({ order: split, bindings: [binding({ lines: parts })] }), stored)).toEqual(
+      outcome(null, PAID),
+    );
+    expect(purchaseOutcome(observed({ order: split, bindings: [] }), stored)).toEqual(outcome(null));
+    const swapped = order({
+      lines: [line('1', { quantity: 1 }), line('2'), line('3', { variantId: 'gid://shopify/ProductVariant/1' })],
+    });
+    expect(purchaseOutcome(observed({ order: swapped, bindings: [] }), stored)).toEqual(outcome(EDIT));
+    expect(purchaseOutcome(observed({ order: order(), bindings: [] }), stored)).toEqual(outcome(EDIT));
+  });
+
   it('compares a purchase recorded without a binding by its order facts only', () => {
     const unbound = recorded({ authorizationSetIds: [], lines: [] });
     expect(purchaseOutcome(observed({ order: unmarked, bindings: [] }), unbound)).toEqual(outcome(null));

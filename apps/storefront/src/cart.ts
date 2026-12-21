@@ -74,18 +74,37 @@ function cartProperties(value: unknown): Record<string, CartProperty> {
     throw new Error('Invalid cart properties');
   return stableProperties(Object.fromEntries(entries)) as Record<string, CartProperty>;
 }
+/**
+ * A canonical form of cart lines. Without keys, lines with the same variant, plan and properties are one line with
+ * their summed quantity: checkout and discounts split one line into several (e.g. "Buy X get Y", owner decision
+ * 21 December 2026, CART-LINE-V3.md), so every comparison of what was requested with what the cart holds is by sum.
+ */
 function normalized(lines: readonly (CartLine | CartBucket)[], keys = false): string {
-  return JSON.stringify(
-    lines
-      .map((line) => ({
-        variantId: variantId(line.variantId),
-        quantity: line.quantity,
-        properties: stableProperties(line.properties),
-        sellingPlan: 'sellingPlan' in line ? line.sellingPlan : null,
-        ...(keys && 'key' in line ? { key: line.key } : {}),
-      }))
-      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-  );
+  const merged = new Map<
+    string,
+    { variantId: string; quantity: number; properties: object; sellingPlan: string | null }
+  >();
+  const result: object[] = [];
+  for (const line of lines) {
+    const entry = {
+      variantId: variantId(line.variantId),
+      quantity: line.quantity,
+      properties: stableProperties(line.properties),
+      sellingPlan: 'sellingPlan' in line ? line.sellingPlan : null,
+    };
+    if (keys && 'key' in line) {
+      result.push({ ...entry, key: line.key });
+      continue;
+    }
+    const identity = JSON.stringify([entry.variantId, entry.sellingPlan, entry.properties]);
+    const same = merged.get(identity);
+    if (same) same.quantity += entry.quantity;
+    else {
+      merged.set(identity, entry);
+      result.push(entry);
+    }
+  }
+  return JSON.stringify(result.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
 }
 function snapshot(value: unknown): CartSnapshot {
   if (
@@ -529,6 +548,8 @@ export function createAjaxCartAdapter({
         line.sellingPlan === null &&
         JSON.stringify(line.properties) === JSON.stringify(bucket.properties);
       const keptLine = (bucket: CartBucket) => start.customized.find((line) => sameLine(line, bucket));
+      /** The bucket a line already carries: every part of a split line belongs to it. */
+      const keptBucket = (line: CartLine) => desired.find((bucket) => sameLine(line, bucket));
       /**
        * Finds lines' keys in `cart` by variant, plan and properties. Shopify's key also covers the line's discount
        * allocation, so a write that changes which lines an automatic discount reaches re-keys other lines; and a
@@ -556,12 +577,6 @@ export function createAjaxCartAdapter({
           return match?.key;
         };
       };
-      const kept = new Map(
-        desired.flatMap((bucket) => {
-          const line = keptLine(bucket);
-          return line ? [[line.key, bucket.quantity] as const] : [];
-        }),
-      );
       const additions = desired.filter((bucket) => !keptLine(bucket));
       const legacyQuote = start.attributes[LEGACY_QUOTE] !== undefined;
       const items = (buckets: CartBucket[]) => ({
@@ -672,7 +687,7 @@ export function createAjaxCartAdapter({
           ...(refused?.detail && !undone ? { detail: refused.detail } : {}),
         };
       };
-      let removals = start.customized.filter((line) => !kept.has(line.key));
+      let removals = start.customized.filter((line) => !keptBucket(line));
       if (additions.length) {
         dispatched = true;
         let refused: Refusal | undefined;
@@ -745,16 +760,24 @@ export function createAjaxCartAdapter({
           removals = pool;
         }
       }
-      // Old lines are named by their keys in the witness, which may differ from their keys before the add.
-      const keyIn = keysIn(current);
-      const changes = [
-        ...removals.map((line) => [line, 0] as const),
-        ...start.customized.flatMap((line) => {
-          const quantity = kept.get(line.key);
-          return quantity !== undefined && quantity !== line.quantity ? [[line, quantity] as const] : [];
-        }),
-      ].map(([line, quantity]) => [keyIn(line), quantity] as const);
-      if (changes.some(([key]) => key === undefined)) return failed('vector_mismatch');
+      // Lines are named by their keys in the witness, which may differ from their keys before the add, and a discount
+      // may have split or merged them since: every witness line of a removed line's variant, plan and properties goes.
+      const witness = current;
+      const same = (a: CartLine, b: CartLine) =>
+        a.variantId === b.variantId &&
+        a.sellingPlan === b.sellingPlan &&
+        JSON.stringify(a.properties) === JSON.stringify(b.properties);
+      const changes: (readonly [string, number])[] = witness.customized
+        .filter((line) => removals.some((removed) => same(line, removed)))
+        .map((line) => [line.key, 0] as const);
+      // A kept line may be split into parts (each with the bucket's properties): when their sum is not the bucket's
+      // quantity, the first part takes the whole quantity and the others are removed; Shopify may split it again.
+      for (const bucket of desired.filter((value) => keptLine(value))) {
+        const parts = witness.customized.filter((line) => sameLine(line, bucket));
+        if (!parts.length) return failed('vector_mismatch');
+        if (parts.reduce((sum, line) => sum + line.quantity, 0) !== bucket.quantity)
+          changes.push(...parts.map((line, index) => [line.key, index ? 0 : bucket.quantity] as const));
+      }
       const updates = Object.fromEntries(changes);
       if (Object.keys(updates).length || legacyQuote) {
         dispatched = true;

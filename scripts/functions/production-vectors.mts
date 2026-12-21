@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import accepted from '../../packages/cart-authorization/fixtures/accepted-quote-example.json' with { type: 'json' };
 import vectors from '../../packages/cart-authorization/fixtures/cart-line-v3.json' with { type: 'json' };
 import persisted from '../../packages/cart-authorization/fixtures/persisted-negative-vector.json' with { type: 'json' };
+import { PREFIX_V3_CHARS } from '../../packages/cart-authorization/src/line-v3.ts';
 import { calculatedQueryCost } from './query-cost.mts';
 import {
   array,
@@ -257,8 +258,15 @@ export function productionVectors(runner: string) {
         },
       };
       if (count > 1)
-        alterations['duplicate-carrier'] = (input) => {
-          required(input.cart.lines[1]).line = structuredClone(required(input.cart.lines[0]).line);
+        // A split part may repeat an index only with the identical carrier: a different one on line 0's
+        // index and variant rejects.
+        alterations['different-carrier-same-index'] = (input) => {
+          const first = required(input.cart.lines[0]),
+            second = required(input.cart.lines[1]),
+            value = required(first.line).value,
+            at = PREFIX_V3_CHARS + 30;
+          second.line = { value: `${value.slice(0, at)}${value[at] === 'A' ? 'B' : 'A'}${value.slice(at + 1)}` };
+          second.merchandise.id = first.merchandise.id;
         };
       if (target === 'validation')
         alterations['wrong-price'] = (input) => {
@@ -295,6 +303,34 @@ export function productionVectors(runner: string) {
         return next;
       });
       replay(target, `negative-${negative.name}`, input, target === 'transform' ? 0 : 1);
+    }
+  // Split signed lines (owner decision, 21 December 2026): every part is priced, or the cart rejects.
+  for (const target of TARGETS)
+    for (const split of vectors.splits) {
+      const entry: ReplayCase = required(
+        vectors.cases.find((c) => c.prefix === required(split.lines[0]).carrier.slice(0, PREFIX_V3_CHARS)),
+      );
+      const input = makeInput(target, entry),
+        model = required(input.cart.lines[0]);
+      input.cart.lines = split.lines.map((line, index) => {
+        const next = structuredClone(model);
+        next.id = `gid://shopify/CartLine/${index + 1}`;
+        next.quantity = line.quantity;
+        next.line = { value: line.carrier };
+        next.merchandise.id = `gid://shopify/ProductVariant/${line.variantId}`;
+        next.sellingPlanAllocation = line.sellingPlan ? { sellingPlan: { id: 'gid://shopify/SellingPlan/1' } } : null;
+        if (target === 'validation')
+          required(next.cost.subtotalAmount).amount = money(BigInt(line.quantity) * BigInt(line.observedUnitMinor));
+        return next;
+      });
+      const priced = 'accept' in split || ('observedPriceOnly' in split && target === 'transform');
+      replay(
+        target,
+        `split-${split.name}`,
+        input,
+        target === 'transform' ? (priced ? split.lines.length : 0) : priced ? 0 : 1,
+        priced ? entry : undefined,
+      );
     }
   const manifest = {
     version: 1,
