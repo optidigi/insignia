@@ -1,6 +1,7 @@
 import type { CatalogProduct } from '../shared/admin-view.js';
 
-export type ProductPage = { products: CatalogProduct[]; nextCursor: string | null };
+/** `shopCurrency` comes with an unfiltered page only. */
+export type ProductPage = { products: CatalogProduct[]; nextCursor: string | null; shopCurrency?: string };
 export type ConfigurationFilter = 'all' | 'not_configured' | 'draft' | 'published' | 'unavailable';
 type ProductNotice = 'preview-failed' | 'summary-download-failed';
 type CatalogState =

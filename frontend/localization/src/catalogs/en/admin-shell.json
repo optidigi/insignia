@@ -141,7 +141,7 @@
   },
   "unsupportedCurrency": {
     "heading": "Your store’s currency isn’t supported",
-    "body": "Insignia only works in stores that use US dollars (USD) or euros (EUR). Your store uses {{currency}}, so you can’t set up or sell products with Insignia."
+    "body": "Insignia only works in stores that use US dollars (USD) or euros (EUR). Your store uses {{currency}}, so you can’t set up or sell products with Insignia. If you haven’t sold anything yet, you can change it in Shopify under Settings > General."
   },
   "help": {
     "heading": "Help",

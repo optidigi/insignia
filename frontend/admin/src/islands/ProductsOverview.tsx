@@ -11,6 +11,7 @@ import AdminResourceTable, {
 } from '../components/AdminResourceTable';
 import AdminValueSummary from '../components/AdminValueSummary';
 import ProductsTableSkeleton from '../components/ProductsTableSkeleton';
+import UnsupportedCurrencyNotice from '../components/UnsupportedCurrencyNotice';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
@@ -19,6 +20,7 @@ import { chooseFreeProduct as chooseFreeProductFor } from '../shared/free-produc
 import { productConfigurationCsv } from '../shared/product-configuration-export';
 import { productNumber } from '../shared/product-number.ts';
 import { isProductCursorStack, productConfigHref, productCursorTrail } from '../shared/products-return-path';
+import { unsupportedShopCurrency } from '../shared/shop-currency';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import {
   type ConfigurationFilter,
@@ -47,6 +49,7 @@ function isConfigurationFilter(value: string): value is ConfigurationFilter {
 function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
   const billing = useMonthlyBilling(monthlyBilling);
   const [freeChoiceStatus, setFreeChoiceStatus] = useState<'idle' | 'saving' | 'saved' | 'owner' | 'error'>('idle');
+  const [unsupportedCurrency, setUnsupportedCurrency] = useState<string | null>(null);
   const freeChoiceBusy = useRef(false);
   const productionTools = useRef(billing.productionTools);
   productionTools.current = billing.productionTools;
@@ -165,7 +168,10 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         fresh,
       );
       if (page.products.some((product) => !productNumber(product.id))) throw new Error('Invalid product response');
-      if (request === sequence.current) dispatch({ type: 'read-succeeded', page, request });
+      if (request !== sequence.current) return;
+      // A filtered page names no currency: keep what the last unfiltered one said.
+      if (page.shopCurrency) setUnsupportedCurrency(unsupportedShopCurrency(page.shopCurrency));
+      dispatch({ type: 'read-succeeded', page, request });
     } catch (error) {
       if (request !== sequence.current || controller.signal.aborted) return;
       const status = typeof error === 'object' && error !== null && 'status' in error ? error.status : null;
@@ -398,6 +404,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       <s-button slot="secondary-actions" href="shopify://admin/products" target="_top">
         {t('products:actions.viewInShopify')}
       </s-button>
+      {unsupportedCurrency && <UnsupportedCurrencyNotice currency={unsupportedCurrency} />}
       {billing.view?.freeProductDeleted === true && (
         <s-banner tone="info">{t('products:freeProduct.deleted')}</s-banner>
       )}
