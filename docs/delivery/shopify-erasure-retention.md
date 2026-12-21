@@ -114,10 +114,11 @@ update that arrives after the uninstall. After seven days only their minimal
 facts are left, and waiting longer resolves nothing. Once every installation of
 the shop is being erased, the worker marks them processed and erases those
 facts (migration `20261221000300_shop_erasure_late_deliveries.sql`). A receipt
-whose signed facts name another known shop is left alone.
+that was never bound to an installation, and whose signed facts name another
+known shop, is left alone.
 
 A `customers/redact` that names orders keeps their IDs, so that an order that
-arrives later is erased too. Shop erasure deletes these IDs last: only when
+arrives later is erased too. Shop erasure deletes these IDs only when
 every installation of the shop is being erased and none of its orders is
 stored. From then on the permanent installation fences do the same work:
 reconciliation stores no order from before, during or between the erased

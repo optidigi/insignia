@@ -370,11 +370,17 @@ BEGIN
    SELECT s.shop_id,coalesce(p.domain_digest,public.shop_privacy_digest(jsonb_build_array('shop-domain',s.shop_domain))) AS domain_digest
    FROM public.shops s LEFT JOIN public.shop_privacy_identity p USING(shop_id)
    WHERE public.shop_privacy_covers_shop(s.shop_id)
+ ), unread AS MATERIALIZED (
+   SELECT e.id,e.shop_id,r.domain_digest FROM public.shopify_expired_transport r JOIN public.inbox_messages e ON e.id=r.inbox_id
+   WHERE e.state<>'processed' AND e.erasure_state='erased' AND e.payload=''::bytea
+ ), matched AS (
+   -- Two joins instead of one with OR, which would compare every delivery with every shop.
+   SELECT u.id,shop.shop_id FROM unread u JOIN shop ON shop.shop_id=u.shop_id
+   UNION SELECT u.id,shop.shop_id FROM unread u JOIN shop ON shop.domain_digest=u.domain_digest
  ), batch AS (
-   SELECT e.id FROM public.shopify_expired_transport r JOIN public.inbox_messages e ON e.id=r.inbox_id
-   WHERE e.state<>'processed' AND e.erasure_state='erased' AND e.payload=''::bytea AND EXISTS(
-     SELECT 1 FROM shop WHERE (shop.shop_id=e.shop_id OR shop.domain_digest=r.domain_digest)
-       AND NOT public.shop_privacy_receipt_names_other_shop(e.id,shop.shop_id))
+   SELECT e.id FROM public.inbox_messages e
+   WHERE e.state<>'processed' AND e.id IN (
+     SELECT m.id FROM matched m WHERE NOT public.shop_privacy_receipt_names_other_shop(m.id,m.shop_id))
    ORDER BY e.id LIMIT 100 FOR UPDATE OF e SKIP LOCKED
  ), settled AS (
    UPDATE public.inbox_messages e SET state='processed',

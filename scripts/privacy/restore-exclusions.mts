@@ -161,6 +161,9 @@ const functions = [
   'pending_shopify_webhook_obligations',
   'finalize_pending_shop_privacy',
   'shop_privacy_delete_scope',
+  'shop_privacy_covers_shop',
+  'shop_privacy_redacted_orders_gone',
+  'shop_privacy_receipt_names_other_shop',
   'reject_quote_mutation',
   'reject_revision_mutation',
   'guard_uninstall_destination_delete',
@@ -563,17 +566,28 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
       fail('not an actual erased inbox tombstone');
     const orders = new Set(data.links.filter((row) => row.inbox_id === receipt.inbox_id).map((row) => row.order_id));
     // Shop erasure deletes, in batches, the order links of a data request that can no longer be exported,
-    // and last those of a customer erasure whose orders are gone with the installation that received it.
+    // and those of a customer erasure once every installation that it could cover is being erased.
+    const fenced = new Set(
+      data.shopFences
+        .filter((fence) => fence.shop_id === receipt.shop_id)
+        .map((fence) => fence.installation_generation),
+    );
+    const bound = inbox.installation_generation;
     const linksErased =
-      ['DATA_REQUEST_PENDING_EXPORT', 'ERASURE_STAGED'].includes(receipt.operation) &&
       orders.size < receipt.requested_order_count &&
-      data.shopFences.some(
-        (fence) =>
-          fence.shop_id === receipt.shop_id &&
-          (receipt.operation === 'DATA_REQUEST_PENDING_EXPORT' ||
-            inbox.installation_generation === null ||
-            String(inbox.installation_generation) === fence.installation_generation),
-      );
+      fenced.size > 0 &&
+      (receipt.operation === 'DATA_REQUEST_PENDING_EXPORT' ||
+        (receipt.operation === 'ERASURE_STAGED' &&
+          (bound === null || fenced.has(bound)) &&
+          data.generations
+            .filter(
+              (row) =>
+                row.shop_id === receipt.shop_id &&
+                (bound === null
+                  ? row.deactivated_at !== null && Date.parse(row.deactivated_at) <= Date.parse(inbox.collected_at)
+                  : BigInt(row.generation) <= BigInt(bound)),
+            )
+            .every((row) => fenced.has(row.generation))));
     if (
       !linksErased &&
       orders.size !== (receipt.operation === 'SHOP_ERASURE_STAGED' ? 0 : receipt.requested_order_count)

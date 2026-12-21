@@ -722,12 +722,25 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
           'incomplete order exclusions',
         );
       }
-      // A shop fence excuses only the customer erasures that its own installation received.
+      // A shop fence excuses only the customer erasures that no unfenced installation received.
       const otherInstallation = structuredClone(exclusions);
       otherInstallation.data.inboxes = otherInstallation.data.inboxes.map((row) =>
         row.id === erasedOrders.id ? { ...row, installation_generation: '2' } : row,
       );
       await expect(importErasureExclusions(target, reseal(otherInstallation))).rejects.toThrow(
+        'incomplete order exclusions',
+      );
+      // One that no installation received needs a fence for every installation that had ended by then.
+      const unfencedInstallation = structuredClone(exclusions);
+      unfencedInstallation.data.inboxes = unfencedInstallation.data.inboxes.map((row) =>
+        row.id === erasedOrders.id ? { ...row, installation_generation: null } : row,
+      );
+      unfencedInstallation.data.generations.push({
+        ...required(unfencedInstallation.data.generations.find((row) => row.shop_id === erasedShop)),
+        generation: '2',
+        authorization_generation: randomUUID(),
+      });
+      await expect(importErasureExclusions(target, reseal(unfencedInstallation))).rejects.toThrow(
         'incomplete order exclusions',
       );
       const conflict = structuredClone(exclusions);

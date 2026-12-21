@@ -523,6 +523,21 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     });
   });
 
+  it('settles an expired delivery that the erased installation received, whatever shop its body names', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const misrouted = await receiveLate(f.shopDomain, refusedRequest(other));
+    await f.deactivate();
+    await expireUnread(misrouted);
+    await f.receive();
+    await workerPasses();
+    expect(await drain(f.shopId)).toBe('drained');
+    expect(await receiptOf(misrouted)).toEqual(settled);
+    expect(await identityOf(other.shopId)).toEqual([
+      { shop_domain: other.shopDomain, shopify_shop_id: other.shopifyShopId },
+    ]);
+  });
+
   it.each([
     { when: 'before the uninstall', beforeUninstall: true, order: true },
     { when: 'before the uninstall, for an order Insignia never stored', beforeUninstall: true, order: false },
