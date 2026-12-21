@@ -379,7 +379,7 @@ BEGIN
    UNION SELECT u.id,shop.shop_id FROM unread u JOIN shop ON shop.domain_digest=u.domain_digest
  ), batch AS (
    SELECT e.id FROM public.inbox_messages e
-   WHERE e.state<>'processed' AND e.id IN (
+   WHERE e.state<>'processed' AND e.erasure_state='erased' AND e.payload=''::bytea AND e.id IN (
      SELECT m.id FROM matched m WHERE NOT public.shop_privacy_receipt_names_other_shop(m.id,m.shop_id))
    ORDER BY e.id LIMIT 100 FOR UPDATE OF e SKIP LOCKED
  ), settled AS (
