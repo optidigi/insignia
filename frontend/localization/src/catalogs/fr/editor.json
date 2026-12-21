@@ -1163,6 +1163,12 @@
       "priceRequired": "Définissez un prix pour chaque technique utilisée.",
       "setupIncomplete": "Ajoutez au moins une vue, un emplacement et une technique."
     },
+    "publicationStatus": {
+      "failed": "Cette publication n’a pas abouti ; ce qui est en ligne dans votre boutique n’a pas changé.",
+      "activationPending": "Cette publication est arrivée chez Shopify. Insignia termine les dernières étapes avant sa mise en ligne.",
+      "needsReview": "Le support Insignia doit vérifier cette publication avant que vous puissiez publier à nouveau. Contactez le support à {{email}}.",
+      "blockedUnknown": "La publication n’est pas possible pour ce produit pour le moment. Si le problème persiste, contactez le support à {{email}}."
+    },
     "defaultNamesNotice": "Les clients voient les noms des vues et des emplacements tels qu’ils sont écrits. Ceux-ci ont encore leur nom par défaut : {{names}}. Vous pouvez les renommer avant de publier.",
     "productPhotoRemoved": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez de nouveau une photo et publiez pour mettre à jour ce que voient les clients lorsqu’ils personnalisent.",
     "measurementLengthInvalid": "Saisissez une longueur supérieure à 0.",

@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { AdminPublishEligibilityCodeSchema } from '@insignia/contracts';
 import { createAdminTranslator } from '@insignia/ui-localization/admin';
-import { CONFIG_REJECTION_CODES, PUBLICATION_PROBLEM_CODES } from '../../../../apps/web/src/shared/config-rejection.ts';
+import type { PublicationState } from '../../../../apps/web/src/shared/admin-view.ts';
+import {
+  CONFIG_REJECTION_CODES,
+  PUBLICATION_PROBLEM_CODES,
+  PUBLISH_ELIGIBILITY_CODES,
+} from '../../../../apps/web/src/shared/config-rejection.ts';
 import {
   configRejectionFrom,
   configRejectionNeedsReload,
   configRejectionText,
   configRejectionTone,
   freeProductTakenText,
+  publicationDetailText,
+  publishBlockedText,
 } from '../../src/shared/config-rejection.ts';
 
 const languages = ['en', 'nl', 'de', 'fr', 'es', 'it'] as const;
@@ -323,3 +331,115 @@ function required<T>(value: T | null | undefined): T {
   assert.ok(value);
   return value;
 }
+
+const PUBLICATION_STATES: readonly PublicationState[] = [
+  'DRAFT',
+  'PUBLISH_REQUESTED',
+  'REMOTE_PENDING',
+  'REMOTE_READY_ACTIVATION_PENDING',
+  'ACTIVATION_WAITING_RELEASE',
+  'ACTIVATION_WAITING_HOLD',
+  'HELD_ACTIVATION_PENDING',
+  'ACTIVATED_RESTORATION_PENDING',
+  'RESTORATION_CONFLICT',
+  'ACTIVE',
+  'CONFLICT',
+  'OPERATOR_HOLD',
+  'FAILED',
+  'ABANDONMENT_RESTORING',
+  'ABANDONED_RESTORED',
+  'HOLD_NEEDS_SUPPORT',
+];
+// The English the server still sends in `reason` for logs and API clients; the admin must never show any of it.
+const SERVER_REASONS = [
+  'Current subscription does not grant every configured feature',
+  'Entitlement unavailable',
+  'Draft or entitlement unavailable',
+  'Publication policy is not configured',
+  'Configured products require customization. Review and save the required policy.',
+  'Shop currency changed. Review amounts and adopt the current shop currency.',
+  'This historical configuration needs a new Lean price proposal before publication.',
+  'Availability recovery is required before another publication.',
+  'This request is terminal. The prior effective revision remains unchanged.',
+  'Remote fields read back. Function identity and activation admission remain pending.',
+  'Publication requires operator review.',
+];
+const config = (
+  state: PublicationState,
+  eligibility: { allowed: boolean; refusalCode?: string; reason: string | null },
+) =>
+  ({
+    publication: { state, reason: 'Server reason' },
+    publishEligibility: eligibility,
+  }) as unknown as Parameters<typeof publicationDetailText>[0];
+
+for (const language of languages)
+  test(`${language}: a product that cannot be published says why in the merchant's language, never in the server's English`, () => {
+    const { t } = createAdminTranslator(language);
+    const seen = new Set<string>();
+    for (const code of [...PUBLISH_ELIGIBILITY_CODES, 'FROM_A_NEWER_SERVER', undefined]) {
+      const text = publishBlockedText(code, t);
+      assert.ok(text.length > 20, `${code}: ${text}`);
+      assert.doesNotMatch(text, /\{\{|\}\}/, `${code} leaves a placeholder unfilled`);
+      for (const reason of SERVER_REASONS) assert.ok(!text.includes(reason), `${code} shows the server reason`);
+      seen.add(text);
+      const shown = publicationDetailText(
+        config('DRAFT', { allowed: false, refusalCode: code, reason: SERVER_REASONS[0] ?? null }),
+        t,
+      );
+      assert.equal(shown, text, `${code}: the editor shows the same text`);
+    }
+    // Each known code has its own wording, and an unknown or missing code its own general one.
+    assert.equal(seen.size, PUBLISH_ELIGIBILITY_CODES.length + 1, language);
+    for (const state of PUBLICATION_STATES) {
+      const shown = publicationDetailText(config(state, { allowed: true, reason: null }), t);
+      for (const reason of SERVER_REASONS) assert.ok(!shown?.includes(reason), `${state} shows the server reason`);
+      assert.doesNotMatch(shown ?? '', /\{\{|\}\}/, state);
+    }
+  });
+
+test('en: each refusal and publication state has its own merchant wording, and the fallback points to support', () => {
+  const { t } = createAdminTranslator('en');
+  const blocked = (code: string | undefined) => publishBlockedText(code, t);
+  assert.equal(
+    blocked('PLAN_FEATURE_REQUIRED'),
+    'Your Insignia plan doesn’t include everything this setup uses. Review your plan in Billing, then publish again.',
+  );
+  assert.equal(blocked('REQUIRED_MODE_REQUIRED'), 'Customization must be required for this product.');
+  assert.match(blocked('SHOP_CURRENCY_CHANGED'), /^The shop currency changed after this draft was made\./);
+  assert.match(blocked('PUBLICATION_UNAVAILABLE'), /^Publishing isn’t available for this store right now/);
+  assert.equal(
+    blocked('FROM_A_NEWER_SERVER'),
+    'Publishing isn’t possible for this product right now. If it keeps happening, contact support at insignia@optidigi.nl.',
+  );
+  assert.equal(blocked(undefined), blocked('FROM_A_NEWER_SERVER'));
+  assert.match(
+    publishBlockedText('FREE_PRODUCT_TAKEN', t, 'Team hoodie'),
+    /^Free includes one live customizable product, and “Team hoodie” is using the Free spot\./,
+  );
+  const detail = (state: PublicationState) => publicationDetailText(config(state, { allowed: true, reason: null }), t);
+  assert.match(detail('FAILED') ?? '', /^This publish didn’t go through/);
+  assert.match(detail('REMOTE_READY_ACTIVATION_PENDING') ?? '', /^This publish has reached Shopify/);
+  for (const state of ['CONFLICT', 'OPERATOR_HOLD', 'RESTORATION_CONFLICT'] as const)
+    assert.match(detail(state) ?? '', /^Insignia support needs to check this publish.*insignia@optidigi\.nl\.$/, state);
+  // A state about the publication wins over the refusal, as the server's reason did; no wording means no line.
+  assert.match(
+    publicationDetailText(config('FAILED', { allowed: false, refusalCode: 'PLAN_FEATURE_REQUIRED', reason: 'x' }), t) ??
+      '',
+    /^This publish didn’t go through/,
+  );
+  assert.equal(detail('ACTIVE'), null);
+  assert.equal(detail('DRAFT'), null);
+  // A product waiting for support has its own notice; no second, conflicting line is added to it.
+  assert.equal(
+    publicationDetailText(
+      config('HOLD_NEEDS_SUPPORT', { allowed: false, refusalCode: 'PUBLICATION_UNAVAILABLE', reason: 'x' }),
+      t,
+    ),
+    null,
+  );
+});
+
+test('the contract accepts exactly the refusal codes this page words', () => {
+  assert.deepEqual([...AdminPublishEligibilityCodeSchema.options].sort(), [...PUBLISH_ELIGIBILITY_CODES].sort());
+});

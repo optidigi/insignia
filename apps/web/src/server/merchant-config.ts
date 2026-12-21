@@ -19,7 +19,7 @@ import {
 import { parseSignedMinor, validateLeanConfig, validatePublishedConfig } from '@insignia/domain';
 import type { CatalogProductIdentity } from '@insignia/shopify';
 import { GEOMETRY_VERSION, type GeometryV1, validateGeometryBridge } from '@insignia/visualizer/geometry';
-import type { ConfigRejectionCode, PublicationProblem } from '../shared/config-rejection.ts';
+import type { ConfigRejectionCode, PublicationProblem, PublishEligibilityCode } from '../shared/config-rejection.ts';
 import { projectActivationPublicationState } from './admin/activation-state.ts';
 import { configStage } from './admin/config-timing.ts';
 import type { AdminActor as Actor, CatalogProduct } from './admin/contracts.js';
@@ -71,7 +71,7 @@ export type Eligibility = {
   /** Free only: the chosen product number Shopify no longer has, which this publish may replace (#945). */
   staleFreeProduct?: string;
   /** The refusal's code; omitted means the generic plan refusal. */
-  code?: 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED' | 'FREE_PRODUCT_TAKEN';
+  code?: Extract<PublishEligibilityCode, 'PLAN_FEATURE_REQUIRED' | 'LOGO_LATER_PLAN_REQUIRED' | 'FREE_PRODUCT_TAKEN'>;
   /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when its read gave one. */
   freeProductTitle?: string;
 };
@@ -706,7 +706,7 @@ export function createMerchantConfigService(input: {
       recovery !== null &&
       (recovery.operationId !== progress?.operationId ||
         recovery.installationGeneration !== actor.installationGeneration);
-    let eligibility: Pick<Eligibility, 'allowed' | 'reason' | 'code' | 'freeProductTitle'>;
+    let eligibility: Pick<Eligibility, 'allowed' | 'reason' | 'freeProductTitle'> & { code?: PublishEligibilityCode };
     let currentShopCurrency: string | null = null;
     try {
       currentShopCurrency = await shopCurrency();
@@ -716,19 +716,25 @@ export function createMerchantConfigService(input: {
         draft.mode !== 'required' || !decideEligibility
           ? {
               allowed: false,
+              code: 'REQUIRED_MODE_REQUIRED',
               reason: 'Configured products require customization. Review and save the required policy.',
             }
           : draft.shopCurrency !== currentShopCurrency
-            ? { allowed: false, reason: 'Shop currency changed. Review amounts and adopt the current shop currency.' }
+            ? {
+                allowed: false,
+                code: 'SHOP_CURRENCY_CHANGED',
+                reason: 'Shop currency changed. Review amounts and adopt the current shop currency.',
+              }
             : await (await decideEligibility())(draft, productId);
     } catch (error) {
-      eligibility = {
-        allowed: false,
-        reason:
-          error instanceof Error && error.message.startsWith('Lean')
-            ? 'This historical configuration needs a new Lean price proposal before publication.'
-            : 'Draft or entitlement unavailable',
-      };
+      eligibility =
+        error instanceof Error && error.message.startsWith('Lean')
+          ? {
+              allowed: false,
+              code: 'LEAN_PRICING_INVALID',
+              reason: 'This historical configuration needs a new Lean price proposal before publication.',
+            }
+          : { allowed: false, code: 'PUBLICATION_UNAVAILABLE', reason: 'Draft or entitlement unavailable' };
     }
     const publicationState = projectActivationPublicationState({
       phase: progress?.phase ?? null,
@@ -784,10 +790,16 @@ export function createMerchantConfigService(input: {
         // Only the answer leaves the server: the decision's Free internals (#945) stay here. A Free refusal names
         // its code and the holding product's title, so the editor can offer to choose this product instead.
         publishEligibility: otherRecovery
-          ? { allowed: false, reason: 'Availability recovery is required before another publication.' }
+          ? {
+              allowed: false,
+              refusalCode: 'PUBLICATION_UNAVAILABLE' as const,
+              reason: 'Availability recovery is required before another publication.',
+            }
           : {
               allowed: eligibility.allowed,
               reason: eligibility.reason,
+              // Every refusal names its code; a plan refusal without one is the generic plan refusal, as in a publish.
+              ...(eligibility.allowed ? {} : { refusalCode: eligibility.code ?? 'PLAN_FEATURE_REQUIRED' }),
               ...(eligibility.code === 'FREE_PRODUCT_TAKEN'
                 ? {
                     code: eligibility.code,

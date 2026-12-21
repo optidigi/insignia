@@ -329,7 +329,7 @@ function storedFormSave(
       method.translations ??= {};
     }
     const publishEligibility = options.ineligible
-      ? { allowed: false, reason: options.ineligible }
+      ? { allowed: false, refusalCode: 'PLAN_FEATURE_REQUIRED' as const, reason: options.ineligible }
       : (options.eligibility?.() ?? view.config.publishEligibility);
     const saved = { ...view, config: { ...view.config, draft, draftVersion: '2', publishEligibility } };
     options.saved?.(saved);
@@ -360,13 +360,18 @@ test('a publish refused after its save committed leaves the saved draft clean', 
 test('a publish the saved view makes ineligible leaves the saved draft clean', { timeout: 30000 }, async (t) => {
   // Staging 13 Dec: the save's view says Free cannot publish this product.
   const f = await fixture(t, { shopifyModal: true });
-  const message = 'Free supports one live customizable product. Choose this product for Free or upgrade.';
-  await storedFormSave(f, { ineligible: message });
+  const reason = 'Free supports one live customizable product. Choose this product for Free or upgrade.';
+  await storedFormSave(f, { ineligible: reason });
   await f.open();
   await editName(f.page, 'Saved, then not eligible');
   await f.page.locator('[data-shopify-host-save-bar]').waitFor({ state: 'attached' });
   const modal = await confirmPublish(f.page);
-  await f.page.getByText(message, { exact: false }).first().waitFor();
+  // The view's code is said in the merchant's language; its English reason is never shown.
+  await f.page
+    .getByText('Your Insignia plan doesn’t include everything this setup uses', { exact: false })
+    .first()
+    .waitFor();
+  assert.equal(await f.page.getByText(reason, { exact: false }).count(), 0);
   await modal.waitFor({ state: 'hidden' });
   assert.equal(await storedIntent(f.page), null);
   assert.equal(await nameField(f.page).inputValue(), 'Saved, then not eligible');
@@ -685,7 +690,12 @@ test('a first publish preflight refusal still shows its message when the reconci
   assert.equal(await storedIntent(f.page), null);
 });
 
-for (const pause of ['inherited defaults', 'publication eligibility'] as const) {
+const RAW_REASON = 'Subscription verification unavailable';
+for (const pause of [
+  'inherited defaults',
+  'publication eligibility',
+  'publication eligibility code unknown',
+] as const) {
   test(`publish paused for ${pause} leaves the confirmed draft clean`, { timeout: 30000 }, async (t) => {
     const f = await fixture(t, { shopifyModal: true });
     await f.page.route('**/api/admin/products/111/config', (route) => {
@@ -693,13 +703,17 @@ for (const pause of ['inherited defaults', 'publication eligibility'] as const) 
       const saved = structuredClone(f.read());
       if (route.request().method() !== 'GET' || view.config?.draftVersion !== '2' || !saved.selectedSetup)
         return route.fallback();
-      if (pause === 'publication eligibility')
+      if (pause !== 'inherited defaults')
         return route.fulfill({
           json: {
             ...view,
             config: {
               ...view.config,
-              publishEligibility: { allowed: false, reason: 'Subscription verification unavailable' },
+              publishEligibility: {
+                allowed: false,
+                reason: RAW_REASON,
+                refusalCode: pause === 'publication eligibility' ? 'PUBLICATION_UNAVAILABLE' : 'FROM_A_NEWER_SERVER',
+              },
             },
           },
         });
@@ -711,9 +725,15 @@ for (const pause of ['inherited defaults', 'publication eligibility'] as const) 
     await f.open();
     await editName(f.page, 'Saved before review');
     const modal = await confirmPublish(f.page);
-    const message =
-      pause === 'inherited defaults' ? 'Inherited defaults changed.' : 'Subscription verification unavailable';
+    // The server's English reason is never shown: its code is said in the merchant's language, and a code this
+    // page does not know (a newer server) gets the general wording.
+    const message = {
+      'inherited defaults': 'Inherited defaults changed.',
+      'publication eligibility': 'Publishing isn’t available for this store right now',
+      'publication eligibility code unknown': 'Publishing isn’t possible for this product right now',
+    }[pause];
     await f.page.getByText(message, { exact: false }).first().waitFor();
+    assert.equal(await f.page.getByText(RAW_REASON, { exact: false }).count(), 0);
     await modal.waitFor({ state: 'hidden' });
     assert.equal(await storedIntent(f.page), null);
     assert.equal(f.mutations.filter((mutation) => JSON.parse(mutation.body).action === 'publish').length, 0);

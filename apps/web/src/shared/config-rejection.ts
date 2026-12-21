@@ -49,6 +49,22 @@ export const CONFIG_REJECTION_CODES = [
 export type ConfigRejectionCode = (typeof CONFIG_REJECTION_CODES)[number];
 
 /**
+ * Why the editor read says a product cannot be published right now (`publishEligibility.refusalCode`), reusing the rejection
+ * codes a publish refused for the same reason answers with, so the admin says it in the merchant's language. The
+ * English `reason` stays for logs and API clients; the admin never shows it.
+ */
+export const PUBLISH_ELIGIBILITY_CODES = [
+  'PLAN_FEATURE_REQUIRED',
+  'LOGO_LATER_PLAN_REQUIRED',
+  'FREE_PRODUCT_TAKEN',
+  'PUBLICATION_UNAVAILABLE',
+  'REQUIRED_MODE_REQUIRED',
+  'SHOP_CURRENCY_CHANGED',
+  'LEAN_PRICING_INVALID',
+] as const satisfies readonly ConfigRejectionCode[];
+export type PublishEligibilityCode = (typeof PUBLISH_ELIGIBILITY_CODES)[number];
+
+/**
  * Why a publish was refused with PUBLICATION_INCOMPLETE, one per validation issue (`validationIssues[].code`),
  * so the admin can say it in the merchant's language. The issue's English `message` stays for logs and API clients.
  */

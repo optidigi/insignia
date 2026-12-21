@@ -415,6 +415,12 @@
       "priceRequired": "Stel een prijs in voor elke methode die je gebruikt.",
       "setupIncomplete": "Voeg ten minste één aanzicht, decoratieplek en methode toe."
     },
+    "publicationStatus": {
+      "failed": "Deze publicatie is niet doorgegaan; wat live staat in je winkel is niet veranderd.",
+      "activationPending": "Deze publicatie is bij Shopify aangekomen. Insignia rondt de laatste stappen af voordat die live gaat.",
+      "needsReview": "Insignia-support moet deze publicatie controleren voordat je opnieuw kunt publiceren. Neem contact op met support via {{email}}.",
+      "blockedUnknown": "Publiceren is op dit moment niet mogelijk voor dit product. Blijft dit gebeuren, neem dan contact op met support via {{email}}."
+    },
     "defaultNamesNotice": "Klanten zien de namen van aanzichten en decoratieplekken zoals ze hier staan. Deze hebben nog hun standaardnaam: {{names}}. Je kunt ze hernoemen voordat je publiceert.",
     "productPhotoRemoved": "Een productfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies opnieuw een foto en publiceer, zodat klanten de juiste foto zien als ze personaliseren.",
     "measurementLengthInvalid": "Voer een lengte groter dan 0 in.",

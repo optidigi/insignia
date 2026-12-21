@@ -79,7 +79,11 @@ export function response(
         requiresAllChannelHold: null,
         functionReadiness: null,
       },
-      publishEligibility: { allowed: false, reason: 'Synthetic policy unavailable' },
+      publishEligibility: {
+        allowed: false,
+        refusalCode: 'PUBLICATION_UNAVAILABLE',
+        reason: 'Synthetic policy unavailable',
+      },
     },
   };
 }

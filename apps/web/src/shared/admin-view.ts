@@ -1,4 +1,4 @@
-import type { ConfigRejectionCode } from './config-rejection.ts';
+import type { ConfigRejectionCode, PublishEligibilityCode } from './config-rejection.ts';
 
 /** Browser-safe Admin response shapes. Values are produced by authenticated server commands. */
 export type ProductConfigurationSummary = {
@@ -80,6 +80,8 @@ export interface ConfigView {
       reason: string | null;
       /** Present only on Free's refusal of a second product. */
       code?: 'FREE_PRODUCT_TAKEN';
+      /** Why a refusal is one, for the admin to say in the merchant's language; present on every refusal. */
+      refusalCode?: PublishEligibilityCode;
       /** FREE_PRODUCT_TAKEN only: the title of the product holding Free, when the server could read it. */
       freeProductTitle?: string;
     };

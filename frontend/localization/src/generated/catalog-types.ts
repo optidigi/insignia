@@ -1067,6 +1067,10 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publicationProblems.setupIncomplete': object;
   'editor:placementWorkflowPreview.publicationProblems.variantsChanged': object;
   'editor:placementWorkflowPreview.publicationProblems.variantsUnavailable': object;
+  'editor:placementWorkflowPreview.publicationStatus.activationPending': object;
+  'editor:placementWorkflowPreview.publicationStatus.blockedUnknown': { email: string };
+  'editor:placementWorkflowPreview.publicationStatus.failed': object;
+  'editor:placementWorkflowPreview.publicationStatus.needsReview': { email: string };
   'editor:placementWorkflowPreview.publicationStopped': object;
   'editor:placementWorkflowPreview.publicationStoppedContinue': object;
   'editor:placementWorkflowPreview.publish': object;
