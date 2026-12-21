@@ -820,6 +820,15 @@ test('cart page marks each customized line and offers review above checkout, not
   await page.locator('cart-items .insignia-cart-line-marker', { hasText: 'needs review' }).waitFor();
   assert.deepEqual(await markers.allTextContents(), ['Customized · needs review']);
 
+  // Its review entry stays reachable in a theme that keeps the checkout column in a stacking context of its own and
+  // draws a later section (Horizon: "You may also like") over the bottom of the window.
+  await page.locator('.insignia-cart-review[data-needs-review]').waitFor();
+  await page.addStyleTag({
+    content:
+      '.cart__footer { position: sticky; top: 0; } footer { position: relative; height: 200vh; background: white; }',
+  });
+  await trigger.click({ trial: true, timeout: 5_000 });
+
   // Without customized lines no marker or review entry remains.
   items = [plain, other];
   await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
