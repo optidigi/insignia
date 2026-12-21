@@ -13,9 +13,11 @@ This is the live checklist. The owner decides when to resubmit ([active assignme
 
 Shopify reported the behavior below. The Market switch ([#835](https://github.com/Optidigi/insignia/pull/835)) and Browse files ([#834](https://github.com/Optidigi/insignia/pull/834)) fixes are active on staging and production. Evidence for the current submission:
 
+- [Production checks on v15](../history/delivery-2026-12-21.md#v15-activation), 21 December: the Active Shopify version. The cart on the Horizon theme, a paid EUR test order, a USD cart up to checkout and the Belgium refusal.
+- [Last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon), 21 December: the v8 instructions on a new store. Every step passed; two cart faults on Horizon are fixed in v15.
 - [Last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), 21 December: new testers and a second self-review on production v14, with every finding fixed and released.
 - [Final test round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), 21 December: new testers on production, and the v7 instructions followed on a fresh install.
-- [Production checks on v14](../history/delivery-2026-12-21.md#production-checks-on-v14), 21 December: the Active Shopify version.
+- [Production checks on v14](../history/delivery-2026-12-21.md#production-checks-on-v14), 21 December.
 - [Self-review against Shopify's requirements](../history/shopify-self-review-2026-12-21.md), 21 December.
 - [Reviewer rehearsal on production v12](../history/delivery-2026-12-20.md#reviewer-rehearsal-on-production-v12), 20 December: the full instructions on the live app, a fresh install, all country switches, Browse files and a test order.
 - [Country check on the USD production store](../history/delivery-2026-12-20.md#country-check-on-the-usd-production-store), 20 December: the Philippines (USD and PHP), Belgium, Canada and Spain were refused with an empty cart; the United States opened Designer.
@@ -129,7 +131,8 @@ including the storefront password in a private window, and corrected where they 
 21 December they were updated for v14 and followed again ([checks](../history/delivery-2026-12-21.md#production-checks-on-v14)).
 The [final round](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes) followed them once more and reworded one step.
 The [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission) followed them again on a new store and added
-where the buyer sees the price. The result is the private v8 text, outside Git. The owner still needs to paste it into Shopify and
+where the buyer sees the price. The result is the private v8 text, outside Git, and the
+[last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon) followed that text without changes. The owner still needs to paste it into Shopify and
 resubmit. Opening the Shopify admin with a reviewer's own login remains unverified; the November
 rehearsal did that with the instructions saved in Shopify at that time.
 

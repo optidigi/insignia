@@ -136,6 +136,9 @@ for (const engine of [chromium, firefox]) {
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('1');
     await ui.locator('.panel-footer .primary-button').click();
+    // Review takes the focus one frame after the step changes. Its button is the one that Add to cart becomes, so a
+    // press before that frame loses the focus to Review.
+    await focused(ui, ui.getByRole('region', { name: 'Review', exact: true }), 'Review');
     const add = ui.getByRole('button', { name: 'Add to cart', exact: true });
     await press(page, add);
     await ui.getByRole('button', { name: 'Adding to cart…' }).waitFor();
