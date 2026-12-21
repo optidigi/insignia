@@ -92,6 +92,21 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     expect(await finalize(f.shopId, 2)).toBe('no_authority');
   });
 
+  /** Superuser-only fixture clock: collection times are immutable for every ordinary writer. */
+  const collectedAgo = (inboxId: string, age: string) =>
+    db.transaction().execute(async (tx) => {
+      await sql`SET LOCAL session_replication_role='replica'`.execute(tx);
+      await sql`UPDATE inbox_messages SET collected_at=clock_timestamp()-${age}::interval,
+        received_at=clock_timestamp()-${age}::interval,
+        purge_after=clock_timestamp()-${age}::interval+interval '7 days' WHERE id=${inboxId}::uuid`.execute(tx);
+    });
+  const requestLinks = async (inboxId: string) =>
+    (
+      await sql<{
+        order_id: string;
+      }>`SELECT order_id FROM customer_privacy_order_links WHERE inbox_id=${inboxId}::uuid`.execute(db)
+    ).rows.map((row) => row.order_id);
+
   async function receiveDataRequest(f: Awaited<ReturnType<typeof fixture>>) {
     return createShopifyWebhookRepository(db).receive({
       shopDomain: f.shopDomain,
@@ -102,7 +117,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
       eventId: null,
       name: null,
       rawBody: Buffer.from(
-        `{"shop_id":${f.shopifyShopId},"customer":{"id":1},"data_request":{"id":42},"orders_requested":[]}`,
+        `{"shop_id":${f.shopifyShopId},"customer":{"id":1},"data_request":{"id":42},"orders_requested":[7]}`,
       ),
     });
   }
@@ -115,7 +130,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     expect(await finalize(f.shopId)).toBe('no_authority');
   });
 
-  it('preserves a customer data request and shop records after the shop fence is staged', async () => {
+  it('holds a staged fence while a customer data request awaits processing, and only until then', async () => {
     const f = await fixture();
     await insertConfig(f.shopId, 'retained');
     await f.deactivate();
@@ -131,8 +146,64 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     expect(await createCustomerPrivacyRepository(db).processInbox(inbox.id)).toMatchObject({
       kind: 'DATA_REQUEST_PENDING_EXPORT',
     });
+    // Like any delivery collected after the fence, its raw routing stays until its seven-day deadline.
     expect(await drain(f.shopId)).toBe('dependency_pending');
-    expect(await configs(f.shopId)).toEqual([{ config_id: 'retained' }]);
+    expect(await configs(f.shopId)).toEqual([]);
+    expect(await requestLinks(inbox.id)).toEqual([]);
+    await collectedAgo(inbox.id, '7 days 1 minute');
+    await createShopifyWebhookRepository(db).cleanupExpiredQueueJobs(100, async () => true);
+    await sql`UPDATE shopify_webhook_deliveries SET queue_cleanup_pending=false WHERE inbox_id=${inbox.id}::uuid`.execute(
+      db,
+    );
+    await sql`SELECT public.expire_shopify_webhook_routes(100)`.execute(db);
+    expect(await drain(f.shopId)).toBe('drained');
+  });
+
+  // The merchant can export a request only through the installation that received it, while that
+  // installation is active, and nothing reactivates one. Erasure needs it inactive, so no age holds it.
+  it.each(['0 seconds', '29 days 23 hours 59 minutes', '30 days 1 minute'])(
+    'erases the shop once its customer data request is staged (request age %s)',
+    async (age) => {
+      const f = await fixture();
+      await insertConfig(f.shopId, 'merchant');
+      const inbox = await receiveDataRequest(f);
+      const repo = createCustomerPrivacyRepository(db);
+      expect(await repo.processInbox(inbox.id)).toMatchObject({ kind: 'DATA_REQUEST_PENDING_EXPORT' });
+      const scope = { shopId: f.shopId, installationGeneration: '1' };
+      await sql`UPDATE installation_generations SET activated_at=activated_at-interval '40 days'
+        WHERE shop_id=${f.shopId}`.execute(db);
+      await collectedAgo(inbox.id, age);
+      expect(await repo.readDataRequest(scope, inbox.id)).not.toBeNull();
+      await f.deactivate();
+      expect(await repo.readDataRequest(scope, inbox.id)).toBeNull();
+
+      expect(await f.receive()).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+      expect(await drain(f.shopId)).toBe('drained');
+      expect(await configs(f.shopId)).toEqual([]);
+      expect(await requestLinks(inbox.id)).toEqual([]);
+      expect(
+        (await sql`SELECT shop_domain,shopify_shop_id FROM shops WHERE shop_id=${f.shopId}`.execute(db)).rows,
+      ).toEqual([{ shop_domain: `${f.shopId}.erased.invalid`, shopify_shop_id: null }]);
+      // The receipt stays as minimal proof.
+      expect(
+        (
+          await sql`SELECT operation,request_id FROM customer_privacy_receipts WHERE inbox_id=${inbox.id}::uuid`.execute(
+            db,
+          )
+        ).rows,
+      ).toEqual([{ operation: 'DATA_REQUEST_PENDING_EXPORT', request_id: '42' }]);
+    },
+  );
+
+  it('keeps the order links of a customer data request immutable outside shop erasure', async () => {
+    const f = await fixture();
+    const inbox = await receiveDataRequest(f);
+    await createCustomerPrivacyRepository(db).processInbox(inbox.id);
+    await f.deactivate();
+    await expect(
+      sql`DELETE FROM customer_privacy_order_links WHERE inbox_id=${inbox.id}::uuid`.execute(db),
+    ).rejects.toMatchObject({ code: '23000' });
+    expect(await requestLinks(inbox.id)).toEqual(['gid://shopify/Order/7']);
   });
 
   it('does not finalize a successor fence staged by schema 72', async () => {

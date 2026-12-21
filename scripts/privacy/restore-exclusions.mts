@@ -562,7 +562,15 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
     )
       fail('not an actual erased inbox tombstone');
     const orders = new Set(data.links.filter((row) => row.inbox_id === receipt.inbox_id).map((row) => row.order_id));
-    if (orders.size !== (receipt.operation === 'SHOP_ERASURE_STAGED' ? 0 : receipt.requested_order_count))
+    // Shop erasure deletes, in batches, the order links of a data request that can no longer be exported.
+    const linksErased =
+      receipt.operation === 'DATA_REQUEST_PENDING_EXPORT' &&
+      orders.size < receipt.requested_order_count &&
+      data.shopFences.some((fence) => fence.shop_id === receipt.shop_id);
+    if (
+      !linksErased &&
+      orders.size !== (receipt.operation === 'SHOP_ERASURE_STAGED' ? 0 : receipt.requested_order_count)
+    )
       fail('incomplete order exclusions');
   }
   for (const link of data.links) {

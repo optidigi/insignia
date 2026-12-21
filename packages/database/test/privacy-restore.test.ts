@@ -123,6 +123,20 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         externalInstallationId: 'gid://shopify/AppInstallation/1234567890',
       }),
     );
+    // Staged while the shop was installed, so the backup still holds its order link.
+    const erasedRequest = await createShopifyWebhookRepository(db).receive({
+      shopDomain: erasedDomain,
+      topic: 'customers/data_request',
+      apiVersion: '2026-07',
+      deliveryId: randomUUID(),
+      triggeredAt: new Date(),
+      eventId: null,
+      name: null,
+      rawBody: Buffer.from(
+        `{"shop_id":${erasedProvider},"customer":{"id":1},"data_request":{"id":98},"orders_requested":[407,408]}`,
+      ),
+    });
+    await createCustomerPrivacyRepository(db).processInbox(erasedRequest.id);
     await source.query('UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=$1', [
       erasedShop,
     ]);
@@ -311,7 +325,9 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect(JSON.stringify(exclusions)).not.toContain(erasedProvider);
       expect(JSON.stringify(exclusions)).not.toContain(erasedDelivery.deliveryId);
       expect(JSON.stringify(exclusions)).not.toContain('gid://shopify/AppInstallation/1234567890');
+      expect(JSON.stringify(exclusions)).not.toContain('gid://shopify/Order/407');
       expect(exclusions.data.receipts.map((r: { operation: string }) => r.operation).sort()).toEqual([
+        'DATA_REQUEST_PENDING_EXPORT',
         'DATA_REQUEST_PENDING_EXPORT',
         'ERASURE_STAGED',
         'ERASURE_STAGED',
@@ -448,7 +464,10 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       // The backup still holds the erased shop receipt's live facts and its
       // raw routing.
       expect(await factsOf(target, compactedExpired)).toMatchObject({ erased: false });
-      const result = await importErasureExclusions(target, exclusions);
+      // Exported while the finalizer was still deleting that request's links in batches.
+      const partlyErased = structuredClone(exclusions);
+      partlyErased.data.links.push({ inbox_id: erasedRequest.id, order_id: 'gid://shopify/Order/407' });
+      const result = await importErasureExclusions(target, reseal(partlyErased));
       expect(result.finalization.drained).toBe(1);
       // Retention-expired receipts keep the backup's own minimal facts and state.
       expect(await factsOf(target, ordinaryExpired)).toEqual(ordinaryFacts);
@@ -592,6 +611,10 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         (await target.query('SELECT 1 FROM customer_privacy_order_links WHERE inbox_id=$1', [request.id])).rowCount,
       ).toBe(1);
       expect(
+        (await target.query('SELECT 1 FROM customer_privacy_order_links WHERE inbox_id=$1', [erasedRequest.id]))
+          .rowCount,
+      ).toBe(0);
+      expect(
         (await target.query('SELECT state FROM artwork_assets WHERE asset_id=$1', [stagedAsset.assetId])).rows[0].state,
       ).toBe('DELETING');
       expect(
@@ -649,6 +672,11 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect(await importErasureExclusions(target, exclusions)).toMatchObject({
         readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
       });
+      const missingLinks = structuredClone(exclusions);
+      missingLinks.data.links = missingLinks.data.links.filter((row) => row.inbox_id !== request.id);
+      await expect(importErasureExclusions(target, reseal(missingLinks))).rejects.toThrow(
+        'incomplete order exclusions',
+      );
       const conflict = structuredClone(exclusions);
       conflict.data.receipts = conflict.data.receipts.map((row) =>
         row.shop_id === f.shopId ? { ...row, staged_at: '2026-01-01T00:00:00Z' } : row,
