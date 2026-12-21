@@ -36,4 +36,23 @@ describe('Shopify signed App Proxy artwork admission', () => {
     expect(await verify(duplicate)).toBeNull();
     expect(await verify(signed({ path_prefix: '/apps/other' }))).toBeNull();
   });
+  it('rejects a signed query regrouped so that a parameter value becomes another shop', async () => {
+    const original = signed({ r: 'xshop=victim-shop.myshopify.comsz=' });
+    const regrouped = new URL(original);
+    regrouped.searchParams.set('r', 'x');
+    regrouped.searchParams.set('shop', 'victim-shop.myshopify.com');
+    regrouped.searchParams.set('sz', 'shop=artwork-shop.myshopify.com');
+    expect(await verify(regrouped)).toBeNull();
+    expect(await verify(original)).toBeNull();
+  });
+  it('accepts every parameter the storefront sends', async () => {
+    const url = signed({
+      logged_in_customer_id: '',
+      locale: 'nl',
+      productId: 'gid://shopify/Product/1',
+      productIds: 'gid://shopify/Product/1,gid://shopify/Product/2',
+      includePreview: '1',
+    });
+    expect(await verify(url)).toEqual({ shop: 'artwork-shop.myshopify.com' });
+  });
 });
