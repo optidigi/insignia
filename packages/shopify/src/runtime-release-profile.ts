@@ -41,6 +41,13 @@ interface ReleaseProfileEntry {
  * follow deployment/release-verifier/README.md, "Adding a release profile". */
 const entries = [
   {
+    name: 'prod-staging14-826bef01-20261221',
+    activeVersionRef: '1304594612225',
+    functionsSourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
+    app: SHOPIFY_APPS.production,
+    admitsPurchases: true,
+  },
+  {
     name: 'prod-staging12-4b9fb6c7-20261219',
     activeVersionRef: '1303231791105',
     functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
@@ -48,23 +55,16 @@ const entries = [
     admitsPurchases: true,
   },
   {
-    name: 'prod-staging11-f6b20fe9-20261216',
-    activeVersionRef: '1299267125249',
-    functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
-    app: SHOPIFY_APPS.production,
+    name: 'staging-insignia-staging-14-826bef01',
+    activeVersionRef: '1304594382849',
+    functionsSourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
+    app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
   },
   {
     name: 'staging-insignia-staging-13-591cbfd3',
     activeVersionRef: '1304527372289',
     functionsSourceCommit: '75db1b4c1a9113fc1d3f9576a7b45ab598997bc2',
-    app: SHOPIFY_APPS.staging,
-    admitsPurchases: true,
-  },
-  {
-    name: 'staging-insignia-staging-12-4b9fb6c7',
-    activeVersionRef: '1302893035521',
-    functionsSourceCommit: '959c997295e4a395192d77610bc30f29377b94ef',
     app: SHOPIFY_APPS.staging,
     admitsPurchases: true,
   },

@@ -385,17 +385,24 @@ test('concurrent authenticated publication preparation shares one settled signin
 });
 
 test('signing consumes only its selected trusted version and preserves exact dated owner binding', async () => {
-  // The rollback release of the same app: another reviewed version than the fixture's running release.
-  const { name: profile, activeVersionRef: version } = required(
+  // The rollback release of the same app: another reviewed version than the fixture's running release, maybe with
+  // another Function build.
+  const {
+    name: profile,
+    activeVersionRef: version,
+    functionsSourceCommit: sourceCommit,
+  } = required(
     RUNTIME_RELEASE_PROFILES.find(({ name, app }) => app.appId === PRODUCTION.app.appId && name !== PRODUCTION.name),
   );
   const f = await bound();
   try {
     const historical = f.record;
+    // Only the version differs, so only the version check can refuse this record.
+    const otherVersion = { ...historical, expectedBuild: { ...historical.expectedBuild, sourceCommit } };
     const reads: Parameters<typeof f.ports.core.trustedReleaseRecords.read>[0][] = [];
     f.setReleaseReader(async (request) => {
       reads.push(request);
-      return historical;
+      return otherVersion;
     });
     const action = createSigningOwnerAction(f.config, { ...f.ports, releaseProfile: profile });
     assert.equal((await action.status(f.actor)).state, 'WAITING_FOR_VERIFICATION');
@@ -404,10 +411,10 @@ test('signing consumes only its selected trusted version and preserves exact dat
     assert.equal(f.requests.length, 0);
     const selected = {
       ...historical,
-      expectedBuild: { ...historical.expectedBuild, appVersionRef: version },
+      expectedBuild: { ...historical.expectedBuild, appVersionRef: version, sourceCommit },
       record: {
         ...historical.record,
-        attestation: { ...historical.record.attestation, appVersionRef: version },
+        attestation: { ...historical.record.attestation, appVersionRef: version, sourceCommit },
       },
     };
     f.setReleaseReader(async (request) => {
