@@ -97,6 +97,10 @@ async function openMerchantPage(
     publishedBeyondFirstPage?: boolean;
     /** The database-only setup-status read is unavailable. */
     setupStatusFails?: boolean;
+    /** The setup-status read never answers. */
+    setupStatusHangs?: boolean;
+    /** The product list answers 503, or never. */
+    products?: 'fail' | 'hang';
     /** Receives the body of every saved guidance command. */
     saves?: unknown[];
     acknowledged?: GuideStep[];
@@ -193,6 +197,8 @@ async function openMerchantPage(
     return route.fulfill({ json: { ...preferences, guidanceVersion: String(guidanceVersion), guidance } });
   });
   await page.route(/\/api\/admin\/products(\?.*)?$/, (route) => {
+    if (scenario.products === 'hang') return;
+    if (scenario.products === 'fail') return route.fulfill({ status: 503, json: { error: 'Products unavailable' } });
     const state = scenario.product ?? 'not_configured';
     const currency = scenario.shopCurrency ? { shopCurrency: scenario.shopCurrency } : {};
     return scenario.publishedBeyondFirstPage
@@ -201,14 +207,16 @@ async function openMerchantPage(
   });
   // Publication comes from Insignia's database, not from paging the Shopify catalog.
   await page.route(/\/api\/admin\/setup-status$/, (route) =>
-    scenario.setupStatusFails
-      ? route.fulfill({ status: 503, json: { error: 'Setup status unavailable' } })
-      : route.fulfill({
-          json: {
-            hasPublishedProduct: scenario.product === 'published',
-            ...(scenario.storePreparingUntil ? { storePreparingUntil: scenario.storePreparingUntil } : {}),
-          },
-        }),
+    scenario.setupStatusHangs
+      ? undefined
+      : scenario.setupStatusFails
+        ? route.fulfill({ status: 503, json: { error: 'Setup status unavailable' } })
+        : route.fulfill({
+            json: {
+              hasPublishedProduct: scenario.product === 'published',
+              ...(scenario.storePreparingUntil ? { storePreparingUntil: scenario.storePreparingUntil } : {}),
+            },
+          }),
   );
   await page.route(/\/api\/admin\/billing$/, (route) =>
     scenario.billing === 'fail'
@@ -714,6 +722,26 @@ test('Home shows no currency notice in a USD or EUR store, or when the currency 
     assert.equal(await page.locator('[data-unsupported-currency]').count(), 0, String(shopCurrency));
   }
 });
+
+for (const [name, scenario] of [
+  ['the product list fails', { products: 'fail' }],
+  ['the product list does not answer', { products: 'hang' }],
+  ['the setup status does not answer', { setupStatusHangs: true, shopCurrency: 'USD' }],
+] as const)
+  test(`Home still opens plan selection soon when ${name}`, { timeout: 30000 }, async (t) => {
+    const page = await openMerchantPage(t, '/admin/home', {
+      embed: 'active',
+      billing: billingView('inactive', false),
+      ...scenario,
+    });
+    await billingAnswered(page);
+    await page.waitForFunction(
+      () => (window as unknown as { openedForTest: unknown[] }).openedForTest.length > 0,
+      undefined,
+      { timeout: 6000 },
+    );
+    assert.deepEqual(await opened(page), [[pricingPlans, '_top']]);
+  });
 
 for (const locale of ['de', 'nl'])
   for (const width of [390, 1280])
