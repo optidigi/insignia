@@ -70,7 +70,7 @@ The [engineering lead decides](operating-model.md#effective-resource-scope) ever
 | Database | PostgreSQL 18.7, database and owner `insignia`, container `insignia-prod-db-1`. Application schema 91 through `20261221000100`, queue schema 49 (pg-boss 12.42.1). | [Migration 91](../history/delivery-2026-12-21.md#migration-91-on-production), [queue 49](../history/delivery-2026-12-19.md#queue-schema-49-on-staging-and-production) |
 | Marketing site | `insigniacustomizer.com` follows `:stable` through the infra tracker. Image `ghcr.io/optidigi/insignia-site@sha256:4b52f0c960dc25b24559245b9fa936350a60956b5665761274d27f129910a8d0`. | `655e7396` |
 
-Only the owner's development and review stores are installed in production. `insignia-prodfresh-1214` and `insignia-produsd-1214` (14 December) and `insignia-review-1220` (20 December) were installed fresh on the Free plan and left installed; they stay until the cleanup after the resubmission ([active assignment](#active-assignment)), so don't uninstall any before it.
+Only the owner's development and review stores are installed in production. `insignia-prodfresh-1214`, `insignia-produsd-1214` (14 December), `insignia-review-1220` (20 December), `insignia-rv-1221` and `insignia-review-1221b` (21 December) were installed fresh on the Free plan and left installed; they stay until the cleanup after the resubmission ([active assignment](#active-assignment)), so don't uninstall any before it.
 
 One infra tracker commit moves the app and site pins together. The infra deploy then runs in order: the app containers, the host inspector (it restarts only when its unit changes, and the unit path names the release's source tree, so every new commit restarts it), then the site. Both trail the web switch by about a minute.
 
