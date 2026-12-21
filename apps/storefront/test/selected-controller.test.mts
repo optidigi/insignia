@@ -161,3 +161,72 @@ test('failed target-product lookup never displays another product frozen config 
     'unrestorable customized lines remain removable only through explicit review/confirmation',
   );
 });
+
+test('reopening a cart line whose cart read is refused explains that the customized items must be removed', async (t) => {
+  const group = {
+    productId: '111',
+    configRevisionId: 'x-revision',
+    revisionContentHash: 'a'.repeat(64),
+    design: {
+      placements: [
+        {
+          placementId: 'back',
+          methodId: 'print',
+          stepId: 'large',
+          artwork: { kind: 'deferred', intentId: 'original-x' },
+        },
+      ],
+      options: [],
+    },
+    variants: [{ variantId: '101', quantity: 1 }],
+  };
+  const controller = await bundleDesignerModule('controller.ts');
+  const html = `<!doctype html><script type="module">import{mountLiveDesigner}from'/controller.js';window.controller=await mountLiveDesigner({source:${JSON.stringify(shirtConfig)},proxyBase:'/apps/insignia',cartRoot:'/',country:'US',marketId:'42',locale:'en',storeName:'Store',repair:true,storage:sessionStorage,onClose(){},onError(){},isCurrent:()=>true});</script>`;
+  const { browser, origin } = await openShop(t, chromium, html, { '/controller.js': controller });
+  const page = await browser.newPage();
+  let cartStateReads = 0,
+    mutations = 0;
+  await page.route('**/cart.js', (route) =>
+    route.fulfill({
+      json: {
+        currency: 'USD',
+        attributes: {},
+        items: [
+          {
+            key: 'custom-x',
+            product_id: 111,
+            variant_id: 101,
+            quantity: 1,
+            properties: { _insignia_line_v3: v3Carrier('101', 1) },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/apps/insignia/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/sessions'))
+      return route.fulfill({
+        json: {
+          capability: 'abc.def',
+          sessionId: '11111111-1111-4111-8111-111111111111',
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+        },
+      });
+    // The owned group is found, then the line is refused when the Designer reads the cart again to reopen it.
+    if (path.endsWith('/cart-state'))
+      return ++cartStateReads === 1
+        ? route.fulfill({ json: { groups: [group], repairRequired: false } })
+        : route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED', details: { reason: 'CART_STATE' } } });
+    if (path.endsWith('/config')) return route.fulfill({ json: shirtConfig });
+    mutations++;
+    return route.fulfill({ status: 500, json: { error: 'unexpected' } });
+  });
+  await page.goto(origin);
+  const frame = page.frameLocator('iframe');
+  await frame.getByRole('button', { name: 'Review removing all customized items', exact: true }).waitFor();
+  assert.equal(cartStateReads, 2);
+  assert.match(await frame.locator('body').innerText(), /customized items in your cart can't be checked/);
+  assert.doesNotMatch(await frame.locator('body').innerText(), /existing customized items stay in the cart/i);
+  assert.equal(mutations, 0);
+});

@@ -79,6 +79,24 @@ test('every shared negative vector is rejected by the TypeScript set verifier', 
   }
 });
 
+test('a split signed line verifies once per identical carrier; a different carrier on its index rejects', () => {
+  assert.ok(vector.splits.length >= 9);
+  for (const split of vector.splits) {
+    const carriers = split.lines.map((line) => line.carrier);
+    if (split.typescript === 'reject') {
+      assert.throws(() => verifyLineSetV3(carriers, publicKey), split.name);
+      continue;
+    }
+    // One record per carrier, in input order: callers check each part's variant, price and quantity.
+    const { records } = verifyLineSetV3(carriers, publicKey);
+    assert.deepEqual(
+      records.map((record) => record.variantId),
+      split.lines.map((line) => decodeLineCarrierV3(line.carrier).record.variantId),
+      split.name,
+    );
+  }
+});
+
 test('proofs are bound to the signed line count, index path and hash domains', () => {
   const entry = must(vector.cases.find((c) => c.name === 'five_lines'));
   const records = entry.records;

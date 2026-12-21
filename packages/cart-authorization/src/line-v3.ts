@@ -412,8 +412,10 @@ export function linearLineRecordsV3(economics: {
 
 /**
  * Verify carriers that claim one signed set (e.g. the lines of one order): one shared prefix, canonical
- * structure, unique in-range indices, Merkle inclusion and one Ed25519 signature under the given raw
- * public key. Context, day window and key admission belong to the caller.
+ * structure, in-range indices, Merkle inclusion and one Ed25519 signature under the given raw public key.
+ * A split signed line repeats its index: only the byte-identical carrier may repeat, so at most `count`
+ * distinct indices appear. Records are returned per carrier, in input order. Context, day window, key
+ * admission and each part's variant, price and quantity belong to the caller.
  */
 export function verifyLineSetV3(
   carriers: readonly string[],
@@ -422,12 +424,14 @@ export function verifyLineSetV3(
   if (carriers.length === 0) throw new Error('no line carriers');
   const decoded = carriers.map(decodeLineCarrierV3);
   const { header, signature, prefix } = at(decoded, 0);
-  if (carriers.length > header.count) throw new Error('more lines than the signed count');
-  const seen = new Set<number>();
-  for (const carrier of decoded) {
+  const seen = new Map<number, string>();
+  for (const [i, carrier] of decoded.entries()) {
     if (carrier.prefix !== prefix) throw new Error('mixed authorization sets');
-    if (seen.has(carrier.record.index)) throw new Error('duplicate line index');
-    seen.add(carrier.record.index);
+    const text = at(carriers, i);
+    const first = seen.get(carrier.record.index);
+    if (first === text) continue; // A split part of a line already verified.
+    if (first !== undefined) throw new Error('different carriers for one line index');
+    seen.set(carrier.record.index, text);
     if (!lineCarrierIncludedV3(carrier)) throw new Error('line is not included in the signed root');
   }
   if (publicKey.length !== 32) throw new Error('invalid Ed25519 public key');

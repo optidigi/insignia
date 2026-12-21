@@ -142,9 +142,14 @@ export async function mountLiveDesigner(input: {
       | undefined;
     let repair = !mapped;
     let original: DesiredGroup | undefined;
+    // Why the cart could not be read again before its line was found; it decides the repair view (#1196).
+    let readError: unknown;
     if (group) {
       try {
-        const observed = await live.observe(signal);
+        const observed = await live.observe(signal).catch((error: unknown) => {
+          readError = error;
+          throw error;
+        });
         const exact = observed.groups.filter(sameDesign);
         if (exact.length !== 1 || !exact[0]) throw new Error('Cart selection changed');
         original = exact[0];
@@ -233,7 +238,7 @@ export async function mountLiveDesigner(input: {
     if (repair)
       repairState = original
         ? { cause: 'review-required', canStart: !!mapped, canRemoveGroup: true, canRemoveAll }
-        : { cause: 'unavailable', canRemoveAll };
+        : cartReadRepair(readError, canRemoveAll);
     const modal = openingModal;
     openingModal = undefined;
     const frame = createDesignerFrame({

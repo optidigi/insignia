@@ -903,7 +903,11 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
     ).json(),
   );
   assert.ok(accepted.buckets.every((bucket) => Object.keys(bucket.properties).join() === '_insignia_line_v3'));
-  const lines = accepted.buckets.map((bucket, index) => ({ ...bucket, key: `key${index}`, sellingPlan: null }));
+  const lines = accepted.buckets.map((bucket, index) => ({
+    ...bucket,
+    key: `key${index}`,
+    sellingPlan: null as string | null,
+  }));
   const state = async (body: typeof lines) => f.http('cart-state', { capability: f.session.capability, lines: body });
   // Quantity is not signed: a native theme quantity change or a removed line needs no review.
   const edited = await (await state(lines.map((line) => ({ ...line, quantity: line.quantity + 2 })))).json();
@@ -918,11 +922,42 @@ test('cart-state ignores native quantity and removal edits, and renewal re-signs
   );
   const subset = await (await state(lines.slice(0, 1))).json();
   assert.equal(subset.repairRequired, false);
-  // Tampered, duplicated, foreign-set and historical v2 carriers still need review.
   const first = lines[0];
   assert.ok(first);
   const carrier = String(first.properties._insignia_line_v3);
-  assert.equal((await state([first, { ...first, key: 'copy' }])).status, 409, 'duplicate index');
+  // A discount split one signed line into two cart lines with the identical carrier (owner decision,
+  // 21 December 2026): no review, and the parts' quantities add up.
+  const split = await state([first, { ...first, key: 'split', quantity: 1 }]);
+  assert.equal(split.status, 200, await split.clone().text());
+  const splitState = await split.json();
+  assert.equal(splitState.repairRequired, false);
+  assert.deepEqual(
+    splitState.groups.flatMap((group: { variants: unknown[] }) => group.variants),
+    [{ variantId: first.variantId, quantity: first.quantity + 1 }],
+  );
+  // A different carrier or variant on the same signed index, tampered, foreign-set and historical v2 carriers still need review.
+  assert.equal(
+    (await state([first, { ...first, key: 'split', properties: { _insignia_line_v3: alterLastChar(carrier) } }]))
+      .status,
+    409,
+    'different carrier on a split index',
+  );
+  assert.equal((await state([first, { ...first, key: 'split', variantId: '999' }])).status, 409, 'different variant');
+  assert.equal(
+    (await state([first, { ...first, key: 'split', sellingPlan: 'gid://shopify/SellingPlan/1' }])).status,
+    409,
+    'a split part with a selling plan',
+  );
+  assert.equal(
+    (
+      await state([
+        { ...first, quantity: 5000 },
+        { ...first, key: 'split', quantity: 5001 },
+      ])
+    ).status,
+    409,
+    'split parts summed over 10,000 customized units',
+  );
   assert.equal(
     (await state([{ ...first, properties: { _insignia_line_v3: alterLastChar(carrier) } }])).status,
     409,

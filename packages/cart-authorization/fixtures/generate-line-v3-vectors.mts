@@ -401,9 +401,101 @@ const negatives = [
       ),
     ],
   },
-  { name: 'duplicate_carrier', rust: 'Duplicate', lines: [line(five, 1), line(five, 1)] },
   { name: 'mixed_sets', rust: 'MixedSet', lines: [line(five, 0), line(otherSet, 0)] },
-  { name: 'more_lines_than_signed', rust: 'Incomplete', lines: [line(two, 0), line(two, 1), line(two, 1)] },
+];
+
+// Split lines (owner decision, 21 December 2026): checkout or a discount may split one signed cart line
+// into several lines. One index may repeat only with the byte-identical carrier and the same variant;
+// every part passes every per-line check, and quantities are summed per index. `accept` lists the summed
+// quantity per index; `rust` names the rejection rule (with the observed price required, as Validation
+// does). `typescript` says whether the carrier-only set
+// verifier accepts the carriers (variant, price, selling plan and quantity are its callers' checks).
+const part = (
+  c: VectorCase,
+  index: number,
+  quantity: number,
+  edit: Partial<ReturnType<typeof line> & { sellingPlan: boolean }> = {},
+) => ({
+  ...line(c, index),
+  quantity,
+  sellingPlan: false,
+  ...edit,
+});
+const splits = [
+  {
+    name: 'split_identical_carrier',
+    accept: [[1, 3]],
+    typescript: 'accept',
+    lines: [part(five, 1, 2), part(five, 1, 1)],
+  },
+  {
+    name: 'split_beside_other_lines',
+    accept: [
+      [0, 1],
+      [1, 3],
+    ],
+    typescript: 'accept',
+    lines: [part(two, 1, 2), part(two, 0, 1), part(two, 1, 1)],
+  },
+  {
+    name: 'split_three_parts_on_every_index',
+    accept: [
+      [0, 3],
+      [1, 3],
+    ],
+    typescript: 'accept',
+    lines: [part(two, 0, 1), part(two, 1, 1), part(two, 0, 1), part(two, 1, 1), part(two, 0, 1), part(two, 1, 1)],
+  },
+  {
+    name: 'unsplit_regression',
+    accept: [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+    ],
+    typescript: 'accept',
+    lines: [part(five, 0, 1), part(five, 1, 2), part(five, 2, 3), part(five, 3, 4)],
+  },
+  {
+    name: 'split_index_different_carrier',
+    rust: 'Duplicate',
+    typescript: 'reject',
+    lines: [part(five, 3, 2), part(five, 3, 1, { carrier: mutate(must(five.carriers[3]), tailStart + 17) })],
+  },
+  {
+    // Same index and variant, but the part's carrier belongs to another signed set.
+    name: 'split_part_from_another_set',
+    rust: 'MixedSet',
+    typescript: 'reject',
+    lines: [part(five, 0, 2), part(otherSet, 0, 1, { variantId: must(five.records[0]).variantId })],
+  },
+  {
+    name: 'split_index_different_variant',
+    rust: 'Line',
+    typescript: 'accept',
+    lines: [part(five, 1, 2), part(five, 1, 1, { variantId: must(five.records[2]).variantId })],
+  },
+  {
+    // Only Validation observes the pre-discount unit; Transform sets the signed price on every part.
+    name: 'split_part_wrong_price',
+    rust: 'Line',
+    observedPriceOnly: true,
+    typescript: 'accept',
+    lines: [part(five, 1, 2), part(five, 1, 1, { observedUnitMinor: '0' })],
+  },
+  {
+    name: 'split_part_selling_plan',
+    rust: 'Line',
+    typescript: 'accept',
+    lines: [part(five, 1, 2), part(five, 1, 1, { sellingPlan: true })],
+  },
+  {
+    name: 'split_parts_over_unit_bound',
+    rust: 'Line',
+    typescript: 'accept',
+    lines: [part(five, 0, 5000), part(five, 0, 5001)],
+  },
 ];
 
 const hashes = {
@@ -419,6 +511,7 @@ const vector = {
   ...hashes,
   cases,
   negatives,
+  splits,
 };
 const serialized = `${JSON.stringify(vector, null, 2)}\n`;
 const target = new URL('cart-line-v3.json', import.meta.url);
