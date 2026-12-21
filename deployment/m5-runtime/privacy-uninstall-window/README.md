@@ -31,7 +31,7 @@ owner() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -At -U insignia 
 | `PRIVATE_PROOF_MISSING`, `PRIVATE_PROOF_NOT_EXACT`, `PRIVATE_PROOF_TOO_LATE` | No private callback, one for another installation, or more than 5 minutes after the request |
 | `GENERIC_UNINSTALL_MISSING` | No verified generic uninstall of this installation before the request |
 | `EARLIER_GENERIC_UNINSTALL_MISSING` | An earlier installation has none of its own, so the one counted here could be its late retry |
-| `OPEN_DATA_REQUEST`, `OTHER_REQUEST_FENCE` | A customer data request that is not processed yet (before migration 92 also a processed one, for ever), or a fence from another request |
+| `OPEN_DATA_REQUEST`, `OTHER_REQUEST_FENCE` | A customer data request that is not processed yet and can still be read, so for at most 7 days (before migration 93 also any expired unprocessed delivery, and before 92 a processed request, both for ever), or a fence from another request |
 
 If the #1032 case is `HELD`, stop and report the reason. Do not change the rule or the data.
 

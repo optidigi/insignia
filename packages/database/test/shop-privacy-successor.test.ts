@@ -486,6 +486,75 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     });
   });
 
+  const redactOrder7 = async (shop: Shop) => {
+    const inbox = await createShopifyWebhookRepository(db).receive({
+      shopDomain: shop.shopDomain,
+      topic: 'customers/redact',
+      apiVersion: '2026-07',
+      triggeredAt: new Date(),
+      deliveryId: randomUUID(),
+      eventId: null,
+      name: null,
+      rawBody: Buffer.from(`{"shop_id":${shop.shopifyShopId},"customer":{"id":1},"orders_to_redact":[7]}`),
+    });
+    await createCustomerPrivacyRepository(db).processInbox(inbox.id);
+    return inbox.id;
+  };
+  const storeOrder = (shop: Shop, generation: number, order: number) =>
+    sql`INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test)
+      VALUES(${randomUUID()}::uuid,${shop.shopId},${generation}::bigint,${`gid://shopify/Order/${order}`},clock_timestamp(),'USD',2001,true)`.execute(
+      db,
+    );
+
+  it('keeps the order fence of a customer erasure until every installation of the shop is erased', async () => {
+    const shop = await createShop();
+    await storeOrder(shop, 1, 7);
+    await privateUninstall(shop, 1);
+    await deactivate(shop, 1);
+    const redact = await redactOrder7(shop);
+    expect((await request(shop)).result).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+    await reinstall(shop, 2);
+    await storeOrder(shop, 2, 8);
+
+    // Installed again: the earlier installation's order goes, the fence of the live shop stays.
+    expect(await drain(shop.shopId, [1])).toEqual(['dependency_pending']);
+    expect(await count('purchase_orders', shop.shopId)).toBe(1);
+    expect(await requestLinks(redact)).toBe(1);
+    expect(await count('customer_order_erasure_fences', shop.shopId)).toBe(1);
+
+    await privateUninstall(shop, 2);
+    await deactivate(shop, 2);
+    await age(shop, 2);
+    expect(await drain(shop.shopId, [1])).toEqual(['dependency_pending']);
+    expect(await count('customer_order_erasure_fences', shop.shopId)).toBe(1);
+
+    await request(shop);
+    await repo().recoverPending(1000);
+    expect(await drain(shop.shopId, [2, 1])).toEqual(['drained', 'drained']);
+    expect(await requestLinks(redact)).toBe(0);
+    expect(await count('customer_order_erasure_fences', shop.shopId)).toBe(0);
+    expect(await count('purchase_orders', shop.shopId)).toBe(0);
+  });
+
+  it('keeps the order fence while an earlier installation has no erasure authority', async () => {
+    const shop = await createShop();
+    // Only the generic callback: nothing proves the end of generation 1, so its orders are not fenced.
+    await genericUninstall(shop);
+    await deactivate(shop, 1);
+    await reinstall(shop, 2);
+    const redact = await redactOrder7(shop);
+    await privateUninstall(shop, 2);
+    await deactivate(shop, 2);
+    await age(shop, 2);
+    await request(shop);
+    await repo().recoverPending(1000);
+    expect(await targets(shop.shopId)).toEqual(['2']);
+    expect(await drain(shop.shopId, [2])).toEqual(['dependency_pending']);
+    expect(await requestLinks(redact)).toBe(1);
+    expect(await count('customer_order_erasure_fences', shop.shopId)).toBe(1);
+    expect((await identity(shop.shopId))?.shopify_shop_id).toBe(shop.shopifyShopId);
+  });
+
   it('erases a late request for a successor while a newer install stays live', async () => {
     const shop = await createShop();
     await privateUninstall(shop, 1);

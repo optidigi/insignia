@@ -82,8 +82,8 @@ collected before such a callback stays on hold, even if the successor has since
 deactivated. Existing exact recovery
 decisions for the first installation remain valid. Historical successor fences
 grant nothing by themselves; the successor must qualify under the rule above.
-Shared generationless rows, unresolved routing or customer obligations, and
-unsettled storage keep the deletion open. Design:
+Shared generationless rows, deliveries that can still be read, customer order
+fences that are still needed, and unsettled storage keep the deletion open. Design:
 `docs/architecture/shop-erasure-reinstalled-shops.md`.
 
 The seven-day window bounds transport replay and backup recovery. Insignia keeps
@@ -95,8 +95,9 @@ events without the retained fingerprints. The raw shop and installation
 identifiers are erased.
 
 A Shopify customer data request that is not processed yet holds shop erasure
-before deletion: until its body is read, it is not known which shop and orders
-it names. A staged data request does not hold it, whatever its age (migration
+before deletion while its body can still be read, at most seven days: without
+reading it, nobody knows which shop and orders it names. A staged data request
+does not hold it, whatever its age (migration
 `20261221000200_data_request_erasure_hold.sql`). The merchant can export a
 request only while the installation that received it is active, and the export
 contains only that installation's orders. Erasure needs an installation that is
@@ -107,6 +108,20 @@ installation. The merchant can open that order in Insignia only until it is
 erased; the request does not postpone that. Shop erasure also
 deletes the order IDs of a request that can no longer be exported. Its receipt
 stays as minimal proof, with Shopify's request ID and counts.
+
+Some deliveries are never processed: a body that Insignia refuses, or an order
+update that arrives after the uninstall. After seven days only their minimal
+facts are left, and waiting longer resolves nothing. Once every installation of
+the shop is being erased, the worker marks them processed and erases those
+facts (migration `20261221000300_shop_erasure_late_deliveries.sql`). A receipt
+whose signed facts name another known shop is left alone.
+
+A `customers/redact` that names orders keeps their IDs, so that an order that
+arrives later is erased too. Shop erasure deletes these IDs last: only when
+every installation of the shop is being erased and none of its orders is
+stored. From then on the permanent installation fences do the same work:
+reconciliation stores no order from before, during or between the erased
+installations, also after a reinstall.
 
 A generic `app/uninstalled` receipt is not a data request: it
 stops counting as unresolved once each generation it may name is fenced or
