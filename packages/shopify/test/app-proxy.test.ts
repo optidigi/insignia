@@ -45,7 +45,7 @@ describe('Shopify signed App Proxy artwork admission', () => {
     expect(await verify(regrouped)).toBeNull();
     expect(await verify(original)).toBeNull();
   });
-  it.each([
+  it.each<Record<string, string>>([
     { productId: '123', country: 'NL', marketId: '456' },
     { productId: '123', country: 'NL', marketId: '' },
     { productIds: '123,456' },
