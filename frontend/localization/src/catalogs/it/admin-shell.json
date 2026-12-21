@@ -139,6 +139,10 @@
   "errors": {
     "shopifyBusy": "Shopify è occupato in questo momento, quindi non è stato modificato nulla. Attendi qualche secondo e riprova."
   },
+  "unsupportedCurrency": {
+    "heading": "La valuta del tuo negozio non è supportata",
+    "body": "Insignia funziona solo nei negozi che usano dollari statunitensi (USD) o euro (EUR). Il tuo negozio usa {{currency}}, quindi non puoi configurare né vendere prodotti con Insignia."
+  },
   "help": {
     "heading": "Assistenza",
     "contactSupport": "Contatta l’assistenza",

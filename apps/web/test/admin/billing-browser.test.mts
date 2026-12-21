@@ -163,7 +163,9 @@ test('merchant billing shows current monthly and annual terms, links Shopify man
   await page.getByText('No active subscription', { exact: true }).waitFor();
   assert.equal(await page.getByText('Trial active', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Development test terms', { exact: true }).count(), 0);
-  await page.getByText('New customizations and product publication are unavailable.', { exact: false }).waitFor();
+  await page
+    .getByText('customers can’t buy your published products and you can’t publish products.', { exact: false })
+    .waitFor();
   const inactiveManagement = page.getByRole('link', { name: 'Choose a plan in Shopify', exact: true });
   assert.equal(await inactiveManagement.getAttribute('href'), view.managementUrl);
   assert.equal(await inactiveManagement.getAttribute('target'), '_top');

@@ -1,7 +1,7 @@
 {
   "freeProduct": {
     "choose": "Elegir producto para Free",
-    "explanation": "Free incluye un solo producto personalizable publicado: el que elijas aquí. Los pedidos existentes y los carritos válidos conservan sus condiciones.",
+    "explanation": "Free incluye un solo producto personalizable publicado: el que elijas aquí. Con Free, los clientes no pueden comprar tus otros productos publicados. Los pedidos existentes y los carritos válidos conservan sus condiciones.",
     "confirm": "Usar este producto",
     "saved": "Producto de Free seleccionado.",
     "failed": "No se pudo seleccionar el producto de Free. Comprueba el plan e inténtalo de nuevo.",

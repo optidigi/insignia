@@ -181,7 +181,7 @@
     "planRestriction": {
       "choosePlan": "Tarif auswählen",
       "heading": "Tarif prüfen",
-      "description": "Prüfen Sie die Abrechnung, bevor Sie eine neue Produkteinrichtung starten.",
+      "description": "Ohne bestätigten aktiven Tarif kann die Kundschaft Ihre veröffentlichten Produkte nicht kaufen, und Sie können keine Produkte veröffentlichen.",
       "action": "Abrechnung ansehen"
     },
     "storePreparing_one": "Ihr Shop wird noch für Produktanpassungen eingerichtet. Sie können ab {{time}} Produkte veröffentlichen.",

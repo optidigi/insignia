@@ -34,7 +34,7 @@
     },
     "steps": {
       "customizeProduct": "Dans l’aperçu, personnalisez le produit et ajoutez un visuel au panier.",
-      "reviewCart": "Ouvrez « Vérifier le panier personnalisé » et vérifiez que la personnalisation enregistrée peut être modifiée."
+      "reviewCart": "Ouvrez « Vérifier les articles personnalisés » et vérifiez que la personnalisation enregistrée peut être modifiée."
     },
     "announcements": {
       "published": "Personnalisations publiées vérifiées. Ouvrez l’aperçu du thème pour tester ce produit.",
@@ -62,7 +62,7 @@
     "currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds": "L’accès actuel reste disponible jusqu’à la fin de l’essai ou de la période de facturation Shopify en cours.",
     "changePending": "Modification en attente",
     "aSubscriptionChangeIsPendingInShopifyYourCurrentAccessContinuesToFollowTheConfirmedSubscri": "Une modification d’abonnement est en attente dans Shopify. Votre accès actuel dépend toujours de l’abonnement confirmé.",
-    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Les nouvelles personnalisations et la publication de produits sont indisponibles. Les commandes existantes et les visuels conservés restent accessibles aux comptes autorisés, dans la limite de leur durée de conservation.",
+    "newCustomizationsAndProductPublicationAreUnavailableExistingOrdersAndRetainedArtworkRemain": "Sans forfait actif confirmé, les clients ne peuvent pas acheter vos produits publiés et vous ne pouvez pas publier de produits. Les commandes existantes et les visuels conservés restent accessibles aux comptes autorisés, dans la limite de leur durée de conservation.",
     "billingManagementIsUnavailableContactSupport": "La gestion de la facturation est indisponible. Contactez l’assistance.",
     "trialActive": "Essai en cours",
     "subscriptionActive": "Abonnement actif",
@@ -78,7 +78,7 @@
     "developmentTerms": "Conditions de test du forfait de développement",
     "afterTrial": "Tarif après l’essai",
     "subscriptionRate": "Tarif de l’abonnement",
-    "chooseSubscription": "Choisissez un abonnement dans Shopify pour publier des produits et accepter de nouvelles personnalisations.",
+    "chooseSubscription": "Choisissez un abonnement dans Shopify pour publier et vendre des produits personnalisables.",
     "priceUnverified": "Impossible de vérifier le tarif actuel de l’abonnement.",
     "statusUnverified": "Impossible de vérifier l’état de facturation",
     "needsAttention": "L’abonnement nécessite votre attention",

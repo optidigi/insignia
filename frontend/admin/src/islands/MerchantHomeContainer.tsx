@@ -18,6 +18,7 @@ import {
   homeSetupStatusFromResponse,
   homeStatisticsFromAggregate,
   homeStatisticsFromResponse,
+  homeUnsupportedCurrencyFromResponse,
 } from '../shared/merchant-home-source';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client';
 import { claimPlanSelectionPrompt, planSelectionTarget } from '../shared/plan-prompt';
@@ -41,6 +42,9 @@ function MerchantHomeContainer() {
   const [theme, setTheme] = useState<ThemeSetupStatus>('unknown');
   const [published, setPublished] = useState(false);
   const [storePreparingUntil, setStorePreparingUntil] = useState<string | undefined>();
+  const [unsupportedCurrency, setUnsupportedCurrency] = useState<string | null>(null);
+  /** The same answer, for the plan prompt of a billing read already running. */
+  const currencyUnsupported = useRef(false);
   // Both are derived from the store's observations, never stored separately. Any order in the store-wide
   // recent-orders read (test orders included) proves a customization was tested.
   const setup = homeSetupFromTheme(theme, published);
@@ -84,6 +88,9 @@ function MerchantHomeContainer() {
       );
       if (!mounted.current || controller.signal.aborted) return;
       if (panel === 'products') {
+        const unsupported = homeUnsupportedCurrencyFromResponse(value);
+        currencyUnsupported.current = unsupported !== null;
+        setUnsupportedCurrency(unsupported);
         // The default list is one page; Insignia's database alone says whether any product is published.
         let anyPublished: boolean | undefined;
         try {
@@ -179,7 +186,7 @@ function MerchantHomeContainer() {
         if (timer) timers.delete(timer);
       }
     }
-    async function billing() {
+    async function billing(productsRead: Promise<void>) {
       billingController?.abort();
       const current = new AbortController();
       billingController = current;
@@ -199,17 +206,22 @@ function MerchantHomeContainer() {
         // Where the browser denies storage (third-party cookies blocked) the automatic prompt cannot be
         // limited to once per session, so the banner offers plan selection directly instead.
         setPlanSelectionUrl(planSelection);
-        if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
+        if (!planSelection) return;
+        // A store whose currency isn't supported must read that here, not be sent to buy a plan. The product list
+        // names the currency; when it can't be read, the prompt goes ahead as usual.
+        await productsRead;
+        if (!mounted.current || current.signal.aborted || currencyUnsupported.current) return;
+        if (claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
       } catch {
         /* A failed observation never implies an inactive plan. Billing owns recovery. */
       }
     }
     const reload = () => {
       void loadGuidance();
-      void load('products');
+      const productsRead = load('products');
       void load('orders');
       void theme();
-      void billing();
+      void billing(productsRead);
     };
     const leave = () => {
       departed = true;
@@ -279,10 +291,13 @@ function MerchantHomeContainer() {
         : { state: 'unavailable', reason: 'permission', reopenHref: '/admin/settings/permissions' }
       : {
           state: 'ready',
-          products: products.state === 'ready' ? { ...products, canConfigure: !restrictedPlan } : products,
+          products:
+            products.state === 'ready'
+              ? { ...products, canConfigure: !restrictedPlan && !unsupportedCurrency }
+              : products,
           orders,
           ...(statistics ? { statistics } : {}),
-          ...(storePreparingUntil ? { storePreparingUntil } : {}),
+          ...(unsupportedCurrency ? { unsupportedCurrency } : storePreparingUntil ? { storePreparingUntil } : {}),
           ...(products.state === 'ready'
             ? {
                 guidance: homeGuidanceWithObservedSteps(
@@ -294,7 +309,7 @@ function MerchantHomeContainer() {
           ...(setup
             ? { setup: { ...setup, initiallyCollapsed: orders.state === 'ready' && orders.items.length > 0 } }
             : {}),
-          ...(restrictedPlan
+          ...(restrictedPlan && !unsupportedCurrency
             ? {
                 notice: {
                   kind: 'plan-restriction' as const,
