@@ -219,7 +219,7 @@
   },
   "validation": {
     "checkDesign": "Revisa tu personalización",
-    "addArtwork": "Añade un diseño al menos a una posición.",
+    "addArtwork": "Añade un diseño al menos en una posición.",
     "chooseArtworkForPosition": "Elige un diseño para {{positionName}}.",
     "adjustArtworkForPosition": "Ajusta el tamaño o la posición del diseño de {{positionName}} para que quepa en el área permitida.",
     "quantityForSelection": "{{rowName}}, {{sizeLabel}}: usa un número entero de 0 a {{maxQuantity}}.",

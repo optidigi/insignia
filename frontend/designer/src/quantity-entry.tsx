@@ -33,12 +33,13 @@ function enteredQuantity(text: string): number {
 /**
  * Keeps a focused quantity, with its error, above the footer and an on-screen keyboard (T4-1). Focus already scrolls
  * the field into its scroll region; a keyboard that only shrinks the visual viewport hides it again, so this repeats
- * on each viewport resize until the field loses focus.
+ * on each viewport resize until the field no longer has focus.
  */
 function revealAboveFooter(input: HTMLInputElement) {
   const viewport = window.visualViewport;
   const reveal = () => {
-    if (document.activeElement !== input) return;
+    // Also covers a field that was removed while focused, which never fires blur.
+    if (document.activeElement !== input) return viewport?.removeEventListener('resize', reveal);
     const footerTop = input.ownerDocument.querySelector('.panel-footer')?.getBoundingClientRect().top ?? Infinity;
     const visibleBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
     const field = input.closest('.quantity-field') ?? input;
@@ -48,10 +49,8 @@ function revealAboveFooter(input: HTMLInputElement) {
     if (panel && panel.scrollHeight > panel.clientHeight) panel.scrollBy({ top: overlap });
     else window.scrollBy({ top: overlap });
   };
+  viewport?.addEventListener('resize', reveal);
   window.requestAnimationFrame(reveal);
-  if (!viewport) return;
-  viewport.addEventListener('resize', reveal);
-  input.addEventListener('blur', () => viewport.removeEventListener('resize', reveal), { once: true });
 }
 
 export function QuantityEntry({
