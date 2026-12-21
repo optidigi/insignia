@@ -562,11 +562,29 @@ function validate(envelope: unknown): asserts envelope is ExclusionEnvelope {
     )
       fail('not an actual erased inbox tombstone');
     const orders = new Set(data.links.filter((row) => row.inbox_id === receipt.inbox_id).map((row) => row.order_id));
-    // Shop erasure deletes, in batches, the order links of a data request that can no longer be exported.
+    // Shop erasure deletes, in batches, the order links of a data request that can no longer be exported,
+    // and those of a customer erasure once every installation that it could cover is being erased.
+    const fenced = new Set(
+      data.shopFences
+        .filter((fence) => fence.shop_id === receipt.shop_id)
+        .map((fence) => fence.installation_generation),
+    );
+    const bound = inbox.installation_generation;
     const linksErased =
-      receipt.operation === 'DATA_REQUEST_PENDING_EXPORT' &&
       orders.size < receipt.requested_order_count &&
-      data.shopFences.some((fence) => fence.shop_id === receipt.shop_id);
+      fenced.size > 0 &&
+      (receipt.operation === 'DATA_REQUEST_PENDING_EXPORT' ||
+        (receipt.operation === 'ERASURE_STAGED' &&
+          (bound === null || fenced.has(bound)) &&
+          data.generations
+            .filter(
+              (row) =>
+                row.shop_id === receipt.shop_id &&
+                (bound === null
+                  ? row.deactivated_at !== null && Date.parse(row.deactivated_at) <= Date.parse(inbox.collected_at)
+                  : BigInt(row.generation) <= BigInt(bound)),
+            )
+            .every((row) => fenced.has(row.generation))));
     if (
       !linksErased &&
       orders.size !== (receipt.operation === 'SHOP_ERASURE_STAGED' ? 0 : receipt.requested_order_count)
@@ -937,6 +955,20 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
       [JSON.stringify(data.inboxes)],
     );
     await client.query('ALTER TABLE public.inbox_messages ENABLE TRIGGER inbox_collection_guard');
+    // Repeating an import must not bring order IDs back into a shop this copy already finished erasing.
+    const finished = new Set(
+      (
+        await client.query<{ shop_id: string }>(
+          `SELECT s.shop_id FROM public.shops s JOIN public.shop_privacy_finalization f
+             ON f.shop_id=s.shop_id AND f.installation_generation=s.current_generation
+           WHERE f.drained_at IS NOT NULL AND s.shop_id=ANY($1::text[])`,
+          [data.shops.map((shop) => shop.shop_id)],
+        )
+      ).rows.map((row) => row.shop_id),
+    );
+    const finishedReceipts = new Set(
+      data.receipts.filter((row) => finished.has(row.shop_id)).map((row) => row.inbox_id),
+    );
     for (const [collection, table, primary] of copies.slice(1)) {
       if (
         collection === 'shopFences' &&
@@ -971,7 +1003,21 @@ export async function importErasureExclusions(pool: Pick<Pool, 'connect'>, envel
           [JSON.stringify(data.successorDecisions ?? [])],
         );
         await copyRows(client, table, primary, decided);
-      } else await copyRows(client, table, primary, data[collection] ?? []);
+      } else if (collection === 'links')
+        await copyRows(
+          client,
+          table,
+          primary,
+          data.links.filter((row) => !finishedReceipts.has(row.inbox_id)),
+        );
+      else if (collection === 'orderFences')
+        await copyRows(
+          client,
+          table,
+          primary,
+          data.orderFences.filter((row) => !finished.has(row.shop_id)),
+        );
+      else await copyRows(client, table, primary, data[collection] ?? []);
     }
     await copyRows(
       client,

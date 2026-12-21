@@ -309,7 +309,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
   it.each([
     { phase: 'before finalization', alreadyDrained: false },
     { phase: 'after finalization', alreadyDrained: true },
-  ])('expires generationless routing $phase while retaining its unresolved obligation', async ({ alreadyDrained }) => {
+  ])('expires generationless routing $phase, then settles its unread obligation', async ({ alreadyDrained }) => {
     const f = await fixture();
     await f.deactivate();
     expect(await f.receive()).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
@@ -338,7 +338,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
     expect(await hooks.cleanupExpiredQueueJobs(100, async () => true)).toContain(receipt.id);
     await sql`SELECT public.finalize_pending_shop_privacy(3)`.execute(db);
     expect((await routing()).rows).toHaveLength(0);
-    expect((await hooks.eraseExpiredPayloads(100)).blockedUnsupportedIds).toContain(receipt.id);
+    expect((await hooks.eraseExpiredPayloads(100)).blockedUnsupportedIds).not.toContain(receipt.id);
     expect(
       (
         await sql`SELECT i.external_delivery_id,i.installation_generation,i.state,f.purpose,f.captured_fields
@@ -350,12 +350,312 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy finalizer', () =
       {
         external_delivery_id: null,
         installation_generation: null,
-        state: 'pending',
+        state: 'processed',
         purpose: 'UNQUALIFIED',
-        captured_fields: { id: '247' },
+        captured_fields: {},
       },
     ]);
-    expect(await finalize(f.shopId)).toBe(alreadyDrained ? 'drained' : 'dependency_pending');
+    expect(await finalize(f.shopId)).toBe('drained');
+  });
+
+  type Late = { topic: string; body: string; triggeredAt?: Date };
+  const refusedRequest = (f: { shopifyShopId: string }) => ({
+    topic: 'customers/data_request',
+    body: `{"shop_id":${f.shopifyShopId},"customer":{"id":null},"data_request":{"id":42},"orders_requested":[7]}`,
+  });
+  const oversizedRequest = (f: { shopifyShopId: string }) => ({
+    topic: 'customers/data_request',
+    body: `{"shop_id":${f.shopifyShopId},"customer":{"id":4711},"data_request":{"id":42},"orders_requested":[${Array.from({ length: 1001 }, (_, i) => i + 1).join()}]}`,
+  });
+  const redactOrder7 = (f: { shopifyShopId: string }) => ({
+    topic: 'customers/redact',
+    body: `{"shop_id":${f.shopifyShopId},"customer":{"id":4711},"orders_to_redact":[7]}`,
+  });
+  const receiveLate = async (shopDomain: string, { topic, body, triggeredAt }: Late) =>
+    (
+      await createShopifyWebhookRepository(db).receive({
+        shopDomain,
+        topic,
+        apiVersion: '2026-07',
+        triggeredAt: triggeredAt ?? new Date(),
+        deliveryId: randomUUID(),
+        eventId: null,
+        name: null,
+        rawBody: Buffer.from(body),
+      })
+    ).id;
+  /** Seven days pass and the worker's own passes run: byte expiry, queue cleanup, finalization. */
+  async function expireUnread(...inboxIds: string[]) {
+    const hooks = createShopifyWebhookRepository(db);
+    for (const id of inboxIds) await collectedAgo(id, '7 days 1 minute');
+    while ((await hooks.eraseExpiredPayloads(100)).erasedIds.length);
+    while ((await hooks.cleanupExpiredQueueJobs(100, async () => true)).length);
+  }
+  async function workerPasses() {
+    // Shops that other tests left on hold share this database, so rotate until every one was visited.
+    for (let pass = 0; pass < 40; pass++) await sql`SELECT public.finalize_pending_shop_privacy(10)`.execute(db);
+  }
+  const receiptOf = async (inboxId: string) =>
+    (
+      await sql<{ state: string; captured_fields: unknown; correlated: boolean | null }>`
+        SELECT i.state,w.captured_fields,r.domain_digest IS NOT NULL AS correlated FROM inbox_messages i
+        LEFT JOIN webhook_obligation_facts w ON w.inbox_id=i.id
+        LEFT JOIN shopify_expired_transport r ON r.inbox_id=i.id WHERE i.id=${inboxId}::uuid`.execute(db)
+    ).rows[0];
+  const settled = { state: 'processed', captured_fields: {}, correlated: false };
+  const orderFences = async (shopId: string) =>
+    (
+      await sql<{
+        order_id: string;
+      }>`SELECT order_id FROM customer_order_erasure_fences WHERE shop_id=${shopId}`.execute(db)
+    ).rows.map((row) => row.order_id);
+  const identityOf = async (shopId: string) =>
+    (await sql`SELECT shop_domain,shopify_shop_id FROM shops WHERE shop_id=${shopId}`.execute(db)).rows;
+  const erasedIdentity = (shopId: string) => [{ shop_domain: `${shopId}.erased.invalid`, shopify_shop_id: null }];
+  const reinstall = async (f: { shopDomain: string; shopifyShopId: string }, installation: number) => {
+    const tenant = createTenantRepository(db);
+    const identity = {
+      shopDomain: f.shopDomain,
+      shopifyShopId: f.shopifyShopId,
+      externalInstallationId: `gid://shopify/AppInstallation/${installation}`,
+    };
+    const expected = await tenant.getManagedInstallationState(f.shopDomain);
+    await db.transaction().execute((tx) =>
+      tenant.ensureManagedInstallation(tx, {
+        ...identity,
+        expected,
+        observationStartedAt: new Date(),
+        confirmation: identity,
+      }),
+    );
+  };
+
+  it.each([
+    { refused: 'a customer without an ID', body: refusedRequest },
+    { refused: 'more than 1000 orders', body: oversizedRequest },
+  ])('erases a shop whose customer data request was refused until it expired ($refused)', async ({ body }) => {
+    const f = await fixture();
+    await insertConfig(f.shopId, 'merchant');
+    const request = await receiveLate(f.shopDomain, body(f));
+    await expect(createCustomerPrivacyRepository(db).processInbox(request)).rejects.toThrow();
+    await f.deactivate();
+    await expireUnread(request);
+    expect(await f.receive()).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+    expect(await drain(f.shopId)).toBe('drained');
+    expect(await configs(f.shopId)).toEqual([]);
+    expect(await identityOf(f.shopId)).toEqual(erasedIdentity(f.shopId));
+    expect(await receiptOf(request)).toEqual(settled);
+  });
+
+  it.each([
+    { late: 'a refused customer data request', delivery: refusedRequest, holdsAll: true },
+    {
+      late: 'a refused customer erasure',
+      delivery: (f: { shopifyShopId: string }) => ({ ...oversizedRequest(f), topic: 'customers/redact' }),
+      holdsAll: false,
+    },
+    { late: 'an order update', delivery: () => ({ topic: 'orders/updated', body: '{"id":7}' }), holdsAll: false },
+  ])('finishes an erasure that $late reached after deactivation', async ({ delivery, holdsAll }) => {
+    const f = await fixture();
+    await insertConfig(f.shopId, 'merchant');
+    await f.deactivate();
+    expect(await f.receive()).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+    const late = await receiveLate(f.shopDomain, delivery(f));
+    // Its body can still be read, so it holds: a data request before any deletion, another delivery at the end.
+    expect(await drain(f.shopId)).toBe('dependency_pending');
+    await workerPasses();
+    expect(await configs(f.shopId)).toHaveLength(holdsAll ? 1 : 0);
+    expect(await identityOf(f.shopId)).toEqual([{ shop_domain: f.shopDomain, shopify_shop_id: f.shopifyShopId }]);
+    expect(await receiptOf(late)).toMatchObject({ state: 'pending', captured_fields: null });
+
+    await expireUnread(late);
+    await workerPasses();
+    expect(await drain(f.shopId)).toBe('drained');
+    expect(await configs(f.shopId)).toEqual([]);
+    expect(await identityOf(f.shopId)).toEqual(erasedIdentity(f.shopId));
+    expect(await receiptOf(late)).toEqual(settled);
+  });
+
+  it('forgets a customer erasure that arrives after the shop was erased, once it expires', async () => {
+    const f = await fixture();
+    await f.deactivate();
+    await f.receive();
+    expect(await drain(f.shopId)).toBe('drained');
+    const late = await receiveLate(f.shopDomain, redactOrder7(f));
+    await expect(createCustomerPrivacyRepository(db).processInbox(late)).rejects.toThrow('unknown');
+    await workerPasses();
+    expect(await receiptOf(late)).toMatchObject({ state: 'pending' });
+    await expireUnread(late);
+    expect(await receiptOf(late)).toMatchObject({ captured_fields: { customer: { id: '4711' } } });
+    await workerPasses();
+    expect(await receiptOf(late)).toEqual(settled);
+  });
+
+  it('keeps expired unread deliveries of a shop that is installed again, and of another shop', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    await f.deactivate();
+    // The routing header is not signed; the body names the other shop.
+    const foreign = await receiveLate(f.shopDomain, refusedRequest(other));
+    const beforeReinstall = await receiveLate(f.shopDomain, refusedRequest(f));
+    await expireUnread(foreign, beforeReinstall);
+    expect(await f.receive()).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+    await db.transaction().execute((tx) => f.tenant.startInstallation(tx, f.shopId, 'gid://shopify/AppInstallation/2'));
+    const active = await receiveLate(f.shopDomain, refusedRequest(f));
+    await expireUnread(active);
+    await workerPasses();
+    for (const id of [foreign, beforeReinstall, active])
+      expect(await receiptOf(id)).toMatchObject({
+        state: 'pending',
+        captured_fields: { data_request: { id: '42' }, orders_requested: ['7'] },
+      });
+
+    const erased = await fixture();
+    await erased.deactivate();
+    const misrouted = await receiveLate(erased.shopDomain, refusedRequest(other));
+    await expireUnread(misrouted);
+    await erased.receive();
+    await workerPasses();
+    expect(await drain(erased.shopId)).toBe('drained');
+    expect(await receiptOf(misrouted)).toMatchObject({
+      state: 'pending',
+      captured_fields: { shop_id: other.shopifyShopId },
+    });
+  });
+
+  it('settles an expired delivery that the erased installation received, whatever shop its body names', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const misrouted = await receiveLate(f.shopDomain, refusedRequest(other));
+    await f.deactivate();
+    await expireUnread(misrouted);
+    await f.receive();
+    await workerPasses();
+    expect(await drain(f.shopId)).toBe('drained');
+    expect(await receiptOf(misrouted)).toEqual(settled);
+    expect(await identityOf(other.shopId)).toEqual([
+      { shop_domain: other.shopDomain, shopify_shop_id: other.shopifyShopId },
+    ]);
+  });
+
+  it.each([
+    { when: 'before the uninstall', beforeUninstall: true, order: true },
+    { when: 'before the uninstall, for an order Insignia never stored', beforeUninstall: true, order: false },
+    { when: 'after the uninstall', beforeUninstall: false, order: true },
+    { when: 'after the uninstall, for an order Insignia never stored', beforeUninstall: false, order: false },
+  ])('erases a shop after a customer erasure that names an order ($when)', async ({ beforeUninstall, order }) => {
+    const f = await fixture();
+    const orderCreated = new Date().toISOString();
+    if (order)
+      await sql`INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor,is_test)
+        VALUES(${randomUUID()}::uuid,${f.shopId},1,'gid://shopify/Order/7',${orderCreated}::timestamptz,'USD',2001,true)`.execute(
+        db,
+      );
+    if (!beforeUninstall) await f.deactivate();
+    const redact = await receiveLate(f.shopDomain, redactOrder7(f));
+    expect(await createCustomerPrivacyRepository(db).processInbox(redact)).toMatchObject({ kind: 'ERASURE_STAGED' });
+    if (beforeUninstall) await f.deactivate();
+    expect(await requestLinks(redact)).toEqual(['gid://shopify/Order/7']);
+    expect(await orderFences(f.shopId)).toEqual(['gid://shopify/Order/7']);
+    // No shop erasure yet: nobody may take the redacted order out of its fence.
+    for (const table of ['customer_privacy_order_links', 'customer_order_erasure_fences'])
+      await expect(
+        sql`DELETE FROM ${sql.table(table)} WHERE order_id='gid://shopify/Order/7'`.execute(db),
+      ).rejects.toMatchObject({ code: '23000' });
+
+    expect(await f.receive()).toMatchObject({ kind: 'SHOP_ERASURE_STAGED' });
+    expect(await drain(f.shopId)).toBe('drained');
+    expect(await requestLinks(redact)).toEqual([]);
+    expect(await orderFences(f.shopId)).toEqual([]);
+    expect(await identityOf(f.shopId)).toEqual(erasedIdentity(f.shopId));
+    expect(
+      (
+        await sql`SELECT operation,requested_order_count FROM customer_privacy_receipts WHERE inbox_id=${redact}::uuid`.execute(
+          db,
+        )
+      ).rows,
+    ).toEqual([{ operation: 'ERASURE_STAGED', requested_order_count: 1 }]);
+
+    // Without its fence the order still cannot return: its installation is fenced for good.
+    await reinstall(f, 2);
+    const hook = await receiveLate(f.shopDomain, {
+      topic: 'orders/updated',
+      body: '{"id":7,"admin_graphql_api_id":"gid://shopify/Order/7"}',
+    });
+    const reconcile = (createdAt: string, inboxId?: string) =>
+      createPurchaseRepository(db).reconcile({
+        ...(inboxId ? { inboxId } : {}),
+        order: {
+          shopId: f.shopId,
+          installationGeneration: '2',
+          orderId: 'gid://shopify/Order/7',
+          createdAt,
+          updatedAt: new Date().toISOString(),
+          observedAt: new Date().toISOString(),
+          currency: 'USD',
+          country: 'US',
+          marketId: '1',
+          totalPriceMinor: '2001',
+          contextVerified: true,
+          test: true,
+          sourceApiVersion: '2026-07',
+          edited: false,
+          complete: true,
+          financialStatus: 'PAID',
+          cancelledAt: null,
+          lines: [unverifiedCustomizedLine()],
+          transactions: [],
+          refunds: [],
+        },
+        bindings: [],
+        exception: 'AUTHORIZATION_INCOMPLETE',
+        firstPaidAt: null,
+      });
+    const { rows } = await sql<{ first: Date; gap: Date }>`
+      SELECT early.activated_at-interval '1 day' AS first,
+        early.deactivated_at+(later.activated_at-early.deactivated_at)/2 AS gap
+      FROM installation_generations early JOIN installation_generations later USING(shop_id)
+      WHERE early.shop_id=${f.shopId} AND early.generation=1 AND later.generation=2`.execute(db);
+    const window = rows[0];
+    if (!window) throw new Error('Expected both installation windows');
+    expect(await reconcile(orderCreated, hook)).toEqual({ kind: 'not_customized' });
+    for (const at of [window.first, window.gap])
+      expect(await reconcile(at.toISOString())).toEqual({ kind: 'not_customized' });
+    expect((await sql`SELECT 1 FROM purchase_orders WHERE shop_id=${f.shopId}`.execute(db)).rows).toEqual([]);
+
+    // And a new customer erasure is fenced again for the new installation.
+    const again = await receiveLate(f.shopDomain, redactOrder7(f));
+    await createCustomerPrivacyRepository(db).processInbox(again);
+    await workerPasses();
+    expect(await finalize(f.shopId)).toBe('drained');
+    expect(await finalize(f.shopId, 2)).toBe('no_authority');
+    expect(await orderFences(f.shopId)).toEqual(['gid://shopify/Order/7']);
+  });
+
+  it('drops the order fences of a customer erasure in batches, links first', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const ids = Array.from({ length: 45 }, (_, i) => i + 1);
+    const redactAll = (shop: { shopifyShopId: string }) => ({
+      topic: 'customers/redact',
+      body: `{"shop_id":${shop.shopifyShopId},"customer":{"id":1},"orders_to_redact":[${ids.join()}]}`,
+    });
+    const redact = await receiveLate(f.shopDomain, redactAll(f));
+    const otherRedact = await receiveLate(other.shopDomain, redactAll(other));
+    for (const id of [redact, otherRedact]) await createCustomerPrivacyRepository(db).processInbox(id);
+    await f.deactivate();
+    await f.receive();
+    const seen: string[] = [];
+    for (let i = 0; i < 100; i++) {
+      await confirmFixtureQueueCleanup(f.shopId);
+      const result = await finalize(f.shopId);
+      const step = `${(await requestLinks(redact)).length}/${(await orderFences(f.shopId)).length}`;
+      if (seen.at(-1) !== step) seen.push(step);
+      if (result !== 'progress') break;
+    }
+    expect(seen).toEqual(['45/45', '25/45', '5/45', '0/45', '0/25', '0/5', '0/0']);
+    expect(await requestLinks(otherRedact)).toHaveLength(45);
+    expect(await orderFences(other.shopId)).toHaveLength(45);
   });
 
   it('drains already-expired transport when its exact generation has erasure authority', async () => {

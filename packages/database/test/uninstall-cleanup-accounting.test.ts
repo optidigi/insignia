@@ -251,7 +251,7 @@ test('a generic uninstall snapshotted on a live reinstall waits for that install
     expect((await h.state(late)).state).toBe('processed');
   }));
 
-test('an expired generic uninstall no longer holds shop erasure once resolved (production shape of 6252cc38)', () =>
+test('an expired generic uninstall is still resolved, and never holds shop erasure (production shape of 6252cc38)', () =>
   withHarness(async (h) => {
     const held = async () =>
       (await h.pool.query('SELECT public.shop_privacy_has_open_data_request($1) AS held', [h.shopId])).rows[0].held;
@@ -270,7 +270,8 @@ test('an expired generic uninstall no longer holds shop erasure once resolved (p
       (await h.pool.query('SELECT topic FROM shopify_expired_transport WHERE inbox_id=$1', [generic])).rows,
     ).toEqual([{ topic: 'app/uninstalled' }]);
     expect((await h.state(generic)).state).toBe('pending');
-    expect(await held()).toBe(true);
+    // Before migration 93 it counted as an open data request here.
+    expect(await held()).toBe(false);
     await h.core.uninstallLifecycle.coverGenericCleanup();
     expect(await h.state(generic)).toEqual({ state: 'processed', erasure_state: 'erased', disposition: false });
     expect(await held()).toBe(false);

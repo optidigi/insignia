@@ -137,6 +137,10 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       ),
     });
     await createCustomerPrivacyRepository(db).processInbox(erasedRequest.id);
+    await source.query(
+      "INSERT INTO purchase_orders(purchase_id,shop_id,installation_generation,order_id,order_created_at,currency,original_total_minor) VALUES($1,$2,1,'gid://shopify/Order/409',clock_timestamp(),'USD',2001)",
+      [randomUUID(), erasedShop],
+    );
     await source.query('UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=$1', [
       erasedShop,
     ]);
@@ -269,6 +273,18 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
         });
         await createCustomerPrivacyRepository(db).processInbox(receipt.id);
       }
+      // Only after the backup, which therefore still holds order 409 and no fence.
+      const erasedOrders = await createShopifyWebhookRepository(db).receive({
+        shopDomain: erasedDomain,
+        topic: 'customers/redact',
+        apiVersion: '2026-07',
+        deliveryId: randomUUID(),
+        triggeredAt: new Date(),
+        eventId: null,
+        name: null,
+        rawBody: Buffer.from(`{"shop_id":${erasedProvider},"customer":{"id":1},"orders_to_redact":[409,410]}`),
+      });
+      await createCustomerPrivacyRepository(db).processInbox(erasedOrders.id);
       const request = await createShopifyWebhookRepository(db).receive({
         shopDomain: 'untrusted-routing.myshopify.com',
         topic: 'customers/data_request',
@@ -326,9 +342,11 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect(JSON.stringify(exclusions)).not.toContain(erasedDelivery.deliveryId);
       expect(JSON.stringify(exclusions)).not.toContain('gid://shopify/AppInstallation/1234567890');
       expect(JSON.stringify(exclusions)).not.toContain('gid://shopify/Order/407');
+      expect(JSON.stringify(exclusions)).not.toContain('gid://shopify/Order/409');
       expect(exclusions.data.receipts.map((r: { operation: string }) => r.operation).sort()).toEqual([
         'DATA_REQUEST_PENDING_EXPORT',
         'DATA_REQUEST_PENDING_EXPORT',
+        'ERASURE_STAGED',
         'ERASURE_STAGED',
         'ERASURE_STAGED',
         'SHOP_ERASURE_BLOCKED',
@@ -464,11 +482,30 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       // The backup still holds the erased shop receipt's live facts and its
       // raw routing.
       expect(await factsOf(target, compactedExpired)).toMatchObject({ erased: false });
-      // Exported while the finalizer was still deleting that request's links in batches.
+      // Exported while the finalizer was still deleting those links and fences in batches.
       const partlyErased = structuredClone(exclusions);
       partlyErased.data.links.push({ inbox_id: erasedRequest.id, order_id: 'gid://shopify/Order/407' });
+      partlyErased.data.links.push({ inbox_id: erasedOrders.id, order_id: 'gid://shopify/Order/410' });
+      for (const order of ['409', '410'])
+        partlyErased.data.orderFences.push({
+          shop_id: erasedShop,
+          order_id: `gid://shopify/Order/${order}`,
+          source_inbox_id: erasedOrders.id,
+          created_at: required(partlyErased.data.receipts.find((row) => row.inbox_id === erasedOrders.id)).staged_at,
+        });
+      const orderIdsOf = async (shopId: string) =>
+        (
+          await target!.query(
+            `SELECT order_id FROM purchase_orders WHERE shop_id=$1
+             UNION ALL SELECT order_id FROM customer_order_erasure_fences WHERE shop_id=$1
+             UNION ALL SELECT order_id FROM customer_privacy_order_links JOIN customer_privacy_receipts USING(inbox_id) WHERE shop_id=$1`,
+            [shopId],
+          )
+        ).rows;
+      expect(await orderIdsOf(erasedShop)).toContainEqual({ order_id: 'gid://shopify/Order/409' });
       const result = await importErasureExclusions(target, reseal(partlyErased));
       expect(result.finalization.drained).toBe(1);
+      expect(await orderIdsOf(erasedShop)).toEqual([]);
       // Retention-expired receipts keep the backup's own minimal facts and state.
       expect(await factsOf(target, ordinaryExpired)).toEqual(ordinaryFacts);
       expect(await factsOf(target, pendingExpired)).toEqual({
@@ -672,9 +709,38 @@ it.runIf(Boolean(process.env.PRIVACY_RESTORE_TEST_URL))(
       expect(await importErasureExclusions(target, exclusions)).toMatchObject({
         readiness: 'HOLD_STORAGE_AND_AUTHORITY_REQUALIFICATION',
       });
-      const missingLinks = structuredClone(exclusions);
-      missingLinks.data.links = missingLinks.data.links.filter((row) => row.inbox_id !== request.id);
-      await expect(importErasureExclusions(target, reseal(missingLinks))).rejects.toThrow(
+      // Repeating the bundle from the middle of that deletion brings no order ID back either.
+      expect((await importErasureExclusions(target, partlyErased)).finalization.drained).toBe(1);
+      expect(await orderIdsOf(erasedShop)).toEqual([]);
+      const activeErasure = required(
+        exclusions.data.receipts.find((row) => row.shop_id === f.shopId && row.operation === 'ERASURE_STAGED'),
+      );
+      for (const inboxId of [request.id, activeErasure.inbox_id]) {
+        const missingLinks = structuredClone(exclusions);
+        missingLinks.data.links = missingLinks.data.links.filter((row) => row.inbox_id !== inboxId);
+        await expect(importErasureExclusions(target, reseal(missingLinks))).rejects.toThrow(
+          'incomplete order exclusions',
+        );
+      }
+      // A shop fence excuses only the customer erasures that no unfenced installation received.
+      const otherInstallation = structuredClone(exclusions);
+      otherInstallation.data.inboxes = otherInstallation.data.inboxes.map((row) =>
+        row.id === erasedOrders.id ? { ...row, installation_generation: '2' } : row,
+      );
+      await expect(importErasureExclusions(target, reseal(otherInstallation))).rejects.toThrow(
+        'incomplete order exclusions',
+      );
+      // One that no installation received needs a fence for every installation that had ended by then.
+      const unfencedInstallation = structuredClone(exclusions);
+      unfencedInstallation.data.inboxes = unfencedInstallation.data.inboxes.map((row) =>
+        row.id === erasedOrders.id ? { ...row, installation_generation: null } : row,
+      );
+      unfencedInstallation.data.generations.push({
+        ...required(unfencedInstallation.data.generations.find((row) => row.shop_id === erasedShop)),
+        generation: '2',
+        authorization_generation: randomUUID(),
+      });
+      await expect(importErasureExclusions(target, reseal(unfencedInstallation))).rejects.toThrow(
         'incomplete order exclusions',
       );
       const conflict = structuredClone(exclusions);
