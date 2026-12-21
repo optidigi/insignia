@@ -198,6 +198,34 @@ test('#442 item 3: Enter in the Add method name field adds exactly one method; a
   assert.equal(library.posts.length, 1, 'one library create for repeated Enter');
 });
 
+// Pre-resubmission test round (21 December 2026): the Dutch footer was wider than the dialog and cut off its main button.
+test('the Add method dialog shows its whole footer in every admin language', { timeout: 60000 }, async (t) => {
+  const f = await fixture(t);
+  await routeMethodLibrary(f.page);
+  for (const locale of ['en', 'nl', 'de', 'fr', 'es', 'it']) {
+    await f.page.setViewportSize({ width: 1280, height: 800 });
+    await f.open(locale);
+    await f.page.locator('[data-placement-methods] .placement-section-label s-button').click();
+    const dialog = f.page.locator('s-modal[data-method-dialog]');
+    await dialog.locator('.pm-manager__create-action s-button').click();
+    const name = dialog.getByRole('textbox');
+    await name.waitFor();
+    for (const width of [1280, 390]) {
+      await f.page.setViewportSize({ width, height: 800 });
+      const surface = required(await f.page.getByRole('dialog').boundingBox());
+      const controls = [name, ...(await dialog.locator('s-button[slot]').getByRole('button').all())];
+      assert.equal(controls.length, 4, 'the name field, Back, Cancel and Add method');
+      for (const control of controls) {
+        const box = required(await control.boundingBox());
+        assert.ok(
+          box.x >= surface.x && box.x + box.width <= surface.x + surface.width,
+          `${locale} at ${width}px: a control ends at ${box.x + box.width}, the dialog at ${surface.x + surface.width}`,
+        );
+      }
+    }
+  }
+});
+
 test('with many sizes, an opened price list stays open across placements, and unticking a method is saved', {
   timeout: 30000,
 }, async (t) => {

@@ -94,6 +94,7 @@ export default function MethodDialog({
     >
       {children}
       {actions}
+      {/* Icon only: with its label, the three footer buttons are wider than the dialog in most languages. */}
       {onBack && (
         <s-button
           slot="secondary-actions"
@@ -101,9 +102,7 @@ export default function MethodDialog({
           icon="arrow-left"
           accessibilityLabel={t('methods:picker.backToMethods')}
           onClick={onBack}
-        >
-          {t('methods:picker.backToMethods')}
-        </s-button>
+        />
       )}
       <s-button
         slot="secondary-actions"
