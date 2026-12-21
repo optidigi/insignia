@@ -36,6 +36,21 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
   }
   type Shop = Awaited<ReturnType<typeof createShop>>;
 
+  const receiveDataRequest = (shop: Shop) =>
+    createShopifyWebhookRepository(db).receive({
+      shopDomain: shop.shopDomain,
+      topic: 'customers/data_request',
+      apiVersion: '2026-07',
+      triggeredAt: new Date(),
+      deliveryId: randomUUID(),
+      eventId: null,
+      name: null,
+      rawBody: Buffer.from(
+        `{"shop_id":${shop.shopifyShopId},"customer":{"id":1},"data_request":{"id":42},"orders_requested":[7]}`,
+      ),
+    });
+  const requestLinks = async (inboxId: string) =>
+    (await sql`SELECT 1 FROM customer_privacy_order_links WHERE inbox_id=${inboxId}::uuid`.execute(db)).rows.length;
   const receive = (shop: Shop, topic: 'app/uninstalled' | 'shop/redact') =>
     createShopifyWebhookRepository(db).receive({
       shopDomain: shop.shopDomain,
@@ -421,29 +436,54 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('shop privacy for reinstalled 
     expect(await decisions(shop.shopId)).toEqual([]);
   });
 
-  it('holds a successor while a customer data request is open', async () => {
+  it('holds both generations while a customer data request awaits processing, and only until then', async () => {
     const shop = await createShop();
+    await seedShopWide(shop);
     await privateUninstall(shop, 1);
     await deactivate(shop, 1);
     await reinstall(shop, 2);
     await privateUninstall(shop, 2);
     await deactivate(shop, 2);
     await age(shop, 2);
-    await request(shop);
-    await createShopifyWebhookRepository(db).receive({
-      shopDomain: shop.shopDomain,
-      topic: 'customers/data_request',
-      apiVersion: '2026-07',
-      triggeredAt: new Date(),
-      deliveryId: randomUUID(),
-      eventId: null,
-      name: null,
-      rawBody: Buffer.from(
-        `{"shop_id":${shop.shopifyShopId},"customer":{"id":1},"data_request":{"id":42},"orders_requested":[]}`,
-      ),
-    });
+    const dataRequest = await receiveDataRequest(shop);
+    expect((await request(shop)).result).toMatchObject({ kind: 'SHOP_ERASURE_BLOCKED' });
     await repo().recoverPending(1000);
+    expect(await targets(shop.shopId)).toEqual([]);
     expect(await decisions(shop.shopId)).toEqual([]);
+
+    await createCustomerPrivacyRepository(db).processInbox(dataRequest.id);
+    await repo().recoverPending(1000);
+    expect(await targets(shop.shopId)).toEqual(['1', '2']);
+    expect(await decisions(shop.shopId)).toEqual(['2']);
+    expect(await drain(shop.shopId, [2, 1])).toEqual(['drained', 'drained']);
+    expect(await requestLinks(dataRequest.id)).toBe(0);
+    expect(await identity(shop.shopId)).toEqual({
+      shop_domain: `${shop.shopId}.erased.invalid`,
+      shopify_shop_id: null,
+    });
+  });
+
+  it('erases an earlier installation while the active one can still export its own data request', async () => {
+    const shop = await createShop();
+    const customers = createCustomerPrivacyRepository(db);
+    const earlier = await receiveDataRequest(shop);
+    await customers.processInbox(earlier.id);
+    await privateUninstall(shop, 1);
+    await deactivate(shop, 1);
+    await reinstall(shop, 2);
+    expect((await request(shop)).result).toMatchObject({ kind: 'SHOP_ERASURE_BLOCKED' });
+    await repo().recoverPending(1000);
+    expect(await targets(shop.shopId)).toEqual(['1']);
+    const live = await receiveDataRequest(shop);
+    await customers.processInbox(live.id);
+
+    expect(await drain(shop.shopId, [1])).toEqual(['drained']);
+    expect(await requestLinks(earlier.id)).toBe(0);
+    const scope = { shopId: shop.shopId, installationGeneration: '2' };
+    expect(await customers.readDataRequest(scope, earlier.id)).toBeNull();
+    expect(await customers.readDataRequest(scope, live.id)).toMatchObject({
+      orders: [{ orderId: 'gid://shopify/Order/7' }],
+    });
   });
 
   it('erases a late request for a successor while a newer install stays live', async () => {

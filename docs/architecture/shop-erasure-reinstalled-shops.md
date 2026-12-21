@@ -3,7 +3,10 @@
 Status: implemented. The owner approved D1 (§7) on 8 December 2026
 ([record](../history/delivery-2026-11-12-to-2026-12-09.md#review-and-stability-notes)), and design A
 runs on staging and production as migration 78. The [uninstall window](#uninstall-window-migration-88)
-of migration 88 runs on both since 19 December 2026. The text below is the proposal of
+of migration 88 runs on both since 19 December 2026. From migration 92 a customer data request
+counts as open in the rules below only until it is processed
+([why](../delivery/shopify-erasure-retention.md#implementation-and-remaining-decisions)).
+The text below is the proposal of
 7 December, revised after independent review; "today" and the dates in it are from before the
 change. It changed the privacy contract in
 [shop erasure and accounting retention](../delivery/shopify-erasure-retention.md).

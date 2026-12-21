@@ -22,7 +22,7 @@ owner() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -At -U insignia 
 - `verdict|SELECTED_BY_CURRENT_RULE|0`. Otherwise the shipped rule already has work to do: let it finish first.
 - `selected|latest_generation|1`, and every `selected|earlier_generation_…` line says `ready` or `drained`. `active` or `without_authority` means the drain could not finish.
 - The `rows|…` lines match the reviewed inventory of the case. An unexpected table or count means stop.
-- `held_for_now|0`. These cases wait only for their 48 hours, an open customer data request, or the late deactivation job of a proven uninstall, and the worker then erases each one without another check. If it is not `0`, the recorded decision must cover them too.
+- `held_for_now|0`. These cases wait only for their 48 hours, a customer data request that is not processed yet, or the late deactivation job of a proven uninstall, and the worker then erases each one without another check. If it is not `0`, the recorded decision must cover them too.
 
 | `held` reason | Meaning |
 | --- | --- |
@@ -31,7 +31,7 @@ owner() { ssh -o BatchMode=yes prod "docker exec -i $DB psql -X -At -U insignia 
 | `PRIVATE_PROOF_MISSING`, `PRIVATE_PROOF_NOT_EXACT`, `PRIVATE_PROOF_TOO_LATE` | No private callback, one for another installation, or more than 5 minutes after the request |
 | `GENERIC_UNINSTALL_MISSING` | No verified generic uninstall of this installation before the request |
 | `EARLIER_GENERIC_UNINSTALL_MISSING` | An earlier installation has none of its own, so the one counted here could be its late retry |
-| `OPEN_DATA_REQUEST`, `OTHER_REQUEST_FENCE` | An open customer data request, or a fence from another request |
+| `OPEN_DATA_REQUEST`, `OTHER_REQUEST_FENCE` | A customer data request that is not processed yet (before migration 92 also a processed one, for ever), or a fence from another request |
 
 If the #1032 case is `HELD`, stop and report the reason. Do not change the rule or the data.
 
@@ -54,7 +54,7 @@ Paused, for every shop:
 
 Not paused:
 
-- **Direct staging of a new `shop/redact`.** When the worker processes one for a shop that is uninstalled in its first installation and has no open data request, it writes the fences at once, and they delete rows in that transaction. This is the shipped rule, not migration 88. The finalizer drains the rest after the resume.
+- **Direct staging of a new `shop/redact`.** When the worker processes one for a shop that is uninstalled in its first installation and has no unprocessed customer data request, it writes the fences at once, and they delete rows in that transaction. This is the shipped rule, not migration 88. The finalizer drains the rest after the resume.
 - Physical cleanup of artwork and previews, customer privacy requests, and webhook intake.
 
 While paused, the worker logs `UNINSTALL_PRIVACY_RECOVERY_UNAVAILABLE` on every pass, and generic uninstall accounting waits too.

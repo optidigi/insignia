@@ -88,6 +88,7 @@ Old images keep working on newer application schemas except as listed. Migrate d
 | 89 operator hold view | Put the old `snapshot` image back before migrating down. The new one reads the view, and without it reports `processing` and `deletion` as unknown. | Drops the view and the monitor's grant on it. |
 | 90 deleted product resolution | None: old images never write the new outcome. | Refuses once a `PRODUCT_DELETED_OBSERVED` resolution exists. |
 | 91 split purchase lines | None: old images never write a split signed line. A worker from before it reads an already recorded split purchase but records a verification exception (`INVALID_AUTHORIZATION_SIGNATURE` or `INCOMPLETE_AUTHORIZATION_SET`) on its next read of that order, so roll back only with no such purchase or fix forward. Count them with `SELECT count(*) FROM (SELECT 1 FROM purchase_lines GROUP BY purchase_id,set_id,line_index HAVING count(*)>1) s`. | Refuses once a split purchase line exists. |
+| 92 data request erasure hold | None for running images. The worker's next pass erases shops that only a staged data request held, so before applying count them: `SELECT count(*) FROM customer_privacy_receipts WHERE operation='DATA_REQUEST_PENDING_EXPORT'` was 0 on both environments on 21 December 2026. Once such a shop is erased, an older operations image refuses the restore exclusions export (`incomplete order exclusions`): run the export from this release or later. | What was erased stays erased. A shop with a staged data request is held again, without end. |
 
 ## Production artifact custody
 
