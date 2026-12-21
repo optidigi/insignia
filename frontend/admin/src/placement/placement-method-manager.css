@@ -51,13 +51,19 @@
   grid-template-columns: auto;
   justify-content: end;
 }
+/* The name gets its own line: the dialog is too narrow for name, coverage and action side by side. */
+.pm-manager__method.is-product-method.is-enabled {
+  row-gap: 4px;
+}
+.pm-manager__method.is-product-method.is-enabled .pm-manager__choice,
+.pm-manager__product-price {
+  grid-column: 1 / -1;
+}
+.pm-manager__product-price {
+  padding-inline-start: 32px;
+}
 .pm-manager__coverage {
   min-width: 0;
-  text-align: end;
-  white-space: nowrap;
-}
-.pm-manager__price-action {
-  justify-self: end;
 }
 .pm-manager__context {
   display: flex;
@@ -139,10 +145,6 @@
     gap: 4px 8px;
     padding: 12px;
   }
-  .pm-manager__method.is-product-method.is-enabled .pm-manager__choice,
-  .pm-manager__method.is-product-method.is-enabled .pm-manager__product-price {
-    grid-column: 1 / -1;
-  }
   .pm-manager__method-facts {
     grid-column: 2;
     grid-row: 1;
@@ -156,18 +158,6 @@
     display: flex;
     justify-content: flex-end;
     white-space: nowrap;
-  }
-  .pm-manager__method.is-product-method.is-enabled .pm-manager__product-price {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding-inline-start: 32px;
-  }
-  .pm-manager__coverage {
-    grid-column: 1;
-    text-align: start;
-  }
-  .pm-manager__price-action {
-    grid-column: 2;
-    justify-self: end;
   }
   .pm-manager__price-heading {
     grid-template-columns: minmax(0, 1fr);
