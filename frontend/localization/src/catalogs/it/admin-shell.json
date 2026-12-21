@@ -141,7 +141,7 @@
   },
   "unsupportedCurrency": {
     "heading": "La valuta del tuo negozio non è supportata",
-    "body": "Insignia funziona solo nei negozi che usano dollari statunitensi (USD) o euro (EUR). Il tuo negozio usa {{currency}}, quindi non puoi configurare né vendere prodotti con Insignia. Se non hai ancora venduto nulla, puoi cambiarla in Shopify in Impostazioni > Generali."
+    "body": "Insignia funziona solo nei negozi che usano dollari statunitensi (USD) o euro (EUR). Il tuo negozio usa {{currency}}, quindi non puoi configurare né vendere prodotti con Insignia. Il proprietario del negozio può cambiare la valuta del negozio in Shopify, da Impostazioni > Generali."
   },
   "help": {
     "heading": "Assistenza",

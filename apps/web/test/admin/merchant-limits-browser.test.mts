@@ -7,7 +7,7 @@ import { catalog, draft, editName, fixture } from './support/selected-browser.mt
 // Limits that exist by design (spec §15) are said where the merchant meets them: the store's currency and Market.
 const notice = 's-banner[data-unsupported-currency]';
 const currencyText =
-  'Insignia only works in stores that use US dollars (USD) or euros (EUR). Your store uses GBP, so you can’t set up or sell products with Insignia. If you haven’t sold anything yet, you can change it in Shopify under Settings > General.';
+  'Insignia only works in stores that use US dollars (USD) or euros (EUR). Your store uses GBP, so you can’t set up or sell products with Insignia. The store owner can change the store currency in Shopify under Settings > General.';
 
 async function inCurrency(page: Page, currency: string) {
   await page.route(/\/api\/admin\/methods(\?.*)?$/, (route) => route.fulfill({ json: { ...catalog, currency } }));
@@ -31,32 +31,18 @@ test('the product editor and Methods name the unsupported store currency, withou
 });
 
 async function listInCurrency(page: Page, currency: string) {
-  // Like the server: only an unfiltered page names the currency.
-  await page.route('**/api/admin/products?*', (route) => {
-    const filtered = new URL(route.request().url()).searchParams.has('configuration');
-    return route.fulfill({ json: { products: [], nextCursor: null, ...(filtered ? {} : { shopCurrency: currency }) } });
-  });
+  await page.route('**/api/admin/products?*', (route) =>
+    route.fulfill({ json: { products: [], nextCursor: null, shopCurrency: currency } }),
+  );
 }
 
-test('Products names the unsupported store currency, also after filtering, and says nothing in a EUR store', {
-  timeout: 45000,
-}, async (t) => {
+test('Products names the unsupported store currency and says nothing in a EUR store', { timeout: 45000 }, async (t) => {
   const f = await fixture(t);
   await listInCurrency(f.page, 'GBP');
   await f.page.goto(`${f.base}/admin/products?locale=en`);
   const banner = f.page.locator(notice);
   await banner.waitFor();
   assert.equal((await banner.innerText()).trim(), currencyText);
-  const filtered = f.page.waitForResponse((response) => response.url().includes('configuration=draft'));
-  await f.page
-    .locator('s-choice-list[name="products-configuration"]')
-    .evaluate((list: HTMLElementTagNameMap['s-choice-list']) => {
-      list.values = ['draft'];
-      list.dispatchEvent(new Event('change'));
-    });
-  await filtered;
-  await f.page.waitForTimeout(200);
-  assert.equal(await banner.count(), 1);
   await f.page.unroute('**/api/admin/products?*');
   await listInCurrency(f.page, 'EUR');
   const read = f.page.waitForResponse((response) => response.url().includes('/api/admin/products?'));

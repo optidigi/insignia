@@ -169,8 +169,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       );
       if (page.products.some((product) => !productNumber(product.id))) throw new Error('Invalid product response');
       if (request !== sequence.current) return;
-      // A filtered page names no currency: keep what the last unfiltered one said.
-      if (page.shopCurrency) setUnsupportedCurrency(unsupportedShopCurrency(page.shopCurrency));
+      setUnsupportedCurrency(unsupportedShopCurrency(page.shopCurrency));
       dispatch({ type: 'read-succeeded', page, request });
     } catch (error) {
       if (request !== sequence.current || controller.signal.aborted) return;

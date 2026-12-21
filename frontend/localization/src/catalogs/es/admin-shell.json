@@ -141,7 +141,7 @@
   },
   "unsupportedCurrency": {
     "heading": "La moneda de tu tienda no es compatible",
-    "body": "Insignia solo funciona en tiendas que usan dólares estadounidenses (USD) o euros (EUR). Tu tienda usa {{currency}}, así que no puedes configurar ni vender productos con Insignia. Si todavía no has vendido nada, puedes cambiarla en Shopify, en Configuración > General."
+    "body": "Insignia solo funciona en tiendas que usan dólares estadounidenses (USD) o euros (EUR). Tu tienda usa {{currency}}, así que no puedes configurar ni vender productos con Insignia. El propietario de la tienda puede cambiar la moneda de la tienda en Shopify, en Configuración > General."
   },
   "help": {
     "heading": "Ayuda",
