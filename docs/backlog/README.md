@@ -19,7 +19,7 @@ The product editor, the Designer, the merchant config service, the placement can
 
 ## Small points from the last test round
 
-Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), also in the [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), and left until after the App Store review. None stops a merchant or shopper.
+Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), also in the [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), and in the [last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon), and left until after the App Store review. The reinstalled store below is the only one that can stop a shopper.
 
 **Admin**
 
@@ -34,7 +34,14 @@ Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-
 - On the Free plan, Billing still shows a billing period, and a quantity such as "02" is accepted as typed.
 - The countries that count as euro countries (`EUROZONE_COUNTRIES` in `apps/web/src/server/buyer/lean-primary-market.ts`) lack Bulgaria, which uses the euro since January 2026. The EUR qualification record lists its countries too, so change both together.
 
+- After **Check access**, a check can keep reading "Not checked", and publishing ends without a separate "Published" message.
+
 **Storefront**
+
+- **Reinstalled store.** A product that was published before an uninstall and is not published again after the reinstall keeps its old Insignia metafields. It cannot be bought, not even plain, and a cart that contains it is refused. Publishing it again helps. Fix it with a cleanup on the server at reinstall, or in the Functions, which needs a new EUR qualification.
+- Designer writes €15.00 where a theme may write €15,00. The quantity starts at 0, and a resumed design shows "Artwork" instead of the file name.
+- **Review customized items** also shows when nothing needs a review. The cart image shows the product without the artwork.
+- The unsupported-country message has only a Close button, and the browser's Back button leaves the page instead of closing Designer.
 
 - Keyboard focus returns to the top of the page after a cart line is removed.
 - The browser test "a refused Add to cart gives the keyboard back to the button" failed once in CI ([run](https://github.com/optidigi/insignia/actions/runs/50841205820/job/156914521388), 21 December, Chromium) and could not be made to fail locally. If it fails again, find out whether a buyer can lose the keyboard focus there. `changeStep` and the `footerPressed` effect in `frontend/designer/src/designer.tsx` both move it.
