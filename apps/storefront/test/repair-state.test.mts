@@ -84,6 +84,23 @@ const cases: { state: RepairState; view: ReturnType<typeof summary> }[] = [
     },
   },
   {
+    // The product changed under the open Designer: say so, and lead with Retry, which keeps the design.
+    state: { cause: 'product-changed', canRemoveGroup: false, canRemoveAll: false },
+    view: {
+      ...repairRequired,
+      help: 'customer:recovery.reviewRequired',
+      actions: ['retry*:common:actions.retry', 'start:customer:recovery.startNew'],
+    },
+  },
+  {
+    state: { cause: 'product-changed', canRemoveGroup: true, canRemoveAll: true },
+    view: {
+      ...repairRequired,
+      help: 'customer:recovery.reviewRequired',
+      actions: ['retry*:common:actions.retry', 'start:customer:recovery.startNew', removeGroup, removeAll],
+    },
+  },
+  {
     state: { cause: 'review-required', canStart: false, canRemoveGroup: false, canRemoveAll: false },
     view: {
       heading: 'customer:chrome.unavailable',
@@ -137,6 +154,7 @@ test('every repair cause derives its copy and actions in one place', () => {
   assert.deepEqual([...covered].sort(), [
     'cart-changed',
     'earlier-session',
+    'product-changed',
     'review-required',
     'unavailable',
     'unresolved-write',

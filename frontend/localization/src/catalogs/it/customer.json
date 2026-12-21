@@ -224,7 +224,7 @@
     "adjustArtworkForPosition": "Modifica dimensioni o posizione della grafica per {{positionName}} affinché rientri nell'area consentita.",
     "quantityForSelection": "{{rowName}}, {{sizeLabel}}: inserisci un numero intero da 0 a {{maxQuantity}}.",
     "enterQuantity": "Inserisci una quantità.",
-    "removeUnavailableSelections": "Rimuovi le selezioni non disponibili per continuare.",
+    "removeUnavailableSelections": "Un articolo della tua selezione è esaurito o non è più disponibile. Modifica la selezione per continuare.",
     "issueCount_one": "{{count}} problema",
     "issueCount_many": "{{count}} problemi",
     "issueCount_other": "{{count}} problemi",

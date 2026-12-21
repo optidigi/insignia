@@ -22,6 +22,8 @@ for (const mode of [
   'declined-sold-out',
   'declined-one-size-sold-out',
   'declined-sold-out-republished',
+  'declined-republished',
+  'republished-before-review',
 ] as const)
   test(`acceptance recovery through controller/live ports/frame: ${mode}`, async (t) => {
     const source: BuyerConfig = {
@@ -49,6 +51,10 @@ for (const mode of [
     const proposals: string[] = [];
     let desired: DesiredGroup[] = [];
     const attempts: { id: string; key: string }[] = [];
+    // Republished under the open Designer, before Review or while it was open.
+    const republished = () =>
+      mode === 'republished-before-review' || (mode === 'declined-republished' && attempts.length > 0);
+    let saved: DesiredGroup | undefined;
     let writes = 0;
     let enterDelay: () => void = () => {},
       releaseDelay: () => void = () => {};
@@ -143,8 +149,26 @@ for (const mode of [
                         ...(mode === 'declined-sold-out-republished' ? { revisionId: 'x-republished' } : {}),
                         variants: source.variants.map((v) => ({ ...v, available: v.id !== '101' })),
                       }
-                    : source,
+                    : { ...source, ...(republished() ? { revisionId: 'x-republished' } : {}) },
             });
+      if (path.endsWith('/restore'))
+        return route.fulfill({
+          json: {
+            id: path.split('/').at(-2),
+            version: 1,
+            value: saved,
+            expiresAt: new Date(Date.now() + 3600000).toISOString(),
+            compatibility: 'current',
+            retained: null,
+          },
+        });
+      // Like the server: a draft or quote of an older publication is refused.
+      const refused = (group: DesiredGroup) => republished() && group.configRevisionId !== 'x-republished';
+      if (/\/designs\/[^/]+$/.test(path) && refused(body.group))
+        return route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED' } });
+      if (/\/designs\/[^/]+$/.test(path)) saved = body.group;
+      if (path.endsWith('/quote-proposals') && body.groups.some(refused))
+        return route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED' } });
       if (/\/designs\/[^/]+$/.test(path))
         return route.fulfill({ json: { id: path.split('/').at(-1), version: 1, value: body.group } });
       if (path.endsWith('/quote-proposals')) {
@@ -218,8 +242,29 @@ for (const mode of [
     await frame.locator('input[inputmode=numeric]:enabled').first().fill('1');
     if (mode === 'declined-one-size-sold-out') await frame.locator('input[inputmode=numeric]:enabled').nth(1).fill('2');
     await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
-    await frame.getByRole('button', { name: 'Add to cart', exact: true }).click();
+    if (mode !== 'republished-before-review')
+      await frame.getByRole('button', { name: 'Add to cart', exact: true }).click();
 
+    if (mode === 'declined-republished' || mode === 'republished-before-review') {
+      const card = frame.getByRole('region', { name: 'Your customization needs review', exact: true });
+      await card.getByText('This product changed since you opened it', { exact: false }).waitFor();
+      await card.getByRole('button', { name: 'Start a new customization', exact: true }).waitFor();
+      await card.getByRole('button', { name: 'Retry', exact: true }).click();
+      // Retry keeps the design: it is offered again on the current publication, and quoted there.
+      await frame.getByRole('button', { name: 'Continue', exact: true }).click();
+      await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+      assert.equal(await frame.locator('input[inputmode=numeric]:enabled').first().inputValue(), '1');
+      await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
+      await frame.getByText('Artwork to follow', { exact: true }).waitFor();
+      await frame.locator('.footer-price strong', { hasText: '$1' }).waitFor();
+      assert.deepEqual(
+        desired.map((group) => group.configRevisionId),
+        ['x-republished'],
+      );
+      assert.equal(attempts.length, mode === 'declined-republished' ? 1 : 0);
+      assert.equal(writes, 0);
+      return;
+    }
     if (mode === 'delayed-decline' || mode === 'delayed-observation') {
       await delayed;
       await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
@@ -275,7 +320,10 @@ for (const mode of [
       // The chosen size sold out while Review was open: the first refusal names it, without a Retry that cannot help.
       await frame
         .getByRole('alert')
-        .getByText('Remove unavailable selections to continue.', { exact: true })
+        .getByText(
+          'Something in your selection is sold out or no longer available. Change your selection to continue.',
+          { exact: true },
+        )
         .waitFor({ timeout: 5000 });
       assert.equal(
         await frame.getByRole('region', { name: 'Your customization needs review', exact: true }).count(),

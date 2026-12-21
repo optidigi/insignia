@@ -32,9 +32,14 @@ export type RepairState =
    */
   | { cause: 'unsupported-context'; canRemoveAll: boolean }
   /**
-   * The publication or this design's cart line changed, or the acceptance was declined for more than a sold-out
-   * selection the buyer can change in Quantities: the buyer chooses.
-   * `canRemoveGroup`: this design's own cart line is still there.
+   * The product changed under the open Designer: it was republished, or its price or stock declined the acceptance for
+   * more than a sold-out selection the buyer can change in Quantities. It can still be customized, so Retry leads: it
+   * continues this design on the product as it is now. `canRemoveGroup`: this design's own cart line is still there.
+   */
+  | { cause: 'product-changed'; canRemoveGroup: boolean; canRemoveAll: boolean }
+  /**
+   * This design's cart line is gone or cannot be restored, or the changed product cannot be customized: the buyer
+   * chooses. `canRemoveGroup`: this design's own cart line is still there.
    */
   | { cause: 'review-required'; canStart: boolean; canRemoveGroup: boolean; canRemoveAll: boolean };
 export type RepairCause = RepairState['cause'];
@@ -42,6 +47,7 @@ export type RepairCause = RepairState['cause'];
 type RepairCopy =
   | 'customer:recovery.repairRequired'
   | 'customer:recovery.repairHelp'
+  | 'customer:recovery.reviewRequired'
   | 'customer:chrome.unavailable'
   | 'customer:recovery.earlierSession'
   | 'customer:recovery.earlierSessionHelp'
@@ -62,7 +68,7 @@ export type RepairView = {
   /** The region's accessible name. */
   label: RepairCopy;
   help?: RepairCopy;
-  /** In display order (View cart, Start/Reopen, Remove group, Remove all, Retry); Close is always offered. */
+  /** In display order: View cart, a leading Retry, Start/Reopen, Remove group, Remove all, any other Retry; then Close. */
   actions: RepairOffer[];
 };
 
@@ -104,6 +110,19 @@ function onlyRemoval(help: RepairCopy): RepairView {
 /** The one place a repair cause's copy and offered actions are decided. */
 export function repairView(state: RepairState): RepairView {
   switch (state.cause) {
+    // Start discards the design, so Retry, which keeps it, is the primary action.
+    case 'product-changed':
+      return {
+        heading: 'customer:recovery.repairRequired',
+        label: 'customer:recovery.repairRequired',
+        help: 'customer:recovery.reviewRequired',
+        actions: [
+          { ...retry, primary: true },
+          { action: 'start', label: 'customer:recovery.startNew', primary: false },
+          ...(state.canRemoveGroup ? [removeGroup] : []),
+          ...(state.canRemoveAll ? [removeAll] : []),
+        ],
+      };
     case 'review-required':
       return review(
         state.canStart ? 'customer:recovery.startNew' : undefined,
@@ -151,6 +170,11 @@ export function repairOffers(state: RepairState | undefined, action: RepairOffer
   return !!state && repairView(state).actions.some((offer) => offer.action === action);
 }
 
+/** Whether this design's own cart line is known to be there still. */
+export function keepsCartLine(state: RepairState) {
+  return 'canRemoveGroup' in state && state.canRemoveGroup;
+}
+
 /** A repair state that crossed the frame, rebuilt from its known fields; anything else is `undefined`. */
 export function parseRepairState(value: unknown): RepairState | undefined {
   if (!value || typeof value !== 'object' || !('cause' in value)) return undefined;
@@ -172,6 +196,12 @@ export function parseRepairState(value: unknown): RepairState | undefined {
       return (lines === 'valid' || lines === 'expired') && canRemoveAll !== undefined
         ? { cause: value.cause, lines, canRemoveAll }
         : undefined;
+    }
+    case 'product-changed': {
+      const canRemoveGroup = flag('canRemoveGroup');
+      return canRemoveGroup === undefined || canRemoveAll === undefined
+        ? undefined
+        : { cause: value.cause, canRemoveGroup, canRemoveAll };
     }
     case 'review-required': {
       const canStart = flag('canStart'),

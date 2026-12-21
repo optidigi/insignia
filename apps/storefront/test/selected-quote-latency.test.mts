@@ -254,7 +254,7 @@ test('a changed publication found by the fresh config takes precedence over an i
   await assert.rejects(preparing, /Published configuration changed/);
   assert.deepEqual(
     app.needsReview,
-    [{ cause: 'review-required', canStart: true, canRemoveGroup: false, canRemoveAll: false }],
+    [{ cause: 'product-changed', canRemoveGroup: false, canRemoveAll: false }],
     'the republish review path offers no removal of a line the cart does not hold (#371)',
   );
   assert.ok(app.aborted.includes('quote-proposals'), 'the stale in-flight proposal is abandoned');
@@ -284,7 +284,7 @@ test('after a republish, Remove this customization is offered only while the car
   };
   assert.deepEqual(
     await republished([group]),
-    [{ cause: 'review-required', canStart: true, canRemoveGroup: true, canRemoveAll: true }],
+    [{ cause: 'product-changed', canRemoveGroup: true, canRemoveAll: true }],
     'its own line is still in the cart',
   );
   // Another tab removed this design's line; a different customization is in the cart.
