@@ -303,18 +303,27 @@ test('after a republish, Remove this customization is offered only while the car
     [{ cause: 'review-required', canStart: true, canRemoveGroup: false, canRemoveAll: true }],
     'a line removed elsewhere is never offered for removal',
   );
-  // Its quantity was changed in the theme's cart meanwhile: Retry still saves the edits made here.
+});
+
+test('Retry saves the edits of a cart line whose quantity also changed in the cart', async () => {
+  const options: Parameters<typeof fixture>[0] = {};
+  const first = fixture(options);
+  await first.live.ports.review!.prepare(first.request);
+  const group = first.proposedGroups[0];
+  assert.ok(group);
+  // Never reviewed before the republish: only this preparation knows the design.
   options.cartGroups = [{ ...group, variants: group.variants.map((variant) => ({ ...variant, quantity: 9 })) }];
-  app.needsReview.length = 0;
+  options.config = { ...shirtConfig, revisionId: 'republished', contentHash: 'f'.repeat(64) };
+  const app = fixture(options);
+  app.live.registerDesign(app.request.design.id, group);
+  app.items.push({ key: 'own', variant_id: 101, quantity: 9, properties: { _insignia_line_v3: v3Carrier('101') } });
   await assert.rejects(
     app.live.ports.review!.prepare({ ...app.request, operation: 'updated' }),
     /Published configuration changed/,
   );
   assert.deepEqual(app.needsReview, [{ cause: 'product-changed', canRemoveGroup: true, canRemoveAll: true }]);
-  const saves = () => app.log.filter((entry) => entry === 'end designs').length;
-  const before = saves();
   assert.equal(await app.live.carryDraft(options.config), true);
-  assert.equal(saves(), before + 1);
+  assert.equal(app.log.filter((entry) => entry === 'end designs').length, 1);
 });
 
 test('Add on a current prepared quote never reports "Preparing quote"; a failed pre-acceptance read still does', async () => {

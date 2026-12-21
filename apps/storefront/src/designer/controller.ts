@@ -197,7 +197,8 @@ export async function mountLiveDesigner(input: {
         }
       | undefined;
     let draftUnavailable = carried === false;
-    if (!group && !reset && mapped) {
+    // After a refused carry only its notice is shown, never another tab's draft in its place.
+    if (!group && !reset && mapped && carried !== false) {
       // Reading it uses the buyer session, so it waits for the buyer to open the Designer.
       if (initiallyHidden && live.hasLatestDraft()) return;
       if (!initiallyHidden)
@@ -220,6 +221,7 @@ export async function mountLiveDesigner(input: {
           // asked to keep is: the loader offers another try.
           if (carried) throw error;
         }
+      if (carried && !resumed) draftUnavailable = true;
     }
     /** The cart line changed natively under this Designer (#341, #397): the edit now replaces it as it is. */
     function followCartLine(line: DesiredGroup) {
@@ -278,7 +280,7 @@ export async function mountLiveDesigner(input: {
             }
             if (changed && canStart && targetAvailable) {
               // The open Designer belongs to the older publication: continue the saved design on the current one.
-              const carried = await live.carryDraft(latest);
+              const carried = await live.carryDraft(latest, target[0]);
               if (!current() || active !== record) return;
               if (!group) newDesignSource = latest;
               await retryInitialization((signal) => show(group, false, latest.productId, signal, carried));

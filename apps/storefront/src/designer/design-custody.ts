@@ -228,7 +228,14 @@ export function createSelectedDesignCustody(input: {
           }
           // The owned draft holds a write this tab sent without an answer, typically a preparation cancelled
           // by the buyer's next edit (#371): it is older than this one, so replace it once at its version.
-          if (replaced || !observed || !sent.has(desiredGroupKey(observed.value))) throw error;
+          // At the version just sent, the version was not why the write failed: repeating it cannot help.
+          if (
+            replaced ||
+            !observed ||
+            observed.version === expectedVersion ||
+            !sent.has(desiredGroupKey(observed.value))
+          )
+            throw error;
           expectedVersion = observed.version;
         }
       }

@@ -344,8 +344,8 @@ export function createLiveDesignerPorts(input: {
         } catch {}
         const removals = { canRemoveGroup: inCart, canRemoveAll: observed.cart.customized.length > 0 };
         input.onNeedsReview?.(
-          // An edited design whose cart line is gone too cannot simply be continued.
-          available && (!previous || inCart)
+          // An edited design whose cart line is gone, or has no size left to switch to, cannot simply be continued.
+          available && (!previous || (inCart && refreshed.variants.some((variant) => variant.available)))
             ? { cause: 'product-changed', ...removals }
             : { cause: 'review-required', canStart: available, ...removals },
           request,
@@ -882,18 +882,24 @@ export function createLiveDesignerPorts(input: {
      * Saves the reviewed design for the product's changed publication, so it can be reopened there: the server refuses
      * a draft of an older one, and checks here that every choice is still offered. False when it cannot be used there: it is
      * discarded, never an older save of it offered instead. Any other failure rejects, and the open Designer keeps it.
+     * `line`: the design's cart line as it is now. Quantities the buyer changed here win over its own.
      */
-    async carryDraft(latest: BuyerConfig) {
+    async carryDraft(latest: BuyerConfig, line?: DesiredGroup) {
       autosave.cancel();
       const reviewed = reviewedId === undefined ? undefined : draftSaves.get(reviewedId);
       if (reviewedId === undefined || !reviewed) throw new Error('No reviewed design to continue');
       const group = { ...reviewed.group, configRevisionId: latest.revisionId, revisionContentHash: latest.contentHash };
+      const edited =
+        !!reviewed.original &&
+        desiredGroupKey({ ...reviewed.original, design: reviewed.group.design }) !== desiredGroupKey(reviewed.group);
       try {
-        await custody.save(reviewedId, group, reviewed.original);
+        await custody.save(reviewedId, group, edited && line ? line : reviewed.original);
         return true;
       } catch (error) {
         const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
         if (code !== 'REVIEW_REQUIRED' && code !== 'POSITION_INVALID' && code !== 'ARTWORK_EXPIRED') throw error;
+        // Republished once more meanwhile: that is not a verdict on the design, so Retry stays.
+        if (code === 'REVIEW_REQUIRED' && (await api.config()).revisionId !== latest.revisionId) throw error;
         await discardDrafts();
         return false;
       }
