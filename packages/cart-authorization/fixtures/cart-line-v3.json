@@ -1829,6 +1829,27 @@
       ]
     },
     {
+      "name": "split_part_from_another_set",
+      "rust": "MixedSet",
+      "typescript": "reject",
+      "lines": [
+        {
+          "carrier": "SVNHMwMAAAcRERERERFBEYERERERERERAAAABAAAAAQAAEAAgAAAAAAAAAEAAAAEAABAAIAAAAAAAAACBQNFVVICREUAAAAAAAAAKgAAUUK--EQsfKfsDsWRK_GSo-ouk9Lkx_OQk0CIL2rdsj6NiwD3mCW33QlecDQTZxN1JrVrZP-j0_xmKydArFlNza3D947drDo28nUSYcHRPkdKBQoSuNOgez7J5A5V-sNg3XsAAAAAAAAAAAH1AAAAAAAAAGTa1y_ibvzx0d3r_a2L9E8H92Fa1Y0j-oVWuGVKS4MswJjnOeI5npgAfdJKifv6WegXexDbEnqSwFltDV5FtG43BNkPGI_o_TqfXtI7Ral9oHlR5WvtLYs5_i7WXl5G-S8",
+          "variantId": "501",
+          "quantity": 2,
+          "observedUnitMinor": "100",
+          "sellingPlan": false
+        },
+        {
+          "carrier": "SVNHMwMAAAcRERERERFBEYERERERERERAAAABAAAAAMAAEAAgAAAAAAAAAEAAAADAABAAIAAAAAAAAACAwJFVVICREUAAAAAAAAAKgAAUUKOuIqL81Z2zQ1GzvJLVheGuQiztvOkgHgLyot3RLwsPABnb1xjcl-eXGN6LnWw7x4MpyJg-fTwrmXk72DMWz_n5jAM6Flak0YRS0lWHTEUXk4fOx80GOxUDoAwtdVIUTYEAAAAAAAAAAGRAAAAAAAACcQfv_pT54D7GberXKp13KP1oavjgb-4bK1X1BSkjmrHBKb0cD5cxvwTUQbuL1sGc6toIh2hxt4WrFS1fhgglUqN",
+          "variantId": "501",
+          "quantity": 1,
+          "observedUnitMinor": "2500",
+          "sellingPlan": false
+        }
+      ]
+    },
+    {
       "name": "split_index_different_variant",
       "rust": "Line",
       "typescript": "accept",

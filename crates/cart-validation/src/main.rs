@@ -618,6 +618,25 @@ mod tests {
         }
     }
 
+    /// The cap is on customized cart lines, not signed indices: a split part is one more line (owner decision,
+    /// 21 December 2026: the cap stays 32, as each line is one more Function operation).
+    #[test]
+    fn a_split_part_beyond_32_customized_cart_lines_rejects() {
+        let full = named("32-signed-168-ordinary");
+        let with_part = |replaced: usize| {
+            let mut input = full.clone();
+            let lines = input["cart"]["lines"].as_array_mut().unwrap();
+            let mut part = lines[0].clone();
+            part["id"] = "gid://shopify/CartLine/9999".into();
+            lines[replaced] = part;
+            input
+        };
+        // 31 signed lines and a part of line 0 are 32 customized lines.
+        assert!(accepted(with_part(31)));
+        // 32 signed lines and a part of line 0, in place of an ordinary line, are 33.
+        assert!(!accepted(with_part(199)));
+    }
+
     #[test]
     fn mixed_200_line_cart_blocks_damaged_managed_line_then_recovers() {
         let mut input = named("10-signed-190-ordinary");

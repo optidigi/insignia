@@ -524,6 +524,28 @@ mod tests {
         }
     }
 
+    /// The cap is on customized cart lines, not signed indices: a split part is one more operation.
+    #[test]
+    fn a_split_part_beyond_32_customized_cart_lines_emits_nothing() {
+        let full = named("32-signed-168-ordinary");
+        let with_part = |replaced: usize| {
+            let mut input = full.clone();
+            let lines = input["cart"]["lines"].as_array_mut().unwrap();
+            let mut part = lines[0].clone();
+            part["id"] = "gid://shopify/CartLine/9999".into();
+            lines[replaced] = part;
+            input
+        };
+        assert_eq!(
+            run(with_part(31))["operations"].as_array().unwrap().len(),
+            32
+        );
+        assert_eq!(
+            run(with_part(199))["operations"].as_array().unwrap().len(),
+            0
+        );
+    }
+
     #[test]
     fn serializer_matches_the_exact_output_upper_bound() {
         let line_id = format!("gid://shopify/CartLine/{}", "9".repeat(36));

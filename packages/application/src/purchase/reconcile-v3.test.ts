@@ -281,7 +281,7 @@ describe('cart-line v3 purchase reconciliation', () => {
     ],
     [
       'a different carrier on a split line index',
-      'INVALID_AUTHORIZATION_SIGNATURE',
+      'ORDER_LINE_MISMATCH',
       ({ order, issued, orderLine }) => {
         const bytes = Buffer.from(must(issued.carriers[0]), 'base64url');
         bytes[200] = must(bytes[200]) ^ 1;
@@ -296,6 +296,51 @@ describe('cart-line v3 purchase reconciliation', () => {
           orderLine(0, 1),
           { ...orderLine(0, 2), lineId: split, variantId: 'gid://shopify/ProductVariant/9' },
         ];
+      },
+    ],
+    [
+      'a split part with the reference of another line',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        const part = orderLine(0, 2);
+        order.lines = [
+          orderLine(0, 1),
+          {
+            ...part,
+            lineId: split,
+            attributes: part.attributes.map((a) =>
+              a.key === REF_ATTRIBUTE ? { ...a, value: lineRefV3(setId.replaceAll('-', ''), 1) } : a,
+            ),
+          },
+        ];
+      },
+    ],
+    [
+      'a split part with two references',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        const part = orderLine(0, 2);
+        order.lines = [
+          orderLine(0, 1),
+          { ...part, lineId: split, attributes: [must(part.attributes[0]), ...part.attributes] },
+        ];
+      },
+    ],
+    [
+      'a split part of the same variant on another product',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        order.lines = [orderLine(0, 1), { ...orderLine(0, 2), lineId: split, productId: 'gid://shopify/Product/99' }];
+      },
+    ],
+    [
+      'split parts over 32 customized order lines',
+      'ORDER_LINE_MISMATCH',
+      ({ order, orderLine }) => {
+        order.lines = Array.from({ length: 33 }, (_, i) => ({
+          ...orderLine(0, 1),
+          lineId: `gid://shopify/LineItem/${100 + i}`,
+        }));
       },
     ],
     [
@@ -484,6 +529,23 @@ describe('cart-line v3 purchase reconciliation', () => {
     );
     order.lines = [...parts].reverse();
     expect((await run(ports)).bindings).toEqual(observation.bindings);
+  });
+
+  it('binds a split part without a reference, and up to 32 customized order lines', async () => {
+    const { ports, order, orderLine } = await fixture();
+    const part = orderLine(0, 2);
+    order.lines = [
+      orderLine(0, 1),
+      { ...part, lineId: split, attributes: part.attributes.filter((a) => a.key !== REF_ATTRIBUTE) },
+    ];
+    expect((await run(ports)).exception).toBeNull();
+    order.lines = Array.from({ length: 32 }, (_, i) => ({
+      ...orderLine(0, 1),
+      lineId: `gid://shopify/LineItem/${100 + i}`,
+    }));
+    const observation = await run(ports);
+    expect(observation.exception).toBeNull();
+    expect(must(observation.bindings[0]).lines).toHaveLength(32);
   });
 
   it('allows exactly 10,000 customized units across ordered lines', async () => {

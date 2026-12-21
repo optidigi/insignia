@@ -1444,6 +1444,39 @@ test('a split line already at its quantity is left alone, and a resize sets the 
   assert.equal(journal.state, null);
 });
 
+test('a resize of a split line whose update is cut off halfway fails closed', async () => {
+  const journal = memoryJournal();
+  const remote = buyTwoGetOne([
+    ordinary,
+    { ...line42, properties: { [LINE]: required(b42) } },
+    { ...line43, properties: { [LINE]: required(b43) } },
+  ]);
+  // The connection drops after Shopify set the paid part to 7 but before it removed the free part.
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    if (init.method === 'POST' && requestUrl(input).endsWith('cart/update.js')) {
+      const updates = Object.entries(fetchBody(init).updates ?? {});
+      const [key, quantity] = required(updates.find(([, value]) => value > 0));
+      const item = required(remote.items.find((candidate) => candidate.key === key));
+      item.quantity = quantity;
+      throw new TypeError('connection lost after a partial effect');
+    }
+    return remote.fetchImpl(input, init);
+  };
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl, journal });
+  const before = await cart.read();
+  const result = await cart.apply(setB(7, 3), { expectedFingerprint: before.fingerprint });
+  assert.equal(result.status, 'review_required');
+  assert.equal(result.reason, 'mutation_unresolved');
+  // 7 + 1 of variant 42 is not the requested 7: never reported as applied.
+  assert.deepEqual(
+    customizedOf(remote.items)
+      .filter(([variant]) => variant === 42)
+      .map(([, q]) => q),
+    [7, 1],
+  );
+  assert.equal(journal.flag, true);
+});
+
 test('when the in-place replacement is refused too, every swapped line gets its old carrier back (B2)', async () => {
   const journal = memoryJournal();
   // 43 has exactly the 3 in the cart, so raising it to 4 is refused after 42 was already swapped.

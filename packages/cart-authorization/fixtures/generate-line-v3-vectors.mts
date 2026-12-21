@@ -464,6 +464,13 @@ const splits = [
     lines: [part(five, 3, 2), part(five, 3, 1, { carrier: mutate(must(five.carriers[3]), tailStart + 17) })],
   },
   {
+    // Same index and variant, but the part's carrier belongs to another signed set.
+    name: 'split_part_from_another_set',
+    rust: 'MixedSet',
+    typescript: 'reject',
+    lines: [part(five, 0, 2), part(otherSet, 0, 1, { variantId: must(five.records[0]).variantId })],
+  },
+  {
     name: 'split_index_different_variant',
     rust: 'Line',
     typescript: 'accept',

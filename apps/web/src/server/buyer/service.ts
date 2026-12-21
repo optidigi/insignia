@@ -18,6 +18,7 @@ import {
 } from '@insignia/application';
 import { decodeLineCarrierV3, type HeaderV3, LINE_ATTRIBUTE, PREFIX_V3_CHARS } from '@insignia/cart-authorization';
 import {
+  BUYER_CART_CAPACITY,
   type BuyerDesired,
   type BuyerDesiredGroup,
   BuyerDesiredGroupsSchema,
@@ -996,6 +997,8 @@ export function createBuyerServices(input: {
       }[],
     ) {
       if (!lines.length) return { groups: [], repairRequired: false };
+      // The Functions bound customized units summed over every line, split parts included: over it, checkout refuses.
+      if (lines.reduce((sum, line) => sum + line.quantity, 0) > BUYER_CART_CAPACITY.quantity) return review();
       const groups = new Map<string, BuyerDesiredGroup>(),
         sets = new Set<string>(),
         quoteIds = new Set<string>();

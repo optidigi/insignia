@@ -20,6 +20,7 @@ import {
 import { createTenantRepository } from '../src/repositories/tenant.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 import { purchaseFixture, unverifiedCustomizedLine } from './support/purchase-fixture.js';
+import { purchaseOffer, purchaseQuote } from './support/purchase-setup.js';
 
 function requirePurchase(value: Awaited<ReturnType<ReturnType<typeof createPurchaseRepository>['reconcile']>>) {
   assert('purchaseId' in value, 'Expected materialized purchase');
@@ -448,6 +449,91 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     await expect(sql.raw(migration.split('-- migrate:down')[1]!).execute(db)).rejects.toThrow(
       'split purchase lines exist',
     );
+  });
+
+  it('rolls migration 91 down to the unique signed index when no purchase line is split', async () => {
+    const { input } = await bound(),
+      repo = createPurchaseRepository(db);
+    const p = requirePurchase(await repo.reconcile(input));
+    const binding = input.bindings[0]!;
+    const migration = await readFile(
+      new URL('../migrations/20261221000100_split_purchase_lines.sql', import.meta.url),
+      'utf8',
+    );
+    const rolledBack = new Error('rolled back');
+    await expect(
+      db.transaction().execute(async (trx) => {
+        // Earlier tests in this database recorded split purchases; this transaction removes them and is rolled back.
+        await sql`ALTER TABLE purchase_lines DISABLE TRIGGER purchase_lines_immutable`.execute(trx);
+        await sql`DELETE FROM purchase_lines l USING purchase_lines o WHERE o.purchase_id=l.purchase_id AND o.set_id=l.set_id AND o.line_index=l.line_index AND o.line_id<l.line_id`.execute(
+          trx,
+        );
+        await sql`ALTER TABLE purchase_lines ENABLE TRIGGER purchase_lines_immutable`.execute(trx);
+        await sql.raw(migration.split('-- migrate:down')[1]!).execute(trx);
+        const constraint = await sql<{
+          n: number;
+        }>`SELECT count(*)::int AS n FROM pg_constraint WHERE conname='purchase_lines_purchase_id_set_id_line_index_key' AND contype='u'`.execute(
+          trx,
+        );
+        expect(constraint.rows[0]?.n).toBe(1);
+        await sql`SAVEPOINT duplicate`.execute(trx);
+        await expect(
+          sql`INSERT INTO purchase_lines SELECT shop_id,installation_generation,purchase_id,set_id,'gid://shopify/LineItem/58',line_index,product_id,variant_id,1,unit_price_minor FROM purchase_lines WHERE purchase_id=${p.purchaseId}::uuid AND set_id=${binding.authorizationSetId}::uuid AND line_index=0`.execute(
+            trx,
+          ),
+        ).rejects.toMatchObject({ code: '23505' });
+        throw rolledBack;
+      }),
+    ).rejects.toBe(rolledBack);
+    // The rollback left migration 91 in place.
+    const after = await sql<{
+      n: number;
+    }>`SELECT count(*)::int AS n FROM pg_constraint WHERE conname='purchase_lines_purchase_id_set_id_line_index_key'`.execute(
+      db,
+    );
+    expect(after.rows[0]?.n).toBe(0);
+  });
+
+  it('keeps one signed index of two authorization sets in one purchase apart', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db);
+    const quote = purchaseQuote(fixture);
+    const offer = purchaseOffer(fixture, quote);
+    // A second accept command, not a retry of the fixture's.
+    await new PgAcceptedQuoteRepository(db).accept({ ...offer.input, idempotencyKey: 'second-command' }, async () => ({
+      quote,
+      authorization: offer.authorization,
+    }));
+    const first = input.bindings[0]!;
+    // Index 0 of the second set is another economic line than index 0 of the first: the guard is per set.
+    input.bindings = [
+      first,
+      {
+        ...first,
+        quoteId: quote.quoteId,
+        authorizationSetId: offer.authorization.setId,
+        quote,
+        lines: [{ ...first.lines[1]!, orderLineId: 'gid://shopify/LineItem/60', lineIndex: 0 }],
+      },
+    ];
+    represented(input);
+    const p = requirePurchase(await repo.reconcile(input));
+    expect(
+      p.bindings.flatMap((binding) =>
+        binding.lines.map((line) => [binding.authorizationSetId, line.lineIndex, line.variantId]),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        [first.authorizationSetId, 0, '1'],
+        [offer.authorization.setId, 0, '2'],
+      ]),
+    );
+    // Within the second set, a further row on index 0 must still be its economic line.
+    await expect(
+      sql`INSERT INTO purchase_lines VALUES(${fixture.shopId},${fixture.generation}::bigint,${p.purchaseId}::uuid,${offer.authorization.setId}::uuid,'gid://shopify/LineItem/61',0,${fixture.productId},'1',1,1001::numeric)`.execute(
+        db,
+      ),
+    ).rejects.toMatchObject({ code: '23514' });
   });
 
   it('retains economic authorization after design erasure and preserves paid qualification without reopening artwork', async () => {
