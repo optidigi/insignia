@@ -37,7 +37,8 @@ function keysResult(value: unknown): asserts value is Record<string, unknown> {
   assert(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-/** Grants the app requests as optional (`optional_scopes`) that its features do not depend on. */
+/** Grants a store may hold or lack without failing verification: none of the app's features depend on them. */
+// read_product_listings: requested as optional until the app stopped asking for it; stores that granted it keep it.
 // read_all_orders: a store keeps verifying until its staff accepts the newly required scope.
 // unauthenticated_read_product_listings (#962, required from app version 10): the same, so stores keep
 // verifying until their staff accept it. Without it the buyer path keeps the shop-wide Admin stock check.
