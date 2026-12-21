@@ -18,6 +18,8 @@ Production ran Shopify app version 12 (`2026-10` API). No code was changed.
 
 ## Gaps
 
+G1 was fixed the same day ([#1201](https://github.com/optidigi/insignia/pull/1201)) and is live with production v14.
+
 | # | Requirement | Severity | Finding | Fix |
 | --- | --- | --- | --- | --- |
 | G1 | [3.2 Request only necessary scopes](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements) | Risk | `read_product_listings` is an optional scope (`shopify.app.prod.toml:38`), but no runtime query uses it. It appears only in the release verifier's grant list (`scripts/release/profiles.mts:16`) and on the public scope page. All other scopes have a use (see the scope table). | Decided: drop it in the next app version, with the verifier's optional grant list. |
