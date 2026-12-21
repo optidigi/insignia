@@ -19,7 +19,7 @@ The product editor, the Designer, the merchant config service, the placement can
 
 ## Small points from the last test round
 
-Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes) and left until after the App Store review. None stops a merchant or shopper.
+Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), also in the [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), and left until after the App Store review. None stops a merchant or shopper.
 
 **Admin**
 
@@ -29,11 +29,19 @@ Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-
 - The buttons in the dialog that blocks publishing only return to the editor instead of opening the missing step, and the first problems show one at a time.
 - The publish wait on a new store states the time but not the reason.
 - At 390 px the Dutch editor shows "Actions" in English. Shopify's own file picker is also in English.
-- The production sheet of a product without variants has an empty variant cell.
+- The production sheet of a product without variants has an empty variant cell, and joins several variants as "Black / M / Black / L".
+- Missing print size settings (calibration) are only asked for at publish.
+- On the Free plan, Billing still shows a billing period, and a quantity such as "02" is accepted as typed.
+- The countries that count as euro countries (`EUROZONE_COUNTRIES` in `apps/web/src/server/buyer/lean-primary-market.ts`) lack Bulgaria, which uses the euro since January 2026. The EUR qualification record lists its countries too, so change both together.
 
 **Storefront**
 
 - Keyboard focus returns to the top of the page after a cart line is removed.
+- The browser test "a refused Add to cart gives the keyboard back to the button" failed once in CI ([run](https://github.com/optidigi/insignia/actions/runs/50841205820/job/156914521388), 21 December, Chromium) and could not be made to fail locally. If it fails again, find out whether a buyer can lose the keyboard focus there. `changeStep` and the `footerPressed` effect in `frontend/designer/src/designer.tsx` both move it.
+
+## Restore exclusions and a returned shop
+
+Found on 21 December in the review of [#1216](https://github.com/optidigi/insignia/pull/1216); it has not happened. When `shop/redact` and `customers/redact` name the same stored order and the shop is installed again before the finalizer finishes, one order link stays without its fence. The [exclusions export](../../scripts/privacy/restore-exclusions.md) then refuses with `unbound order exclusion`, for all shops, while that shop stays installed. Let the tool accept such a link when the shop's own fence covers the order.
 
 ## Server refactor input (Insignia)
 
