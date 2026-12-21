@@ -272,9 +272,9 @@ export function createDesignerState(input: CreateDesignerStateInput): DesignerSt
       baseline: null,
       modal: { kind: 'resume-draft' },
     };
-  if (input.draftUnavailable) return setRecoveryMessage(initial, 'draft-unavailable');
   const loaded = input.initialDesign ? loadCartDesign(initial, input.initialDesign) : initial;
-  return input.initialBaseline ? { ...loaded, baseline: copyDesign(input.initialBaseline) } : loaded;
+  const state = input.initialBaseline ? { ...loaded, baseline: copyDesign(input.initialBaseline) } : loaded;
+  return input.draftUnavailable ? setRecoveryMessage(state, 'draft-unavailable') : state;
 }
 
 export function designerReducer(state: DesignerState, event: DesignerEvent): DesignerState {

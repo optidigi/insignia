@@ -5,7 +5,7 @@ import { desiredGroupKey, restorableDesign } from './group-key';
 import { createLiveDesignerPorts } from './live-ports';
 import { createDesignerModal, designerLanguageReady, prepareDesignerLanguage } from './modal';
 import { buildBuyerDesigner } from './published';
-import { type RepairState, repairOffers } from './repair-state';
+import { keepsCartLine, type RepairState, repairOffers } from './repair-state';
 
 type DesignerRecord = {
   frame: ReturnType<typeof createDesignerFrame>;
@@ -52,6 +52,8 @@ export async function mountLiveDesigner(input: {
   let initiallyHidden = input.initiallyHidden === true;
   let preparationFailed = false;
   let selectionGeneration = 0;
+  /** What a new design opens on: the page's publication, or the newer one Retry found. */
+  let newDesignSource = input.source;
   // Only an editable Designer will make private calls (upload, draft, quote).
   let editable = false;
   const current = () => !destroyed && input.isCurrent();
@@ -71,6 +73,8 @@ export async function mountLiveDesigner(input: {
     reset = false,
     targetProduct = input.source.productId,
     signal = lifetime.signal,
+    /** Retry after a republish: whether the design was saved for this publication, or cannot be used there. */
+    carried?: boolean,
   ) {
     const generation = ++selectionGeneration;
     if (!current()) return;
@@ -78,7 +82,7 @@ export async function mountLiveDesigner(input: {
     // (loading, retry, the frame's title) needs that language too, which may not be loaded here yet.
     await prepareDesignerLanguage(input.locale);
     if (!current() || signal.aborted || generation !== selectionGeneration) return;
-    let source = input.source;
+    let source = newDesignSource;
     let configRead = true;
     // What the repair view was last asked to show. Its offered actions also decide what Start does.
     let repairState: RepairState | undefined;
@@ -110,7 +114,8 @@ export async function mountLiveDesigner(input: {
       if (group) return state;
       if (state.cause === 'cart-changed')
         return { cause: 'review-required', canStart: true, canRemoveGroup: false, canRemoveAll: true };
-      if (state.cause === 'review-required') return { ...state, canRemoveGroup: false };
+      if (state.cause === 'review-required' || state.cause === 'product-changed')
+        return { ...state, canRemoveGroup: false };
       return state;
     }
     let record: DesignerRecord;
@@ -191,8 +196,9 @@ export async function mountLiveDesigner(input: {
           initialArtworks: Awaited<ReturnType<typeof live.restoreArtwork>>;
         }
       | undefined;
-    let draftUnavailable = false;
-    if (!group && !reset && mapped) {
+    let draftUnavailable = carried === false;
+    // After a refused carry only its notice is shown, never another tab's draft in its place.
+    if (!group && !reset && mapped && carried !== false) {
       // Reading it uses the buyer session, so it waits for the buyer to open the Designer.
       if (initiallyHidden && live.hasLatestDraft()) return;
       if (!initiallyHidden)
@@ -210,9 +216,12 @@ export async function mountLiveDesigner(input: {
               resumeDraft: mapped.restore(draft.value, draft.id),
               initialArtworks: await live.restoreArtwork(draft.value, signal),
             };
-        } catch {
-          /* A draft that cannot be read now is not offered: the Designer starts clean. */
+        } catch (error) {
+          // A draft that cannot be read now is not offered and the Designer starts clean, but the design the buyer
+          // asked to keep is: the loader offers another try.
+          if (carried) throw error;
         }
+      if (carried && !resumed) draftUnavailable = true;
     }
     /** The cart line changed natively under this Designer (#341, #397): the edit now replaces it as it is. */
     function followCartLine(line: DesiredGroup) {
@@ -261,16 +270,21 @@ export async function mountLiveDesigner(input: {
           const observed = await live.observe();
           const target = group ? observed.groups.filter(sameDesign) : [];
           const targetAvailable = !group || target.length > 0;
-          if (
-            latest.revisionId !== source.revisionId ||
-            latest.contentHash !== source.contentHash ||
-            !targetAvailable
-          ) {
+          const changed = latest.revisionId !== source.revisionId || latest.contentHash !== source.contentHash;
+          if (changed || !targetAvailable) {
             let canStart = true;
             try {
               buildBuyerDesigner(latest, options);
             } catch {
               canStart = false;
+            }
+            if (changed && canStart && targetAvailable) {
+              // The open Designer belongs to the older publication: continue the saved design on the current one.
+              const carried = await live.carryDraft(latest, target[0]);
+              if (!current() || active !== record) return;
+              if (!group) newDesignSource = latest;
+              await retryInitialization((signal) => show(group, false, latest.productId, signal, carried));
+              return;
             }
             repairState = {
               cause: 'review-required',
@@ -290,11 +304,7 @@ export async function mountLiveDesigner(input: {
           const state = repairState;
           // Only an offered Start or Reopen proceeds. A design whose own cart line is there but was not restored
           // cannot be started over in its place.
-          if (
-            !state ||
-            !repairOffers(state, 'start') ||
-            (group && !original && state.cause === 'review-required' && state.canRemoveGroup)
-          )
+          if (!state || !repairOffers(state, 'start') || (group && !original && keepsCartLine(state)))
             throw new Error('Current customization unavailable');
           // A cart line changed natively under the Designer still holds this design: reopen it from the cart.
           const changed =
@@ -303,12 +313,7 @@ export async function mountLiveDesigner(input: {
           discard(record);
           active = undefined;
           if (changed.length === 1 && changed[0]) await show(changed[0], false, changed[0].productId);
-          else
-            await show(
-              state.cause === 'review-required' && state.canRemoveGroup ? (original ?? group) : undefined,
-              true,
-              source.productId,
-            );
+          else await show(keepsCartLine(state) ? (original ?? group) : undefined, true, source.productId);
           return;
         }
         if (action === 'remove-group') {

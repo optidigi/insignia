@@ -254,7 +254,7 @@ test('a changed publication found by the fresh config takes precedence over an i
   await assert.rejects(preparing, /Published configuration changed/);
   assert.deepEqual(
     app.needsReview,
-    [{ cause: 'review-required', canStart: true, canRemoveGroup: false, canRemoveAll: false }],
+    [{ cause: 'product-changed', canRemoveGroup: false, canRemoveAll: false }],
     'the republish review path offers no removal of a line the cart does not hold (#371)',
   );
   assert.ok(app.aborted.includes('quote-proposals'), 'the stale in-flight proposal is abandoned');
@@ -284,7 +284,7 @@ test('after a republish, Remove this customization is offered only while the car
   };
   assert.deepEqual(
     await republished([group]),
-    [{ cause: 'review-required', canStart: true, canRemoveGroup: true, canRemoveAll: true }],
+    [{ cause: 'product-changed', canRemoveGroup: true, canRemoveAll: true }],
     'its own line is still in the cart',
   );
   // Another tab removed this design's line; a different customization is in the cart.
@@ -303,6 +303,27 @@ test('after a republish, Remove this customization is offered only while the car
     [{ cause: 'review-required', canStart: true, canRemoveGroup: false, canRemoveAll: true }],
     'a line removed elsewhere is never offered for removal',
   );
+});
+
+test('Retry saves the edits of a cart line whose quantity also changed in the cart', async () => {
+  const options: Parameters<typeof fixture>[0] = {};
+  const first = fixture(options);
+  await first.live.ports.review!.prepare(first.request);
+  const group = first.proposedGroups[0];
+  assert.ok(group);
+  // Never reviewed before the republish: only this preparation knows the design.
+  options.cartGroups = [{ ...group, variants: group.variants.map((variant) => ({ ...variant, quantity: 9 })) }];
+  options.config = { ...shirtConfig, revisionId: 'republished', contentHash: 'f'.repeat(64) };
+  const app = fixture(options);
+  app.live.registerDesign(app.request.design.id, group);
+  app.items.push({ key: 'own', variant_id: 101, quantity: 9, properties: { _insignia_line_v3: v3Carrier('101') } });
+  await assert.rejects(
+    app.live.ports.review!.prepare({ ...app.request, operation: 'updated' }),
+    /Published configuration changed/,
+  );
+  assert.deepEqual(app.needsReview, [{ cause: 'product-changed', canRemoveGroup: true, canRemoveAll: true }]);
+  assert.equal(await app.live.carryDraft(options.config), true);
+  assert.equal(app.log.filter((entry) => entry === 'end designs').length, 1);
 });
 
 test('Add on a current prepared quote never reports "Preparing quote"; a failed pre-acceptance read still does', async () => {

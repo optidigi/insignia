@@ -122,6 +122,8 @@ export function createLiveDesignerPorts(input: {
   const prepared = new Map<string, Prepared>();
   const reviewSelections = new Map<string, DesiredGroup>();
   const draftSaves = new Map<string, { group: DesiredGroup; original?: DesiredGroup }>();
+  /** The design last sent to Review. */
+  let reviewedId: string | undefined;
   const autosave = createDraftAutosave((id, group: DesiredGroup, signal) => {
     const original = designs.get(id);
     draftSaves.set(id, { group, original });
@@ -298,12 +300,13 @@ export function createLiveDesignerPorts(input: {
       // The current revision maps the design; an unchanged revision maps it identically after refresh.
       const group: DesiredGroup = currentGroup;
       const needsCartReview = request.operation === 'updated' && oldIndex < 0;
+      draftSaves.set(request.design.id, { group, original: previous });
+      reviewedId = request.design.id;
       let quoting:
         | Promise<{ labels: Map<string, string>; proposal: QuoteProposal; groups: DesiredGroup[] }>
         | undefined;
       if (!needsCartReview) {
         const groups = [...pendingGroups];
-        draftSaves.set(request.design.id, { group, original: previous });
         // The proposal does not read the draft, so the two run concurrently. The draft only lets the buyer reopen
         // this design later, so a failed save never blocks the quote (#337). It leaves the reopen pointer as it was:
         // none, or an earlier save from this visit. The storefront has no logging channel to record it.
@@ -339,13 +342,12 @@ export function createLiveDesignerPorts(input: {
           buildBuyerDesigner(refreshed, { locale: input.locale, storeName: input.storeName });
           available = true;
         } catch {}
+        const removals = { canRemoveGroup: inCart, canRemoveAll: observed.cart.customized.length > 0 };
         input.onNeedsReview?.(
-          {
-            cause: 'review-required',
-            canStart: available,
-            canRemoveGroup: inCart,
-            canRemoveAll: observed.cart.customized.length > 0,
-          },
+          // An edited design whose cart line is gone, or has no size left to switch to, cannot simply be continued.
+          available && (!previous || (inCart && refreshed.variants.some((variant) => variant.available)))
+            ? { cause: 'product-changed', ...removals }
+            : { cause: 'review-required', canStart: available, ...removals },
           request,
         );
         throw new Error('Published configuration changed; review the current product configuration');
@@ -541,6 +543,7 @@ export function createLiveDesignerPorts(input: {
               issuedSignatures.get(request.idempotencyKey) === signature(request)
             ) {
               let canStart = false,
+                canContinue = false,
                 targetAvailable = false,
                 canRemoveAll = false;
               let soldOut: BuyerConfig | undefined;
@@ -556,13 +559,14 @@ export function createLiveDesignerPorts(input: {
                   );
                 buildBuyerDesigner(latest, { locale: input.locale, storeName: input.storeName });
                 canStart = latest.ready;
-                // Only with the same publication and cart line is the sold-out selection all there is to review. A cart
-                // line with no size left to switch to keeps the repair view, which offers its removal.
+                // An edited cart line with no size left to switch to keeps the view that offers its removal.
+                canContinue =
+                  canStart && (!original || (targetAvailable && latest.variants.some((variant) => variant.available)));
+                // Only with the same publication and cart line is the sold-out selection all there is to review.
                 if (
-                  canStart &&
+                  canContinue &&
                   latest.revisionId === source.revisionId &&
                   latest.contentHash === source.contentHash &&
-                  (!original || (targetAvailable && latest.variants.some((variant) => variant.available))) &&
                   hasSoldOutVariant(review.group, latest)
                 )
                   soldOut = latest;
@@ -584,7 +588,9 @@ export function createLiveDesignerPorts(input: {
                 input.onPriceRefresh?.(soldOut, request);
               } else
                 input.onNeedsReview?.(
-                  { cause: 'review-required', canStart, canRemoveGroup: targetAvailable, canRemoveAll },
+                  canContinue
+                    ? { cause: 'product-changed', canRemoveGroup: targetAvailable, canRemoveAll }
+                    : { cause: 'review-required', canStart, canRemoveGroup: targetAvailable, canRemoveAll },
                   request,
                 );
             } else if (
@@ -834,6 +840,14 @@ export function createLiveDesignerPorts(input: {
     input.onApplied?.(reviewed.accepted?.desired ?? []);
     window.dispatchEvent(new CustomEvent('insignia-cart-updated'));
   }
+  async function discardDrafts() {
+    autosave.cancel();
+    for (const [id, saved] of draftSaves) {
+      await custody.forget(id, saved.group);
+      if (saved.original) await custody.forget(id, saved.original);
+    }
+    draftSaves.clear();
+  }
   return {
     ports,
     observe,
@@ -864,14 +878,33 @@ export function createLiveDesignerPorts(input: {
       draftSaves.set(latest.id, { group: latest.value });
       return latest;
     },
-    async discardDrafts() {
+    /**
+     * Saves the reviewed design for the product's changed publication, so it can be reopened there: the server refuses
+     * a draft of an older one, and checks here that every choice is still offered. False when it cannot be used there: it is
+     * discarded, never an older save of it offered instead. Any other failure rejects, and the open Designer keeps it.
+     * `line`: the design's cart line as it is now. Quantities the buyer changed here win over its own.
+     */
+    async carryDraft(latest: BuyerConfig, line?: DesiredGroup) {
       autosave.cancel();
-      for (const [id, saved] of draftSaves) {
-        await custody.forget(id, saved.group);
-        if (saved.original) await custody.forget(id, saved.original);
+      const reviewed = reviewedId === undefined ? undefined : draftSaves.get(reviewedId);
+      if (reviewedId === undefined || !reviewed) throw new Error('No reviewed design to continue');
+      const group = { ...reviewed.group, configRevisionId: latest.revisionId, revisionContentHash: latest.contentHash };
+      const edited =
+        !!reviewed.original &&
+        desiredGroupKey({ ...reviewed.original, design: reviewed.group.design }) !== desiredGroupKey(reviewed.group);
+      try {
+        await custody.save(reviewedId, group, edited && line ? line : reviewed.original);
+        return true;
+      } catch (error) {
+        const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+        if (code !== 'REVIEW_REQUIRED' && code !== 'POSITION_INVALID' && code !== 'ARTWORK_EXPIRED') throw error;
+        // Republished once more meanwhile: that is not a verdict on the design, so Retry stays.
+        if (code === 'REVIEW_REQUIRED' && (await api.config()).revisionId !== latest.revisionId) throw error;
+        await discardDrafts();
+        return false;
       }
-      draftSaves.clear();
     },
+    discardDrafts,
     prepareRemoval,
     confirmRemoval,
     selectionFor: (id: string) => reviewSelections.get(id),

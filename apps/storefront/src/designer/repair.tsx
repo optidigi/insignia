@@ -59,6 +59,7 @@ export function DesignerRepair({
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
   const view = repairView(repair);
+  const leadingRetry = view.actions.some((offered) => offered.action === 'retry' && offered.primary);
   // Fixed slots, so the buttons keep their places (and focus) when a removal review replaces them.
   function offer(kind: RepairOffer['action']) {
     const offered = view.actions.find((candidate) => candidate.action === kind);
@@ -128,12 +129,13 @@ export function DesignerRepair({
           ) : (
             <>
               {offer('cart')}
+              {leadingRetry && offer('retry')}
               {offer('start')}
               {offer('remove-group')}
               {offer('remove-all')}
             </>
           )}
-          {!review && offer('retry')}
+          {!review && !leadingRetry && offer('retry')}
           <button type="button" className="text-action" disabled={busy} onClick={onClose}>
             {t('common:actions.close')}
           </button>

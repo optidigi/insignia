@@ -220,7 +220,7 @@
     "adjustArtworkForPosition": "Passen Sie Größe oder Position des Motivs für {{positionName}} so an, dass es in den zulässigen Bereich passt.",
     "quantityForSelection": "{{rowName}}, {{sizeLabel}}: Geben Sie eine ganze Zahl von 0 bis {{maxQuantity}} ein.",
     "enterQuantity": "Geben Sie eine Menge ein.",
-    "removeUnavailableSelections": "Entfernen Sie nicht verfügbare Auswahlen, um fortzufahren.",
+    "removeUnavailableSelections": "Etwas in Ihrer Auswahl ist ausverkauft oder nicht mehr verfügbar. Passen Sie Ihre Auswahl an, um fortzufahren.",
     "issueCount_one": "{{count}} Problem",
     "issueCount_other": "{{count}} Probleme",
     "check": "Prüfen",

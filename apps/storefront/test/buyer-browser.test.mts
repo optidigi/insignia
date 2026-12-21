@@ -2676,7 +2676,8 @@ test('republishing during a new empty-cart customization never offers removal of
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
     await ui.locator('input[inputmode=numeric]:enabled').first().fill('1');
     await ui.getByRole('button', { name: 'Review', exact: true }).last().click();
-    await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor();
+    await ui.getByRole('heading', { name: 'Your customization needs review', exact: true }).waitFor();
+    await ui.getByText('This product changed since you opened it', { exact: false }).waitFor();
     assert.equal(
       await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).count(),
       0,
@@ -3173,7 +3174,12 @@ test('a chosen size that sells out while the Designer is open leads back to Quan
     // Retrying the same selection cannot help: the one action is to change it.
     await ui.locator('.panel-footer .primary-button').getByText('Edit quantities', { exact: true }).waitFor();
     assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
-    await ui.getByRole('alert').getByText('Remove unavailable selections to continue.', { exact: true }).waitFor();
+    await ui
+      .getByRole('alert')
+      .getByText('Something in your selection is sold out or no longer available. Change your selection to continue.', {
+        exact: true,
+      })
+      .waitFor();
     const refused = proposals.length;
     await ui.locator('.panel-footer .primary-button').click();
     await ui.locator('.quantity-recovery-row button').click();
@@ -3227,7 +3233,11 @@ async function withDeclinedEdit(
   });
 }
 const soldOutAlert = (host: FrameLocator) =>
-  host.getByRole('alert').getByText('Remove unavailable selections to continue.', { exact: true });
+  host
+    .getByRole('alert')
+    .getByText('Something in your selection is sold out or no longer available. Change your selection to continue.', {
+      exact: true,
+    });
 
 test('an edited cart line declined with every size sold out offers its removal', async () => {
   await withDeclinedEdit(['M', 'L'], async ({ host, proposals, accepts, mutations, cart, before }) => {

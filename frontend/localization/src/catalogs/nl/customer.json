@@ -220,7 +220,7 @@
     "adjustArtworkForPosition": "Pas het formaat of de positie van het ontwerp voor {{positionName}} aan zodat het binnen het toegestane gebied past.",
     "quantityForSelection": "{{rowName}}, {{sizeLabel}}: gebruik een geheel aantal van 0 tot en met {{maxQuantity}}.",
     "enterQuantity": "Vul een aantal in.",
-    "removeUnavailableSelections": "Verwijder de niet-beschikbare selecties om verder te gaan.",
+    "removeUnavailableSelections": "Iets in je selectie is uitverkocht of niet meer beschikbaar. Pas je selectie aan om verder te gaan.",
     "issueCount_one": "{{count}} probleem",
     "issueCount_other": "{{count}} problemen",
     "check": "Controleren",

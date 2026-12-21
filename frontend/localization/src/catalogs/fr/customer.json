@@ -224,7 +224,7 @@
     "adjustArtworkForPosition": "Ajustez la taille ou la position du visuel de {{positionName}} pour qu’il tienne dans la zone autorisée.",
     "quantityForSelection": "{{rowName}}, {{sizeLabel}} : saisissez un nombre entier entre 0 et {{maxQuantity}}.",
     "enterQuantity": "Saisissez une quantité.",
-    "removeUnavailableSelections": "Retirez les sélections indisponibles pour continuer.",
+    "removeUnavailableSelections": "Un élément de votre sélection est épuisé ou n’est plus disponible. Modifiez votre sélection pour continuer.",
     "issueCount_one": "{{count}} problème",
     "issueCount_many": "{{count}} problèmes",
     "issueCount_other": "{{count}} problèmes",

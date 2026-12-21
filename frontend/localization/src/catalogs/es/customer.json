@@ -224,7 +224,7 @@
     "adjustArtworkForPosition": "Ajusta el tamaño o la posición del diseño de {{positionName}} para que quepa en el área permitida.",
     "quantityForSelection": "{{rowName}}, {{sizeLabel}}: usa un número entero de 0 a {{maxQuantity}}.",
     "enterQuantity": "Introduce una cantidad.",
-    "removeUnavailableSelections": "Elimina las selecciones no disponibles para continuar.",
+    "removeUnavailableSelections": "Algo de tu selección está agotado o ya no está disponible. Cambia tu selección para continuar.",
     "issueCount_one": "{{count}} problema",
     "issueCount_other": "{{count}} problemas",
     "issueCount_many": "{{count}} problemas",

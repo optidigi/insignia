@@ -220,7 +220,7 @@
     "adjustArtworkForPosition": "Adjust the size or position of {{positionName}} artwork to fit the allowed area.",
     "quantityForSelection": "{{rowName}}, {{sizeLabel}}: use a whole number from 0 to {{maxQuantity}}.",
     "enterQuantity": "Enter a quantity.",
-    "removeUnavailableSelections": "Remove unavailable selections to continue.",
+    "removeUnavailableSelections": "Something in your selection is sold out or no longer available. Change your selection to continue.",
     "issueCount_one": "{{count}} issue",
     "issueCount_other": "{{count}} issues",
     "check": "Check",
