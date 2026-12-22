@@ -37,6 +37,7 @@ import {
 import {
   type ConfigSummaryRecord,
   hasPublishedConfig,
+  isConfigPublished,
   listConfiguredProducts,
   readConfigSummaries,
 } from './repositories/config-summary.js';
@@ -232,6 +233,7 @@ export interface DurableCore {
       input: { state?: 'draft' | 'published'; after: string | null; limit: number },
     ): Promise<string[]>;
     hasPublished(shopId: string): Promise<boolean>;
+    isPublished(transaction: DurableTransaction, shopId: string, configId: string): Promise<boolean>;
     /** #945, database-only: the shop's setup for this product number is marked as deleted in Shopify. */
     isShopifyDeleted(shopId: string, productNumber: string): Promise<boolean>;
     /** #945: marks the shop's setup for this product number as deleted in Shopify; draft and history stay. */
@@ -781,6 +783,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       summaries: (shopId, productIds) => readConfigSummaries(database, shopId, productIds),
       listProducts: (shopId, input) => listConfiguredProducts(database, shopId, input),
       hasPublished: (shopId) => hasPublishedConfig(database, shopId),
+      isPublished: async (handle, shopId, configId) => isConfigPublished(resolve(handle), shopId, configId),
       isShopifyDeleted: (shopId, productNumber) => isShopifyProductDeleted(database, shopId, productNumber),
       markShopifyDeleted: async (handle, shopId, productNumber) =>
         markShopifyProductDeleted(resolve(handle), shopId, productNumber),

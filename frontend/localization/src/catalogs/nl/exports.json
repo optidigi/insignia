@@ -99,7 +99,8 @@
       "garmentPlacementUnavailable": "Voorbeeld van de decoratieplek op het product is niet beschikbaar.",
       "endOfDesign": "Einde van ontwerp {{formattedNumber}}",
       "printArea": "Drukvlak: max. {{width}} × {{height}} mm",
-      "artworkSize": "Formaat van ontwerp: {{width}} × {{height}} mm"
+      "artworkSize": "Formaat van ontwerp: {{width}} × {{height}} mm",
+      "noSize": "Geen maat: de foto is niet opgemeten"
     }
   },
   "batch": {

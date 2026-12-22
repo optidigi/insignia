@@ -470,7 +470,7 @@ test('a setup whose uploaded photos are gone opens without them and knows each v
   assert.deepEqual(
     opened.product.views.map((item) => [item.imageUrl, item.calibration]),
     [
-      ['', undefined],
+      ['', measured],
       [kept.url, undefined],
     ],
   );

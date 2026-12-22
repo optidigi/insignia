@@ -253,6 +253,9 @@ test('Confirm alignment waits until the image is shown and then has focus', { ti
   await panel.getByRole('button', { name: 'Review alignment for Red', exact: true }).click();
   const confirm = f.page.locator('[data-confirm-variant-alignment]');
   await confirm.waitFor();
+  await f.page
+    .getByText('Red · Front: is the artwork area in the same place on this photo?', { exact: true })
+    .waitFor();
   await f.page.waitForTimeout(300);
   assert.equal(await confirm.evaluate((button: HTMLElementTagNameMap['s-button']) => button.disabled), true);
   release();

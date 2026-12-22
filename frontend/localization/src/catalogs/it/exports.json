@@ -100,7 +100,8 @@
       "garmentPlacementUnavailable": "Anteprima della posizione sul prodotto non disponibile.",
       "endOfDesign": "Fine della personalizzazione {{formattedNumber}}",
       "printArea": "Area di stampa: max {{width}} × {{height}} mm",
-      "artworkSize": "Dimensioni della grafica: {{width}} × {{height}} mm"
+      "artworkSize": "Dimensioni della grafica: {{width}} × {{height}} mm",
+      "noSize": "Nessuna misura: la foto non è stata misurata"
     }
   },
   "batch": {

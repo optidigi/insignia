@@ -735,10 +735,7 @@ test('Home says when a new store can publish while its checkout setup is still p
 }, async (t) => {
   const readyAt = new Date(Date.now() + 20 * 60_000);
   const shown = Math.ceil(readyAt.getTime() / 60_000) * 60_000;
-  const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' })
-    .formatToParts(shown)
-    .find((part) => part.type === 'timeZoneName')?.value;
-  const time = `${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(shown)} ${zone}`;
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(shown);
   const notice = `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from ${time}.`;
   for (const known of [
     { product: 'draft', storePreparingUntil: readyAt.toISOString() },

@@ -61,6 +61,7 @@ import { createSelectedProductMedia } from './selected-product-media';
 import { IDLE_POLL_MS } from './selected-product-polling';
 import type { PlacementPublicationIssue } from './selected-product-publication';
 import {
+  isBlankSetup,
   productPhotoRemovedInShopify,
   removedPhotoIds,
   removedPhotoIssues,
@@ -717,7 +718,10 @@ function SelectedProductContainer({
           publicationProgressing,
           publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
-          ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoIssues(view, product)[0] ?? null } : {}),
+          removable: canEdit.current && !askTakeOff && !!view.config && !isBlankSetup(view.config.draft),
+          holdsFree: free.holdsFree,
+          livePhotoRemoved: photoRemoved,
+          removedPhotoStep: (product) => removedPhotoIssues(view, product)[0],
           goneUploads: goneUploads.current,
           removedPhotoIds: (product) => removedPhotoIds(view, product),
           liveViewIds: new Set(view.config?.publishedSetup?.product.views.map((row) => row.id)),

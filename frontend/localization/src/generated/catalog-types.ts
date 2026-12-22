@@ -875,6 +875,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.discardChanges': object;
   'editor:placementWorkflowPreview.discardChanges2': object;
   'editor:placementWorkflowPreview.done': object;
+  'editor:placementWorkflowPreview.draftProductPhotoRemoved': object;
+  'editor:placementWorkflowPreview.draftVariantPhotoRemoved': object;
   'editor:placementWorkflowPreview.dragToReorderUseArrowKeysToMoveUpOrDown': object;
   'editor:placementWorkflowPreview.drawArea': object;
   'editor:placementWorkflowPreview.drawArtworkArea': object;
@@ -1449,6 +1451,7 @@ export interface AdminMessageTable {
   'exports:productionSheet.pdf.methodName': { methodName: string };
   'exports:productionSheet.pdf.methodUnavailable': object;
   'exports:productionSheet.pdf.missingArtwork': object;
+  'exports:productionSheet.pdf.noSize': object;
   'exports:productionSheet.pdf.placementFallback': { formattedNumber: string };
   'exports:productionSheet.pdf.printArea': { height: string; width: string };
   'exports:productionSheet.pdf.quantity': object;
@@ -2065,6 +2068,7 @@ export interface AdminMessageTable {
   'products:empty.noProductsYet': object;
   'products:empty.productAdded': object;
   'products:empty.returnFirstOrSearch': object;
+  'products:empty.searchListsConfigured': { action: string };
   'products:errors.access': object;
   'products:errors.loadHeading': object;
   'products:errors.selectionFailed': object;
@@ -2080,9 +2084,17 @@ export interface AdminMessageTable {
   'products:freeProduct.deleted': object;
   'products:freeProduct.explanation': object;
   'products:freeProduct.failed': object;
+  'products:freeProduct.notForSale': object;
   'products:freeProduct.ownerRequired': object;
   'products:freeProduct.saved': object;
   'products:pageTitle': object;
+  'products:removeSetup.action': object;
+  'products:removeSetup.effect': object;
+  'products:removeSetup.failed': object;
+  'products:removeSetup.heading': { productName: string };
+  'products:removeSetup.live': object;
+  'products:removeSetup.openProduct': object;
+  'products:removeSetup.orders': object;
   'products:results.shown': { count: number; formattedCount: string };
   'products:search': object;
   'products:selection.selected': { count: number; formattedCount: string };

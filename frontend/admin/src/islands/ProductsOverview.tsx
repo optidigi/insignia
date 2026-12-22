@@ -35,6 +35,7 @@ import {
   type ProductPage,
   productsReducer,
 } from './products-overview-state';
+import RemoveSetupDialog from './remove-setup.tsx';
 import { installSelectedProductActions } from './selected-product-actions';
 import { customerPreviewProblem } from './selected-product-notices.ts';
 
@@ -77,6 +78,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     UNLISTED: t('products:shopifyStatus.unlisted'),
   };
   const configurationRef = useRef<ConfigurationFilter>('all');
+  const [removing, setRemoving] = useState<CatalogProduct | null>(null);
   const [setupCopyAvailable, setSetupCopyAvailable] = useState(false);
   const [picker, setPicker] = useState<'unavailable' | 'idle' | 'picking' | 'failed'>('unavailable');
   const activePicker = useRef(false);
@@ -352,6 +354,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const noProducts =
     state.kind === 'ready' && page?.products.length === 0 && !page.nextCursor && !hasCursor && !queryActive;
   const canConfigure = picker !== 'unavailable' && billing.view?.newActionsAllowed !== false;
+  const searchEmpty =
+    state.kind === 'ready' &&
+    page?.products.length === 0 &&
+    !page.nextCursor &&
+    !hasCursor &&
+    appliedSearch !== '' &&
+    canConfigure;
   const configureButton = (
     <s-button
       slot="primary-action"
@@ -380,6 +389,8 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     document.addEventListener('insignia:product-setups-copied', refreshed);
     return () => document.removeEventListener('insignia:product-setups-copied', refreshed);
   }, [appliedSearch, cursors]);
+  const removable =
+    selected.length === 1 && ['draft', 'published'].includes(configurationState(selected[0]!)) ? selected[0]! : null;
   const selectionBar = (
     <div class="resource-selection-bar">
       <div class="resource-selection-summary">
@@ -430,6 +441,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             {t('products:actions.previewInStore')}
           </AdminActionChip>
         )}
+        {removable && (
+          <AdminActionChip accessibilityLabel={t('products:removeSetup.action')} onClick={() => setRemoving(removable)}>
+            {t('products:removeSetup.action')}
+          </AdminActionChip>
+        )}
       </div>
       <div class="resource-selection-actions resource-selection-mobile">
         <AdminActionChip
@@ -459,6 +475,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           {setupCopyAvailable && selected.length === 1 && (
             <s-button onClick={previewSelectedProduct}>{t('products:actions.previewInStore')}</s-button>
           )}
+          {removable && (
+            <s-button tone="critical" onClick={() => setRemoving(removable)}>
+              {t('products:removeSetup.action')}
+            </s-button>
+          )}
         </s-menu>
       </div>
       <div class="resource-selection-clear">
@@ -476,7 +497,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       <s-button slot="secondary-actions" href="shopify://admin/products" target="_top">
         {t('products:actions.viewInShopify')}
       </s-button>
-      {canConfigure && (!loading || page) && !noProducts && configureButton}
+      {canConfigure && (!loading || page) && !noProducts && !searchEmpty && configureButton}
       {picker === 'failed' && <s-banner tone="warning">{t('products:errors.selectionFailed')}</s-banner>}
       {creation === 'failed' && <s-banner tone="warning">{t('home:products.creationFailed')}</s-banner>}
       {creation === 'created' && <s-banner tone="success">{t('products:empty.productAdded')}</s-banner>}
@@ -484,6 +505,20 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         <s-banner tone="info">{t('products:freeProduct.deleted')}</s-banner>
       )}
       {freeChoiceStatus === 'saved' && <s-banner tone="success">{t('products:freeProduct.saved')}</s-banner>}
+      {removing && (
+        <RemoveSetupDialog
+          productNumber={productNumber(removing.id) ?? ''}
+          productName={removing.title}
+          live={configurationState(removing) === 'published'}
+          linkToProduct
+          holdsFree={!!billing.view?.freeProductId && productNumber(removing.id) === billing.view.freeProductId}
+          onClose={() => setRemoving(null)}
+          onRemoved={() => {
+            setRemoving(null);
+            void load(appliedSearch, cursors, true);
+          }}
+        />
+      )}
       <s-modal id="choose-free-product-modal" heading={t('products:freeProduct.choose')}>
         <s-paragraph>{t('products:freeProduct.explanation')}</s-paragraph>
         {freeChoiceStatus === 'error' && <s-banner tone="critical">{t('products:freeProduct.failed')}</s-banner>}
@@ -622,6 +657,12 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                 const configuration = configurationState(product);
                 const { status } = product;
                 const freeProductId = billing.view?.freeProductId;
+                // On Free customers can buy only the chosen product with customization (spec §6.6).
+                const notForSale =
+                  configuration === 'published' &&
+                  billing.view?.plan?.monthlyAmount === '0.00' &&
+                  freeProductId !== undefined &&
+                  id !== freeProductId;
                 const shopifyStatus =
                   status === 'ACTIVE' || status === 'ARCHIVED' || status === 'DRAFT' || status === 'UNLISTED'
                     ? shopifyStatusLabels[status]
@@ -688,10 +729,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                         {configuration === 'unavailable' ? (
                           <s-text color="subdued">{configurationLabels.unavailable}</s-text>
                         ) : (
-                          <s-badge tone={configuration === 'published' ? 'success' : 'neutral'}>
+                          <s-badge tone={configuration === 'published' && !notForSale ? 'success' : 'neutral'}>
                             {configurationLabels[configuration]}
                           </s-badge>
                         )}
+                        {notForSale && <s-badge tone="warning">{t('products:freeProduct.notForSale')}</s-badge>}
                         {!!freeProductId && productNumber(product.id) === freeProductId && (
                           <s-badge tone="info">{t('products:freeProduct.badge')}</s-badge>
                         )}
@@ -775,7 +817,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           >
             {(hasCursor || appliedSearch) && (
               <s-paragraph slot="subheading">
-                {hasCursor ? t('products:empty.returnFirstOrSearch') : t('products:empty.changeProductSearch')}
+                {hasCursor
+                  ? t('products:empty.returnFirstOrSearch')
+                  : searchEmpty
+                    ? t('products:empty.searchListsConfigured', { action: t('home:products.configure') })
+                    : t('products:empty.changeProductSearch')}
               </s-paragraph>
             )}
             {hasCursor ? (
@@ -787,6 +833,13 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
               >
                 {t('products:actions.firstPage')}
               </s-button>
+            ) : searchEmpty ? (
+              <>
+                {configureButton}
+                <s-button slot="secondary-actions" disabled={loading} onClick={showAllProducts}>
+                  {t('products:actions.showAll')}
+                </s-button>
+              </>
             ) : queryActive ? (
               <s-button slot="primary-action" variant="primary" disabled={loading} onClick={showAllProducts}>
                 {t('products:actions.showAll')}

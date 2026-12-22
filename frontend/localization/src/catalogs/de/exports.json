@@ -99,7 +99,8 @@
       "garmentPlacementUnavailable": "Vorschau der Veredelungsposition am Produkt nicht verfügbar.",
       "endOfDesign": "Ende der Gestaltung {{formattedNumber}}",
       "printArea": "Druckbereich: max. {{width}} × {{height}} mm",
-      "artworkSize": "Motivgröße: {{width}} × {{height}} mm"
+      "artworkSize": "Motivgröße: {{width}} × {{height}} mm",
+      "noSize": "Keine Größe: Das Foto wurde nicht vermessen"
     }
   },
   "batch": {

@@ -7,10 +7,7 @@ import { draft, editName, fixture, hostSave } from './support/selected-browser.m
 // As shown: rounded up to a whole minute.
 const time = (at: Date) => {
   const shown = Math.ceil(at.getTime() / 60_000) * 60_000;
-  const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' })
-    .formatToParts(shown)
-    .find((part) => part.type === 'timeZoneName')?.value;
-  return `${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(shown)} ${zone}`;
+  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(shown);
 };
 const publishButton = (page: Page) => page.locator('s-button[slot="primary-action"]').filter({ hasText: /^Publish$/ });
 

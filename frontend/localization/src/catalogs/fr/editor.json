@@ -1049,7 +1049,7 @@
       "standardSize": "Standard",
       "view": "Vue"
     },
-    "checkAppearanceOnView": "Vérifiez {{appearanceName}} sur {{viewName}}.",
+    "checkAppearanceOnView": "{{appearanceName}} · {{viewName}} : la zone du visuel est-elle au même endroit sur cette photo ?",
     "viewCount_many": "{{formattedCount}} vues",
     "placementCount_many": "{{formattedCount}} emplacements",
     "enabledMethodCount_many": "{{formattedCount}} techniques activées",
@@ -1180,6 +1180,8 @@
     "defaultNamesNotice": "Les clients voient les noms des vues et des emplacements tels qu’ils sont écrits. Ceux-ci ont encore leur nom par défaut : {{names}}. Vous pouvez les renommer avant de publier.",
     "productPhotoRemoved": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez une nouvelle photo et publiez. D’ici là, les clients voient encore l’ancienne photo.",
     "variantPhotoRemoved": "Une photo de variante utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez une nouvelle photo et publiez. D’ici là, les clients voient encore l’ancienne photo.",
+    "draftProductPhotoRemoved": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez une nouvelle photo.",
+    "draftVariantPhotoRemoved": "Une photo de variante utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez une nouvelle photo.",
     "uploadedPhotoGone": "La photo que vous avez importée pour {{viewName}} n’est plus disponible. Choisissez une autre photo.",
     "uploadedVariantPhotoGone": "La photo que vous avez importée pour {{groupName}} · {{viewName}} n’est plus disponible. Choisissez une autre photo.",
     "productPhotoReplaced": "Vous avez remplacé la photo modifiée ou supprimée dans Shopify. Publiez pour montrer la nouvelle photo aux clients.",

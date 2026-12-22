@@ -60,6 +60,8 @@ test('the Products list marks the Free product and products shoppers cannot see 
   await row('Draft polo').waitFor();
   assert.equal(await f.page.getByText('Configure product').count(), 0, 'no picker in this host, no button');
   await row('Heavyweight').locator('s-badge', { hasText: 'Free product' }).waitFor();
+  await row('Draft polo').locator('s-badge[tone="warning"]', { hasText: 'Not for sale on Free' }).waitFor();
+  assert.equal(await f.page.getByText('Not for sale on Free').count(), 1, 'only published and not the chosen product');
   assert.equal(await f.page.locator('s-badge', { hasText: 'Free product' }).count(), 1, 'only the chosen product');
   for (const [title, status] of [
     ['Draft polo', 'Shopify: Draft'],
@@ -205,6 +207,30 @@ test('the Products list opens the picked product, also from its empty state', {
   await empty.getByRole('button', { name: 'Configure product' }).click();
   await answer([{ id: 'gid://shopify/Product/111' }]);
   await f.page.waitForURL((url) => url.pathname === '/admin/products/111/config');
+});
+
+// The list holds only products that are set up, so a search for another product leads to nothing.
+test('a search without a result says how a product gets into the list, with the button that does it', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t, { billing: {} });
+  await f.page.addInitScript(() => {
+    (window as unknown as { shopify: { resourcePicker?: unknown } }).shopify.resourcePicker = async () => undefined;
+  });
+  await f.page.route('**/api/admin/products?*', (route) => {
+    const searched = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ json: { products: searched ? [] : [product], nextCursor: null } });
+  });
+  await f.page.goto(`${f.base}/admin/products?locale=en&q=polo`);
+  await f.page
+    .getByText('Only products you’ve set up are listed. Add another with “Configure product”.', { exact: true })
+    .waitFor();
+  const configure = f.page.locator('s-button', { hasText: 'Configure product' });
+  await f.page.locator('s-empty-state').getByRole('button', { name: 'Configure product' }).waitFor();
+  assert.equal(await configure.count(), 1, 'said once');
+  await f.page.locator('s-empty-state').getByRole('button', { name: 'Show all products' }).click();
+  await f.page.getByRole('link', { name: product.title }).waitFor();
+  assert.equal(await configure.count(), 1);
 });
 
 type Creation = { createCalls: string[]; finishCreation: (result: unknown) => void };

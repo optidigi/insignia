@@ -90,7 +90,7 @@ test('opening the variant images scrolls the settings panel, never the frame aro
   timeout: 30000,
 }, async (t) => {
   const { app, page } = await openFramed(t, desktop);
-  await app.locator('[data-variant-images-action]').click();
+  await app.locator('[data-variant-images-action]').getByRole('button').click();
   const panel = app.locator('[data-variant-photo-panel]');
   await app.locator('[data-variant-photo-panel]:focus').waitFor();
   assert.equal(await page.locator('#host').evaluate((element) => element.scrollTop), 0);
@@ -112,7 +112,7 @@ test('opening the variant images keeps the toolbar when the page itself can scro
     }));
   const before = await scrolling();
   assert.equal(before.pageRoom, 66, 'The page must be able to scroll');
-  await app.locator('[data-variant-images-action]').click();
+  await app.locator('[data-variant-images-action]').getByRole('button').click();
   const panel = app.locator('[data-variant-photo-panel]');
   await app.locator('[data-variant-photo-panel]:focus').waitFor();
   const start = await panel.evaluate((element) => {
@@ -139,7 +139,7 @@ test('images taller than a short settings panel leave the page and the toolbar a
       };
     });
   const before = await positions();
-  await app.locator('[data-variant-images-action]').click();
+  await app.locator('[data-variant-images-action]').getByRole('button').click();
   await app.locator('[data-variant-photo-panel]:focus').waitFor();
   const opened = await positions();
   assert.equal(opened.page, 0, 'The page stays where it was');

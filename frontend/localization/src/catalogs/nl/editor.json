@@ -329,7 +329,7 @@
       "standardSize": "Standaard",
       "view": "Aanzicht"
     },
-    "checkAppearanceOnView": "Controleer {{appearanceName}} in aanzicht {{viewName}}.",
+    "checkAppearanceOnView": "{{appearanceName}} · {{viewName}}: staat het ontwerpgebied op deze foto op dezelfde plek?",
     "realPublicationPending": "Publicatie wordt nog verwerkt. Ga door met het oorspronkelijke verzoek om de status te controleren.",
     "realPublicationProgress": "Bezig met publiceren. Dit kan een minuut of twee duren; deze pagina wordt bijgewerkt zodra het klaar is.",
     "realPublicationNotice": "Insignia controleert eerst je instellingen en past daarna je Shopify-winkel aan.",
@@ -448,6 +448,8 @@
     "defaultNamesNotice": "Klanten zien de namen van aanzichten en decoratieplekken zoals ze hier staan. Deze hebben nog hun standaardnaam: {{names}}. Je kunt ze hernoemen voordat je publiceert.",
     "productPhotoRemoved": "Een productfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies een nieuwe foto en publiceer. Tot die tijd zien klanten nog de oude foto.",
     "variantPhotoRemoved": "Een variantfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies een nieuwe foto en publiceer. Tot die tijd zien klanten nog de oude foto.",
+    "draftProductPhotoRemoved": "Een productfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies een nieuwe foto.",
+    "draftVariantPhotoRemoved": "Een variantfoto die deze configuratie gebruikt, is in Shopify gewijzigd of verwijderd. Kies een nieuwe foto.",
     "uploadedPhotoGone": "De foto die je voor {{viewName}} hebt geüpload, is niet meer beschikbaar. Kies een andere foto.",
     "uploadedVariantPhotoGone": "De foto die je voor {{groupName}} · {{viewName}} hebt geüpload, is niet meer beschikbaar. Kies een andere foto.",
     "productPhotoReplaced": "Je hebt de foto vervangen die in Shopify was gewijzigd of verwijderd. Publiceer om klanten de nieuwe foto te laten zien.",

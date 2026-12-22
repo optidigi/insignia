@@ -1154,7 +1154,7 @@
       "standardSize": "Estándar",
       "view": "Vista"
     },
-    "checkAppearanceOnView": "Comprueba {{appearanceName}} en {{viewName}}.",
+    "checkAppearanceOnView": "{{appearanceName}} · {{viewName}}: ¿está el área del diseño en el mismo lugar en esta foto?",
     "selectedImage": "Seleccionada",
     "realPublicationPending": "La publicación sigue en curso. Continúa la solicitud original para comprobar su estado.",
     "realPublicationProgress": "Publicando. Puede tardar uno o dos minutos; esta página se actualizará cuando termine.",
@@ -1276,6 +1276,8 @@
     "defaultNamesNotice": "Los clientes ven los nombres de las vistas y zonas tal como están escritos. Estos aún tienen su nombre predeterminado: {{names}}. Puedes cambiarles el nombre antes de publicar.",
     "productPhotoRemoved": "Una foto del producto que usa esta configuración se ha cambiado o eliminado en Shopify. Elige una foto nueva y publica. Hasta entonces, los clientes seguirán viendo la foto anterior.",
     "variantPhotoRemoved": "Una foto de variante que usa esta configuración se ha cambiado o eliminado en Shopify. Elige una foto nueva y publica. Hasta entonces, los clientes seguirán viendo la foto anterior.",
+    "draftProductPhotoRemoved": "Una foto del producto que usa esta configuración se ha cambiado o eliminado en Shopify. Elige una foto nueva.",
+    "draftVariantPhotoRemoved": "Una foto de variante que usa esta configuración se ha cambiado o eliminado en Shopify. Elige una foto nueva.",
     "uploadedPhotoGone": "La foto que subiste para {{viewName}} ya no está disponible. Elige otra foto.",
     "uploadedVariantPhotoGone": "La foto que subiste para {{groupName}} · {{viewName}} ya no está disponible. Elige otra foto.",
     "productPhotoReplaced": "Has sustituido la foto que se cambió o eliminó en Shopify. Publica para mostrar la foto nueva a los clientes.",

@@ -481,6 +481,8 @@ test('both admin pages admit the pinned Polaris CDN font without broadening othe
       "'self'",
       'https://cdn.shopify.com/shopifycloud/admin-ui-foundations/icons/',
       'https://cdn.shopify.com/shopifycloud/admin-ui-foundations/experimental/',
+      // The fixture's artwork storage: both pages read uploaded product photos from it.
+      'https://artwork.example.test',
     ]);
     assert.deepEqual(directives['frame-ancestors'], [
       'https://insignia-rewrite-dev.myshopify.com',

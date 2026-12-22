@@ -103,11 +103,13 @@ import {
 import { hostToast } from '../shared/host-toast.ts';
 import { leavePage } from '../shared/leave-page.ts';
 import { logoLaterSetting } from '../shared/plan-features.js';
+import { productNumber } from '../shared/product-number.ts';
 import { productsReturnPath } from '../shared/products-return-path.ts';
 import { goToControl, scrollInPage } from '../shared/scroll-in-page.ts';
 
 import ProductPhotoRemovedNotice, { UploadedPhotoGoneNotice } from './product-photo-removed.tsx';
 import { publishIssueStep } from './publish-issue-step.ts';
+import RemoveSetupDialog from './remove-setup.tsx';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
 import {
@@ -164,8 +166,14 @@ export interface ProductEditorAdapter {
   /** Asks the merchant to take customization off the published product; absent without edit rights or while there is
    * nothing to take off. */
   takeOff?(): void;
-  /** Present while the live setup shows a photo that is gone from Shopify: where this draft still uses one, if it does. */
-  removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | null;
+  /** The product has a saved setup that can be removed: with edit rights, and only while it isn't live. */
+  removable?: boolean;
+  /** This is the Free plan's chosen product. */
+  holdsFree?: boolean;
+  /** Where this draft uses a photo that is gone from Shopify, if it does. */
+  removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | undefined;
+  /** The live setup shows such a photo, whatever this draft uses. */
+  livePhotoRemoved?: boolean;
   /** The missing photos, by the key of their publish problem, that were an upload that is no longer stored. */
   goneUploads?: ReadonlySet<string>;
   /** The listed photos that are gone from Shopify, so they cannot be chosen again. */
@@ -429,6 +437,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       notice.reason === 'publish-succeeded-not-active');
   const noticeText = placementNoticeText(notice, product, translateUi, adapter.kind === 'production');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [removingSetup, setRemovingSetup] = useState(false);
+  const noticeBanner = notice && !(feedback && hostToast()) && (
+    <div class={`placement-notice${feedback ? ' is-feedback' : ''}`}>
+      <s-banner tone={Object.keys(errors).length ? 'critical' : feedback ? 'success' : 'info'}>
+        {noticeText}
+        {notice.kind === 'customer-preview-failed' && <CustomerPreviewFix reason={notice.reason} />}
+      </s-banner>
+    </div>
+  );
   const addingView = photoPicker.status === 'editing';
   const variantImageTargets =
     addingView && photoPicker.intent === 'assign-variant-groups' ? photoPicker.groupKeys : null;
@@ -713,8 +730,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                   imageUrl: image.url,
                   imageWidth: image.width,
                   imageHeight: image.height,
-                  calibration: undefined,
-                  needsAlignmentReview: true,
+                  needsAlignmentReview: item.placements.length > 0,
                 }
               : item,
           ),
@@ -775,10 +791,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
     };
   }
 
-  const calibration =
-    canvasView?.calibration && calibrationMatchesImage(canvasView.calibration, canvasView)
-      ? canvasView.calibration
-      : null;
+  /** What a view's photo was measured at, while that photo is still the one shown and still there. */
+  function measuredPhoto(item: EditorView) {
+    const missing =
+      photoLoads[item.imageUrl]?.status === 'failed' ||
+      product.images.some((image) => image.url === item.imageUrl && removedPhotos?.has(image.id));
+    return !missing && item.calibration && calibrationMatchesImage(item.calibration, item) ? item.calibration : null;
+  }
+  const calibration = canvasView ? measuredPhoto(canvasView) : null;
   function cancelCalibration() {
     if (workspaceMode.kind === 'measuring') dispatchWorkspace({ type: 'mode-canceled' });
   }
@@ -1998,6 +2018,15 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 {translateUi('editor:placementWorkflowPreview.takeOff.action')}
               </s-button>
             )}
+            {adapter.removable && (
+              <s-button
+                tone="critical"
+                disabled={!!adapter.publicationBlocked || writeBusy || adapter.pending()}
+                onClick={() => setRemovingSetup(true)}
+              >
+                {translateUi('products:removeSetup.action')}
+              </s-button>
+            )}
             <s-button
               tone="critical"
               disabled={!dirty || !!adapter.readOnly || writeBusy || adapter.pending()}
@@ -2041,8 +2070,12 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
           )}
         </s-page>
         {goneUpload && <UploadedPhotoGoneNotice step={goneUpload} product={product} onChoose={reviewPublishIssue} />}
-        {removedPhotoStep !== undefined && (
-          <ProductPhotoRemovedNotice step={removedPhotoStep} onChoose={reviewPublishIssue} />
+        {(removedPhotoStep || adapter.livePhotoRemoved) && (
+          <ProductPhotoRemovedNotice
+            step={removedPhotoStep}
+            live={!!adapter.livePhotoRemoved}
+            onChoose={reviewPublishIssue}
+          />
         )}
         {!!adapter.reviews?.length && (
           // biome-ignore lint/a11y/useSemanticElements: keep the rendered markup unchanged for the App Store walk-through; a <section> would change the DOM.
@@ -2317,10 +2350,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                     hidden={!outlineSearch && !expandedViews.includes(item.id)}
                   >
                     {areas.map((area) => {
-                      const rowSize =
-                        item.calibration && calibrationMatchesImage(item.calibration, item)
-                          ? approximatePlacementDimensions(item.calibration, area.rect)
-                          : null;
+                      const measured = measuredPhoto(item);
+                      const rowSize = measured ? approximatePlacementDimensions(measured, area.rect) : null;
                       const sizeLabel = rowSize
                         ? translateUi('editor:placementWorkflowPreview.approximateDimensions', {
                             width: new Intl.NumberFormat(formatLocale, {
@@ -2846,6 +2877,8 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               </div>
             ) : (
               <div class="placement-start">
+                {/* Without a view the settings panel, where a notice otherwise stands, is not shown. */}
+                {noticeBanner}
                 <div class="placement-start-guide">
                   <div class={`placement-start-image${product.images.length ? '' : ' is-illustration'}`}>
                     <s-image
@@ -2955,14 +2988,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
                 </s-button>
               </div>
             )}
-            {notice && !(feedback && hostToast()) && (
-              <div class={`placement-notice${feedback ? ' is-feedback' : ''}`}>
-                <s-banner tone={Object.keys(errors).length ? 'critical' : feedback ? 'success' : 'info'}>
-                  {noticeText}
-                  {notice.kind === 'customer-preview-failed' && <CustomerPreviewFix reason={notice.reason} />}
-                </s-banner>
-              </div>
-            )}
+            {view && noticeBanner}
             {placement && view ? (
               <div class="placement-properties-body" key={placement.id}>
                 <section class="placement-property-section">
@@ -3399,6 +3425,24 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             </s-paragraph>
           )}
         </Dialog>
+      )}
+      {removingSetup && (
+        <RemoveSetupDialog
+          productNumber={productNumber(product.id) ?? ''}
+          productName={product.title}
+          holdsFree={!!adapter.holdsFree}
+          onClose={() => setRemovingSetup(false)}
+          onRemoved={() =>
+            void leavePage({
+              href: returnTo,
+              saveBarId: productSaveBarId,
+              closeDialog: () => setRemovingSetup(false),
+              disarm: () => {
+                dirtyRef.current = false;
+              },
+            })
+          }
+        />
       )}
       {discarding && (
         <Dialog

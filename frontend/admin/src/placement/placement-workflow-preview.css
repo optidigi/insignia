@@ -317,6 +317,7 @@
   overflow: hidden;
 }
 .placement-workflow .placement-canvas-toolbar {
+  container: canvas-toolbar / inline-size;
   height: 40px;
   flex: 0 0 40px;
   display: flex;
@@ -541,6 +542,10 @@
 }
 .placement-workflow .placement-start-copy {
   max-width: 340px;
+}
+.placement-workflow .placement-start > .placement-notice {
+  box-sizing: border-box;
+  max-inline-size: 100%;
 }
 .placement-workflow .placement-editor.is-empty .placement-canvas-actions {
   display: none;

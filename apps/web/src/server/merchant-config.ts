@@ -1609,6 +1609,43 @@ export function createMerchantConfigService(input: {
               }
             : { kind: 'saved', draftVersion: result.resultRef.slice('saved:'.length) };
     },
+    /** Removes a product's setup: its draft becomes the blank one a new setup starts with, which the Products list and
+     * the editor read as no setup. The row and its published revisions stay, so orders keep their design, production
+     * sheet and downloads. Refused while customization is live or a publication still has work. */
+    async remove(
+      actor: Actor,
+      productId: string,
+      key: string,
+      source?: CatalogProductIdentity,
+    ): Promise<'removed' | 'live'> {
+      const currency = await productCurrency(actor, productId, source);
+      const { resultRef } = await configStage('transaction', () =>
+        executeCommand(
+          commandTransactions(actor),
+          core.commands,
+          command(actor, 'm5-remove-setup', key, { productId }),
+          async (tx) => {
+            const config = await core.configs.getByProductForUpdate(tx, actor.tenantShopId, productNumber(productId));
+            if (!config) return 'removed';
+            if (
+              (await publicationOpen(actor, config.configId, tx)) ||
+              (await core.configs.isPublished(tx, actor.tenantShopId, config.configId))
+            )
+              return 'live';
+            const updated = await core.configs.updateDraft(tx, {
+              shopId: actor.tenantShopId,
+              configId: config.configId,
+              expectedVersion: config.draftVersion,
+              schemaVersion: CONFIG_DRAFT_STORAGE_VERSION,
+              draftValue: initialDraft(currency),
+            });
+            if (updated.kind !== 'updated') throw new Error('Locked draft changed');
+            return 'removed';
+          },
+        ),
+      );
+      return resultRef === 'live' ? 'live' : 'removed';
+    },
     /** #656 O3: starts the publish reads that have no effect, for the route to run alongside the request's
      * fresh staff exchange: the Partner subscription read (the app's credential, not the staff grant that
      * exchange replaces) and, for a command not yet recorded on the current required draft, the preview sources

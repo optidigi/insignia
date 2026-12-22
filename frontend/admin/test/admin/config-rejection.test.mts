@@ -173,19 +173,15 @@ test('a new store getting ready reads as an expected wait with a time and next s
     assert.notEqual(text, configRejectionText({ ...preparing, code: 'PUBLICATION_UNAVAILABLE' }, t), language);
   }
   assert.equal(configRejectionTone(preparing), 'info');
-  // With the server's ready time the merchant sees when they can publish, in their own locale and time zone.
+  // With the server's ready time the merchant sees when they can publish, in their own locale and on their own clock.
   const at = { ...preparing, readyAt: '2026-12-13T17:14:27.000Z' };
   const time = (locale: string) =>
     new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(
       new Date('2026-12-13T17:15:00.000Z'),
     );
-  const zone = (locale: string) =>
-    new Intl.DateTimeFormat(locale, { timeZoneName: 'short' })
-      .formatToParts(new Date('2026-12-13T17:15:00.000Z'))
-      .find((part) => part.type === 'timeZoneName')?.value;
   assert.equal(
     configRejectionText(at, createAdminTranslator('en').t, 'en-US'),
-    `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time('en-US')} ${zone('en-US')}.`,
+    `Your store is still being set up for product customization, so nothing was published. You can publish again from ${time('en-US')}.`,
   );
   for (const language of languages) {
     const text = configRejectionText(at, createAdminTranslator(language).t, language);
@@ -215,10 +211,10 @@ test('the ready time reads naturally at one o’clock, where Spanish and Italian
   });
   const text = (language: string, hour: number) =>
     configRejectionText(at(hour), createAdminTranslator(language).t, language);
-  assert.match(text('es', 1), /a partir de la 1:05 \S+\.$/);
-  assert.match(text('es', 13), /a partir de las 13:05 \S+\.$/);
-  assert.match(text('it', 1), /dall'1:05 \S+\.$/);
-  assert.match(text('it', 13), /dalle 13:05 \S+\.$/);
+  assert.match(text('es', 1), /a partir de la 1:05\.$/);
+  assert.match(text('es', 13), /a partir de las 13:05\.$/);
+  assert.match(text('it', 1), /dall'1:05\.$/);
+  assert.match(text('it', 13), /dalle 13:05\.$/);
   for (const language of languages)
     for (const hour of [0, 1, 13]) assert.doesNotMatch(text(language, hour), /\{\{|\}\}|_one|_other/, language);
 });

@@ -45,6 +45,18 @@ export function clampPlacementRect(rect: PlacementRect): PlacementRect {
   };
 }
 
+/** Where a new placement starts: a step further each time an earlier one still lies exactly there. */
+function freePlacementRect(placements: readonly EditorPlacement[]): PlacementRect {
+  const start = { centerX: 0.5, centerY: 0.4, width: 0.24, height: 0.28 };
+  let rect = start;
+  for (let step = 1; step <= 9; step += 1) {
+    const { centerX, centerY } = rect;
+    if (!placements.some((item) => item.rect.centerX === centerX && item.rect.centerY === centerY)) return rect;
+    rect = { ...start, centerX: start.centerX + step * 0.04, centerY: start.centerY + step * 0.04 };
+  }
+  return rect;
+}
+
 export function addPlacement(view: EditorView, name: string, id: string, sizeName: string): EditorView {
   return {
     ...view,
@@ -53,7 +65,7 @@ export function addPlacement(view: EditorView, name: string, id: string, sizeNam
       {
         id,
         name,
-        rect: { centerX: 0.5, centerY: 0.4, width: 0.24, height: 0.28 },
+        rect: freePlacementRect(view.placements),
         widthCm: '',
         heightCm: '',
         methodIds: [],

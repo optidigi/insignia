@@ -1024,7 +1024,7 @@
       "standardSize": "Standard",
       "view": "View"
     },
-    "checkAppearanceOnView": "Check {{appearanceName}} on {{viewName}}.",
+    "checkAppearanceOnView": "{{appearanceName}} · {{viewName}}: is the artwork area in the same place on this photo?",
     "realPublicationPending": "Publication is still processing. Continue the original request to check its status.",
     "realPublicationProgress": "Publishing. This can take a minute or two; this page updates when it finishes.",
     "realPublicationNotice": "Insignia checks your setup first, then updates your Shopify store.",
@@ -1143,6 +1143,8 @@
     "defaultNamesNotice": "Shoppers see view and placement names as written. These still have their default name: {{names}}. You can rename them before you publish.",
     "productPhotoRemoved": "A product photo this setup uses was changed or removed in Shopify. Choose a new photo and publish. Until then, shoppers still see the old photo.",
     "variantPhotoRemoved": "A variant photo this setup uses was changed or removed in Shopify. Choose a new photo and publish. Until then, shoppers still see the old photo.",
+    "draftProductPhotoRemoved": "A product photo this setup uses was changed or removed in Shopify. Choose a new photo.",
+    "draftVariantPhotoRemoved": "A variant photo this setup uses was changed or removed in Shopify. Choose a new photo.",
     "uploadedPhotoGone": "The photo you uploaded for {{viewName}} is no longer available. Choose another photo.",
     "uploadedVariantPhotoGone": "The photo you uploaded for {{groupName}} · {{viewName}} is no longer available. Choose another photo.",
     "productPhotoReplaced": "You replaced the photo that was changed or removed in Shopify. Publish to show the new photo to shoppers.",

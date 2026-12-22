@@ -20,16 +20,13 @@ test('the notice says when the merchant can publish, before any publish, without
     new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(
       new Date('2026-12-13T17:15:00.000Z'),
     );
-  const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' })
-    .formatToParts(new Date('2026-12-13T17:15:00.000Z'))
-    .find((part) => part.type === 'timeZoneName')?.value;
   assert.equal(
     storePreparingNoticeText(ready, createAdminTranslator('en').t, 'en-US', 'editor'),
-    `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish from ${time('en-US')} ${zone}.`,
+    `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish from ${time('en-US')}.`,
   );
   assert.equal(
     storePreparingNoticeText(ready, createAdminTranslator('en').t, 'en-US', 'home'),
-    `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from ${time('en-US')} ${zone}.`,
+    `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from ${time('en-US')}.`,
   );
   for (const language of languages)
     for (const surface of ['editor', 'home'] as const) {
@@ -57,30 +54,27 @@ test('the ready time is rounded up to a whole minute, the same in the notices an
     [new Date(2026, 11, 14, 18, 50), '18:50'],
     [new Date(2026, 11, 14, 18, 59, 30), '19:00'],
   ] as const)
-    for (const text of shown(at))
-      assert.match(text, new RegExp(`from ${time} \\S+\\.$`), `${at.toISOString()}: ${text}`);
+    for (const text of shown(at)) assert.match(text, new RegExp(`from ${time}\\.$`), `${at.toISOString()}: ${text}`);
   assert.equal(storeReadyTime(new Date(2026, 11, 14, 12, 59, 30).getTime(), 'en-GB').count, 13);
 });
 
-test('the ready time names the merchant’s time zone, in every language', () => {
+test('the ready time is on the merchant’s own clock, without naming a time zone', (t) => {
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = 'Europe/Amsterdam';
   for (const language of languages) {
-    const zone = new Intl.DateTimeFormat(language, { timeZoneName: 'short' })
-      .formatToParts(ready)
-      .find((part) => part.type === 'timeZoneName')?.value;
-    assert.ok(zone, language);
-    for (const surface of ['editor', 'home'] as const)
-      assert.ok(
-        storePreparingNoticeText(ready, createAdminTranslator(language).t, language, surface).includes(zone),
-        `${language} ${surface}`,
-      );
-    assert.ok(
-      configRejectionText(
-        { code: 'STORE_PREPARING', reason: '', path: null, readyAt },
-        createAdminTranslator(language).t,
-        language,
-      ).includes(zone),
-      `${language} refusal`,
-    );
+    const { t: translate } = createAdminTranslator(language);
+    for (const text of [
+      storePreparingNoticeText(ready, translate, language, 'editor'),
+      storePreparingNoticeText(ready, translate, language, 'home'),
+      configRejectionText({ code: 'STORE_PREPARING', reason: '', path: null, readyAt }, translate, language),
+    ]) {
+      assert.match(text, language === 'en' ? /\b6:15 PM\./ : /\b18:15\b/, `${language}: ${text}`);
+      assert.doesNotMatch(text, /UTC|GMT|CET|MEZ/, `${language}: ${text}`);
+    }
   }
 });
 
@@ -89,9 +83,9 @@ test('the ready time reads naturally at one o’clock in Spanish and Italian', (
   const text = (language: string, hour: number, surface: 'editor' | 'home') =>
     storePreparingNoticeText(at(hour), createAdminTranslator(language).t, language, surface);
   for (const surface of ['editor', 'home'] as const) {
-    assert.match(text('es', 1, surface), /a partir de la 1:05 \S+\.$/);
-    assert.match(text('es', 13, surface), /a partir de las 13:05 \S+\.$/);
-    assert.match(text('it', 1, surface), /dall'1:05 \S+\.$/);
-    assert.match(text('it', 13, surface), /dalle 13:05 \S+\.$/);
+    assert.match(text('es', 1, surface), /a partir de la 1:05\.$/);
+    assert.match(text('es', 13, surface), /a partir de las 13:05\.$/);
+    assert.match(text('it', 1, surface), /dall'1:05\.$/);
+    assert.match(text('it', 13, surface), /dalle 13:05\.$/);
   }
 });

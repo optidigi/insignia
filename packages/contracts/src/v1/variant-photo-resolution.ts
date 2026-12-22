@@ -105,13 +105,19 @@ export function resolveVariantPhotoView(
     }),
   };
   if (imageUrl !== source.imageUrl) delete view.calibration;
+  // Without a placement, or on the view's own photo with the view's own areas, there is nothing to compare.
+  const comparable =
+    source.placements.length > 0 &&
+    (imageUrl !== source.imageUrl || source.placements.some((item) => !!assignment?.placementRects?.[item.id]));
   return {
     status: group && imageUrl ? 'ready' : 'missing',
     view,
     imageSource: image ? 'assigned' : shared && imageUrl ? 'shared' : 'missing',
     ...(group ? { group } : {}),
     needsAlignmentReview:
-      !!assignment?.needsAlignmentReview || (shared && !!source.needsAlignmentReview) || !alignmentValid,
+      (comparable && !!assignment?.needsAlignmentReview) ||
+      (shared && !!source.needsAlignmentReview) ||
+      !alignmentValid,
     alignmentValid,
   };
 }

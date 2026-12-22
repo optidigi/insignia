@@ -7,7 +7,8 @@
     "failed": "Het product voor Free kon niet worden gekozen. Controleer je abonnement en probeer het opnieuw.",
     "ownerRequired": "Alleen de winkeleigenaar kan het product voor Free kiezen.",
     "deleted": "Het product dat je voor Free hebt gekozen, is verwijderd in Shopify. Kies een ander product.",
-    "badge": "Voor Free"
+    "badge": "Voor Free",
+    "notForSale": "Niet te koop met Free"
   },
   "pageTitle": "Producten",
   "actions": {
@@ -79,9 +80,19 @@
     "noneOnPage": "Geen producten gevonden",
     "returnFirstOrSearch": "Ga terug naar de eerste pagina of probeer een andere zoekopdracht.",
     "changeProductSearch": "Probeer een andere productnaam of wis je zoekopdracht.",
+    "searchListsConfigured": "Je vindt hier alleen producten die je hebt ingesteld. Voeg er een toe met “{{action}}”.",
     "noProductsFound": "Geen producten gevonden",
     "noProductsYet": "Nog geen producten geconfigureerd",
     "laterPagesMayMatch": "Er kunnen overeenkomende producten op volgende pagina's staan. Zoek verder om de rest van je producten te bekijken.",
     "productAdded": "Het product is toegevoegd aan Shopify. Het verschijnt hier zodra je het configureert."
+  },
+  "removeSetup": {
+    "action": "Configuratie verwijderen",
+    "heading": "Configuratie van {{productName}} verwijderen?",
+    "effect": "De aanzichten, decoratieplekken, prijzen en geüploade foto’s worden verwijderd. Je kunt dit niet ongedaan maken. Het product blijft in Shopify staan.",
+    "orders": "Bestellingen die je al hebt ontvangen, houden hun ontwerp, productieblad en downloads.",
+    "live": "De personalisatie van dit product staat aan of wordt nog gepubliceerd. Schakel eerst de personalisatie uit en verwijder daarna de configuratie.",
+    "openProduct": "Product openen",
+    "failed": "De configuratie kon niet worden verwijderd. Probeer het opnieuw."
   }
 }

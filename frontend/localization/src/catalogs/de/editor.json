@@ -1024,7 +1024,7 @@
       "standardSize": "Standard",
       "view": "Ansicht"
     },
-    "checkAppearanceOnView": "Prüfen Sie {{appearanceName}} in der Ansicht {{viewName}}.",
+    "checkAppearanceOnView": "{{appearanceName}} · {{viewName}}: Liegt der Motivbereich auf diesem Foto an derselben Stelle?",
     "realPublicationPending": "Die Veröffentlichung wird noch verarbeitet. Setzen Sie die ursprüngliche Anfrage fort, um den Status zu prüfen.",
     "realPublicationProgress": "Wird veröffentlicht. Das kann ein bis zwei Minuten dauern; diese Seite wird aktualisiert, sobald es abgeschlossen ist.",
     "realPublicationNotice": "Insignia prüft zuerst Ihre Einstellungen und aktualisiert danach Ihren Shopify-Shop.",
@@ -1143,6 +1143,8 @@
     "defaultNamesNotice": "Die Kundschaft sieht die Namen von Ansichten und Veredelungspositionen so, wie sie hier stehen. Diese haben noch ihren Standardnamen: {{names}}. Sie können sie vor dem Veröffentlichen umbenennen.",
     "productPhotoRemoved": "Ein Produktfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie ein neues Foto aus und veröffentlichen Sie. Bis dahin sieht die Kundschaft noch das alte Foto.",
     "variantPhotoRemoved": "Ein Variantenfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie ein neues Foto aus und veröffentlichen Sie. Bis dahin sieht die Kundschaft noch das alte Foto.",
+    "draftProductPhotoRemoved": "Ein Produktfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie ein neues Foto aus.",
+    "draftVariantPhotoRemoved": "Ein Variantenfoto, das diese Einrichtung verwendet, wurde in Shopify geändert oder entfernt. Wählen Sie ein neues Foto aus.",
     "uploadedPhotoGone": "Das Foto, das Sie für {{viewName}} hochgeladen haben, ist nicht mehr verfügbar. Wählen Sie ein anderes Foto aus.",
     "uploadedVariantPhotoGone": "Das Foto, das Sie für {{groupName}} · {{viewName}} hochgeladen haben, ist nicht mehr verfügbar. Wählen Sie ein anderes Foto aus.",
     "productPhotoReplaced": "Sie haben das Foto ersetzt, das in Shopify geändert oder entfernt wurde. Veröffentlichen Sie, damit die Kundschaft das neue Foto sieht.",

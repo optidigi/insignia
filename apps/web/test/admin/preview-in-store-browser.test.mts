@@ -79,6 +79,8 @@ test('with Insignia off in the theme, the editor says so and leads to the settin
 test('the Products page previews a saved draft with its uploaded photo, and the live page of a published product', {
   timeout: 40_000,
 }, async (t) => {
+  // The uploads are in storage, another origin than the app: only the page's own policy lets it read them.
+  const storage = 'https://artwork.example.test';
   const f = await fixture(t, { billing: {} });
   await openStore(f.page);
   const id = 'upload_11111111-1111-4111-8111-111111111111';
@@ -109,14 +111,16 @@ test('the Products page previews a saved draft with its uploaded photo, and the 
         media: [
           {
             image: { id, url, width: 1000, height: 1000, alt: '' },
-            previewUrl: `${f.base}/uploaded.png`,
+            previewUrl: `${storage}/uploaded.png`,
             expiresAt: new Date(Date.now() + 60_000).toISOString(),
           },
         ],
       },
     });
   });
-  await f.page.route('**/uploaded.png', (route) => route.fulfill({ body: png, contentType: 'image/png' }));
+  await f.page.route('**/uploaded.png', (route) =>
+    route.fulfill({ body: png, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' } }),
+  );
   await f.page.route('**/api/admin/products?*', (route) =>
     route.fulfill({ json: { products: [product], nextCursor: null } }),
   );
@@ -169,4 +173,34 @@ test('a draft whose uploaded photo is no longer stored asks for an image, from t
     tabs.map((tab) => tab.isClosed()),
     [true],
   );
+});
+
+test('a product without a view says in the editor and on the Products page what the preview needs', {
+  timeout: 40_000,
+}, async (t) => {
+  const { selectedSetup, labels: _labels, ...rest } = draft;
+  const value = { ...rest, methods: [], placements: [], pricingRules: [] };
+  value.geometry = {
+    version: 'm5-geometry-v1',
+    views: [{ id: 'front', variantImages: [], placements: [] }],
+    steps: [],
+  };
+  assert.ok(selectedSetup);
+  const f = await fixture(t, { billing: {}, initialDraft: MerchantDraftSchema.parse(value) });
+  await f.page.route('**/api/admin/products?*', (route) =>
+    route.fulfill({ json: { products: [product], nextCursor: null } }),
+  );
+  const asked = 'Add a product view before you preview.';
+  const button = f.page.locator('s-button', { hasText: 'Preview in store' }).first();
+  await f.page.goto(`${f.base}/admin/products/111/config?locale=en`);
+  await f.page.locator('.placement-start').waitFor();
+  for (const width of [1280, 1000, 390]) {
+    await f.page.setViewportSize({ width, height: 800 });
+    await button.dispatchEvent('click');
+    await f.page.locator('.placement-start s-banner').getByText(asked).waitFor();
+  }
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await f.page.getByRole('checkbox', { name: `Select ${product.title}`, exact: true }).check();
+  await button.dispatchEvent('click');
+  await f.page.getByRole('status').getByText(asked).waitFor();
 });
