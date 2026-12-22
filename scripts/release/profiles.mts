@@ -58,21 +58,6 @@ export const CURRENT_FUNCTION_BUILD = {
     wasmSha256: '89df9ffa827a79a183ec8ac43921a6638e0bbe4c489eaef336b8bc14e595ab5b',
   },
 };
-/** Reads header flag 1: a set that signs each garment's own price also checks out in another country at equal prices
- * (#1237). Its Transform also copies a line's readable label. Merged as ec2dcfc3 (#1247); Staging 18 is the first release
- * that ships it. */
-const BASE_PRICE_BUILD = {
-  sourceCommit: 'ec2dcfc3705a5641e91975152cbe4e542a9bcdbc',
-  apiVersion: '2026-10' as const,
-  transform: {
-    inputQuerySha256: 'a8f7773d7d36eb9da82f00a779c66c5b671d738e39af9dcb0a731d59f1f645bb',
-    wasmSha256: 'd60ea2e60d92df261fe68ec1710531ba5c4f46abfa88c841e4ba9c1f26a73859',
-  },
-  validation: {
-    inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
-    wasmSha256: '3a24cc73fba63d8f3d370297f271dc68d4812158ab2dd49caa78ecd5c25892bf',
-  },
-};
 /** Accepts a split signed cart line (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md), merged as
  * 75db1b4c (#1198). Staging 13 is the first release that ships it. Currencies: the 43 of the first list. */
 const SPLIT_LINE_BUILD = {
@@ -101,13 +86,6 @@ const functionBuilds = [
     functions: {
       ...CURRENT_FUNCTION_BUILD,
       targetModules: targetModules('1a85c81b-2c5d-40fc-8f7b-d851f0e06d1e', '352cc8f5-61b8-4889-8259-7c3a619c4528'),
-    },
-  },
-  {
-    app: SHOPIFY_APPS.staging,
-    functions: {
-      ...BASE_PRICE_BUILD,
-      targetModules: targetModules('2cd55e55-6f43-4c67-872b-af38b866ba41', '4612a500-669b-455a-95a8-4fa2224536a8'),
     },
   },
 ];
