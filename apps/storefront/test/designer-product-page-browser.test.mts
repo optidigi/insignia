@@ -46,22 +46,19 @@ async function fixture(t: TestContext, engine: BrowserType, configStatus = 200) 
   return { page, origin };
 }
 
-async function renderTheme(page: Page, repair = false) {
-  await page.evaluate(
-    async (attributes) => {
-      await customElements.whenDefined('insignia-buyer');
-      document.body.innerHTML = `<insignia-buyer product-id="111" country="US" ${attributes}></insignia-buyer>`;
-      history.replaceState({ theme: 'state' }, '');
-      Reflect.set(window, 'themeRenders', 0);
-      // Another filter renders the product grid again, trigger included.
-      addEventListener('popstate', (event) => {
-        if (event.state?.theme === 'state') return;
-        Reflect.set(window, 'themeRenders', Reflect.get(window, 'themeRenders') + 1);
-        document.body.innerHTML = '<p>Rendered again</p>';
-      });
-    },
-    repair ? 'repair' : '',
-  );
+async function renderTheme(page: Page, attributes = '') {
+  await page.evaluate(async (extra) => {
+    await customElements.whenDefined('insignia-buyer');
+    document.body.innerHTML = `<insignia-buyer product-id="111" country="US" ${extra}></insignia-buyer>`;
+    history.replaceState({ theme: 'state' }, '');
+    Reflect.set(window, 'themeRenders', 0);
+    // Another filter renders the product grid again, trigger included.
+    addEventListener('popstate', (event) => {
+      if (event.state?.theme === 'state') return;
+      Reflect.set(window, 'themeRenders', Reflect.get(window, 'themeRenders') + 1);
+      document.body.innerHTML = '<p>Rendered again</p>';
+    });
+  }, attributes);
 }
 
 const trigger = (page: Page) => page.locator('insignia-buyer button');
@@ -250,12 +247,41 @@ test('Back closes the unsupported-country message', { timeout: BROWSER_TEST_TIME
 test('Back closes the cart repair view', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
   const { page, origin } = await fixture(t, chromium, 422);
   await page.goto(`${origin}/?cart`);
-  await renderTheme(page, true);
+  await renderTheme(page, 'repair');
   await open(page);
   await designer(page).getByRole('button', { name: 'Close', exact: true }).waitFor();
   await step(page, -1);
   await closed(page);
   await assertPageRestored(page);
+});
+
+test('Back and Close both leave the explanation for a company buyer, on the product page and in the cart (B2B)', {
+  timeout: BROWSER_TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { page, origin } = await fixture(t, chromium);
+  const reason = "Customization isn't available when you buy for a company. We didn't change your cart.";
+  await renderTheme(page, 'company-buyer="true"');
+  for (const way of ['Back', 'Close'] as const) {
+    await trigger(page).click();
+    await page.getByText(reason, { exact: true }).waitFor();
+    if (way === 'Back') await step(page, -1);
+    else await page.locator('dialog:modal').getByRole('button').click();
+    await closed(page);
+    await assertPageRestored(page);
+  }
+  await page.goto(`${origin}/?cart`);
+  await renderTheme(page, 'repair company-buyer="true"');
+  for (const way of ['Back', 'Close'] as const) {
+    await open(page);
+    await designer(page).getByText(reason, { exact: true }).waitFor();
+    if (way === 'Back') await step(page, -1);
+    else await designer(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await closed(page);
+    await assertPageRestored(page);
+  }
+  // No Designer entry is left behind: one Back leaves the cart.
+  await step(page, -1);
+  await page.waitForURL(/\?variant=222$/);
 });
 
 test('a fresh design starts with the variant and quantity of the product form', {

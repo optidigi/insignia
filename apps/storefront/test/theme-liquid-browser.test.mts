@@ -1559,6 +1559,8 @@ test('the cart tells a company buyer why customized items cannot be bought and r
   await reread;
   await reason.waitFor();
   assert.equal(await repair.getByRole('button', { name: 'Renew prices' }).count(), 0);
+  // Editing is refused too, so the entry never promises it.
+  assert.equal(await repair.getByRole('button', { name: 'Edit customized items' }).count(), 0);
   await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
   const ui = page.frameLocator('dialog[open] iframe');
   await ui
