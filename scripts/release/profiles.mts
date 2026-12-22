@@ -54,7 +54,7 @@ export const CURRENT_FUNCTION_BUILD = {
   },
   validation: {
     inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
-    wasmSha256: '894c9e83b8e3d2f130fc990eb4c29b5023b36226a9cda8789eb6f03c9a10e7bc',
+    wasmSha256: '4bae948461efd4f3daaed8c29dead30b808dd50617752b8e891429eeb6b65d97',
   },
 };
 /** Knows every currency Shopify offers (#1230) and, with a new input query, refuses customized lines of a company buyer

@@ -84,31 +84,40 @@ const cases: { state: RepairState; view: ReturnType<typeof summary> }[] = [
     },
   },
   {
-    // The store took customization off: Retry can't help, and the items are fine as they are.
-    state: { cause: 'not-offered', canRemoveAll: true, canCheckOut: true },
+    // Taken off or being published again: Retry may help, and the items are fine as they are.
+    state: { cause: 'not-customizable-now', canRemoveAll: true, checkout: 'accepted' },
     view: {
       heading: 'customer:chrome.unavailable',
       label: 'customer:chrome.unavailable',
-      help: 'customer:recovery.notOffered',
-      actions: [removeAll],
+      help: 'customer:recovery.notCustomizableNowCheckOut',
+      actions: [removeAll, retry],
     },
   },
   {
-    state: { cause: 'not-offered', canRemoveAll: true, canCheckOut: false },
+    state: { cause: 'not-customizable-now', canRemoveAll: true, checkout: 'unknown' },
     view: {
       heading: 'customer:chrome.unavailable',
       label: 'customer:chrome.unavailable',
-      help: 'customer:recovery.notOfferedReview',
-      actions: ['remove-all*:customer:recovery.removeAll'],
+      help: 'customer:recovery.notCustomizableNow',
+      actions: [removeAll, retry],
     },
   },
   {
-    state: { cause: 'not-offered', canRemoveAll: false, canCheckOut: false },
+    state: { cause: 'not-customizable-now', canRemoveAll: true, checkout: 'refused' },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.notCustomizableNow',
+      actions: ['remove-all*:customer:recovery.removeAll', retry],
+    },
+  },
+  {
+    state: { cause: 'not-customizable-now', canRemoveAll: false, checkout: 'unknown' },
     view: {
       heading: 'customer:chrome.unavailable',
       label: 'customer:chrome.unavailable',
       help: 'customer:recovery.unavailableHelp',
-      actions: [],
+      actions: [retry],
     },
   },
   {
@@ -193,7 +202,7 @@ test('every repair cause derives its copy and actions in one place', () => {
     'cart-changed',
     'company-buyer',
     'earlier-session',
-    'not-offered',
+    'not-customizable-now',
     'product-changed',
     'review-required',
     'unavailable',

@@ -161,9 +161,16 @@ export function createPurchaseServices(input: {
       version: 'm8-purchase-v1',
       purchaseId: purchase.purchaseId,
       orderId: purchase.orderId,
-      // An uninstall deletes every design of its installation. One past its own retention was gone already.
-      ...(purchase.installationGeneration !== scope(actor).installationGeneration &&
-      purchase.bindings.some((binding) => !binding.designPayload && new Date(binding.payloadExpiresAt) > now())
+      // An uninstall ends access to its installation's designs at once and deletes them later. A design deleted before
+      // it (a customer's privacy request) or past its own retention was gone already.
+      ...(purchase.bindings.length > 0 &&
+      purchase.bindings.every(
+        ({ designPayload, payloadExpiresAt, erasedAt, installationEndedAt }) =>
+          !designPayload &&
+          installationEndedAt &&
+          new Date(payloadExpiresAt) > now() &&
+          (!erasedAt || new Date(erasedAt) >= new Date(installationEndedAt)),
+      )
         ? { erasedByUninstall: true }
         : {}),
       orderName: presentation?.orderName ?? null,

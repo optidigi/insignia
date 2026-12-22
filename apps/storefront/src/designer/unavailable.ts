@@ -2,17 +2,18 @@ import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quot
 import { cartJournal } from '../buyer.ts';
 import { createAjaxCartAdapter } from '../cart.ts';
 import { leaveDesigner } from './back-entry.ts';
-import { type CartReview, certainlyCheckoutReady } from './checkout-ready.ts';
+import { type CartReview, checkoutOutlook } from './checkout-outlook.ts';
 import { createDesignerFrame } from './frame-host.ts';
 import { type createDesignerModal, type DesignerRefusal, prepareDesignerLanguage } from './modal';
 import { removedProducts } from './removed-items.ts';
+import type { CheckoutOutlook } from './repair-state.ts';
 /**
  * Missing editable facts do not create a dummy catalogue or quote. Only observed cart removal is available.
- * `refusal`: why Insignia does not serve this shopper here, or that the store took customization off this product;
- * the view says it at once.
+ * `refusal`: why Insignia does not serve this shopper here, or that the product has no live customization now; the view
+ * says it at once.
  */
 export async function mountUnavailableDesigner(input: {
-  refusal?: DesignerRefusal | 'not-offered';
+  refusal?: DesignerRefusal | 'not-customizable-now';
   cartReview: CartReview;
   country?: string;
   marketId?: string;
@@ -30,11 +31,11 @@ export async function mountUnavailableDesigner(input: {
   const cart = createAjaxCartAdapter({ root: input.cartRoot, journal: cartJournal(input.storage, input.cartRoot) });
   await prepareDesignerLanguage(input.locale);
   let canRemoveAll = false;
-  let canCheckOut = false;
+  let checkout: CheckoutOutlook = 'unknown';
   try {
     const { customized, currency, shown } = await cart.read();
     canRemoveAll = customized.length > 0;
-    canCheckOut = certainlyCheckoutReady(
+    checkout = checkoutOutlook(
       input.cartReview,
       customized.map(({ key, properties }) => ({ properties, original_price: shown.get(key)?.unitPrice })),
       { currency, country: input.country, marketId: input.marketId },
@@ -59,8 +60,8 @@ export async function mountUnavailableDesigner(input: {
     locale: input.locale,
     wording: input.wording,
     repair:
-      input.refusal === 'not-offered'
-        ? { cause: 'not-offered', canRemoveAll, canCheckOut }
+      input.refusal === 'not-customizable-now'
+        ? { cause: 'not-customizable-now', canRemoveAll, checkout }
         : {
             cause:
               input.refusal === 'company-buyer'

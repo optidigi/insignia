@@ -85,7 +85,7 @@ export default function PurchaseArtworkHistory({
                     event.expiresAt &&
                     Date.parse(event.expiresAt) > Date.now() && (
                       <OriginalArtworkDownload
-                        path={artworkDownloadPath(purchase, event.assetId, group, placement)}
+                        path={artworkDownloadPath(purchase, event.assetId, group, placement, event.version)}
                         deny={deny}
                       />
                     )}

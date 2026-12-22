@@ -2580,8 +2580,8 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_editDesign': object;
   'settings:translations.fields.customer_recovery_entitlementDenied': object;
   'settings:translations.fields.customer_recovery_itemsRestored': object;
-  'settings:translations.fields.customer_recovery_notOffered': object;
-  'settings:translations.fields.customer_recovery_notOfferedReview': object;
+  'settings:translations.fields.customer_recovery_notCustomizableNow': object;
+  'settings:translations.fields.customer_recovery_notCustomizableNowCheckOut': object;
   'settings:translations.fields.customer_recovery_positionInvalid': object;
   'settings:translations.fields.customer_recovery_priceUnavailable': object;
   'settings:translations.fields.customer_recovery_productUnavailable': object;
@@ -2979,8 +2979,8 @@ export interface CustomerMessageTable {
   'customer:recovery.editDesign': object;
   'customer:recovery.entitlementDenied': object;
   'customer:recovery.itemsRestored': object;
-  'customer:recovery.notOffered': object;
-  'customer:recovery.notOfferedReview': object;
+  'customer:recovery.notCustomizableNow': object;
+  'customer:recovery.notCustomizableNowCheckOut': object;
   'customer:recovery.positionInvalid': object;
   'customer:recovery.priceUnavailable': object;
   'customer:recovery.productUnavailable': object;

@@ -562,6 +562,16 @@ test('after a reinstall an order says that the uninstall deleted its designs, un
   assert.equal(view.groups.length, 0);
   assert.equal(view.erasedByUninstall, true);
   assert.equal((await read(() => new Date(+f.now() + 5 * 365 * 86_400_000)))?.erasedByUninstall, undefined);
+  await f.pool.query(
+    'UPDATE purchase_design_payloads SET payload=NULL,erased_at=clock_timestamp() WHERE purchase_id=$1::uuid',
+    [result.purchaseId],
+  );
+  assert.equal((await read(f.now))?.erasedByUninstall, true, 'the cleanup after the uninstall');
+  await f.pool.query(
+    'UPDATE installation_generations SET deactivated_at=clock_timestamp() WHERE shop_id=$1 AND generation=1',
+    [f.shopId],
+  );
+  assert.equal((await read(f.now))?.erasedByUninstall, undefined, 'a customer erasure before the uninstall');
 });
 
 test('real old Lean purchase issues a working customer link before payment and uses new upload-only frozen read projection', {

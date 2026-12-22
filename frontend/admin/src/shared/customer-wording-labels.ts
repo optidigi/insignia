@@ -274,8 +274,9 @@ export const customerWordingLabels = {
   'customer:recovery.productUnavailable': 'settings:translations.fields.customer_recovery_productUnavailable',
   'customer:recovery.unsupportedMarket': 'settings:translations.fields.customer_recovery_unsupportedMarket',
   'customer:recovery.companyBuyer': 'settings:translations.fields.customer_recovery_companyBuyer',
-  'customer:recovery.notOffered': 'settings:translations.fields.customer_recovery_notOffered',
-  'customer:recovery.notOfferedReview': 'settings:translations.fields.customer_recovery_notOfferedReview',
+  'customer:recovery.notCustomizableNow': 'settings:translations.fields.customer_recovery_notCustomizableNow',
+  'customer:recovery.notCustomizableNowCheckOut':
+    'settings:translations.fields.customer_recovery_notCustomizableNowCheckOut',
   'customer:recovery.countryRequired': 'settings:translations.fields.customer_recovery_countryRequired',
   'customer:recovery.entitlementDenied': 'settings:translations.fields.customer_recovery_entitlementDenied',
   'customer:recovery.rateLimited': 'settings:translations.fields.customer_recovery_rateLimited',

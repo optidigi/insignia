@@ -1,5 +1,5 @@
 import type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
-import { productionOrderName } from './production-sheet.js';
+import { productionOrderName } from './production-sheet.ts';
 
 /** Text as part of a file name on every system; `fallback` for nothing usable. Whole characters are kept. */
 export function fileNamePart(value: string): string {
@@ -33,16 +33,19 @@ export function artworkFileNames(
 }
 
 /** Where one original is requested, naming the file as the ZIP does: "1001-01-T-shirt-P1-Left chest". An artwork whose
- * design is no longer known gets the server's own name. */
+ * design is no longer known gets the server's own name. Only the file to produce now has exactly the ZIP's name: any other
+ * one ends in its attached version ("-v2") or else the start of its ID, so that nobody prints the wrong file. */
 export function artworkDownloadPath(
   purchase: PurchaseView,
   assetId: string,
   group: PurchaseGroup | undefined,
   placement: PurchaseGroup['placements'][number] | undefined,
+  version?: number,
 ): string {
   const path = `/api/purchases/v1/${encodeURIComponent(purchase.purchaseId)}/artwork/${encodeURIComponent(assetId)}/download`;
   if (!group || !placement) return path;
   const names = artworkFileNames(purchase, group, placement);
   const order = fileNamePart(productionOrderName(purchase)).replace(/^#+/, '');
-  return `${path}?name=${encodeURIComponent(`${order}-${names.design}-${names.placement}`)}`;
+  const other = assetId === placement.currentAssetId ? '' : version ? `-v${version}` : `-${assetId.slice(0, 8)}`;
+  return `${path}?name=${encodeURIComponent(`${order}-${names.design}-${names.placement}${other}`)}`;
 }

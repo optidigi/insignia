@@ -2791,11 +2791,11 @@ function cartNavigation(page: Page) {
 }
 /**
  * Cart repair for a line signed elsewhere (NL), opened in another storefront context. `unsupported`: the shop's
- * Insignia cannot serve this country or Market (a Canada-like Market), so the config read answers 422. `taken-off`: the
- * store took customization off the product, so the config read answers 404.
+ * Insignia cannot serve this country or Market (a Canada-like Market), so the config read answers 422. `no-live-setup`:
+ * customization was taken off or the product is being published again, so the config read answers 404 until `publish`.
  */
 async function withContextRepair(
-  context: 'unsupported' | 'supported' | 'taken-off',
+  context: 'unsupported' | 'supported' | 'no-live-setup',
   run: (input: {
     page: Page;
     ui: FrameLocator;
@@ -2803,6 +2803,7 @@ async function withContextRepair(
     items: () => AjaxItem[];
     updates: () => number;
     configReads: () => URLSearchParams[];
+    publish: () => void;
     otherRequests: () => string[];
     cartNavigations: () => number;
   }) => Promise<void>,
@@ -2824,10 +2825,11 @@ async function withContextRepair(
         variant_id: 222,
         quantity: 1,
         properties: { _insignia_line_v3: v3Carrier('222') },
-        ...(context === 'taken-off' ? { product_title: 'Team shirt', original_price: 1000 } : {}),
+        ...(context === 'no-live-setup' ? { product_title: 'Team shirt', original_price: 1000 } : {}),
       },
     ];
     let updates = 0;
+    let published = false;
     const configReads: URLSearchParams[] = [];
     const otherRequests: string[] = [];
     await page.route('**/cart.js', (route) => route.fulfill({ json: { items, attributes: {}, currency: 'EUR' } }));
@@ -2846,7 +2848,7 @@ async function withContextRepair(
               status: 422,
               json: { code: 'UNSUPPORTED_MARKET', message: 'Storefront Market is unavailable', requestId: 'r' },
             })
-          : context === 'taken-off'
+          : context === 'no-live-setup' && !published
             ? route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' } })
             : route.fulfill({ json: config });
       }
@@ -2882,6 +2884,9 @@ async function withContextRepair(
       items: () => items,
       updates: () => updates,
       configReads: () => configReads,
+      publish: () => {
+        published = true;
+      },
       otherRequests: () => otherRequests,
       cartNavigations: () => cartNavigations,
     });
@@ -2941,11 +2946,10 @@ test('cart repair in an unsupported country or Market explains it at once and re
   });
 });
 
-test('after the store took customization off, cart repair says so and names what a removal takes out', async () => {
-  await withContextRepair('taken-off', async ({ page, ui, items }) => {
+test('cart repair of a product without a live setup says so and names what a removal takes out', async () => {
+  await withContextRepair('no-live-setup', async ({ page, ui, items }) => {
     await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
-    await ui.getByText(/^This store no longer offers customization for this product\./).waitFor();
-    assert.equal(await ui.getByRole('button', { name: 'Retry', exact: true }).count(), 0, 'Retry cannot help');
+    await ui.getByText(/^This product can't be customized right now\./).waitFor();
     await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
     await ui.getByRole('heading', { name: 'To be removed', exact: true }).waitFor();
     assert.equal(await ui.getByRole('listitem').innerText(), 'Team shirt · 1 item');
@@ -2956,6 +2960,35 @@ test('after the store took customization off, cart repair says so and names what
     assert.deepEqual(items(), []);
   });
 });
+
+// While a merchant publishes a product again, the config read answers 404 for a moment.
+for (const again of ['Retry', 'closing and opening it again'])
+  test(`cart repair of a product without a live setup works once it is live, after ${again}`, async () => {
+    await withContextRepair('no-live-setup', async ({ page, ui, trigger, updates, configReads, publish }) => {
+      const notNow = ui.getByText(/^This product can't be customized right now\./);
+      const tryAgain = async () => {
+        const reads = configReads().length;
+        if (again === 'Retry') await ui.getByRole('button', { name: 'Retry', exact: true }).click();
+        else {
+          await ui.getByRole('button', { name: 'Close', exact: true }).click();
+          await page.locator('dialog[open]').waitFor({ state: 'detached' });
+          assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
+          await trigger.click();
+        }
+        for (let waited = 0; configReads().length === reads; waited += 50) {
+          assert.ok(waited < 10000, 'the product is read again');
+          await page.waitForTimeout(50);
+        }
+      };
+      await notNow.waitFor(firstLoad);
+      await tryAgain();
+      await notNow.waitFor();
+      publish();
+      await tryAgain();
+      await ui.getByRole('heading', { name: 'Customized in an earlier session', exact: true }).waitFor(firstLoad);
+      assert.equal(updates(), 0);
+    });
+  });
 
 // D1 (25 Nov 2026): an NL-signed line reviewed from Canada was removed, but the cart page kept showing it.
 test('confirmed removal in an unsupported country or Market opens the native cart exactly once', async () => {

@@ -602,11 +602,12 @@ export class InsigniaBuyer extends HTMLElement {
         return;
       }
       const { mountUnavailableDesigner } = await import('./designer/unavailable');
+      const notNow = code === 'NOT_FOUND';
       // In cart repair a refused context or buyer still offers removal of the cart's customized lines. That path needs
       // no configuration, session or signing: only the observed cart and an explicit, reviewed removal.
       const unavailable = await mountUnavailableDesigner({
-        // The shop's answer when it offers no customization for this product, which is final: Retry can't help (#1222).
-        refusal: code === 'NOT_FOUND' ? 'not-offered' : refusal,
+        // The answer for a product without live customization: taken off, or being published again (#1222).
+        refusal: notNow ? 'not-customizable-now' : refusal,
         cartReview: { cartReviewReason, signedLine },
         country: this.getAttribute('country') ?? undefined,
         marketId: this.getAttribute('market-id') ?? undefined,
@@ -614,7 +615,14 @@ export class InsigniaBuyer extends HTMLElement {
         locale: this.getAttribute('language') || document.documentElement.lang || 'en',
         cartRoot,
         storage: sessionStorage,
-        onClose: () => this.left(),
+        onClose: () => {
+          // This may have passed when the shopper opens it again, so that reads the product again.
+          if (notNow) {
+            this.liveFrame?.destroy();
+            this.liveFrame = undefined;
+          }
+          this.left();
+        },
         isCurrent: () => generation === this.generation,
         retry: async () => {
           this.liveFrame?.destroy();

@@ -123,6 +123,8 @@ export type PurchaseRecord = {
     designPayload: PurchaseDesignPayload | null;
     payloadExpiresAt: string;
     erasedAt: string | null;
+    /** When the installation that stored the design ended (uninstall); null while it is the current one. */
+    installationEndedAt: string | null;
   }[];
   observations: readonly {
     sourceUpdatedAt: string;
@@ -331,7 +333,8 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       payload: PurchaseDesignPayload | null;
       expires_at: Date;
       erased_at: Date | null;
-    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=p.shop_id AND s.current_generation=p.installation_generation AND i.deactivated_at IS NULL) THEN p.payload ELSE NULL END AS payload,p.expires_at,p.erased_at FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
+      installation_ended_at: Date | null;
+    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=p.shop_id AND s.current_generation=p.installation_generation AND i.deactivated_at IS NULL) THEN p.payload ELSE NULL END AS payload,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
       executor,
     );
     const lines = await sql<{
@@ -383,6 +386,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
           designPayload: b.payload,
           payloadExpiresAt: b.expires_at.toISOString(),
           erasedAt: b.erased_at?.toISOString() ?? null,
+          installationEndedAt: b.installation_ended_at?.toISOString() ?? null,
           lines: (linesById.get(id) ?? [])
             .filter((l) => l.set_id === b.set_id)
             .map((l) => ({

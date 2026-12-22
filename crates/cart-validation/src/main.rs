@@ -175,11 +175,8 @@ fn cart_validations_generate_run(
         }
         let Some(Some(carrier)) = carrier else {
             match decision.plain {
-                // A line with an empty customization attribute is damaged, not plain.
-                PlainPolicy::Required if line.line().is_none() => {
-                    return Ok(refuse(required_message))
-                }
-                PlainPolicy::Required | PlainPolicy::Uncertain => return Ok(reject()),
+                PlainPolicy::Required => return Ok(refuse(required_message)),
+                PlainPolicy::Uncertain => return Ok(reject()),
                 PlainPolicy::Unmanaged | PlainPolicy::Optional | PlainPolicy::WrongGeneration => {
                     continue
                 }

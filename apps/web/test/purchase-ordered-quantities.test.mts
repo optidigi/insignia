@@ -231,6 +231,7 @@ function binding(
     },
     payloadExpiresAt: later,
     erasedAt: null,
+    installationEndedAt: null,
   };
 }
 /** A whole-set v2 order: exactly one order line per signed economics line, at the accepted quantity. */
