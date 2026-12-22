@@ -3643,6 +3643,8 @@ for (const width of [390, 1280])
         await host.getByRole('dialog', { name: 'Discard changes?', exact: true }).waitFor();
         await host.getByRole('button', { name: 'Cancel', exact: true }).click();
         assert.match(await host.locator('.footer-price').innerText(), /^4 items/);
+        // The frame after Cancel moves the keyboard to the controls; focusing earlier would lose the button again.
+        await host.locator('#design-controls:focus').waitFor();
         await other.focus();
         await page.keyboard.press('Enter');
         await host.getByRole('button', { name: 'Discard and edit', exact: true }).click();
