@@ -100,7 +100,6 @@ test('provisional cutoff refuses first accept and renew replays without changing
   assert.equal((await crossedInLink.json()).code, 'UNSUPPORTED_MARKET');
   assert.equal(Boolean(await offer(pendingLinkOffer)), false, 'a crossed link must leave the offer unavailable');
   await f.restart();
-  f.qualification(false);
   const firstLateReplays = [await f.http(acceptRoute, pendingAccept), await f.http(renewRoute, pendingRenew)];
   for (const [index, response] of firstLateReplays.entries()) {
     await t.test(index === 0 ? 'first late accept replay' : 'first late renew replay', async () => {
@@ -747,10 +746,6 @@ test('Lean HTTP and PostgreSQL retain non-metered unit-price offers and replay w
   skip: !connectionString,
 }, async (t) => {
   const f = await fixture(t);
-  f.qualification(false);
-  assert.notEqual((await f.http('quote-proposals', f.body)).status, 200);
-  assert.equal(f.signings(), 0);
-  f.qualification(true);
   const response = await f.http('quote-proposals', f.body);
   assert.equal(response.status, 200, await response.clone().text());
   const proposal = await response.json();

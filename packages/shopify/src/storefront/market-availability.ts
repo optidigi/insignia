@@ -43,7 +43,7 @@ export const STOREFRONT_PRODUCT_SCOPE = 'unauthenticated_read_product_listings';
 const QUERY = `query InsigniaMarketVariantAvailability($ids: [ID!]!, $country: CountryCode!) @inContext(country: $country) {
   nodes(ids: $ids) { ... on ProductVariant { id availableForSale product { id } } }
 }`;
-/** The same read without a country: Shopify then answers for the shop's primary Market. */
+/** The same read without a country: Shopify then answers for the shop's primary Market, whichever the buyer's is. */
 const VISIBLE = `query InsigniaVariantVisibility($ids: [ID!]!) {
   nodes(ids: $ids) { ... on ProductVariant { id availableForSale product { id } } }
 }`;

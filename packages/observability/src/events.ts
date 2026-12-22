@@ -121,7 +121,6 @@ export interface RuntimeLogDetails {
   refusalReason?: BuyerFailureDiagnostic['refusalReason'];
   providerKind?: BuyerFailureDiagnostic['providerKind'];
   storefrontMarketId?: string;
-  primaryMarketId?: string;
   authStage?: AdminAuthenticationStage;
   providerCode?: AdminProviderDiagnosticCode;
   /** admin_authentication INSTALLATION_REFRESH_AHEAD_* only: the background refresh's duration. */

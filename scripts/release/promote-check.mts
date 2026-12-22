@@ -13,7 +13,6 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createGunzip } from 'node:zlib';
 import tar from 'tar-stream';
-import { parseEurQualification } from '../../apps/web/src/server/buyer/lean-primary-market.ts';
 import { QUEUE_SCHEMA_VERSION } from '../../apps/worker/src/queue-contract.ts';
 import { resolveRuntimeReleaseProfile, SHOPIFY_APPS } from '../../packages/shopify/src/runtime-release-profile.ts';
 
@@ -56,8 +55,6 @@ export function checkPromotion(input: {
   ledger: string[];
   queueVersion: number;
   releaseProfile: string;
-  /** INSIGNIA_EUR_NL_QUALIFICATION as it will be set; empty means EUR is off. */
-  eurQualification: string;
   /** Manifest digest per image; absent when `sha-<commit>` does not exist. */
   images: ReadonlyMap<ImageName, string>;
   verifierManifestSha256: string | undefined;
@@ -128,7 +125,6 @@ export function checkPromotion(input: {
       details: [`${input.releaseProfile}: app version ${profile.activeVersionRef}`],
     });
 
-  checks.push(eurCheck(input.eurQualification, profile));
   const ok = checks.every((check) => check.ok);
   const at = (name: ImageName) => `${REPOSITORY}-${name}@${input.images.get(name)}`;
   return {
@@ -147,31 +143,6 @@ export function checkPromotion(input: {
       ],
     }),
   };
-}
-
-/** #792: the EUR value must name the profile's app version and Function source, or every EUR quote fails. */
-function eurCheck(raw: string, profile: ReturnType<typeof resolveRuntimeReleaseProfile> | undefined): Check {
-  const label = 'EUR qualification';
-  let record: ReturnType<typeof parseEurQualification>;
-  try {
-    // The parser web runs at startup: a value it refuses would stop production web.
-    record = parseEurQualification(raw);
-  } catch {
-    return { label, ok: false, details: ['not a valid EUR qualification value (web would refuse to start)'] };
-  }
-  if (!record) return { label, ok: true, details: ['empty: EUR is disabled'] };
-  if (!profile) return { label, ok: false, details: ['no reviewed release profile to compare with'] };
-  const details = [
-    ...(record.activeVersionRef === profile.activeVersionRef
-      ? []
-      : [`activeVersionRef ${record.activeVersionRef}, profile expects ${profile.activeVersionRef}`]),
-    ...(record.functionsSourceCommit === profile.functionsSourceCommit
-      ? []
-      : [`functionsSourceCommit ${record.functionsSourceCommit}, profile expects ${profile.functionsSourceCommit}`]),
-  ];
-  return details.length
-    ? { label, ok: false, details }
-    : { label, ok: true, details: [`names ${profile.activeVersionRef} / ${profile.functionsSourceCommit}`] };
 }
 
 const MANIFEST_TYPES = [
@@ -275,18 +246,16 @@ async function main() {
     options: {
       commit: { type: 'string' },
       'release-profile': { type: 'string' },
-      'eur-qualification': { type: 'string' },
       ledger: { type: 'string' },
       'queue-version': { type: 'string' },
     },
   });
   const commit = values.commit ?? '';
   const usage =
-    'Usage: node scripts/release/promote-check.mts --commit <40-hex sha> --release-profile <INSIGNIA_RELEASE_PROFILE> --eur-qualification <INSIGNIA_EUR_NL_QUALIFICATION or ""> --ledger <file or - for stdin> --queue-version <file>';
+    'Usage: node scripts/release/promote-check.mts --commit <40-hex sha> --release-profile <INSIGNIA_RELEASE_PROFILE> --ledger <file or - for stdin> --queue-version <file>';
   if (
     !/^[0-9a-f]{40}$/.test(commit) ||
     values['release-profile'] === undefined ||
-    values['eur-qualification'] === undefined ||
     values.ledger === undefined ||
     values['queue-version'] === undefined
   ) {
@@ -324,7 +293,6 @@ async function main() {
     ledger,
     queueVersion,
     releaseProfile: values['release-profile'],
-    eurQualification: values['eur-qualification'],
     images,
     verifierManifestSha256,
   });

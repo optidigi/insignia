@@ -32,12 +32,11 @@ Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-
 - The production sheet of a product without variants has an empty variant cell, and joins several variants as "Black / M / Black / L".
 - Missing print size settings (calibration) are only asked for at publish.
 - On the Free plan, Billing still shows a billing period, and a quantity such as "02" is accepted as typed.
-- The countries that count as euro countries (`EUROZONE_COUNTRIES` in `apps/web/src/server/buyer/lean-primary-market.ts`) lack Bulgaria, which uses the euro since January 2026. The EUR qualification record lists its countries too, so change both together.
 - After **Check access**, a check can keep reading "Not checked", and publishing ends without a separate "Published" message.
 
 **Storefront**
 
-- **Reinstalled store.** A product that was published before an uninstall and is not published again after the reinstall keeps its old Insignia metafields. It cannot be bought, not even plain, and a cart that contains it is refused. Publishing it again helps. Fix it with a cleanup on the server at reinstall, or in the Functions, which needs a new EUR qualification.
+- **Reinstalled store.** A product that was published before an uninstall and is not published again after the reinstall keeps its old Insignia metafields. It cannot be bought, not even plain, and a cart that contains it is refused. Publishing it again helps. Fix it with a cleanup on the server at reinstall, or in the Functions.
 - Designer writes €15.00 where a theme may write €15,00. The quantity starts at 0, and a resumed design shows "Artwork" instead of the file name.
 - **Review customized items** also shows when nothing needs a review. The cart image shows the product without the artwork.
 - The unsupported-country message has only a Close button, and the browser's Back button leaves the page instead of closing Designer.

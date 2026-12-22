@@ -118,7 +118,6 @@ export function quoteFixture() {
       ]),
     },
     currency: { exponent: () => 2 },
-    leanContext: { assertSupported: vi.fn(async () => {}) },
     readiness: { assertReady: vi.fn(async () => {}) },
     authorization: {
       admit: vi.fn(),

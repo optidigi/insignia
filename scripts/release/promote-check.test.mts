@@ -9,23 +9,12 @@ import { checkPromotion, IMAGES, parseLedger, parseQueueVersion, readRegistry } 
 const commit = 'a'.repeat(40);
 const digest = (name: string) => `sha256:${createHash('sha256').update(name).digest('hex')}`;
 const allImages = () => new Map(IMAGES.map((name) => [name, digest(name)] as const));
-const eur = (activeVersionRef: string, functionsSourceCommit: string) =>
-  JSON.stringify({
-    version: 'eur-qualification-v2',
-    activeVersionRef,
-    functionsSourceCommit,
-    countries: ['NL'],
-    qualifiedAt: '2026-12-01T10:00:00Z',
-    evidenceRef: 'synthetic-eur-checkout',
-  });
-const goodEur = eur(PRODUCTION.activeVersionRef, PRODUCTION.functionsSourceCommit);
 const input = () => ({
   commit,
   migrations: ['20261208000100_a.sql', '20261208000200_b.sql'],
   ledger: ['20261208000100', '20261208000200'],
   queueVersion: 49,
   releaseProfile: PRODUCTION.name,
-  eurQualification: goodEur,
   images: allImages(),
   verifierManifestSha256: 'b'.repeat(64),
 });
@@ -76,7 +65,6 @@ test('every mismatch is listed and no pins are printed', () => {
     queueVersion: 48,
     // A staging profile can never be promoted to production.
     releaseProfile: STAGING.name,
-    eurQualification: eur('1', 'a'.repeat(40)),
     images,
     verifierManifestSha256: undefined,
   });
@@ -92,41 +80,15 @@ test('every mismatch is listed and no pins are printed', () => {
       ],
       ['production queue schema', ['production has 48, this commit requires 49']],
       ['release profile', [`${STAGING.name} belongs to the staging app, not production`]],
-      [
-        'EUR qualification',
-        [
-          `activeVersionRef 1, profile expects ${STAGING.activeVersionRef}`,
-          `functionsSourceCommit ${'a'.repeat(40)}, profile expects ${STAGING.functionsSourceCommit}`,
-        ],
-      ],
     ],
   );
 });
 
-test('unknown profiles and EUR values web would refuse fail; an explicitly empty EUR value means EUR is off', () => {
-  // Right release, but incomplete: web's startup parser refuses it, so production web would not start.
-  const incomplete = checkPromotion({
-    ...input(),
-    eurQualification: JSON.stringify({
-      version: 'eur-qualification-v2',
-      activeVersionRef: PRODUCTION.activeVersionRef,
-      functionsSourceCommit: PRODUCTION.functionsSourceCommit,
-    }),
-  });
-  assert.deepEqual(
-    incomplete.checks.filter((check) => !check.ok).map((check) => check.details),
-    [['not a valid EUR qualification value (web would refuse to start)']],
-  );
-  assert.equal(incomplete.pins, undefined);
-  const unknown = checkPromotion({ ...input(), releaseProfile: 'no-such-profile', eurQualification: '{' });
+test('an unknown profile fails', () => {
+  const unknown = checkPromotion({ ...input(), releaseProfile: 'no-such-profile' });
   assert.deepEqual(
     unknown.checks.filter((check) => !check.ok).map((check) => check.label),
-    ['release profile', 'EUR qualification'],
-  );
-  const off = checkPromotion({ ...input(), eurQualification: '' });
-  assert.deepEqual(
-    off.checks.find((check) => check.label === 'EUR qualification'),
-    { label: 'EUR qualification', ok: true, details: ['empty: EUR is disabled'] },
+    ['release profile'],
   );
 });
 

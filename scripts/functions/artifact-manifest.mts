@@ -24,7 +24,6 @@ const requiredInputs: string[] = [
   'packages/database/migrations/20260929000300_authorization_generation.sql',
   'packages/database/migrations/20260929000400_accepted_quote.sql',
   'packages/domain/src/pricing/lean.ts',
-  'packages/shopify/src/primary-market.ts',
   'packages/shopify/src/shop-context.ts',
   'apps/web/src/server/quote-composition.ts',
   'scripts/functions/production-vectors.mts',

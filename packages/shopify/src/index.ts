@@ -14,7 +14,6 @@ export * from './orders/checkout-admission.js';
 export * from './orders/customer-artwork-recipient.js';
 export * from './orders/order-presentation.js';
 export * from './orders/read-order.js';
-export * from './primary-market.js';
 export * from './publication-admin.js';
 export * from './refresh.js';
 export * from './release-evidence.js';

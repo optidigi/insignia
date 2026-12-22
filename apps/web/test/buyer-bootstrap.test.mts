@@ -214,12 +214,8 @@ test('M8 buyer bootstrap reads the selected release without enabling buyer mode 
   assert.equal(denied.stats().allocated, 0);
 });
 
-test('a malformed EUR value or a missing release profile keeps the buyer services unavailable', async () => {
-  for (const change of [
-    { INSIGNIA_EUR_NL_QUALIFICATION: '{' },
-    { INSIGNIA_RELEASE_PROFILE: undefined },
-    { INSIGNIA_RELEASE_PROFILE: '' },
-  ]) {
+test('a missing release profile keeps the buyer services unavailable', async () => {
+  for (const change of [{ INSIGNIA_RELEASE_PROFILE: undefined }, { INSIGNIA_RELEASE_PROFILE: '' }]) {
     const { dependencies } = seam();
     dependencies.createServices = createProductionBuyerServices;
     assert.equal(await createBuyerBootstrap({ ...environment(), ...change }, dependencies), undefined);

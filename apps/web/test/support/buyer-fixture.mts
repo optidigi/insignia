@@ -162,8 +162,7 @@ export async function fixture(
     signAttempts = 0,
     signerFault: Error | null = null,
     catalogUnavailable = false,
-    available: boolean | (() => boolean | Promise<boolean>) = true,
-    qualified = true;
+    available: boolean | (() => boolean | Promise<boolean>) = true;
   const createGuest = () =>
     createArtworkGuestAuthority({
       core,
@@ -214,11 +213,6 @@ export async function fixture(
     });
     return {
       ...value,
-      leanContext: {
-        assertSupported: async () => {
-          if (!qualified) throw new Error('Lean context unqualified');
-        },
-      },
       shop: {
         getContext: async () => ({
           shopId,
@@ -422,9 +416,6 @@ export async function fixture(
     },
     advance: (ms: number) => {
       now = new Date(+now + ms);
-    },
-    qualification: (value: boolean) => {
-      qualified = value;
     },
     signings: () => signings,
     /** Signer calls, including refused ones; `signings` counts only signatures issued. */

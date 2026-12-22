@@ -502,16 +502,6 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
         },
       },
       currency: { exponent: (code: string) => currencyExponent(code) ?? null },
-      leanContext: {
-        assertSupported: async (target: {
-          country: string;
-          marketId: string;
-          currency: string;
-          shopCurrency: string;
-        }) => {
-          expect(target).toMatchObject({ country: 'US', marketId: '42', currency: 'USD', shopCurrency: 'USD' });
-        },
-      },
       // Release evidence remains synthetic in this persistence fixture, but readiness
       // crosses the real catalog credential boundary used during production acceptance.
       readiness: {

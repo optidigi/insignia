@@ -19,7 +19,7 @@ import { test } from 'node:test';
 import { buildPublicConfig, materialHash, publicKeyFingerprint, publicKeyFromSeed } from '@insignia/application';
 import { decodeLineCarrierV3, issueLineSetV3 } from '@insignia/cart-authorization';
 import { createContext } from 'astro/middleware';
-import { PRODUCTION, STAGING } from '../../../scripts/release/profile-fixture.mts';
+import { PRODUCTION } from '../../../scripts/release/profile-fixture.mts';
 import { onRequest } from '../src/middleware.ts';
 import { handleBuyerRequest } from '../src/server/buyer/http.ts';
 import { createProductionBuyerServices, type ProductionBuyerInputs } from '../src/server/buyer/production.ts';
@@ -164,7 +164,7 @@ const ACTIVE_ACQUISITIONS = 4;
 test('valid Lean acceptance reads provider facts once before its lock and rejects acceptance-time drift without a fact', async (t) => {
   for (const drift of [
     false,
-    true,
+    'currency',
     'price',
     'stock',
     'overflow',
@@ -195,18 +195,12 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       authorizationGeneration,
       authorizationEpoch,
     };
-    const country = eur ? 'NL' : 'US';
+    // A EUR store sells in any of its Markets that pays in EUR, a non-euro country included.
+    const country = eur ? 'CH' : 'US';
     const currency = eur ? 'EUR' : 'USD';
-    const marketId = '42';
-    const qualification = {
-      version: 'eur-qualification-v2',
-      activeVersionRef: PRODUCTION.activeVersionRef,
-      functionsSourceCommit: PRODUCTION.functionsSourceCommit,
-      countries: ['NL'],
-      qualifiedAt: new Date(+now - 60_000).toISOString(),
-      evidenceRef: 'synthetic-eur-checkout',
-    };
-    if (eur) input.env.INSIGNIA_EUR_NL_QUALIFICATION = JSON.stringify(qualification);
+    const marketId = eur ? '77' : '42';
+    // Infra may still set the retired EUR value for a rollback; nothing reads it.
+    if (eur) input.env.INSIGNIA_EUR_NL_QUALIFICATION = '{';
     const appId = required(input.env.INSIGNIA_SHOPIFY_APP_ID);
     const appKey = input.expectedFunctions.appKey;
     const publicKey = publicKeyFromSeed(signerSeed);
@@ -251,7 +245,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       facts = 0,
       subscriptionReads = 0,
       artifactCollectionStarted = false,
-      acceptancePrimaryReads = 0,
       refreshReadsInsideLock = 0,
       storedAcceptance: AcceptedQuoteResult | undefined,
       proposal: Awaited<ReturnType<MutableCore['buyers']['getProposal']>> = null;
@@ -425,24 +418,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       const query = text(record(JSON.parse(text(required(options).body))).query);
       assert.ok(query.trimStart().startsWith('query'));
       let data: unknown;
-      if (query.includes('LeanPrimaryMarket')) {
-        if (accepting) acceptancePrimaryReads++;
-        data = {
-          shop: { id: shopGid, currencyCode: currency },
-          primaryMarket: {
-            id: `gid://shopify/Market/${accepting && drift === true ? '43' : marketId}`,
-            status: 'ACTIVE',
-            conditions: {
-              regionsCondition: {
-                regions: {
-                  nodes: [{ __typename: 'MarketRegionCountry', code: country }],
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                },
-              },
-            },
-          },
-        };
-      } else if (query.includes('InsigniaShopContext'))
+      if (query.includes('InsigniaShopContext'))
         data = { shop: { id: shopGid, currencyCode: currency, ianaTimezone: 'UTC' } };
       else if (query.includes('InsigniaReadPublicConfig')) {
         assert.equal(artifactCollectionStarted, true, 'release observation must not wait for public-config HTTP');
@@ -527,7 +503,10 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
                   id: 'gid://shopify/ProductVariant/222',
                   product: { id: 'gid://shopify/Product/111' },
                   contextualPricing: {
-                    price: { amount: accepting && drift === 'price' ? '11.00' : '10.00', currencyCode: currency },
+                    price: {
+                      amount: accepting && drift === 'price' ? '11.00' : '10.00',
+                      currencyCode: accepting && drift === 'currency' ? 'CAD' : currency,
+                    },
                   },
                 },
           ],
@@ -570,22 +549,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       ],
     };
     if (eur) {
-      const unavailable = { name: 'BuyerRejectedError', code: 'UNSUPPORTED_MARKET' };
-      const configured = (change: NodeJS.ProcessEnv) =>
-        createProductionBuyerServices({ ...input, env: { ...input.env, ...change } });
-      await t.test('EUR is sold only under the release its qualification names', async () => {
-        // Off without a qualification; a qualification for another release is an outage, not a refusal.
-        await assert.rejects(
-          () => configured({ INSIGNIA_EUR_NL_QUALIFICATION: undefined }).propose(scope, desired),
-          unavailable,
-        );
-        await assert.rejects(
-          () => configured({ INSIGNIA_RELEASE_PROFILE: STAGING.name }).propose(scope, desired),
-          /EUR qualification unavailable/,
-        );
-        for (const raw of ['{', JSON.stringify({ ...qualification, expiresAt: qualification.qualifiedAt })])
-          assert.throws(() => configured({ INSIGNIA_EUR_NL_QUALIFICATION: raw }), /Invalid EUR/);
-      });
       const reviewed = await services.propose(scope, desired);
       assert.equal(reviewed.currency, 'EUR');
       assert.equal(reviewed.totalMinor, '1300');
@@ -593,7 +556,10 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         services.accept(scope, reviewed.proposalId, { hash: reviewed.hash, idempotencyKey });
       const accepted = await accept('eur');
       const carrier = decodeLineCarrierV3(required(accepted.buckets[0]).properties._insignia_line_v3);
-      assert.equal(carrier.header.currency, 'EUR');
+      assert.deepEqual(
+        [carrier.header.currency, carrier.header.country, carrier.header.marketId],
+        ['EUR', country, marketId],
+      );
       assert.equal(carrier.record.unitMinor, '1300');
       assert.equal(facts, 1);
       await t.test('a stored provisional set is replayed until its deadline, never after it', async () => {
@@ -676,8 +642,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
         assert.deepEqual(outcomes, ['success', 'success', 'failure', 'failure']);
         for (const ms of [1, 1]) {
           advance(ms);
-          await assert.rejects(() => accept('eur'), unavailable);
-          await assert.rejects(renew, unavailable);
+          await assert.rejects(() => accept('eur'), { code: 'UNSUPPORTED_MARKET' });
+          await assert.rejects(renew, { code: 'UNSUPPORTED_MARKET' });
         }
         assert.equal(facts, 1);
       });
@@ -869,8 +835,8 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     const result = await services.propose(scope, desired);
     assert.equal(result.totalMinor, '1300');
     const accept = () => services.accept(scope, result.proposalId, { hash: result.hash, idempotencyKey: 'accept' });
-    if (drift === true) {
-      await assert.rejects(accept, /Lean primary-Market context unavailable/);
+    if (drift === 'currency') {
+      await assert.rejects(accept, { code: 'UNSUPPORTED_MARKET' });
       assert.equal(facts, 0);
     } else if (drift === 'price') {
       await assert.rejects(accept, /REVIEW_REQUIRED/);
@@ -901,8 +867,6 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       const carrier = decodeLineCarrierV3(required(accepted.buckets[0]).properties._insignia_line_v3);
       assert.equal(BigInt(carrier.record.unitMinor) * BigInt(required(accepted.buckets[0]).quantity), 1300n);
     }
-    // The acceptance's single fresh pass re-reads the primary Market before its lock.
-    assert.ok(acceptancePrimaryReads >= 1);
     // One reused credential per request source (quote ports and stock) for proposal and acceptance;
     // failures before the acceptance stock read need one fewer. Previously ten per journey.
     if (drift === false) assert.equal(activeAcquisitions, ACTIVE_ACQUISITIONS);
@@ -1370,7 +1334,7 @@ test('production frozen-preview mode never fills an uncaptured revision from the
 
 // Exercise production composition through the same public proposal/acceptance boundary used by HTTP.
 // Only the external provider and durable repositories are synthetic; no quote ports are replaced.
-test('production buyer reads actual primary context before Lean pricing on propose, accept and renew', async () => {
+test('production buyer checks the price currency, not the Market, before Lean pricing on propose, accept and renew', async () => {
   for (const scenario of [
     'propose',
     'accept',
@@ -1379,10 +1343,10 @@ test('production buyer reads actual primary context before Lean pricing on propo
     'propose:other-market',
     'propose:other-country',
     'propose:currency',
-    'propose:provider-error',
-    'propose:reauthorized',
+    'accept:currency',
+    'renew:currency',
   ]) {
-    const [operation, contextCase = 'primary'] = scenario.split(':');
+    const [operation, contextCase] = scenario.split(':');
     const { input } = catalogFixture();
     const now = input.clock();
     const scope = { shopId: 'tenant', installationGeneration: '1', ownerHash: 'f'.repeat(64) };
@@ -1655,14 +1619,7 @@ test('production buyer reads actual primary context before Lean pricing on propo
     };
     if (contextCase === 'other-market') desired.marketId = request.marketId = '43';
     if (contextCase === 'other-country') desired.country = request.country = 'GB';
-    let reauthorized = false;
-    const getActive = input.core.tenants.getActiveAuthorizationScope;
-    input.core.tenants.getActiveAuthorizationScope = async (target) => {
-      const current = await getActive(target);
-      return current ? { ...current, authorizationEpoch: reauthorized ? 2 : 1 } : null;
-    };
-    let primaryReads = 0,
-      stockReads = 0;
+    let stockReads = 0;
     input.readVariantAvailability = async (target) => ({
       ...target,
       observedAt: input.clock().toISOString(),
@@ -1694,31 +1651,6 @@ test('production buyer reads actual primary context before Lean pricing on propo
           },
         });
       }
-      if (text(body.query).includes('LeanPrimaryMarket')) {
-        primaryReads++;
-        if (contextCase === 'provider-error') return new Response('{}', { status: 503 });
-        if (contextCase === 'reauthorized') reauthorized = true;
-        return new Response(
-          JSON.stringify({
-            data: {
-              shop: { id: 'gid://shopify/Shop/9', currencyCode: 'USD' },
-              primaryMarket: {
-                id: 'gid://shopify/Market/42',
-                status: 'ACTIVE',
-                conditions: {
-                  regionsCondition: {
-                    regions: {
-                      nodes: [{ __typename: 'MarketRegionCountry', code: 'US' }],
-                      pageInfo: { hasNextPage: false, endCursor: null },
-                    },
-                  },
-                },
-              },
-            },
-          }),
-          { headers: { 'x-shopify-api-version': '2026-10' } },
-        );
-      }
       catalogReads++;
       assert.deepEqual(body.variables, { ids: ['gid://shopify/ProductVariant/222'], country: desired.country });
       return new Response(
@@ -1746,16 +1678,8 @@ test('production buyer reads actual primary context before Lean pricing on propo
           ? () => services.accept(scope, 'proposal', { hash, idempotencyKey: 'accept' })
           : () => services.renew(scope, original.quoteId, { ...desired, idempotencyKey: 'renew' });
     const expected =
-      contextCase === 'primary'
-        ? /Lean prices require one final nonnegative/
-        : contextCase === 'provider-error'
-          ? /Primary Market unavailable: provider_unavailable/
-          : contextCase === 'reauthorized'
-            ? /Buyer Lean context authority changed/
-            : /Lean primary-Market context unavailable/;
+      contextCase === 'currency' ? { code: 'UNSUPPORTED_MARKET' } : /Lean prices require one final nonnegative/;
     await assert.rejects(act, expected, scenario);
-    // The primary-Market read overlaps the catalog read, so it also runs when the catalog currency later fails.
-    assert.equal(primaryReads, 1, scenario);
     assert.equal(subscriptionReads, 1, operation);
     assert.equal(catalogReads, 1, operation);
     assert.ok(stockReads <= (operation === 'propose' ? 1 : 0), operation);
@@ -1834,82 +1758,67 @@ test('production config reads real country-contextual base amounts and selected 
     );
 });
 
-test('storefront config rejects unsupported Markets and currencies before opening the Designer', async () => {
+test('storefront config opens in any Market and rejects unsupported currencies before opening the Designer', async () => {
   const { input } = catalogFixture();
   const catalogFetch = required(input.fetchImpl);
-  let priceCurrency = 'EUR';
+  const effective = input.core.acceptedQuotes.getEffective;
+  let price = { amount: '10.99', currencyCode: 'USD' };
+  let shopCurrency = 'USD';
+  input.core.acceptedQuotes.getEffective = async (...args) => {
+    const revision = required(await effective(...args));
+    return { ...revision, config: { ...revision.config, shopCurrency } };
+  };
   input.core.transactions.run = async (work) => work(fixtureTransaction);
   input.core.preferences.readWording = async () => ({
     wordingVersion: '0',
     overlays: { en: { locale: 'en', messages: {} } },
   });
   input.fetchImpl = async (url, options) => {
-    const query = text(record(JSON.parse(text(required(options).body))).query);
-    if (query.includes('InsigniaVariantContext')) {
-      return Response.json({
-        data: {
-          nodes: [
-            {
-              __typename: 'ProductVariant',
-              id: 'gid://shopify/ProductVariant/222',
-              product: { id: 'gid://shopify/Product/111' },
-              contextualPricing: { price: { amount: '10.99', currencyCode: priceCurrency } },
-            },
-          ],
-        },
-      });
-    }
-    if (!query.includes('LeanPrimaryMarket')) return catalogFetch(url, options);
-    return Response.json(
-      {
-        data: {
-          shop: { id: 'gid://shopify/Shop/9', currencyCode: 'USD' },
-          primaryMarket: {
-            id: 'gid://shopify/Market/42',
-            status: 'ACTIVE',
-            conditions: {
-              regionsCondition: {
-                regions: {
-                  nodes: [{ __typename: 'MarketRegionCountry', code: 'US' }],
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                },
-              },
-            },
+    const { query, variables } = record(JSON.parse(text(required(options).body)));
+    if (!text(query).includes('InsigniaVariantContext')) return catalogFetch(url, options);
+    assert.equal(record(variables).country, 'CA', 'the price is read for the buyer’s own country');
+    return Response.json({
+      data: {
+        nodes: [
+          {
+            __typename: 'ProductVariant',
+            id: 'gid://shopify/ProductVariant/222',
+            product: { id: 'gid://shopify/Product/111' },
+            contextualPricing: { price },
           },
-        },
+        ],
       },
-      { headers: { 'x-shopify-api-version': '2026-10' } },
-    );
+    });
   };
   const services = createProductionBuyerServices(input);
-  const logged: Array<{ refusalReason?: string; storefrontMarketId?: string; primaryMarketId?: string }> = [];
-  const read = (marketId: string) =>
+  const logged: Array<{ refusalReason?: string; storefrontMarketId?: string }> = [];
+  const read = () =>
     handleBuyerRequest(
-      new Request(signed({ country: 'US', marketId })),
+      new Request(signed({ country: 'CA', marketId: '43' })),
       services,
       'config',
       (value) => logged.push(value),
       () => {},
     );
-  for (const marketId of ['43', '42']) {
-    const response = await read(marketId);
-    assert.equal(response.status, 422, `Market ${marketId}`);
+  // Another precision than the store's (JPY, KWD) is a refusal too, not an unreadable price.
+  for (const [store, amount, currencyCode, refusalReason] of [
+    ['USD', '10.99', 'EUR', 'CURRENCY_MISMATCH'],
+    ['USD', '1500.0', 'JPY', 'CURRENCY_MISMATCH'],
+    ['USD', '1.125', 'KWD', 'CURRENCY_MISMATCH'],
+    ['GBP', '10.99', 'GBP', 'CURRENCY_UNSUPPORTED'],
+  ] as const) {
+    shopCurrency = store;
+    price = { amount, currencyCode };
+    const response = await read();
+    assert.equal(response.status, 422, currencyCode);
     assert.equal((await response.json()).code, 'UNSUPPORTED_MARKET');
+    // The log says which check refused and in which Market; the response says neither.
+    const entry = required(logged.pop());
+    assert.deepEqual([entry.refusalReason, entry.storefrontMarketId], [refusalReason, '43']);
   }
-  // The log says which check refused and which two Market IDs were compared; the response says neither.
-  assert.deepEqual(
-    logged.map(({ refusalReason, storefrontMarketId, primaryMarketId }) => ({
-      refusalReason,
-      storefrontMarketId,
-      primaryMarketId,
-    })),
-    [
-      { refusalReason: 'MARKET_NOT_PRIMARY', storefrontMarketId: '43', primaryMarketId: '42' },
-      { refusalReason: 'CURRENCY_MISMATCH', storefrontMarketId: '42', primaryMarketId: undefined },
-    ],
-  );
-  priceCurrency = 'USD';
-  assert.equal((await read('42')).status, 200, 'a rejected context is not kept in the config cache');
+  shopCurrency = 'USD';
+  price = { amount: '10.99', currencyCode: 'USD' };
+  assert.equal((await read()).status, 200, 'a rejected context is not kept in the config cache');
 });
 
 test('selection configuration does not wait for signing or release authority; purchase readiness remains separate', async () => {
@@ -2320,7 +2229,7 @@ for (const scenario of ['sold out', 'outside the Market', 'sold out with a slow 
   });
 }
 
-test('an unsupported country keeps its explanation when the Market denies a mixed selection (5.1.2)', async () => {
+test('an unsupported currency keeps its explanation when the Market denies a mixed selection (5.1.2)', async () => {
   const { input, scope, desired } = marketProposalFixture({ variantIds: ['222', '333'] });
   const now = input.clock();
   input.entitlementPolicy = {
@@ -2362,27 +2271,6 @@ test('an unsupported country keeps its explanation when the Market denies a mixe
       return Response.json({
         data: { shop: { id: 'gid://shopify/Shop/9', currencyCode: 'USD', ianaTimezone: 'UTC' } },
       });
-    if (query.includes('LeanPrimaryMarket'))
-      return Response.json(
-        {
-          data: {
-            shop: { id: 'gid://shopify/Shop/9', currencyCode: 'USD' },
-            primaryMarket: {
-              id: 'gid://shopify/Market/42',
-              status: 'ACTIVE',
-              conditions: {
-                regionsCondition: {
-                  regions: {
-                    nodes: [{ __typename: 'MarketRegionCountry', code: 'US' }],
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                  },
-                },
-              },
-            },
-          },
-        },
-        { headers: { 'x-shopify-api-version': '2026-10' } },
-      );
     if (query.includes('contextualPricing'))
       return Response.json({
         data: {
@@ -2390,13 +2278,13 @@ test('an unsupported country keeps its explanation when the Market denies a mixe
             __typename: 'ProductVariant',
             id: `gid://shopify/ProductVariant/${id}`,
             product: { id: 'gid://shopify/Product/111' },
-            contextualPricing: { price: { amount: '10.00', currencyCode: 'USD' } },
+            contextualPricing: { price: { amount: '10.00', currencyCode: 'EUR' } },
           })),
         },
       });
     return stockOnly(url, init);
   };
-  // The buyer's country (NL) is outside the primary Market, and Shopify rules out one selected variant there.
+  // The buyer (NL) pays in EUR at a USD store, and Shopify rules out one selected variant there.
   input.readMarketAvailability = async (target) => ({
     ...target,
     observedAt: input.clock().toISOString(),

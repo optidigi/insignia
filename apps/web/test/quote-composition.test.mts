@@ -65,6 +65,10 @@ test('production quote composition rejects unsupported prices and signs complete
   let subscriptionReads = 0;
   let artworkReads = 0;
   let signatures = 0;
+  // Shopify's contextual price per buyer country.
+  let prices: Record<string, { amount: string; currencyCode: string }> = {
+    US: { amount: '0.00', currencyCode: 'USD' },
+  };
   const core = coreFixture({
     tenants: {
       getActiveAuthorizationScope: async () => ({
@@ -146,7 +150,7 @@ test('production quote composition rejects unsupported prices and signs complete
     catalogTransport: {
       execute: async (request) => {
         catalogReads++;
-        assert.deepEqual(request.variables, { ids: [`gid://shopify/ProductVariant/${variantId}`], country: 'US' });
+        assert.deepEqual(request.variables.ids, [`gid://shopify/ProductVariant/${variantId}`]);
         return {
           status: 200,
           body: {
@@ -156,7 +160,7 @@ test('production quote composition rejects unsupported prices and signs complete
                   __typename: 'ProductVariant',
                   id: `gid://shopify/ProductVariant/${variantId}`,
                   product: { id: `gid://shopify/Product/${productId}` },
-                  contextualPricing: { price: { amount: '0.00', currencyCode: 'USD' } },
+                  contextualPricing: { price: required(prices[request.variables.country]) },
                 },
               ],
             },
@@ -209,10 +213,6 @@ test('production quote composition rejects unsupported prices and signs complete
     groups: [{ group, sellingPlanId: null }],
     capacity: { ordinaryLineCount: 0, inputBytes: 1000 },
   };
-  await assert.rejects(acceptQuote(request, ports), /Lean primary-Market and currency qualification unavailable/);
-  assert.equal(signatures, 0);
-  // Synthetic qualification isolates the separate advanced-price exclusion boundary.
-  ports.leanContext = { assertSupported: async () => {} };
   await assert.rejects(acceptQuote(request, ports), /Lean prices require/);
   assert.equal(signatures, 0);
   // The only supported issuance shape is one nonnegative final unit surcharge.
@@ -292,6 +292,33 @@ test('production quote composition rejects unsupported prices and signs complete
   // One fresh provider pass before the signing fence, plus the stored artwork re-check at signing (#390);
   // completed replay reads nothing.
   assert.deepEqual([contextReads, catalogReads, subscriptionReads, artworkReads, signatures], [1, 1, 1, 2, 1]);
+
+  // The country and Market are the request's claim. Both are signed with the price read for that country, so a claim
+  // that is not the live cart's yields a header both Functions refuse ("wrong country" and "wrong market" in
+  // crates/cart-validation; context_expiry_variant_policy_and_marker_changes_are_enforced in crates/cart-transform).
+  prices = { US: { amount: '20.00', currencyCode: 'USD' }, CA: { amount: '5.00', currencyCode: 'USD' } };
+  for (const [country, marketId, unitMinor] of [
+    ['CA', '43', '501'],
+    ['CA', '42', '501'],
+    ['US', '43', '2001'],
+  ] as const) {
+    saved = null;
+    const claimed = await acceptQuote({ ...request, country, marketId }, ports);
+    const { header, records } = verifyLineSetV3(
+      claimed.authorization.members.map((item) => item.carrier),
+      raw,
+    );
+    assert.deepEqual([header.country, header.marketId, header.currency], [country, marketId, 'USD']);
+    assert.equal(required(records[0]).unitMinor, unitMinor);
+  }
+  // A country whose price comes back in another currency than the store's is never signed.
+  signatures = 0;
+  saved = null;
+  prices = { CA: { amount: '5.00', currencyCode: 'CAD' } };
+  await assert.rejects(acceptQuote({ ...request, country: 'CA', marketId: '43' }, ports), {
+    code: 'UNSUPPORTED_MARKET',
+  });
+  assert.equal(signatures, 0);
 });
 
 test('default artwork composition binds verified guest authority and denies unscoped or other-session UUID use', async () => {

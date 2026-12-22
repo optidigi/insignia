@@ -3,7 +3,6 @@ import { createActiveSubscriptionClient, createPartnerGraphqlTransport } from '.
 import { ShopifyAdminUnavailableError } from '../src/admin-deadline.js';
 import { CatalogReadError, createCatalogReader, createCatalogTransport } from '../src/catalog.js';
 import { resolveVariantContext } from '../src/contextual-pricing.js';
-import { readPrimaryMarketContext } from '../src/primary-market.js';
 import { readShopContext } from '../src/shop-context.js';
 import { readVariantAvailability } from '../src/storefront/variant-availability.js';
 
@@ -35,11 +34,6 @@ const transient = { 429: status(429), 500: status(500), 503: status(503), networ
 const permanent = { 401: status(401), 403: status(403), 404: status(404) };
 
 const readers = {
-  'primary Market': (fetchImpl: typeof fetch) =>
-    readPrimaryMarketContext(
-      { shopId: 'tenant-1', installationGeneration: '7', shopifyShopId: '105501393179' },
-      { credentials, fetchImpl, now },
-    ),
   'shop context': (fetchImpl: typeof fetch) =>
     readShopContext(
       { shopId: 'tenant-1', installationGeneration: '7', shopifyShopId: '105501393179' },
@@ -124,13 +118,6 @@ describe('catalog availability read', () => {
     const error = await failure(read(fetchImpl));
     expect(error).toBeInstanceOf(CatalogReadError);
     expect({ transient: error.transient, kind: (error as CatalogReadError).kind }).toEqual({ transient: false, kind });
-  });
-});
-
-describe('primary Market read', () => {
-  it('a retired or substituted API version is not transient', async () => {
-    const response = async () => new Response('{}', { status: 200, headers: { 'x-shopify-api-version': '2025-01' } });
-    expect((await failure(readers['primary Market'](response))).transient).toBe(false);
   });
 });
 
