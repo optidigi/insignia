@@ -17,6 +17,7 @@ import {
 } from '../buyer';
 import { readBuyerSession, sharedBuyerStorage } from '../buyer-session';
 import { type CartSnapshot, createAjaxCartAdapter } from '../cart';
+import { labelledBuckets } from '../cart-label';
 import { createSelectedDesignCustody } from './design-custody';
 import { createDraftAutosave } from './draft-autosave';
 import { desiredGroupKey } from './group-key';
@@ -62,6 +63,8 @@ export function createLiveDesignerPorts(input: {
   marketId: string;
   locale: string;
   storeName: string;
+  /** What the store's language calls a customized cart line; starts the line's readable label. */
+  lineLabel?: string;
   fetchImpl?: typeof fetch;
   /**
    * This tab's cart journal and cart-line draft hints. The session capability, draft quantity bases and the
@@ -183,6 +186,10 @@ export function createLiveDesignerPorts(input: {
       labels: 'labels' in restore ? (restore.labels ?? {}) : {},
     };
   }
+  /** Per product, the placement names behind the groups last sent to the server. */
+  const placements = new Map<string, BuyerConfig['placements']>();
+  const withLabels = (accepted: AcceptedCart, proposal: QuoteProposal | undefined) =>
+    labelledBuckets(accepted.buckets, proposal, placements, input.lineLabel ?? 'Customized');
   async function refreshGroups(groups: DesiredGroup[], signal?: AbortSignal) {
     const labels = new Map<string, string>();
     const configs = new Map<string, Promise<BuyerConfig>>([[source.productId, Promise.resolve(source)]]);
@@ -222,6 +229,7 @@ export function createLiveDesignerPorts(input: {
             configRevisionId: config.revisionId,
             revisionContentHash: config.contentHash,
           };
+          placements.set(candidate.productId, config.placements);
           const title = config.title ?? config.selectedSetup?.product.title;
           if (title) labels.set(candidate.productId, title);
         }),
@@ -642,7 +650,7 @@ export function createLiveDesignerPorts(input: {
         request.signal.throwIfAborted();
         request.onMutating?.();
         // Cancelling or unmounting ends waits for a throttled cart read, never a cart write in flight.
-        const applied = await cart.apply(accepted.buckets, {
+        const applied = await cart.apply(withLabels(accepted, review?.proposal), {
           expectedFingerprint: review?.baseline.fingerprint ?? '',
           signal: request.signal,
         });
@@ -843,7 +851,7 @@ export function createLiveDesignerPorts(input: {
       });
     }
     const buckets = reviewed.accepted?.buckets ?? [];
-    const result = await cart.apply(buckets, {
+    const result = await cart.apply(reviewed.accepted ? withLabels(reviewed.accepted, reviewed.proposal) : [], {
       expectedFingerprint: reviewed.baseline.fingerprint,
       repair: buckets.length === 0,
       removal: true,

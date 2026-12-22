@@ -74,8 +74,10 @@ function cartLine(target: Target, id: string, quantity: number, unitMinor: bigin
       },
     },
   };
-  if (target === 'transform') line.cost.amountPerQuantity.amount = money(GARMENT_MINOR);
-  else line.cost.subtotalAmount = { amount: money(unitMinor * BigInt(quantity)), currencyCode: 'EUR' };
+  if (target === 'transform') {
+    line.label = null; // Last, as in the query: the order of an object's fields changes what reading them costs.
+    line.cost.amountPerQuantity.amount = money(GARMENT_MINOR);
+  } else line.cost.subtotalAmount = { amount: money(unitMinor * BigInt(quantity)), currencyCode: 'EUR' };
   return line;
 }
 
@@ -110,8 +112,8 @@ function input(
  * `count` signed lines (one set, same real variant, unit 30.33 except the valid fixture) at `quantity`,
  * then `ordinary` unmanaged lines. `extraSet` adds one more customized line from a second set
  * (the 33-line over-cap case). `country` signs base prices for a set issued in DE and lets a buyer in that country check out.
- * `managed` is the heaviest real cart: UUID line IDs, ordinary lines of products published with Insignia too, and the
- * two keys of a rotation. A store normally has one key; after a rotation the outgoing one stays for its last three days.
+ * `managed` is the heaviest real cart: UUID line IDs, the longest label Transform copies on every signed line, ordinary
+ * lines of products published with Insignia too, and the two keys of a rotation. A store normally has one key; after a rotation the outgoing one stays for its last three days.
  */
 export async function generatedFixture(
   target: Target,
@@ -148,6 +150,8 @@ export async function generatedFixture(
       carrier,
     ),
   );
+  if (options.managed && target === 'transform')
+    for (const line of lines) line.label = { value: `Customized: ${'x'.repeat(120 - 'Customized: '.length)}` };
   if (options.extraSet) {
     const other = await issueSet([{ index: 0, variantId: FIXTURE_VARIANT, unitMinor: '3033' }], '4');
     lines.push(cartLine(target, String(count), quantity, 3033n, other.carriers[0] ?? ''));

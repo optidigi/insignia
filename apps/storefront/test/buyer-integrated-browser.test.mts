@@ -216,7 +216,8 @@ test(
     );
     assert.ok(items.slice(1).every((item) => item.variant_id === '222'));
     // Each customized line carries its own v3 authorization; no v2 carrier or cart attribute is written.
-    assert.deepEqual(Object.keys(required(items[1]).properties), ['_insignia_line_v3']);
+    assert.deepEqual(Object.keys(required(items[1]).properties), ['_insignia_line_v3', '_customized_label']);
+    assert.equal(required(items[1]).properties._customized_label, 'Customized: Front');
     assert.ok(text(required(items[1]).properties._insignia_line_v3).length >= 259);
     assert.deepEqual(state.attributes, {});
     assert.equal(f.signings(), 1);

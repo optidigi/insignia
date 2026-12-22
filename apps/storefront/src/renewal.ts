@@ -1,6 +1,7 @@
 import { type AcceptedCart, advisoryFingerprint, cartJournal, createBuyerApi, type DesiredGroup } from './buyer.ts';
 import type { BuyerSessionStorage } from './buyer-session.ts';
 import { createAjaxCartAdapter } from './cart.ts';
+import { withLabel } from './cart-label.ts';
 import { LINE, PREFIX_CHARS } from './cart-line.ts';
 
 /** Signed record index of a v3 line carrier: the first tail byte after the shared prefix
@@ -104,7 +105,12 @@ export async function renewCartPrices(input: RenewalInput): Promise<boolean> {
     parts.set(index, { line, bucket });
     buckets.push(bucket);
   }
-  const applied = await cart.apply(buckets, { expectedFingerprint: baseline.fingerprint });
+  // The design is the same, so each line keeps its readable label.
+  const labelled = [...parts.values()].map(({ line, bucket }) => ({
+    ...bucket,
+    properties: withLabel(bucket.properties, baseline.shown.get(line.key)?.label),
+  }));
+  const applied = await cart.apply(labelled, { expectedFingerprint: baseline.fingerprint });
   // late_effects_possible only repeats that an earlier unknown write was retired by explicit repair.
   if (applied.status !== 'applied' || !applied.cart) return false;
   await api

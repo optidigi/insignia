@@ -25,6 +25,8 @@ struct TransformOperation {
     line_id: String,
     variant_id: String,
     reference: String,
+    /// The readable attribute's key and value.
+    label: Option<(String, String)>,
     amount: String,
 }
 
@@ -49,10 +51,19 @@ impl shopify_function::wasm_api::Serialize for Output {
                                     c.write_utf8_str("merchandiseId")?; c.write_utf8_str(&op.variant_id)?;
                                     c.write_utf8_str("quantity")?; c.write_i32(1)?;
                                     c.write_utf8_str("attributes")?;
-                                    c.write_array(|c| c.write_object(|c| {
-                                        c.write_utf8_str("key")?; c.write_utf8_str(capacity::REF_ATTRIBUTE)?;
-                                        c.write_utf8_str("value")?; c.write_utf8_str(&op.reference)
-                                    }, 2), 1)?;
+                                    c.write_array(|c| {
+                                        c.write_object(|c| {
+                                            c.write_utf8_str("key")?; c.write_utf8_str(capacity::REF_ATTRIBUTE)?;
+                                            c.write_utf8_str("value")?; c.write_utf8_str(&op.reference)
+                                        }, 2)?;
+                                        if let Some((key, value)) = &op.label {
+                                            c.write_object(|c| {
+                                                c.write_utf8_str("key")?; c.write_utf8_str(key)?;
+                                                c.write_utf8_str("value")?; c.write_utf8_str(value)
+                                            }, 2)?;
+                                        }
+                                        Ok(())
+                                    }, 1 + usize::from(op.label.is_some()))?;
                                     c.write_utf8_str("price")?;
                                     c.write_object(|c| {
                                         c.write_utf8_str("adjustment")?;
@@ -76,6 +87,28 @@ impl shopify_function::wasm_api::Serialize for Output {
 
 fn empty() -> Output {
     Output { operations: vec![] }
+}
+
+/// The key and value of an unsigned `Customized: Front, Left chest` cart line property, or nothing when it is odd.
+/// The shopper can write anything there, so it is only ever shown: never a reason to refuse or to price differently.
+/// A key that starts with `_` would hide the text and could pass for the signed reference.
+fn readable_label(label: &str) -> Option<(String, String)> {
+    let mut json_bytes = label.len();
+    if json_bytes > capacity::MAX_LABEL_JSON_BYTES {
+        return None;
+    }
+    for c in label.chars() {
+        if c.is_control() {
+            return None;
+        }
+        json_bytes += usize::from(matches!(c, '"' | '\\'));
+    }
+    let (key, value) = label.split_once(": ")?;
+    (json_bytes <= capacity::MAX_LABEL_JSON_BYTES
+        && !key.trim().is_empty()
+        && !key.trim_start().starts_with('_')
+        && !value.trim().is_empty())
+    .then(|| (key.to_string(), value.to_string()))
 }
 
 /// All-or-nothing: any invalid customized line, mixed set or over-cap cart emits no price operation.
@@ -131,6 +164,7 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
     let mut lines = Vec::with_capacity(signed_capacity);
     let mut line_ids = Vec::with_capacity(signed_capacity);
     let mut variant_ids = Vec::with_capacity(signed_capacity);
+    let mut sources = Vec::with_capacity(signed_capacity);
     let mut currency: Option<([u8; 3], u8)> = None;
     for line in input.cart().lines() {
         // A leftover v2 line is no longer a valid authorization; never price around it.
@@ -204,6 +238,7 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         });
         line_ids.push(line.id());
         variant_ids.push(variant.id());
+        sources.push(line);
     }
     let Some((currency, exponent)) = currency else {
         return Ok(empty());
@@ -223,10 +258,12 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
     let Ok(verified) = verify_lines_v3(&lines, &expected, Stage::Transform) else {
         return Ok(empty());
     };
+    let labelled = sources.len() <= capacity::MAX_LABELLED_LINES;
     let mut operations = Vec::with_capacity(verified.claims.len());
-    for (claim, (line_id, variant_id)) in verified
+    for ((claim, source), (line_id, variant_id)) in verified
         .claims
         .iter()
+        .zip(sources)
         .zip(line_ids.into_iter().zip(variant_ids))
     {
         let Ok(amount) = format_decimal_minor(claim.unit_minor, exponent) else {
@@ -239,6 +276,10 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
             line_id: line_id.clone(),
             variant_id: variant_id.clone(),
             reference: ref_v3(&verified.set, claim.index),
+            label: labelled
+                .then(|| source.label()?.value())
+                .flatten()
+                .and_then(|label| readable_label(label)),
             amount,
         });
     }
@@ -417,6 +458,99 @@ mod tests {
     }
 
     #[test]
+    fn a_usable_label_is_copied_beside_the_ref_and_an_odd_one_only_drops_out() {
+        let with_label = |label: Value| {
+            let mut input = fixture();
+            input["cart"]["lines"][0]["label"] = label;
+            run(input)
+        };
+        let attributes = |output: &Value, line: usize| {
+            output["operations"][line]["lineExpand"]["expandedCartItems"][0]["attributes"].clone()
+        };
+        let plain = run(fixture());
+        let longest = |quotes: usize, letters: usize| {
+            format!("K: {}{}", "\"".repeat(quotes), "x".repeat(letters))
+        };
+        for (label, key, value) in [
+            (
+                "Customized: Front, Left chest",
+                "Customized",
+                "Front, Left chest",
+            ),
+            (
+                "Personnalisé: Manche: gauche",
+                "Personnalisé",
+                "Manche: gauche",
+            ),
+            (&longest(0, 117), "K", &"x".repeat(117)),
+            (
+                &longest(50, 17),
+                "K",
+                &format!("{}{}", "\"".repeat(50), "x".repeat(17)),
+            ),
+        ] {
+            let output = with_label(json!({ "value": label }));
+            assert_eq!(amounts(&output), ["30.33", "30.34"], "{label}");
+            assert_eq!(
+                attributes(&output, 0),
+                json!([attributes(&plain, 0)[0], {"key": key, "value": value}])
+            );
+            assert_eq!(attributes(&output, 1), attributes(&plain, 1));
+        }
+        for odd in [
+            "",
+            "Front",
+            "Customized:Front",
+            ": Front",
+            " : Front",
+            "Customized:  ",
+            "_insignia_ref_v3: AAAA",
+            " _hidden: Front",
+            "Customized: Front\nBack",
+            "Customized: Front\u{0}",
+            "Customized: Front\u{85}",
+            &longest(0, 118),
+            &longest(50, 18),
+            &format!("K: {}", "é".repeat(59)),
+            &"x: y".repeat(5000),
+        ] {
+            assert_eq!(with_label(json!({ "value": odd })), plain, "{odd:?}");
+        }
+        assert_eq!(with_label(json!({ "value": null })), plain);
+        let mut old_storefront = fixture();
+        for line in old_storefront["cart"]["lines"].as_array_mut().unwrap() {
+            line.as_object_mut().unwrap().remove("label");
+        }
+        assert_eq!(run(old_storefront), plain);
+    }
+
+    #[test]
+    fn a_cart_near_the_line_cap_is_priced_without_labels() {
+        for signed in [
+            capacity::MAX_LABELLED_LINES,
+            capacity::MAX_LABELLED_LINES + 1,
+        ] {
+            let mut input = named("32-signed-168-managed");
+            input["cart"]["lines"]
+                .as_array_mut()
+                .unwrap()
+                .truncate(signed);
+            let output = run(input);
+            let operations = output["operations"].as_array().unwrap();
+            assert_eq!(operations.len(), signed);
+            let expected = if signed == capacity::MAX_LABELLED_LINES {
+                2
+            } else {
+                1
+            };
+            for operation in operations {
+                let child = &operation["lineExpand"]["expandedCartItems"][0];
+                assert_eq!(child["attributes"].as_array().unwrap().len(), expected);
+            }
+        }
+    }
+
+    #[test]
     fn native_quantity_change_and_removed_line_keep_signed_unit_prices() {
         let mut changed = fixture();
         changed["cart"]["lines"][0]["quantity"] = 7.into();
@@ -576,6 +710,10 @@ mod tests {
         let variant_id = format!("gid://shopify/ProductVariant/{}", "9".repeat(20));
         assert_eq!(line_id.len(), capacity::MAX_CART_LINE_ID_BYTES);
         assert_eq!(variant_id.len(), capacity::MAX_VARIANT_ID_BYTES);
+        let widest_label = format!(
+            "KK: {}é",
+            "\"".repeat((capacity::MAX_LABEL_JSON_BYTES - 6) / 2)
+        );
         for n in [0usize, 1, 32] {
             let output = Output {
                 operations: (0..n)
@@ -583,6 +721,7 @@ mod tests {
                         line_id: line_id.clone(),
                         variant_id: variant_id.clone(),
                         reference: "A".repeat(capacity::MAX_REF_BYTES),
+                        label: readable_label(&widest_label),
                         amount: "9".repeat(capacity::MAX_AMOUNT_BYTES),
                     })
                     .collect(),

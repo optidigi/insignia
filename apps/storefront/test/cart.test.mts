@@ -1491,6 +1491,68 @@ test('when the in-place replacement is refused too, every swapped line gets its 
   assert.equal(journal.flag, false);
 });
 
+const LABEL = '_customized_label';
+const withLabel = <T extends { properties: Record<string, unknown> }>(line: T, label: string) => ({
+  ...line,
+  properties: { ...line.properties, [LABEL]: label },
+});
+const labelsOf = (items: AjaxItem[]) => items.map((item) => item.properties[LABEL]);
+
+test('a readable label is written beside the carrier and never compared, reported or part of the cart fingerprint', async () => {
+  const remote = provider([ordinary]);
+  // Another app, or Shopify itself, changes the text while the line lands.
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    const answer = await remote.fetchImpl(input, init);
+    for (const item of remote.items)
+      if (item.properties[LABEL]) item.properties = { ...item.properties, [LABEL]: 'Changed: text' };
+    return answer;
+  };
+  const cart = createAjaxCartAdapter({ root: '/', fetchImpl });
+  const before = await cart.read();
+  const result = await cart.apply([withLabel(required(desired[0]), 'Customized: Front')], {
+    expectedFingerprint: before.fingerprint,
+  });
+  assert.equal(result.status, 'applied');
+  assert.deepEqual(
+    required(remote.requests.find((r) => r.url.endsWith('cart/add.js'))).body?.items?.map((item) => item.properties),
+    [{ [LINE]: carrier, [LABEL]: 'Customized: Front' }],
+  );
+  const line = required(required(result.cart).customized[0]);
+  assert.deepEqual(line.properties, { [LINE]: carrier }, 'the server and every comparison get the signed line only');
+  assert.equal(required(result.cart).shown.get(line.key)?.label, 'Changed: text');
+  const fingerprint = (await cart.read()).fingerprint;
+  for (const odd of [undefined, null, 7, 'x'.repeat(5000)]) {
+    for (const item of remote.items) if (item.properties[LINE]) Object.assign(item.properties, { [LABEL]: odd });
+    const read = await cart.read();
+    assert.equal(read.fingerprint, fingerprint, String(odd).slice(0, 10));
+    assert.equal(read.shown.get(line.key)?.label, undefined);
+  }
+});
+
+test('a label on a line without a carrier leaves it an ordinary line', async () => {
+  const cart = createAjaxCartAdapter({
+    root: '/',
+    fetchImpl: provider([withLabel(ordinary, 'Customized: Front')]).fetchImpl,
+  });
+  const read = await cart.read();
+  assert.deepEqual([read.customized.length, read.ordinary.length], [0, 1]);
+});
+
+test('lines replaced in place get the new label, and the old one back with their old carrier', async () => {
+  for (const [stock, labels] of [
+    [5, ['New: 42', 'New: 43']],
+    [3, ['Old: 42', undefined]],
+  ] as const) {
+    const remote = stocked([ordinary, withLabel(line42, 'Old: 42'), line43], { '42': 8, '43': stock });
+    const cart = createAjaxCartAdapter({ root: '/', fetchImpl: remote.fetchImpl, journal: memoryJournal() });
+    const before = await cart.read();
+    const next = setB(3, 4).map((bucket) => withLabel(bucket, `New: ${bucket.variantId}`));
+    const result = await cart.apply(next, { expectedFingerprint: before.fingerprint });
+    assert.equal(result.status, stock === 5 ? 'applied' : 'review_required');
+    assert.deepEqual(labelsOf(remote.items), [undefined, ...labels]);
+  }
+});
+
 test('compensation never removes a swapped line it could not give its old carrier back (B3)', async () => {
   const journal = memoryJournal();
   let changes = 0;

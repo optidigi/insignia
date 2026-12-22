@@ -8,6 +8,12 @@ pub const MAX_VARIANT_ID_BYTES: usize = 49;
 /// Transform child attribute: `_insignia_ref_v3` = base64url(set UUID || line index).
 pub const REF_ATTRIBUTE: &str = "_insignia_ref_v3";
 pub const MAX_REF_BYTES: usize = crate::REF_V3_CHARS;
+/// Longest unsigned label (`Customized: Front`) that Transform copies, as UTF-8 inside a JSON string. 32 of them still
+/// fit `MAX_OUTPUT_BYTES`, and it is far below Shopify's 255 characters for an attribute value.
+pub const MAX_LABEL_JSON_BYTES: usize = 120;
+/// Most customized lines that still get a label. Reading and writing one costs up to 10,000 instructions, and only a
+/// cart near `MAX_BUCKETS` comes close to Shopify's limit of 11 million.
+pub const MAX_LABELLED_LINES: usize = 24;
 pub const MAX_AMOUNT_BYTES: usize = 21;
 pub const MAX_OUTPUT_BYTES: usize = 16_000;
 
@@ -33,7 +39,8 @@ pub fn cart_line_id_ok(value: &str) -> bool {
 
 // The custom serializer's compact JSON is 17 bytes for an empty operations array,
 // 200 fixed bytes per lineExpand operation (with the 16-byte `_insignia_ref_v3` key),
-// one separator per additional operation, and the four unescaped ASCII values. The
+// 22 for a label attribute (its `: ` is not written), one separator per additional
+// operation, and the four unescaped ASCII values. The
 // Transform crate checks this against the real serializer, and production-vectors
 // checks it for every runner row.
 pub fn output_upper_bound(buckets: usize) -> Option<usize> {
@@ -41,6 +48,7 @@ pub fn output_upper_bound(buckets: usize) -> Option<usize> {
         .checked_add(MAX_CART_LINE_ID_BYTES)?
         .checked_add(MAX_VARIANT_ID_BYTES)?
         .checked_add(MAX_REF_BYTES)?
+        .checked_add(22 - 2 + MAX_LABEL_JSON_BYTES)?
         .checked_add(MAX_AMOUNT_BYTES)?;
     17usize
         .checked_add(buckets.checked_mul(per_operation)?)?
@@ -72,7 +80,7 @@ mod tests {
     }
     #[test]
     fn exact_output_bound_has_headroom() {
-        assert_eq!(output_upper_bound(32), Some(11_312));
+        assert_eq!(output_upper_bound(32), Some(15_792));
         assert!(output_upper_bound(32).unwrap() <= MAX_OUTPUT_BYTES);
         assert!(output_upper_bound(64).unwrap() > MAX_OUTPUT_BYTES);
     }

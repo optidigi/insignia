@@ -188,6 +188,27 @@ test('an expired set renews per quote and keeps current cart quantities and remo
   assert.deepEqual(events, ['insignia-cart-updated']);
 });
 
+test('a renewed line keeps its readable label, and one it cannot use never stops the renewal', async () => {
+  const LABEL = '_customized_label';
+  const line = (index: number, label: string | null) => ({
+    key: `custom-${index}`,
+    variant_id: Number(records[index]?.variantId),
+    quantity: 1,
+    properties: { [LINE]: expired.carriers[index] ?? '', [LABEL]: label },
+  });
+  const f = fixture({ initial: [line(0, 'Personalisiert: Vorne'), line(1, 'x'.repeat(20000)), line(2, null)] });
+  assert.equal((await f.run()).result, true);
+  assert.deepEqual(
+    f.items().map((item) => item.properties),
+    [
+      { [LINE]: renewedSet.carriers[0], [LABEL]: 'Personalisiert: Vorne' },
+      { [LINE]: renewedSet.carriers[1] },
+      { [LINE]: renewedSet.carriers[2] },
+    ],
+  );
+  assert.ok(!JSON.stringify([f.renewBodies, f.confirmBodies]).includes(LABEL), 'the server never gets the label');
+});
+
 test('a set the server does not call renewable leaves the cart to Designer repair', async () => {
   const f = fixture({ renewable: false });
   assert.equal((await f.run()).result, false);

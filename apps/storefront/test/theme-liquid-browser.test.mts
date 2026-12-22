@@ -186,6 +186,7 @@ test('rendered theme Liquid retains valid attributes and native Customise placem
   assert.equal(await integration.getAttribute('unavailable-variant-ids'), '102');
   assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('unavailable-variant-ids'), '102');
   assert.equal(await integration.getAttribute('trigger-label'), 'Customise & draw');
+  assert.equal(await page.locator('insignia-buyer[data-insignia-auto]').getAttribute('line-label'), 'Customized');
   assert.equal(await integration.getAttribute('known-required'), '');
   await page.getByRole('button', { name: 'Customise & draw', exact: true }).waitFor();
   assert.equal(await page.locator('button[name=add]').isVisible(), false);

@@ -1,3 +1,4 @@
+import { keptLabel, LABEL, withLabel } from './cart-label.ts';
 import { isCustomized, LEGACY_QUOTE, LINE, PREFIX_CHARS } from './cart-line.ts';
 
 /** Ajax is a non-transactional transport. Only Shopify Functions authorize purchase. */
@@ -15,9 +16,9 @@ export type CartSnapshot = {
   currency: string;
   attributes: Record<string, string>;
   fingerprint: string;
-  /** By line key, for presentation only: the product's title and the observed unit price in hundredths. Kept apart
-   * from the lines, which are sent to the server as they are. */
-  shown: ReadonlyMap<string, { title?: string; unitPrice?: number }>;
+  /** By line key, for presentation only: the product's title, the observed unit price in hundredths and the line's
+   * readable label. Kept apart from the lines, which are compared and sent to the server as they are. */
+  shown: ReadonlyMap<string, { title?: string; unitPrice?: number; label?: string }>;
 };
 export type CartApplication = {
   status: 'applied' | 'review_required';
@@ -60,10 +61,11 @@ function properties(value: unknown): Record<string, string> {
     throw new Error('Invalid cart properties');
   return stableProperties(Object.fromEntries(entries));
 }
+/** A line's properties without its readable label, which nothing may refuse, compare or send to the server. */
 function cartProperties(value: unknown): Record<string, CartProperty> {
   if (value === null || value === undefined) return {};
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid cart properties');
-  const entries = Object.entries(value);
+  const entries = Object.entries(value).filter(([key]) => key !== LABEL);
   if (
     entries.length > 64 ||
     entries.some(
@@ -139,13 +141,17 @@ function snapshot(value: unknown): CartSnapshot {
   });
   if (new Set(items.map((item) => item.key)).size !== items.length) throw new Error('Duplicate cart key');
   const shown = new Map(
-    value.items.map((item) => [
-      item.key as string,
-      {
-        ...(typeof item.product_title === 'string' && item.product_title ? { title: item.product_title } : {}),
-        ...(typeof item.original_price === 'number' ? { unitPrice: item.original_price } : {}),
-      },
-    ]),
+    value.items.map((item) => {
+      const label = keptLabel(item.properties?.[LABEL]);
+      return [
+        item.key as string,
+        {
+          ...(typeof item.product_title === 'string' && item.product_title ? { title: item.product_title } : {}),
+          ...(typeof item.original_price === 'number' ? { unitPrice: item.original_price } : {}),
+          ...(label ? { label } : {}),
+        },
+      ] as const;
+    }),
   );
   const currency = 'currency' in value && typeof value.currency === 'string' ? value.currency : '';
   const attributes = properties('attributes' in value ? value.attributes : {});
@@ -428,12 +434,15 @@ export function createAjaxCartAdapter({
     }: { expectedFingerprint: string; repair?: boolean; removal?: boolean; signal?: AbortSignal },
   ): Promise<CartApplication> {
     if (applying) return { status: 'review_required', cart: null, reason: 'busy' };
+    /** By carrier, the readable label to write beside it. Never part of what is checked or compared. */
+    const labels = new Map<unknown, string | undefined>();
     // Validate the captured vector before dispatch.
-    const desired = buckets.map((bucket) => ({
-      variantId: variantId(bucket.variantId),
-      quantity: bucket.quantity,
-      properties: properties(bucket.properties),
-    }));
+    const desired = buckets.map((bucket) => {
+      const { [LABEL]: label, ...signed } = properties(bucket.properties);
+      labels.set(signed[LINE], keptLabel(label));
+      return { variantId: variantId(bucket.variantId), quantity: bucket.quantity, properties: signed };
+    });
+    const written = <T extends CartProperty>(signed: Record<string, T>) => withLabel(signed, labels.get(signed[LINE]));
     if (
       desired.length > 32 ||
       desired.some(
@@ -556,6 +565,9 @@ export function createAjaxCartAdapter({
       // resized: adding identical properties again would merge into it.
       const start = current;
       const startKeys = new Set(start.customized.map((line) => line.key));
+      // A line that gets its old carrier back gets its old label back too.
+      for (const line of start.customized)
+        if (!labels.has(line.properties[LINE])) labels.set(line.properties[LINE], start.shown.get(line.key)?.label);
       const sameLine = (line: CartLine, bucket: CartBucket) =>
         line.variantId === bucket.variantId &&
         line.sellingPlan === null &&
@@ -596,7 +608,7 @@ export function createAjaxCartAdapter({
         items: buckets.map((bucket) => ({
           id: bucket.variantId,
           quantity: bucket.quantity,
-          properties: bucket.properties,
+          properties: written(bucket.properties),
         })),
       });
       type Refusal = { status: number; detail?: string };
@@ -650,7 +662,7 @@ export function createAjaxCartAdapter({
               await write('cart/change.js', {
                 id: replaced.key,
                 quantity: line.quantity,
-                properties: line.properties,
+                properties: written(line.properties),
               }),
             );
           }
@@ -749,7 +761,7 @@ export function createAjaxCartAdapter({
                 await request('cart/change.js', {
                   id,
                   quantity: pair.bucket.quantity,
-                  properties: pair.bucket.properties,
+                  properties: written(pair.bucket.properties),
                 }),
               );
               swapped.push(pair);

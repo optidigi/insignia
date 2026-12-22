@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import vectors from '../../../packages/cart-authorization/fixtures/cart-line-v3.json' with { type: 'json' };
 import { createAjaxCartAdapter } from '../src/cart.ts';
+import { cartLabel, withLabel } from '../src/cart-label.ts';
 import { type AjaxItem, fetchBody, jsonRecord, record, requestUrl, required, text } from './support.mts';
 
 const root = resolve(import.meta.dirname, '../../..');
@@ -36,12 +37,17 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
     return Response.json({ items, attributes: {}, currency: 'EUR' });
   };
   const ajax = createAjaxCartAdapter({ root: '/', fetchImpl });
+  // The longest label the storefront writes is still one that Transform copies.
+  const placements = ['Front', '"'.repeat(256)] as const;
   const initial = await ajax.read();
   const result = await ajax.apply(
     c.records.map((line, index) => ({
       variantId: line.variantId,
       quantity: 1,
-      properties: { [LINE]: required(c.carriers[index]) },
+      properties: withLabel(
+        { [LINE]: required(c.carriers[index]) },
+        cartLabel('Customized', [required(placements[index])]),
+      ),
     })),
     { expectedFingerprint: initial.fingerprint },
   );
@@ -80,6 +86,9 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
         id: `gid://shopify/CartLine/${index + 1}`,
         quantity: line.quantity,
         line: { value: text(line.properties[LINE]) },
+        ...(target === 'transform' && {
+          label: { value: text(required(items.find(({ key }) => key === line.key)).properties._customized_label) },
+        }),
         cost: {
           amountPerQuantity: { amount: '1.00', currencyCode: 'EUR' },
           subtotalAmount: {
@@ -136,7 +145,21 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
         change(changed.map(record));
         return value;
       };
-      assert.equal((await invoke(input)).length, target === 'transform' ? 2 : 0);
+      const operations = await invoke(input);
+      assert.equal(operations.length, target === 'transform' ? 2 : 0);
+      assert.deepEqual(
+        operations.map((operation) => {
+          const child = record(required((record(record(operation).lineExpand).expandedCartItems as unknown[])[0]));
+          const [, label] = child.attributes as { key: string; value: string }[];
+          return [label?.key, label?.value.slice(0, 5)];
+        }),
+        target === 'transform'
+          ? [
+              ['Customized', 'Front'],
+              ['Customized', '"""""'],
+            ]
+          : [],
+      );
       // A native quantity change or a removed size keeps the remaining lines priced and checkout open.
       const requantified = edit((lines) => {
         const first = required(lines[0]);

@@ -44,17 +44,18 @@ const targetModules = (transform: string, validation: string) => ({
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one reads header flag 1: a set that signs
  * each garment's own price also checks out in another country at equal prices (#1237, docs/architecture/CART-LINE-V3.md).
+ * Its Transform also copies a line's readable label, with a new input query.
  * No app version runs it yet: the first one that does adds its source commit to `functionBuilds`. */
 export const CURRENT_FUNCTION_BUILD = {
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
-    inputQuerySha256: '1b3ef4e7007d9e99f58b53fb1d5d3e1355815a5937fa907a7c069a53b312950a',
-    wasmSha256: 'c639b980515b410435f8db06937a0a8042475ab9180d31c6b2a5584cdad997e6',
+    inputQuerySha256: 'a8f7773d7d36eb9da82f00a779c66c5b671d738e39af9dcb0a731d59f1f645bb',
+    wasmSha256: 'd60ea2e60d92df261fe68ec1710531ba5c4f46abfa88c841e4ba9c1f26a73859',
   },
   validation: {
     inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
-    wasmSha256: 'b9631052269dcdfd6bef971af24555f41842e1544cf762b2a586f4089172a27a',
+    wasmSha256: '3a24cc73fba63d8f3d370297f271dc68d4812158ab2dd49caa78ecd5c25892bf',
   },
 };
 /** Only changes a refusal text: a product that must be customized but was added plain gets its own, merged as 4d16bfb6
