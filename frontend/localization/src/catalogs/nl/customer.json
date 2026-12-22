@@ -264,6 +264,7 @@
     "sessionQuota": "Je hebt de limiet voor deze personalisatiesessie bereikt. Kom later terug om verder te gaan.",
     "busy": "De winkel is op dit moment erg druk. Je ontwerp is er nog. Probeer het over een paar seconden opnieuw.",
     "unavailable": "Personaliseren is tijdelijk niet beschikbaar. Je ontwerp is er nog. Probeer het later opnieuw.",
+    "priceUnavailable": "We konden de prijs niet laden. Je ontwerp is er nog. Probeer het opnieuw.",
     "cartBusy": "Je winkelwagen wordt bijgewerkt in een ander tabblad of venster. Wacht tot dat klaar is en probeer het dan opnieuw.",
     "replaceArtwork": "Ontwerp vervangen",
     "editDesign": "Ontwerp aanpassen",

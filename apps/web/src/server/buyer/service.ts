@@ -532,8 +532,13 @@ export function createBuyerServices(input: {
             input.catalog(scope, scope.productId, country ? { country } : undefined),
           );
           let conversion: Awaited<ReturnType<typeof surchargeConversion>> = null;
-          if (marketId && country && catalog.currency) {
-            const currencies = { shopCurrency: config.shopCurrency, presentment: catalog.currency, marketId };
+          // The country decides the currency; the Market ID only names a refusal in the log, and older assets omit it.
+          if (contextual && catalog.currency) {
+            const currencies = {
+              shopCurrency: config.shopCurrency,
+              presentment: catalog.currency,
+              ...(marketId ? { marketId } : {}),
+            };
             assertSupportedCurrency(currencies);
             // The rate is read with the prices, so it is reused with them: for this country and for 30 s.
             conversion = await proposalStage('variant', () =>

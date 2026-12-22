@@ -119,7 +119,7 @@ export function commitFailureView(
     case 'unknown':
       return view(
         failure.preparation
-          ? customerMessage('common:summary.unavailable')
+          ? customerMessage('customer:recovery.priceUnavailable')
           : customerMessage('customer:recovery.cartCommitFailed'),
       );
     case 'unavailable':

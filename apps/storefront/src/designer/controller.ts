@@ -44,6 +44,7 @@ export async function mountLiveDesigner(input: {
     proxyBase: input.proxyBase,
     productId: input.source.productId,
     country: input.country,
+    marketId: input.marketId || undefined,
   });
   const lifetime = new AbortController();
   let pendingModal: ReturnType<typeof createDesignerModal> | undefined;

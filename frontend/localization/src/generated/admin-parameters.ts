@@ -2622,6 +2622,7 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_recovery_entitlementDenied': {},
   'settings:translations.fields.customer_recovery_itemsRestored': {},
   'settings:translations.fields.customer_recovery_positionInvalid': {},
+  'settings:translations.fields.customer_recovery_priceUnavailable': {},
   'settings:translations.fields.customer_recovery_productUnavailable': {},
   'settings:translations.fields.customer_recovery_rateLimited': {},
   'settings:translations.fields.customer_recovery_rateLimitedWait': {},

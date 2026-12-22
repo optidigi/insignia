@@ -81,6 +81,7 @@ export function createLiveDesignerPorts(input: {
     proxyBase: input.proxyBase,
     productId: input.productId,
     country: input.country,
+    marketId: input.marketId || undefined,
     fetchImpl,
   });
   const shared = sharedBuyerStorage();
@@ -768,8 +769,8 @@ export function createLiveDesignerPorts(input: {
       groups = owned.groups.filter((_group, index) => index !== matches[0]);
     }
     const labels = await refreshGroups(groups);
-    const exponent = currencyExponent(source.shopCurrency ?? '');
-    if (!source.shopCurrency || exponent === undefined) throw new Error('Shop currency unavailable');
+    // The cart names the currency: a product whose prices cannot be shown can still be taken out of it.
+    const { currency } = baseline;
     let proposal: QuoteProposal | undefined;
     if (groups.length) {
       // Native cart edits may have taken the retained designs over the limit: named as when adding (#371).
@@ -785,16 +786,17 @@ export function createLiveDesignerPorts(input: {
         observedFingerprint: await advisoryFingerprint(baseline.fingerprint),
       });
       if (
-        proposal.currency !== source.shopCurrency ||
-        proposal.exponent !== exponent ||
+        proposal.currency !== currency ||
+        proposal.exponent !== currencyExponent(currency) ||
         Date.parse(proposal.expiresAt) <= Date.now()
       )
         throw new Error('Current quote unavailable');
     }
     removal = { baseline, groups, proposal, key: crypto.randomUUID() };
     return {
-      currency: source.shopCurrency,
-      exponent,
+      currency,
+      // Without a proposal nothing customized remains, so the review shows no amount.
+      exponent: proposal?.exponent ?? 0,
       totalMinor: proposal?.totalMinor ?? '0',
       customizedQuantity: proposal?.customizedQuantity ?? 0,
       groups:

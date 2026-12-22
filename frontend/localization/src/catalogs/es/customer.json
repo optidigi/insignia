@@ -271,6 +271,7 @@
     "sessionQuota": "Has alcanzado el límite de esta sesión de personalización. Vuelve más tarde para continuar.",
     "busy": "La tienda está muy ocupada en este momento. Tu personalización sigue aquí. Vuelve a intentarlo en unos segundos.",
     "unavailable": "El personalizador no está disponible temporalmente. Tu personalización sigue aquí. Vuelve a intentarlo más tarde.",
+    "priceUnavailable": "No se pudo cargar el precio. Tu personalización sigue aquí. Vuelve a intentarlo.",
     "cartBusy": "Tu carrito se está actualizando en otra pestaña o ventana. Espera a que termine y vuelve a intentarlo.",
     "replaceArtwork": "Sustituir diseño",
     "editDesign": "Editar diseño",

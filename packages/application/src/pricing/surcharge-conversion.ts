@@ -26,7 +26,7 @@ function agreed(
  * other source is ever used.
  */
 export async function surchargeConversion(
-  target: { shopCurrency: string; presentment: string; marketId: string },
+  target: { shopCurrency: string; presentment: string; marketId?: string },
   own: readonly (CurrencyConversion | undefined)[],
   readStore: () => Promise<readonly CurrencyConversion[]>,
 ): Promise<FxResolution | null> {

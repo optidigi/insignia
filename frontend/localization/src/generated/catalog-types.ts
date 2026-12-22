@@ -2578,6 +2578,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_entitlementDenied': object;
   'settings:translations.fields.customer_recovery_itemsRestored': object;
   'settings:translations.fields.customer_recovery_positionInvalid': object;
+  'settings:translations.fields.customer_recovery_priceUnavailable': object;
   'settings:translations.fields.customer_recovery_productUnavailable': object;
   'settings:translations.fields.customer_recovery_rateLimited': object;
   'settings:translations.fields.customer_recovery_rateLimitedWait': object;
@@ -2973,6 +2974,7 @@ export interface CustomerMessageTable {
   'customer:recovery.entitlementDenied': object;
   'customer:recovery.itemsRestored': object;
   'customer:recovery.positionInvalid': object;
+  'customer:recovery.priceUnavailable': object;
   'customer:recovery.productUnavailable': object;
   'customer:recovery.rateLimited': object;
   'customer:recovery.rateLimitedWait': { count: number };

@@ -281,6 +281,7 @@ export const customerWordingLabels = {
   'customer:recovery.sessionQuota': 'settings:translations.fields.customer_recovery_sessionQuota',
   'customer:recovery.busy': 'settings:translations.fields.customer_recovery_busy',
   'customer:recovery.unavailable': 'settings:translations.fields.customer_recovery_unavailable',
+  'customer:recovery.priceUnavailable': 'settings:translations.fields.customer_recovery_priceUnavailable',
   'customer:recovery.cartBusy': 'settings:translations.fields.customer_recovery_cartBusy',
   'customer:recovery.replaceArtwork': 'settings:translations.fields.customer_recovery_replaceArtwork',
   'customer:recovery.editDesign': 'settings:translations.fields.customer_recovery_editDesign',
