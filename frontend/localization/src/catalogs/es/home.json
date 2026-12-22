@@ -74,6 +74,7 @@
       "artwork-needed": "Falta el diseño",
       "waiting": "Esperando el diseño",
       "expired": "Diseño no disponible",
+      "checking": "Aún en comprobación",
       "cancelled": "Cancelado"
     },
     "tasks": {

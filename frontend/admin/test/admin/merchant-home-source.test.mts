@@ -77,6 +77,19 @@ test('retention loss stays recent history and never becomes an invented merchant
   );
 });
 
+test('Home asks for no artwork for an order that was never matched to its design', async () => {
+  const { homeOrdersFromResponse } = await import('../../src/shared/merchant-home-source.ts');
+  const { createRichPurchasePreviewFixtures } = await import(
+    '../../examples/admin/support/purchase-preview-fixtures.mts'
+  );
+  const { PurchaseListViewSchema } = await import('../../src/shared/purchase-presentation.ts');
+  const list = PurchaseListViewSchema.parse(createRichPurchasePreviewFixtures()['/api/purchases/v1']);
+  const unmatched = { ...list.items[0]!, cancelledAt: null, artworkState: 'PENDING_ARTWORK', lines: [], groups: [] };
+  const status = (item: object) => homeOrdersFromResponse({ ...list, items: [item] }).items[0]?.status;
+  assert.equal(status(unmatched), 'expired');
+  assert.equal(status({ ...unmatched, beingMatched: true }), 'checking');
+});
+
 test('Home names an order by the title its product was published with when the list has no line titles', async () => {
   const { homeOrdersFromResponse } = await import('../../src/shared/merchant-home-source.ts');
   const { createRichPurchasePreviewFixtures } = await import(

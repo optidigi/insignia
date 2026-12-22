@@ -74,6 +74,7 @@
       "artwork-needed": "Ontwerp ontbreekt",
       "waiting": "In afwachting van ontwerp",
       "expired": "Ontwerp niet beschikbaar",
+      "checking": "Wordt nog gecontroleerd",
       "cancelled": "Geannuleerd"
     },
     "tasks": {

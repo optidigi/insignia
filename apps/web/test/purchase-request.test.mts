@@ -132,6 +132,23 @@ test('retained order labels tolerate provider failure while expired or missing m
   assert.equal(required(await unavailable.get(actor, id)).orderName, null);
 });
 
+test('an order that a next read can still match says so in the detail and in the list', async () => {
+  const read = async (beingMatched: boolean) => {
+    const record = purchaseRecord({ purchaseId: id, beingMatched });
+    const services = createPurchaseServices({
+      core: coreFixture({
+        purchases: { get: async () => record, listPage: async () => ({ purchases: [record], nextCursor: null }) },
+      }),
+      appOrigin: 'https://insignia.example',
+      authenticate: async () => actor,
+    });
+    const list = await services.list(actor, { limit: 20, before: null });
+    return [required(await services.get(actor, id)).beingMatched, list.items[0]?.beingMatched];
+  };
+  assert.deepEqual(await read(true), [true, true]);
+  assert.deepEqual(await read(false), [undefined, undefined]);
+});
+
 test('order detail carries the shop time zone like the list, and still reads when the zone is unavailable', async () => {
   const record = purchaseRecord({ ...view, bindings: [], observations: [], artworkEvents: [] });
   const detail = (timeZone: () => Promise<string>) =>

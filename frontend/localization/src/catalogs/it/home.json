@@ -74,6 +74,7 @@
       "artwork-needed": "Grafica richiesta",
       "waiting": "In attesa della grafica",
       "expired": "Grafica non disponibile",
+      "checking": "Verifica in corso",
       "cancelled": "Annullato"
     },
     "tasks": {

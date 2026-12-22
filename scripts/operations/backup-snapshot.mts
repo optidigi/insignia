@@ -225,6 +225,8 @@ export async function captureSnapshot({
 // The files of an uninstalled shop stay in the backup until its order data must be erased.
 const ended =
   '(a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM public.order_data_ended)';
+// The photo a merchant uploaded for a stored setup stays as long as that setup.
+const setupPhoto = 'EXISTS(SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)';
 
 export async function databaseSnapshot(client: SnapshotDatabase) {
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -234,7 +236,7 @@ export async function databaseSnapshot(client: SnapshotDatabase) {
     ).rows;
     const merchant = (
       await client.query(
-        `SELECT a.*, NOT ${ended} AS active, (EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) OR EXISTS(SELECT 1 FROM public.product_configs c WHERE a.image_revision_id='upload_' || a.asset_id::text AND c.shop_id=a.shop_id AND c.external_product_id=a.product_id AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.draft_value->'selectedSetup'->'product'->'images')='array' THEN c.draft_value->'selectedSetup'->'product'->'images' ELSE '[]'::jsonb END) image WHERE image->>'id'=a.image_revision_id))) AND NOT ${ended} AS live_referenced FROM public.merchant_preview_assets a ORDER BY a.asset_id`,
+        `SELECT a.*, (NOT ${ended} OR ${setupPhoto}) AS active, (${setupPhoto} OR EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) AND NOT ${ended}) AS live_referenced FROM public.merchant_preview_assets a ORDER BY a.asset_id`,
       )
     ).rows;
     const deadlines = (

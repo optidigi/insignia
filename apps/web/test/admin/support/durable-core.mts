@@ -277,6 +277,7 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       ...overrides.artwork,
     },
     merchantPreviews: {
+      getUploads: unexpected,
       getForRevision: unexpected,
       get: unexpected,
       prepare: unexpected,

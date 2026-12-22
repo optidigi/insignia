@@ -92,7 +92,7 @@ export async function replayExpiry(client: PoolClient) {
       `UPDATE public.artwork_assets a SET state='DELETING',claim_id=NULL,claim_until=NULL WHERE state<>'DELETED' AND (state IN ('REJECTED','DELETING') OR expires_at<=clock_timestamp() OR (state='UPLOADING' AND collected_at<=clock_timestamp()-interval '24 hours'))`,
     );
     await client.query(
-      `UPDATE public.merchant_preview_assets a SET state='DELETING',claim_id=NULL WHERE state NOT IN ('WRITING','DELETED') AND (state IN ('RETIRED','DELETING') OR (abandon_at<=clock_timestamp() AND NOT EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) AND NOT EXISTS(SELECT 1 FROM public.product_configs c WHERE a.image_revision_id='upload_' || a.asset_id::text AND c.shop_id=a.shop_id AND c.external_product_id=a.product_id AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.draft_value->'selectedSetup'->'product'->'images')='array' THEN c.draft_value->'selectedSetup'->'product'->'images' ELSE '[]'::jsonb END) image WHERE image->>'id'=a.image_revision_id))))`,
+      `UPDATE public.merchant_preview_assets a SET state='DELETING',claim_id=NULL WHERE state NOT IN ('WRITING','DELETED') AND (state IN ('RETIRED','DELETING') OR (abandon_at<=clock_timestamp() AND NOT EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) AND NOT EXISTS(SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)))`,
     );
     const excluded = (
       await client.query<{ key: string }>(

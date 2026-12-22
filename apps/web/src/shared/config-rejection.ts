@@ -73,6 +73,7 @@ export const PUBLICATION_PROBLEM_CODES = [
   'variants-changed',
   'media-not-owned',
   'media-changed',
+  'upload-unavailable',
   'required-mode',
   'capacity-exceeded',
   'view-required',

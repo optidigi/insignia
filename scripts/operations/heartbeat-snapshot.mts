@@ -84,8 +84,8 @@ stalled AS (
  UNION ALL SELECT count(state) FROM public.artwork_assets a,clock
  WHERE state<>'DELETED' AND (expires_at<=at OR (state='UPLOADING' AND collected_at<=at-interval '24 hours') OR state IN ('REJECTED','DELETING') OR (state='USABLE' AND quarantine_cleaned_at IS NULL AND upload_until<=at) OR (a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM ended))
  UNION ALL SELECT count(state) FROM public.merchant_preview_assets a,clock
- WHERE state NOT IN ('WRITING','DELETED') AND (state IN ('RETIRED','DELETING') OR (a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM ended)
- OR (abandon_at<=at AND NOT EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id) AND NOT EXISTS(SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)))
+ WHERE state NOT IN ('WRITING','DELETED') AND (state IN ('RETIRED','DELETING') OR (NOT EXISTS(SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)
+ AND ((a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM ended) OR (abandon_at<=at AND NOT EXISTS(SELECT 1 FROM public.config_revision_preview_assets r WHERE r.asset_id=a.asset_id)))))
  UNION ALL SELECT count(expires_at) FROM public.purchase_offer_payloads a,clock WHERE erased_at IS NULL AND (expires_at<=at OR (a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM ended))
  UNION ALL SELECT count(expires_at) FROM public.purchase_design_payloads a,clock WHERE erased_at IS NULL AND (expires_at<=at OR (a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM ended))
  UNION ALL SELECT count(kind) FROM public.purchase_artwork_events a,clock WHERE kind='ATTACH' AND erased_at IS NULL AND (expires_at<=at OR (a.shop_id,a.installation_generation) IN (SELECT shop_id,installation_generation FROM ended))

@@ -216,6 +216,8 @@
       "artworkFallback": "Motiv",
       "productFallback": "Produkt",
       "detailsNotRetained": "Details zur Gestaltung werden nicht mehr aufbewahrt.",
+      "designNotMatched": "Insignia konnte diese Bestellung keiner Gestaltung zuordnen. Prüfen Sie die Bestellung in Shopify.",
+      "designBeingMatched": "Insignia ordnet diese Bestellung noch der Gestaltung zu. Versuchen Sie es in einigen Minuten erneut.",
       "artworkUnavailable": "Das Motiv fehlt oder die Aufbewahrungsfrist ist abgelaufen.",
       "fileLimitReached": "Dateilimit des Archivs erreicht. Laden Sie diese Bestellung separat herunter.",
       "archiveSizeLimit": "Archivgrößenlimit erreicht. Laden Sie diese Bestellung separat herunter.",

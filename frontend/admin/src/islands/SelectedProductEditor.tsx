@@ -106,7 +106,7 @@ import { logoLaterSetting } from '../shared/plan-features.js';
 import { productsReturnPath } from '../shared/products-return-path.ts';
 import { goToControl, scrollInPage } from '../shared/scroll-in-page.ts';
 
-import ProductPhotoRemovedNotice from './product-photo-removed.tsx';
+import ProductPhotoRemovedNotice, { UploadedPhotoGoneNotice } from './product-photo-removed.tsx';
 import { publishIssueStep } from './publish-issue-step.ts';
 import type { PlacementMethodCatalog } from './selected-method-choices.ts';
 import { importPlacementMethods } from './selected-method-choices.ts';
@@ -166,6 +166,8 @@ export interface ProductEditorAdapter {
   takeOff?(): void;
   /** Present while the live setup shows a photo that is gone from Shopify: where this draft still uses one, if it does. */
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | null;
+  /** The missing photos, by the key of their publish problem, that were an upload that is no longer stored. */
+  goneUploads?: ReadonlySet<string>;
   /** The listed photos that are gone from Shopify, so they cannot be chosen again. */
   removedPhotoIds?(product: Pick<PlacementProduct, 'images'>): ReadonlySet<string>;
   /** The views shoppers can customize now. */
@@ -815,11 +817,17 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   /** The one list of what blocks publishing, for the review and for the lines in the outline. */
   function publicationIssues(candidate: PlacementProduct): PlacementPublicationIssue[] {
     return [
-      ...placementPublicationIssues(candidate, adapter.currency),
+      ...placementPublicationIssues(candidate, adapter.currency).map((issue) =>
+        // Once another photo is chosen, the same key can ask for its alignment.
+        adapter.goneUploads?.has(issue.key) && ['image-required', 'variant-image-required'].includes(issue.reason)
+          ? { ...issue, reason: 'image-unavailable' as const }
+          : issue,
+      ),
       ...(adapter.publicationIssues?.(candidate) ?? []),
     ];
   }
-  const issuesInOutline = outlineIssues(product, publicationIssues(product), adapter.liveViewIds);
+  const issues = publicationIssues(product);
+  const issuesInOutline = outlineIssues(product, issues, adapter.liveViewIds);
   /** Part of the row's own text, so it is read out with its name. The icon only marks what no longer works. */
   function outlineIssueLine(id: string) {
     const found = issuesInOutline.get(id);
@@ -1889,6 +1897,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
   }
   const removedPhotoStep = adapter.removedPhotoStep?.(product);
   const imageMeasurement = view ? measurement(view, placement) : null;
+  const goneUpload = issues.find(({ key, reason }) => reason === 'image-unavailable' && adapter.goneUploads?.has(key));
   return (
     <div
       class="placement-workflow"
@@ -2031,6 +2040,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
             </s-button>
           )}
         </s-page>
+        {goneUpload && <UploadedPhotoGoneNotice step={goneUpload} product={product} onChoose={reviewPublishIssue} />}
         {removedPhotoStep !== undefined && (
           <ProductPhotoRemovedNotice step={removedPhotoStep} onChoose={reviewPublishIssue} />
         )}

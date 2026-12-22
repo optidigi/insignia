@@ -56,12 +56,11 @@ export function createSelectedProductMedia(
   const originals = new Map<string, EditorProductImage>();
   const visible = new Map<string, EditorProductImage>();
   const files = new Map<string, Blob>();
-  /** Ask the server for current preview descriptors; `ids` are upload identities owned by this product. */
+  /** The current preview descriptors of the uploads in `ids` that are still there; the server leaves out a gone one. */
   async function describe(ids: readonly string[]) {
     const result = responseSchema.parse(await json(`${endpoint}?ids=${encodeURIComponent(ids.join(','))}`));
     if (
-      result.media.length !== ids.length ||
-      new Set(result.media.map((entry) => entry.image.id)).size !== ids.length ||
+      new Set(result.media.map((entry) => entry.image.id)).size !== result.media.length ||
       result.media.some((entry) => !ids.includes(entry.image.id))
     )
       throw new Error('Preview media ownership changed');
@@ -134,6 +133,7 @@ export function createSelectedProductMedia(
     if (!image) throw new Error('Preview media is unavailable');
     return image;
   }
+  /** Makes the uploads among `images` visible and returns them, without those that are gone. */
   async function hydrate(images: readonly EditorProductImage[]) {
     active();
     const ids = [...new Set(images.filter((image) => image.id.startsWith('upload_')).map((image) => image.id))];

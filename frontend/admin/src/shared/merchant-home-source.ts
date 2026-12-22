@@ -76,6 +76,8 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
     items: page.items.slice(0, 5).map((order) => {
       const groups = order.groups.filter((group) => !nothingToMake(group.variants));
       const expired =
+        // Without lines the order was never matched to its design, so there is no artwork to ask for (spec §5.5).
+        order.lines.length === 0 ||
         order.artworkState === 'ERASED' ||
         groups.some(
           (group) =>
@@ -107,11 +109,13 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
           : nothingToMake(order.lines)
             ? {}
             : {
-                status: expired
-                  ? ('expired' as const)
-                  : ready
-                    ? ('artwork-ready' as const)
-                    : ('artwork-needed' as const),
+                status: order.beingMatched
+                  ? ('checking' as const)
+                  : expired
+                    ? ('expired' as const)
+                    : ready
+                      ? ('artwork-ready' as const)
+                      : ('artwork-needed' as const),
               }),
         ...(order.isTest === true ? { test: true } : {}),
       };

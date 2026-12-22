@@ -35,9 +35,9 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
         input.artwork === 'complete'
           ? sql`AND (${availableArtwork(shopId)})`
           : input.artwork === 'needed'
-            ? sql`AND (${availableArtwork(shopId)}) = false AND (${unavailableArtwork(shopId)}) = false`
+            ? sql`AND (${availableArtwork(shopId)}) = false AND (${unavailableArtwork(shopId)}) = false AND NOT ${beingMatched(shopId)}`
             : input.artwork === 'unavailable'
-              ? sql`AND (${unavailableArtwork(shopId)})`
+              ? sql`AND (${unavailableArtwork(shopId)}) AND NOT ${beingMatched(shopId)}`
               : sql``;
       const result = await sql<{ purchase_id: string }>`SELECT o.purchase_id::text FROM purchase_orders o
         LEFT JOIN purchase_order_labels l ON l.shop_id=o.shop_id AND l.purchase_id=o.purchase_id
@@ -79,12 +79,22 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
   };
 }
 
+/**
+ * Whether the order `o` has no design yet but may still get one, so nothing final can be said of its artwork. The live
+ * check of the store's Functions can fail at the first read; discovery reads the order again within 5 minutes, and once
+ * more in the window after that. 30 minutes leaves room for a failed pass or two. Every other refusal is final, and an
+ * order from before the current installation is never matched later (spec §5.5).
+ */
+export const beingMatched = (shopId: string) => sql<boolean>`(o.created_at>clock_timestamp()-interval '30 minutes'
+  AND EXISTS(SELECT 1 FROM purchase_observations x WHERE x.purchase_id=o.purchase_id AND x.exception='CHECKOUT_ENFORCEMENT_UNVERIFIED')
+  AND NOT EXISTS(SELECT 1 FROM purchase_bindings b WHERE b.purchase_id=o.purchase_id)
+  AND NOT EXISTS(SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=${shopId} AND i.activated_at>o.order_created_at))`;
+
 // The same readable design detail as the purchase read model: retained, unexpired, and readable by the current
-// installation. A bound order without any can no longer collect artwork (erasure or retention expiry, spec §10.4),
-// so it is "unavailable" rather than "needed".
+// installation. An order without any cannot collect artwork: its detail is gone (erasure or retention expiry, spec
+// §10.4) or it was never matched to a design (§5.5). So it is "unavailable" rather than "needed".
 const unavailableArtwork = (shopId: string) => sql<boolean>`
-  EXISTS(SELECT 1 FROM purchase_lines pl WHERE pl.purchase_id=o.purchase_id)
-  AND NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND p.payload IS NOT NULL AND p.erased_at IS NULL AND p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)})`;
+  NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND p.payload IS NOT NULL AND p.erased_at IS NULL AND p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)})`;
 
 // Units refunds took off, by order and line. It reads nothing of the order being filtered, so PostgreSQL computes it once
 // per query: refunds have no index on their order. Counted as on the order page: not while the order's newest observation

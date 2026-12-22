@@ -219,6 +219,7 @@ export function purchaseRecord(overrides: Partial<PurchaseRecord>): PurchaseReco
     refunds: [],
     artworkEvents: [],
     artworkVersion: 0,
+    beingMatched: false,
     artworkState: 'PENDING_ARTWORK',
     ...overrides,
   };

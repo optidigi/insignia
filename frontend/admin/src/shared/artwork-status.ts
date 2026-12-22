@@ -1,8 +1,9 @@
 import type { PurchaseView } from '@insignia/contracts';
 import { nothingToMake } from './purchase-remaining.ts';
 
-export type ArtworkStatus = 'needed' | 'complete' | 'unavailable';
-export type ArtworkFilter = ArtworkStatus | 'all';
+export type ArtworkStatus = 'needed' | 'complete' | 'unavailable' | 'checking';
+/** An order that is still being checked is listed under All only. */
+export type ArtworkFilter = Exclude<ArtworkStatus, 'checking'> | 'all';
 
 /** Accept older list links while keeping current navigation on the visible states. */
 export function parseArtworkFilter(value: string | null): ArtworkFilter {
@@ -13,21 +14,23 @@ export function parseArtworkFilter(value: string | null): ArtworkFilter {
 }
 
 /**
+ * An order without lines was not matched to its design (spec §5.5), so there is no artwork to show or to collect.
  * A bound order whose design detail is gone (erasure, uninstall or retention expiry, spec §10.4) can no
  * longer collect artwork. The read model omits a design whose detail is not readable, and marks the order
  * ERASED (or keeps its lock) when that happened; the list query's `unavailable` filter uses the same rule.
  */
 function artworkUnavailable(purchase: PurchaseView, now = Date.now()): boolean {
   return (
-    purchase.lines.length > 0 &&
-    !purchase.groups.some((group) => Date.parse(group.payloadExpiresAt) > now) &&
-    (purchase.groups.length > 0 || purchase.artworkState === 'ERASED' || purchase.artworkState === 'ARTWORK_LOCKED')
+    purchase.lines.length === 0 ||
+    (!purchase.groups.some((group) => Date.parse(group.payloadExpiresAt) > now) &&
+      (purchase.groups.length > 0 || purchase.artworkState === 'ERASED' || purchase.artworkState === 'ARTWORK_LOCKED'))
   );
 }
 
 /** Merchant availability is separate from the immutable artwork lock/audit state. A design with nothing left to make
  * needs no artwork; the list query's filter uses the same rule. */
 export function artworkStatus(purchase: PurchaseView, now = Date.now()): ArtworkStatus {
+  if (purchase.beingMatched) return 'checking';
   if (artworkUnavailable(purchase, now)) return 'unavailable';
   return purchase.lines.length > 0 &&
     purchase.groups.length > 0 &&

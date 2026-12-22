@@ -82,6 +82,8 @@ function publicationProblemText(problem: NonNullable<ConfigRejection['problem']>
       return t('editor:placementWorkflowPreview.publicationProblems.mediaNotOwned');
     case 'media-changed':
       return t('editor:placementWorkflowPreview.publicationProblems.mediaChanged');
+    case 'upload-unavailable':
+      return t('editor:placementWorkflowPreview.publicationProblems.uploadUnavailable');
     case 'required-mode':
       return t('editor:placementWorkflowPreview.publicationProblems.requiredMode');
     case 'capacity-exceeded':

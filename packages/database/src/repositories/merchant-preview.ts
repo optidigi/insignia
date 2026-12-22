@@ -21,9 +21,8 @@ type Row = {
   state: MerchantPreviewRecord['state'];
   claim_id: string | null;
 };
-const active = `EXISTS (SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL)`;
 const referenced = `EXISTS (SELECT 1 FROM config_revision_preview_assets r WHERE r.asset_id=a.asset_id) OR EXISTS (SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)`;
-// The photos of an ended installation are RETIRED by release_ended_installation_files once no order uses them.
+// The photos of an ended installation are RETIRED by release_ended_installation_files once no order or setup uses them.
 const eligible = `a.state NOT IN ('WRITING','DELETED') AND (a.state IN ('RETIRED','DELETING') OR (a.abandon_at <= $1 AND NOT (${referenced})))`;
 const map = (r: Row): MerchantPreviewRecord => ({
   assetId: r.asset_id,
@@ -88,6 +87,7 @@ export function createMerchantPreviewRepository(pool: Pool): MerchantPreviewStor
     });
   }
   return {
+    // A setup outlives an uninstall with its photos, so an upload of any installation of this shop counts.
     async getUploads(scope, productId, assetIds) {
       if (
         scope.kind !== 'merchant' ||
@@ -98,7 +98,8 @@ export function createMerchantPreviewRepository(pool: Pool): MerchantPreviewStor
         fail('INVALID_INPUT');
       if (!assetIds.length) return [];
       const rows = await pool.query<Row>(
-        `SELECT a.* FROM merchant_preview_assets a WHERE a.shop_id=$1 AND a.installation_generation=$2 AND a.product_id=$3 AND a.asset_id=ANY($4::uuid[]) AND a.image_revision_id='upload_' || a.asset_id::text AND a.state='USABLE' AND ${active}`,
+        `SELECT a.* FROM merchant_preview_assets a WHERE a.shop_id=$1 AND a.product_id=$3 AND a.asset_id=ANY($4::uuid[]) AND a.image_revision_id='upload_' || a.asset_id::text AND a.state='USABLE'
+           AND EXISTS (SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=$2 AND i.deactivated_at IS NULL)`,
         [scope.shopId, scope.installationGeneration, productId, [...assetIds]],
       );
       return rows.rows.map(map);

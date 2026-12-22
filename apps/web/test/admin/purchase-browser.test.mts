@@ -628,10 +628,12 @@ test('erased selected artwork permits explicit replacement only while bound desi
   current = { ...view(), groups: [], lines: [], exceptions: ['CONTEXT_UNVERIFIED'] };
   await refreshPurchase(page);
   await page
-    .getByText('Order customization needs verification. Do not begin production until its details have been checked.', {
-      exact: true,
-    })
+    .getByText(
+      'Insignia couldn’t match this order to its design. This can happen when the app is uninstalled right after an order is placed. Check the order in Shopify and ask the customer for the artwork before you start production.',
+      { exact: true },
+    )
     .waitFor();
+  assert.equal(await page.getByText('Artwork unavailable', { exact: true }).count(), 1);
   assert.equal(await page.locator('s-drop-zone input[type=file]').count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Lock artwork', exact: true }).count(), 0);
   assert.equal(await page.getByText('Artwork status: Artwork needed', { exact: true }).count(), 0);
@@ -1868,6 +1870,105 @@ test('Download ZIP closes the artwork dialog and confirms the download; a failur
   await zip.click();
   await dialog.getByRole('button', { name: 'Try again', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => (window as unknown as { toasts: string[] }).toasts.length), 1);
+});
+
+test('Orders, Home and the artwork download say what is known of an order that was never matched to its design', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const unmatched: PurchaseView = {
+    ...view(),
+    orderName: '#1004',
+    groups: [],
+    lines: [],
+    exceptions: ['CHECKOUT_ENFORCEMENT_UNVERIFIED'],
+  };
+  let current = view();
+  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route('**/api/purchases/v1?*', (route) =>
+    route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [unmatched], nextCursor: null, timeZone: 'UTC' } }),
+  );
+  await page.goto(`${base}/admin/orders`);
+  const badge = (text: string) => page.locator('s-badge').filter({ hasText: new RegExp(`^${text}$`) });
+  await badge('Artwork unavailable').first().waitFor();
+  await badge('Needs review').first().waitFor();
+  assert.equal(await badge('Artwork needed').count(), 0);
+
+  await page.goto(`${base}/admin`);
+  const recent = page.locator('li .merchant-home__order-meta');
+  await recent.waitFor();
+  assert.equal((await recent.innerText()).trim(), 'Oct 12, 2026');
+  await badge('Artwork unavailable').waitFor();
+
+  // The order page read the order before the refusal; the download reads it again.
+  await page.goto(`${base}/admin/orders/${id}`);
+  await exportActions(page).first().waitFor({ state: 'attached' });
+  current = unmatched;
+  await exportActions(page)
+    .filter({ hasText: 'Download artwork' })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+      (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+    );
+  const dialog = page.locator('s-modal[heading="Download artwork"]');
+  await dialog
+    .getByText('Insignia couldn’t match this order to its design. Check the order in Shopify.', { exact: true })
+    .waitFor();
+  assert.equal(await dialog.getByText('Design details are no longer retained.').count(), 0);
+});
+
+test('an order that the next read can still match says that it is being checked, not that its artwork is gone', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const checking: PurchaseView = {
+    ...view(),
+    orderName: '#1005',
+    groups: [],
+    lines: [],
+    exceptions: ['CHECKOUT_ENFORCEMENT_UNVERIFIED'],
+    beingMatched: true,
+  };
+  let current = view();
+  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.route('**/api/purchases/v1?*', (route) =>
+    route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [checking], nextCursor: null, timeZone: 'UTC' } }),
+  );
+  const badge = (text: string) => page.locator('s-badge').filter({ hasText: new RegExp(`^${text}$`) });
+  const nothingFinal = async () => {
+    for (const text of ['Artwork unavailable', 'Artwork needed', 'Needs review'])
+      assert.equal(await badge(text).count(), 0, text);
+  };
+  await page.goto(`${base}/admin/orders`);
+  await badge('Still being checked').first().waitFor();
+  await nothingFinal();
+  await page.goto(`${base}/admin`);
+  await badge('Still being checked').waitFor();
+  await nothingFinal();
+
+  await page.goto(`${base}/admin/orders/${id}`);
+  await exportActions(page).first().waitFor({ state: 'attached' });
+  current = checking;
+  await exportActions(page)
+    .filter({ hasText: 'Download artwork' })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+      (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+    );
+  await page
+    .getByText('Insignia is still matching this order to its design. Try again in a few minutes.', { exact: true })
+    .waitFor();
+
+  await page.goto(`${base}/admin/orders/${id}`);
+  await page
+    .getByText(
+      'Insignia is still matching this order to its design. This usually takes a few minutes. Open the order again later.',
+      { exact: true },
+    )
+    .waitFor();
+  await badge('Still being checked').waitFor();
+  await nothingFinal();
+  assert.equal(await exportActions(page).count(), 0);
+  assert.equal(await page.locator('s-banner[heading="Order needs review"]').count(), 0);
+  assert.equal(await page.getByText(/need(s)? verification/).count(), 0);
 });
 
 test('the orders list names Insignia Pro for disabled exports only when the known plan lacks them', {

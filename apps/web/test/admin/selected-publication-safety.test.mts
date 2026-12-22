@@ -93,6 +93,8 @@ function fixture(
     returned?: typeof bindings;
     row?: (row: MerchantPreviewRecord) => MerchantPreviewRecord;
     legacy?: boolean;
+    setup?: SelectedProductSetup;
+    uploads?: string[];
   } = {},
 ) {
   const sequence: string[] = [];
@@ -114,7 +116,7 @@ function fixture(
     shopifyShopId: '1',
   });
   const draft = selectedProductDraft(
-    setup(),
+    options.setup ?? setup(),
     MerchantDraftSchema.parse({
       version: 'm5-merchant-draft-v1',
       mode: 'required',
@@ -169,6 +171,8 @@ function fixture(
       },
     },
     merchantPreviews: {
+      getUploads: async (_scope, _productId, ids) =>
+        ids.filter((id) => options.uploads?.includes(id)).map((assetId) => asset({ ...bindings[0]!, assetId })),
       get: async (_scope, id) => {
         sequence.push(`read:${id}`);
         const binding = bindings.find((binding) => binding.assetId === id);
@@ -312,6 +316,38 @@ test('partial, duplicate, extra or misbound capture cannot publish selected imag
     await assert.rejects(f.service.publish(actor, productId, f.request), /customer previews/);
     assert.equal(f.stats().preparationCalls, 0);
     assert.equal(f.revisions.length, 0);
+  }
+});
+test('a setup whose uploaded photo is gone is refused by name before any effect, for a view and for a variant photo', async () => {
+  const assetId = 'd53f9809-0ffe-4fd6-a23e-89111b1929a8';
+  const upload = {
+    id: `upload_${assetId}`,
+    url: `https://app.example/api/admin/products/555/media/upload_${assetId}`,
+    width: 800,
+    height: 900,
+    alt: '',
+  };
+  const view = setup();
+  view.product.images = [upload, alternate];
+  view.product.views[0]!.imageUrl = upload.url;
+  view.product.views[0]!.calibration!.imageUrl = upload.url;
+  const variant = setup();
+  variant.product.images = [source, upload];
+  variant.product.variantPhotos!.assignments[0]!.imageId = upload.id;
+  for (const value of [view, variant]) {
+    const f = fixture({ setup: value });
+    const result = await f.service.publish(actor, productId, f.request);
+    assert.equal(result.kind, 'invalid');
+    assert.ok('validationIssues' in result);
+    assert.deepEqual(
+      result.validationIssues?.map((issue) => issue.code),
+      ['upload-unavailable'],
+    );
+    assert.deepEqual(f.stats(), { captureCalls: 0, providerCalls: 0, preparationCalls: 0 });
+    // While it is still there, the same setup goes on to the capture.
+    const kept = fixture({ setup: value, uploads: [assetId], returned: [] });
+    await assert.rejects(kept.service.publish(actor, productId, kept.request), /customer previews/);
+    assert.equal(kept.stats().captureCalls, 1);
   }
 });
 test('complete selected capture precedes provider preparation and replay uses frozen coverage without recapture', async () => {

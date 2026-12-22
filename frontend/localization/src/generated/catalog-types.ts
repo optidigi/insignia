@@ -1037,6 +1037,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publicationProblems.priceRequired': object;
   'editor:placementWorkflowPreview.publicationProblems.requiredMode': object;
   'editor:placementWorkflowPreview.publicationProblems.setupIncomplete': object;
+  'editor:placementWorkflowPreview.publicationProblems.uploadUnavailable': object;
   'editor:placementWorkflowPreview.publicationProblems.variantsChanged': object;
   'editor:placementWorkflowPreview.publicationProblems.variantsUnavailable': object;
   'editor:placementWorkflowPreview.publicationStatus.activationPending': object;
@@ -1153,6 +1154,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.unnamedSize': object;
   'editor:placementWorkflowPreview.unnamedView': object;
   'editor:placementWorkflowPreview.updateMovementAreaBeforePublish': object;
+  'editor:placementWorkflowPreview.uploadedPhotoGone': { viewName: string };
+  'editor:placementWorkflowPreview.uploadedVariantPhotoGone': { groupName: string; viewName: string };
   'editor:placementWorkflowPreview.useAndNext': object;
   'editor:placementWorkflowPreview.useForGroups': { count: number; formattedCount: string };
   'editor:placementWorkflowPreview.useImage': object;
@@ -1243,7 +1246,9 @@ export interface AdminMessageTable {
   'exports:artworkArchive.entries.artworkFallback': object;
   'exports:artworkArchive.entries.artworkUnavailable': object;
   'exports:artworkArchive.entries.checksumUnverified': object;
+  'exports:artworkArchive.entries.designBeingMatched': object;
   'exports:artworkArchive.entries.designName': { formattedNumber: string; productName: string };
+  'exports:artworkArchive.entries.designNotMatched': object;
   'exports:artworkArchive.entries.detailsNotRetained': object;
   'exports:artworkArchive.entries.fileLimitReached': object;
   'exports:artworkArchive.entries.notIncluded': { reason: string };
@@ -1567,6 +1572,7 @@ export interface AdminMessageTable {
   'home:orders.statuses.artwork-needed': object;
   'home:orders.statuses.artwork-ready': object;
   'home:orders.statuses.cancelled': object;
+  'home:orders.statuses.checking': object;
   'home:orders.statuses.expired': object;
   'home:orders.statuses.waiting': object;
   'home:orders.tasks.action': object;
@@ -1826,6 +1832,7 @@ export interface AdminMessageTable {
   'orders:actions.selectOrder': { orderLabel: string };
   'orders:actions.viewProducts': object;
   'orders:artwork.all': object;
+  'orders:artwork.checking': object;
   'orders:artwork.complete': object;
   'orders:artwork.needed': object;
   'orders:artwork.unavailable': object;
@@ -2008,6 +2015,7 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.read.loadFailed': object;
   'orders:purchaseArtwork.read.notFound': object;
   'orders:purchaseArtwork.read.refreshFailed': object;
+  'orders:purchaseArtwork.verification.beingMatched': object;
   'orders:purchaseArtwork.verification.customizationUnavailable': object;
   'orders:purchaseArtwork.verification.erasedByUninstall': object;
   'orders:purchaseArtwork.verification.erasedUnavailable': object;

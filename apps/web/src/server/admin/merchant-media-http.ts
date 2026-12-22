@@ -60,7 +60,8 @@ export async function handleMerchantMediaRequest(
         return adminJson(422, { error: 'Media identities required' });
       const ids = reference ? [reference] : (values[0]?.split(',').filter(Boolean) ?? []);
       const result = await services.media.read(actor, productId, ids);
-      return adminJson(200, reference ? result.media[0] : result);
+      if (!reference) return adminJson(200, result);
+      return result.media[0] ? adminJson(200, result.media[0]) : adminJson(404, { error: 'Product media unavailable' });
     }
     if (request.method !== 'POST' || reference) return adminJson(405, { error: 'Method not allowed' });
     if (!actor.canEdit || !mutationOrigin(request, services.appOrigin))

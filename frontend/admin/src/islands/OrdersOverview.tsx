@@ -296,8 +296,8 @@ function OrdersOverview({
           .includes(search.trim().toLocaleLowerCase(formatLocale)),
     ) ?? [];
   const selected = visible.filter((item) => selectedIds.includes(item.purchaseId));
-  // Exports need retained design detail; a selection of only erased orders has nothing to produce.
-  const exportable = selected.some((item) => artworkStatus(item, now.getTime()) !== 'unavailable');
+  // Exports need readable design detail; a selection of only orders without it has nothing to produce.
+  const exportable = selected.some((item) => !['unavailable', 'checking'].includes(artworkStatus(item, now.getTime())));
   const allSelected = visible.length > 0 && selected.length === visible.length;
   const someSelected = selected.length > 0 && !allSelected;
   const selectionActive = selected.length > 0;
@@ -669,7 +669,7 @@ function OrdersOverview({
                                 </AdminResourceName>
                                 {item.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
                                 {item.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
-                                {item.exceptions.length > 0 && (
+                                {item.exceptions.length > 0 && !item.beingMatched && (
                                   <s-badge tone="warning">{t('orders:badges.needsReview')}</s-badge>
                                 )}
                               </s-stack>
@@ -729,7 +729,11 @@ function OrdersOverview({
                               <ResourceTableCell column={key} key={key}>
                                 <AdminValueSummary
                                   id={`order-methods-${item.purchaseId}`}
-                                  values={orderMethods(item, now.getTime(), t('orders:summary.methodUnavailable'))}
+                                  values={
+                                    item.beingMatched
+                                      ? [t('orders:artwork.checking')]
+                                      : orderMethods(item, now.getTime(), t('orders:summary.methodUnavailable'))
+                                  }
                                   label={t('orders:summary.methods')}
                                   viewAllLabel={t('orders:summary.viewAllMethods', {
                                     orderLabel: orderReference(item.orderName, item.orderId, t),
@@ -744,7 +748,7 @@ function OrdersOverview({
                               <ResourceTableCell column={key} key={key} format="numeric">
                                 {item.lines.length
                                   ? orderItemCount(item.lines, t, locale)
-                                  : t('common:summary.unavailable')}
+                                  : t(item.beingMatched ? 'orders:artwork.checking' : 'common:summary.unavailable')}
                               </ResourceTableCell>
                             );
                           return null;

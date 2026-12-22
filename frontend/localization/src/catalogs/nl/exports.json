@@ -216,6 +216,8 @@
       "artworkFallback": "Ontwerp",
       "productFallback": "Product",
       "detailsNotRetained": "Ontwerpgegevens worden niet meer bewaard.",
+      "designNotMatched": "Insignia kon deze bestelling niet aan het ontwerp koppelen. Controleer de bestelling in Shopify.",
+      "designBeingMatched": "Insignia koppelt deze bestelling nog aan het ontwerp. Probeer het over een paar minuten opnieuw.",
       "artworkUnavailable": "Ontwerp ontbreekt of de bewaartermijn is verstreken.",
       "fileLimitReached": "De bestandslimiet van het archief is bereikt. Download de bestanden voor deze bestelling apart.",
       "archiveSizeLimit": "De archieflimiet is bereikt. Download de bestanden voor deze bestelling apart.",

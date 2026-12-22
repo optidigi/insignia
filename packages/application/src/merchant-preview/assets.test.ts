@@ -17,6 +17,9 @@ function fixture() {
   const calls: string[] = [],
     objects = new Map<string, Uint8Array>();
   const store: MerchantPreviewStore = {
+    async getUploads() {
+      throw Error('Upload reads are outside capture fixture');
+    },
     async getForRevision() {
       throw Error('Read projection is outside capture fixture');
     },

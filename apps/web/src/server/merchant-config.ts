@@ -440,6 +440,7 @@ type AdmittedPublish = {
 const TAKE_OFF_ALLOWED = async (): Promise<Eligibility> => ({ allowed: true, reason: null });
 const NOT_PUBLISHED: Outcome = { kind: 'conflict', noEffect: true, message: 'This product has no live customization.' };
 const SETUP_INCOMPLETE = 'At least one view, placement and method is required';
+const UPLOAD_UNAVAILABLE = 'An uploaded product photo is no longer available. Choose another photo before publication.';
 /** What a completed publish command that recorded no revision answers, now and on every replay. */
 const REFUSED_PUBLISH: Record<string, Outcome | undefined> = {
   conflict: { kind: 'conflict', message: 'Draft changed. Reload before publication.' },
@@ -591,6 +592,22 @@ export function createMerchantConfigService(input: {
     });
     if (!scope || scope.shopDomain !== actor.shop || `gid://shopify/Shop/${scope.shopifyShopId}` !== actor.shopId)
       throw new Error('Current tenant installation required');
+  }
+  /** Whether every uploaded photo a view or a variant group shows is still there. */
+  async function uploadsAvailable(actor: Actor, productId: string, geometry: GeometryV1): Promise<boolean> {
+    const uploads = new Set(
+      geometry.views
+        .flatMap((view) => [...(view.image ? [view.image] : []), ...view.variantImages.map((item) => item.image)])
+        .map((image) => image.revisionId)
+        .filter((id) => id.startsWith('upload_')),
+    );
+    if (!uploads.size) return true;
+    const kept = await core.merchantPreviews.getUploads(
+      { shopId: actor.tenantShopId, installationGeneration: actor.installationGeneration, kind: 'merchant' },
+      productNumber(productId),
+      [...uploads].map((id) => id.slice('upload_'.length)),
+    );
+    return kept.length === uploads.size;
   }
   async function currentLocked(actor: Actor, tx: DurableTransaction, authority?: string): Promise<void> {
     if (!actor.canRead || actor.expiresAtMs <= Date.now())
@@ -1001,6 +1018,14 @@ export function createMerchantConfigService(input: {
         code: 'PUBLICATION_INCOMPLETE',
         message: selectedProblems[0]!.message,
         validationIssues: selectedProblems.map((problem) => ({ path: 'selectedSetup', ...problem })),
+      };
+    if (!(await uploadsAvailable(actor, productId, snapshot.geometry)))
+      return {
+        kind: 'invalid',
+        code: 'PUBLICATION_INCOMPLETE',
+        noEffect: true,
+        message: UPLOAD_UNAVAILABLE,
+        validationIssues: [{ path: 'selectedSetup', code: 'upload-unavailable', message: UPLOAD_UNAVAILABLE }],
       };
     if (snapshot.geometry.views.length === 0 || snapshot.placements.length === 0 || snapshot.methods.length === 0)
       return {

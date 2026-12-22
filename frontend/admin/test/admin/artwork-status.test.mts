@@ -94,8 +94,10 @@ test('missing artwork the merchant can still collect stays needed; usable artwor
     ),
     'complete',
   );
-  // An unbound order has no verified customization yet; it is not presented as erased.
-  assert.equal(artworkStatus({ ...order('PENDING_ARTWORK', null), lines: [] }, now), 'needed');
+  // An order that was never matched to its design asks nobody for artwork the customer may well have supplied.
+  assert.equal(artworkStatus({ ...order('PENDING_ARTWORK', null), lines: [] }, now), 'unavailable');
+  // While the next automatic read can still match it, nothing final is said.
+  assert.equal(artworkStatus({ ...order('PENDING_ARTWORK', null), lines: [], beingMatched: true }, now), 'checking');
 });
 
 test('a design with nothing left to make needs no artwork; the others still do', () => {

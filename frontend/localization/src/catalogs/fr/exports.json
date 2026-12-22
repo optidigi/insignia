@@ -228,6 +228,8 @@
       "artworkFallback": "Visuel",
       "productFallback": "Produit",
       "detailsNotRetained": "Les détails de la personnalisation ne sont plus conservés.",
+      "designNotMatched": "Insignia n’a pas pu associer cette commande à sa personnalisation. Vérifiez la commande dans Shopify.",
+      "designBeingMatched": "Insignia associe encore cette commande à sa personnalisation. Réessayez dans quelques minutes.",
       "artworkUnavailable": "Le visuel est manquant ou sa période de conservation est terminée.",
       "fileLimitReached": "La limite de fichiers de l’archive est atteinte. Téléchargez cette commande séparément.",
       "archiveSizeLimit": "La taille maximale de l’archive est atteinte. Téléchargez cette commande séparément.",

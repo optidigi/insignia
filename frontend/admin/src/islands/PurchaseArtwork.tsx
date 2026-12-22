@@ -569,9 +569,12 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   const shownArtworkStatus = purchase ? artworkStatus(purchase, Math.max(now, Date.now())) : null;
   // Erased design detail cannot produce sheets or originals, so those actions are not offered.
   const artworkUnavailable = shownArtworkStatus === 'unavailable';
+  const beingMatched = shownArtworkStatus === 'checking';
   // Design detail that only expired while this page was open keeps its designs, each marked expired.
   const designErased =
-    !!purchase && artworkUnavailable && (purchase.groups.length === 0 || purchase.artworkState === 'ERASED');
+    !!purchase?.lines.length &&
+    artworkUnavailable &&
+    (purchase.groups.length === 0 || purchase.artworkState === 'ERASED');
   const shopifyOrderId = purchase?.orderId.match(/^gid:\/\/shopify\/Order\/([1-9][0-9]*)$/)?.[1];
   const canLock =
     !!purchase &&
@@ -646,7 +649,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
       )}
       {purchase && (
         <>
-          {!artworkUnavailable && (
+          {!artworkUnavailable && !beingMatched && (
             <>
               <PurchaseProductionSheet
                 purchase={purchase}
@@ -736,7 +739,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderCancelledBody')}</s-paragraph>
                 </s-banner>
               )}
-              {purchase.exceptions.length > 0 && (
+              {purchase.exceptions.length > 0 && !beingMatched && (
                 <s-banner tone="warning" heading={t('orders:purchaseArtwork.warnings.orderReviewHeading')}>
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderReviewBody')}</s-paragraph>
                 </s-banner>
@@ -793,7 +796,13 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                 </s-modal>
                 {(purchase.lines.length === 0 || purchase.groups.length === 0) && !designErased ? (
                   <s-section>
-                    <s-paragraph>{t('orders:purchaseArtwork.verification.customizationUnavailable')}</s-paragraph>
+                    <s-paragraph>
+                      {t(
+                        beingMatched
+                          ? 'orders:purchaseArtwork.verification.beingMatched'
+                          : 'orders:purchaseArtwork.verification.customizationUnavailable',
+                      )}
+                    </s-paragraph>
                   </s-section>
                 ) : designErased ? (
                   <s-section>

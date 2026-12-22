@@ -222,6 +222,8 @@
       "artworkFallback": "Diseño",
       "productFallback": "Producto",
       "detailsNotRetained": "Los detalles del diseño ya no se conservan.",
+      "designNotMatched": "Insignia no pudo vincular este pedido con su personalización. Revisa el pedido en Shopify.",
+      "designBeingMatched": "Insignia todavía está vinculando este pedido con su personalización. Inténtalo de nuevo en unos minutos.",
       "artworkUnavailable": "Falta el diseño o ha terminado el periodo de conservación.",
       "fileLimitReached": "Se alcanzó el límite de archivos del archivo. Descarga este pedido por separado.",
       "archiveSizeLimit": "Se alcanzó el límite de tamaño del archivo. Descarga este pedido por separado.",

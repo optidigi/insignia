@@ -77,7 +77,7 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
         <s-text slot="accessory" color="subdued">
           {purchase.lines.length
             ? orderItemCount(purchase.lines, t, formatLocale)
-            : t('orders:items.needsVerification')}
+            : t(purchase.beingMatched ? 'orders:artwork.checking' : 'orders:items.needsVerification')}
         </s-text>
         <s-box padding="base">
           <div class="purchase-items">
@@ -187,7 +187,9 @@ export default function PurchaseItems({ purchase, aside = false }: { purchase: P
                   </section>
                 );
               })}
-              {purchase.lines.length === 0 && <s-paragraph>{t('orders:items.empty')}</s-paragraph>}
+              {purchase.lines.length === 0 && !purchase.beingMatched && (
+                <s-paragraph>{t('orders:items.empty')}</s-paragraph>
+              )}
               {purchase.conversions?.map(({ shopCurrency, shopExponent, shopMinor, rate, minor }) => (
                 <s-text key={`${shopMinor}:${rate}`} color="subdued">
                   {t('orders:items.conversion', {

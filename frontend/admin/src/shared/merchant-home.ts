@@ -37,7 +37,7 @@ export interface HomeOrder {
   productTitles: Array<string | null>;
   orderCreatedAt: string;
   /** Absent when everything was refunded or removed: nothing is made. */
-  status?: 'artwork-ready' | 'artwork-needed' | 'waiting' | 'expired' | 'cancelled';
+  status?: 'artwork-ready' | 'artwork-needed' | 'waiting' | 'checking' | 'expired' | 'cancelled';
   itemCount: bigint;
   /** Units were refunded or removed, so `itemCount` is what is left to make. */
   refunded?: true;

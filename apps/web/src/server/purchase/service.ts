@@ -195,6 +195,7 @@ export function createPurchaseServices(input: {
       )
         ? { erasedByUninstall: true }
         : {}),
+      ...(purchase.beingMatched && { beingMatched: true }),
       orderName: presentation?.orderName ?? null,
       orderCreatedAt: purchase.orderCreatedAt,
       isTest: purchase.isTest,

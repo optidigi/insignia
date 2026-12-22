@@ -8,7 +8,7 @@ import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { createSelectedProductCopyPorts } from './selected-product-copy.ts';
 import { createSelectedProductMedia } from './selected-product-media.ts';
-import { selectedProductFromConfig } from './selected-product-view.ts';
+import { selectedProductFromConfig, withoutGoneUploads } from './selected-product-view.ts';
 import '../placement/placement-setup-copy-dialog.css';
 import '../placement/placement-setup-copy-review.css';
 import { sessionStore } from '../shared/browser-storage';
@@ -72,8 +72,8 @@ export function installSelectedProductActions(canCopy: () => boolean = () => tru
           return { product, live: true, photo: () => undefined };
         const media = createSelectedProductMedia(id, null);
         try {
-          await media.hydrate(product.images);
-          const shown = media.display(product);
+          // A photo that is no longer stored is a missing one, as in the editor.
+          const shown = media.display(withoutGoneUploads(product, await media.hydrate(product.images)).product);
           const files = new Map(shown.images.map(({ url }) => [url, media.photo(url)]));
           return {
             product: shown,

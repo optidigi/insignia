@@ -216,6 +216,8 @@
       "artworkFallback": "Artwork",
       "productFallback": "Product",
       "detailsNotRetained": "Design details are no longer retained.",
+      "designNotMatched": "Insignia couldn’t match this order to its design. Check the order in Shopify.",
+      "designBeingMatched": "Insignia is still matching this order to its design. Try again in a few minutes.",
       "artworkUnavailable": "Artwork is missing or its retention period ended.",
       "fileLimitReached": "Archive file limit reached. Download this order separately.",
       "archiveSizeLimit": "Archive size limit reached. Download this order separately.",
