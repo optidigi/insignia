@@ -573,6 +573,8 @@ Additive migrations stay applied when images roll back, so for an older commit t
 
 The digests to release are then in the check's own `images` and `verifier manifest` lines.
 
+Commits from before 22 December 2026 (before [#1225](https://github.com/optidigi/insignia/pull/1225)) also require `--eur-qualification <INSIGNIA_EUR_NL_QUALIFICATION>` in this check: without it their own script exits 2. Pass the live value from the environment's Web configuration and don't print it.
+
 ### Activate a production Shopify version
 
 The [operating model](../../docs/delivery/operating-model.md#effective-resource-scope) says who may activate a production Shopify version. The verifier compares each store's Functions with the runtime profile. After releasing an approved candidate in Shopify, switch the profile in one infra commit. Production Staging 15 (v15) is Active. Shopify rollback restores v14 with its matching profile. The [EUR record](#eur-admission) moves with the profile only while a server image that reads it runs or is the rollback target. [Delivery state](../../docs/delivery/state.md#deployed-identities) · [v14 activation](../../docs/history/delivery-2026-12-21.md#production-release-and-v14-activation) · [v15 activation](../../docs/history/delivery-2026-12-21.md#v15-activation)
