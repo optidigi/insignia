@@ -31,7 +31,7 @@ async function openProductPage(
  window.designerClosed=0;
  window.productVariant=${JSON.stringify(options.productVariant ?? null)};
  const ports={artwork:{upload:()=>new Promise(()=>{})},cart:{commit:()=>new Promise(()=>{})}};
- const create=()=>createDesignerFrame({...${frameOptions},ports,productPageVariant:()=>window.productVariant??undefined,onClose(){window.designerClosed++}});
+ const create=()=>createDesignerFrame({...${frameOptions},ports,productPageSelection:()=>window.productVariant?{variantId:window.productVariant,quantity:window.productQuantity??1}:undefined,onClose(){window.designerClosed++}});
  ${options.hidden ? 'window.liveFrame=create();' : ''}
  document.getElementById('trigger').addEventListener('click',()=>{if(window.liveFrame)window.liveFrame.open();else window.liveFrame=create()});
  </script></body></html>`;
@@ -283,7 +283,7 @@ for (const engine of [chromium, firefox]) {
     assert.notEqual(next.name, 'Add to cart', 'review content comes before the footer action');
   });
 
-  test(`${engine.name()}: a fresh design starts on the product page's colour with empty quantities (#499)`, async (t) => {
+  test(`${engine.name()}: a fresh design starts with the product page's variant and quantity (#499)`, async (t) => {
     const page = await openProductPage(t, engine, { productVariant: '102' });
     await openWithKeyboard(page);
     const frame = page.frameLocator('dialog > iframe');
@@ -293,7 +293,8 @@ for (const engine of [chromium, firefox]) {
         .querySelector<HTMLIFrameElement>('dialog > iframe')
         ?.contentDocument?.querySelector('[aria-label="Choose Navy"][aria-pressed="true"]'),
     );
-    // A colour chosen in the Designer survives closing and reopening while the product page is unchanged.
+    // A colour chosen in the Designer survives closing and reopening while the product page is unchanged. The quantity
+    // moves to that colour: the shopper replaced the first one, and none of it is unsaved work to ask about.
     await frame.getByRole('button', { name: 'Choose White', exact: true }).click();
     await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
     await waitForClosed(page, 1);
@@ -304,13 +305,19 @@ for (const engine of [chromium, firefox]) {
         ?.contentDocument?.querySelector('[aria-label="Choose White"][aria-pressed="true"]'),
     );
     // A new product-page choice applies to the still untouched design.
-    for (const [variant, closed] of [
-      ['101', 2],
-      ['102', 3],
+    for (const [variant, quantity, closed] of [
+      ['101', 1, 2],
+      ['102', 3, 3],
     ] as const) {
       await frame.getByRole('button', { name: 'Close customizer', exact: true }).click();
       await waitForClosed(page, closed);
-      await page.evaluate((value) => Reflect.set(window, 'productVariant', value), variant);
+      await page.evaluate(
+        ([value, count]) => {
+          Reflect.set(window, 'productVariant', value);
+          Reflect.set(window, 'productQuantity', count);
+        },
+        [variant, quantity] as const,
+      );
       await openWithKeyboard(page);
     }
     await page.waitForFunction(() =>

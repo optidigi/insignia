@@ -254,7 +254,7 @@
     "artworkExpired": "Ihr Motiv ist abgelaufen. Ersetzen Sie es, um fortzufahren.",
     "positionInvalid": "Die Position Ihres Motivs ist nicht mehr zulässig. Bearbeiten Sie Ihre Gestaltung, um fortzufahren.",
     "productUnavailable": "Dieses Produkt kann nicht mehr personalisiert werden. Wir haben Ihren Warenkorb nicht geändert.",
-    "unsupportedMarket": "Die Personalisierung ist für Ihr Land oder Ihre Währung nicht verfügbar. Wir haben Ihren Warenkorb nicht geändert.",
+    "unsupportedMarket": "Die Personalisierung ist für Ihr Land oder Ihre Währung nicht verfügbar. Wir haben Ihren Warenkorb nicht geändert. Versuchen Sie es mit einem anderen Land oder einer anderen Währung, falls dieser Shop das anbietet.",
     "countryRequired": "Wählen Sie im Shop Ihr Land oder Ihre Region aus und öffnen Sie die Personalisierung dann erneut.",
     "entitlementDenied": "Dieser Shop kann derzeit keine Personalisierungen annehmen. Wir haben Ihren Warenkorb nicht geändert.",
     "rateLimited": "Zu viele Anfragen. Warten Sie einen Moment und versuchen Sie es dann erneut.",

@@ -2887,9 +2887,12 @@ test('cart repair in an unsupported country or Market explains it at once and re
     const { page, ui, trigger, items, updates, configReads, otherRequests, cartNavigations } = context;
     await ui.getByRole('heading', { name: 'Unavailable', exact: true }).waitFor(firstLoad);
     await ui
-      .getByText("Customization isn't available for your country or currency. We didn't change your cart.", {
-        exact: true,
-      })
+      .getByText(
+        "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
+        {
+          exact: true,
+        },
+      )
       .waitFor();
     // The repair read carries the storefront Market, so the server decides support before anything opens.
     assert.equal(configReads()[0]?.get('country'), 'CA');

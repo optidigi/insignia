@@ -728,6 +728,12 @@ Lazy-load the custom element/Vite bundle and Konva on interaction or when cart r
 
 The selected Designer uses an isolated iframe document and its existing styles. The host trigger inherits theme-native styling. Preserve dialog focus, focus return, scroll locking, keyboard/escape behavior, live error announcements and touch interaction. Escape does exactly what the close button does (owner decision, 12 November 2026, #350): an open nested dialog closes first; otherwise an edited design asks "Close customization?" with focus on Keep editing, and an unedited one closes. Style isolation does not grant purchase authority. Do not load Polaris into the buyer interface.
 
+**Browser Back.** While the Designer (or its loader, a refusal message or the cart repair view) is shown, the page holds one extra history entry with the same URL. Back then does exactly what Escape does, including the question about an unsaved design, and a second Back leaves the page. Closing any other way takes the entry off again; Forward to it does nothing. A page reloaded while the Designer was open steps back to its own entry. The Designer leaves for the cart from the page's own entry, so Back from the cart returns to the page as before. The theme's history state is kept in the extra entry; a theme that listens to `popstate` may see its own state again at an unchanged URL. When Safari refuses a new entry, Back leaves the page (`apps/storefront/src/designer/back-entry.ts`).
+
+**Starting variant and quantity (#499).** A new design starts with the variant and quantity chosen in the product form: 1 when the theme has no readable quantity, 0 when no variant is chosen or the variant is not for sale. The quantity stays within the limits the theme writes on its field (`min`, `max`) and the Designer's own maximum. Until the buyer changes it, it is no unsaved work, it follows a new choice on the product page, and it moves along when the buyer picks another colour. Resumed designs and designs from the cart keep their own quantities; Start a new design uses the product page again.
+
+**Cart entry and focus.** A cart with a customized line always has one entry to the Designer, because it is the only way to change a customized item. With nothing to review it is an inline button, **Edit customized items**; when something needs attention it becomes a box with the reason and **Review customized items**. When a theme's re-render after a removed line takes the keyboard focus away, the embed puts it on the line that took its place, or on the empty cart's heading. It does nothing when the theme or the buyer has already moved the focus.
+
 Reference interactions: upload/logo-later, method selection, placement selection, per-placement step choice, conditional multi-view preview, review and garment quantity matrix. Preserve slider/card/placement-tab alternatives and graceful missing-preview states from the existing visual reference. Match the selected §15 Designer desktop/mobile layout, typography, color, spacing and reducers. Its real quote/review wiring preserves the approved per-garment economics; cart grouping acceptance does not waive storefront fidelity. Earlier legacy visual reference [S24] remains historical context.
 
 ### 8.2 State model
@@ -830,7 +836,8 @@ The storefront sends every retained cart group with the edited one, so it checks
 
 New Designer openings send the storefront country and Market ID with the config read. The server checks
 the published currency and Shopify's contextual price currency for that country before opening the Designer, in any Market. An unsupported context
-shows a localized explanation with a close control before any buyer session is created. Cart repair sends the
+shows a localized explanation with a close control before any buyer session is created. It suggests another country or
+currency if the store offers one; there is no button for it, because the selector is the theme's and many stores have none. Cart repair sends the
 Market ID as well (owner decision, 24 November 2026). In an unsupported context it opens straight to the same explanation, with the
 reviewed removal of all customized lines as its primary action and Close. That view needs no configuration, buyer session or
 signing: it reads the cart and removes only after the buyer confirms. A supported context repairs as before. When the cart's

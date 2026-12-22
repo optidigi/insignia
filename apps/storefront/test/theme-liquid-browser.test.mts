@@ -93,6 +93,7 @@ async function renderTheme(
         'insignia.customise': "Customise it's",
         'insignia.sold_out': 'Sold out & gone',
         'insignia.cart_review.label': 'Review customized items',
+        'insignia.cart_review.edit_label': 'Edit customized items',
         'insignia.cart_review.message': 'Customized items changed & need review.',
         'insignia.cart_review.renew_label': 'Renew prices',
         'insignia.cart_review.expired_message': 'Customization prices expired.',
@@ -341,8 +342,10 @@ test('Shopify localization redirect keeps required purchase controls hidden and 
   const pageErrors: string[] = [];
   let documentNavigations = 0;
   page.on('pageerror', (error) => pageErrors.push(error.message));
-  page.on('framenavigated', (frame) => {
-    if (frame === page.mainFrame()) documentNavigations++;
+  // Documents only: an open Designer also adds a history entry of the same page.
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && !request.redirectedFrom() && request.frame() === page.mainFrame())
+      documentNavigations++;
   });
   page.on('request', (request) => {
     if (request.method() !== 'GET' && request.url().startsWith(origin) && request.url().includes('/apps/insignia/'))
@@ -404,9 +407,12 @@ test('Shopify localization redirect keeps required purchase controls hidden and 
       await dialog.frameLocator('iframe[srcdoc]').locator('.app').waitFor();
     } else {
       await dialog
-        .getByText("Customization isn't available for your country or currency. We didn't change your cart.", {
-          exact: true,
-        })
+        .getByText(
+          "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
+          {
+            exact: true,
+          },
+        )
         .waitFor();
       assert.equal(
         await dialog.locator('iframe').count(),
@@ -468,7 +474,8 @@ test('cart repair ignores native quantity edits and prompts only when a line los
   await page.route('**/cart/change.js', (route) => route.fulfill({ json: {} }));
   await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
   const repair = page.locator('insignia-cart-repair');
-  const trigger = repair.getByRole('button', { name: 'Review customized items', exact: true });
+  // Nothing to review: the entry only offers to change the customized items.
+  const trigger = repair.getByRole('button', { name: 'Edit customized items', exact: true });
   await trigger.waitFor();
   // Light DOM lets the theme's own button styles apply to the trigger.
   assert.equal(await trigger.evaluate((button) => button.classList.contains('button')), true);
@@ -487,6 +494,8 @@ test('cart repair ignores native quantity edits and prompts only when a line los
   line = { ...line, original_price: 995 };
   await page.evaluate(() => fetch('/cart/change.js', { method: 'POST', body: '{}' }));
   await message.waitFor();
+  await repair.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
+  assert.equal(await trigger.count(), 0);
   const notice = repair.getByRole('status');
   assert.equal(await notice.evaluate((element) => getComputedStyle(element).position), 'fixed');
 
@@ -499,6 +508,7 @@ test('cart repair ignores native quantity edits and prompts only when a line los
   await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
   await message.waitFor({ state: 'hidden' });
   assert.equal(await notice.evaluate((element) => getComputedStyle(element).position), 'static');
+  await trigger.waitFor();
 
   // Checkout accepts one signed set per cart: a correctly priced line from another acceptance needs review.
   extra = [{ ...line, properties: { _insignia_line_v3: v3Line({ set: 2, validThroughDay: utcDay() + 2 }) } }];
@@ -788,8 +798,9 @@ test('cart page marks each customized line and offers review above checkout, not
   );
 
   // The review entry sits right above the checkout group, before checkout and the footer in reading/tab order.
-  const trigger = page.getByRole('button', { name: 'Review customized items', exact: true });
+  const trigger = page.getByRole('button', { name: /^(Edit|Review) customized items$/ });
   await trigger.waitFor();
+  assert.equal(await trigger.textContent(), 'Edit customized items');
   assert.equal(
     await page.evaluate(() => document.querySelector('#page-ctas')?.previousElementSibling?.className),
     'insignia-cart-review',
@@ -823,6 +834,7 @@ test('cart page marks each customized line and offers review above checkout, not
   // Its review entry stays reachable in a theme that keeps the checkout column in a stacking context of its own and
   // draws a later section (Horizon: "You may also like") over the bottom of the window.
   await page.locator('.insignia-cart-review[data-needs-review]').waitFor();
+  assert.equal(await trigger.textContent(), 'Review customized items');
   await page.addStyleTag({
     content:
       '.cart__footer { position: sticky; top: 0; } footer { position: relative; height: 200vh; background: white; }',
@@ -860,6 +872,89 @@ test('cart page marks each customized line and offers review above checkout, not
   assert.equal(await page.locator('.insignia-cart-line-marker').count(), 0);
   assert.equal(await page.locator('.insignia-cart-review').count(), 0);
   assert.equal(await page.locator('#checkout').isVisible(), true);
+});
+
+test('removing a customized line keeps keyboard focus in the cart, also after re-renders and when the cart is empty', async (t) => {
+  const html = await renderTheme(t, null);
+  const page = await browserFixture(t);
+  const names = ['Tee', 'Cap', 'Mug'];
+  let items = names.map((_, index) => ({
+    product_id: 111 + index,
+    variant_id: 101 + index,
+    quantity: 1,
+    original_price: 1745,
+    properties: { _insignia_line_v3: v3Line({ validThroughDay: utcDay() + 2 }) },
+  }));
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
+  await page.route('**/cart/change.js', (route) => {
+    const { variant } = route.request().postDataJSON() as { variant: number };
+    items = items.filter((item) => item.variant_id !== variant);
+    return route.fulfill({ json: { items } });
+  });
+  await page.evaluate(
+    ({ markup, labels }) => {
+      history.replaceState(null, '', '/cart');
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        `<main><div class="shopify-section" id="cart-section"></div></main>${markup}`,
+      );
+      const section = document.querySelector('#cart-section');
+      if (!section) throw new Error('missing section');
+      let variants = labels.map((_, index) => 101 + index);
+      const show = () => {
+        section.innerHTML = variants.length
+          ? `<h1>Your cart</h1><cart-items>${variants
+              .map(
+                (variant) =>
+                  `<div><a href="/products/x?variant=${variant}">${labels[variant - 101]}</a>` +
+                  `<button type="button" data-remove="${variant}">Remove</button></div>`,
+              )
+              .join('')}</cart-items><div><button type="submit" name="checkout">Check out</button></div>`
+          : '<h1>Your cart is empty</h1><a href="/collections/all">Continue shopping</a>';
+      };
+      Reflect.set(window, 'renderAgain', show);
+      show();
+      section.addEventListener('click', async (event) => {
+        const variant = Number((event.target as HTMLElement).dataset.remove);
+        if (!variant) return;
+        await fetch('/cart/change.js', { method: 'POST', body: JSON.stringify({ variant }) });
+        variants = variants.filter((value) => value !== variant);
+        // The theme fetches and renders the section after the change, some time after Insignia has read the cart.
+        setTimeout(show, 300);
+      });
+    },
+    { markup: html, labels: names },
+  );
+  await page.locator('cart-items .insignia-cart-line-marker').first().waitFor();
+  const focusOn = (text: string) =>
+    page.waitForFunction((expected) => document.activeElement?.textContent === expected, text, { timeout: 5000 });
+  const remove = async (row: number) => {
+    const loaded = page
+      .waitForResponse(
+        (response) => response.url().includes('insignia-cart-focus') || response.url().includes('/cart-focus.ts'),
+        { timeout: 1500 },
+      )
+      .catch(() => undefined);
+    await page.locator('[data-remove]').nth(row).focus();
+    await loaded;
+    await page.keyboard.press('Enter');
+  };
+  // The next line takes the removed one's place; removing the last one moves to the line before it.
+  await remove(0);
+  await focusOn('Cap');
+  await page.evaluate(() => Reflect.get(window, 'renderAgain')());
+  await focusOn('Cap');
+  await remove(1);
+  await focusOn('Cap');
+  await remove(0);
+  await focusOn('Your cart is empty');
+  assert.equal(await page.locator('.insignia-cart-review').count(), 0);
+
+  // Later re-renders are not a removal: the page's focus is left alone.
+  await page.waitForTimeout(5_200);
+  await page.evaluate(() => Reflect.get(window, 'renderAgain')());
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
 });
 
 test('a leftover cart quote without designed lines is cleared unless this tab has an unresolved Insignia write', async (t) => {

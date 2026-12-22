@@ -34,7 +34,7 @@
     },
     "steps": {
       "customizeProduct": "In the preview, customize the product and add a design to the cart.",
-      "reviewCart": "Open “Review customized items” and check that the saved design can be edited."
+      "reviewCart": "Open “Edit customized items” and check that the saved design can be edited."
     },
     "announcements": {
       "published": "Published customizations checked. Open the theme preview to test this product.",

@@ -4,6 +4,7 @@
     "sold_out": "Uitverkocht",
     "cart_review": {
       "label": "Gepersonaliseerde artikelen controleren",
+      "edit_label": "Gepersonaliseerde artikelen bewerken",
       "message": "Je gepersonaliseerde artikelen zijn gewijzigd, daarom worden de personalisatieprijzen niet toegepast. Controleer ze voordat je afrekent.",
       "renew_label": "Prijzen vernieuwen",
       "expired_message": "Je personalisatieprijzen zijn verlopen en worden niet toegepast. Vernieuw ze voordat je afrekent.",

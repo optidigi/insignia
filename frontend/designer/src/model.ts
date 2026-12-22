@@ -51,6 +51,12 @@ export const samples: Artwork[] = [
 
 export type Quantities = Partial<Record<string, number>>;
 
+/** What the product page has selected when the Designer opens: a fresh design starts with it (#499). */
+export interface ProductPageSelection {
+  variantId: string;
+  quantity: number;
+}
+
 export function isValidQuantity(quantity: number, maximum: number): boolean {
   return Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= maximum;
 }

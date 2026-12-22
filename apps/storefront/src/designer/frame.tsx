@@ -7,7 +7,7 @@ import { readCustomerLanguagePreference } from '../../../../frontend/designer/sr
 import { DesignerDesignSwitch } from '../../../../frontend/designer/src/design-switch';
 import type { ClosedDesignerProps } from '../../../../frontend/designer/src/designer';
 import { Designer } from '../../../../frontend/designer/src/index';
-import type { Artwork, Design, Print } from '../../../../frontend/designer/src/model';
+import type { Artwork, Design, Print, ProductPageSelection } from '../../../../frontend/designer/src/model';
 import { portFailure } from '../../../../frontend/designer/src/port-failure';
 import type { DesignerQuoteReview } from '../../../../frontend/designer/src/quote-review';
 import type { CartReceipt, CartRequest, DesignerPorts, UploadRequest } from '../../../../frontend/designer/src/runtime';
@@ -145,8 +145,11 @@ function Frame({ initial }: { initial: Initial }) {
   const [pendingGroup, setPendingGroup] = useState<string | null>(null);
   const [quote, setQuote] = useState<DesignerQuoteReview>();
   const [requestClose, setRequestClose] = useState(0);
+  const [requestRepairClose, setRequestRepairClose] = useState(0);
+  const repairShown = useRef(false);
+  repairShown.current = !!repair;
   const [entryFocus, setEntryFocus] = useState<{ keyboard: boolean }>();
-  const [productVariant, setProductVariant] = useState<{ variantId: string }>();
+  const [productPageSelection, setProductPageSelection] = useState<ProductPageSelection>();
   const [cartLine, setCartLine] = useState<{ design: Design }>();
   const [wording, setWording] = useState(initial.wording);
   const [language, setLanguage] = useState(readCustomerLanguagePreference());
@@ -177,13 +180,15 @@ function Frame({ initial }: { initial: Initial }) {
         setVisible(true);
         setOpen(true);
         setEntryFocus({ keyboard: event.data.keyboard === true });
-        setProductVariant(typeof event.data.variantId === 'string' ? { variantId: event.data.variantId } : undefined);
+        setProductPageSelection(event.data.selection);
       }
       if (event.data.type === 'insignia:designer:suspend') setVisible(false);
       if (event.data.type === 'insignia:designer:request-close') {
         // Answer before any rendering: an unanswered request makes the host close the frame itself (#368).
         if (typeof event.data.id === 'string') send('insignia:designer:close-acknowledged', { id: event.data.id });
-        setRequestClose((value) => value + 1);
+        // The repair view covers the Designer, so the request is for that view.
+        if (repairShown.current) setRequestRepairClose((value) => value + 1);
+        else setRequestClose((value) => value + 1);
         setPendingGroup(null);
       }
       if (event.data.type === 'insignia:designer:cart-line') setCartLine({ design: event.data.design });
@@ -242,7 +247,7 @@ function Frame({ initial }: { initial: Initial }) {
           quoteReview={quote}
           requestCloseSignal={requestClose}
           entryFocusSignal={entryFocus}
-          productVariantSignal={productVariant}
+          productPageSelection={productPageSelection}
           observedCartLine={cartLine}
           onSelectQuoteGroup={(id) => {
             setPendingGroup(id);
@@ -272,6 +277,7 @@ function Frame({ initial }: { initial: Initial }) {
           locale={wordingLocale}
           wording={wording}
           repair={repair}
+          requestCloseSignal={requestRepairClose}
           onClose={() => send('insignia:designer:closed')}
           onAction={(action: RepairAction) => {
             const id = crypto.randomUUID();

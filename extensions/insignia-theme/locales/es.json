@@ -4,6 +4,7 @@
     "sold_out": "Agotado",
     "cart_review": {
       "label": "Revisar artículos personalizados",
+      "edit_label": "Editar artículos personalizados",
       "message": "Tus artículos personalizados han cambiado, así que no se aplican los precios de personalización. Revísalos antes de pagar.",
       "renew_label": "Renovar precios",
       "expired_message": "Tus precios de personalización han caducado y no se aplican. Renuévalos antes de pagar.",

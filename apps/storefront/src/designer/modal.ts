@@ -8,6 +8,7 @@ import { readCustomerLanguagePreference } from '../../../../frontend/designer/sr
 import primitives from '../../../../frontend/designer/src/primitives.css?inline';
 import theme from '../../../../frontend/designer/src/theme.css?inline';
 import { readThemePreference, resolveThemePreference } from '../../../../frontend/designer/src/theme-preference.ts';
+import { holdBackEntry, releaseBackEntry } from './back-entry.ts';
 import { prepareLanguageWithin } from './language-wait.ts';
 
 /** The Designer's language for a host page locale: the buyer's own choice first, then the page, then the browser. */
@@ -127,12 +128,14 @@ export function createDesignerModal(input: {
     owners.add(dialog);
     document.documentElement.style.overflow = 'hidden';
     if (!dialog.open) dialog.showModal();
+    holdBackEntry(dialog, () => cancel());
     return true;
   }
   function hide() {
     settled?.();
     if (dialog.open) dialog.close();
     const owned = owners.delete(dialog);
+    if (owned) releaseBackEntry(dialog);
     if (owned && !owners.size) {
       document.documentElement.style.overflow = previousOverflow;
       if (focused?.isConnected) focused.focus();
@@ -176,7 +179,8 @@ export function createDesignerModal(input: {
       if (dialog.open) close.focus();
     },
     destroy() {
-      if (!dialog.isConnected) return;
+      // A theme that replaced the whole page body took the dialog with it, but not its scroll lock or history entry.
+      if (!dialog.isConnected && !owners.has(dialog)) return;
       hide();
       dialog.remove();
     },

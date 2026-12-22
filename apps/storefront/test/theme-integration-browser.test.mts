@@ -852,7 +852,9 @@ test('a sold-out Customise in a Market the shop refuses shows the refusal instea
   assert.deepEqual(await scriptsLoaded(page, /\/src\/buyer\.ts|\/zod\/|\/packages\/contracts\//), []);
   await trigger.click();
   await page
-    .getByText("Customization isn't available for your country or currency. We didn't change your cart.")
+    .getByText(
+      "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
+    )
     .filter({ visible: true })
     .first()
     .waitFor();

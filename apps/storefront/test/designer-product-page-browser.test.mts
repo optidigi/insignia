@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { type BrowserType, chromium, firefox, type Page } from 'playwright';
+import { blueShirtConfig } from './buyer-configs.mts';
+import { createStorefrontTestServer, previewPhoto, selectedFrameAssets, serverPort } from './support.mts';
+
+/** The Designer and the product page around it: the browser's Back button, and the variant and quantity it starts with. */
+const BROWSER_TEST_TIMEOUT_MS = 60_000;
+const config = { ...blueShirtConfig, title: 'Back shirt', shopCurrency: 'USD' };
+
+/** A page visited earlier, then a product page whose theme keeps its filters in history state, as Dawn does. */
+async function fixture(t: TestContext, engine: BrowserType, configStatus = 200) {
+  const server = await createStorefrontTestServer({
+    plugins: [selectedFrameAssets()],
+    server: { host: '127.0.0.1', port: 0, hmr: false },
+  });
+  await server.listen();
+  const browser = await engine.launch({ headless: true });
+  t.after(async () => {
+    await browser.close();
+    await server.close();
+  });
+  const page = await browser.newPage();
+  await page.route('**/apps/insignia/**', (route) => {
+    if (new URL(route.request().url()).pathname.endsWith('/v1/sessions'))
+      return route.fulfill({
+        json: {
+          capability: 'abc.def',
+          sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        },
+      });
+    return configStatus === 200
+      ? route.fulfill({ json: config })
+      : route.fulfill({
+          status: configStatus,
+          json: { code: 'UNSUPPORTED_MARKET', message: 'Unsupported', requestId: 'r' },
+        });
+  });
+  await page.route('https://preview.example/**', (route) => route.fulfill(previewPhoto));
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { items: [], currency: 'USD', attributes: {} } }));
+  const origin = `http://127.0.0.1:${serverPort(server.httpServer)}`;
+  await page.goto(`${origin}/?earlier`);
+  await page.goto(`${origin}/?variant=222`);
+  await renderTheme(page);
+  return { page, origin };
+}
+
+async function renderTheme(page: Page, repair = false) {
+  await page.evaluate(
+    async (attributes) => {
+      await customElements.whenDefined('insignia-buyer');
+      document.body.innerHTML = `<insignia-buyer product-id="111" country="US" ${attributes}></insignia-buyer>`;
+      history.replaceState({ theme: 'state' }, '');
+      Reflect.set(window, 'themeRenders', 0);
+      // Another filter renders the product grid again, trigger included.
+      addEventListener('popstate', (event) => {
+        if (event.state?.theme === 'state') return;
+        Reflect.set(window, 'themeRenders', Reflect.get(window, 'themeRenders') + 1);
+        document.body.innerHTML = '<p>Rendered again</p>';
+      });
+    },
+    repair ? 'repair' : '',
+  );
+}
+
+const trigger = (page: Page) => page.locator('insignia-buyer button');
+async function open(page: Page) {
+  await trigger(page).click();
+  await page.waitForFunction(
+    () => document.querySelector<HTMLIFrameElement>('dialog:modal > iframe[srcdoc]')?.style.visibility === 'visible',
+  );
+}
+const designer = (page: Page) => page.frameLocator('dialog:modal > iframe');
+const closed = (page: Page) => page.waitForFunction(() => !document.querySelector('dialog:modal'));
+/** The page is on its own entry again, the theme rendered nothing, and the shopper is back on the trigger. */
+async function assertPageRestored(page: Page) {
+  await page.waitForFunction(() => !history.state?.insigniaDesigner);
+  assert.deepEqual(await page.evaluate(() => ({ state: history.state, theme: Reflect.get(window, 'themeRenders') })), {
+    state: { theme: 'state' },
+    theme: 0,
+  });
+  assert.equal(await trigger(page).evaluate((button) => button === document.activeElement), true);
+}
+/** Artwork comes before Quantities. */
+async function openQuantities(page: Page) {
+  const ui = designer(page);
+  await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
+  const card = ui.locator('article.print-card').first();
+  const heading = card.locator('.print-card-heading');
+  if ((await heading.getAttribute('aria-expanded')) === 'false') await heading.click();
+  await card.locator('.artwork-choice').click();
+  await ui.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
+  await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+}
+/** The browser's own buttons: a same-page step gives no navigation to wait for. */
+const step = (page: Page, delta: -1 | 1) => page.evaluate((by) => history.go(by), delta);
+const left = (page: Page) => page.waitForURL(/\?earlier$/);
+
+for (const engine of [chromium, firefox]) {
+  test(`${engine.name()}: Back closes an untouched Designer, Forward does nothing and the next Back leaves the page`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page } = await fixture(t, engine);
+    await open(page);
+    await step(page, -1);
+    await closed(page);
+    await assertPageRestored(page);
+    await step(page, 1);
+    await page.waitForTimeout(300);
+    await assertPageRestored(page);
+    // Closed another way: the entry goes as well.
+    await open(page);
+    await designer(page).getByRole('button', { name: 'Close customizer', exact: true }).click();
+    await closed(page);
+    await assertPageRestored(page);
+    await step(page, -1);
+    await left(page);
+  });
+
+  test(`${engine.name()}: Back asks about an unsaved design and keeps working while it stays open`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page } = await fixture(t, engine);
+    await open(page);
+    await designer(page)
+      .locator('input[inputmode=numeric]')
+      .first()
+      .waitFor({ state: 'attached' })
+      .catch(() => {});
+    await openQuantities(page);
+    await designer(page).locator('input[inputmode=numeric]:enabled').first().fill('4');
+    const question = designer(page).getByRole('heading', { name: 'Close customization?', exact: true });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await step(page, -1);
+      await question.waitFor();
+      await designer(page).getByRole('button', { name: 'Keep editing', exact: true }).click();
+      await question.waitFor({ state: 'detached' });
+      assert.equal(await designer(page).locator('input[inputmode=numeric]:enabled').first().inputValue(), '4');
+    }
+    await step(page, -1);
+    await question.waitFor();
+    await designer(page).getByRole('button', { name: 'Close customization', exact: true }).click();
+    await closed(page);
+    await assertPageRestored(page);
+  });
+
+  test(`${engine.name()}: a page reloaded with the Designer open needs one Back to leave`, {
+    timeout: BROWSER_TEST_TIMEOUT_MS,
+  }, async (t) => {
+    const { page } = await fixture(t, engine);
+    await open(page);
+    await page.reload();
+    await page.waitForFunction(() => history.state?.theme === 'state' && !history.state.insigniaDesigner);
+    assert.match(page.url(), /\?variant=222$/);
+    await step(page, -1);
+    await left(page);
+  });
+}
+
+test('Back closes the unsupported-country message', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
+  const { page } = await fixture(t, chromium, 422);
+  await trigger(page).click();
+  await page.getByText('Try another country or currency if this store offers one.').waitFor();
+  await step(page, -1);
+  await closed(page);
+  await assertPageRestored(page);
+});
+
+test('Back closes the cart repair view', { timeout: BROWSER_TEST_TIMEOUT_MS }, async (t) => {
+  const { page, origin } = await fixture(t, chromium, 422);
+  await page.goto(`${origin}/?cart`);
+  await renderTheme(page, true);
+  await open(page);
+  await designer(page).getByRole('button', { name: 'Close', exact: true }).waitFor();
+  await step(page, -1);
+  await closed(page);
+  await assertPageRestored(page);
+});
+
+test('a fresh design starts with the variant and quantity of the product form', {
+  timeout: BROWSER_TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { page } = await fixture(t, chromium);
+  const quantity = designer(page).locator('input[inputmode=numeric]:enabled').first();
+  for (const [form, expected] of [
+    // Dawn: a form for instalments without a quantity comes first, and the quantity field stands outside its form.
+    [
+      '<form action="/cart/add"><input name="id" value="222"></form><input name="quantity" form="buy" value="3" max="5">' +
+        '<form action="/cart/add" id="buy"><input name="id" value="222"></form>',
+      '3',
+    ],
+    // The variant's purchase limit, as the theme writes it on the field.
+    ['<form action="/cart/add"><input name="id" value="222"><input name="quantity" value="9" max="5"></form>', '5'],
+    ['<form action="/cart/add"><input name="id" value="222"></form>', '1'],
+    ['<form action="/cart/add"><input name="id" value=""></form>', '0'],
+  ] as const) {
+    await page.evaluate((markup) => {
+      history.replaceState(null, '', '/?product');
+      document.body.innerHTML = `<main>${markup}<insignia-buyer product-id="111" country="US"></insignia-buyer></main>`;
+    }, form);
+    await open(page);
+    await openQuantities(page);
+    assert.equal(await quantity.inputValue(), expected);
+  }
+});
