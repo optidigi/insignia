@@ -187,6 +187,17 @@ async function harness() {
       return generic.id;
     },
     shopRedact: () => core.webhooks.receive(delivery({ shop_id: provider, shop_domain: shopDomain }, 'shop/redact')),
+    /** The three cleanup steps, repeated: other test files share the database, and their expired rows can fill a batch. */
+    async expireRoute(id: string) {
+      for (let round = 0; round < 50; round++) {
+        await core.webhooks.eraseExpiredPayloads(100);
+        await core.webhooks.cleanupExpiredQueueJobs(100, async () => true);
+        await pool.query('SELECT public.expire_shopify_webhook_routes(100)');
+        const { rowCount } = await pool.query('SELECT 1 FROM shopify_expired_transport WHERE inbox_id=$1', [id]);
+        if (rowCount) return;
+      }
+      throw new Error('The webhook route did not expire');
+    },
     state: async (id: string) =>
       (
         await pool.query(
@@ -263,9 +274,7 @@ test('an expired generic uninstall is still resolved, and never holds shop erasu
     // before its route expires (the behaviour before this change).
     const generic = await h.uninstall(second);
     await h.pool.query('UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE id=$1', [generic]);
-    expect((await h.core.webhooks.eraseExpiredPayloads(100)).erasedIds).toContain(generic);
-    expect(await h.core.webhooks.cleanupExpiredQueueJobs(100, async () => true)).toContain(generic);
-    await h.pool.query('SELECT public.expire_shopify_webhook_routes(100)');
+    await h.expireRoute(generic);
     expect(
       (await h.pool.query('SELECT topic FROM shopify_expired_transport WHERE inbox_id=$1', [generic])).rows,
     ).toEqual([{ topic: 'app/uninstalled' }]);
@@ -364,12 +373,7 @@ test('a resolved expired generic receipt lets a reinstalled shop erase (6252cc38
     await h.core.uninstallPrivacy.recoverPending(100);
     // The generic route expires while the receipt is still pending.
     await h.pool.query('UPDATE inbox_messages SET purge_after=clock_timestamp() WHERE id=$1', [generic]);
-    await h.core.webhooks.eraseExpiredPayloads(100);
-    await h.core.webhooks.cleanupExpiredQueueJobs(100, async () => true);
-    await h.pool.query('SELECT public.expire_shopify_webhook_routes(100)');
-    expect((await h.pool.query('SELECT 1 FROM shopify_expired_transport WHERE inbox_id=$1', [generic])).rowCount).toBe(
-      1,
-    );
+    await h.expireRoute(generic);
     // Successor erasure needs generation 2 inactive for 48 hours.
     await h.pool.query(
       `UPDATE installation_generations SET activated_at=activated_at-interval '72 hours',
