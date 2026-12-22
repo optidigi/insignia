@@ -86,9 +86,11 @@ export function cartReviewReason(
     signed.some((line) => line && !!context.currency && line.currency !== context.currency)
   )
     return 'context';
-  if (oneSet && !lines.some(customizedLineNeedsReview)) return;
-  const day = signed[0]?.validThroughDay;
-  if (oneSet && day !== undefined && day <= utcDay) return 'expired';
+  const day = oneSet ? signed[0]?.validThroughDay : undefined;
+  // A free decoration keeps its price after its days are over in every time zone, and checkout still refuses it.
+  const over = day !== undefined && day < utcDay - 1;
+  if (oneSet && !over && !lines.some(customizedLineNeedsReview)) return;
+  if (day !== undefined && day <= utcDay) return 'expired';
   return elsewhere.length ? 'context' : 'changed';
 }
 

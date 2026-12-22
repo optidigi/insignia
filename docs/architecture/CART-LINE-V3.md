@@ -108,7 +108,7 @@ Decision of 22 December 2026 (the engineering lead, as acting owner; [#1237](htt
 - A buyer who claims a cheaper country with the same currency is refused in the real one, because the garment costs something else there.
 - If Transform refuses or doesn't run, every line shows the plain garment price. That differs from the signed unit, so Validation refuses. One such line refuses the whole cart.
 - With no surcharge, the plain price can equal the signed unit. The buyer then pays what was signed.
-- With a surcharge, the garment price in another country can happen to equal the signed unit on all customized lines. Validation then accepts, and the buyer pays the signed unit without that country's higher garment price. This is accepted: no Function input tells Validation what Transform did, and the amount is one that Insignia signed for this design.
+- **Accepted gap** (the same decision). With a surcharge, the garment price in country B can equal the unit signed for country A. If that holds for every customized line, Transform refuses in B but Validation accepts, because no Function input tells it what Transform did. A shopper can aim for this: claim A, pick a design whose surcharge bridges the two garment prices exactly on every line, and check out in B. The shopper pays the total that was signed, which is B's plain garment price; the merchant loses exactly the surcharge.
 - Each part of a split line is checked on its own. Validation uses the subtotal before discounts. Amounts are compared exactly, whatever the currency's number of decimals.
 
 ## Implementation owners and vectors

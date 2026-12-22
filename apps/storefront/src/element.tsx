@@ -818,6 +818,15 @@ export class InsigniaCartRepair extends HTMLElement {
   /** This element has read the cart: the page's `cart-clean` hint describes an older cart from then on. */
   private hasRead = false;
   private readonly refresh = () => this.load();
+  /**
+   * A page the browser shows again as it was left, as with Back from checkout, has the old country, prices and Designer:
+   * only loading it again corrects them. An open Designer or a running renewal keeps the page.
+   */
+  private readonly restored = ({ persisted }: PageTransitionEvent) => {
+    if (!persisted || this.renewing || !this.lines.some(isCustomized)) return;
+    if ([...document.querySelectorAll<InsigniaBuyer>('insignia-buyer')].some((buyer) => buyer.inUse)) return;
+    location.reload();
+  };
   /** Puts keyboard focus back in the cart after a removed line took it away. Loaded once focus enters the cart lines. */
   private cartFocus?: ReturnType<typeof trackCartFocus>;
   private readonly focused = ({ target }: FocusEvent) => {
@@ -833,6 +842,7 @@ export class InsigniaCartRepair extends HTMLElement {
   connectedCallback() {
     document.addEventListener('focusin', this.focused);
     window.addEventListener('insignia-cart-updated', this.refresh);
+    window.addEventListener('pageshow', this.restored);
     if (typeof MutationObserver === 'function') {
       this.mutations = new MutationObserver(() => {
         if (this.frame || !(this.cartFocus || this.lines.some(isCustomized))) return;
@@ -887,12 +897,13 @@ export class InsigniaCartRepair extends HTMLElement {
         this.markLines();
         this.cartFocus?.changed(this.lines.length);
         const customized = this.lines.filter(isCustomized);
-        const reason = cartReviewReason(customized, {
+        const context = {
           currency: typeof cart.currency === 'string' ? cart.currency : undefined,
           country: this.getAttribute('country') ?? undefined,
           marketId: this.getAttribute('market-id') ?? undefined,
           companyBuyer: this.hasAttribute('company-buyer'),
-        });
+        };
+        let reason = cartReviewReason(customized, context);
         if (!reason) this.renewFailed = false;
         // On a product page the entry opens that product's design, not the newest one in the cart.
         const onPage = customized.filter((line) => String(line.product_id) === this.getAttribute('page-product-id'));
@@ -916,6 +927,9 @@ export class InsigniaCartRepair extends HTMLElement {
               .catch(() => false);
           if (controller.signal.aborted || this.abort !== controller) return;
           this.renewableNow = renewable;
+          // Its last day may not be over yet: without a renewal the notice names what else can be the cause.
+          if (reason === 'expired' && !renewable && !this.renewFailed)
+            reason = cartReviewReason(customized, context, 0) ?? reason;
           const productId = String(line.product_id);
           // A changed context the shop's Insignia does not serve (#609's UNSUPPORTED_MARKET) cannot be repaired by
           // re-quoting: the notice says so and points to removal. The notice shows the context wording at once and
@@ -1120,7 +1134,7 @@ export class InsigniaCartRepair extends HTMLElement {
               : renewable
                 ? (this.getAttribute('expired-message') ??
                   'Your customization prices expired and are not applied. Renew them before checkout.')
-                : reason === 'expired' && this.renewFailed
+                : reason === 'expired'
                   ? (this.getAttribute('renew-failed-message') ??
                     'Prices could not be renewed. Review your customized items before checkout.')
                   : (this.getAttribute('review-message') ??
@@ -1156,6 +1170,7 @@ export class InsigniaCartRepair extends HTMLElement {
   }
   disconnectedCallback() {
     window.removeEventListener('insignia-cart-updated', this.refresh);
+    window.removeEventListener('pageshow', this.restored);
     document.removeEventListener('focusin', this.focused);
     this.observer?.disconnect();
     this.mutations?.disconnect();

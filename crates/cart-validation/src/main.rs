@@ -779,7 +779,7 @@ mod tests {
             ("10-signed-190-ordinary", true),
             ("32-signed-168-ordinary", true),
             ("33-signed-0-ordinary", false),
-            ("other-country-32-signed-168-ordinary", true),
+            ("32-signed-168-managed", true),
         ] {
             assert_eq!(accepted(named(name)), should_accept, "{name}");
         }

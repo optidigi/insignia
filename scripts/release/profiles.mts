@@ -50,11 +50,11 @@ export const CURRENT_FUNCTION_BUILD = {
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: '1b3ef4e7007d9e99f58b53fb1d5d3e1355815a5937fa907a7c069a53b312950a',
-    wasmSha256: 'c23cddafef7c94ef418d00984b0aa4a39f94eca57321f470dc3b5091f83aedc4',
+    wasmSha256: 'c639b980515b410435f8db06937a0a8042475ab9180d31c6b2a5584cdad997e6',
   },
   validation: {
     inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
-    wasmSha256: '729c3d6a8a96d5ed69ad257ea84bf829478c5765ef41d34d653eafdd75649058',
+    wasmSha256: 'b9631052269dcdfd6bef971af24555f41842e1544cf762b2a586f4089172a27a',
   },
 };
 /** Only changes a refusal text: a product that must be customized but was added plain gets its own, merged as 4d16bfb6

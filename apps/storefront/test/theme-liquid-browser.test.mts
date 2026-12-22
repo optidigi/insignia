@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Liquid } from 'liquidjs';
-import { chromium, type Locator } from 'playwright';
+import { chromium, type Locator, type Page } from 'playwright';
 import type { Plugin } from 'vite';
 import type { BuyerConfig } from '../src/buyer.ts';
 import {
@@ -627,6 +627,48 @@ test('a cart change behind an open review Designer keeps it open and moves the e
       .evaluate((button) => button === document.activeElement),
     true,
   );
+});
+
+/** What the browser sends when it shows a page again as it was left; `loads` counts the page loads that follow. */
+async function restoredPage(page: Page) {
+  let loads = 0;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads++;
+  });
+  return async (persisted = true) => {
+    await page.evaluate((value) => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: value }));
+    }, persisted);
+    await page.waitForTimeout(200);
+    return loads;
+  };
+}
+
+test('a page with customized items that Back from checkout restores is loaded again', async (t) => {
+  const html = await renderTheme(t, null);
+  const page = await browserFixture(t);
+  let items: ReturnType<typeof reviewLine>[] = [];
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { items } }));
+  const read = page.waitForResponse('**/cart.js');
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  await read;
+  const restore = await restoredPage(page);
+  assert.equal(await restore(), 0, 'nothing customized: the page stays');
+  items = [reviewLine(111)];
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await page.getByRole('button', { name: 'Review customized items', exact: true }).waitFor();
+  assert.equal(await restore(false), 0, 'an ordinary page load is no restore');
+  assert.equal(await restore(), 1);
+});
+
+test('a restored page keeps an open review Designer', async (t) => {
+  const { page, close } = await openReviewDesigner(t);
+  const restore = await restoredPage(page);
+  assert.equal(await restore(), 0);
+  assert.equal(await close.isVisible(), true);
+  await close.click();
+  await close.waitFor({ state: 'hidden' });
+  assert.equal(await restore(), 1);
 });
 
 test('a cart emptied behind an open review Designer keeps it open and removes the entry once it closes', async (t) => {
@@ -1370,8 +1412,13 @@ test('an expired offer renews in one click at the edited cart quantity and other
             },
           }),
     );
-    await page.route(`**/apps/insignia/v1/quotes/${quoteId}/renew`, (route) => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(`**/apps/insignia/v1/quotes/${quoteId}/renew`, async (route) => {
       renewals.push(route.request().postDataJSON());
+      if (outcome === 'renew-refused') await answered;
       if (outcome === 'renew-refused')
         return route.fulfill({ status: 409, json: { code: 'REVIEW_REQUIRED', message: 'Review', requestId: 'r' } });
       return route.fulfill({
@@ -1399,7 +1446,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
     const repair = page.locator('insignia-cart-repair');
     const renew = repair.getByRole('button', { name: 'Renew prices', exact: true });
     // A returning buyer without a stored session cannot renew; the generic Designer repair remains.
-    await repair.getByText('Customized items changed & need review.').waitFor();
+    await repair.getByText('Country or currency changed.').waitFor();
     assert.equal(await renew.isVisible(), false);
 
     await page.evaluate(() =>
@@ -1417,7 +1464,7 @@ test('an expired offer renews in one click at the edited cart quantity and other
     if (outcome === 'not-renewable' || outcome === 'other-session') {
       // A session that cannot renew these lines is not offered Renew: only the Designer review remains.
       await checked;
-      await repair.getByText('Customized items changed & need review.').waitFor();
+      await repair.getByText('Country or currency changed.').waitFor();
       assert.equal(await renew.isVisible(), false, outcome);
       assert.equal(await repair.getByText('Customization prices expired.').isVisible(), false, outcome);
       assert.deepEqual(renewals, []);
@@ -1440,7 +1487,11 @@ test('an expired offer renews in one click at the edited cart quantity and other
         ],
       );
     } else {
+      const restore = await restoredPage(page);
       await renew.click();
+      await expectEventually(() => renewals.length === 1);
+      assert.equal(await restore(), 0, 'loading the page again would cut the renewal off');
+      answer();
       await repair.getByText('Prices could not be renewed.').waitFor();
       assert.equal(await renew.isVisible(), false);
       assert.equal(renewals.length, 1);
@@ -1457,6 +1508,27 @@ test('an expired offer renews in one click at the edited cart quantity and other
       );
     }
   }
+});
+
+test('without a renewal, the notice on the last day and after it says what is true', async (t) => {
+  const html = await renderTheme(t, null);
+  const page = await browserFixture(t);
+  const line = (original_price: number, carrier: Parameters<typeof v3Line>[0]) => ({
+    product_id: 111,
+    quantity: 1,
+    original_price,
+    properties: { _insignia_line_v3: v3Line({ signsBase: true, ...carrier }) },
+  });
+  let items = [line(995, { country: 'CA', validThroughDay: utcDay() })];
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items } }));
+  await page.route('**/apps/insignia/v1/config?*', (route) => route.fulfill({ json: {} }));
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  const repair = page.locator('insignia-cart-repair');
+  await repair.getByText('Country or currency changed.').waitFor();
+  // A free decoration keeps its price after its days are over, but checkout refuses it.
+  items = [line(1745, { validThroughDay: utcDay() - 2 })];
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await repair.getByText('Prices could not be renewed.').waitFor();
 });
 
 async function expectEventually(check: () => boolean) {

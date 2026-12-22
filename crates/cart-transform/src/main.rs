@@ -538,7 +538,7 @@ mod tests {
             ("10-signed-190-ordinary", 10),
             ("32-signed-168-ordinary", 32),
             ("33-signed-0-ordinary", 0),
-            ("other-country-32-signed-168-ordinary", 32),
+            ("32-signed-168-managed", 32),
         ] {
             let output = run(named(name));
             let bytes = serde_json::to_vec(&output).unwrap();

@@ -18,6 +18,9 @@ import {
   targetPaths,
   text,
 } from './runtime.mts';
+
+/** Shopify's instruction limit for a cart of up to 200 lines. */
+const MAX_INSTRUCTIONS = 11_000_000;
 export type SemanticCase = {
   case: string;
   operations: number;
@@ -50,6 +53,7 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
       });
       assert.deepEqual(actual, prices, `${target}/${name}`);
     }
+    assert(result.instructions <= MAX_INSTRUCTIONS, `${target}/${name} takes ${result.instructions} instructions`);
     records.push({
       case: name,
       operations: operations.length,
@@ -149,7 +153,8 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
   if (transform) cost.amountPerQuantity.amount = '25.01';
   else required(cost.subtotalAmount).amount = '25.01';
   check('other-country-other-garment-price', otherPrice, rejected);
-  check('other-country-32-plus-168', fixture(target, 'other-country-32-signed-168-ordinary'), transform ? 32 : 0);
+  // The heaviest cart a store can have: another country, only Insignia products and the two keys of a rotation.
+  check('32-plus-168-managed', fixture(target, '32-signed-168-managed'), transform ? 32 : 0);
   check(
     '10000-physical-units',
     fixture(target, '10k-physical'),
