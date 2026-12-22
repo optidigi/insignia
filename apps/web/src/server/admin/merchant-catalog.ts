@@ -55,12 +55,12 @@ export function createMerchantCatalog(
     await active(actor);
     return found;
   }
-  /** A search reads at most this many batches of 100 setups per request; its cursor continues after them. */
+  /** A search reads at most this many batches of 50 setups per request; its cursor continues after them. */
   const searchBatches = 5;
   /** The next setups that match, by product number, from Insignia's own records. */
   async function configuredPage(actor: AdminActor, { query, cursor, limit, configuration }: CatalogListInput) {
     const state = configuration === 'draft' || configuration === 'published' ? configuration : undefined;
-    const size = query ? 100 : limit;
+    const size = query ? 50 : limit;
     const numbers: string[] = [];
     let after = cursor;
     let more = true;

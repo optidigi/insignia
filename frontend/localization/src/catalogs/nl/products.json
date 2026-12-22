@@ -53,7 +53,7 @@
     "shown_other": "{{formattedCount}} producten getoond op deze pagina."
   },
   "table": {
-    "region": "Shopify-producten",
+    "region": "Producten",
     "columns": "Producten",
     "product": "Product",
     "configuration": "Configuratie",

@@ -55,7 +55,13 @@
   min-width: 0;
 }
 .placement-setup-copy__picker-toolbar {
+  flex-wrap: wrap;
+  row-gap: 4px;
   min-height: 28px;
+}
+.placement-setup-copy__picker-actions {
+  display: flex;
+  flex-wrap: wrap;
 }
 .placement-setup-copy__picker-list,
 .placement-setup-copy__result-list {

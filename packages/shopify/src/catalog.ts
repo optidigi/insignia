@@ -49,7 +49,7 @@ export type CatalogProduct = {
     image: CatalogImage | null;
   }[];
   variantsTruncated: boolean;
-  /** Shopify's whole-product variant count (list and row reads only); AT_LEAST means the count is a lower bound. */
+  /** Shopify's whole-product variant count (row reads only); AT_LEAST means the count is a lower bound. */
   variantsCount?: { count: number; precision: 'EXACT' | 'AT_LEAST' };
   tags?: string[];
   collections?: { id: string; title: string }[];
@@ -90,21 +90,16 @@ type RawProduct = {
 // Product.tags and Product.collections are declared by the pinned Admin 2026-10 schema.
 const productFields =
   'id title status tags options { id name optionValues { id name } } featuredMedia { preview { image { id url altText width height } } }';
-// Nested list connections are deliberately smaller than detail connections to bound requested query cost.
-const listMetadata =
-  'media(first: 8) { nodes { __typename ... on MediaImage { id image { id url altText width height } } } pageInfo { hasNextPage } } collections(first: 20) { nodes { id title } pageInfo { hasNextPage } }';
 const detailMetadata =
   'media(first: 100) { nodes { __typename ... on MediaImage { id image { id url altText width height } } } pageInfo { hasNextPage } } collections(first: 100) { nodes { id title } pageInfo { hasNextPage } }';
-// Every read asks for the same variant fields, so a variant costs the same in each query (#913).
+// Both product reads ask for the same variant fields, so a variant costs the same in each query (#913).
 const variantNode =
   'id title selectedOptions { name value optionValue { swatch { color } } } image { id url altText width height }';
-// Product.variantsCount (Count { count precision }) is declared by the pinned Admin 2026-10 schema; it reports the
-// whole-product total so the list can show it while still fetching only the first eight variants.
-const listFields = `${productFields} ${listMetadata} variantsCount { count precision }
-  variants(first: 8) { nodes { ${variantNode} } pageInfo { hasNextPage } }`;
+// What a line in a list shows, without nested connections.
+const rowFields = 'id title status featuredMedia { preview { image { id url altText width height } } }';
 const listQuery = `query M5001Products($first: Int!, $after: String, $search: String) {
   products(first: $first, after: $after, query: $search, sortKey: TITLE) {
-    nodes { ${listFields} }
+    nodes { ${rowFields} }
     pageInfo { hasNextPage endCursor }
   }
 }`;
@@ -112,8 +107,8 @@ const detailQuery = `query M5001Product($id: ID!, $after: String) { product(id: 
   ${productFields} ${detailMetadata}
   variants(first: 100, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } }
 } }`;
-// #913: later variant pages repeat none of the product metadata above, so they can be larger. The list query, which
-// works, asks for 20 × 8 = 160 of these variant nodes plus product metadata, so a page of at most 150 variant nodes
+// #913: later variant pages repeat none of the product metadata above, so they can be larger. A query that
+// asked for 160 of these variant nodes plus product metadata worked, so a page of at most 150 variant nodes
 // with only the product's scalar identity requests less than it, whatever Shopify charges for each node. 100 + 150
 // covers the 250-variant customization capacity in two calls instead of three.
 const continuationVariants = 150;
@@ -126,10 +121,10 @@ const identityQuery = 'query M5001ProductIdentity($id: ID!) { product(id: $id) {
 // below a single query's limit.
 const presenceQuery =
   'query M5945ProductPresence($ids: [ID!]!) { shop { id } nodes(ids: $ids) { ... on Product { id } } }';
-// The configured-products list knows its product ids. Rows ask for what a table row shows and no nested connection;
-// search asks for scalars only, so it can read a larger batch.
-const rowsQuery =
-  'query InsigniaProductRows($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title status featuredMedia { preview { image { id url altText width height } } } variantsCount { count precision } } } }';
+// The configured-products list knows its product ids. A row also shows the whole-product
+// Product.variantsCount of the pinned Admin 2026-10 schema; search asks for scalars only, in batches whose tags stay
+// far below the response limit.
+const rowsQuery = `query InsigniaProductRows($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { ${rowFields} variantsCount { count precision } } } }`;
 const searchQuery =
   'query InsigniaProductSearch($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id title vendor productType tags } } }';
 const productGid = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
@@ -158,7 +153,7 @@ function image(value: RawImage): CatalogImage | null {
   };
 }
 
-function project(value: RawProduct, maxVariants = 8): CatalogProduct {
+function project(value: RawProduct, maxVariants: number): CatalogProduct {
   if (
     !value ||
     !productGid.test(value.id) ||
@@ -297,6 +292,10 @@ function project(value: RawProduct, maxVariants = 8): CatalogProduct {
   };
 }
 
+/** A product read without its variants. */
+const projectRow = (value: Omit<RawProduct, 'variants'>) =>
+  project({ ...value, variants: { nodes: [], pageInfo: { hasNextPage: true } } }, 0);
+
 /** Case and accents do not matter in a search. */
 const searchable = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -333,17 +332,15 @@ export function createCatalogReader(transport: CatalogTransport) {
     /** Table rows for up to 20 product numbers, in order, without variants. A deleted product is left out. */
     async rows(productNumbers: readonly string[]): Promise<CatalogProduct[]> {
       const nodes = await byNumber<Omit<RawProduct, 'variants'>>('rows', productNumbers, 20);
-      return nodes.flatMap((node) =>
-        node ? [project({ ...node, variants: { nodes: [], pageInfo: { hasNextPage: true } } })] : [],
-      );
+      return nodes.flatMap((node) => (node ? [projectRow(node)] : []));
     },
-    /** Which of up to 100 product numbers have every word in their title, vendor, type or tags. */
+    /** Which of up to 50 product numbers have every word in their title, vendor, type or tags. */
     async matching(productNumbers: readonly string[], query: string): Promise<Set<string>> {
       const words = searchable(query).split(/\s+/).filter(Boolean);
       const nodes = await byNumber<{ id: string; title: string; vendor: string; productType: string; tags: string[] }>(
         'search',
         productNumbers,
-        100,
+        50,
       );
       return new Set(
         productNumbers.filter((_, index) => {
@@ -451,6 +448,7 @@ export function createCatalogReader(transport: CatalogTransport) {
       if (!/^[A-Z]{3}$/.test(response?.shop?.currencyCode ?? '')) throw new Error('Invalid shop currency');
       return response.shop.currencyCode;
     },
+    /** The store's whole catalog by title, without variants. */
     async list(input: { after?: string; search?: string; first?: number } = {}) {
       const first = input.first ?? 20;
       if (
@@ -462,7 +460,10 @@ export function createCatalogReader(transport: CatalogTransport) {
       )
         throw new Error('Invalid catalog pagination');
       const response = await transport.read<{
-        products: { nodes: RawProduct[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
+        products: {
+          nodes: Omit<RawProduct, 'variants'>[];
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        };
       }>('list', { first, after: input.after ?? null, search: input.search ?? null });
       if (
         !response?.products ||
@@ -475,7 +476,7 @@ export function createCatalogReader(transport: CatalogTransport) {
             response.products.pageInfo.endCursor.length > 512))
       )
         throw new Error('Invalid catalog response');
-      const products = response.products.nodes.map((item) => project(item));
+      const products = response.products.nodes.map((item) => projectRow(item));
       if (new Set(products.map((item) => item.id)).size !== products.length)
         throw new Error('Duplicate catalog product identity');
       return {

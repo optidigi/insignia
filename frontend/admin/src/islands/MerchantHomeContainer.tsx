@@ -100,12 +100,15 @@ function MerchantHomeContainer() {
         }
         if (!mounted.current || controller.signal.aborted) return;
         // Only a store without any setup needs to know whether Shopify has products to configure.
-        const storeHasProducts =
-          anyPublished === false && !homeHasProducts(value)
-            ? homeHasProducts(
-                await authenticatedJson<unknown>('/api/admin/products?limit=1', { signal: controller.signal }),
-              )
-            : undefined;
+        let storeHasProducts: boolean | undefined;
+        if (anyPublished === false && !homeHasProducts(value))
+          try {
+            storeHasProducts = homeHasProducts(
+              await authenticatedJson<unknown>('/api/admin/products?limit=1', { signal: controller.signal }),
+            );
+          } catch {
+            /* Unknown keeps what the store's own records say. */
+          }
         if (!mounted.current || controller.signal.aborted) return;
         setProducts(homeProductsFromResponse(value, anyPublished, storeHasProducts));
         setPublished(anyPublished === true);

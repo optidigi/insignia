@@ -91,11 +91,11 @@ test('a product that Shopify no longer has is left out, and a store without setu
 
 test('a search finds a setup far down the list, loses no match between pages and stays bounded', async (t) => {
   const f = setup(t, 800);
-  const old = await f.list({ query: 'shirt 402' });
-  assert.deepEqual(old.numbers, ['402']);
-  assert.equal(f.reads.length, 6, 'five batches of 100 and the row');
-  assert.equal(old.nextCursor, '301', 'the rest is one click further');
-  assert.deepEqual(await f.list({ query: 'shirt 402', cursor: '301' }), { numbers: [], nextCursor: null });
+  const old = await f.list({ query: 'shirt 602' });
+  assert.deepEqual(old.numbers, ['602']);
+  assert.equal(f.reads.length, 6, 'five batches of 50 and the row');
+  assert.equal(old.nextCursor, '551', 'the rest is one click further');
+  assert.deepEqual(await f.list({ query: 'shirt 602', cursor: '551' }), { numbers: [], nextCursor: '301' });
 
   const seen: (string | undefined)[] = [];
   let cursor: string | null = null;

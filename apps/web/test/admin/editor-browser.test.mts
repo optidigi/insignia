@@ -700,9 +700,9 @@ test('a search page cut short by its read budget shows its matches and keeps sea
     const cursor = new URL(route.request().url()).searchParams.get('cursor');
     cursors.push(cursor);
     const pages: Record<string, { products: unknown[]; nextCursor: string | null }> = {
-      first: { products: [published(1, 'Early shirt')], nextCursor: 'scan-2' },
-      'scan-2': { products: [], nextCursor: 'scan-3' },
-      'scan-3': { products: [published(3, 'Late shirt')], nextCursor: null },
+      first: { products: [published(1, 'Early shirt')], nextCursor: '900' },
+      900: { products: [], nextCursor: '800' },
+      800: { products: [published(3, 'Late shirt')], nextCursor: null },
     };
     return route.fulfill({ json: pages[cursor ?? 'first'] });
   });
@@ -713,7 +713,7 @@ test('a search page cut short by its read budget shows its matches and keeps sea
   assert.equal(await page.getByText('No products set up yet', { exact: true }).count(), 0);
   await page.getByRole('button', { name: 'Keep searching', exact: true }).click();
   await page.getByRole('link', { name: 'Late shirt', exact: true }).waitFor();
-  assert.deepEqual(cursors, [null, 'scan-2', 'scan-3']);
+  assert.deepEqual(cursors, [null, '900', '800']);
 });
 
 test('settings owns billing and privacy and storefront guidance opens exact unsaved Shopify theme links', {

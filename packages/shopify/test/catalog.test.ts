@@ -61,19 +61,19 @@ it('retains Shopify ImageSource identities for featured, variant and product med
   };
   const reader = createCatalogReader({
     async read<T>(): Promise<T> {
-      return { products: { nodes: [raw], pageInfo: { hasNextPage: false, endCursor: null } } } as T;
+      return { product: raw } as T;
     },
   });
-  const result = (await reader.list({ first: 1 })).products[0];
+  const result = await reader.get(id);
   expect(result?.image?.id).toBe(photo.id);
   expect(result?.variants[0]?.image?.id).toBe(photo.id);
   expect(result?.images?.[0]).toMatchObject({ revisionId: 'image_12', image: { id: photo.id } });
   raw.media.nodes[0]!.image = { ...photo, id: 'gid://shopify/MediaImage/99' };
-  await expect(reader.list({ first: 1 })).rejects.toThrow('image identity');
+  await expect(reader.get(id)).rejects.toThrow('image identity');
 });
 
 describe('bounded Admin catalog reader', () => {
-  it('paginates products and exposes the limited variant vector without mutations', async () => {
+  it('paginates the whole catalog without its variants', async () => {
     const calls: { operation: string; variables: Record<string, unknown> }[] = [];
     const reader = createCatalogReader({
       async read<T>(operation: 'list' | 'detail' | 'currency', variables: Record<string, unknown>): Promise<T> {
@@ -83,8 +83,7 @@ describe('bounded Admin catalog reader', () => {
     });
     const page = await reader.list({ first: 1, search: 'shirt', after: 'previous' });
     expect(page.nextCursor).toBe('next');
-    expect(page.products[0]).toMatchObject({ id, title: 'Synthetic shirt', variantsTruncated: true });
-    expect(page.products[0]?.variants[0]).toMatchObject({ title: 'Blue / L' });
+    expect(page.products[0]).toMatchObject({ id, title: 'Synthetic shirt', variants: [], variantsTruncated: true });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.operation).toBe('list');
     expect(calls[0]?.variables).toEqual({ first: 1, after: 'previous', search: 'shirt' });
@@ -180,36 +179,38 @@ it('R2 genuinely unknown catalog status remains a whole-response error', async (
   await expect(reader.get(id)).rejects.toThrow('Invalid catalog product');
 });
 
+const whole = { ...product, variants: { ...product.variants, pageInfo: { hasNextPage: false } } };
+
 it('projects real tags and collections, distinguishes unavailable metadata, and exposes collection truncation', async () => {
   const raw = {
-    ...product,
+    ...whole,
     tags: ['shirts'],
     collections: { nodes: [{ id: 'gid://shopify/Collection/123', title: 'Shirts' }], pageInfo: { hasNextPage: true } },
   };
   const reader = (value: unknown) =>
     createCatalogReader({
       async read<T>(): Promise<T> {
-        return { products: { nodes: [value], pageInfo: { hasNextPage: false, endCursor: null } } } as T;
+        return { product: value } as T;
       },
     });
-  const result = (await reader(raw).list({ first: 1 })).products[0];
+  const result = await reader(raw).get(id);
   expect(result).toMatchObject({
     tags: ['shirts'],
     collections: [{ id: 'gid://shopify/Collection/123', title: 'Shirts' }],
     collectionsTruncated: true,
   });
-  const missing = (await reader(product).list({ first: 1 })).products[0];
+  const missing = await reader(whole).get(id);
   expect(missing?.tags).toBeUndefined();
   expect(missing?.collections).toBeUndefined();
-  await expect(reader({ ...raw, tags: ['shirts', 'shirts'] }).list({ first: 1 })).rejects.toThrow('assignment');
-  await expect(
-    reader({ ...raw, collections: { ...raw.collections, pageInfo: {} } }).list({ first: 1 }),
-  ).rejects.toThrow('assignment');
+  await expect(reader({ ...raw, tags: ['shirts', 'shirts'] }).get(id)).rejects.toThrow('assignment');
+  await expect(reader({ ...raw, collections: { ...raw.collections, pageInfo: {} } }).get(id)).rejects.toThrow(
+    'assignment',
+  );
 });
 
 it('keeps image dimensions and option axes from the provider without inventing missing metadata', async () => {
   const raw = {
-    ...product,
+    ...whole,
     featuredMedia: {
       preview: { image: { url: 'https://cdn.shopify.com/photo.png', altText: 'Front', width: 1200, height: 1600 } },
     },
@@ -240,10 +241,10 @@ it('keeps image dimensions and option axes from the provider without inventing m
   };
   const reader = createCatalogReader({
     async read<T>(): Promise<T> {
-      return { products: { nodes: [raw], pageInfo: { hasNextPage: false, endCursor: null } } } as T;
+      return { product: raw } as T;
     },
   });
-  const value = (await reader.list({ first: 1 })).products[0];
+  const value = await reader.get(id);
   expect(value?.image).toMatchObject({ width: 1200, height: 1600, alt: 'Front' });
   expect(value?.options).toEqual([{ id: 'gid://shopify/ProductOption/8', name: 'Size', values: ['M'] }]);
   expect(value?.images).toEqual([
@@ -339,31 +340,27 @@ it('lists the Shopify variant count while fetching only the first eight variants
       accessToken: 'synthetic-token',
       fetchImpl: async (_url, init) => {
         requests.push((JSON.parse(String(init?.body)) as { query: string }).query);
-        return Response.json({
-          data: { products: { nodes: [raw], pageInfo: { hasNextPage: false, endCursor: null } } },
-        });
+        return Response.json({ data: { nodes: [raw] } });
       },
     }),
   );
-  expect((await reader.list({ first: 1 })).products[0]?.variantsCount).toEqual({ count: 42, precision: 'EXACT' });
+  expect((await reader.rows(['42']))[0]?.variantsCount).toEqual({ count: 42, precision: 'EXACT' });
   expect(requests[0]).toMatch(/variantsCount\s*\{\s*count precision\s*\}/);
-  expect(requests[0]).toContain('variants(first: 8)');
   raw = { ...product, variantsCount: { count: 10000, precision: 'AT_LEAST' } };
-  expect((await reader.list({ first: 1 })).products[0]?.variantsCount).toEqual({
+  expect((await reader.rows(['42']))[0]?.variantsCount).toEqual({
     count: 10000,
     precision: 'AT_LEAST',
   });
-  // A missing count stays unknown rather than being guessed from the bounded variant vector.
+  // A missing count stays unknown rather than being guessed.
   raw = { ...product };
-  expect((await reader.list({ first: 1 })).products[0]?.variantsCount).toBeUndefined();
+  expect((await reader.rows(['42']))[0]?.variantsCount).toBeUndefined();
   for (const variantsCount of [
     { count: -1, precision: 'EXACT' },
     { count: 3, precision: 'ROUGH' },
     { count: 1.5, precision: 'EXACT' },
-    { count: 0, precision: 'EXACT' },
   ]) {
     raw = { ...product, variantsCount };
-    await expect(reader.list({ first: 1 })).rejects.toThrow('variant count');
+    await expect(reader.rows(['42'])).rejects.toThrow('variant count');
   }
 });
 
@@ -499,28 +496,13 @@ describe('variant-heavy product detail (#913)', () => {
     );
   });
 
-  it('asks each continuation for the variant fields of the list and detail reads, so its cost stays bounded', async () => {
+  it('asks each continuation for the variant fields of the detail read, so its cost stays bounded', async () => {
     const { reader, bodies } = shopifyProduct(250);
     await reader.get(id);
     const node = (query = '') =>
       query.replace(/\s+/g, ' ').match(/variants\([^)]*\) \{ nodes \{ (.*?) \} pageInfo/)?.[1];
-    const listBodies: string[] = [];
-    await createCatalogReader(
-      createCatalogTransport({
-        shop: 'example.myshopify.com',
-        accessToken: 'synthetic',
-        fetchImpl: async (_url, init) => {
-          listBodies.push((JSON.parse(String(init?.body)) as { query: string }).query);
-          return Response.json({
-            data: { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
-          });
-        },
-      }),
-    ).list({ first: 1 });
-    const listNode = node(listBodies[0]);
-    expect(listNode).toContain('selectedOptions');
-    expect(node(bodies[0]?.query)).toBe(listNode);
-    expect(node(bodies[1]?.query)).toBe(listNode);
+    expect(node(bodies[0]?.query)).toContain('selectedOptions');
+    expect(node(bodies[1]?.query)).toBe(node(bodies[0]?.query));
   });
 
   it('keeps one detail call for 100 variants and still stops at 500 variants', async () => {
@@ -697,6 +679,8 @@ describe('configured products by number', () => {
     expect(bodies[0]?.query).not.toMatch(/first:/);
     expect(await reader({ nodes }).rows([])).toEqual([]);
     expect(bodies, 'nothing to read, no request').toHaveLength(1);
+    await reader({ products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } }).list();
+    expect(bodies[1]?.query, 'nor does the whole catalog').not.toMatch(/variants|media\(|tags|collections|options/);
   });
   it('matches every word in title, vendor, type or tags, whatever the case or accents', async () => {
     for (const query of ['hoodie', 'CREME hood', 'acme winter', 'crème sweaters'])

@@ -249,3 +249,16 @@ test('without Shopify’s picker the empty Products list adds a product and lead
   await finish({ code: 'ok', data: { id: 'gid://shopify/Product/222' } });
   await f.page.waitForURL((url) => url.pathname === '/admin/products/222/config');
 });
+
+test('an address with one of Shopify’s own cursors opens the first page', { timeout: 30000 }, async (t) => {
+  const f = await fixture(t);
+  const cursors: (string | null)[] = [];
+  await f.page.route('**/api/admin/products?*', (route) => {
+    cursors.push(new URL(route.request().url()).searchParams.get('cursor'));
+    return route.fulfill({ json: { products: [product], nextCursor: null } });
+  });
+  await f.page.goto(`${f.base}/admin/products?locale=en&cursor=eyJsYXN0X2lkIjoxfQ&trail=eyJsYXN0X2lkIjoxfQ`);
+  await f.page.getByRole('link', { name: product.title }).waitFor();
+  assert.deepEqual(cursors, [null]);
+  assert.equal(new URL(f.page.url()).searchParams.has('cursor'), false);
+});

@@ -1,29 +1,26 @@
 const productsPath = '/admin/products';
-const maxProductCursorLength = 1024;
 const maxProductCursorTrail = 40;
 const maxReturnPathLength = 2048;
 const configurationStates = ['draft', 'published'];
+
+/** A page continues after a product number; an older address can still hold one of Shopify's own cursors. */
+export const isProductCursor = (value: unknown): value is string =>
+  typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
 
 export function isProductCursorStack(value: unknown): value is (string | null)[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
     value.length <= 1000 &&
-    value.every(
-      (cursor: unknown, index: number) =>
-        (index === 0 && cursor === null) ||
-        (typeof cursor === 'string' && cursor.length > 0 && cursor.length <= maxProductCursorLength),
-    )
+    value.every((cursor: unknown, index: number) => (index === 0 && cursor === null) || isProductCursor(cursor))
   );
 }
 
 export function productCursorTrail(values: string[], cursor: string | null): string[] | null {
   if (
-    !cursor ||
-    cursor.length > maxProductCursorLength ||
     values.length === 0 ||
     values.length > maxProductCursorTrail ||
-    values.some((value) => value.length === 0 || value.length > maxProductCursorLength) ||
+    !values.every(isProductCursor) ||
     values.at(-1) !== cursor
   )
     return null;
@@ -39,7 +36,7 @@ function productsReturnPath(value: string | null): string {
   const query = input.get('q');
   if (query && query.length <= 100) output.set('q', query);
   const cursor = input.get('cursor');
-  if (cursor && cursor.length <= maxProductCursorLength) output.set('cursor', cursor);
+  if (isProductCursor(cursor)) output.set('cursor', cursor);
   const configuration = input.get('configuration');
   if (configuration && configurationStates.includes(configuration)) output.set('configuration', configuration);
   const trail = productCursorTrail(input.getAll('trail'), cursor);

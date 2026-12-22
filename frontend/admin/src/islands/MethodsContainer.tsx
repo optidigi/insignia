@@ -102,7 +102,6 @@ function MethodsContainer() {
             title: item.title,
             configurationProductId: item.id.replace('gid://shopify/Product/', ''),
             image: item.imageUrl ?? '',
-            tags: [],
             setup: item.methodSetup,
           });
         }

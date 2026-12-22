@@ -22,8 +22,6 @@ export const methodProductSchema = z.object({
   title: z.string(),
   configurationProductId: z.string().optional(),
   image: z.string(),
-  tags: z.array(z.string()),
-  collections: z.array(z.object({ id: z.string(), title: z.string() })).optional(),
   setup: z.array(
     z.object({
       methodId: z.string(),

@@ -222,3 +222,74 @@ test('built Copy Back restores its chooser while the selected hydration request 
   assert.equal(await checkbox.evaluate((el: HTMLElementTagNameMap['s-checkbox']) => el.checked), true);
   assert.equal(f.mutations.length, 0);
 });
+
+test('Select shown takes the products without a setup, and the source has its own time limit', {
+  timeout: 30000,
+}, async (t) => {
+  const f = await fixture(t);
+  await f.page.clock.install();
+  const catalog = Promise.withResolvers<void>();
+  const source = Promise.withResolvers<void>();
+  const view = f.view();
+  const item = (number: number, state: string) => ({
+    ...product,
+    id: `gid://shopify/Product/${number}`,
+    title: `Target ${number}`,
+    configurationSummary: { state, methods: [], locations: [] },
+  });
+  const targets = [
+    item(201, 'published'),
+    item(202, 'draft'),
+    ...Array.from({ length: 118 }, (_, index) => item(203 + index, 'not_configured')),
+  ];
+  await f.page.route('**/api/admin/products?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.has('configuration'))
+      return route.fulfill({
+        json: {
+          products: [{ ...product, configurationSummary: { state: 'draft', methods: [], locations: [] } }],
+          nextCursor: null,
+        },
+      });
+    await catalog.promise;
+    const start = query.has('cursor') ? 60 : 0;
+    await route.fulfill({ json: { products: targets.slice(start, start + 60), nextCursor: start ? null : 'next' } });
+  });
+  await f.page.route('**/api/admin/products/111/config', async (route) => {
+    await source.promise;
+    await route.fulfill({ json: view });
+  });
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await f.page.getByRole('checkbox', { name: `Select ${product.title}` }).click();
+  const discovery = f.page.waitForRequest((request) => request.url().includes('/api/admin/products?limit='));
+  await f.page.getByRole('button', { name: 'Copy setup to products' }).click();
+  await discovery;
+  await f.page.clock.fastForward(7000);
+  const reading = f.page.waitForRequest('**/api/admin/products/111/config');
+  catalog.resolve();
+  await reading;
+  await f.page.clock.fastForward(7000);
+  source.resolve();
+
+  const dialog = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-setup-copy') });
+  const boxes = dialog.locator('s-checkbox[name="targetProducts"]');
+  await boxes.first().waitFor({ state: 'attached' });
+  const shown = dialog.locator('s-button', { hasText: 'Select shown' });
+  const press = (locator: typeof shown) => locator.evaluate((button: HTMLElement) => button.click());
+  await press(shown);
+  await dialog.getByText('23 products selected').waitFor({ state: 'attached' });
+  assert.deepEqual(
+    await boxes.evaluateAll((items) =>
+      items.slice(0, 3).map((element) => (element as HTMLElementTagNameMap['s-checkbox']).checked),
+    ),
+    [false, false, true],
+    'a product with a setup stays out',
+  );
+  for (const total of [48, 73, 98, 100]) {
+    await press(dialog.locator('s-button[icon="chevron-right"]'));
+    await press(shown);
+    await dialog.getByText(`${total} products selected`).waitFor({ state: 'attached' });
+  }
+  await shown.and(dialog.locator('[disabled]')).waitFor({ state: 'attached' });
+  assert.equal(f.mutations.length, 0);
+});

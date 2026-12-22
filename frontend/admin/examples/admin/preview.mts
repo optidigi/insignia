@@ -11,7 +11,7 @@ import { PurchaseListViewSchema } from '../../src/shared/purchase-presentation.t
 import { createCatalogDemo } from './support/catalog-demo.mts';
 import { jsonRecord } from './support/fixtures.mts';
 import { loadLegacyDemoCatalog } from './support/legacy-demo-catalog.mts';
-import { createMethodCatalogDemo, methodCatalogDemoCollections } from './support/method-catalog-demo.mts';
+import { createMethodCatalogDemo } from './support/method-catalog-demo.mts';
 import { methodDetailSkeletonMarkup, methodIndexSkeletonMarkup } from './support/method-skeletons.mts';
 import {
   cellKey,
@@ -130,19 +130,6 @@ const methodData = {
     id: product.id.replace('gid://shopify/Product/', ''),
     title: product.title,
     image: product.image,
-    tags: [
-      'customizable',
-      product.title.toLowerCase().includes('hoodie')
-        ? 'hoodie'
-        : product.title.toLowerCase().includes('polo')
-          ? 'polo'
-          : 't-shirt',
-    ],
-    collections: product.title.toLowerCase().includes('hoodie')
-      ? [methodCatalogDemoCollections.hoodies, methodCatalogDemoCollections.workwear]
-      : product.title.toLowerCase().includes('polo')
-        ? [methodCatalogDemoCollections.polos, methodCatalogDemoCollections.workwear]
-        : [methodCatalogDemoCollections.tShirts, methodCatalogDemoCollections.teamwear],
     setup: (productMethods[product.id] ?? []).map((method) => ({
       methodId: method.sourceId,
       locations: method.locationIds.length,

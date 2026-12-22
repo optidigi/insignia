@@ -10,41 +10,17 @@ const embroideryTag = 'Embroidery';
 const ranges = ['Staff', 'Teamwear', 'Workwear', 'Club', 'Hospitality', 'Event', 'Volunteer', 'Corporate'];
 const styles = ['Classic', 'Essential', 'Relaxed', 'Premium', 'Lightweight', 'Heavyweight'];
 
-export const methodCatalogDemoCollections = {
-  tShirts: { id: 'demo-collection-t-shirts', title: 'T-shirts' },
-  hoodies: { id: 'demo-collection-hoodies', title: 'Hoodies' },
-  polos: { id: 'demo-collection-polos', title: 'Polos' },
-  teamwear: { id: 'demo-collection-teamwear', title: 'Teamwear' },
-  workwear: { id: 'demo-collection-workwear', title: 'Workwear' },
-};
-
-export type MethodCatalogDemoProduct = MethodProduct & { configurationProductId?: string };
-
-function sampleCollectionsFor(garment: string, range: string): { id: string; title: string }[] {
-  const garmentCollection = /hoodie/i.test(garment)
-    ? methodCatalogDemoCollections.hoodies
-    : /polo/i.test(garment)
-      ? methodCatalogDemoCollections.polos
-      : methodCatalogDemoCollections.tShirts;
-  const rangeCollection = ['Teamwear', 'Club', 'Event', 'Volunteer', 'Corporate'].includes(range)
-    ? methodCatalogDemoCollections.teamwear
-    : methodCatalogDemoCollections.workwear;
-  return [{ ...garmentCollection }, { ...rangeCollection }];
-}
-
 export function createMethodCatalogDemo(base: { methods: MethodConfiguration[]; products: MethodProduct[] }): {
   methods: MethodConfiguration[];
-  products: MethodCatalogDemoProduct[];
+  products: MethodProduct[];
 } {
   if (base.products.length < 3) throw new Error('The Methods catalog demo needs three original garment templates.');
   const templates = base.products.slice(0, 3);
   if (templates.some((product) => !product.image))
     throw new Error('The Methods catalog demo needs all three garment images.');
 
-  const products: MethodCatalogDemoProduct[] = base.products.map((product) => ({
+  const products: MethodProduct[] = base.products.map((product) => ({
     ...product,
-    tags: [...product.tags],
-    ...(product.collections ? { collections: product.collections.map((collection) => ({ ...collection })) } : {}),
     setup: product.setup.map((setup) => ({ ...setup })),
   }));
   const ids = new Set(products.map((product) => product.id));
@@ -75,8 +51,6 @@ export function createMethodCatalogDemo(base: { methods: MethodConfiguration[]; 
       id,
       title,
       image: template.image,
-      tags: [...template.tags],
-      collections: sampleCollectionsFor(normalizedGarment, range),
       setup: template.setup.map((setup) => ({ ...setup })),
       configurationProductId: template.id,
     });
@@ -111,9 +85,6 @@ export function createMethodCatalogDemo(base: { methods: MethodConfiguration[]; 
   return {
     methods,
     products: products.map((product, index) => {
-      const tags = product.tags.filter((tag) => tag.toLocaleLowerCase() !== embroideryTag.toLocaleLowerCase());
-      if (index < embroideryCount) tags.push(embroideryTag);
-
       const setup = product.setup.filter(
         (entry) => entry.methodId !== printingMethodId && entry.methodId !== embroideryMethodId,
       );
@@ -132,7 +103,7 @@ export function createMethodCatalogDemo(base: { methods: MethodConfiguration[]; 
           pricedLocations: missingPrices ? locations - 1 : locations,
         });
       }
-      return { ...product, tags, setup };
+      return { ...product, setup };
     }),
   };
 }

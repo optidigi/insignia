@@ -20,7 +20,12 @@ import { withEmbeddedContext } from '../shared/embedded-context.ts';
 import { chooseFreeProduct as chooseFreeProductFor } from '../shared/free-product-choice';
 import { productConfigurationCsv, productVariantCount } from '../shared/product-configuration-export';
 import { productNumber } from '../shared/product-number.ts';
-import { isProductCursorStack, productConfigHref, productCursorTrail } from '../shared/products-return-path';
+import {
+  isProductCursor,
+  isProductCursorStack,
+  productConfigHref,
+  productCursorTrail,
+} from '../shared/products-return-path';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import {
   type ConfigurationFilter,
@@ -198,8 +203,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           : null;
       const restored = isProductCursorStack(stack) && stack.at(-1) === cursor ? stack : null;
       const trail = productCursorTrail(url.searchParams.getAll('trail'), cursor);
-      const pages =
-        cursor && cursor.length <= 512 ? (restored ? restored : trail ? [null, ...trail] : [cursor]) : [null];
+      const pages = isProductCursor(cursor) ? (restored ?? (trail ? [null, ...trail] : [cursor])) : [null];
       void load(query, pages);
     };
     restore();

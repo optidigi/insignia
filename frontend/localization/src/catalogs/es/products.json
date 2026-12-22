@@ -55,7 +55,7 @@
     "shown_many": "Se muestran {{formattedCount}} productos en esta página."
   },
   "table": {
-    "region": "Productos de Shopify",
+    "region": "Productos",
     "columns": "Productos",
     "product": "Producto",
     "configuration": "Configuración",

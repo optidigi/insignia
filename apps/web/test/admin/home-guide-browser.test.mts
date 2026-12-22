@@ -96,8 +96,8 @@ async function openMerchantPage(
     setupStatusFails?: boolean;
     /** The setup-status read never answers. */
     setupStatusHangs?: boolean;
-    /** The product list answers 503, or never. */
-    products?: 'fail' | 'hang';
+    /** The product list answers 503, or never; `catalog-fails` is a 503 for the store's whole catalog only. */
+    products?: 'fail' | 'hang' | 'catalog-fails';
     /** Receives the body of every saved guidance command. */
     saves?: unknown[];
     acknowledged?: GuideStep[];
@@ -196,6 +196,8 @@ async function openMerchantPage(
     if (scenario.products === 'fail') return route.fulfill({ status: 503, json: { error: 'Products unavailable' } });
     const state = scenario.product ?? 'not_configured';
     const drafts = new URL(route.request().url()).searchParams.get('configuration') === 'draft';
+    if (!drafts && scenario.products === 'catalog-fails')
+      return route.fulfill({ status: 503, json: { error: 'Products unavailable' } });
     return route.fulfill({
       json: { products: !drafts || state === 'draft' ? [product(state)] : [], nextCursor: null },
     });
@@ -588,6 +590,17 @@ test('Home reads its newest drafts, and asks for the store’s products only whe
     await settled.waitFor();
     assert.deepEqual(reads, expected, product);
   }
+});
+
+test('Home keeps its guide when it cannot tell whether the store has products', { timeout: 30000 }, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', { embed: 'available', products: 'catalog-fails' });
+  await page.getByText('0 of 3 complete', { exact: true }).waitFor();
+  await page
+    .getByRole('link', { name: 'Configure product' })
+    .or(page.getByRole('button', { name: 'Configure product' }))
+    .first()
+    .waitFor();
+  assert.equal(await page.getByText('Try again, or open products to continue.').count(), 0);
 });
 
 test('an unanswered setup status never ticks the product step', {

@@ -17,6 +17,8 @@ import {
   validatePlacementProduct,
 } from './placement-workflow-model.mts';
 
+/** `Select shown` stops here, so that the review can read every chosen product in time. */
+const maxSelectShown = 100;
 const reportPrefix = 'insignia-placement-copy-report-v1:';
 
 type CopyStatus = 'copied' | 'failed' | 'blocked' | 'already-configured' | 'unavailable';
@@ -467,11 +469,14 @@ export default function PlacementSetupCopyDialog({
     let current = true;
     setLoading(true);
     setLoadError(false);
-    const timeout = setTimeout(() => controller.abort(), 10_000);
+    let timeout = setTimeout(() => controller.abort(), 10_000);
     void ports
       .loadCatalog(controller.signal)
       .then(async (products) => {
         if (!currentSource && sourceId) {
+          // The source has its own limit: a long catalog must not use up its time.
+          clearTimeout(timeout);
+          timeout = setTimeout(() => controller.abort(), 10_000);
           const [saved] = await ports.hydrate([sourceId], controller.signal);
           const inspected = saved?.product ? ports.inspect(saved.product) : null;
           if (!inspected || inspected.readiness === 'unavailable') throw new Error('Source setup unavailable');
@@ -596,6 +601,9 @@ export default function PlacementSetupCopyDialog({
   const pageCount = Math.max(1, Math.ceil(visibleTargets.length / 25));
   const currentPage = Math.min(chooserPage, pageCount - 1);
   const pageItems = visibleTargets.slice(currentPage * 25, (currentPage + 1) * 25);
+  const selectableShown = pageItems
+    .filter((product) => product.configured === false && !selectedTargetIds.includes(product.id))
+    .slice(0, Math.max(0, maxSelectShown - selectedTargetIds.length));
   const chosenViews = source?.views.filter((view) => selectedViewIds.includes(view.id)) ?? [];
   const showResultsOnly = report !== null;
   const preflightBlockers: { targetId: string; reason: CopyResultReason }[] = selectedTargetIds.flatMap(
@@ -987,18 +995,31 @@ export default function PlacementSetupCopyDialog({
                       formattedCount: new Intl.NumberFormat(formatLocale).format(selectedTargetIds.length),
                     })}
                   </s-text>
-                  <s-button
-                    variant="tertiary"
-                    disabled={!selectedTargetIds.length && !selectedOnly}
-                    onClick={() => setSelectedOnly((value) => !value)}
-                  >
-                    {selectedOnly
-                      ? translateUi('editor:placementSetupCopyDialog.selection.showAll')
-                      : translateUi('editor:placementSetupCopyDialog.selection.showSelected', {
-                          count: selectedTargetIds.length,
-                          formattedCount: new Intl.NumberFormat(formatLocale).format(selectedTargetIds.length),
-                        })}
-                  </s-button>
+                  <div class="placement-setup-copy__picker-actions">
+                    <s-button
+                      variant="tertiary"
+                      disabled={!selectableShown.length}
+                      onClick={() =>
+                        setSelectedTargetIds((current) => [
+                          ...new Set([...current, ...selectableShown.map((product) => product.id)]),
+                        ])
+                      }
+                    >
+                      {translateUi('editor:variantPanel.selectShown')}
+                    </s-button>
+                    <s-button
+                      variant="tertiary"
+                      disabled={!selectedTargetIds.length && !selectedOnly}
+                      onClick={() => setSelectedOnly((value) => !value)}
+                    >
+                      {selectedOnly
+                        ? translateUi('editor:placementSetupCopyDialog.selection.showAll')
+                        : translateUi('editor:placementSetupCopyDialog.selection.showSelected', {
+                            count: selectedTargetIds.length,
+                            formattedCount: new Intl.NumberFormat(formatLocale).format(selectedTargetIds.length),
+                          })}
+                    </s-button>
+                  </div>
                 </div>
                 {pageItems.length ? (
                   <fieldset
