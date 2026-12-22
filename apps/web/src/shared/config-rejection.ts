@@ -30,7 +30,6 @@ export const CONFIG_REJECTION_CODES = [
   'METHOD_LINKS_CHANGED',
   // Publication readiness.
   'PUBLICATION_INCOMPLETE',
-  'PRODUCTION_DIMENSIONS_REQUIRED',
   'METHOD_REVIEW_REQUIRED',
   // Publication refused for the store as a whole; nothing was published. A 403 means only lost access.
   'PLAN_FEATURE_REQUIRED',
@@ -84,8 +83,6 @@ export const PUBLICATION_PROBLEM_CODES = [
   'image-required',
   'image-dimensions-changed',
   'alignment-review',
-  'calibration-stale',
-  'calibration-required',
   'placement-incomplete',
   'price-required',
   'movement-area-required',

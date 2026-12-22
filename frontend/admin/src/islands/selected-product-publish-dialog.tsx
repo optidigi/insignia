@@ -11,7 +11,6 @@ export default function ProductPublishDialog({
   production,
   published,
   hiddenInShopify,
-  hasMethods,
   busy,
   pending,
   progressing,
@@ -27,7 +26,6 @@ export default function ProductPublishDialog({
   published: boolean;
   /** The product is a draft or archived in Shopify, so publishing does not show it to shoppers yet. */
   hiddenInShopify: boolean;
-  hasMethods: boolean;
   /** This editor's own save or publish request is running. */
   busy: boolean;
   /** An earlier write is still unresolved. */
@@ -101,7 +99,7 @@ export default function ProductPublishDialog({
               <div class="placement-publication-issue" key={issue.key}>
                 <s-text>{publicationIssueText(issue, review.product, translateUi)}</s-text>
                 <s-button variant="secondary" onClick={() => onReviewIssue(issue)}>
-                  {publicationIssueAction(issue, hasMethods, translateUi)}
+                  {publicationIssueAction(issue, translateUi)}
                 </s-button>
               </div>
             ))}

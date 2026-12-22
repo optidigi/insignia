@@ -8,7 +8,6 @@ const step = (key: string, reason: PlacementPublicationIssue['reason'], groupKey
 
 test('a publish problem leads to the step that solves it', () => {
   assert.equal(step('views.front.imageUrl', 'image-required'), 'choose-image');
-  assert.equal(step('views.front.calibration', 'production-dimensions-required'), 'measure-image');
   assert.equal(step('views.front.placements', 'placement-required'), 'add-placement');
   assert.equal(step('placements.chest.methods', 'method-required'), 'choose-methods');
   assert.equal(step('placements.chest.name', 'placement-name-required'), 'field');

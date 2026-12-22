@@ -128,12 +128,25 @@ export function PlacementMeasurementControls({
   );
 }
 
-/** Said where the merchant works on the image, since publishing needs its measurement. */
-export function PlacementMeasurementNeeded({ onMeasure }: { onMeasure(): void }) {
+/** Stands where the estimated size would: measuring is optional, so it says only what it is good for. */
+export function PlacementMeasurementOffer({
+  outdated,
+  onMeasure,
+}: {
+  /** The image changed after it was measured, so that measurement no longer counts. */
+  outdated: boolean;
+  onMeasure(): void;
+}) {
   const { t: translateUi } = useAdminLocale();
   return (
-    <div class="placement-alignment-review" data-measurement-needed="">
-      <s-text>{translateUi('editor:placementWorkflowPreview.realDimensionsRequired')}</s-text>
+    <div class="placement-image-scale placement-measurement-offer" data-measurement-offer="">
+      <s-text {...(outdated ? { tone: 'warning' } : { color: 'subdued' })}>
+        {translateUi(
+          outdated
+            ? 'editor:placementWorkflowPreview.measureImageAgain'
+            : 'editor:placementWorkflowPreview.measureImageOptional',
+        )}
+      </s-text>
       <s-button variant="tertiary" onClick={onMeasure}>
         {translateUi('editor:placementWorkflowPreview.measureImage')}
       </s-button>

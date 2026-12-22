@@ -251,17 +251,16 @@ test('old frozen post-order facts without selected authoring produce scoped uplo
   assert.equal(unavailable.readProduct.views[0]?.imageUrl, '');
   assert.deepEqual(unavailable.readProduct.images, []);
   assert.equal(unavailable.geometry.steps[0]?.physicalMm?.width, 50);
+  // Measuring is optional, so an order without real sizes still collects its artwork.
   delete f.geometry.steps[0]!.physicalMm;
-  assert.throws(
-    () =>
-      canonicalCustomerArtworkPresentation({
-        productId: '111',
-        presentation: { version: 'm5-presentation-v1', labels: {} },
-        geometry: f.geometry,
-        group: f.group,
-        slots: f.slots,
-        imageUrls: {},
-      }),
-    /PREVIEW_UNAVAILABLE/,
-  );
+  const unmeasured = canonicalCustomerArtworkPresentation({
+    productId: '111',
+    presentation: { version: 'm5-presentation-v1', labels: {} },
+    geometry: f.geometry,
+    group: f.group,
+    slots: f.slots,
+    imageUrls: {},
+  });
+  assert.equal(unmeasured.readProduct.views.length, 1);
+  assert.equal(unmeasured.geometry.steps[0]?.physicalMm, undefined);
 });

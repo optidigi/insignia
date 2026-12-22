@@ -183,8 +183,11 @@
   padding: 4px;
   min-height: 30px;
 }
-.placement-workflow .placement-view {
+.placement-workflow .placement-view,
+.placement-workflow .placement-row {
   flex-wrap: wrap;
+}
+.placement-workflow .placement-view {
   min-width: 0;
   padding-inline-start: 0;
 }
@@ -203,8 +206,8 @@
   img {
   opacity: 0;
 }
-.placement-workflow .placement-view > span:not(.placement-count),
-.placement-workflow .placement-row > span:not(.placement-setup-warning) {
+.placement-workflow .placement-view > span:not(.placement-count, .placement-outline-issue),
+.placement-workflow .placement-row > span:not(.placement-outline-issue) {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -221,7 +224,7 @@
   white-space: normal;
   overflow-wrap: normal;
 }
-.placement-workflow .placement-view > span:not(.placement-count):not(.placement-setup-warning) {
+.placement-workflow .placement-view > span:not(.placement-count, .placement-outline-issue) {
   flex: 1 1 auto;
   min-inline-size: min(4rem, 45%);
 }
@@ -250,17 +253,23 @@
 .placement-workflow .placement-add s-icon {
   flex: 0 0 20px;
 }
-.placement-workflow .placement-setup-warning {
+/* The line under a name: the next step in plain grey, and amber with an icon for something that no longer works. */
+.placement-workflow .placement-outline-issue {
   display: flex;
-  margin-inline-start: auto;
-  flex: 0 0 20px;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 100%;
+  padding-inline-start: 24px;
+  color: #616161;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.placement-workflow .placement-outline-issue.is-broken {
   color: #8a6116;
 }
-.placement-workflow .is-selected .placement-setup-warning {
+.placement-workflow .is-selected .placement-outline-issue {
   color: inherit;
-}
-.placement-workflow .placement-view > .placement-setup-warning {
-  margin-inline-start: 0;
 }
 .placement-workflow .placement-add {
   color: #005bd3;
@@ -1232,8 +1241,7 @@
 /* Outline actions stay beside their row and appear on hover or keyboard focus. */
 .placement-workflow .placement-view-heading > .placement-view,
 .placement-workflow .placement-row-shell > .placement-row {
-  flex: 1 1 auto;
-  width: auto;
+  width: 100%;
   min-width: 0;
   padding-inline-end: 58px;
 }
@@ -1493,6 +1501,10 @@
   border-top: 1px solid var(--placement-line);
   padding-top: 12px;
 }
+.placement-workflow .placement-property-section > .placement-measurement-offer:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
 .placement-workflow .placement-alignment-review {
   display: grid;
   gap: 4px;
@@ -1500,7 +1512,8 @@
   border-bottom: 1px solid var(--placement-line);
   background: #f7f7f7;
 }
-.placement-workflow .placement-alignment-review > s-button {
+.placement-workflow .placement-alignment-review > s-button,
+.placement-workflow .placement-measurement-offer > s-button {
   justify-self: start;
 }
 .placement-workflow .placement-method-summary ul {
@@ -1772,11 +1785,10 @@
   gap: 0;
 }
 .placement-workflow .placement-row-label {
-  flex: 1;
+  flex: 1 1 0;
 }
 .placement-workflow .placement-row-shell > .placement-row.has-estimate {
   padding-inline-end: 4px;
-  width: 100%;
   gap: 6px;
 }
 .placement-workflow .placement-row-dimensions {

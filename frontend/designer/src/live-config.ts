@@ -129,13 +129,12 @@ export function buildPublishedDesigner(
         methodSizePrices[designerAlias(methodId)]?.some((amount) => amount !== null),
       );
       if (!eligible.length) throw new Error('Published decoration method prices unavailable');
-      const printAreasMm = placement.sizes.map((size) => {
-        const physical = source.geometry?.steps.find(
-          (step) => step.id === stepIdentity(placement.id, size.id),
-        )?.physicalMm;
-        if (!physical) throw new Error('Published production dimensions unavailable');
-        return { width: physical.width, height: physical.height };
-      });
+      // Known only where the merchant measured the image. Without it, `dimensions` hold relative widths, never centimetres.
+      const printAreasMm = placement.sizes.flatMap(
+        (size) =>
+          source.geometry?.steps.find((step) => step.id === stepIdentity(placement.id, size.id))?.physicalMm ?? [],
+      );
+      const measured = printAreasMm.length === placement.sizes.length;
       return {
         id: alias,
         name: placement.name,
@@ -153,8 +152,8 @@ export function buildPublishedDesigner(
             maximumHeight: placement.rect.height * step.heightFraction * 100,
           };
         }),
-        dimensions: printAreasMm.map((area) => area.width / 10),
-        printAreasMm,
+        dimensions: measured ? printAreasMm.map((area) => area.width / 10) : widths,
+        ...(measured ? { printAreasMm } : {}),
         sizeLabels: placement.sizes.map((size) => size.name),
         price: 0,
         sizePrices: widths.map(() => 0),

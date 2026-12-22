@@ -169,6 +169,7 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
         const { fraction, heightFraction } = sizeFractions(size);
         steps.push(id);
         if (size.name.trim()) labels.steps![id] = size.name.trim();
+        // Measuring is optional; a measurement of another image than the one shown says nothing about this one.
         const dimensions =
           view.calibration &&
           view.calibration.imageUrl === view.imageUrl &&
@@ -185,8 +186,10 @@ export function selectedProductDraft(setupInput: SelectedProductSetup, previous:
             : readSelectedStepIdentity(placement.id, size.id, allowed);
         const priorSize = previousGeometry?.steps.find((candidate) => candidate.id === priorId);
         // Keep actual instructions on unchanged legacy price/text saves. No calibration is inferred from centimetre text.
+        // Dimensions that came from a measurement go when the merchant clears it.
         const retainedMm =
           !view.calibration &&
+          !previous.selectedSetup?.product.views.find((candidate) => candidate.id === view.id)?.calibration &&
           priorArea &&
           priorSize &&
           source &&
@@ -356,18 +359,9 @@ export function selectedPublicationProblems(draft: MerchantDraft, catalog?: Cata
       add('image-required', 'Choose a product preview image for every view.');
     const source = product.images.find((image) => image.url === view.imageUrl);
     if (source && (view.imageWidth !== source.width || view.imageHeight !== source.height))
-      add('image-dimensions-changed', 'Product preview image dimensions changed. Review alignment and calibration.');
+      add('image-dimensions-changed', 'Product preview image dimensions changed. Review alignment.');
     if (view.needsAlignmentReview) add('alignment-review', 'Review artwork alignment.');
-    if (
-      view.calibration &&
-      (view.calibration.imageUrl !== view.imageUrl ||
-        view.calibration.imageWidth !== view.imageWidth ||
-        view.calibration.imageHeight !== view.imageHeight)
-    )
-      add('calibration-stale', 'Calibrate the selected image again.');
     for (const placement of view.placements) {
-      if (!view.calibration || !calibratedDimensions(view.calibration, placement.rect))
-        add('calibration-required', 'Calibrate the source image to define production dimensions.');
       if (!placementIsComplete(placement)) add('placement-incomplete', 'Configure methods and decoration sizes.');
       for (const methodId of placement.methodIds) {
         const method = product.methods.find((entry) => entry.id === methodId);

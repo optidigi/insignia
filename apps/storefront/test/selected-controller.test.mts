@@ -84,7 +84,7 @@ test('failed target-product lookup never displays another product frozen config 
   await page.evaluate(async (source) => {
     Reflect.get(window, 'controller').destroy();
     const missing = structuredClone(source);
-    for (const step of missing.geometry.steps) Reflect.deleteProperty(step, 'physicalMm');
+    missing.ready = false;
     const { mountLiveDesigner } = await import(/* @vite-ignore */ new URL('/controller.js', location.href).href);
     Reflect.set(
       window,

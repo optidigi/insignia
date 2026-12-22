@@ -173,7 +173,7 @@ export function scopeCustomerArtworkGeometry(
   for (const slot of slots)
     if (
       !geometry.views.some((view) => view.placements.some((placement) => placement.id === slot.placementId)) ||
-      !geometry.steps.some((step) => step.id === slot.stepId && step.physicalMm)
+      !geometry.steps.some((step) => step.id === slot.stepId)
     )
       unavailable();
   return {

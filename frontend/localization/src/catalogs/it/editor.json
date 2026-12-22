@@ -331,7 +331,7 @@
     "cancelMeasurement": "Annulla la misurazione",
     "chooseEnd": "Scegli il punto finale della lunghezza nota.",
     "enterKnownLength": "Inserisci la lunghezza nota in centimetri.",
-    "chooseKnownPoints": "Scegli due punti lungo una lunghezza che conosci.",
+    "chooseKnownPoints": "Scegli due punti lungo una lunghezza che conosci, come la larghezza del torace.",
     "movementInstructions": "Disegna un contorno attorno all'area della grafica. I clienti potranno spostarla al suo interno.",
     "artworkInstructions": "Disegna l'area massima della grafica. L'area precedente resta come riferimento.",
     "imageStatus": {
@@ -1089,7 +1089,8 @@
     "realDraftChanged": "I valori ereditati sono cambiati. Controlla le modifiche salvate prima di pubblicare di nuovo.",
     "realCurrencyReview": "La valuta del negozio è ora {{currency}}. Controlla tutti i prezzi prima di salvare una nuova proposta.",
     "realReviewCurrency": "Controlla i prezzi nella valuta del negozio",
-    "realDimensionsRequired": "Misura questa immagine in modo che Insignia conosca le dimensioni di stampa. Usa una larghezza del prodotto che conosci, come la larghezza del torace.",
+    "measureImageOptional": "Facoltativo: misura questa immagine per vedere le dimensioni di stampa reali qui e nelle schede di produzione.",
+    "measureImageAgain": "Questa immagine è cambiata dopo la misurazione, quindi le dimensioni di stampa reali non sono mostrate. Misurala di nuovo per vederle.",
     "realReviewMethods": "Controlla i metodi eliminati prima di pubblicare.",
     "realKeepMethod": "Mantieni metodo",
     "realRemoveMethod": "Rimuovi metodo",
@@ -1175,8 +1176,7 @@
       "mediaChanged": "Una foto del prodotto usata da questa configurazione è stata modificata o rimossa in Shopify. Scegli di nuovo una foto e pubblica.",
       "requiredMode": "La personalizzazione deve essere obbligatoria per questo prodotto.",
       "imageRequired": "Scegli un'immagine del prodotto per ogni vista.",
-      "imageDimensionsChanged": "Un'immagine del prodotto ha cambiato dimensioni in Shopify. Controlla l'allineamento della grafica e misura di nuovo l'immagine.",
-      "calibrationStale": "Un'immagine è cambiata dopo la misurazione. Misurala di nuovo.",
+      "imageDimensionsChanged": "Un'immagine del prodotto ha cambiato dimensioni in Shopify. Controlla l'allineamento della grafica.",
       "placementIncomplete": "Scegli le tecniche e aggiungi le dimensioni di decorazione per ogni posizione.",
       "priceRequired": "Imposta un prezzo per ogni tecnica che usi.",
       "setupIncomplete": "Aggiungi almeno una vista, una posizione e una tecnica."
@@ -1188,7 +1188,7 @@
       "blockedUnknown": "Al momento non è possibile pubblicare questo prodotto. Se il problema continua, contatta l’assistenza all’indirizzo {{email}}."
     },
     "defaultNamesNotice": "I clienti vedono i nomi delle viste e delle posizioni così come sono scritti. Questi hanno ancora il nome predefinito: {{names}}. Puoi rinominarli prima di pubblicare.",
-    "productPhotoRemoved": "Una foto del prodotto usata da questa configurazione è stata modificata o rimossa in Shopify. Scegli una nuova foto, misura di nuovo l'immagine e pubblica. Fino ad allora i clienti vedono ancora la vecchia foto.",
+    "productPhotoRemoved": "Una foto del prodotto usata da questa configurazione è stata modificata o rimossa in Shopify. Scegli una nuova foto e pubblica. Fino ad allora i clienti vedono ancora la vecchia foto.",
     "variantPhotoRemoved": "Una foto di variante usata da questa configurazione è stata modificata o rimossa in Shopify. Scegli una nuova foto e pubblica. Fino ad allora i clienti vedono ancora la vecchia foto.",
     "productPhotoReplaced": "Hai sostituito la foto modificata o rimossa in Shopify. Pubblica per mostrare la nuova foto ai clienti.",
     "productNotActive": "Questo prodotto non è attivo in Shopify. I clienti lo vedranno solo quando lo imposterai su Attivo.",

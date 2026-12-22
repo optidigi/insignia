@@ -959,6 +959,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.markAlignmentReviewed': object;
   'editor:placementWorkflowPreview.maxArtworkSizeGuidance': object;
   'editor:placementWorkflowPreview.measureImage': object;
+  'editor:placementWorkflowPreview.measureImageAgain': object;
+  'editor:placementWorkflowPreview.measureImageOptional': object;
   'editor:placementWorkflowPreview.measurementExplanation': { distance: string; imageName: string };
   'editor:placementWorkflowPreview.measurementLengthInvalid': object;
   'editor:placementWorkflowPreview.measurementPointsInvalid': object;
@@ -1060,7 +1062,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publicationActions.reviewView': object;
   'editor:placementWorkflowPreview.publicationActions.setMovementArea': object;
   'editor:placementWorkflowPreview.publicationHoldNeedsSupport': object;
-  'editor:placementWorkflowPreview.publicationProblems.calibrationStale': object;
   'editor:placementWorkflowPreview.publicationProblems.imageDimensionsChanged': object;
   'editor:placementWorkflowPreview.publicationProblems.imageRequired': object;
   'editor:placementWorkflowPreview.publicationProblems.mediaChanged': object;
@@ -1091,7 +1092,6 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publishSummary': { placements: string; views: string };
   'editor:placementWorkflowPreview.realCapacityExceeded': object;
   'editor:placementWorkflowPreview.realCurrencyReview': { currency: string };
-  'editor:placementWorkflowPreview.realDimensionsRequired': object;
   'editor:placementWorkflowPreview.realDraftChanged': object;
   'editor:placementWorkflowPreview.realDraftConflict': object;
   'editor:placementWorkflowPreview.realDraftSaved': object;
@@ -1477,7 +1477,6 @@ export interface AdminMessageTable {
   'exports:productionSheet.pdf.methodName': { methodName: string };
   'exports:productionSheet.pdf.methodUnavailable': object;
   'exports:productionSheet.pdf.missingArtwork': object;
-  'exports:productionSheet.pdf.physicalSizeUnconfigured': object;
   'exports:productionSheet.pdf.placementFallback': { formattedNumber: string };
   'exports:productionSheet.pdf.printArea': { height: string; width: string };
   'exports:productionSheet.pdf.quantity': object;

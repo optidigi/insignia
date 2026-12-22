@@ -963,17 +963,6 @@ export function createMerchantConfigService(input: {
         noEffect: true,
         message: 'All configured products require customization. Save the required policy before publishing.',
       };
-    if (
-      snapshot.placements.some((placement) =>
-        placement.allowedStepIds.some((id) => !snapshot.geometry.steps.find((step) => step.id === id)?.physicalMm),
-      )
-    )
-      return {
-        kind: 'invalid',
-        code: 'PRODUCTION_DIMENSIONS_REQUIRED',
-        noEffect: true,
-        message: 'Actual production dimensions are required for every configured decoration size before publication.',
-      };
     if (snapshot.selectedSetup && !data.authority)
       throw new SelectedSetupAuthorityError('Selected setup authority required');
     const capturedDraftDigest = sha256CanonicalJson(snapshot);

@@ -79,12 +79,9 @@ export function buildCustomerArtworkConfig(value: Configuration, currency: strin
       : {}),
     positions: config.positions.map((position) => {
       const slot = value.slots.find((slot) => designerAlias(slot.placementId) === position.id);
-      const physical = slot ? geometry.steps.find((step) => step.id === slot.stepId)?.physicalMm : undefined;
-      if (!physical) throw new Error('Purchased production size unavailable');
       const selected = value.positions.find((selected) => selected.placementId === slot?.placementId)?.position;
       return {
         ...position,
-        dimensions: [physical.width / 10],
         ...(selected ? { x: selected.xMicros / 10000, y: selected.yMicros / 10000 } : {}),
         artworkLater: false,
       };

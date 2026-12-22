@@ -36,7 +36,6 @@ export type PlacementPublishResult =
 export type PlacementPublicationReason =
   | PlacementValidationError
   | 'capacity-exceeded'
-  | 'production-dimensions-required'
   | 'method-review-required'
   | 'image-required'
   | 'alignment-review'
@@ -106,4 +105,52 @@ export function placementPublicationIssues(product: PlacementProduct, currency: 
       groupKey: issue.groupKey,
     });
   return issues;
+}
+
+/** Something that was right and no longer is, unlike a step the merchant hasn't reached yet. */
+const brokenReasons: ReadonlySet<PlacementPublicationReason> = new Set([
+  'method-review-required',
+  'method-unavailable',
+  'movement-area-invalid',
+  'alignment-review',
+  'image-unavailable',
+]);
+
+export type OutlineIssue = { issue: PlacementPublicationIssue; broken: boolean };
+
+/**
+ * The first publish problem of each view and placement, by its ID, for the outline. A view without placements already
+ * says so there, and the photo panel shows the problems of appearances.
+ */
+export function outlineIssues(
+  product: PlacementProduct,
+  currency: string,
+  { removedPhotoIds, deletedMethodIds }: { removedPhotoIds?: ReadonlySet<string>; deletedMethodIds: readonly string[] },
+): ReadonlyMap<string, OutlineIssue> {
+  const removedUrls = new Set(product.images.filter(({ id }) => removedPhotoIds?.has(id)).map(({ url }) => url));
+  const problems: PlacementPublicationIssue[] = [
+    ...product.views.flatMap((view): PlacementPublicationIssue[] => [
+      ...(removedUrls.has(view.imageUrl)
+        ? [{ key: `views.${view.id}.imageUrl`, reason: 'image-unavailable' as const, viewId: view.id }]
+        : []),
+      ...view.placements.flatMap((placement) =>
+        deletedMethodIds
+          .filter((id) => placement.methodIds.includes(id))
+          .map((id) => ({
+            key: `methods.${id}`,
+            reason: 'method-review-required' as const,
+            viewId: view.id,
+            placementId: placement.id,
+          })),
+      ),
+    ]),
+    ...placementPublicationIssues(product, currency),
+  ];
+  const first = new Map<string, OutlineIssue>();
+  for (const issue of problems) {
+    const id = issue.placementId ?? issue.viewId;
+    if (!id || issue.groupKey || issue.key.endsWith('.placements') || first.has(id)) continue;
+    first.set(id, { issue, broken: brokenReasons.has(issue.reason) });
+  }
+  return first;
 }

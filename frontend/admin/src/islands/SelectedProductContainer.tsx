@@ -5,7 +5,6 @@ import {
   type PlacementProduct,
   type VersionedMethodConfiguration,
 } from '@insignia/contracts';
-import { calibratedDimensions } from '@insignia/visualizer/geometry';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
 import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
@@ -762,16 +761,6 @@ function SelectedProductContainer({
               issues.push({ key: 'capacity', reason: 'capacity-exceeded' });
             for (const row of reviews)
               issues.push({ key: `methods.${row.methodId}.review`, reason: 'method-review-required' });
-            for (const entry of product.views)
-              if (
-                !entry.calibration ||
-                (entry.placements[0] && !calibratedDimensions(entry.calibration, entry.placements[0].rect))
-              )
-                issues.push({
-                  key: `views.${entry.id}.calibration`,
-                  viewId: entry.id,
-                  reason: 'production-dimensions-required',
-                });
             return issues;
           },
           async loadMethods(signal) {

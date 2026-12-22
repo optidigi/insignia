@@ -598,16 +598,19 @@ export async function renderProductionSheet(
             size: 21,
             weight: 400,
           },
-          {
-            value: physical
-              ? localization.t('exports:productionSheet.pdf.printArea', {
-                  width: formatProductionMillimetres(physical.width, localization.formatLocale),
-                  height: formatProductionMillimetres(physical.height, localization.formatLocale),
-                })
-              : localization.t('exports:productionSheet.pdf.physicalSizeUnconfigured'),
-            size: 20,
-            weight: 400,
-          },
+          // Real sizes only where the merchant measured the image; the preview shows the relative ones.
+          ...(physical
+            ? [
+                {
+                  value: localization.t('exports:productionSheet.pdf.printArea', {
+                    width: formatProductionMillimetres(physical.width, localization.formatLocale),
+                    height: formatProductionMillimetres(physical.height, localization.formatLocale),
+                  }),
+                  size: 20,
+                  weight: 400,
+                },
+              ]
+            : []),
           ...(artworkWidth && ratio
             ? [
                 {

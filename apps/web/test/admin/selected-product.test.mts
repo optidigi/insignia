@@ -546,6 +546,22 @@ test('calibration cannot use fabricated source pixel dimensions and geometry lim
   assert.throws(() => selectedProductDraft(views, previous), /16 views/);
 });
 
+test('a product can be published without measuring; an outdated or cleared measurement gives no sizes', () => {
+  const steps = (input: typeof setup, before = previous) =>
+    (selectedProductDraft(input, before).geometry as GeometryV1).steps.map((step) => step.physicalMm);
+  const cleared = structuredClone(setup);
+  delete cleared.product.views[0]!.calibration;
+  assert.deepEqual(steps(cleared), [undefined, undefined]);
+  assert.deepEqual(selectedPublicationProblems(selectedProductDraft(cleared, previous)), []);
+  // The sizes of the measurement that was just cleared do not stay behind.
+  assert.deepEqual(steps(cleared, selectedProductDraft(setup, previous)), [undefined, undefined]);
+
+  const outdated = structuredClone(setup);
+  outdated.product.views[0]!.calibration!.imageUrl = 'https://cdn.shopify.com/earlier.jpg';
+  assert.deepEqual(steps(outdated), [undefined, undefined]);
+  assert.deepEqual(selectedPublicationProblems(selectedProductDraft(outdated, previous)), []);
+});
+
 test('variant artwork movement scales with its aligned placement while retaining permitted production area', () => {
   const value = groupedSetup();
   value.product.views[0]!.placements[0]!.customPlacementAllowed = true;

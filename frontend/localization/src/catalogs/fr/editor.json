@@ -331,7 +331,7 @@
     "cancelMeasurement": "Annuler la mesure",
     "chooseEnd": "Choisissez l’extrémité de la longueur connue.",
     "enterKnownLength": "Saisissez la longueur connue en centimètres.",
-    "chooseKnownPoints": "Choisissez deux points le long d’une longueur que vous connaissez.",
+    "chooseKnownPoints": "Choisissez deux points le long d’une longueur que vous connaissez, par exemple la largeur de poitrine.",
     "movementInstructions": "Tracez une limite autour de la zone du visuel. Les clients pourront déplacer le visuel à l’intérieur.",
     "artworkInstructions": "Tracez la zone maximale du visuel. La zone précédente reste affichée comme repère.",
     "imageStatus": {
@@ -1089,7 +1089,8 @@
     "realDraftChanged": "Les valeurs héritées ont changé. Vérifiez les modifications enregistrées avant de publier à nouveau.",
     "realCurrencyReview": "La devise de la boutique est maintenant {{currency}}. Vérifiez tous les prix avant d’enregistrer une nouvelle proposition.",
     "realReviewCurrency": "Vérifier les prix dans la devise de la boutique",
-    "realDimensionsRequired": "Mesurez cette image pour qu’Insignia connaisse les dimensions d’impression. Utilisez une largeur que vous connaissez sur l’article, par exemple la largeur de poitrine.",
+    "measureImageOptional": "Facultatif : mesurez cette image pour voir les dimensions d’impression réelles ici et sur les fiches de production.",
+    "measureImageAgain": "Cette image a changé après avoir été mesurée. Les dimensions d’impression réelles ne sont donc pas affichées. Mesurez-la à nouveau pour les voir.",
     "realReviewMethods": "Vérifiez les méthodes supprimées avant de publier.",
     "realKeepMethod": "Conserver la méthode",
     "realRemoveMethod": "Supprimer la méthode",
@@ -1175,8 +1176,7 @@
       "mediaChanged": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez de nouveau une photo, puis publiez.",
       "requiredMode": "La personnalisation doit être obligatoire pour ce produit.",
       "imageRequired": "Choisissez une image de produit pour chaque vue.",
-      "imageDimensionsChanged": "Une image du produit a changé de taille dans Shopify. Vérifiez l’alignement du visuel et mesurez à nouveau l’image.",
-      "calibrationStale": "Une image a changé après avoir été mesurée. Mesurez-la à nouveau.",
+      "imageDimensionsChanged": "Une image du produit a changé de taille dans Shopify. Vérifiez l’alignement du visuel.",
       "placementIncomplete": "Choisissez des techniques et ajoutez des tailles de décoration pour chaque emplacement.",
       "priceRequired": "Définissez un prix pour chaque technique utilisée.",
       "setupIncomplete": "Ajoutez au moins une vue, un emplacement et une technique."
@@ -1188,7 +1188,7 @@
       "blockedUnknown": "La publication n’est pas possible pour ce produit pour le moment. Si le problème persiste, contactez le support à {{email}}."
     },
     "defaultNamesNotice": "Les clients voient les noms des vues et des emplacements tels qu’ils sont écrits. Ceux-ci ont encore leur nom par défaut : {{names}}. Vous pouvez les renommer avant de publier.",
-    "productPhotoRemoved": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez une nouvelle photo, mesurez de nouveau l’image et publiez. D’ici là, les clients voient encore l’ancienne photo.",
+    "productPhotoRemoved": "Une photo du produit utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez une nouvelle photo et publiez. D’ici là, les clients voient encore l’ancienne photo.",
     "variantPhotoRemoved": "Une photo de variante utilisée par cette configuration a été modifiée ou supprimée dans Shopify. Choisissez une nouvelle photo et publiez. D’ici là, les clients voient encore l’ancienne photo.",
     "productPhotoReplaced": "Vous avez remplacé la photo modifiée ou supprimée dans Shopify. Publiez pour montrer la nouvelle photo aux clients.",
     "productNotActive": "Ce produit n’est pas actif dans Shopify. Les clients ne le verront que lorsque vous l’y passerez au statut Actif.",

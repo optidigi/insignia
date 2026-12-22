@@ -2723,10 +2723,8 @@ test('republishing during a new empty-cart customization never offers removal of
   });
 });
 
-test('missing critical physical production facts require repair without issuing editable defaults', async () => {
-  const cfg = structuredClone(config);
-  delete required(cfg.geometry.views[0]).image;
-  delete required(cfg.geometry.steps[0]).physicalMm;
+test('a publication that is not ready requires repair without issuing editable defaults', async () => {
+  const cfg = { ...structuredClone(config), ready: false };
   await withProductDesigner(
     cfg,
     async ({ ui, privateRequests, sessions }) => {

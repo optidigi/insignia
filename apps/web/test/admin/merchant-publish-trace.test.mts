@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { MerchantDraftSchema, SelectedProductSetupSchema } from '@insignia/contracts';
@@ -134,7 +135,6 @@ test('a Publish request refuses these drafts before any preparation', {
       await f.draft(`'${JSON.stringify(draftValue)}'`);
     };
     await refuse('optional mode', '{mode}', 'optional');
-    await refuse('no production size', '{geometry,steps,0}', { id: 'small', widthFraction: 0.5, heightFraction: 0.5 });
     await refuse('no placements', '{placements}', []);
     await refuse('another currency', '{shopCurrency}', 'EUR');
     f.setDenials(1);
@@ -170,10 +170,19 @@ test('a first publication, its replays and the next one take these steps', {
   t.assert.snapshot(done);
 });
 
-test('an uninterrupted first publication takes these steps', { skip: !database, timeout: 60_000 }, async (t) => {
+test('an uninterrupted first publication takes these steps, without a measured size too', {
+  skip: !database,
+  timeout: 60_000,
+}, async (t) => {
   const f = await publication();
   try {
+    await f.draft("draft_value::jsonb #- '{geometry,steps,0,physicalMm}'");
     t.assert.snapshot(await f.step('whole'));
+    const { rows } = await f.editor.query(
+      "SELECT geometry_value->'steps' AS steps FROM config_revision_geometry WHERE config_id = $1",
+      [f.configId],
+    );
+    assert.deepEqual(rows, [{ steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5 }] }]);
   } finally {
     await f.close();
   }

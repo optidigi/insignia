@@ -1038,6 +1038,8 @@ test('refunded items are marked and left out of what is still to make, on the or
     ...group,
     index: 1,
     productId: '222',
+    // The mug's image was never measured: its sheet names no size at all.
+    geometry: { ...group.geometry, steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5 }] },
     variants: [{ variantId: '11', quantity: 2, refundedQuantity: 2 }],
   });
   const photo = Buffer.from(
@@ -1102,6 +1104,8 @@ test('refunded items are marked and left out of what is still to make, on the or
   assert.equal(drawn.filter((text) => text === 'Refunded or removed: don’t make').length, 1, 'only on the mug');
   assert.ok(drawn.includes('Print area: max. 100 × 100 mm'));
   assert.ok(drawn.includes('Artwork size: 100 × 50 mm'));
+  assert.ok(drawn.includes('Plain mug'));
+  assert.equal(drawn.filter((text) => /\d mm$/.test(text)).length, 4, 'two sizes on each side of the shirt only');
   await page.keyboard.press('Escape');
 
   // One file for both sides, named after both; the payment status is in the merchant's words.

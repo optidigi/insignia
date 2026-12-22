@@ -153,6 +153,15 @@ test('post-order Designer shows actual purchased appearances with accepted physi
   assert.equal(position.artworkLater, false);
 });
 
+test('an ordered product that was never measured still takes artwork, with its relative size and no real one', () => {
+  const measured = artwork.buildCustomerArtworkConfig(fixture(), 'USD').positions[0];
+  const value = fixture();
+  delete (value.geometry as { steps: { physicalMm?: unknown }[] }).steps[0]!.physicalMm;
+  const position = artwork.buildCustomerArtworkConfig(value, 'USD').positions[0];
+  assert.deepEqual(position?.sizeBounds, measured?.sizeBounds);
+  assert.equal(position?.printAreasMm, undefined);
+});
+
 test('a purchased product without variants is marked as such, so its page shows no option name (#1167)', () => {
   const value = fixture();
   value.variantIds = ['12'];

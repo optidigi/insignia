@@ -118,16 +118,13 @@ test('older Lean publication uses actual retained facts in new Designer and pres
     /no longer available/,
   );
 });
-test('missing or ambiguous critical canonical financial/production facts cannot create editable defaults', () => {
+test('missing or ambiguous critical canonical financial facts cannot create editable defaults', () => {
   for (const change of [
     (value: BuyerConfig) => {
       value.ready = false;
     },
     (value: BuyerConfig) => delete value.shopCurrency,
     (value: BuyerConfig) => delete value.decorationPrices,
-    (value: BuyerConfig) => {
-      delete value.geometry.steps[0]!.physicalMm;
-    },
     (value: BuyerConfig) => {
       value.decorationPrices!.push({ ...value.decorationPrices![0]! });
     },
@@ -136,6 +133,19 @@ test('missing or ambiguous critical canonical financial/production facts cannot 
     change(value);
     assert.throws(() => buildBuyerDesigner(value, { locale: 'en', storeName: 'Store' }));
   }
+});
+
+test('a product without measured sizes is offered with its relative sizes and no real ones', () => {
+  const source = fixture();
+  const [step] = source.geometry.steps;
+  assert(step);
+  const measured = buildBuyerDesigner(source, { locale: 'en', storeName: 'Store' }).config.positions[0];
+  delete step.physicalMm;
+  const position = buildBuyerDesigner(source, { locale: 'en', storeName: 'Store' }).config.positions[0];
+  assert.deepEqual(measured?.printAreasMm, [{ width: 50, height: 50 }]);
+  assert.equal(position?.printAreasMm, undefined);
+  assert.deepEqual(position?.sizeLabels, ['Small']);
+  assert.deepEqual(position?.sizeBounds, measured?.sizeBounds);
 });
 
 test('asymmetric retained sizes, tiny geometry and missing optional previews retain exact editable production facts', () => {

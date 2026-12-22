@@ -244,10 +244,10 @@ export default function PlacementMethodSettings({
         <s-text color="subdued">{translateUi('editor:placementWorkflowPreview.pricesInStoreCurrency')}</s-text>
       )}
       {placementSetupIssue(product, placement, priceIn(currency)) === 'price-required' && (
-        <s-text tone="warning">{translateUi('editor:placementValidation.errors.priceRequired')}</s-text>
+        <s-text color="subdued">{translateUi('editor:placementValidation.errors.priceRequired')}</s-text>
       )}
       {!!methods.length && !placement.methodIds.length && (
-        <s-text tone="warning">
+        <s-text color="subdued">
           {translateUi('editor:placementWorkflowPreview.chooseAMethodBeforeOfferingThisPlacement')}
         </s-text>
       )}

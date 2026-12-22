@@ -25,12 +25,11 @@ Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-
 
 - The browser's Back button leaves the product editor.
 - Publishing a product that is a draft in Shopify gives no warning in the editor. Only the product list shows its Shopify status.
-- After the product photo changes in Shopify, the notice has no button to choose a new one and doesn't say that the image must be measured again.
+- After the product photo changes in Shopify, the notice has no button to choose a new one.
 - The buttons in the dialog that blocks publishing only return to the editor instead of opening the missing step, and the first problems show one at a time.
 - The publish wait on a new store states the time but not the reason.
 - At 390 px the Dutch editor shows "Actions" in English. Shopify's own file picker is also in English.
 - The production sheet of a product without variants has an empty variant cell, and joins several variants as "Black / M / Black / L".
-- Missing print size settings (calibration) are only asked for at publish.
 - On the Free plan, Billing still shows a billing period, and a quantity such as "02" is accepted as typed.
 - After **Check access**, a check can keep reading "Not checked", and publishing ends without a separate "Published" message.
 
