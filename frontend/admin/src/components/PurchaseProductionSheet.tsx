@@ -280,9 +280,11 @@ export default function PurchaseProductionSheet({
                 {sheet.warnings
                   .filter((warning) => warning.code !== 'testOrder')
                   .map((warning) => (
-                    <s-banner key={warning.code} tone={warning.tone === 'caution' ? 'warning' : 'auto'}>
-                      {localization.message(warning.message)}
-                    </s-banner>
+                    <div class="production-sheet-warning" key={warning.code}>
+                      <s-banner tone={warning.tone === 'caution' ? 'warning' : 'auto'}>
+                        {localization.message(warning.message)}
+                      </s-banner>
+                    </div>
                   ))}
               </div>
             ) : null}

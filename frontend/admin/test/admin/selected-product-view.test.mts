@@ -15,7 +15,28 @@ const saved = placementProductSchema.parse({
   title: 'Shirt',
   images: [image],
   methods: [],
-  views: [{ id: 'front', name: 'Front', imageUrl: image.url, imageWidth: 1000, imageHeight: 1000, placements: [] }],
+  views: [
+    {
+      id: 'front',
+      name: 'Front',
+      imageUrl: image.url,
+      imageWidth: 1000,
+      imageHeight: 1000,
+      placements: [
+        {
+          id: 'chest',
+          name: 'Chest',
+          rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 },
+          widthCm: '10',
+          heightCm: '10',
+          methodIds: [],
+          sizes: [{ id: 'small', name: 'Small', widthPercent: '100', prices: {} }],
+          logoLaterAllowed: false,
+          customPlacementAllowed: false,
+        },
+      ],
+    },
+  ],
   variantPhotos: {
     options: [
       {
@@ -375,6 +396,31 @@ test('swapping two colour names moves each photo with its variant', () => {
   const byKey = Object.fromEntries((product.variantPhotos?.assignments ?? []).map((a) => [a.groupKey, a.imageId]));
   assert.deepEqual(byKey, { '[["colour","Red"]]': 'image_blue', '[["colour","Blue"]]': 'image_red' });
   assert.equal(product.views[0]?.needsAlignmentReview, undefined);
+});
+
+test('a photo with a new address asks for an alignment review only where something is placed', () => {
+  for (const placed of [true, false]) {
+    const product = structuredClone(saved);
+    if (!placed) product.views[0]!.placements = [];
+    const current = view();
+    current.product.images = [{ ...image, url: `${image.url}?v=2` }];
+    // The colours are unchanged, so only the photo is new.
+    current.product.options = [{ id: 'colour', name: 'Colour', values: ['Blue', 'Red'] }];
+    current.product.variants = ['Blue', 'Red'].map((value, index) => ({
+      id: `gid://shopify/ProductVariant/${index + 1}`,
+      title: value,
+      imageUrl: null,
+      selectedOptions: [{ name: 'Colour', value }],
+    }));
+    const config = current.config!;
+    config.draft = MerchantDraftSchema.parse({
+      ...(config.draft as object),
+      selectedSetup: { version: 'selected-product-setup-v1', product, methodBindings: {} },
+    });
+    const [front] = selectedProductFromConfig(current).views;
+    assert.equal(front?.imageUrl, `${image.url}?v=2`);
+    assert.equal(front.needsAlignmentReview, placed ? true : undefined);
+  }
 });
 
 test('a colour whose variants were deleted still loses its photo and asks for review', () => {

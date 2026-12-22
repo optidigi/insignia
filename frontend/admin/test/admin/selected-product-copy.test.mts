@@ -387,6 +387,37 @@ test('a draft summary stays provisional until its empty snapshot establishes tar
   assert.equal(f.writes.length, 0);
 });
 
+test('a removed setup that was published before can be copied to, one still in effect can’t', async () => {
+  const { selectedSetup: _, ...rest } = base;
+  const front = { id: 'front', variantImages: [], placements: [] };
+  const blank = { ...rest, geometry: { version: 'm5-geometry-v1', views: [front], steps: [] } };
+  for (const [draft, inEffect, ready] of [
+    [blank, false, true],
+    [blank, true, false],
+    [base, false, false],
+  ] as const) {
+    const f = fixture();
+    const ports = createSelectedProductCopyPorts({
+      ...f,
+      request: async (path, init) => {
+        const value = await f.request(path, init);
+        if (init?.method || !path.endsWith('/config')) return value;
+        const view = structuredClone(value) as { config: { draft: unknown; publication: object } };
+        view.config.draft = draft;
+        Object.assign(view.config.publication, { revisionId: 'earlier', ...(inEffect ? { inEffect } : {}) });
+        return view;
+      },
+    });
+    await ports.loadCatalog(new AbortController().signal);
+    const [snapshot] = await ports.hydrate([targetId], new AbortController().signal);
+    assert.ok(snapshot?.product);
+    assert.equal(ports.inspect(snapshot.product).readiness, ready ? 'ready' : 'configured');
+    if (ready) await ports.save(prepare(snapshot.product), intent);
+    else await assert.rejects(ports.save(prepare(snapshot.product), intent), /already configured/);
+    assert.equal(f.writes.length, ready ? 1 : 0);
+  }
+});
+
 test('demo discovery, hydration and inspection use saved or example state exactly once', async (t) => {
   const memory = new Map<string, string>([['insignia-placement-example', 'copy-ready']]);
   const storage = {

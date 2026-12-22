@@ -180,6 +180,8 @@ export function configRejectionText(rejection: ConfigRejection, t: Translate, fo
             problem: publicationProblemText(rejection.problem, t),
           })
         : t('editor:placementWorkflowPreview.configRejection.publicationIncompleteUnknown', { email: SUPPORT_EMAIL });
+    case 'GIFT_CARD_UNSUPPORTED':
+      return t('editor:placementWorkflowPreview.configRejection.giftCard');
     case 'METHOD_REVIEW_REQUIRED':
       return t('editor:placementWorkflowPreview.realReviewMethods');
     case 'PLAN_FEATURE_REQUIRED':
@@ -266,6 +268,8 @@ export function publishBlockedText(code: string | undefined, t: Translate, freeP
       return t('editor:placementWorkflowPreview.configRejection.shopCurrencyChanged');
     case 'LEAN_PRICING_INVALID':
       return t('editor:placementWorkflowPreview.realHistoricalPricingReview');
+    case 'GIFT_CARD_UNSUPPORTED':
+      return t('editor:placementWorkflowPreview.configRejection.giftCard');
     case undefined:
       return t('editor:placementWorkflowPreview.publicationStatus.blockedUnknown', email);
     default: {

@@ -10,6 +10,7 @@ export const AdminPublishEligibilityCodeSchema = z.enum([
   'REQUIRED_MODE_REQUIRED',
   'SHOP_CURRENCY_CHANGED',
   'LEAN_PRICING_INVALID',
+  'GIFT_CARD_UNSUPPORTED',
 ]);
 
 const version = z.string().regex(/^(0|[1-9][0-9]{0,18})$/);
@@ -24,6 +25,7 @@ export const AdminCatalogProductSchema = z.object({
   id: z.string().regex(/^gid:\/\/shopify\/Product\/[1-9][0-9]*$/),
   title: z.string(),
   status: z.string(),
+  isGiftCard: z.literal(true).optional(),
   imageUrl: optionalImage,
   variants: z
     .array(
@@ -65,6 +67,7 @@ export const AdminCatalogProductSchema = z.object({
       state: z.enum(['not_configured', 'draft', 'published']),
       methods: z.array(z.string()).nullable(),
       locations: z.array(z.string()).nullable(),
+      inEffect: z.boolean().optional(),
     })
     .optional(),
 });
@@ -109,6 +112,7 @@ export const AdminConfigViewSchema = z.object({
         requestKey: nullableText,
         quiet: z.boolean().optional(),
         activeRevisionId: nullableText.optional(),
+        inEffect: z.boolean().optional(),
         takingOff: z.boolean().optional(),
         stillCustomizable: z.boolean().optional(),
         reason: nullableText,

@@ -6,7 +6,7 @@ import { withTransaction } from '../src/client/database.js';
 import { CONFIG_DRAFT_STORAGE_VERSION, createConfigRepositoryInternal } from '../src/repositories/config.js';
 import {
   hasPublishedConfig,
-  isConfigPublished,
+  isConfigInEffect,
   listConfiguredProducts,
   readConfigSummaries,
 } from '../src/repositories/config-summary.js';
@@ -156,9 +156,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
     expect(summaries.map((item) => item.productId).sort()).toEqual(
       [kept, started, live].map((item) => item.productId).sort(),
     );
-    expect(await isConfigPublished(database, shop.shopId, live.configId)).toBe(true);
-    expect(await isConfigPublished(database, shop.shopId, takenOff.configId)).toBe(false);
-    expect(await isConfigPublished(database, shop.shopId, removed.configId)).toBe(false);
+    expect(await isConfigInEffect(database, shop.shopId, live.configId)).toBe(true);
+    expect(await isConfigInEffect(database, shop.shopId, takenOff.configId)).toBe(false);
+    expect(await isConfigInEffect(database, shop.shopId, removed.configId)).toBe(false);
   });
 
   test('a reinstall makes the earlier publication stale', async () => {
@@ -170,7 +170,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
       expect(await createTenantRepository(tx).startInstallation(tx, shop.shopId)).toBe('2');
     });
     expect(await hasPublishedConfig(database, shop.shopId)).toBe(false);
-    expect((await readConfigSummaries(database, shop.shopId, [productId]))[0]?.published).toBe(false);
+    expect((await readConfigSummaries(database, shop.shopId, [productId]))[0]).toMatchObject({
+      published: false,
+      inEffect: false,
+    });
   });
 
   test('the published presentation is returned only while a newer draft differs from it', async () => {
@@ -196,6 +199,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('database-only published-produ
       productId,
       draft: { edited: true },
       published: true,
+      inEffect: true,
       publishedPresentation: presentation,
     });
     await withTransaction(database, async (tx) => {

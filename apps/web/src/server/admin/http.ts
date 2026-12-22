@@ -638,6 +638,11 @@ async function handleAuthenticatedAdminRequest(
         ),
       );
       if (identity.product?.id !== route.productId) return adminJson(404, { error: 'Product not found' });
+      if (identity.product.isGiftCard && !removing)
+        return configRejected(services, creating ? 'create' : 'save', 'GIFT_CARD_UNSUPPORTED', {
+          error: 'Gift cards cannot be customized',
+          noEffect: true,
+        });
     } else {
       const read = await readWithCurrentGrant(request, services, actor, (current) =>
         services.catalog.get(current, route.productId),

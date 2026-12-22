@@ -4,7 +4,7 @@ How one publish moves through the database and Shopify, who makes each step, and
 
 ## The idea
 
-A first publication, or a change between required and optional, must not leave a product on sale with half-written rules. So Insignia sets the product to DRAFT (the **hold**), writes its fields, activates the new revision, and puts the product back. Publishing again in the same mode takes no hold. Taking customization off is such a mode change too ([below](#taking-customization-off)).
+A first publication, or a change between required and optional, must not leave a product on sale with half-written rules. So Insignia sets the product to DRAFT (the **hold**), writes its fields, activates the new revision, and puts the product back. Publishing again in the same mode takes no hold. During the hold, and until Shopify's storefront shows the restored product, its page is not found; the publish and take-off dialogs say so. Taking customization off is such a mode change too ([below](#taking-customization-off)).
 
 Two records follow one publish. Both belong to the same operation, and each has its own state:
 

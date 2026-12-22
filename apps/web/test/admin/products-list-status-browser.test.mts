@@ -156,7 +156,7 @@ test('the Products list opens the picked product, also from its empty state', {
       type: 'product',
       action: 'select',
       multiple: false,
-      filter: { variants: false, hidden: true, archived: false },
+      filter: { variants: false, hidden: true, archived: false, query: 'gift_card:false' },
     },
   ]);
   const listUrl = f.page.url();

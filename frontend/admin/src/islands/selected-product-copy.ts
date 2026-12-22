@@ -8,7 +8,7 @@ import type {
 import { authenticatedJson } from '../shared/admin-request.ts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { createSelectedProductClient } from './selected-product-client.ts';
-import { selectedProductFromConfig } from './selected-product-view.ts';
+import { isBlankSetup, selectedProductFromConfig } from './selected-product-view.ts';
 
 type Request = (path: string, init?: RequestInit) => Promise<unknown>;
 type Custody = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -16,6 +16,14 @@ const catalogPage = z.object({
   products: z.array(AdminCatalogProductSchema).max(100),
   nextCursor: z.string().max(4096).nullable(),
 });
+
+/** A removed setup keeps the record of its earlier publications, but its product can be set up again. */
+function isConfigured({ config }: ConfigView, viewCount: number): boolean {
+  if (viewCount) return true;
+  if (!config) return false;
+  const { inEffect, revisionId, activeRevisionId } = config.publication;
+  return !!inEffect || (!isBlankSetup(config.draft) && !!(revisionId || activeRevisionId));
+}
 
 /** Loads real snapshots and saves independent copies using each target's original CAS/journal. */
 export function createSelectedProductCopyPorts(input: {
@@ -112,18 +120,16 @@ export function createSelectedProductCopyPorts(input: {
     inspect(product) {
       const entry = entries.get(product.id);
       if (!entry) return { product, readiness: 'unavailable' };
-      if (editorPending(product.id)) return { product, readiness: 'unavailable' };
+      if (entry.view.product.isGiftCard || editorPending(product.id)) return { product, readiness: 'unavailable' };
       if (entry.client.hasPending()) {
         if (!input.storage.getItem(pendingIntentKey(product.id))) return { product, readiness: 'unavailable' };
         // This represents only a resumable copy intent; save() may replay that exact request, never replace it.
         return { product: { ...product, views: [] }, readiness: 'ready' };
       }
       const value = selectedProductFromConfig(entry.view);
-      const publication = entry.view.config?.publication;
       return {
         product: value,
-        readiness:
-          value.views.length || publication?.revisionId || publication?.activeRevisionId ? 'configured' : 'ready',
+        readiness: isConfigured(entry.view, value.views.length) ? 'configured' : 'ready',
       };
     },
     async save(value, intent) {
@@ -143,12 +149,7 @@ export function createSelectedProductCopyPorts(input: {
         return;
       }
       const before = selectedProductFromConfig(entry.view);
-      if (
-        before.views.length ||
-        entry.view.config?.publication.revisionId ||
-        entry.view.config?.publication.activeRevisionId
-      )
-        throw new Error('Target is already configured');
+      if (isConfigured(entry.view, before.views.length)) throw new Error('Target is already configured');
       input.storage.setItem(pendingIntentKey(product.id), signature);
       // Copy is an explicit independent snapshot, not inferred catalog inheritance.
       entry.view = await entry.client.save({ version: 'selected-product-setup-v1', product, methodBindings: {} });

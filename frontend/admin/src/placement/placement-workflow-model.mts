@@ -77,6 +77,27 @@ export function addPlacement(view: EditorView, name: string, id: string, sizeNam
   };
 }
 
+/** Puts a changed view back. Its first placement is the first thing to compare on its variant photos, so an alignment
+ * confirmed before it says nothing. */
+export function withView(product: PlacementProduct, next: EditorView): PlacementProduct {
+  const first = next.placements.length > 0 && !product.views.find((view) => view.id === next.id)?.placements.length;
+  const { variantPhotos } = product;
+  return {
+    ...product,
+    views: product.views.map((view) => (view.id === next.id ? next : view)),
+    ...(first && variantPhotos
+      ? {
+          variantPhotos: {
+            ...variantPhotos,
+            assignments: variantPhotos.assignments.map((item) =>
+              item.viewId === next.id ? { ...item, needsAlignmentReview: true } : item,
+            ),
+          },
+        }
+      : {}),
+  };
+}
+
 /** Names remain editable; generated defaults never collide after removal. */
 export function nextItemName(base: string, names: readonly string[]): string {
   const existing = new Set(names.map((name) => name.trim().toLowerCase()));
@@ -305,8 +326,7 @@ export function copyPlacementToView(
   const sourceView = product.views.find((view) => view.id === sourceViewId);
   const source = sourceView?.placements.find((placement) => placement.id === placementId);
   if (!source) throw new Error('Choose an existing placement to copy.');
-  const targetIndex = product.views.findIndex((view) => view.id === targetViewId);
-  const target = product.views[targetIndex];
+  const target = product.views.find((view) => view.id === targetViewId);
   if (!target) throw new Error('Choose an existing target view.');
 
   const usedIds = productViewAreaIds(product);
@@ -328,9 +348,7 @@ export function copyPlacementToView(
     },
     name,
   );
-  const views = [...product.views];
-  views[targetIndex] = { ...target, placements: [...target.placements, copy] };
-  return { ...product, views };
+  return withView(product, { ...target, placements: [...target.placements, copy] });
 }
 
 export function moveEditorItem<T extends { id: string }>(items: T[], id: string, direction: -1 | 1): T[] {

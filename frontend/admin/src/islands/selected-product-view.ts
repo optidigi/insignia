@@ -216,7 +216,7 @@ function projectConfig(view: ConfigView): PlacementProduct {
       views: saved.views.map((item) => {
         const fresh = media.get(oldByUrl.get(item.imageUrl) ?? '');
         const measuredOn = media.get(oldByUrl.get(item.calibration?.imageUrl ?? '') ?? '');
-        const reviewed = appearancesRemoved ? { ...item, needsAlignmentReview: true } : item;
+        const reviewed = appearancesRemoved && item.placements.length ? { ...item, needsAlignmentReview: true } : item;
         return fresh
           ? {
               ...reviewed,
@@ -227,7 +227,9 @@ function projectConfig(view: ConfigView): PlacementProduct {
               ...(item.calibration && measuredOn?.id.startsWith('upload_')
                 ? { calibration: { ...item.calibration, imageUrl: measuredOn.url } }
                 : {}),
-              ...(!fresh.id.startsWith('upload_') && item.imageUrl !== fresh.url ? { needsAlignmentReview: true } : {}),
+              ...(item.placements.length && !fresh.id.startsWith('upload_') && item.imageUrl !== fresh.url
+                ? { needsAlignmentReview: true }
+                : {}),
             }
           : reviewed;
       }),

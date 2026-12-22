@@ -45,7 +45,13 @@ function setup(t: TestContext, count: number, deleted: string[] = []) {
         return Array.from({ length: Math.max(0, Math.min(limit, first)) }, (_, index) => String(first - index));
       },
       summaries: async (_shopId, ids) =>
-        ids.map((productId) => ({ productId, draft: null, published: false, publishedPresentation: null })),
+        ids.map((productId) => ({
+          productId,
+          draft: null,
+          published: false,
+          inEffect: false,
+          publishedPresentation: null,
+        })),
     },
   );
   const list = async (input: Partial<CatalogListInput> = {}) => {

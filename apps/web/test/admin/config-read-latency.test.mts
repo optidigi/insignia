@@ -199,6 +199,19 @@ test('#713: an optional, incomplete or historical draft keeps its reason and mak
   }
 });
 
+test('a gift card can’t be published, whatever its draft and plan allow', async () => {
+  const view = await service({}).configs.read(
+    actor,
+    productId,
+    Promise.resolve({ ...product, isGiftCard: true as const }),
+  );
+  assert.deepEqual(view.config?.publishEligibility, {
+    allowed: false,
+    refusalCode: 'GIFT_CARD_UNSUPPORTED',
+    reason: 'Shopify does not support customizing gift cards.',
+  });
+});
+
 test('#713: a valid required draft makes one Partner read, also when the shop currency then differs', async () => {
   // Valid and required is the condition for the Partner read; a changed currency is learned only from the
   // currency read it overlaps, so that case still makes the read and discards it.

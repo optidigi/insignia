@@ -80,6 +80,7 @@ import {
   type PlacementRect,
   type PlacementValidationError,
   validatePlacementProduct,
+  withView,
 } from '../placement/placement-workflow-model.mts';
 import {
   initialPlacementDialogState,
@@ -1498,7 +1499,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       id,
       translateUi('editor:placementWorkflowPreview.defaultNames.standardSize'),
     );
-    setProduct({ ...base, views: base.views.map((item) => (item.id === currentView.id ? updated : item)) });
+    setProduct(withView(base, updated));
     setExpandedViews((current) => (current.includes(currentView.id) ? current : [...current, currentView.id]));
     setViewId(currentView.id);
     setErrors({});

@@ -34,7 +34,10 @@ export type CatalogOperation =
   'list' | 'detail' | 'variants' | 'currency' | 'availability' | 'identity' | 'presence' | 'rows' | 'search';
 /** A product's identity and the shop's current currency, read together (#713). `product` is null when
  * this shop has no such product. */
-export type CatalogProductIdentity = { product: { id: string; title?: string } | null; shopCurrency: string };
+export type CatalogProductIdentity = {
+  product: { id: string; title?: string; isGiftCard?: true } | null;
+  shopCurrency: string;
+};
 
 export type CatalogImage = { url: string; alt: string | null; id?: string; width?: number; height?: number };
 export type CatalogProduct = {
@@ -63,6 +66,8 @@ export type CatalogProduct = {
   onlineStoreUrl?: string | null;
   /** Shopify's preview of that page, also for a draft product (detail reads only). */
   onlineStorePreviewUrl?: string | null;
+  /** Shopify's cart transform leaves gift cards alone, so one can't be sold customized (detail reads only). */
+  isGiftCard?: true;
 };
 
 type RawImage = {
@@ -94,6 +99,7 @@ type RawProduct = {
   variantsCount?: { count: number; precision: string } | null;
   onlineStoreUrl?: string | null;
   onlineStorePreviewUrl?: string | null;
+  isGiftCard?: boolean;
 };
 
 // Product.tags and Product.collections are declared by the pinned Admin 2026-10 schema.
@@ -113,7 +119,7 @@ const listQuery = `query M5001Products($first: Int!, $after: String, $search: St
   }
 }`;
 const detailQuery = `query M5001Product($id: ID!, $after: String) { product(id: $id) {
-  ${productFields} handle onlineStoreUrl onlineStorePreviewUrl ${detailMetadata}
+  ${productFields} handle isGiftCard onlineStoreUrl onlineStorePreviewUrl ${detailMetadata}
   variants(first: 100, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } }
 } }`;
 // #913: later variant pages repeat none of the product metadata above, so they can be larger. A query that
@@ -124,7 +130,8 @@ const continuationVariants = 150;
 const variantsQuery = `query M5001ProductVariants($id: ID!, $after: String!, $first: Int!) { product(id: $id) { id title status variants(first: $first, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } } } }`;
 const currencyQuery = 'query M5001ShopCurrency { shop { currencyCode } }';
 // Draft save and create need only the product's identity and the shop currency: one call, no variant pages (#713).
-const identityQuery = 'query M5001ProductIdentity($id: ID!) { product(id: $id) { id title } shop { currencyCode } }';
+const identityQuery =
+  'query M5001ProductIdentity($id: ID!) { product(id: $id) { id title isGiftCard } shop { currencyCode } }';
 // #945: the worker's presence sweep asks which stored products Shopify still has, with the shop's id so the answer
 // is bound to the tenant. A deleted product's node is null. The cost is about one point per id, so 100 ids stay far
 // below a single query's limit.
@@ -249,6 +256,7 @@ function project(value: RawProduct, maxVariants: number): CatalogProduct {
     title: value.title,
     ...(value.handle === undefined ? {} : { handle: String(value.handle) }),
     status: value.status as CatalogProduct['status'],
+    ...(value.isGiftCard === true ? { isGiftCard: true as const } : {}),
     image: image(value.featuredMedia?.preview?.image ?? null),
     variants: value.variants.nodes.map((variant) => {
       if (!variantGid.test(variant.id) || typeof variant.title !== 'string') throw new Error('Invalid catalog variant');
@@ -412,7 +420,7 @@ export function createCatalogReader(transport: CatalogTransport) {
     async productIdentity(productId: string): Promise<CatalogProductIdentity> {
       if (!productGid.test(productId)) throw new Error('Invalid product ID');
       const response = await transport.read<{
-        product: { id: string; title?: unknown } | null;
+        product: { id: string; title?: unknown; isGiftCard?: unknown } | null;
         shop: { currencyCode: string };
       }>('identity', { id: productId });
       if (!response || !Object.hasOwn(response, 'product')) throw new Error('Invalid catalog response');
@@ -424,7 +432,11 @@ export function createCatalogReader(transport: CatalogTransport) {
         product:
           product === null
             ? null
-            : { id: product.id, ...(typeof product.title === 'string' ? { title: product.title } : {}) },
+            : {
+                id: product.id,
+                ...(typeof product.title === 'string' ? { title: product.title } : {}),
+                ...(product.isGiftCard === true ? { isGiftCard: true as const } : {}),
+              },
         shopCurrency: response.shop.currencyCode,
       };
     },

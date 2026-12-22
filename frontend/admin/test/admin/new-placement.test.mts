@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addPlacement } from '../../src/placement/placement-workflow-model.mts';
+import {
+  addPlacement,
+  copyPlacementToView,
+  type PlacementProduct,
+  withView,
+} from '../../src/placement/placement-workflow-model.mts';
 
 test('a new placement never lies exactly on an earlier one, and stays on the photo', () => {
   let view = addPlacement(
@@ -18,4 +23,42 @@ test('a new placement never lies exactly on an earlier one, and stays on the pho
   // Once the first one is moved, its place is free again.
   view = { ...view, placements: [{ ...view.placements[0]!, rect: { ...view.placements[0]!.rect, centerX: 0.3 } }] };
   assert.deepEqual(addPlacement(view, 'Back', 'next', 'Standard').placements[1]?.rect.centerX, 0.5);
+});
+
+test('a view’s first placement, new or copied, asks again whether its variant photos are aligned', () => {
+  const view = (id: string) => ({
+    id,
+    name: id,
+    imageUrl: `${id}.png`,
+    imageWidth: 100,
+    imageHeight: 100,
+    placements: [],
+  });
+  const product: PlacementProduct = {
+    id: 'product',
+    title: 'Shirt',
+    images: [],
+    methods: [],
+    views: [view('front'), view('back')],
+    variantPhotos: {
+      options: [],
+      variants: [],
+      groupingOptionIds: [],
+      assignments: ['front', 'back'].map((viewId) => ({
+        groupKey: 'red',
+        viewId,
+        imageId: `red-${viewId}`,
+        needsAlignmentReview: false,
+      })),
+    },
+  };
+  const flags = (value: PlacementProduct) => value.variantPhotos?.assignments.map((item) => item.needsAlignmentReview);
+  const first = withView(product, addPlacement(product.views[0]!, 'Chest', 'chest', 'Standard'));
+  assert.deepEqual(flags(first), [true, false]);
+  const confirmed: PlacementProduct = { ...first, variantPhotos: product.variantPhotos! };
+  assert.deepEqual(flags(withView(confirmed, addPlacement(confirmed.views[0]!, 'Sleeve', 'sleeve', 'Standard'))), [
+    false,
+    false,
+  ]);
+  assert.deepEqual(flags(copyPlacementToView(confirmed, 'front', 'chest', 'back', 'copy')), [false, true]);
 });

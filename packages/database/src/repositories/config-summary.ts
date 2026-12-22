@@ -5,6 +5,8 @@ export type ConfigSummaryRecord = {
   productId: string;
   draft: unknown;
   published: boolean;
+  /** The published setup still applies in the store, also when `published` is false: see `inEffect`. */
+  inEffect: boolean;
   /** What buyers see now, only when the draft was saved again after it was published; otherwise null. */
   publishedPresentation: unknown;
 };
@@ -15,21 +17,26 @@ const publishedProjection = sql`(p.operation_id IS NOT NULL AND p.status='activa
        AND p.revision_id=c.effective_revision_id AND publication_is_live(c.shop_id,c.config_id,p.operation_sequence,c.publication_sequence)
        AND p.observed_projection=p.expected_projection AND p.observed_projection_digest=p.expected_projection_digest
        AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional')`;
+/** Wider than "published": this installation's effective publication still requires customization, so its fields are on
+ * the Shopify product. After support closed a later publish, buyers can't order while this still holds. A setup is
+ * removable only when it doesn't. */
+const inEffect = sql`((p.operation_id IS NOT NULL AND p.installation_generation=s.current_generation
+       AND p.expected_projection->>'mode' IS DISTINCT FROM 'optional') IS TRUE)`;
 const configsWithPublication = sql`FROM product_configs c JOIN shops s ON s.shop_id=c.shop_id
     LEFT JOIN publication_operations p ON p.shop_id=c.shop_id AND p.config_id=c.config_id AND p.operation_id=c.effective_operation_id`;
 
 /** A setup the merchant removed: its row stays for the orders and revisions that refer to it, its draft is the blank
- * one a new setup starts with. Every reader below treats an unpublished one as no setup. */
-const removedSetup = sql`(${publishedProjection} IS NOT TRUE AND NOT (c.draft_value ? 'selectedSetup')
+ * one a new setup starts with. Every reader below treats one that isn't in effect as no setup. */
+const removedSetup = sql`(NOT ${inEffect} AND NOT (c.draft_value ? 'selectedSetup')
        AND c.draft_value->'methods'='[]'::jsonb AND c.draft_value->'placements'='[]'::jsonb) IS TRUE`;
 
-/** Database-only: whether this product is published, read in the caller's transaction. */
-export async function isConfigPublished(db: DatabaseExecutor, shopId: string, configId: string): Promise<boolean> {
-  const result = await sql<{ published: boolean }>`
-    SELECT ${publishedProjection} IS TRUE AS published ${configsWithPublication}
+/** Database-only: whether this product's publication is in effect, so its setup can't be removed. */
+export async function isConfigInEffect(db: DatabaseExecutor, shopId: string, configId: string): Promise<boolean> {
+  const result = await sql<{ in_effect: boolean }>`
+    SELECT ${inEffect} AS in_effect ${configsWithPublication}
     WHERE c.shop_id=${shopId} AND c.config_id=${configId}
   `.execute(db);
-  return result.rows[0]?.published === true;
+  return result.rows[0]?.in_effect === true;
 }
 /** Database-only: whether any product of the tenant is published. No provider call, no catalog read. A product
  * marked as deleted in Shopify (#945) does not count. */
@@ -78,9 +85,10 @@ export async function readConfigSummaries(
     product_id: string;
     draft_value: unknown;
     published: boolean;
+    in_effect: boolean;
     published_presentation: unknown;
   }>`
-    SELECT c.external_product_id AS product_id, c.draft_value, ${publishedProjection} AS published,
+    SELECT c.external_product_id AS product_id, c.draft_value, ${publishedProjection} AS published, ${inEffect} AS in_effect,
       CASE WHEN ${publishedProjection} AND r.source_draft_version IS DISTINCT FROM c.draft_version
         THEN r.presentation_value END AS published_presentation
     ${configsWithPublication}
@@ -91,6 +99,7 @@ export async function readConfigSummaries(
     productId: row.product_id,
     draft: row.draft_value,
     published: row.published === true,
+    inEffect: row.in_effect,
     publishedPresentation: row.published_presentation,
   }));
 }

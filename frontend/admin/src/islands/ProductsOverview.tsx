@@ -43,7 +43,7 @@ type ProductPicker = (options: {
   type: 'product';
   action: 'select';
   multiple: false;
-  filter: { variants: false; hidden: true; archived: false };
+  filter: { variants: false; hidden: true; archived: false; query: string };
 }) => Promise<{ id: string }[] | undefined>;
 type Bridge = { shopify?: { resourcePicker?: ProductPicker } };
 
@@ -316,12 +316,12 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     activePicker.current = true;
     setPicker('picking');
     try {
-      // No `draft` filter: draft products are listed, with Shopify's Draft badge.
+      // No `draft` filter: draft products are listed, with Shopify's Draft badge. Gift cards can't be customized.
       const selected = await bridge.resourcePicker({
         type: 'product',
         action: 'select',
         multiple: false,
-        filter: { variants: false, hidden: true, archived: false },
+        filter: { variants: false, hidden: true, archived: false, query: 'gift_card:false' },
       });
       if (selected) {
         const id = productNumber(selected[0]?.id ?? '');
@@ -509,7 +509,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         <RemoveSetupDialog
           productNumber={productNumber(removing.id) ?? ''}
           productName={removing.title}
-          live={configurationState(removing) === 'published'}
+          live={removing.configurationSummary?.inEffect === true}
           linkToProduct
           holdsFree={!!billing.view?.freeProductId && productNumber(removing.id) === billing.view.freeProductId}
           onClose={() => setRemoving(null)}

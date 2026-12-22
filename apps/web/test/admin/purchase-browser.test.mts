@@ -1007,6 +1007,29 @@ test('the production sheet names a product without variants and keeps several va
   );
 });
 
+test('an unpaid order’s notice leaves the production sheet’s facts in view', { timeout: 20000 }, async (t) => {
+  const { page, base } = await fixture(t);
+  const current = view();
+  current.firstPaidAt = null;
+  current.financialStatus = 'PENDING';
+  await page.route(`**/api/purchases/v1/${id}`, (route) => route.fulfill({ json: current }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${base}/admin/orders/${id}`);
+  await exportActions(page)
+    .filter({ hasText: 'Production sheet' })
+    .evaluate((button: HTMLElementTagNameMap['s-button']) =>
+      (document.getElementById(button.commandFor) as HTMLElementTagNameMap['s-modal']).showOverlay(),
+    );
+  await page.getByText('Hold: check payment and refund records in Shopify', { exact: true }).waitFor();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [panel, content] = await page
+      .locator('.production-sheet-details')
+      .evaluate((details) => [details.clientWidth, details.scrollWidth]);
+    assert.ok(required(content) <= required(panel), `${content} in ${panel} at ${width}`);
+  }
+});
+
 test('refunded items are marked and left out of what is still to make, on the order page and the production sheet', {
   timeout: 30000,
 }, async (t) => {

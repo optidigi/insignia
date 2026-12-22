@@ -46,6 +46,7 @@
 .production-sheet-details {
   grid-area: details;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   min-inline-size: 0;
 }
@@ -80,8 +81,10 @@
   align-items: center;
   gap: 8px;
 }
-.production-sheet-status > s-banner {
+.production-sheet-warning {
   flex-basis: 100%;
+  /* A banner is as wide as its text on its own; here it wraps instead of pushing the facts out of view. */
+  min-inline-size: 0;
 }
 @media (max-width: 760px) {
   .production-sheet-dialog-layout {

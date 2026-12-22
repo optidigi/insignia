@@ -18,7 +18,13 @@ type Answer = { status: number; json: object } | 'lost';
 /** A published product. The server answers each take-off and its continuation when the test says so. */
 async function publishedProduct(
   t: TestContext,
-  initial: { state?: PublicationState; takingOff?: boolean; stillCustomizable?: boolean; quiet?: boolean } = {},
+  initial: {
+    state?: PublicationState;
+    takingOff?: boolean;
+    stillCustomizable?: boolean;
+    quiet?: boolean;
+    giftCard?: boolean;
+  } = {},
   scenario: { readOnly?: boolean } = {},
   setup: typeof draft = draft,
 ) {
@@ -56,6 +62,7 @@ async function publishedProduct(
         ...(server.takingOff ? { takingOff: true } : {}),
         ...(initial.stillCustomizable ? { stillCustomizable: true } : {}),
       });
+      if (initial.giftCard) read.product = { ...read.product, isGiftCard: true };
       return route.fulfill({ json: read });
     }
     const body = JSON.parse(request.postData() ?? '{}');
@@ -88,7 +95,7 @@ test('the merchant takes customization off: the dialog says what happens, edits 
   await editName(page, 'Unsaved name');
   await item(page).evaluate((button: HTMLElement) => button.click());
   for (const text of [
-    /^Customers can then buy this product normally, without customization\./,
+    /^Customers can then buy this product normally, without customization\. While Insignia makes the change, the product is unavailable in your store for a moment\.$/,
     /^Your setup is kept, so you can publish it again at any time\.$/,
     /^Customized items already in carts can still be ordered for up to two days\./,
   ])
@@ -118,6 +125,26 @@ test('the merchant takes customization off: the dialog says what happens, edits 
   await page.waitForFunction(() => window.saveBarEvents.at(-1)?.[0] === 'hide');
   assert.equal(await page.getByText(done, { exact: true }).count(), 0);
   assert.equal(server.sent.length, 1);
+});
+
+test('a published gift card can’t be changed or published, only taken off', { timeout: 60_000 }, async (t) => {
+  const { server, page } = await publishedProduct(t, { giftCard: true });
+  const notice = page.locator('[data-gift-card]');
+  await notice.getByText('Shopify doesn’t support customizing gift cards', { exact: false }).waitFor();
+  assert.equal(await page.locator('.placement-workflow-content').getAttribute('inert'), '');
+  await notice
+    .locator('s-button')
+    .filter({ hasText: /^Take off customization$/ })
+    .evaluate((button: HTMLElement) => button.click());
+  await dialog(page)
+    .locator('s-button[slot="primary-action"]')
+    .evaluate((button: HTMLElement) => button.click());
+  await banner(page, 'info').getByText(progress, { exact: true }).waitFor();
+  assert.equal(server.sent[0]?.body.action, 'take-off');
+  server.finish();
+  server.answer.resolve({ status: 202, json: { kind: 'accepted', state: 'ACTIVE', revisionId: 'revision-off' } });
+  await banner(page, 'success').getByText(done, { exact: true }).waitFor();
+  assert.equal(await notice.locator('s-button').count(), 0);
 });
 
 test('a take-off whose answer was lost shows what became of it', { timeout: 60_000 }, async (t) => {

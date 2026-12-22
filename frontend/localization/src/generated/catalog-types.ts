@@ -817,6 +817,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.configRejection.freeProductTakenUnnamed': object;
   'editor:placementWorkflowPreview.configRejection.generic': { email: string };
   'editor:placementWorkflowPreview.configRejection.geometryInvalid': object;
+  'editor:placementWorkflowPreview.configRejection.giftCard': object;
   'editor:placementWorkflowPreview.configRejection.installationChanged': object;
   'editor:placementWorkflowPreview.configRejection.leanPricingInvalid': object;
   'editor:placementWorkflowPreview.configRejection.logoLaterPlanRequired': object;
@@ -1151,6 +1152,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.takeOff.undone': object;
   'editor:placementWorkflowPreview.takeOff.undoneCustomizable': object;
   'editor:placementWorkflowPreview.tryReloadingPage': object;
+  'editor:placementWorkflowPreview.unavailableMeanwhile': object;
   'editor:placementWorkflowPreview.undo': object;
   'editor:placementWorkflowPreview.unnamedPlacement': object;
   'editor:placementWorkflowPreview.unnamedSize': object;

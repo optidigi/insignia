@@ -23,6 +23,7 @@ function project(value: ShopifyCatalogProduct): CatalogProduct {
     id: value.id,
     title: value.title,
     status: value.status,
+    ...(value.isGiftCard ? { isGiftCard: true as const } : {}),
     imageUrl: value.image?.url ?? null,
     variants: value.variants.map((item) => ({
       id: item.id,
