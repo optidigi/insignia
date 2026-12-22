@@ -20,7 +20,6 @@ const grants = [
   'read_orders',
   'read_app_proxy',
   'write_app_proxy',
-  'read_markets',
 ];
 /** Function API versions a build may name: ACCEPTED_SHOPIFY_API_VERSIONS in @insignia/application (spec §6.10).
  * Kept here so the packaged verifier needs no runtime import from the packages; profiles.test.mts keeps them equal. */

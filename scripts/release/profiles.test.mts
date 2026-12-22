@@ -257,8 +257,9 @@ for (const runtime of RUNTIME_RELEASE_PROFILES) {
     for (const [state, grants, ok] of [
       ['exact', [...granted], true],
       ['with an older optional grant', [...granted, optional], true],
-      // The app no longer requests read_product_listings; a store that granted it earlier still verifies.
+      // The app no longer requests these; a store that granted one earlier still verifies.
       ['still holding read_product_listings', [...granted, 'read_product_listings'], true],
+      ['still holding read_markets', [...granted, 'read_markets'], true],
       // #962: a store whose staff accepted the Storefront scope keeps verifying, as does one that has not yet.
       ['with the Storefront grant', [...granted, 'unauthenticated_read_product_listings'], true],
       ['widened', [...granted, 'write_orders'], false],
