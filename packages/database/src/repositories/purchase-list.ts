@@ -33,11 +33,11 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
       const term = input.q?.trim().toLowerCase();
       const artwork =
         input.artwork === 'complete'
-          ? sql`AND (${availableArtwork})`
+          ? sql`AND (${availableArtwork(shopId)})`
           : input.artwork === 'needed'
-            ? sql`AND (${availableArtwork}) = false AND (${unavailableArtwork}) = false`
+            ? sql`AND (${availableArtwork(shopId)}) = false AND (${unavailableArtwork(shopId)}) = false`
             : input.artwork === 'unavailable'
-              ? sql`AND (${unavailableArtwork})`
+              ? sql`AND (${unavailableArtwork(shopId)})`
               : sql``;
       const result = await sql<{ purchase_id: string }>`SELECT o.purchase_id::text FROM purchase_orders o
         LEFT JOIN purchase_order_labels l ON l.shop_id=o.shop_id AND l.purchase_id=o.purchase_id
@@ -82,16 +82,16 @@ export function createPurchaseListRepository(db: Kysely<Database>) {
 // The same readable design detail as the purchase read model: retained, unexpired, and readable by the current
 // installation. A bound order without any can no longer collect artwork (erasure or retention expiry, spec §10.4),
 // so it is "unavailable" rather than "needed".
-const unavailableArtwork = sql<boolean>`
+const unavailableArtwork = (shopId: string) => sql<boolean>`
   EXISTS(SELECT 1 FROM purchase_lines pl WHERE pl.purchase_id=o.purchase_id)
-  AND NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND p.payload IS NOT NULL AND p.erased_at IS NULL AND p.expires_at>clock_timestamp() AND ${orderDataReadable('p')})`;
+  AND NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND p.payload IS NOT NULL AND p.erased_at IS NULL AND p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)})`;
 
 // Same currently-usable artwork requirement as the selected list presentation.
 // A lock remains audit state, not a promise that expired originals are available.
-const availableArtwork = sql<boolean>`
+const availableArtwork = (shopId: string) => sql<boolean>`
   EXISTS(SELECT 1 FROM purchase_lines pl WHERE pl.purchase_id=o.purchase_id)
   AND EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id)
-  AND NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND (p.payload IS NULL OR p.erased_at IS NOT NULL OR p.expires_at<=clock_timestamp() OR NOT ${orderDataReadable('p')}))
+  AND NOT EXISTS(SELECT 1 FROM purchase_design_payloads p WHERE p.purchase_id=o.purchase_id AND (p.payload IS NULL OR p.erased_at IS NOT NULL OR p.expires_at<=clock_timestamp() OR NOT ${orderDataReadable('p', shopId)}))
   AND (WITH designs AS (
     SELECT row_number() OVER(ORDER BY p.set_id,g.ordinality)-1 AS group_index,p.set_id,g.ordinality,g.value#>'{group,design,placements}' AS placements,
       (SELECT COALESCE(sum((v->>'quantity')::bigint),0) FROM jsonb_array_elements(g.value#>'{group,variants}') v) AS quantity

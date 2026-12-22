@@ -58,8 +58,10 @@ isolated workers and deadlines.
 
 The uninstall ends all access at once, but the designs and artwork of orders are
 deleted later: when `shop/redact` arrives, or after 72 hours without a reinstall.
-Uploads that no order needs go at once. No operator step is needed. The worker's cleanup
-(every 30 seconds) clears and marks them; the artwork inspector then deletes the files.
+Uploads that no order needs go at once. No operator step is needed. The worker clears the
+designs every 30 seconds. A separate step marks the files that no order uses any more, 1,000
+per pass; it reports `ORDER_FILE_RELEASE_UNAVAILABLE` when it fails, and the clearing goes on
+without it. The artwork inspector then deletes the files.
 Which installations are due (identifiers only, read-only):
 
 ```sql

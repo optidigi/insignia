@@ -49,6 +49,22 @@ test('outbox payload expiry runs every pass in batches of 100 and a failure is r
   await maintenance.stop();
 });
 
+test('erasing order designs does not depend on releasing the files of uninstalled shops', async () => {
+  const input = fixture();
+  let erased = 0;
+  input.core.purchases.cleanupDue = async () => ++erased;
+  input.core.purchases.releaseEndedFiles = async () => {
+    throw new Error('statement timeout');
+  };
+  const maintenance = createWorkerReconciliation(input);
+  await maintenance.runOnce();
+  await maintenance.runOnce();
+  assert.equal(erased, 2);
+  assert.ok(input.errors.every((entry) => entry.metadata?.errorClass === 'ORDER_FILE_RELEASE_UNAVAILABLE'));
+  assert.ok(input.errors.length > 0);
+  await maintenance.stop();
+});
+
 type Input = Parameters<typeof createWorkerReconciliation>[0];
 function fixture(): Omit<Input, 'queue'> & {
   queue: { -readonly [K in keyof PgBossRuntime]: PgBossRuntime[K] };
@@ -72,6 +88,9 @@ function fixture(): Omit<Input, 'queue'> & {
     purchases: {
       async cleanupDue() {
         return 0;
+      },
+      async releaseEndedFiles() {
+        return false;
       },
     },
     outbox: {
@@ -548,6 +567,7 @@ test('every class reconciliation reports reaches the operator through the real l
   input.core.webhooks.eraseExpiredPayloads = fail;
   input.core.webhooks.selectUninstallRecoveryIds = fail;
   input.core.purchases.cleanupDue = fail;
+  input.core.purchases.releaseEndedFiles = fail;
   input.core.buyers.cleanupDue = fail;
   input.core.outbox.eraseExpiredPayloads = fail;
   input.artwork.cleanup = fail;

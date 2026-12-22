@@ -23,7 +23,7 @@ type Row = {
 };
 const active = `EXISTS (SELECT 1 FROM shops s JOIN installation_generations i ON i.shop_id=s.shop_id AND i.generation=s.current_generation WHERE s.shop_id=a.shop_id AND s.current_generation=a.installation_generation AND i.deactivated_at IS NULL)`;
 const referenced = `EXISTS (SELECT 1 FROM config_revision_preview_assets r WHERE r.asset_id=a.asset_id) OR EXISTS (SELECT 1 FROM public.merchant_preview_draft_references d WHERE d.asset_id=a.asset_id)`;
-// The photos of an ended installation are RETIRED by cleanup_purchase_payloads once no order uses them.
+// The photos of an ended installation are RETIRED by release_ended_installation_files once no order uses them.
 const eligible = `a.state NOT IN ('WRITING','DELETED') AND (a.state IN ('RETIRED','DELETING') OR (a.abandon_at <= $1 AND NOT (${referenced})))`;
 const map = (r: Row): MerchantPreviewRecord => ({
   assetId: r.asset_id,

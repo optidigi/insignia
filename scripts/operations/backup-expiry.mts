@@ -75,6 +75,13 @@ export async function replayExpiry(client: PoolClient) {
         break;
       if (page === 999) throw Error('Expiry replay budget exceeded');
     }
+    // Files of uninstalled installations that no remaining order data uses.
+    for (;;) {
+      const released = await client.query<{ more: boolean }>(
+        'SELECT public.release_ended_installation_files(1000) AS more',
+      );
+      if (!released.rows[0]?.more) break;
+    }
     await client.query(
       `UPDATE public.inbox_messages SET payload=''::bytea,erasure_state='erased',lease_owner=NULL,lease_until=NULL WHERE source<>'shopify' AND erasure_state<>'erased' AND purge_after<=clock_timestamp()`,
     );

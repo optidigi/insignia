@@ -327,7 +327,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
     return orders.rows;
   }
 
-  async function readArtworkSources(purchaseIds: readonly string[], executor: Kysely<Database>) {
+  async function readArtworkSources(shopId: string, purchaseIds: readonly string[], executor: Kysely<Database>) {
     const bindings = await sql<{
       purchase_id: string;
       set_id: string;
@@ -338,7 +338,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       erased_at: Date | null;
       installation_ended_at: Date | null;
       erased_for_customer: boolean;
-    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND ${orderDataReadable('p')} THEN p.payload ELSE NULL END AS payload,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at,EXISTS(SELECT 1 FROM customer_order_erasure_fences f JOIN purchase_orders o ON o.shop_id=f.shop_id AND o.order_id=f.order_id WHERE o.purchase_id=b.purchase_id) AS erased_for_customer FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
+    }>`SELECT b.purchase_id::text,b.set_id::text,b.quote_id::text,b.economics,CASE WHEN p.expires_at>clock_timestamp() AND ${orderDataReadable('p', shopId)} THEN p.payload ELSE NULL END AS payload,p.expires_at,p.erased_at,g.deactivated_at AS installation_ended_at,EXISTS(SELECT 1 FROM customer_order_erasure_fences f JOIN purchase_orders o ON o.shop_id=f.shop_id AND o.order_id=f.order_id WHERE o.purchase_id=b.purchase_id) AND NOT EXISTS(SELECT 1 FROM shop_privacy_fences f WHERE f.shop_id=p.shop_id AND f.installation_generation=p.installation_generation) AS erased_for_customer FROM purchase_bindings b JOIN purchase_design_payloads p USING(purchase_id,set_id) JOIN installation_generations g ON g.shop_id=p.shop_id AND g.generation=p.installation_generation WHERE b.purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY b.set_id`.execute(
       executor,
     );
     const lines = await sql<{
@@ -363,7 +363,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       asset_id: string | null;
       expires_at: Date | null;
       erased_at: Date | null;
-    }>`SELECT purchase_id::text,event_id::text,version,kind,CASE WHEN readable THEN group_index END AS group_index,CASE WHEN readable THEN placement_id END AS placement_id,CASE WHEN readable THEN asset_id::text END AS asset_id,expires_at,erased_at FROM (SELECT e.*,e.expires_at>clock_timestamp() AND ${orderDataReadable('e')} AS readable FROM purchase_artwork_events e WHERE e.purchase_id=ANY(${purchaseIds}::uuid[])) event ORDER BY version`.execute(
+    }>`SELECT purchase_id::text,event_id::text,version,kind,CASE WHEN readable THEN group_index END AS group_index,CASE WHEN readable THEN placement_id END AS placement_id,CASE WHEN readable THEN asset_id::text END AS asset_id,expires_at,erased_at FROM (SELECT e.*,e.expires_at>clock_timestamp() AND ${orderDataReadable('e', shopId)} AS readable FROM purchase_artwork_events e WHERE e.purchase_id=ANY(${purchaseIds}::uuid[])) event ORDER BY version`.execute(
       executor,
     );
     const bindingsById = groupPurchaseRows(bindings.rows);
@@ -443,7 +443,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
     }>`SELECT purchase_id::text,refund_id,occurred_at,currency,amount_minor::text,lines FROM purchase_refund_facts WHERE purchase_id=ANY(${purchaseIds}::uuid[]) ORDER BY occurred_at,refund_id`.execute(
       executor,
     );
-    const sourcesById = await readArtworkSources(purchaseIds, executor);
+    const sourcesById = await readArtworkSources(scope.shopId, purchaseIds, executor);
     const records = new Map<string, PurchaseRecord>();
     const readiness = new Map<PurchaseRecord, Set<string>>();
     const observationsById = groupPurchaseRows(observations.rows);
@@ -1125,6 +1125,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       const orders = await readOrders(scope, [...requested.keys()], db);
       if (!orders.length) return new Map<string, Map<string, Date>>();
       const records = await readArtworkSources(
+        scope.shopId,
         orders.map((order) => order.purchase_id),
         db,
       );
@@ -1161,7 +1162,7 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       if (scope.kind !== 'merchant') fail('INVALID');
       const [order] = await readOrders(scope, [input.purchaseId], db);
       if (!order) return null;
-      const sources = (await readArtworkSources([order.purchase_id], db)).get(order.purchase_id);
+      const sources = (await readArtworkSources(scope.shopId, [order.purchase_id], db)).get(order.purchase_id);
       if (!sources || !referencedArtworkIds(sources, new Date()).has(input.assetId)) return null;
       const row = (
         await sql<{
@@ -1207,6 +1208,16 @@ export function createPurchaseRepository(db: Kysely<Database>) {
       return (
         (await sql<{ count: number }>`SELECT public.cleanup_purchase_payloads(${limit}) AS count`.execute(db)).rows[0]
           ?.count ?? 0
+      );
+    },
+    /**
+     * Marks files of uninstalled installations that no stored order data uses for deletion. Looks at `limit` files at
+     * most and returns whether more are left. Apart from cleanupDue, so that erasing designs never waits for it.
+     */
+    async releaseEndedFiles(limit = 1000) {
+      return (
+        (await sql<{ more: boolean }>`SELECT public.release_ended_installation_files(${limit}) AS more`.execute(db))
+          .rows[0]?.more ?? false
       );
     },
   };

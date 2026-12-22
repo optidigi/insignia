@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDurableCore } from '../src/durable-core.js';
 import { createMerchantPreviewRepository } from '../src/repositories/merchant-preview.js';
+import { releaseEndedFiles } from './support/release-files.js';
 
 const now = new Date('2026-10-15T12:00:00Z');
 const later = new Date(+now + 8 * 86400000);
@@ -271,6 +272,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
     for (const { scope } of [f, other])
       await core.transactions.run((tx) => core.tenants.startInstallation(tx, scope.shopId));
     await core.purchases.cleanupDue(1000);
+    await releaseEndedFiles(core.purchases);
     expect(await store.selectCleanup(100, now)).not.toContain(f.row.assetId);
     expect((await store.markDeleting(other.row.assetId, now))?.state).toBe('DELETING');
     // Read as the photos of the installation the order belongs to, by the reinstalled shop.
@@ -282,6 +284,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
       [f.scope.shopId, quoteId],
     );
     await core.purchases.cleanupDue(1000);
+    await releaseEndedFiles(core.purchases);
     expect((await store.markDeleting(f.row.assetId, now))?.state).toBe('DELETING');
     expect(await store.getForRevision(f.scope, target)).toEqual([]);
   });
@@ -416,6 +419,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('merchant-owned preview lifecy
     ]);
     expect(await store.markDeleting(f.row.assetId, now)).toBeNull();
     await core.purchases.cleanupDue(1000);
+    await releaseEndedFiles(core.purchases);
     expect((await store.markDeleting(f.row.assetId, now))?.state).toBe('DELETING');
   });
   it('serializes revision binding against cleanup without a dangling usable reference', async () => {

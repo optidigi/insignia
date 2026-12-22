@@ -7,6 +7,20 @@
 -- Images before this migration keep today's rule: they read only the current installation's designs, and their
 -- artwork inspector still deletes every file of an ended installation.
 
+-- When each ended installation was uninstalled: the earliest time that is known. An installation can end long after
+-- Shopify reported it, when the worker was behind. Only the installation's own private callback counts: a generic one
+-- does not say which installation it is about, and a wrong early time would delete data too soon.
+CREATE VIEW public.installation_uninstalls AS
+ SELECT g.shop_id, g.generation, g.activated_at, least(g.deactivated_at, (SELECT min(m.collected_at)
+   FROM public.uninstall_destinations d JOIN public.uninstall_delivery_authority a USING (capability_digest)
+   JOIN public.inbox_messages m ON m.id = a.inbox_id
+   WHERE d.shop_id = g.shop_id AND d.installation_generation = g.generation)) AS uninstalled_at
+ FROM public.installation_generations g WHERE g.deactivated_at IS NOT NULL;
+CREATE INDEX uninstall_destinations_installation ON public.uninstall_destinations (shop_id, installation_generation);
+CREATE INDEX uninstall_delivery_authority_destination ON public.uninstall_delivery_authority (capability_digest);
+CREATE INDEX customer_privacy_receipts_shop_erasure ON public.customer_privacy_receipts (shop_id)
+ WHERE operation IN ('SHOP_ERASURE_STAGED', 'SHOP_ERASURE_BLOCKED');
+
 -- May be deleted: the order data of these installations must be erased. An installation ended for order data when
 --   * it is being erased (a shop erasure fence); or
 --   * it was uninstalled and Shopify asked to erase the store since, whatever the erasure still waits for. The 5
@@ -19,14 +33,14 @@ CREATE VIEW public.order_data_ended AS
  FROM public.installation_generations g
  WHERE EXISTS (SELECT 1 FROM public.shop_privacy_fences f
      WHERE f.shop_id = g.shop_id AND f.installation_generation = g.generation)
-   OR (g.deactivated_at IS NOT NULL AND (
+   OR EXISTS (SELECT 1 FROM public.installation_uninstalls u WHERE u.shop_id = g.shop_id AND u.generation = g.generation AND (
      EXISTS (SELECT 1 FROM public.customer_privacy_receipts r JOIN public.inbox_messages m ON m.id = r.inbox_id
-       WHERE r.shop_id = g.shop_id AND r.operation IN ('SHOP_ERASURE_STAGED', 'SHOP_ERASURE_BLOCKED')
-         AND (m.collected_at >= g.deactivated_at - interval '5 minutes'
-           OR (g.generation = 1 AND m.collected_at >= g.activated_at)))
-     OR EXISTS (SELECT 1 FROM public.installation_generations h
-       WHERE h.shop_id = g.shop_id AND h.generation >= g.generation
-         AND h.deactivated_at + interval '72 hours' <= coalesce(
+       WHERE r.shop_id = u.shop_id AND r.operation IN ('SHOP_ERASURE_STAGED', 'SHOP_ERASURE_BLOCKED')
+         AND (m.collected_at >= u.uninstalled_at - interval '5 minutes'
+           OR (u.generation = 1 AND m.collected_at >= u.activated_at)))
+     OR EXISTS (SELECT 1 FROM public.installation_uninstalls h
+       WHERE h.shop_id = u.shop_id AND h.generation >= u.generation
+         AND h.uninstalled_at + interval '72 hours' <= coalesce(
            (SELECT min(n.activated_at) FROM public.installation_generations n
              WHERE n.shop_id = h.shop_id AND n.generation > h.generation),
            clock_timestamp()))));
@@ -40,7 +54,7 @@ CREATE VIEW public.order_data_readable AS
    AND c.deactivated_at IS NULL
  WHERE NOT EXISTS (SELECT 1 FROM public.order_data_ended e
    WHERE e.shop_id = g.shop_id AND e.installation_generation = g.generation);
-REVOKE ALL ON public.order_data_ended, public.order_data_readable FROM PUBLIC;
+REVOKE ALL ON public.installation_uninstalls, public.order_data_ended, public.order_data_readable FROM PUBLIC;
 -- The artwork inspector needs neither: it follows the state and expiry of each file. Its images refuse to start with
 -- a view they do not know.
 DO $$ BEGIN
@@ -55,27 +69,49 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- Every design that is still stored: those of orders, and accepted offers whose order may not be recorded yet.
-CREATE VIEW public.retained_order_requests AS
- SELECT shop_id, payload->'request' AS request FROM public.purchase_design_payloads WHERE payload IS NOT NULL
- UNION ALL SELECT shop_id, payload FROM public.purchase_offer_payloads WHERE payload IS NOT NULL;
-REVOKE ALL ON public.retained_order_requests FROM PUBLIC;
-CREATE FUNCTION public.retained_order_artwork(p_shop text) RETURNS TABLE(asset_id uuid)
+-- Whether a stored design or attachment of the shop still uses this file (artwork) or published revision (its product
+-- photos). Stored designs are those of orders, and accepted offers whose order may not be recorded yet. Each lookup
+-- is one probe per index, whatever the shop stores; the expressions must match the indexes.
+CREATE INDEX purchase_design_uses ON public.purchase_design_payloads USING gin ((
+  jsonb_path_query_array(payload, '$.request.groups[*].group.design.placements[*].artwork.revisionId')
+  || jsonb_path_query_array(payload, '$.request.groups[*].group.configRevisionId'))) WHERE payload IS NOT NULL;
+CREATE INDEX purchase_offer_uses ON public.purchase_offer_payloads USING gin ((
+  jsonb_path_query_array(payload, '$.groups[*].group.design.placements[*].artwork.revisionId')
+  || jsonb_path_query_array(payload, '$.groups[*].group.configRevisionId'))) WHERE payload IS NOT NULL;
+CREATE INDEX purchase_artwork_uses ON public.purchase_artwork_events ((asset_id::text)) WHERE asset_id IS NOT NULL;
+CREATE FUNCTION public.order_data_uses(p_shop text, p_id text) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
- SELECT a.asset_id FROM public.retained_order_requests q
-  CROSS JOIN LATERAL public.customer_privacy_payload_assets(q.request) a WHERE q.shop_id = p_shop
- UNION SELECT e.asset_id FROM public.purchase_artwork_events e
-  WHERE e.shop_id = p_shop AND e.kind = 'ATTACH' AND e.erased_at IS NULL
+ SELECT EXISTS (SELECT 1 FROM public.purchase_design_payloads WHERE shop_id = p_shop AND payload IS NOT NULL AND (
+   jsonb_path_query_array(payload, '$.request.groups[*].group.design.placements[*].artwork.revisionId')
+   || jsonb_path_query_array(payload, '$.request.groups[*].group.configRevisionId')) ? p_id)
+  OR EXISTS (SELECT 1 FROM public.purchase_offer_payloads WHERE shop_id = p_shop AND payload IS NOT NULL AND (
+   jsonb_path_query_array(payload, '$.groups[*].group.design.placements[*].artwork.revisionId')
+   || jsonb_path_query_array(payload, '$.groups[*].group.configRevisionId')) ? p_id)
+  OR EXISTS (SELECT 1 FROM public.purchase_artwork_events WHERE shop_id = p_shop AND asset_id::text = p_id)
 $$;
-REVOKE ALL ON FUNCTION public.retained_order_artwork(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.order_data_uses(text, text) FROM PUBLIC;
 
--- Files of an ended installation go as soon as no stored design or attachment uses them: at the uninstall for
--- everything that was never bought, otherwise together with the order data. The inspector then deletes the objects.
--- Customer links of an ended installation go too.
-CREATE FUNCTION public.release_ended_installation_files(p_limit integer) RETURNS integer
-LANGUAGE plpgsql SET search_path=pg_catalog AS $$
-DECLARE ended text; kept uuid[]; revisions text[]; artwork uuid[]; photos uuid[]; changed integer := 0; n integer;
+-- Files of an uninstalled installation go as soon as no stored design or attachment uses them: at the uninstall for
+-- everything that was never bought, otherwise after its order data was erased. This marks them; the inspector then
+-- deletes the objects. Customer links of an uninstalled installation go too.
+-- It runs apart from the erasure of designs, which must never wait for it. Each call looks at p_limit files at most
+-- and returns whether files are left to look at. A walk goes through the files of one installation in order of their
+-- ID; files_checked_through is where it stopped, NULL when it is done. A new walk is due when designs or attachments
+-- of the installation were erased since the last one began. The minute covers an erasure that committed during it.
+ALTER TABLE public.installation_generations ADD COLUMN files_checked_at timestamptz,
+ ADD COLUMN files_checked_through uuid;
+CREATE INDEX purchase_design_installation ON public.purchase_design_payloads (shop_id, installation_generation, erased_at);
+CREATE INDEX purchase_offer_installation ON public.purchase_offer_payloads (shop_id, installation_generation, erased_at);
+CREATE INDEX purchase_artwork_installation ON public.purchase_artwork_events (shop_id, installation_generation, erased_at);
+CREATE INDEX artwork_installation_files ON public.artwork_assets (shop_id, installation_generation, asset_id)
+ WHERE state NOT IN ('DELETING', 'DELETED');
+CREATE INDEX merchant_preview_installation_files ON public.merchant_preview_assets (shop_id, installation_generation, asset_id)
+ WHERE state IN ('PREPARING', 'USABLE');
+CREATE FUNCTION public.release_ended_installation_files(p_limit integer) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE due record; walk public.installation_generations%ROWTYPE; files uuid[]; budget integer := p_limit; visited integer := 0;
 BEGIN
+ IF p_limit IS NULL OR p_limit<1 OR p_limit>1000 THEN RAISE EXCEPTION 'invalid file release budget'; END IF;
  DELETE FROM public.customer_artwork_notifications c USING public.installation_generations i
   WHERE i.shop_id = c.shop_id AND i.generation = c.installation_generation AND i.deactivated_at IS NOT NULL;
  DELETE FROM public.customer_artwork_submissions c USING public.customer_artwork_grants g, public.installation_generations i
@@ -83,44 +119,57 @@ BEGIN
    AND i.deactivated_at IS NOT NULL;
  DELETE FROM public.customer_artwork_grants g USING public.installation_generations i
   WHERE i.shop_id = g.shop_id AND i.generation = g.installation_generation AND i.deactivated_at IS NOT NULL;
- FOR ended IN
-  SELECT i.shop_id FROM public.installation_generations i WHERE i.deactivated_at IS NOT NULL AND (
-   EXISTS (SELECT 1 FROM public.artwork_assets a WHERE a.shop_id = i.shop_id
-     AND a.installation_generation = i.generation AND a.state NOT IN ('DELETING', 'DELETED'))
-   OR EXISTS (SELECT 1 FROM public.merchant_preview_assets a WHERE a.shop_id = i.shop_id
-     AND a.installation_generation = i.generation AND a.state IN ('PREPARING', 'USABLE')))
-  GROUP BY i.shop_id ORDER BY i.shop_id
+ FOR due IN
+  SELECT i.shop_id, i.generation FROM public.installation_generations i WHERE i.deactivated_at IS NOT NULL AND (
+    i.files_checked_at IS NULL OR i.files_checked_through IS NOT NULL
+    OR EXISTS (SELECT 1 FROM public.purchase_design_payloads e WHERE e.shop_id = i.shop_id
+      AND e.installation_generation = i.generation AND e.erased_at > i.files_checked_at - interval '1 minute')
+    OR EXISTS (SELECT 1 FROM public.purchase_offer_payloads e WHERE e.shop_id = i.shop_id
+      AND e.installation_generation = i.generation AND e.erased_at > i.files_checked_at - interval '1 minute')
+    OR EXISTS (SELECT 1 FROM public.purchase_artwork_events e WHERE e.shop_id = i.shop_id
+      AND e.installation_generation = i.generation AND e.erased_at > i.files_checked_at - interval '1 minute'))
+  ORDER BY i.files_checked_at NULLS FIRST LIMIT p_limit
  LOOP
-  kept := ARRAY(SELECT asset_id FROM public.retained_order_artwork(ended));
-  revisions := ARRAY(SELECT DISTINCT r.id #>> '{}' FROM public.retained_order_requests q
-    CROSS JOIN LATERAL jsonb_path_query(q.request, '$.groups[*].group.configRevisionId') r(id) WHERE q.shop_id = ended);
-  artwork := ARRAY(SELECT a.asset_id FROM public.artwork_assets a
-    JOIN public.installation_generations i ON i.shop_id = a.shop_id AND i.generation = a.installation_generation
-    WHERE a.shop_id = ended AND i.deactivated_at IS NOT NULL AND a.state NOT IN ('DELETING', 'DELETED')
-      AND a.asset_id <> ALL (kept) LIMIT p_limit);
-  photos := ARRAY(SELECT a.asset_id FROM public.merchant_preview_assets a
-    JOIN public.installation_generations i ON i.shop_id = a.shop_id AND i.generation = a.installation_generation
-    WHERE a.shop_id = ended AND i.deactivated_at IS NOT NULL AND a.state IN ('PREPARING', 'USABLE')
-      AND NOT EXISTS (SELECT 1 FROM public.config_revision_preview_assets r
-        WHERE r.asset_id = a.asset_id AND r.revision_id = ANY (revisions)) LIMIT p_limit);
-  CONTINUE WHEN cardinality(artwork) = 0 AND cardinality(photos) = 0;
-  -- The shop before its files, as every other writer locks them. A shop in use waits for the next pass.
-  PERFORM 1 FROM public.shops WHERE shop_id = ended FOR UPDATE SKIP LOCKED;
+  EXIT WHEN budget < 1;
+  visited := visited + 1;
+  -- The shop before its files, as every other writer locks them, and before looking what uses them: an attachment
+  -- that is being added now is then either visible below or refused. A shop in use waits for the next call.
+  PERFORM 1 FROM public.shops WHERE shop_id = due.shop_id FOR UPDATE SKIP LOCKED;
   CONTINUE WHEN NOT FOUND;
-  UPDATE public.artwork_assets SET state = 'DELETING', updated_at = clock_timestamp() WHERE asset_id IN (
-   SELECT a.asset_id FROM public.artwork_assets a WHERE a.asset_id = ANY (artwork)
-     AND a.state NOT IN ('DELETING', 'DELETED') FOR UPDATE SKIP LOCKED);
-  GET DIAGNOSTICS n = ROW_COUNT; changed := changed + n;
-  UPDATE public.merchant_preview_assets SET state = 'RETIRED', updated_at = clock_timestamp() WHERE asset_id IN (
-   SELECT a.asset_id FROM public.merchant_preview_assets a WHERE a.asset_id = ANY (photos)
-     AND a.state IN ('PREPARING', 'USABLE') FOR UPDATE SKIP LOCKED);
-  GET DIAGNOSTICS n = ROW_COUNT; changed := changed + n;
+  SELECT * INTO walk FROM public.installation_generations WHERE shop_id = due.shop_id AND generation = due.generation;
+  IF walk.files_checked_through IS NULL THEN
+   walk.files_checked_at := clock_timestamp();
+   walk.files_checked_through := '00000000-0000-0000-0000-000000000000';
+  END IF;
+  files := ARRAY(SELECT f.asset_id FROM (
+    (SELECT a.asset_id FROM public.artwork_assets a WHERE a.shop_id = due.shop_id AND a.installation_generation = due.generation
+      AND a.state NOT IN ('DELETING', 'DELETED') AND a.asset_id > walk.files_checked_through ORDER BY a.asset_id LIMIT budget)
+    UNION ALL
+    (SELECT a.asset_id FROM public.merchant_preview_assets a WHERE a.shop_id = due.shop_id AND a.installation_generation = due.generation
+      AND a.state IN ('PREPARING', 'USABLE') AND a.asset_id > walk.files_checked_through ORDER BY a.asset_id LIMIT budget)
+   ) f ORDER BY f.asset_id LIMIT budget);
+  UPDATE public.artwork_assets a SET state = 'DELETING', updated_at = clock_timestamp()
+   WHERE a.asset_id = ANY (files) AND a.state NOT IN ('DELETING', 'DELETED')
+    AND NOT public.order_data_uses(a.shop_id, a.asset_id::text);
+  UPDATE public.merchant_preview_assets a SET state = 'RETIRED', updated_at = clock_timestamp()
+   WHERE a.asset_id = ANY (files) AND a.state IN ('PREPARING', 'USABLE')
+    AND NOT EXISTS (SELECT 1 FROM public.config_revision_preview_assets r
+      WHERE r.asset_id = a.asset_id AND public.order_data_uses(a.shop_id, r.revision_id));
+  UPDATE public.installation_generations SET files_checked_at = walk.files_checked_at,
+    files_checked_through = CASE WHEN cardinality(files) = budget THEN files[budget] END
+   WHERE shop_id = due.shop_id AND generation = due.generation;
+  budget := budget - cardinality(files);
  END LOOP;
- RETURN changed;
+ RETURN budget < 1 OR visited = p_limit;
 END $$;
 REVOKE ALL ON FUNCTION public.release_ended_installation_files(integer) FROM PUBLIC;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'insignia_queue_consume') THEN
+    GRANT EXECUTE ON FUNCTION public.release_ended_installation_files(integer) TO insignia_queue_consume;
+  END IF;
+END $$;
 
--- The same function, with the shared rule instead of "not the current installation" and with the files.
+-- The same function, with the shared rule instead of "not the current installation".
 CREATE OR REPLACE FUNCTION public.cleanup_purchase_payloads(p_limit integer DEFAULT 100) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE at_time timestamptz:=clock_timestamp(); count_design integer; count_offer integer; count_event integer;
@@ -141,7 +190,7 @@ BEGIN
    OR (p.shop_id,p.installation_generation) IN (SELECT e.shop_id,e.installation_generation FROM public.order_data_ended e))
   ORDER BY p.expires_at LIMIT p_limit FOR UPDATE SKIP LOCKED);
  GET DIAGNOSTICS count_event=ROW_COUNT;
- RETURN count_design+count_offer+count_event+public.release_ended_installation_files(p_limit);
+ RETURN count_design+count_offer+count_event;
 END $$;
 
 -- A later installation can replace artwork on an earlier installation's order. Such a file belongs to the later
@@ -151,7 +200,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  IF EXISTS (SELECT 1 FROM public.order_data_ended e
      WHERE e.shop_id = OLD.shop_id AND e.installation_generation = OLD.installation_generation)
-   AND NOT EXISTS (SELECT 1 FROM public.retained_order_artwork(OLD.shop_id) k WHERE k.asset_id = OLD.asset_id) THEN
+   AND NOT public.order_data_uses(OLD.shop_id, OLD.asset_id::text) THEN
   UPDATE public.artwork_assets SET state = 'DELETING', updated_at = clock_timestamp()
    WHERE shop_id = OLD.shop_id AND asset_id = OLD.asset_id AND state NOT IN ('DELETING', 'DELETED');
  END IF;
@@ -227,7 +276,12 @@ BEGIN
  RETURN count_design+count_offer+count_event;
 END; $$;
 DROP FUNCTION public.release_ended_installation_files(integer);
-DROP FUNCTION public.retained_order_artwork(text);
-DROP VIEW public.retained_order_requests;
+DROP FUNCTION public.order_data_uses(text, text);
 DROP VIEW public.order_data_readable;
 DROP VIEW public.order_data_ended;
+DROP VIEW public.installation_uninstalls;
+ALTER TABLE public.installation_generations DROP COLUMN files_checked_at, DROP COLUMN files_checked_through;
+DROP INDEX public.uninstall_destinations_installation, public.uninstall_delivery_authority_destination,
+ public.customer_privacy_receipts_shop_erasure, public.purchase_design_uses, public.purchase_offer_uses,
+ public.purchase_artwork_uses, public.purchase_design_installation, public.purchase_offer_installation,
+ public.purchase_artwork_installation, public.artwork_installation_files, public.merchant_preview_installation_files;

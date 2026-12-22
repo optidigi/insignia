@@ -74,7 +74,7 @@ const due = (attemptAt: Date | null, attempts: number, now: Date) =>
 const resetDeletion = 'cleanup_attempts=0,cleanup_failure=NULL,cleanup_review_at=NULL';
 const resetQuarantine =
   'quarantine_cleanup_attempts=0,quarantine_cleanup_failure=NULL,quarantine_cleanup_review_at=NULL';
-// Files of an ended installation that nothing needs any more are marked DELETING by cleanup_purchase_payloads, so an
+// Files of an ended installation that nothing needs any more are marked DELETING by release_ended_installation_files, so an
 // uninstall by itself is no reason to delete here: orders keep their artwork (20261222000400).
 const expired = `(a.expires_at <= $1 OR (a.state='UPLOADING' AND a.collected_at <= $1::timestamptz - interval '24 hours') OR a.state IN ('REJECTED','DELETING'))`;
 const map = (r: Row): ArtworkRecord => ({

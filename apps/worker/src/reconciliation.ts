@@ -99,6 +99,7 @@ export function createWorkerReconciliation(input: {
       run: () => recoverPendingUninstalls(input.core, input.queue, held),
     },
     { errorClass: 'PURCHASE_PAYLOAD_CLEANUP_UNAVAILABLE', run: () => input.core.purchases?.cleanupDue(100) },
+    { errorClass: 'ORDER_FILE_RELEASE_UNAVAILABLE', run: () => input.core.purchases?.releaseEndedFiles(1000) },
     { errorClass: 'ARTWORK_CLEANUP_UNAVAILABLE', run: () => input.artwork?.cleanup(20) },
     {
       errorClass: 'BUYER_PAYLOAD_CLEANUP_UNAVAILABLE',

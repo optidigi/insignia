@@ -2498,7 +2498,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     }
     return sent.map((text) => {
       if (/pg_advisory_xact_lock/.test(text)) return 'lock order';
-      const outer = text.replace(/EXISTS\(SELECT [^()]*\)/g, '');
+      const outer = text.replace(/(?:EXISTS|ARRAY)\(SELECT [^()]*\)/g, '');
       const table = /(?:FROM|INTO|UPDATE)\s+(?:public\.)?(\w+)/i.exec(outer)?.[1];
       const lock = /FOR (UPDATE|SHARE)\b/.exec(text)?.[0];
       return [text.split(' ')[0]!.toLowerCase(), table, lock?.toLowerCase()].filter(Boolean).join(' ');

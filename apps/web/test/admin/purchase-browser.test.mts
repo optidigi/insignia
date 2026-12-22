@@ -212,7 +212,7 @@ test('merchant sees exact historical economics and erased detail never offers ne
   await refreshPurchase(page);
   await page
     .getByText(
-      'This order’s customization details and original artwork were deleted when Insignia was uninstalled. Order amounts remain available.',
+      'This order’s customization details and original artwork were deleted after Insignia was uninstalled. Order amounts remain available.',
       { exact: true },
     )
     .waitFor();

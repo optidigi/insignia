@@ -334,7 +334,7 @@ An installation's order data has ended when one of these is true:
 
 - It has a shop erasure fence.
 - It is uninstalled and a `shop/redact` was collected since, in the sense of the rules above
-  (5 minutes before its uninstall counts too). This holds for a staged and for a blocked request, so
+  (5 minutes before its uninstall counts too; for a first installation, any request since it started). This holds for a staged and for a blocked request, so
   order data never waits for an operator or for the 48 hours of a successor.
 - The shop then stayed uninstalled for **72 hours**, now or before a later reinstall. This covers a
   request that never comes. The view holds the only copy of the number. Shopify sends the request
@@ -343,12 +343,26 @@ An installation's order data has ended when one of these is true:
 All three follow from recorded facts, so a restored backup reaches the same answer without a replay
 of its own. A reinstall after the limit gives nothing back, also when the worker had not run yet.
 
-`cleanup_purchase_payloads` runs in every worker pass (30 seconds). It clears the stored designs and
-attachments of ended installations. For any uninstalled installation it also marks the files that no
-stored design or attachment uses: artwork `DELETING`, product photos `RETIRED`. At the uninstall those are the
-uploads that were never bought. The artwork inspector deletes marked files from storage, and needs no
-new permission. A replacement that a later installation attached to an erased earlier order goes with
-it, unless another stored order uses the file.
+The time of the uninstall is the earliest one that is known (view `installation_uninstalls`): when the
+installation's private uninstall callback was collected, or its deactivation if that was earlier. The two
+differ when the worker was behind. A generic callback does not count, because it does not say which
+installation it is about and a wrong early time would delete data too soon.
+
+The worker does two separate things in every pass (30 seconds):
+
+1. `cleanup_purchase_payloads` clears the stored designs and attachments of ended installations. It
+   never waits for the second step.
+2. `release_ended_installation_files` marks the files of uninstalled installations that no stored design
+   or attachment uses: artwork `DELETING`, product photos `RETIRED`. At the uninstall those are the uploads
+   that were never bought. The artwork inspector then deletes marked files from storage, and needs no new
+   permission. A call looks at 1,000 files at most and locks the shop before it looks, so an attachment
+   that is being added is either seen or refused. `installation_generations.files_checked_through` holds
+   where the walk through an installation's files stopped (null when done) and `files_checked_at` when it
+   began. A finished installation is looked at again only when something of it was erased since. After a
+   restore the walk continues or repeats, which changes nothing that is right already.
+
+A replacement that a later installation attached to an erased earlier order goes with it, unless another
+stored order uses the file.
 
 Accepted costs:
 

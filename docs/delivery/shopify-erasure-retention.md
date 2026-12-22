@@ -60,8 +60,8 @@ when it was written.
 ## Between the uninstall and the erasure
 
 The designs and artwork of orders are kept after an uninstall, unreadable to
-everyone, until Shopify's `shop/redact` arrives, for at most 72 hours, and never
-past their own expiry. If the merchant reinstalls before that, they are available
+everyone, until Shopify's `shop/redact` arrives, for at most 72 hours from the
+earliest known time of the uninstall, and never past their own expiry. If the merchant reinstalls before that, they are available
 again. The worker deletes them at the limit without an operator, also when no
 request ever comes.
 [Rules](../architecture/shop-erasure-reinstalled-shops.md#order-data-between-uninstall-and-erasure-migration-96)
