@@ -22,8 +22,8 @@ const FUNCTION_BLOCKING_LOG: Partial<Record<AutomaticFunctionResult['state'], Fu
 };
 
 /** The reviewed input-query fingerprints of this source's Functions, used where no release record applies. */
-export const LEGACY_TRANSFORM_QUERY_SHA256 = '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac';
-export const LEGACY_VALIDATION_QUERY_SHA256 = '5867e61f07dbb4d6417df401b5ffbc47f0175eca1d00f7792621150713b18d7e';
+export const LEGACY_TRANSFORM_QUERY_SHA256 = 'cabeeee0ec266246d60ee9ceca2a77e8354067785fa40061cbf4d434aec8fe8a';
+export const LEGACY_VALIDATION_QUERY_SHA256 = '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5';
 
 type FunctionSetupMode = 'draft' | 'publish';
 const storeKey = (actor: AdminActor) => `${actor.tenantShopId}:${actor.installationGeneration}`;

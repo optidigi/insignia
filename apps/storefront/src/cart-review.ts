@@ -45,10 +45,12 @@ function signedLine(carrier: unknown): SignedLine | undefined {
   }
 }
 
-export type CartReviewReason = 'changed' | 'context' | 'expired';
+export type CartReviewReason = 'changed' | 'context' | 'expired' | 'company';
 /**
  * Why designed lines no longer carry their signed prices, for presentation only. Native quantity changes and
  * removed lines are never a reason: each v3 line carries its own authorization and quantity is not signed.
+ * - `company`: the customer buys for a company (Shopify B2B). Checkout refuses every designed line then, whatever its
+ *   observed price, and signing again cannot help;
  * - `context`: cart currency or the storefront country/Market differs from the signed context;
  * - `expired`: the shared valid-through day may have passed. The day is shop-local and the browser cannot know
  *   the shop zone, so this only excludes sets that are certainly still valid (any zone is within one day of
@@ -57,9 +59,10 @@ export type CartReviewReason = 'changed' | 'context' | 'expired';
  */
 export function cartReviewReason(
   lines: CartJsLine[],
-  context: { currency?: string; country?: string; marketId?: string },
+  context: { currency?: string; country?: string; marketId?: string; companyBuyer?: boolean },
   utcDay = Math.floor(Date.now() / 86400000),
 ): CartReviewReason | undefined {
+  if (context.companyBuyer && lines.length) return 'company';
   const signed = lines.map((line) => signedLine(line.properties?.[LINE]));
   const prefix = signed[0]?.prefix;
   // Checkout accepts one signed set per cart, so lines from different sets need review too.

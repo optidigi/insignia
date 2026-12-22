@@ -12,7 +12,7 @@ Insignia is a public Shopify app for merchant-configured product customization. 
 
 There is **no migration/import work** in development: no importer, dual writes, compatibility views, old-ID mapping, legacy adapters, or migration milestones. Ordinary migrations of the *new application's own schema* are required and unrelated to importing legacy data.
 
-Lean V1 supports ordinary non-Plus merchants through same-real-variant lineExpand and Online Store one-time ordinary cart → checkout. Separate Plus/lineUpdate, product-page express/Buy-now and broad third-party transform compatibility are deferred/not shipping; unsupported routes must not bypass required-product or economic enforcement. It does not offer negotiated Shopify B2B pricing, POS/headless integrations, subscription customization, an RFQ mode, or order-edit repricing. Shopify owns payments, fulfillment, cancellations, refunds, returns and inventory.
+Lean V1 supports ordinary non-Plus merchants through same-real-variant lineExpand and Online Store one-time ordinary cart → checkout. Separate Plus/lineUpdate, product-page express/Buy-now and broad third-party transform compatibility are deferred/not shipping; unsupported routes must not bypass required-product or economic enforcement. It does not offer negotiated Shopify B2B pricing (a company buyer can't buy customization, [§5.3](#company-buyers-shopify-b2b)), POS/headless integrations, subscription customization, an RFQ mode, or order-edit repricing. Shopify owns payments, fulfillment, cancellations, refunds, returns and inventory.
 
 ### 0.2 Evidence and qualification
 
@@ -291,6 +291,15 @@ Normalize actual physical priced items through the target-specific adapter; Qual
 7. Validator additionally compares **actual materialized pre-discount unit prices** with the signed unit, not just signature claims or a transform-generated marker.
 
 Buying a subset of an accepted offer, or other quantities, is valid at the signed unit prices. Removing every marker on an optional product creates a plain purchase with no production customization, not an entitlement to free customization. Required products still reject unsigned purchases. Markers are the per-line carriers; a leftover v2 cart-level quote attribute is ignored.
+
+#### Company buyers (Shopify B2B)
+
+Insignia signs the shop's price for a country, not a company's own price, so customization is refused for a customer who buys for a company. Company prices are [#1228](https://github.com/optidigi/insignia/issues/1228).
+
+- **Functions (the authority).** Both read whether `cart.buyerIdentity.purchasingCompany` is set, and only that. If it is, Cart Transform prices nothing and Validation refuses every customized line at checkout, also when its price happens to equal the company's. The message says why and asks the buyer to remove the products.
+- **Required products** added plain stay refused, with the same message, so a company can't buy them at all. Plain optional products and carts without Insignia products are untouched.
+- **Storefront (the explanation).** The theme's Liquid adds `company-buyer="true"` when `customer.b2b?` is true: a yes/no, never who the customer or company is, and it is not sent to our server. Customise then opens the unsupported-context explanation (§8) with its own sentence, before any request, also for a sold-out product. That is before the shop's own wording is read, so Settings doesn't offer this sentence for editing. The cart notice gives the same reason for every customized line, never offers renewal, and opens the reviewed removal of all customized lines.
+- A page rendered before the customer logged in lacks that attribute; checkout still refuses.
 
 ### 5.4 Expiry, replay and renewal
 

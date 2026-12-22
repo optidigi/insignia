@@ -542,6 +542,7 @@
       "customer_recovery_positionInvalid": "Meldung bei unzulässiger Position",
       "customer_recovery_productUnavailable": "Meldung bei nicht verfügbarem Produkt",
       "customer_recovery_unsupportedMarket": "Meldung bei nicht unterstütztem Land oder nicht unterstützter Währung",
+      "customer_recovery_companyBuyer": "Meldung beim Einkauf für ein Unternehmen",
       "customer_recovery_countryRequired": "Meldung bei fehlendem Land",
       "customer_recovery_entitlementDenied": "Meldung, wenn der Shop keine Personalisierungen annimmt",
       "customer_recovery_rateLimited": "Meldung bei zu vielen Anfragen",

@@ -28,14 +28,16 @@ import {
 } from './customer-translations-workflow';
 import '../styles/merchant-translations.css';
 
-// Retain old saved overlays as readable data, without advertising developer-only copy.
-const retiredHostCopy = new Set([
+// Not offered: old developer-only copy (saved overlays stay readable data), and the refusal for a company buyer, which
+// the storefront shows before it reads the shop's wording.
+const unofferedCopy = new Set([
   'customer:host.personalise',
   'customer:host.savedDesigns',
   'customer:host.openSaved',
   'customer:host.startNew',
+  'customer:recovery.companyBuyer',
 ]);
-const CUSTOMER_WORDING_MANIFEST = allCustomerWording.filter(({ key }) => !retiredHostCopy.has(key));
+const CUSTOMER_WORDING_MANIFEST = allCustomerWording.filter(({ key }) => !unofferedCopy.has(key));
 
 const commonLanguageTags = [
   'nl',
@@ -187,7 +189,7 @@ function MerchantTranslations({
   const fieldLabel = (entry: CustomerWordingManifestEntry) => t(customerWordingLabels[entry.key]);
   const current = state.currentOverlay;
   const customizedKeys = () =>
-    Object.keys(workflow.getSnapshot().currentOverlay.messages).filter((key) => !retiredHostCopy.has(key));
+    Object.keys(workflow.getSnapshot().currentOverlay.messages).filter((key) => !unofferedCopy.has(key));
   useLayoutEffect(() => {
     if (!ready) return;
     dispatchView({
@@ -207,7 +209,7 @@ function MerchantTranslations({
     dispatchView({
       type: 'snapshot-accepted',
       locale: snapshot.selectedLocale,
-      customizedKeys: Object.keys(snapshot.currentOverlay.messages).filter((key) => !retiredHostCopy.has(key)),
+      customizedKeys: Object.keys(snapshot.currentOverlay.messages).filter((key) => !unofferedCopy.has(key)),
       matchingKeys: matchKeys(query),
     });
   }

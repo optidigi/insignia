@@ -11,6 +11,9 @@ import { readThemePreference, resolveThemePreference } from '../../../../fronten
 import { holdBackEntry, releaseBackEntry } from './back-entry.ts';
 import { prepareLanguageWithin } from './language-wait.ts';
 
+/** Why the Designer opens only an explanation: Insignia doesn't serve this storefront context, or this buyer. */
+export type DesignerRefusal = 'unsupported-market' | 'company-buyer';
+
 /** The Designer's language for a host page locale: the buyer's own choice first, then the page, then the browser. */
 export function designerLocale(hostLocale?: string): string {
   return readCustomerLanguagePreference() ?? resolveCustomerHostLocale(hostLocale, customerBrowserLanguages());
@@ -164,18 +167,22 @@ export function createDesignerModal(input: {
       loading.hidden = true;
       loading.style.display = 'none';
     },
-    failed(reason?: 'unsupported-market') {
+    failed(reason?: DesignerRefusal) {
       settled?.();
       main.className = 'admin-preview-message';
       message.setAttribute('role', 'alert');
-      if (reason === 'unsupported-market') {
+      if (reason) {
         heading.textContent = t('common:summary.unavailable');
         dialog.setAttribute('aria-label', heading.textContent);
       }
       message.textContent = t(
-        reason === 'unsupported-market' ? 'customer:recovery.unsupportedMarket' : 'customer:startup.failure',
+        reason === 'unsupported-market'
+          ? 'customer:recovery.unsupportedMarket'
+          : reason === 'company-buyer'
+            ? 'customer:recovery.companyBuyer'
+            : 'customer:startup.failure',
       );
-      retry.hidden = reason === 'unsupported-market' || !input.onRetry;
+      retry.hidden = !!reason || !input.onRetry;
       if (dialog.open) close.focus();
     },
     destroy() {

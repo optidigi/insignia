@@ -109,6 +109,17 @@ function replayTarget(target: Target, runner: string): SemanticEvidence {
     const altered = structuredClone(valid);
     required(altered.cart.lines[1]).line = { value: 'bad' };
     check(`altered-${label}`, altered, rejected);
+    // A Shopify B2B customer buys for a company: the signed price is not the company's price (#1228).
+    const company = structuredClone(valid);
+    company.cart.buyerIdentity = { purchasingCompany: { __typename: 'PurchasingCompany' } };
+    check(`company-buyer-${label}`, company, rejected);
+    const companyPlain = structuredClone(company);
+    for (const line of companyPlain.cart.lines) {
+      line.line = null;
+      line.merchandise.product.policy = null;
+      line.merchandise.product.registration = null;
+    }
+    check(`company-buyer-ordinary-${label}`, companyPlain, 0);
     if (!transform) {
       const underpriced = structuredClone(valid);
       required(required(underpriced.cart.lines[0]).cost.subtotalAmount).amount = '60.64';

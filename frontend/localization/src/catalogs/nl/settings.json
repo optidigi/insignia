@@ -571,6 +571,7 @@
       "customer_recovery_positionInvalid": "Melding positie niet toegestaan",
       "customer_recovery_productUnavailable": "Melding product niet beschikbaar",
       "customer_recovery_unsupportedMarket": "Melding land of valuta niet ondersteund",
+      "customer_recovery_companyBuyer": "Melding bij kopen voor een bedrijf",
       "customer_recovery_countryRequired": "Melding land vereist",
       "customer_recovery_entitlementDenied": "Melding winkel neemt geen personalisaties aan",
       "customer_recovery_rateLimited": "Melding te veel verzoeken",

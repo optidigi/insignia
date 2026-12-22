@@ -542,6 +542,7 @@
       "customer_recovery_positionInvalid": "Position not allowed message",
       "customer_recovery_productUnavailable": "Product unavailable message",
       "customer_recovery_unsupportedMarket": "Country or currency not supported message",
+      "customer_recovery_companyBuyer": "Buying for a company message",
       "customer_recovery_countryRequired": "Country required message",
       "customer_recovery_entitlementDenied": "Store not accepting customizations message",
       "customer_recovery_rateLimited": "Too many requests message",

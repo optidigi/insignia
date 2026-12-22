@@ -1,6 +1,7 @@
 query Input {
   buyerJourney { step }
   cart {
+    buyerIdentity { purchasingCompany { __typename } }
     lines {
       id
       quantity

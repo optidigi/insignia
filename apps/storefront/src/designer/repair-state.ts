@@ -31,6 +31,8 @@ export type RepairState =
    * the cart's customized lines cannot be re-signed here: only observed removal is offered, as the primary action.
    */
   | { cause: 'unsupported-context'; canRemoveAll: boolean }
+  /** The same for a customer who buys for a company (Shopify B2B): Insignia has no company prices (#1228). */
+  | { cause: 'company-buyer'; canRemoveAll: boolean }
   /**
    * The product changed under the open Designer: it was republished, or its price or stock declined the acceptance for
    * more than a sold-out selection the buyer can change in Quantities. It can still be customized, so Retry leads: it
@@ -56,6 +58,7 @@ type RepairCopy =
   | 'customer:recovery.unresolvedWriteHelp'
   | 'customer:recovery.unverifiedHelp'
   | 'customer:recovery.unsupportedMarket'
+  | 'customer:recovery.companyBuyer'
   | 'customer:recovery.startNew'
   | 'customer:recovery.reopenFromCart'
   | 'customer:recovery.removeGroup'
@@ -136,12 +139,14 @@ export function repairView(state: RepairState): RepairView {
       return onlyRemoval('customer:recovery.unverifiedHelp');
     case 'unresolved-write':
       return onlyRemoval('customer:recovery.unresolvedWriteHelp');
-    // Another try or a new design cannot change the storefront context, so neither is offered.
+    // Another try or a new design cannot change the storefront context or the buyer, so neither is offered.
     case 'unsupported-context':
+    case 'company-buyer':
       return {
         heading: 'customer:chrome.unavailable',
         label: 'customer:chrome.unavailable',
-        help: 'customer:recovery.unsupportedMarket',
+        help:
+          state.cause === 'company-buyer' ? 'customer:recovery.companyBuyer' : 'customer:recovery.unsupportedMarket',
         actions: state.canRemoveAll ? [{ ...removeAll, primary: true }] : [],
       };
     case 'cart-changed':
@@ -190,6 +195,7 @@ export function parseRepairState(value: unknown): RepairState | undefined {
       return { cause: value.cause };
     case 'unavailable':
     case 'unsupported-context':
+    case 'company-buyer':
       return canRemoveAll === undefined ? undefined : { cause: value.cause, canRemoveAll };
     case 'earlier-session': {
       const lines = 'lines' in value ? value.lines : undefined;

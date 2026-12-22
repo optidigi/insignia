@@ -20,7 +20,8 @@ export type FunctionLine = Record<string, unknown> & {
   merchandise: { __typename: string; id: string; product: { id: string; policy: Attribute; registration: Attribute } };
 };
 export type FunctionInput = Record<string, unknown> & {
-  cart: { lines: FunctionLine[] };
+  /** `purchasingCompany` is set when a Shopify B2B customer buys for a company. */
+  cart: { buyerIdentity: null | { purchasingCompany: null | { __typename: string } }; lines: FunctionLine[] };
   localization: { country: { isoCode: string }; market: { id: string }; language?: { isoCode: string } };
   shop: { localTime: { date: string }; publicConfig: { value: string } };
   buyerJourney?: { step: string };
@@ -96,11 +97,16 @@ export function decodeInput(value: unknown): FunctionInput {
   const raw = record(value),
     cart = record(raw.cart),
     localization = record(raw.localization),
-    shop = record(raw.shop);
+    shop = record(raw.shop),
+    buyer = record(cart.buyerIdentity);
   const result: FunctionInput = {
     ...raw,
     cart: {
       ...cart,
+      buyerIdentity: {
+        purchasingCompany:
+          buyer.purchasingCompany === null ? null : { __typename: text(record(buyer.purchasingCompany).__typename) },
+      },
       lines: array(cart.lines).map((value) => {
         const line = record(value),
           cost = record(line.cost),
