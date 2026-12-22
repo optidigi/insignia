@@ -15,18 +15,16 @@ let open = false;
 document.addEventListener('insignia:copy-product-setup', (event) => {
   if (open || !(event instanceof CustomEvent)) return;
   const detail: unknown = event.detail;
-  if (!detail || typeof detail !== 'object' || !('targetIds' in detail) || !Array.isArray(detail.targetIds)) return;
-  const targetIds = detail.targetIds.filter(
-    (id: unknown): id is string => typeof id === 'string' && /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/.test(id),
-  );
-  if (!targetIds.length || targetIds.length !== detail.targetIds.length) return;
+  if (!detail || typeof detail !== 'object' || !('productId' in detail)) return;
+  const sourceId = detail.productId;
+  if (typeof sourceId !== 'string' || !/^gid:\/\/shopify\/Product\/[1-9][0-9]*$/.test(sourceId)) return;
   const origin = document.activeElement;
   open = true;
   render(
     <AdminLocaleProvider controller={getAdminLocaleController(document)}>
       <PlacementSetupCopyDialog
         ports={createDemoPlacementSetupCopyPorts()}
-        targetIds={targetIds}
+        sourceId={sourceId}
         onClose={() => {
           open = false;
           render(null, root);

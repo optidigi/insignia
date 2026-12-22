@@ -12,6 +12,7 @@ import type {
 } from '../shared/merchant-home';
 import {
   homeGuidanceWithObservedSteps,
+  homeHasProducts,
   homeObservedGuidanceSteps,
   homeOrdersFromResponse,
   homeProductsFromResponse,
@@ -80,12 +81,13 @@ function MerchantHomeContainer() {
     else setOrders((shown) => (shown.state === 'ready' ? shown : { state: 'loading' }));
     try {
       const value = await authenticatedJson<unknown>(
-        panel === 'products' ? '/api/admin/products' : '/api/purchases/v1?limit=5&sort=date-desc',
+        panel === 'products'
+          ? '/api/admin/products?configuration=draft&limit=3'
+          : '/api/purchases/v1?limit=5&sort=date-desc',
         { signal: controller.signal },
       );
       if (!mounted.current || controller.signal.aborted) return;
       if (panel === 'products') {
-        // The default list is one page; Insignia's database alone says whether any product is published.
         let anyPublished: boolean | undefined;
         try {
           const status = homeSetupStatusFromResponse(
@@ -94,13 +96,22 @@ function MerchantHomeContainer() {
           anyPublished = status.hasPublishedProduct;
           if (mounted.current && !controller.signal.aborted) setStorePreparingUntil(status.storePreparingUntil);
         } catch {
-          /* An unanswered read leaves publication to what the first page proves; unknown never ticks the step. */
+          /* Unknown never ticks the step. */
         }
         if (!mounted.current || controller.signal.aborted) return;
-        const { hasPublishedProduct: firstPage, ...ready } = homeProductsFromResponse(value);
-        const publication = anyPublished ?? firstPage;
-        setProducts(publication === undefined ? ready : { ...ready, hasPublishedProduct: publication });
-        setPublished(publication === true);
+        // Only a store without any setup needs to know whether Shopify has products to configure.
+        let storeHasProducts: boolean | undefined;
+        if (anyPublished === false && !homeHasProducts(value))
+          try {
+            storeHasProducts = homeHasProducts(
+              await authenticatedJson<unknown>('/api/admin/products?limit=1', { signal: controller.signal }),
+            );
+          } catch {
+            /* Unknown keeps what the store's own records say. */
+          }
+        if (!mounted.current || controller.signal.aborted) return;
+        setProducts(homeProductsFromResponse(value, anyPublished, storeHasProducts));
+        setPublished(anyPublished === true);
       } else {
         setOrders(homeOrdersFromResponse(value));
         setStatistics((shown) => (shown?.state === 'ready' ? shown : homeStatisticsFromResponse(value)));

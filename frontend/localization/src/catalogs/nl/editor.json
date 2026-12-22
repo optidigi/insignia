@@ -684,7 +684,6 @@
   "placementCopyDestinations": {
     "noDestinationProductsMatchYourSearch": "Geen bestemmingsproducten komen overeen met je zoekopdracht.",
     "destinationProducts": "Bestemmingsproducten",
-    "changeProducts": "Producten wijzigen",
     "searchDestinationProducts": "Bestemmingsproducten zoeken",
     "previousDestinationProducts": "Vorige bestemmingsproducten",
     "nextDestinationProducts": "Volgende bestemmingsproducten",
@@ -815,7 +814,6 @@
     "loadingProducts": "Producten laden",
     "productsCouldNotBeLoaded": "Producten konden niet worden geladen",
     "tryAgain": "Opnieuw proberen",
-    "fromCurrentDraft": "Van · huidig concept",
     "previousProducts": "Vorige producten",
     "nextProducts": "Volgende producten",
     "existingSetupsAreProtected": "Bestaande configuraties blijven behouden.",
@@ -835,27 +833,19 @@
       "setupCopied": "Configuratie gekopieerd",
       "copyNeedsAttention": "Kopie vereist aandacht",
       "copySetupToProducts": "Configuratie naar producten kopiëren",
-      "chooseSourceSetup": "Bronconfiguratie kiezen",
       "checkSourceSetup": "Bronconfiguratie controleren",
       "addViewFirst": "Voeg eerst een aanzicht toe"
     },
     "search": {
       "destinationProducts": "Bestemmingsproducten zoeken",
-      "sourceSetups": "Bronconfiguraties zoeken",
-      "productsPlaceholder": "Producten zoeken",
-      "savedSetupsPlaceholder": "Opgeslagen configuraties zoeken"
+      "productsPlaceholder": "Producten zoeken"
     },
     "selection": {
       "targetProducts": "Doelproducten",
-      "sourceSetups": "Bronconfiguraties",
-      "useSetupFrom": "Configuratie van {{productName}} gebruiken",
       "removeFromSelection": "{{productName}} uit selectie verwijderen",
-      "selectedAsDestination": "Geselecteerd als bestemming",
       "showAll": "Alles weergeven",
       "destinationCount_one": "Naar · {{formattedCount}} product geselecteerd",
       "destinationCount_other": "Naar · {{formattedCount}} producten geselecteerd",
-      "sourceCount_one": "Van · {{formattedCount}} configuratie",
-      "sourceCount_other": "Van · {{formattedCount}} configuraties",
       "showSelected_one": "Geselecteerde weergeven ({{formattedCount}})",
       "showSelected_other": "Geselecteerde weergeven ({{formattedCount}})"
     },
@@ -872,11 +862,9 @@
       "noMatchesFound": "Geen overeenkomsten gevonden",
       "noProductsSelected": "Geen producten geselecteerd",
       "noOtherProducts": "Geen andere producten",
-      "noSetupsToCopy": "Geen configuraties om te kopiëren",
       "tryAnotherSearch": "Probeer een andere zoekopdracht.",
       "showAllProducts": "Geef alle producten weer om bestemmingen te kiezen.",
-      "addProductFirst": "Voeg eerst een product toe aan je catalogus.",
-      "saveSetupFirst": "Sla eerst een productconfiguratie met ten minste één aanzicht op."
+      "addProductFirst": "Voeg eerst een product toe aan je catalogus."
     },
     "counts": {
       "product_one": "{{formattedCount}} product",

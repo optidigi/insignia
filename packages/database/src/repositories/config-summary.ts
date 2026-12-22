@@ -27,7 +27,32 @@ export async function hasPublishedConfig(db: DatabaseExecutor, shopId: string): 
   `.execute(db);
   return result.rows[0]?.published === true;
 }
-/** One bounded query for a Shopify catalog page; no per-product database/provider reads. */
+/**
+ * Database-only: product numbers of the tenant's setups, newest setup first. `after` is the last product number of
+ * the previous page. A product marked as deleted in Shopify (#945) is left out.
+ */
+export async function listConfiguredProducts(
+  db: DatabaseExecutor,
+  shopId: string,
+  input: { state?: 'draft' | 'published'; after: string | null; limit: number },
+): Promise<string[]> {
+  if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 101)
+    throw new Error('Invalid configured product page');
+  const rows = await sql<{ product_id: string }>`
+    SELECT c.external_product_id AS product_id ${configsWithPublication}
+    WHERE c.shop_id=${shopId} AND c.shopify_deleted_at IS NULL
+      ${input.state ? sql`AND ${publishedProjection} IS ${input.state === 'published' ? sql`TRUE` : sql`NOT TRUE`}` : sql``}
+      ${
+        input.after === null
+          ? sql``
+          : sql`AND (c.created_at,c.external_product_id) < (SELECT a.created_at,a.external_product_id
+              FROM product_configs a WHERE a.shop_id=${shopId} AND a.external_product_id=${input.after})`
+      }
+    ORDER BY c.created_at DESC, c.external_product_id DESC LIMIT ${input.limit}
+  `.execute(db);
+  return rows.rows.map((row) => row.product_id);
+}
+/** One bounded query for a page of products; no per-product database/provider reads. */
 export async function readConfigSummaries(
   db: DatabaseExecutor,
   shopId: string,

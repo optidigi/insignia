@@ -14,10 +14,6 @@
     "viewInShopify": "Ver en Shopify",
     "selectAllShown": "Seleccionar todos los productos que se muestran en esta página",
     "selectProduct": "Seleccionar {{productName}}",
-    "copySetupAccessible": "Copiar la configuración de otro producto",
-    "copySetup": "Copiar configuración de…",
-    "copySetupProOnly": "Copiar configuración de… (Insignia Pro)",
-    "copySetupAccessibleProOnly": "Copiar la configuración de otro producto (Insignia Pro)",
     "seePlansInBilling": "Ver planes en Facturación",
     "downloadSummary": "Descargar resumen",
     "previewCustomization": "Vista previa de la personalización",
@@ -25,7 +21,6 @@
     "clearSelection": "Borrar selección",
     "firstPage": "Primera página",
     "showAll": "Mostrar todos los productos",
-    "clearFilter": "Borrar filtro de configuración",
     "keepSearching": "Seguir buscando"
   },
   "selection": {
@@ -42,7 +37,6 @@
   },
   "configuration": {
     "all": "Todos",
-    "notConfigured": "Sin configurar",
     "draft": "Borrador",
     "published": "Publicado",
     "unavailable": "No disponible"
@@ -61,7 +55,7 @@
     "shown_many": "Se muestran {{formattedCount}} productos en esta página."
   },
   "table": {
-    "region": "Productos de Shopify",
+    "region": "Productos",
     "columns": "Productos",
     "product": "Producto",
     "configuration": "Configuración",
@@ -85,12 +79,11 @@
   },
   "empty": {
     "noneOnPage": "No se encontraron productos",
-    "changeFilterOrPage": "Cambia el filtro de configuración o consulta otra página.",
     "returnFirstOrSearch": "Vuelve a la primera página o prueba otra búsqueda.",
     "changeProductSearch": "Prueba con otro nombre de producto o borra la búsqueda.",
     "noProductsFound": "No se encontraron productos",
-    "noProductsYet": "Todavía no hay productos",
-    "addInShopify": "Añade un producto en Shopify y vuelve aquí para configurar su personalización.",
-    "laterPagesMayMatch": "Puede haber productos coincidentes en páginas posteriores. Sigue buscando para revisar el resto de tu catálogo."
+    "noProductsYet": "Todavía no hay productos configurados",
+    "laterPagesMayMatch": "Puede haber productos coincidentes en páginas posteriores. Sigue buscando para revisar el resto de tus productos.",
+    "productAdded": "El producto se añadió a Shopify. Aparecerá aquí cuando lo configures."
   }
 }

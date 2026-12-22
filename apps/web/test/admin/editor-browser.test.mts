@@ -84,7 +84,7 @@ test('merchant product screens expose no technical signing setup or setup reques
     return route.fulfill({ status: 503 });
   });
   await page.goto(`${server.base}/admin/products`);
-  await page.getByText('No products yet', { exact: true }).waitFor();
+  await page.getByText('No products set up yet', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Check signing setup', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Set up signing', exact: true }).count(), 0);
   assert.deepEqual([...signingRequests], []);
@@ -122,7 +122,7 @@ test('built picker refreshes once on 401; second 401, 403 and 503 stop without a
       });
     });
     await page.goto(`${server.base}/admin/products`);
-    await page.getByText('No products yet').waitFor();
+    await page.getByText('No products set up yet').waitFor();
     await page.evaluate(() => {
       window.syntheticTokenCount = 0;
     });
@@ -493,7 +493,7 @@ test('both admin pages admit the pinned Polaris CDN font without broadening othe
       'compiled navigation bootstrap stays external under CSP',
     );
     if (path.endsWith('/config')) await page.locator('.placement-editor').waitFor();
-    else await page.getByText('No products yet', { exact: true }).waitFor();
+    else await page.getByText('No products set up yet', { exact: true }).waitFor();
     await page.evaluate(() => {
       const _required = <T,>(value: T | null | undefined): T => {
         if (value === null || value === undefined) throw new Error('Required browser fixture value missing');
@@ -543,7 +543,7 @@ test('product search uses the responsive Polaris table with actionable rows and 
                   collections: [],
                   collectionsTruncated: false,
                   methodSetup: [],
-                  configurationSummary: { state: 'not_configured', methods: [], locations: [] },
+                  configurationSummary: { state: 'draft', methods: [], locations: [] },
                   variants: [{ id: variant, title: 'Blue / Large' }],
                   variantsTruncated: true,
                   variantsCount: { count: 42, precision: 'EXACT' },
@@ -583,7 +583,7 @@ test('product search uses the responsive Polaris table with actionable rows and 
   assert.ok(await search.evaluate((element) => element.matches(':focus')));
   const card = page.locator('#admin-route-content tbody tr');
   assert.equal(await page.getByRole('table', { name: 'Products', exact: true }).count(), 1);
-  await card.getByText('Not configured', { exact: true }).waitFor();
+  await card.getByText('Draft', { exact: true }).waitFor();
   assert.equal(
     (await card.locator('s-number').innerText()).trim(),
     '42',
@@ -647,7 +647,7 @@ test('a product filter with no match offers to clear it instead of claiming the 
   await page.route('**/api/admin/products?*', (route) => {
     const query = new URL(route.request().url()).searchParams;
     requests.push(query);
-    const matches = !query.get('q') && !query.has('configuration');
+    const matches = !query.get('q') && query.get('configuration') === 'configured';
     return route.fulfill({
       json: {
         products: matches ? [{ id, title: 'Plain shirt', imageUrl: null, variants: [], variantsTruncated: false }] : [],
@@ -659,21 +659,21 @@ test('a product filter with no match offers to clear it instead of claiming the 
   const noMatch = page.getByText('No products found', { exact: true });
   await page.goto(`${server.base}/admin/products?configuration=published`);
   await noMatch.waitFor();
-  assert.equal(await page.getByText('No products yet', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('No products set up yet', { exact: true }).count(), 0);
   await page.getByRole('button', { name: 'Show all products', exact: true }).click();
   await product.waitFor();
-  assert.equal(requests.at(-1)?.has('configuration'), false);
+  assert.equal(requests.at(-1)?.get('configuration'), 'configured');
 
   await page.goto(`${server.base}/admin/products?configuration=published&q=absent`);
   await noMatch.waitFor();
   await page.getByRole('button', { name: 'Show all products', exact: true }).click();
   await product.waitFor();
-  assert.equal(requests.at(-1)?.has('configuration'), false);
+  assert.equal(requests.at(-1)?.get('configuration'), 'configured');
   assert.equal(requests.at(-1)?.get('q'), '');
   assert.equal(await page.getByRole('searchbox', { name: 'Search products', exact: true }).inputValue(), '');
 });
 
-test('a filtered page cut short by the scan budget shows its matches and keeps searching later pages', {
+test('a search page cut short by its read budget shows its matches and keeps searching later pages', {
   timeout: 20000,
 }, async (t) => {
   const { source, server, browser } = await browserFixture(t);
@@ -700,20 +700,20 @@ test('a filtered page cut short by the scan budget shows its matches and keeps s
     const cursor = new URL(route.request().url()).searchParams.get('cursor');
     cursors.push(cursor);
     const pages: Record<string, { products: unknown[]; nextCursor: string | null }> = {
-      first: { products: [published(1, 'Early shirt')], nextCursor: 'scan-2' },
-      'scan-2': { products: [], nextCursor: 'scan-3' },
-      'scan-3': { products: [published(3, 'Late shirt')], nextCursor: null },
+      first: { products: [published(1, 'Early shirt')], nextCursor: '900' },
+      900: { products: [], nextCursor: '800' },
+      800: { products: [published(3, 'Late shirt')], nextCursor: null },
     };
     return route.fulfill({ json: pages[cursor ?? 'first'] });
   });
-  await page.goto(`${server.base}/admin/products?configuration=published`);
+  await page.goto(`${server.base}/admin/products?q=shirt`);
   await page.getByRole('link', { name: 'Early shirt', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Go to next page', exact: true }).click();
   await page.getByText('Matching products may be on later pages.', { exact: false }).waitFor();
-  assert.equal(await page.getByText('No products yet', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('No products set up yet', { exact: true }).count(), 0);
   await page.getByRole('button', { name: 'Keep searching', exact: true }).click();
   await page.getByRole('link', { name: 'Late shirt', exact: true }).waitFor();
-  assert.deepEqual(cursors, [null, 'scan-2', 'scan-3']);
+  assert.deepEqual(cursors, [null, '900', '800']);
 });
 
 test('settings owns billing and privacy and storefront guidance opens exact unsaved Shopify theme links', {

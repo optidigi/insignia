@@ -651,7 +651,14 @@ test('product configuration filtering reaches the full catalog query boundary an
     200,
   );
   assert.deepEqual(input, { query: 'shirt', cursor: null, limit: 10, configuration: 'published' });
-  for (const query of ['configuration=garbage', 'limit=100', 'limit=0', 'cursor=' + 'a'.repeat(513)])
+  for (const query of [
+    'configuration=garbage',
+    'configuration=not_configured',
+    'configuration=configured&cursor=other',
+    'limit=100',
+    'limit=0',
+    'cursor=' + 'a'.repeat(513),
+  ])
     assert.equal(
       (await handleAdminRequest(request(`/api/admin/products?${query}`), h.services, { kind: 'list' })).status,
       422,

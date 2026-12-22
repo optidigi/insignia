@@ -18,16 +18,20 @@ import type { CatalogProduct } from '../shared/admin-view';
 import { createShopifyProduct } from '../shared/create-product.ts';
 import { withEmbeddedContext } from '../shared/embedded-context.ts';
 import { chooseFreeProduct as chooseFreeProductFor } from '../shared/free-product-choice';
-import { productConfigurationCsv } from '../shared/product-configuration-export';
+import { productConfigurationCsv, productVariantCount } from '../shared/product-configuration-export';
 import { productNumber } from '../shared/product-number.ts';
-import { isProductCursorStack, productConfigHref, productCursorTrail } from '../shared/products-return-path';
+import {
+  isProductCursor,
+  isProductCursorStack,
+  productConfigHref,
+  productCursorTrail,
+} from '../shared/products-return-path';
 import { useMonthlyBilling } from '../shared/use-monthly-billing.js';
 import {
   type ConfigurationFilter,
   initialProductsState,
   type ProductPage,
   productsReducer,
-  productVariantCount,
 } from './products-overview-state';
 import { installSelectedProductActions } from './selected-product-actions';
 
@@ -39,19 +43,13 @@ type ProductPicker = (options: {
 }) => Promise<{ id: string }[] | undefined>;
 type Bridge = { shopify?: { resourcePicker?: ProductPicker } };
 
-type ConfigurationState = 'not_configured' | 'draft' | 'published' | 'unavailable';
+type ConfigurationState = 'draft' | 'published' | 'unavailable';
 function configurationState(product: CatalogProduct): ConfigurationState {
   const state: unknown = product.configurationSummary?.state;
-  return state === 'not_configured' || state === 'draft' || state === 'published' ? state : 'unavailable';
+  return state === 'draft' || state === 'published' ? state : 'unavailable';
 }
 function isConfigurationFilter(value: string): value is ConfigurationFilter {
-  return (
-    value === 'all' ||
-    value === 'not_configured' ||
-    value === 'draft' ||
-    value === 'published' ||
-    value === 'unavailable'
-  );
+  return value === 'all' || value === 'draft' || value === 'published';
 }
 
 function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean }) {
@@ -65,7 +63,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const { catalog: state, configurationFilter, search, appliedSearch, cursors, selectedIds, selectionNotice } = flow;
   const numberFormat = new Intl.NumberFormat(formatLocale);
   const configurationLabels = {
-    not_configured: t('products:configuration.notConfigured'),
     draft: t('products:configuration.draft'),
     published: t('products:configuration.published'),
     unavailable: t('products:configuration.unavailable'),
@@ -80,7 +77,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const [setupCopyAvailable, setSetupCopyAvailable] = useState(false);
   const [picker, setPicker] = useState<'unavailable' | 'idle' | 'picking' | 'failed'>('unavailable');
   const activePicker = useRef(false);
-  const [creation, setCreation] = useState<'idle' | 'creating' | 'failed'>('idle');
+  const [creation, setCreation] = useState<'idle' | 'creating' | 'created' | 'failed'>('idle');
   const activeCreation = useRef(false);
   useEffect(() => {
     if (typeof (window as unknown as Bridge).shopify?.resourcePicker === 'function') setPicker('idle');
@@ -171,8 +168,10 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     if (activeCursor) url.searchParams.set('cursor', activeCursor);
     else url.searchParams.delete('cursor');
     history.replaceState({ ...history.state, insigniaProductCursors: pages }, '', url.pathname + url.search + url.hash);
-    const params = new URLSearchParams({ q: query });
-    if (configurationRef.current !== 'all') params.set('configuration', configurationRef.current);
+    const params = new URLSearchParams({
+      q: query,
+      configuration: configurationRef.current === 'all' ? 'configured' : configurationRef.current,
+    });
     const cursor = pages[pages.length - 1];
     if (cursor) params.set('cursor', cursor);
     try {
@@ -204,8 +203,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           : null;
       const restored = isProductCursorStack(stack) && stack.at(-1) === cursor ? stack : null;
       const trail = productCursorTrail(url.searchParams.getAll('trail'), cursor);
-      const pages =
-        cursor && cursor.length <= 512 ? (restored ? restored : trail ? [null, ...trail] : [cursor]) : [null];
+      const pages = isProductCursor(cursor) ? (restored ?? (trail ? [null, ...trail] : [cursor])) : [null];
       void load(query, pages);
     };
     restore();
@@ -216,9 +214,11 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     };
     const show = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      // A page restored by Back still holds the pick that left it.
+      // A page restored by Back still holds the pick or creation that left it.
       activePicker.current = false;
       setPicker((value) => (value === 'picking' ? 'idle' : value));
+      activeCreation.current = false;
+      setCreation((value) => (value === 'creating' ? 'idle' : value));
       restore();
     };
     window.addEventListener('pagehide', clear);
@@ -234,10 +234,7 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
   const hasCursor = cursors[cursors.length - 1] !== null;
   const queryActive = appliedSearch !== '' || configurationFilter !== 'all';
   const hasUnknownPreviousPages = cursors[0] !== null;
-  const visible =
-    page?.products.filter(
-      (product) => configurationFilter === 'all' || configurationState(product) === configurationFilter,
-    ) ?? [];
+  const visible = page?.products ?? [];
   const selected = visible.filter((product) => selectedIds.includes(product.id));
   const allSelected = visible.length > 0 && selected.length === visible.length;
   const someSelected = selected.length > 0 && !allSelected;
@@ -337,29 +334,42 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
     activeCreation.current = true;
     setCreation('creating');
     try {
-      if (await createShopifyProduct()) await load('', [null]);
-      setCreation('idle');
+      const created = await createShopifyProduct();
+      if (created?.number) {
+        location.assign(withEmbeddedContext(productConfigHref(created.number), location.href));
+        return; // Stays busy until the page has left.
+      }
+      setCreation(created ? 'created' : 'idle');
     } catch {
       setCreation('failed');
-    } finally {
-      activeCreation.current = false;
     }
+    activeCreation.current = false;
   }
   const noProducts =
     state.kind === 'ready' && page?.products.length === 0 && !page.nextCursor && !hasCursor && !queryActive;
+  const canConfigure = picker !== 'unavailable' && billing.view?.newActionsAllowed !== false;
+  const configureButton = (
+    <s-button
+      slot="primary-action"
+      variant="primary"
+      loading={picker === 'picking'}
+      disabled={picker === 'picking'}
+      onClick={() => void configureProduct()}
+    >
+      {t('home:products.configure')}
+    </s-button>
+  );
   const canChooseFreeProduct =
     billing.view?.freeProductId !== undefined &&
     selected.length === 1 &&
     ['draft', 'published'].includes(configurationState(selected[0]!)) &&
     productNumber(selected[0]!.id) !== billing.view.freeProductId;
 
-  function copySetupFromProduct() {
-    if (!billing.productionTools || !setupCopyAvailable || !selected.length) return;
-    document.dispatchEvent(
-      new CustomEvent('insignia:copy-product-setup', {
-        detail: { targetIds: selected.map((product) => product.id) },
-      }),
-    );
+  const canCopySetup = setupCopyAvailable && selected.length === 1;
+  function copySetupToProducts() {
+    const product = selected[0];
+    if (!billing.productionTools || !canCopySetup || !product) return;
+    document.dispatchEvent(new CustomEvent('insignia:copy-product-setup', { detail: { productId: product.id } }));
   }
   useEffect(() => {
     const refreshed = (): void => void load(appliedSearch, cursors);
@@ -384,18 +394,21 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
         </span>
       </div>
       <div class="resource-selection-actions resource-selection-desktop">
-        {setupCopyAvailable && billing.productionTools && (
+        {canCopySetup && billing.productionTools && (
           <AdminActionChip
-            accessibilityLabel={t('products:actions.copySetupAccessible')}
-            onClick={copySetupFromProduct}
+            accessibilityLabel={t('editor:placementWorkflowPreview.copySetupToProducts')}
+            onClick={copySetupToProducts}
           >
-            {t('products:actions.copySetup')}
+            {t('editor:placementWorkflowPreview.copySetupToProducts')}
           </AdminActionChip>
         )}
-        {setupCopyAvailable && billing.productionToolsUpgrade && (
+        {canCopySetup && billing.productionToolsUpgrade && (
           <>
-            <AdminActionChip accessibilityLabel={t('products:actions.copySetupAccessibleProOnly')} disabled>
-              {t('products:actions.copySetupProOnly')}
+            <AdminActionChip
+              accessibilityLabel={t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}
+              disabled
+            >
+              {t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}
             </AdminActionChip>
             <s-button href="/admin/settings/billing">{t('products:actions.seePlansInBilling')}</s-button>
           </>
@@ -425,12 +438,14 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
           commandFor="products-mobile-selection-actions"
         />
         <s-menu id="products-mobile-selection-actions" accessibilityLabel={t('products:actions.selectionActions')}>
-          {setupCopyAvailable && billing.productionTools && (
-            <s-button onClick={copySetupFromProduct}>{t('products:actions.copySetupAccessible')}</s-button>
+          {canCopySetup && billing.productionTools && (
+            <s-button onClick={copySetupToProducts}>
+              {t('editor:placementWorkflowPreview.copySetupToProducts')}
+            </s-button>
           )}
-          {setupCopyAvailable && billing.productionToolsUpgrade && (
+          {canCopySetup && billing.productionToolsUpgrade && (
             <>
-              <s-button disabled>{t('products:actions.copySetupAccessibleProOnly')}</s-button>
+              <s-button disabled>{t('editor:placementWorkflowPreview.copySetupToProductsProOnly')}</s-button>
               <s-button href="/admin/settings/billing">{t('products:actions.seePlansInBilling')}</s-button>
             </>
           )}
@@ -460,19 +475,10 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
       <s-button slot="secondary-actions" href="shopify://admin/products" target="_top">
         {t('products:actions.viewInShopify')}
       </s-button>
-      {picker !== 'unavailable' && (!loading || page) && !noProducts && billing.view?.newActionsAllowed !== false && (
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          loading={picker === 'picking'}
-          disabled={picker === 'picking'}
-          onClick={() => void configureProduct()}
-        >
-          {t('home:products.configure')}
-        </s-button>
-      )}
+      {canConfigure && (!loading || page) && !noProducts && configureButton}
       {picker === 'failed' && <s-banner tone="warning">{t('settings:storefrontTest.errors.selectionFailed')}</s-banner>}
       {creation === 'failed' && <s-banner tone="warning">{t('home:products.creationFailed')}</s-banner>}
+      {creation === 'created' && <s-banner tone="success">{t('products:empty.productAdded')}</s-banner>}
       {billing.view?.freeProductDeleted === true && (
         <s-banner tone="info">{t('products:freeProduct.deleted')}</s-banner>
       )}
@@ -526,9 +532,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                   <s-choice value="all" selected={configurationFilter === 'all'}>
                     {t('products:configuration.all')}
                   </s-choice>
-                  {Object.entries(configurationLabels).map(([value, label]) => (
+                  {(['draft', 'published'] as const).map((value) => (
                     <s-choice key={value} value={value} selected={configurationFilter === value}>
-                      {label}
+                      {configurationLabels[value]}
                     </s-choice>
                   ))}
                 </s-choice-list>
@@ -740,14 +746,6 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
             </s-button>
           </s-box>
         )}
-        {state.kind === 'ready' && page && page.products.length > 0 && visible.length === 0 && (
-          <s-empty-state heading={t('products:empty.noneOnPage')}>
-            <s-paragraph slot="subheading">{t('products:empty.changeFilterOrPage')}</s-paragraph>
-            <s-button slot="primary-action" variant="primary" onClick={() => changeConfigurationFilter('all')}>
-              {t('products:actions.clearFilter')}
-            </s-button>
-          </s-empty-state>
-        )}
         {state.kind === 'ready' && page && page.products.length === 0 && page.nextCursor && (
           <s-empty-state heading={t('products:empty.noneOnPage')}>
             <s-paragraph slot="subheading">{t('products:empty.laterPagesMayMatch')}</s-paragraph>
@@ -773,13 +771,9 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
                   : t('products:empty.noProductsYet')
             }
           >
-            {(hasCursor || appliedSearch || !queryActive) && (
+            {(hasCursor || appliedSearch) && (
               <s-paragraph slot="subheading">
-                {hasCursor
-                  ? t('products:empty.returnFirstOrSearch')
-                  : appliedSearch
-                    ? t('products:empty.changeProductSearch')
-                    : t('products:empty.addInShopify')}
+                {hasCursor ? t('products:empty.returnFirstOrSearch') : t('products:empty.changeProductSearch')}
               </s-paragraph>
             )}
             {hasCursor ? (
@@ -795,16 +789,20 @@ function ProductsOverview({ monthlyBilling = false }: { monthlyBilling?: boolean
               <s-button slot="primary-action" variant="primary" disabled={loading} onClick={showAllProducts}>
                 {t('products:actions.showAll')}
               </s-button>
+            ) : canConfigure ? (
+              configureButton
             ) : (
-              <s-button
-                slot="primary-action"
-                variant="primary"
-                loading={creation === 'creating'}
-                disabled={creation === 'creating'}
-                onClick={() => void addProduct()}
-              >
-                {t('home:products.add')}
-              </s-button>
+              picker === 'unavailable' && (
+                <s-button
+                  slot="primary-action"
+                  variant="primary"
+                  loading={creation === 'creating'}
+                  disabled={creation === 'creating'}
+                  onClick={() => void addProduct()}
+                >
+                  {t('home:products.add')}
+                </s-button>
+              )
             )}
           </s-empty-state>
         )}

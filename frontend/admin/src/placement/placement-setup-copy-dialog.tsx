@@ -17,6 +17,8 @@ import {
   validatePlacementProduct,
 } from './placement-workflow-model.mts';
 
+/** `Select shown` stops here, so that the review can read every chosen product in time. */
+const maxSelectShown = 100;
 const reportPrefix = 'insignia-placement-copy-report-v1:';
 
 type CopyStatus = 'copied' | 'failed' | 'blocked' | 'already-configured' | 'unavailable';
@@ -103,10 +105,10 @@ const unavailablePorts: PlacementSetupCopyPorts = {
 
 export interface PlacementSetupCopyDialogProps {
   ports?: PlacementSetupCopyPorts;
-  /** The editor's current valid snapshot. It takes precedence over a saved draft. */
+  /** The editor's current valid snapshot. */
   source?: PlacementProduct;
-  /** When supplied, these overview-selected products are the complete target set. */
-  targetIds?: string[];
+  /** Without `source`: the product whose saved draft is copied. */
+  sourceId?: string;
   onClose(): void;
   onComplete?(report: PlacementSetupCopyReport): void;
 }
@@ -379,8 +381,8 @@ function productEditorHref(productId: string): string {
 
 export default function PlacementSetupCopyDialog({
   ports: providedPorts,
-  source,
-  targetIds,
+  source: currentSource,
+  sourceId,
   onClose,
   onComplete,
 }: PlacementSetupCopyDialogProps) {
@@ -399,9 +401,10 @@ export default function PlacementSetupCopyDialog({
   const [stage, setStage] = useState<'choose' | 'review'>('choose');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [chooserPage, setChooserPage] = useState(0);
-  const [sourceId, setSourceId] = useState(source?.id ?? '');
-  const initializedSource = useRef<string | null>(source?.id ?? null);
-  const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>(() => [...new Set(targetIds ?? [])]);
+  const [savedSource, setSavedSource] = useState<PlacementProduct>();
+  const source = currentSource ?? savedSource;
+  const sourceKind = currentSource ? 'current' : 'saved';
+  const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
   const [selectedViewIds, setSelectedViewIds] = useState<string[]>(() => source?.views.map((view) => view.id) ?? []);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [includeProductPrices, setIncludeProductPrices] = useState(false);
@@ -414,8 +417,6 @@ export default function PlacementSetupCopyDialog({
   const [reportStorageFailed, setReportStorageFailed] = useState(false);
   const [localError, setLocalError] = useState<LocalErrorCode | null>(null);
   const [sourceProof, setSourceProof] = useState<{ data: string; signature: string; failed: boolean } | null>(null);
-  const fixedTargets = targetIds !== undefined;
-  const targetIdsKey = targetIds?.join('\u0000') ?? '';
   const modalId = useRef('');
   if (!modalId.current) modalId.current = `insignia-copy-dialog-${crypto.randomUUID()}`;
   const modal = useRef<HTMLElementTagNameMap['s-modal']>(null);
@@ -468,10 +469,19 @@ export default function PlacementSetupCopyDialog({
     let current = true;
     setLoading(true);
     setLoadError(false);
-    const timeout = setTimeout(() => controller.abort(), 10_000);
+    let timeout = setTimeout(() => controller.abort(), 10_000);
     void ports
       .loadCatalog(controller.signal)
-      .then((products) => {
+      .then(async (products) => {
+        if (!currentSource && sourceId) {
+          // The source has its own limit: a long catalog must not use up its time.
+          clearTimeout(timeout);
+          timeout = setTimeout(() => controller.abort(), 10_000);
+          const [saved] = await ports.hydrate([sourceId], controller.signal);
+          const inspected = saved?.product ? ports.inspect(saved.product) : null;
+          if (!inspected || inspected.readiness === 'unavailable') throw new Error('Source setup unavailable');
+          if (current) setSavedSource(placementProductSchema.parse(inspected.product));
+        }
         if (current) {
           setCatalog(products);
           const scope = ports.scope();
@@ -493,23 +503,10 @@ export default function PlacementSetupCopyDialog({
   }, [loadAttempt]);
 
   useEffect(() => {
-    setSourceId(source?.id ?? '');
-    initializedSource.current = source?.id ?? null;
     setSelectedViewIds(source?.views.map((view) => view.id) ?? []);
     setReport(null);
     setResumedReport(false);
   }, [source?.id]);
-
-  useEffect(() => {
-    if (fixedTargets) {
-      const next = [...new Set(targetIds)];
-      setSelectedTargetIds((current) =>
-        current.length === next.length && current.every((id, index) => id === next[index]) ? current : next,
-      );
-      setReport(null);
-      setResumedReport(false);
-    }
-  }, [fixedTargets, targetIdsKey]);
 
   useEffect(() => {
     if (stage !== 'review' || loading || loadError) return;
@@ -526,23 +523,13 @@ export default function PlacementSetupCopyDialog({
     };
     retireHydration.current = retire;
     void ports
-      .hydrate([...selectedTargetIds, ...(!source && sourceId ? [sourceId] : [])], controller.signal)
+      .hydrate(selectedTargetIds, controller.signal)
       .then((results) => {
         if (!current || controller.signal.aborted) return;
         const products = results.flatMap((result) =>
           result.product ? [placementProductSchema.parse(result.product)] : [],
         );
         setSnapshots(products);
-        if (!source) {
-          const saved = products.find((product) => product.id === sourceId);
-          const inspected = saved ? ports.inspect(saved) : null;
-          if (!inspected || inspected.readiness === 'unavailable' || !isCopyableSource(inspected.product)) {
-            setHydrationError(true);
-          } else if (initializedSource.current !== sourceId) {
-            initializedSource.current = sourceId;
-            setSelectedViewIds(inspected.product.views.map((view) => view.id));
-          }
-        }
       })
       .catch(() => {
         if (current) setHydrationError(true);
@@ -555,16 +542,12 @@ export default function PlacementSetupCopyDialog({
       retire();
       if (retireHydration.current === retire) retireHydration.current = null;
     };
-  }, [stage, loading, loadAttempt, sourceId, selectedTargetIds.join('\u0000')]);
+  }, [stage, loading, loadAttempt, selectedTargetIds.join('\u0000')]);
 
-  const savedSources = catalog.filter((product) => product.configured !== false);
-  const savedSource = snapshots.find((product) => product.id === sourceId);
-  const inspectedSource = savedSource ? ports.inspect(savedSource) : null;
-  const activeSource = source ?? (inspectedSource?.readiness !== 'unavailable' ? inspectedSource?.product : undefined);
-  const sourceValid = !!activeSource && isCopyableSource(activeSource);
+  const sourceValid = !!source && isCopyableSource(source);
   const sourceData = useMemo(
-    () => (sourceValid && activeSource ? JSON.stringify(placementProductSchema.parse(activeSource)) : ''),
-    [activeSource, sourceValid],
+    () => (sourceValid && source ? JSON.stringify(placementProductSchema.parse(source)) : ''),
+    [source, sourceValid],
   );
   const sourceSignature = sourceProof?.data === sourceData ? sourceProof.signature : '';
   const sourceProofFailed = sourceProof?.data === sourceData && sourceProof.failed;
@@ -605,30 +588,28 @@ export default function PlacementSetupCopyDialog({
     const number = productNumber(id);
     return `${title} · ${number ? `#${number}` : id}`;
   }
-  const sourceOptions = savedSources;
   const visibleTargets = useMemo(
     () =>
-      (fixedTargets ? catalog.filter((product) => selectedTargetIds.includes(product.id)) : catalog)
-        .filter((product) => fixedTargets || product.id !== activeSource?.id)
+      catalog
+        .filter((product) => product.id !== source?.id)
         .filter((product) => !selectedOnly || selectedTargetIds.includes(product.id))
         .filter((product) =>
           product.title.toLocaleLowerCase(formatLocale).includes(query.trim().toLocaleLowerCase(formatLocale)),
         ),
-    [activeSource?.id, fixedTargets, formatLocale, query, selectedOnly, selectedTargetIds, catalog],
+    [source?.id, formatLocale, query, selectedOnly, selectedTargetIds, catalog],
   );
-  const visibleSources = sourceOptions.filter((product) =>
-    product.title.toLocaleLowerCase(formatLocale).includes(query.trim().toLocaleLowerCase(formatLocale)),
-  );
-  const chooserItems = source ? visibleTargets : visibleSources;
-  const pageCount = Math.max(1, Math.ceil(chooserItems.length / 25));
+  const pageCount = Math.max(1, Math.ceil(visibleTargets.length / 25));
   const currentPage = Math.min(chooserPage, pageCount - 1);
-  const pageItems = chooserItems.slice(currentPage * 25, (currentPage + 1) * 25);
-  const chosenViews = activeSource?.views.filter((view) => selectedViewIds.includes(view.id)) ?? [];
+  const pageItems = visibleTargets.slice(currentPage * 25, (currentPage + 1) * 25);
+  const selectableShown = pageItems
+    .filter((product) => product.configured === false && !selectedTargetIds.includes(product.id))
+    .slice(0, Math.max(0, maxSelectShown - selectedTargetIds.length));
+  const chosenViews = source?.views.filter((view) => selectedViewIds.includes(view.id)) ?? [];
   const showResultsOnly = report !== null;
   const preflightBlockers: { targetId: string; reason: CopyResultReason }[] = selectedTargetIds.flatMap(
     (id): { targetId: string; reason: CopyResultReason }[] => {
-      if (!activeSource) return [];
-      if (id === activeSource.id) return [{ targetId: id, reason: 'same-product' as const }];
+      if (!source) return [];
+      if (id === source.id) return [{ targetId: id, reason: 'same-product' as const }];
       const target = targetById.get(id);
       if (!target) return [{ targetId: id, reason: 'product-unavailable' as const }];
       const readiness = ports.inspect(target).readiness;
@@ -668,24 +649,6 @@ export default function PlacementSetupCopyDialog({
     );
   }
 
-  function chooseSource(product: PlacementSetupCopyDiscovery) {
-    if (selectedTargetIds.includes(product.id)) return;
-    if (sourceId !== product.id) {
-      initializedSource.current = null;
-      setSelectedViewIds([]);
-      setIncludeProductPrices(false);
-    }
-    setSourceId(product.id);
-    setReport(null);
-    setResumableReport(null);
-    setResumedReport(false);
-    setReportStorageFailed(false);
-    setLocalError(null);
-    setHydrating(true);
-    setSnapshots([]);
-    setStage('review');
-  }
-
   function backToChooser() {
     if (busy) return;
     retireHydration.current?.();
@@ -700,7 +663,7 @@ export default function PlacementSetupCopyDialog({
     const copyViewIds = retry && report ? report.selectedViewIds : selectedViewIds;
     const copyMethods = retry && report ? report.includeMethods : true;
     const copyPrices = retry && report ? report.includeProductPrices : includeProductPrices;
-    if (busy || !activeSource || !sourceValid || !copyViewIds.length) return;
+    if (busy || !source || !sourceValid || !copyViewIds.length) return;
     if (!sourceSignature || (retry && report?.sourceSignature !== sourceSignature)) {
       setLocalError('source-changed');
       return;
@@ -715,7 +678,7 @@ export default function PlacementSetupCopyDialog({
     const targets = targetSelection.map((id) => ({ id, product: currentTargetById.get(id) }));
     const blockers: CopyPreflightBlocker[] = [];
     for (const { id, product } of targets) {
-      if (id === activeSource.id) blockers.push({ id, product, status: 'blocked', reason: 'same-product' });
+      if (id === source.id) blockers.push({ id, product, status: 'blocked', reason: 'same-product' });
       else if (!product) blockers.push({ id, product, status: 'unavailable', reason: 'product-unavailable' });
       else {
         const readiness = ports.inspect(product).readiness;
@@ -727,7 +690,7 @@ export default function PlacementSetupCopyDialog({
     }
     if (blockers.length) {
       const results: PlacementSetupCopyTargetResult[] =
-        retry && report?.sourceId === activeSource.id ? [...report.results] : [];
+        retry && report?.sourceId === source.id ? [...report.results] : [];
       for (const { id, product } of targets) {
         const blocker = blockers.find((item) => item.id === id);
         const result: PlacementSetupCopyTargetResult = blocker
@@ -750,9 +713,9 @@ export default function PlacementSetupCopyDialog({
       const next: PlacementSetupCopyReport = {
         version: 2,
         example,
-        sourceId: activeSource.id,
-        sourceTitle: activeSource.title,
-        sourceKind: source ? 'current' : 'saved',
+        sourceId: source.id,
+        sourceTitle: source.title,
+        sourceKind,
         sourceSignature,
         selectedViewIds: [...copyViewIds],
         includeMethods: copyMethods,
@@ -769,14 +732,14 @@ export default function PlacementSetupCopyDialog({
     setLocalError(null);
     setReportStorageFailed(false);
     const results: PlacementSetupCopyTargetResult[] =
-      retry && report?.sourceId === activeSource.id ? [...report.results] : [];
+      retry && report?.sourceId === source.id ? [...report.results] : [];
     let reportSaveFailed = false;
     const baseReport = (): PlacementSetupCopyReport => ({
       version: 2,
       example,
-      sourceId: activeSource.id,
-      sourceTitle: activeSource.title,
-      sourceKind: source ? 'current' : 'saved',
+      sourceId: source.id,
+      sourceTitle: source.title,
+      sourceKind,
       sourceSignature,
       selectedViewIds: [...copyViewIds],
       includeMethods: copyMethods,
@@ -789,7 +752,7 @@ export default function PlacementSetupCopyDialog({
         const prior = results.findIndex((result) => result.targetId === id);
         let result: PlacementSetupCopyTargetResult;
         try {
-          const copied = copyPlacementSetup(activeSource, product, {
+          const copied = copyPlacementSetup(source, product, {
             selectedViewIds: copyViewIds,
             includeMethods: copyMethods,
             includePrices: copyPrices,
@@ -844,7 +807,7 @@ export default function PlacementSetupCopyDialog({
   }
 
   function retryFailed() {
-    if (!report || report.sourceId !== activeSource?.id || report.sourceSignature !== sourceSignature) return;
+    if (!report || report.sourceId !== source?.id || report.sourceSignature !== sourceSignature) return;
     const ids = report.results.filter((result) => result.status === 'failed').map((result) => result.targetId);
     if (ids.length) void copyTo(ids, true);
   }
@@ -859,9 +822,7 @@ export default function PlacementSetupCopyDialog({
         ? translateUi('editor:placementSetupCopyDialog.headings.someProductsNeedAttention')
         : translateUi('editor:placementSetupCopyDialog.headings.setupCopied')
       : translateUi('editor:placementSetupCopyDialog.headings.copyNeedsAttention')
-    : stage === 'review' || source
-      ? translateUi('editor:placementSetupCopyDialog.headings.copySetupToProducts')
-      : translateUi('editor:placementSetupCopyDialog.headings.chooseSourceSetup');
+    : translateUi('editor:placementSetupCopyDialog.headings.copySetupToProducts');
   const localErrorMessage =
     localError === 'source-changed'
       ? translateUi(
@@ -892,8 +853,6 @@ export default function PlacementSetupCopyDialog({
       <PlacementCopyDestinations
         products={chosenTargets.map((product) => ({ ...product, title: productLabel(product.id, product.title) }))}
         total={selectedTargetIds.length}
-        busy={busy}
-        onChange={!source ? close : undefined}
       />
     );
   }
@@ -971,14 +930,14 @@ export default function PlacementSetupCopyDialog({
       }}
     >
       <div class="placement-setup-copy" aria-busy={loading || hydrating || busy}>
-        {loading || hydrating ? (
+        {loading || hydrating || (!source && !loadError) ? (
           <div class="placement-setup-copy__loading" role="status">
             <s-spinner
               size="base"
               accessibilityLabel={translateUi('editor:placementSetupCopyDialog.loadingProducts')}
             />
           </div>
-        ) : loadError || hydrationError ? (
+        ) : !source || loadError || hydrationError ? (
           <s-banner tone="critical" heading={translateUi('editor:placementSetupCopyDialog.productsCouldNotBeLoaded')}>
             <s-button onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
               {translateUi('editor:placementSetupCopyDialog.tryAgain')}
@@ -994,17 +953,20 @@ export default function PlacementSetupCopyDialog({
           >
             {!showResultsOnly && stage === 'choose' && (
               <div class="placement-setup-copy__chooser">
-                {!source && destinations()}
-                {source && (
-                  <div class="placement-setup-copy__source-context">
-                    {productImage(source)}
-                    <div>
-                      <s-text color="subdued">{translateUi('editor:placementSetupCopyDialog.fromCurrentDraft')}</s-text>
-                      <s-text type="strong">{productLabel(source.id, source.title)}</s-text>
-                    </div>
+                <div class="placement-setup-copy__source-context">
+                  {productImage(source)}
+                  <div>
+                    <s-text color="subdued">
+                      {translateUi(
+                        currentSource
+                          ? 'editor:placementSetupCopyReview.fromCurrentDraft'
+                          : 'editor:placementSetupCopyReview.fromSavedDraft',
+                      )}
+                    </s-text>
+                    <s-text type="strong">{productLabel(source.id, source.title)}</s-text>
                   </div>
-                )}
-                {source && !sourceValid && (
+                </div>
+                {!sourceValid && (
                   <s-banner
                     tone="critical"
                     heading={translateUi(
@@ -1019,29 +981,32 @@ export default function PlacementSetupCopyDialog({
                   </s-banner>
                 )}
                 <s-search-field
-                  label={translateUi(
-                    source
-                      ? 'editor:placementSetupCopyDialog.search.destinationProducts'
-                      : 'editor:placementSetupCopyDialog.search.sourceSetups',
-                  )}
+                  label={translateUi('editor:placementSetupCopyDialog.search.destinationProducts')}
                   labelAccessibilityVisibility="exclusive"
                   name="copyResourceSearch"
-                  placeholder={translateUi(
-                    source
-                      ? 'editor:placementSetupCopyDialog.search.productsPlaceholder'
-                      : 'editor:placementSetupCopyDialog.search.savedSetupsPlaceholder',
-                  )}
+                  placeholder={translateUi('editor:placementSetupCopyDialog.search.productsPlaceholder')}
                   value={query}
                   onInput={(event) => setQuery(event.currentTarget.value)}
                 />
-                {source && (
-                  <div class="placement-setup-copy__picker-toolbar">
-                    <s-text type="strong">
-                      {translateUi('editor:placementSetupCopyDialog.selection.destinationCount', {
-                        count: selectedTargetIds.length,
-                        formattedCount: new Intl.NumberFormat(formatLocale).format(selectedTargetIds.length),
-                      })}
-                    </s-text>
+                <div class="placement-setup-copy__picker-toolbar">
+                  <s-text type="strong">
+                    {translateUi('editor:placementSetupCopyDialog.selection.destinationCount', {
+                      count: selectedTargetIds.length,
+                      formattedCount: new Intl.NumberFormat(formatLocale).format(selectedTargetIds.length),
+                    })}
+                  </s-text>
+                  <div class="placement-setup-copy__picker-actions">
+                    <s-button
+                      variant="tertiary"
+                      disabled={!selectableShown.length}
+                      onClick={() =>
+                        setSelectedTargetIds((current) => [
+                          ...new Set([...current, ...selectableShown.map((product) => product.id)]),
+                        ])
+                      }
+                    >
+                      {translateUi('editor:variantPanel.selectShown')}
+                    </s-button>
                     <s-button
                       variant="tertiary"
                       disabled={!selectedTargetIds.length && !selectedOnly}
@@ -1055,57 +1020,14 @@ export default function PlacementSetupCopyDialog({
                           })}
                     </s-button>
                   </div>
-                )}
-                {!source && (
-                  <div class="placement-setup-copy__picker-toolbar">
-                    <s-text type="strong">
-                      {translateUi('editor:placementSetupCopyDialog.selection.sourceCount', {
-                        count: visibleSources.length,
-                        formattedCount: new Intl.NumberFormat(formatLocale).format(visibleSources.length),
-                      })}
-                    </s-text>
-                  </div>
-                )}
+                </div>
                 {pageItems.length ? (
                   <fieldset
                     class="placement-setup-copy__picker-list"
-                    aria-label={translateUi(
-                      source
-                        ? 'editor:placementSetupCopyDialog.selection.targetProducts'
-                        : 'editor:placementSetupCopyDialog.selection.sourceSetups',
-                    )}
+                    aria-label={translateUi('editor:placementSetupCopyDialog.selection.targetProducts')}
                   >
                     {pageItems.map((product) => {
                       const pickerLabel = productLabel(product.id, product.title);
-                      if (!source)
-                        return (
-                          <s-clickable
-                            key={product.id}
-                            inlineSize="100%"
-                            accessibilityLabel={translateUi('editor:placementSetupCopyDialog.selection.useSetupFrom', {
-                              productName: pickerLabel,
-                            })}
-                            disabled={selectedTargetIds.includes(product.id) || product.configured === false}
-                            onClick={() => chooseSource(product)}
-                          >
-                            <div class="placement-setup-copy__resource-row placement-setup-copy__source-row">
-                              {productImage(product)}
-                              <div class="placement-setup-copy__resource-copy">
-                                <s-text type="strong">{pickerLabel}</s-text>
-                                <s-text color="subdued">
-                                  {selectedTargetIds.includes(product.id)
-                                    ? translateUi('editor:placementSetupCopyDialog.selection.selectedAsDestination')
-                                    : translateUi(
-                                        product.configured === true
-                                          ? 'editor:placementSetupCopyDialog.status.setupExists'
-                                          : 'editor:placementSetupCopyDialog.status.couldNotVerify',
-                                      )}
-                                </s-text>
-                              </div>
-                              <s-icon type="chevron-right" />
-                            </div>
-                          </s-clickable>
-                        );
                       const selected = selectedTargetIds.includes(product.id);
                       const readiness =
                         product.configured === false
@@ -1160,21 +1082,17 @@ export default function PlacementSetupCopyDialog({
                     heading={
                       query
                         ? translateUi('editor:placementSetupCopyDialog.empty.noMatchesFound')
-                        : source
-                          ? selectedOnly
-                            ? translateUi('editor:placementSetupCopyDialog.empty.noProductsSelected')
-                            : translateUi('editor:placementSetupCopyDialog.empty.noOtherProducts')
-                          : translateUi('editor:placementSetupCopyDialog.empty.noSetupsToCopy')
+                        : selectedOnly
+                          ? translateUi('editor:placementSetupCopyDialog.empty.noProductsSelected')
+                          : translateUi('editor:placementSetupCopyDialog.empty.noOtherProducts')
                     }
                   >
                     <s-paragraph>
                       {query
                         ? translateUi('editor:placementSetupCopyDialog.empty.tryAnotherSearch')
-                        : source
-                          ? selectedOnly
-                            ? translateUi('editor:placementSetupCopyDialog.empty.showAllProducts')
-                            : translateUi('editor:placementSetupCopyDialog.empty.addProductFirst')
-                          : translateUi('editor:placementSetupCopyDialog.empty.saveSetupFirst')}
+                        : selectedOnly
+                          ? translateUi('editor:placementSetupCopyDialog.empty.showAllProducts')
+                          : translateUi('editor:placementSetupCopyDialog.empty.addProductFirst')}
                     </s-paragraph>
                   </s-empty-state>
                 )}
@@ -1190,9 +1108,9 @@ export default function PlacementSetupCopyDialog({
                       {translateUi('editor:placementSetupCopyDialog.counts.pagination', {
                         start: new Intl.NumberFormat(formatLocale).format(currentPage * 25 + 1),
                         end: new Intl.NumberFormat(formatLocale).format(
-                          Math.min((currentPage + 1) * 25, chooserItems.length),
+                          Math.min((currentPage + 1) * 25, visibleTargets.length),
                         ),
-                        total: new Intl.NumberFormat(formatLocale).format(chooserItems.length),
+                        total: new Intl.NumberFormat(formatLocale).format(visibleTargets.length),
                       })}
                     </s-text>
                     <s-button
@@ -1203,11 +1121,9 @@ export default function PlacementSetupCopyDialog({
                     />
                   </div>
                 )}
-                {source && (
-                  <s-text color="subdued">
-                    {translateUi('editor:placementSetupCopyDialog.existingSetupsAreProtected')}
-                  </s-text>
-                )}
+                <s-text color="subdued">
+                  {translateUi('editor:placementSetupCopyDialog.existingSetupsAreProtected')}
+                </s-text>
                 {!report && resumableReport && (
                   <s-button
                     variant="tertiary"
@@ -1219,10 +1135,6 @@ export default function PlacementSetupCopyDialog({
                       setReport(resumableReport);
                       setResumedReport(true);
                       setIncludeProductPrices(resumableReport.includeProductPrices);
-                      if (!source) {
-                        setSourceId(resumableReport.sourceId);
-                        setSelectedViewIds(resumableReport.selectedViewIds);
-                      }
                     }}
                   >
                     {translateUi('editor:placementSetupCopyDialog.previousCopyResults')}
@@ -1230,7 +1142,7 @@ export default function PlacementSetupCopyDialog({
                 )}
               </div>
             )}
-            {!showResultsOnly && stage === 'review' && activeSource && (
+            {!showResultsOnly && stage === 'review' && (
               <div class="placement-setup-copy__review">
                 {blockers()}
                 {selectedTargetIds.length === 0 && (
@@ -1246,9 +1158,9 @@ export default function PlacementSetupCopyDialog({
                   </s-banner>
                 )}
                 <PlacementSetupCopyReview
-                  source={activeSource}
-                  sourceLabel={productLabel(activeSource.id, activeSource.title)}
-                  sourceKind={source ? 'current' : 'saved'}
+                  source={source}
+                  sourceLabel={productLabel(source.id, source.title)}
+                  sourceKind={sourceKind}
                   selectedViewIds={selectedViewIds}
                   includeProductPrices={includeProductPrices}
                   busy={busy}
@@ -1338,7 +1250,7 @@ export default function PlacementSetupCopyDialog({
                     <s-button
                       disabled={
                         busy ||
-                        report.sourceId !== activeSource?.id ||
+                        report.sourceId !== source?.id ||
                         !sourceSignature ||
                         report.sourceSignature !== sourceSignature
                       }
@@ -1374,39 +1286,37 @@ export default function PlacementSetupCopyDialog({
           </section>
         )}
       </div>
-      {(showResultsOnly || source || stage === 'review') && (
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          disabled={
-            busy ||
-            (!showResultsOnly &&
-              (hydrating ||
-                loading ||
-                !!loadError ||
-                hydrationError ||
-                (stage === 'review' ? !canCopy : !sourceValid || !selectedTargetIds.length)))
-          }
-          loading={busy}
-          onClick={() => {
-            if (showResultsOnly) close();
-            else if (stage === 'choose') {
-              setHydrating(true);
-              setSnapshots([]);
-              setStage('review');
-            } else void copyTo(selectedTargetIds);
-          }}
-        >
-          {showResultsOnly
-            ? translateUi('common:actions.close')
-            : stage === 'choose'
-              ? translateUi('editor:placementWorkflowPreview.publicationActions.reviewSetup')
-              : translateUi('editor:placementSetupCopyDialog.actions.copyTo', {
-                  count: selectedTargetIds.length,
-                  formattedCount: new Intl.NumberFormat(formatLocale).format(selectedTargetIds.length),
-                })}
-        </s-button>
-      )}
+      <s-button
+        slot="primary-action"
+        variant="primary"
+        disabled={
+          busy ||
+          (!showResultsOnly &&
+            (hydrating ||
+              loading ||
+              !!loadError ||
+              hydrationError ||
+              (stage === 'review' ? !canCopy : !sourceValid || !selectedTargetIds.length)))
+        }
+        loading={busy}
+        onClick={() => {
+          if (showResultsOnly) close();
+          else if (stage === 'choose') {
+            setHydrating(true);
+            setSnapshots([]);
+            setStage('review');
+          } else void copyTo(selectedTargetIds);
+        }}
+      >
+        {showResultsOnly
+          ? translateUi('common:actions.close')
+          : stage === 'choose'
+            ? translateUi('editor:placementWorkflowPreview.publicationActions.reviewSetup')
+            : translateUi('editor:placementSetupCopyDialog.actions.copyTo', {
+                count: selectedTargetIds.length,
+                formattedCount: new Intl.NumberFormat(formatLocale).format(selectedTargetIds.length),
+              })}
+      </s-button>
       {!showResultsOnly && (
         <s-button slot="secondary-actions" disabled={busy} onClick={stage === 'review' ? backToChooser : close}>
           {stage === 'review'

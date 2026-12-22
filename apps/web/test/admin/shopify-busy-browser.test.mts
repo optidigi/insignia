@@ -21,7 +21,7 @@ async function openHome(page: Page, base: string) {
 
 test('Home says Shopify is busy when its products and orders reads were throttled', { timeout: 30000 }, async (t) => {
   const f = await fixture(t);
-  await f.page.route('**/api/admin/products', busy);
+  await f.page.route('**/api/admin/products?*', busy);
   await f.page.route('**/api/purchases/v1?*', busy);
   await openHome(f.page, f.base);
   await f.page.getByText('Products couldn’t be loaded', { exact: true }).waitFor();
@@ -34,7 +34,7 @@ test('Home says Shopify is busy when its products and orders reads were throttle
 
 test('Home keeps its general failure wording for an unavailable service', { timeout: 30000 }, async (t) => {
   const f = await fixture(t);
-  await f.page.route('**/api/admin/products', unavailable);
+  await f.page.route('**/api/admin/products?*', unavailable);
   await f.page.route('**/api/purchases/v1?*', unavailable);
   await openHome(f.page, f.base);
   await f.page.getByText('Try again, or open products to continue.', { exact: true }).waitFor();

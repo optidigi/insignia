@@ -34,7 +34,12 @@ import {
   createConfigRepositoryInternal,
   type RevisionRecord,
 } from './repositories/config.js';
-import { type ConfigSummaryRecord, hasPublishedConfig, readConfigSummaries } from './repositories/config-summary.js';
+import {
+  type ConfigSummaryRecord,
+  hasPublishedConfig,
+  listConfiguredProducts,
+  readConfigSummaries,
+} from './repositories/config-summary.js';
 import { createCustomerArtworkRepository } from './repositories/customer-artwork.js';
 import { type CustomerPrivacyRepository, createCustomerPrivacyRepository } from './repositories/customer-privacy.js';
 import { PgOutboxRepository } from './repositories/delivery/pg-outbox-repository.js';
@@ -221,6 +226,11 @@ export interface DurableCore {
       lock?: boolean,
     ): Promise<ConfigRecord[]>;
     summaries(shopId: string, productIds: readonly string[]): Promise<ConfigSummaryRecord[]>;
+    /** Product numbers of the shop's setups, newest setup first, after the given product number. */
+    listProducts(
+      shopId: string,
+      input: { state?: 'draft' | 'published'; after: string | null; limit: number },
+    ): Promise<string[]>;
     hasPublished(shopId: string): Promise<boolean>;
     /** #945, database-only: the shop's setup for this product number is marked as deleted in Shopify. */
     isShopifyDeleted(shopId: string, productNumber: string): Promise<boolean>;
@@ -769,6 +779,7 @@ export function createDurableCore(pool: Pool, options: { credentialKeys?: Creden
       listSelectedForMethod: (tx, shopId, methodId, lock = false) =>
         createConfigRepositoryInternal(resolve(tx)).listSelectedForMethod(shopId, methodId, lock),
       summaries: (shopId, productIds) => readConfigSummaries(database, shopId, productIds),
+      listProducts: (shopId, input) => listConfiguredProducts(database, shopId, input),
       hasPublished: (shopId) => hasPublishedConfig(database, shopId),
       isShopifyDeleted: (shopId, productNumber) => isShopifyProductDeleted(database, shopId, productNumber),
       markShopifyDeleted: async (handle, shopId, productNumber) =>
