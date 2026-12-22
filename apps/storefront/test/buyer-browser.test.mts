@@ -2825,7 +2825,20 @@ async function withContextRepair(
         variant_id: 222,
         quantity: 1,
         properties: { _insignia_line_v3: v3Carrier('222') },
-        ...(context === 'no-live-setup' ? { product_title: 'Team shirt', original_price: 1000 } : {}),
+        ...(context === 'no-live-setup'
+          ? {
+              product_title: 'Team shirt',
+              original_price: 1000,
+              // Signed for Germany (Market 42) and still valid.
+              properties: {
+                _insignia_line_v3: required(
+                  lineCarriers([{ variantId: '222', unitMinor: '1000' }], {
+                    validThroughDay: Math.floor(Date.now() / 86400000) + 2,
+                  }).carriers[0],
+                ),
+              },
+            }
+          : {}),
       },
     ];
     let updates = 0;
@@ -2989,6 +3002,36 @@ for (const again of ['Retry', 'closing and opening it again'])
       assert.equal(updates(), 0);
     });
   });
+
+// The buyer may have changed country in another tab: only a page that still shows the store's country knows what checkout does.
+test('cart repair of a product without a live setup speaks of checkout only from a page of the current country', async () => {
+  await withContextRepair('no-live-setup', async ({ page, ui, trigger }) => {
+    const notNow = ui.getByText(/^This product can't be customized right now\./);
+    const remove = ui.getByRole('button', { name: 'Review removing all customized items', exact: true });
+    await notNow.waitFor(firstLoad);
+    for (const { shown, store, checkOut, removalLeads } of [
+      { shown: 'DE', store: 'DE', checkOut: true, removalLeads: false },
+      { shown: 'DE', store: 'NL', checkOut: false, removalLeads: false },
+      { shown: 'NL', store: 'DE', checkOut: false, removalLeads: false },
+      { shown: 'NL', store: 'NL', checkOut: false, removalLeads: true },
+    ]) {
+      const name = `page ${shown}, store ${store}`;
+      await ui.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.locator('dialog[open]').waitFor({ state: 'detached' });
+      await page.route('**/cart', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<insignia-cart-repair country="${store}" market-id="42"></insignia-cart-repair>`,
+        }),
+      );
+      await page.locator('insignia-buyer').evaluate((buyer, country) => buyer.setAttribute('country', country), shown);
+      await trigger.click();
+      await notNow.waitFor();
+      assert.equal((await notNow.innerText()).includes('You can still check out'), checkOut, name);
+      assert.equal((await remove.getAttribute('class')) === 'primary-button', removalLeads, name);
+    }
+  });
+});
 
 // D1 (25 Nov 2026): an NL-signed line reviewed from Canada was removed, but the cart page kept showing it.
 test('confirmed removal in an unsupported country or Market opens the native cart exactly once', async () => {

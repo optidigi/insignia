@@ -609,8 +609,7 @@ export class InsigniaBuyer extends HTMLElement {
         // The answer for a product without live customization: taken off, or being published again (#1222).
         refusal: notNow ? 'not-customizable-now' : refusal,
         cartReview: { cartReviewReason, signedLine },
-        country: this.getAttribute('country') ?? undefined,
-        marketId: this.getAttribute('market-id') ?? undefined,
+        page: this,
         modal: pending,
         locale: this.getAttribute('language') || document.documentElement.lang || 'en',
         cartRoot,

@@ -15,8 +15,8 @@ import type { CheckoutOutlook } from './repair-state.ts';
 export async function mountUnavailableDesigner(input: {
   refusal?: DesignerRefusal | 'not-customizable-now';
   cartReview: CartReview;
-  country?: string;
-  marketId?: string;
+  /** The element that carries this page's country and Market. */
+  page: Element;
   modal?: ReturnType<typeof createDesignerModal>;
   title?: string;
   locale: string;
@@ -38,8 +38,17 @@ export async function mountUnavailableDesigner(input: {
     checkout = checkoutOutlook(
       input.cartReview,
       customized.map(({ key, properties }) => ({ properties, original_price: shown.get(key)?.unitPrice })),
-      { currency, country: input.country, marketId: input.marketId },
+      {
+        currency,
+        country: input.page.getAttribute('country') ?? undefined,
+        marketId: input.page.getAttribute('market-id') ?? undefined,
+      },
     );
+    // The buyer may have changed country in another tab: an outdated page can't say what checkout does.
+    if (input.refusal === 'not-customizable-now' && checkout !== 'unknown') {
+      const { pageIsCurrent } = await import('../cart-move');
+      if (!(await pageIsCurrent(input.cartRoot, input.page))) checkout = 'unknown';
+    }
   } catch {
     /* Unobserved contents cannot offer removal. */
   }
