@@ -33,7 +33,8 @@
     "noOrdersOnPage": "Nessun ordine trovato in questa pagina",
     "tryAnotherDateRange": "Prova un altro intervallo di date o cancella i filtri.",
     "changeSearchFilterPage": "Modifica la ricerca o il filtro oppure controlla un'altra pagina.",
-    "changeSearchOrClearFilters": "Modifica la ricerca o cancella i filtri."
+    "changeSearchOrClearFilters": "Modifica la ricerca o cancella i filtri.",
+    "stillLooking": "La ricerca degli ordini recenti è ancora in corso. Potrebbe richiedere alcuni minuti."
   },
   "search": {
     "label": "Cerca ordini",
@@ -301,7 +302,8 @@
       "lockHeading": "Bloccare la grafica per la produzione?",
       "lockBody": "La grafica attuale verrà fissata. Non sarà più possibile sostituirla.",
       "locked": "Grafica bloccata.",
-      "requested": "Verifica richiesta. Aggiorna dopo l’elaborazione per vedere i dati Shopify verificati.",
+      "requested": "Verifica degli aggiornamenti di questo ordine in Shopify in corso. Di solito richiede meno di un minuto. Poi la pagina si aggiorna da sola.",
+      "refreshed": "Questa pagina è stata aggiornata con i dati che Insignia ha ora per questo ordine. Una modifica fatta in Shopify può richiedere alcuni minuti per comparire; verifica di nuovo se manca ancora.",
       "changed": "La grafica è cambiata. Aggiorna l’ordine prima di continuare.",
       "failed": "Non è stato possibile confermare l’azione. Aggiorna l’ordine prima di continuare."
     }

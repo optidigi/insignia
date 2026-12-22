@@ -8,6 +8,7 @@ type OrdersPage = {
   items: PurchaseView[];
   nextCursor: string | null;
   timeZone?: string;
+  lookingForOrders?: true;
   cursors: (string | undefined)[];
 };
 export type ServerQuery = OrderDateRange & { sort: OrderSort };

@@ -88,6 +88,11 @@ test('Home asks for no artwork for an order that was never matched to its design
   const status = (item: object) => homeOrdersFromResponse({ ...list, items: [item] }).items[0]?.status;
   assert.equal(status(unmatched), 'expired');
   assert.equal(status({ ...unmatched, beingMatched: true }), 'checking');
+  const review = (item: object) => homeOrdersFromResponse({ ...list, items: [item] }).items[0]?.needsReview;
+  const refused = { ...unmatched, exceptions: ['CHECKOUT_ENFORCEMENT_UNVERIFIED'] };
+  assert.equal(review(refused), true);
+  assert.equal(review({ ...refused, beingMatched: true }), undefined);
+  assert.equal(review({ ...unmatched, exceptions: [] }), undefined);
 });
 
 test('Home names an order by the title its product was published with when the list has no line titles', async () => {

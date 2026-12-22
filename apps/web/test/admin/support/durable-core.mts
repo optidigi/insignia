@@ -108,6 +108,8 @@ export function fixtureCore(overrides: Overrides = {}): DurableCore {
       missingOrderNames: unexpected,
       statistics: unexpected,
       requestReconciliation: unexpected,
+      reconciliationPending: unexpected,
+      firstOrderReadPending: async () => false,
       reconcile: unexpected,
       getPurchaseReconciliationHint: unexpected,
       selectPurchaseRecoveryHints: unexpected,

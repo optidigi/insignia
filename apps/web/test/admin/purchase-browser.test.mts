@@ -1217,27 +1217,84 @@ test('a fully refunded design without artwork asks for none, and a folded produc
   assert.equal(await page.locator('.purchase-placement s-badge').count(), 0);
 });
 
-test('merchant requests independent reconciliation without claiming current facts changed', {
-  timeout: 20000,
+test('a requested update check says what happens and then what the page shows, never that it succeeded', {
+  timeout: 60000,
 }, async (t) => {
   const { page, base } = await fixture(t);
   const current = view();
   let requests = 0;
   await page.route(`**/api/purchases/v1/${id}`, (r) => r.fulfill({ json: current }));
+  let pending = true;
+  let asked = 0;
   await page.route(`**/api/purchases/v1/${id}/reconcile`, (r) => {
+    if (r.request().method() === 'GET') {
+      asked++;
+      return r.fulfill({ json: { pending } });
+    }
     requests++;
     assert.deepEqual(r.request().postDataJSON(), {});
     return r.fulfill({ status: 202, json: current });
   });
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByText('USD 90,071,992,547,409.93', { exact: true }).waitFor();
+  const refreshed = page.getByText(
+    'This page was refreshed with what Insignia has for this order now. A change made in Shopify can take a few minutes to appear, so check again if it is missing.',
+    { exact: true },
+  );
+  const noSuccessClaim = async () =>
+    assert.doesNotMatch(
+      await page.locator('s-page').innerText(),
+      /check (is )?(finished|done|complete)|latest details/i,
+    );
+  // A failed read ends the wait as well: nothing new was read.
+  pending = false;
+  await orderAction(page, 'Check order updates in Shopify');
+  await refreshed.waitFor({ timeout: 15000 });
+  await noSuccessClaim();
+  assert.equal(await orderBadges(page).filter({ hasText: 'Canceled' }).count(), 0);
+  pending = true;
   await orderAction(page, 'Check order updates in Shopify');
   await page
-    .getByText('Update check requested. Refresh after processing to see verified Shopify facts.', { exact: true })
+    .getByText(
+      'Checking Shopify for updates to this order. This usually takes less than a minute, and the page then updates by itself.',
+      { exact: true },
+    )
     .waitFor();
-  assert.equal(requests, 1);
-  assert.equal(await page.getByText('USD 90,071,992,547,409.93', { exact: true }).count(), 1);
-  assert.equal(await page.getByText('Shopify facts reconciled.', { exact: true }).count(), 0);
+  assert.equal(requests, 2);
+  assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
+  await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/reconcile'), {
+    timeout: 10000,
+  });
+  assert.equal(await orderBadges(page).filter({ hasText: 'Canceled' }).count(), 0);
+  current.cancelledAt = '2026-10-13T00:00:00.000Z';
+  // A hidden tab does not ask; it asks at once when it is shown again.
+  const hide = (hidden: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await hide(true);
+  await page.waitForTimeout(500);
+  const before = asked;
+  await page.waitForTimeout(6000);
+  assert.equal(asked, before);
+  const region = await page.locator('s-banner [role="status"]').filter({ hasText: 'Checking Shopify' }).elementHandle();
+  pending = false;
+  await hide(false);
+  await refreshed.waitFor({ timeout: 10000 });
+  await noSuccessClaim();
+  await orderBadges(page).filter({ hasText: 'Canceled' }).waitFor();
+  assert.equal(await region?.evaluate((node) => node.isConnected), true, 'the live region stays mounted');
+  assert.equal(requests, 2);
+  // A check that stays pending ends the wait at the time limit, with the same text.
+  pending = true;
+  await orderAction(page, 'Check order updates in Shopify');
+  await page.getByText('Checking Shopify for updates to this order.').waitFor();
+  await page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 200_000;
+  });
+  await refreshed.waitFor({ timeout: 15000 });
 });
 
 function historicalView() {
@@ -1938,6 +1995,7 @@ test('Orders, Home and the artwork download say what is known of an order that w
   await recent.waitFor();
   assert.equal((await recent.innerText()).trim(), 'Oct 12, 2026');
   await badge('Artwork unavailable').waitFor();
+  await badge('Needs review').waitFor();
 
   // The order page read the order before the refusal; the download reads it again.
   await page.goto(`${base}/admin/orders/${id}`);
@@ -1953,6 +2011,49 @@ test('Orders, Home and the artwork download say what is known of an order that w
     .getByText('Insignia couldn’t match this order to its design. Check the order in Shopify.', { exact: true })
     .waitFor();
   assert.equal(await dialog.getByText('Design details are no longer retained.').count(), 0);
+});
+
+test('the whole "Needs review" badge is readable in the orders list in every language', {
+  timeout: 60000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const order: PurchaseView = { ...view(), orderName: '#1002', isTest: true, exceptions: ['REVIEW'] };
+  await page.route('**/api/purchases/v1?*', (route) =>
+    route.fulfill({ json: { version: 'm8-purchase-list-v1', items: [order], nextCursor: null, timeZone: 'UTC' } }),
+  );
+  for (const locale of ['en', 'nl', 'de', 'fr', 'es', 'it'])
+    for (const width of [390, 700, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${base}/admin/orders?locale=${locale}`);
+      const badge = page.locator('s-badge[data-order-review]');
+      await badge.waitFor();
+      const cut = await badge.evaluate((element) => {
+        const parts = [...(element.shadowRoot?.querySelectorAll<HTMLElement>('*') ?? [])];
+        return parts.length === 0 || parts.some((part) => part.scrollWidth > part.clientWidth && part.clientWidth > 0);
+      });
+      assert.equal(cut, false, `${locale} at ${width}: ${await badge.innerText()}`);
+    }
+});
+
+test('Orders and Home say that recent orders are still looked for after an installation', {
+  timeout: 30000,
+}, async (t) => {
+  const { page, base } = await fixture(t);
+  const text = page.getByText('Still looking for recent orders. This can take a few minutes.', { exact: true });
+  const list = { version: 'm8-purchase-list-v1', items: [] as PurchaseView[], nextCursor: null, timeZone: 'UTC' };
+  let body: object = { ...list, lookingForOrders: true };
+  await page.route('**/api/purchases/v1?*', (route) => route.fulfill({ json: body }));
+  await page.goto(`${base}/admin/orders`);
+  await text.waitFor();
+  body = { ...list, items: [view()], lookingForOrders: true };
+  await page.reload();
+  await text.waitFor();
+  await page.goto(`${base}/admin`);
+  await text.waitFor();
+  body = { ...list, items: [view()] };
+  await page.reload();
+  await page.locator('li .merchant-home__order-meta').waitFor();
+  assert.equal(await text.count(), 0);
 });
 
 test('an order that the next read can still match says that it is being checked, not that its artwork is gone', {

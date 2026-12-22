@@ -33,7 +33,8 @@
     "noOrdersOnPage": "No se encontraron pedidos en esta página",
     "tryAnotherDateRange": "Prueba con otro intervalo de fechas o borra los filtros.",
     "changeSearchFilterPage": "Cambia la búsqueda o el filtro, o consulta otra página.",
-    "changeSearchOrClearFilters": "Cambia la búsqueda o borra los filtros."
+    "changeSearchOrClearFilters": "Cambia la búsqueda o borra los filtros.",
+    "stillLooking": "Aún se están buscando pedidos recientes. Puede tardar unos minutos."
   },
   "search": {
     "label": "Buscar pedidos",
@@ -301,7 +302,8 @@
       "lockHeading": "¿Bloquear el diseño para producción?",
       "lockBody": "Esto fija el diseño actual. Después no será posible sustituirlo.",
       "locked": "Diseño bloqueado.",
-      "requested": "Comprobación solicitada. Actualiza después del proceso para ver los datos verificados de Shopify.",
+      "requested": "Se están buscando cambios de este pedido en Shopify. Suele tardar menos de un minuto. Después, la página se actualiza sola.",
+      "refreshed": "Esta página se ha actualizado con los datos que Insignia tiene ahora de este pedido. Un cambio hecho en Shopify puede tardar unos minutos en aparecer; vuelve a comprobarlo si aún falta.",
       "changed": "El diseño ha cambiado. Actualiza el pedido antes de continuar.",
       "failed": "No se pudo confirmar la acción. Actualiza el pedido antes de continuar."
     }

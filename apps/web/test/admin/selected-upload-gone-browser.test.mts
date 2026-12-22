@@ -74,7 +74,13 @@ test('a setup whose uploaded photos are gone opens, says which are missing and t
     const dialog = f.page.locator(`s-modal[heading="${heading}"]`);
     await dialog.getByRole('radio').first().click();
     assert.equal(await dialog.getByRole('radio').count(), 1, 'a gone photo cannot be chosen again');
-    await dialog.locator('s-button[slot="primary-action"]').evaluate((button: HTMLElement) => button.click());
+    // Disabled until the chosen photo has loaded; a scripted click on it does nothing then.
+    await dialog
+      .locator('s-button[slot="primary-action"]')
+      .evaluate(async (button: HTMLElementTagNameMap['s-button']) => {
+        while (button.disabled) await new Promise(requestAnimationFrame);
+        button.click();
+      });
     await dialog.waitFor({ state: 'hidden' });
   };
   await said('The photo you uploaded for Front is no longer available. Choose another photo.');

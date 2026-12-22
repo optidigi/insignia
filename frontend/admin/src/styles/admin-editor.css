@@ -599,6 +599,10 @@ s-drop-zone:not(:defined) {
 [data-resource-table]:has(.order-record-name) {
   --resource-table-primary-width: 140px;
 }
+/* Room for the whole "Needs review" badge in every language, also in Shopify's wider admin font. */
+[data-resource-table]:has([data-order-review]) {
+  --resource-table-primary-width: 188px;
+}
 .resource-table-scroll {
   /* Visually hidden text (the column names kept for screen readers while rows are selected) is absolutely
      positioned; as its containing block, the scroll box clips it instead of widening a phone page (T4-6). */

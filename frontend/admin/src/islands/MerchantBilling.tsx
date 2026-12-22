@@ -3,15 +3,12 @@ import { BillingContentSkeleton } from '../components/AdminPageSkeleton';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request.js';
-import { billingMoney, isFreeAmount } from '../shared/billing-display';
+import { billingDate, billingMoney, isFreeAmount } from '../shared/billing-display';
 import { billingStatus, cancellationNotice } from '../shared/billing-status';
 import type { BillingView } from '../shared/billing-view.js';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import '../styles/merchant-billing.css';
 
-function date(value: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value));
-}
 function MerchantBilling() {
   const { t: translateUi, formatLocale } = useAdminLocale();
   const [read, dispatch] = useReducer(remoteReadReducer<BillingView>, undefined, initialRemoteReadState<BillingView>);
@@ -61,7 +58,7 @@ function MerchantBilling() {
         ? translateUi('settings:merchantBilling.subscriptionActive')
         : status?.kind === 'ending'
           ? status.endsAt
-            ? translateUi('settings:merchantBilling.activeUntil', { date: date(status.endsAt, formatLocale) })
+            ? translateUi('settings:merchantBilling.activeUntil', { date: billingDate(status.endsAt, formatLocale) })
             : translateUi('settings:merchantBilling.cancellationScheduled')
           : status?.kind === 'inactive'
             ? translateUi('settings:merchantBilling.noActiveSubscription')
@@ -187,7 +184,7 @@ function MerchantBilling() {
                         <s-text color="subdued">{translateUi('settings:merchantBilling.trialEnds')}</s-text>
                       </dt>
                       <dd>
-                        <s-text data-date-time={view.trialEndsAt}>{date(view.trialEndsAt, formatLocale)}</s-text>
+                        <s-text data-date-time={view.trialEndsAt}>{billingDate(view.trialEndsAt, formatLocale)}</s-text>
                       </dd>
                     </div>
                   )}
@@ -198,13 +195,13 @@ function MerchantBilling() {
                       </dt>
                       <dd>
                         <s-text data-date-time={billingCycle.startTime}>
-                          {date(billingCycle.startTime, formatLocale)}
+                          {billingDate(billingCycle.startTime, formatLocale)}
                         </s-text>
                         <span class="billing-date-separator">
                           <s-text color="subdued">–</s-text>
                         </span>
                         <s-text data-date-time={billingCycle.endTime}>
-                          {date(billingCycle.endTime, formatLocale)}
+                          {billingDate(billingCycle.endTime, formatLocale)}
                         </s-text>
                       </dd>
                     </div>
@@ -218,11 +215,11 @@ function MerchantBilling() {
                   <s-paragraph data-billing-cancellation>
                     {cancellation.kind === 'wont-renew'
                       ? translateUi('settings:merchantBilling.wontRenew', {
-                          date: date(cancellation.endsAt, formatLocale),
+                          date: billingDate(cancellation.endsAt, formatLocale),
                         })
                       : cancellation.kind === 'access-until'
                         ? translateUi('settings:merchantBilling.accessUntil', {
-                            date: date(cancellation.endsAt, formatLocale),
+                            date: billingDate(cancellation.endsAt, formatLocale),
                           })
                         : translateUi(
                             'settings:merchantBilling.currentAccessLastsUntilShopifySCurrentTrialOrBillingPeriodEnds',

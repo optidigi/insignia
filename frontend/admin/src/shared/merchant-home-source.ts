@@ -1,5 +1,6 @@
 import { PurchaseStatisticsSchema } from '@insignia/contracts';
 import { z } from 'zod';
+import { needsReview } from './artwork-status.ts';
 import {
   type HomeGuidance,
   type HomeGuidanceStepId,
@@ -73,6 +74,7 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
     tasks: [],
     timeZone,
     hasMore: page.nextCursor !== null || page.items.length > 5,
+    ...(page.lookingForOrders && { lookingForOrders: true }),
     items: page.items.slice(0, 5).map((order) => {
       const groups = order.groups.filter((group) => !nothingToMake(group.variants));
       const expired =
@@ -118,6 +120,7 @@ export function homeOrdersFromResponse(input: unknown, now = Date.now()): Extrac
                       : ('artwork-needed' as const),
               }),
         ...(order.isTest === true ? { test: true } : {}),
+        ...(needsReview(order) ? { needsReview: true as const } : {}),
       };
     }),
   };

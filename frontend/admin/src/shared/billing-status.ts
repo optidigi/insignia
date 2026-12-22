@@ -33,6 +33,15 @@ export function billingStatus(
 export type CancellationNotice =
   { kind: 'wont-renew'; endsAt: string } | { kind: 'access-until'; endsAt: string } | { kind: 'general' };
 
+/**
+ * When the current plan ends without a next one: Home then asks to choose a plan. Null while the plan continues, is
+ * not verified, or a plan change is pending, because the merchant already chose then.
+ */
+export function planEnding(view: Parameters<typeof billingStatus>[0] & Pick<BillingView, 'pendingChange'>) {
+  const status = billingStatus(view);
+  return status.kind === 'ending' && !view.pendingChange ? { endsAt: status.endsAt } : null;
+}
+
 export function cancellationNotice(status: BillingStatus, pendingChange: boolean): CancellationNotice | null {
   if (status.kind !== 'ending') return null;
   if (!status.endsAt) return { kind: 'general' };

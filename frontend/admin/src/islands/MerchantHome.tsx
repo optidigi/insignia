@@ -8,6 +8,7 @@ import HomeGettingStarted from '../components/HomeGettingStarted.js';
 import HomeSkeleton from '../components/HomePanelSkeleton.js';
 import { useAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready.js';
+import { billingDate } from '../shared/billing-display.js';
 import { safePluralCount } from '../shared/home-activity-period.js';
 import { homeActionReducer, initialHomeActionState } from '../shared/home-workflow-state.js';
 import type {
@@ -567,7 +568,12 @@ export default function MerchantHome({
         </s-section>
       );
     }
-    if (hideEmpty && panel.items.length === 0) return null;
+    // A store with set-up products may have orders that are not read yet; a new store has none to look for.
+    const lookingForOrders =
+      panel.lookingForOrders &&
+      (panel.items.length > 0 ||
+        (model.state === 'ready' && model.products.state === 'ready' && model.products.catalog === 'configured'));
+    if (hideEmpty && panel.items.length === 0 && !lookingForOrders) return null;
     let dateFormatter: Intl.DateTimeFormat;
     try {
       dateFormatter = new Intl.DateTimeFormat(formatLocale, {
@@ -601,6 +607,11 @@ export default function MerchantHome({
           ) : undefined
         }
       >
+        {panel.items.length > 0 && lookingForOrders && (
+          <s-box paddingInline="base" paddingBlock="small">
+            <s-text color="subdued">{t('orders:empty.stillLooking')}</s-text>
+          </s-box>
+        )}
         {panel.items.length === 0 ? (
           <EmptyState
             heading={t('home:orders.emptyHeading')}
@@ -617,7 +628,7 @@ export default function MerchantHome({
             }
             action={nextAction}
           >
-            {t('home:orders.emptyBody')}
+            {t(lookingForOrders ? 'orders:empty.stillLooking' : 'home:orders.emptyBody')}
           </EmptyState>
         ) : (
           <ul class="merchant-home__list">
@@ -649,6 +660,7 @@ export default function MerchantHome({
                         <div class="merchant-home__identity">
                           <ResourceName text={reference} href={order.href} linked={false} />
                           {order.test && <s-badge>{t('home:orders.testBadge')}</s-badge>}
+                          {order.needsReview && <s-badge tone="warning">{t('orders:badges.needsReview')}</s-badge>}
                         </div>
                         <ResourceDescription text={products} />
                       </div>
@@ -854,9 +866,24 @@ export default function MerchantHome({
         data-home-state="ready"
       >
         {model.notice && (
-          <s-banner heading={t('home:notice.planRestriction.heading')} tone="warning">
+          <s-banner
+            heading={
+              model.notice.kind === 'plan-restriction'
+                ? t('home:notice.planRestriction.heading')
+                : model.notice.endsAt
+                  ? t('home:notice.planEnding.headingDate', { date: billingDate(model.notice.endsAt, formatLocale) })
+                  : t('home:notice.planEnding.heading')
+            }
+            tone="warning"
+          >
             <s-stack gap="base">
-              <s-paragraph>{t('home:notice.planRestriction.description')}</s-paragraph>
+              <s-paragraph>
+                {t(
+                  model.notice.kind === 'plan-restriction'
+                    ? 'home:notice.planRestriction.description'
+                    : 'home:notice.planEnding.description',
+                )}
+              </s-paragraph>
               <s-stack direction="inline" gap="base" alignItems="center">
                 {model.notice.planSelectionUrl && (
                   <s-button variant="primary" href={model.notice.planSelectionUrl} target="_top">

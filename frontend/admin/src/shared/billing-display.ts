@@ -26,6 +26,11 @@ function decimal(amount: string, locale: string, options: Intl.NumberFormatOptio
 /** A provider price of exactly zero, such as Insignia Free's: shown as Free rather than as an amount. */
 export const isFreeAmount = (amount: string): boolean => /^0+(?:\.0+)?$/.test(amount);
 
+/** The day a plan, trial or billing period ends or starts. */
+export function billingDate(value: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value));
+}
+
 export function billingMoney(amount: string, currency: string, locale: string): string {
   const options: Intl.NumberFormatOptions = { style: 'currency', currency, currencyDisplay: 'code' };
   const minorDigits = new Intl.NumberFormat(locale, options).resolvedOptions().minimumFractionDigits ?? 0;

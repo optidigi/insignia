@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createPurchaseRepository } from '../src/repositories/purchase.js';
 import { createPurchaseCursorRepository } from '../src/repositories/purchase-cursors.js';
 import { createTestShop, openTestDatabase } from './support/postgres.js';
 
@@ -57,6 +58,54 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     await expect(repository.completePurchaseDiscovery({ ...stale, nextCursor: null })).rejects.toThrow(
       'STALE_DISCOVERY_CLAIM',
     );
+  });
+  it('tells the web whether the first order read of an installation, or a requested one, is still to finish', async () => {
+    const { shopId, generation } = await createTestShop(db);
+    await sql`INSERT INTO shop_credentials(shop_id,installation_generation,state,access_expires_at,refresh_expires_at,scopes,wrapping_key_id,access_envelope,refresh_envelope)
+    VALUES(${shopId},${generation}::bigint,'active',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day','read_orders','synthetic','{}','{}')`.execute(
+      db,
+    );
+    const activated = (ago: string) =>
+      sql`UPDATE installation_generations SET activated_at=clock_timestamp()-${ago}::interval WHERE shop_id=${shopId}`.execute(
+        db,
+      );
+    const cursors = createPurchaseCursorRepository(db);
+    const purchases = createPurchaseRepository(db);
+    const scope = { shopId, installationGeneration: generation, kind: 'merchant' as const };
+    await activated('10 seconds');
+    expect(await purchases.firstOrderReadPending(scope)).toBe(true);
+    expect(await purchases.reconciliationPending(scope)).toBe(false);
+    const claim = (await cursors.claimPurchaseDiscovery(20)).find((x) => x.shopId === shopId)!;
+    expect(await purchases.firstOrderReadPending(scope)).toBe(true);
+    expect(await purchases.reconciliationPending(scope)).toBe(true);
+    await cursors.completePurchaseDiscovery({ ...claim, nextCursor: null });
+    expect(await purchases.firstOrderReadPending(scope)).toBe(false);
+    expect(await purchases.reconciliationPending(scope)).toBe(false);
+    // A later read that is due is not the first one.
+    await activated('6 minutes');
+    await sql`UPDATE purchase_reconciliation_cursors SET next_attempt_at=clock_timestamp() WHERE shop_id=${shopId}`.execute(
+      db,
+    );
+    expect(await purchases.firstOrderReadPending(scope)).toBe(false);
+    expect(await purchases.reconciliationPending(scope)).toBe(true);
+    // A failed read ends the wait too, without a new watermark.
+    const read = async () =>
+      (
+        await sql<{
+          watermark: Date;
+          last_error_class: string | null;
+        }>`SELECT watermark,last_error_class FROM purchase_reconciliation_cursors WHERE shop_id=${shopId}`.execute(db)
+      ).rows[0]!;
+    const { watermark } = await read();
+    const failing = (await cursors.claimPurchaseDiscovery(20)).find((x) => x.shopId === shopId)!;
+    await cursors.failPurchaseDiscovery(failing);
+    expect(await read()).toEqual({ watermark, last_error_class: 'PURCHASE_DISCOVERY_UNAVAILABLE' });
+    expect(await purchases.reconciliationPending(scope)).toBe(false);
+    // A shop whose orders are never read does not say for ever that they are still looked for.
+    await sql`DELETE FROM purchase_reconciliation_cursors WHERE shop_id=${shopId}`.execute(db);
+    expect(await purchases.firstOrderReadPending(scope)).toBe(true);
+    await activated('11 minutes');
+    expect(await purchases.firstOrderReadPending(scope)).toBe(false);
   });
   it('records skipped orders only with a completed window, retries them hourly and resolves them', async () => {
     const { shopId, generation } = await createTestShop(db);

@@ -185,6 +185,11 @@
       "description": "Zonder bevestigd actief abonnement kunnen klanten je gepubliceerde producten niet kopen en kun jij geen producten publiceren.",
       "action": "Facturering bekijken"
     },
+    "planEnding": {
+      "headingDate": "Je abonnement eindigt op {{date}}",
+      "heading": "Je abonnement wordt niet verlengd",
+      "description": "Als het eindigt, kunnen klanten je gepubliceerde producten niet meer kopen en kun jij geen producten publiceren. Kies opnieuw een abonnement om te blijven verkopen."
+    },
     "storePreparing_one": "Je winkel wordt nog klaargemaakt voor personalisatie: Shopify heeft even tijd nodig om Insignia in je winkelwagen en checkout te starten. Je kunt vanaf {{time}} producten publiceren.",
     "storePreparing_other": "Je winkel wordt nog klaargemaakt voor personalisatie: Shopify heeft even tijd nodig om Insignia in je winkelwagen en checkout te starten. Je kunt vanaf {{time}} producten publiceren."
   }

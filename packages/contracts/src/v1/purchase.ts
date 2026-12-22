@@ -150,6 +150,8 @@ export const PurchaseListViewSchema = z.strictObject({
   items: z.array(PurchaseViewSchema).max(100),
   nextCursor: z.string().uuid().nullable(),
   timeZone: shopTimeZone.optional(),
+  /** The first order read after an installation has not finished, so recent orders may still be missing. */
+  lookingForOrders: z.literal(true).optional(),
 });
 export const PurchaseAttachmentSchema = z.strictObject({
   expectedVersion: z.number().int().nonnegative(),

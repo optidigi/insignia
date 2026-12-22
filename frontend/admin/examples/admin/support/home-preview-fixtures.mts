@@ -39,6 +39,7 @@ export const homeExamples = [
   ['independent-loading', 'Orders still loading'],
   ['unavailable', 'Shop context unavailable'],
   ['plan-restricted', 'Plan blocks a new action'],
+  ['plan-ending', 'Plan ends, order needs review'],
   ['theme-unknown', 'Theme status unknown'],
   ['long-content', 'Long product and order names'],
   ['statistics-loading', 'Activity statistics loading'],
@@ -236,6 +237,21 @@ const orderExamples = {
 
 function makeHome(id: HomeExampleId): MerchantHomeModel {
   switch (id) {
+    case 'plan-ending':
+      return readyHome(
+        productPanel([tee()]),
+        orderPanel([
+          orderExamples.testTee(),
+          { ...orderExamples.readyTee(), productTitles: [null], itemCount: 0n, status: 'expired', needsReview: true },
+        ]),
+        {
+          notice: {
+            kind: 'plan-ending',
+            endsAt: '2027-01-21T00:00:00Z',
+            planSelectionUrl: 'https://admin.shopify.com/store/example/charges/insignia/pricing_plans',
+          },
+        },
+      );
     case 'returning-no-products':
       return readyHome(
         {

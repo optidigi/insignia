@@ -31,7 +31,8 @@
     "noOrdersOnPage": "Auf dieser Seite wurden keine Bestellungen gefunden",
     "tryAnotherDateRange": "Wählen Sie einen anderen Zeitraum oder löschen Sie die Filter.",
     "changeSearchFilterPage": "Ändern Sie die Suche oder den Filter oder prüfen Sie eine andere Seite.",
-    "changeSearchOrClearFilters": "Ändern Sie die Suche oder löschen Sie die Filter."
+    "changeSearchOrClearFilters": "Ändern Sie die Suche oder löschen Sie die Filter.",
+    "stillLooking": "Die letzten Bestellungen werden noch gesucht. Das kann einige Minuten dauern."
   },
   "search": {
     "label": "Bestellungen suchen",
@@ -294,7 +295,8 @@
       "lockHeading": "Druckdaten für die Produktion sperren?",
       "lockBody": "Dadurch werden die aktuellen Druckdaten festgeschrieben. Danach ist kein Austausch mehr möglich.",
       "locked": "Druckdaten gesperrt.",
-      "requested": "Prüfung angefordert. Nach der Verarbeitung aktualisieren, um bestätigte Shopify-Daten zu sehen.",
+      "requested": "Shopify wird auf Aktualisierungen dieser Bestellung geprüft. Das dauert meist weniger als eine Minute. Danach aktualisiert sich die Seite von selbst.",
+      "refreshed": "Diese Seite wurde mit den Daten aktualisiert, die Insignia jetzt zu dieser Bestellung hat. Eine Änderung in Shopify erscheint manchmal erst nach einigen Minuten; prüfen Sie erneut, falls sie noch fehlt.",
       "changed": "Druckdaten wurden geändert. Aktualisieren Sie die Bestellung, bevor Sie fortfahren.",
       "failed": "Die Aktion konnte nicht bestätigt werden. Aktualisieren Sie die Bestellung, bevor Sie fortfahren."
     }

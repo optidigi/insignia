@@ -6,13 +6,16 @@
 const pricingPlans = /^https:\/\/admin\.shopify\.com\/store\/[a-z0-9][a-z0-9-]*\/charges\/[a-z0-9-]+\/pricing_plans$/;
 const promptedKey = 'insignia:plan-selection-prompted';
 
+/** Shopify's plan selection page from a `/api/admin/billing` answer, or null when it is not that page. */
+export function planPageUrl(managementUrl: unknown): string | null {
+  return typeof managementUrl === 'string' && pricingPlans.test(managementUrl) ? managementUrl : null;
+}
+
 /** The plan selection URL from a `/api/admin/billing` answer, or null when the answer is not a definitive "no plan". */
 export function planSelectionTarget(view: unknown): string | null {
   if (!view || typeof view !== 'object') return null;
   const { status, managementUrl } = view as { status?: unknown; managementUrl?: unknown };
-  return status === 'inactive' && typeof managementUrl === 'string' && pricingPlans.test(managementUrl)
-    ? managementUrl
-    : null;
+  return status === 'inactive' ? planPageUrl(managementUrl) : null;
 }
 
 /**

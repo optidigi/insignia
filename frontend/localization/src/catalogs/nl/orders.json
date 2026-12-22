@@ -31,7 +31,8 @@
     "noOrdersOnPage": "Geen bestellingen gevonden op deze pagina",
     "tryAnotherDateRange": "Probeer een andere periode of wis je filters.",
     "changeSearchFilterPage": "Wijzig je zoekopdracht of filter, of bekijk een andere pagina.",
-    "changeSearchOrClearFilters": "Wijzig je zoekopdracht of wis je filters."
+    "changeSearchOrClearFilters": "Wijzig je zoekopdracht of wis je filters.",
+    "stillLooking": "Recente bestellingen worden nog opgezocht. Dit kan een paar minuten duren."
   },
   "search": {
     "label": "Bestellingen zoeken",
@@ -110,7 +111,7 @@
   "badges": {
     "test": "Test",
     "cancelled": "Geannuleerd",
-    "needsReview": "Moet worden gecontroleerd"
+    "needsReview": "Controle nodig"
   },
   "order": {
     "reference": "Bestelling {{orderNumber}}"
@@ -294,7 +295,8 @@
       "lockHeading": "Ontwerp vergrendelen voor productie?",
       "lockBody": "Hiermee zet je het huidige ontwerp vast. Daarna zijn vervangingen niet meer mogelijk.",
       "locked": "Ontwerp vergrendeld.",
-      "requested": "Controle aangevraagd. Vernieuw na verwerking om geverifieerde Shopify-gegevens te zien.",
+      "requested": "Shopify wordt gecontroleerd op updates van deze bestelling. Dit duurt meestal minder dan een minuut. Daarna wordt de pagina vanzelf bijgewerkt.",
+      "refreshed": "De pagina is vernieuwd met wat Insignia nu van deze bestelling heeft. Een wijziging in Shopify kan er een paar minuten over doen; controleer opnieuw als je die nog niet ziet.",
       "changed": "Het ontwerp is gewijzigd. Vernieuw de bestelling voordat je doorgaat.",
       "failed": "De actie kon niet worden bevestigd. Vernieuw de bestelling voordat je doorgaat."
     }

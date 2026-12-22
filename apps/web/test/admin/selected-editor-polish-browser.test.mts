@@ -402,7 +402,12 @@ test('a draft whose photo is gone from Shopify says so too, shows no measured si
   await notice.getByRole('button', { name: 'Choose image', exact: true }).click();
   const dialog = f.page.locator('s-modal[heading="Change view image"]');
   await dialog.getByRole('radio').first().click();
-  await dialog.locator('s-button[slot="primary-action"]').click();
+  const use = dialog.locator('s-button[slot="primary-action"]');
+  // Disabled until the chosen photo has loaded.
+  await use.evaluate(async (button: HTMLElementTagNameMap['s-button']) => {
+    while (button.disabled) await new Promise(requestAnimationFrame);
+  });
+  await use.click();
   await notice.waitFor({ state: 'detached' });
   await f.page
     .getByText(/^This image changed after you measured it/)

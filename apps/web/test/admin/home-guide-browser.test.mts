@@ -102,6 +102,7 @@ async function openMerchantPage(
     saves?: unknown[];
     acknowledged?: GuideStep[];
     orders?: 'none' | 'test-only';
+    lookingForOrders?: true;
     locale?: string;
     /** The staff member's regional format, and whether App Bridge has it at once or after `answerRegional`. */
     regional?: { locale: string; arrives: 'early' | 'late' };
@@ -229,7 +230,12 @@ async function openMerchantPage(
   );
   await page.route(/\/api\/purchases\/v1\/statistics$/, (route) => route.fulfill({ json: statistics }));
   await page.route(/\/api\/purchases\/v1\?/, (route) =>
-    route.fulfill({ json: ordersPage(scenario.orders === 'test-only' ? [testOrder] : []) }),
+    route.fulfill({
+      json: {
+        ...ordersPage(scenario.orders === 'test-only' ? [testOrder] : []),
+        ...(scenario.lookingForOrders && { lookingForOrders: true }),
+      },
+    }),
   );
   // Registered last, so it answers before every route above.
   if (scenario.readDenied)
@@ -645,7 +651,7 @@ test('right after install a briefly unavailable preferences read is retried befo
 });
 
 const pricingPlans = 'https://admin.shopify.com/store/example/charges/insignia-staging-2/pricing_plans';
-const billingView = (status: 'inactive' | 'unavailable' | 'trial', newActionsAllowed: boolean) => ({
+const billingView = (status: 'inactive' | 'unavailable' | 'trial' | 'active', newActionsAllowed: boolean) => ({
   status,
   observedAt: status === 'unavailable' ? null : '2026-11-17T10:00:00.000Z',
   trialEndsAt: null,
@@ -695,6 +701,45 @@ test('Home opens Shopify plan selection once per session when the store definiti
   await page.waitForTimeout(500);
   assert.deepEqual(await opened(page), []);
   await page.getByText('Review your plan', { exact: true }).waitFor();
+});
+
+test('Home says that recent orders are still looked for once the store has a setup, not to a new store', {
+  timeout: 30000,
+}, async (t) => {
+  const looking = (page: Page) =>
+    page.getByText('Still looking for recent orders. This can take a few minutes.', { exact: true });
+  const reinstalled = await openMerchantPage(t, '/admin/home', {
+    embed: 'available',
+    product: 'draft',
+    lookingForOrders: true,
+  });
+  await reinstalled.getByRole('heading', { name: 'Get started with Insignia' }).waitFor();
+  await looking(reinstalled).waitFor();
+  const fresh = await openMerchantPage(t, '/admin/home', { embed: 'available', lookingForOrders: true });
+  await fresh.getByRole('heading', { name: 'Get started with Insignia' }).waitFor();
+  assert.equal(await looking(fresh).count(), 0);
+});
+
+test('Home says when the current plan ends, what stops then, and links to choosing a plan again', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    billing: {
+      ...billingView('active', true),
+      currentCycle: { startTime: '2026-12-22T00:00:00Z', endTime: '2027-01-21T00:00:00Z' },
+      scheduledCancellation: true,
+    },
+  });
+  const notice = page.locator('s-banner[heading="Your plan ends on Jan 21, 2027"]');
+  await notice
+    .getByText(
+      'When it ends, customers can’t buy your published products and you can’t publish products. Choose a plan again to keep selling them.',
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(await notice.locator('s-button').getAttribute('href'), pricingPlans);
+  assert.deepEqual(await opened(page), []);
 });
 
 for (const [name, billing] of [
