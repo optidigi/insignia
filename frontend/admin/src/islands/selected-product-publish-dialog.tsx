@@ -10,6 +10,7 @@ export default function ProductPublishDialog({
   review,
   production,
   published,
+  hiddenInShopify,
   hasMethods,
   busy,
   pending,
@@ -22,6 +23,8 @@ export default function ProductPublishDialog({
   production: boolean;
   /** A version is already live, so publishing replaces it. */
   published: boolean;
+  /** The product is a draft or archived in Shopify, so publishing does not show it to shoppers yet. */
+  hiddenInShopify: boolean;
   hasMethods: boolean;
   /** This editor's own save or publish request is running. */
   busy: boolean;
@@ -94,6 +97,11 @@ export default function ProductPublishDialog({
           </div>
         ) : (
           <>
+            {hiddenInShopify && (
+              <s-banner tone="warning" data-not-active-in-shopify="">
+                {translateUi('editor:placementWorkflowPreview.productNotActive')}
+              </s-banner>
+            )}
             <div class="placement-publish-summary">
               {review.product.views[0]?.imageUrl && (
                 <s-thumbnail src={review.product.views[0].imageUrl} size="small" alt="" />

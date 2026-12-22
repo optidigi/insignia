@@ -146,10 +146,10 @@
       "fixedPriceInvalid": "Introduce un precio fijo válido.",
       "viewRequired": "Añade una vista para configurar este producto.",
       "viewNameRequired": "Introduce un nombre para la vista.",
-      "placementRequired": "Añade una zona de diseño para configurar esta vista.",
+      "placementRequired": "Añade una zona de diseño con una técnica y un precio.",
       "placementNameRequired": "Introduce un nombre para la zona de diseño.",
       "artworkAreaInvalid": "Mantén la zona del diseño dentro de la imagen.",
-      "methodRequired": "Elige al menos una técnica.",
+      "methodRequired": "Elige al menos una técnica, con un precio.",
       "methodUnavailable": "Elige técnicas disponibles para este producto.",
       "sizeRequired": "Añade al menos un tamaño de diseño.",
       "physicalWidthInvalid": "Introduce un ancho físico mayor que cero.",
@@ -1179,6 +1179,8 @@
     "realSaveFailedNothingToRetry": "No se pudieron confirmar los cambios y no hay nada que reintentar. Al recargar el borrador actual se muestra la versión guardada y se descartan los cambios no guardados de esta página.",
     "realDraftConflict": "Este borrador se guardó en otro lugar, por ejemplo en otra pestaña. Tus cambios en esta página no están guardados. Al recargar el borrador actual se muestra la versión guardada y se descartan tus cambios.",
     "realPublished": "Publicado",
+    "publishedLive": "Publicado. Esta configuración ya está activa.",
+    "publishedNotActive": "Publicado. Los clientes verán este producto cuando esté activo en Shopify.",
     "realDraftChanged": "Los valores heredados han cambiado. Revisa los cambios guardados antes de volver a publicar.",
     "realCurrencyReview": "La moneda de la tienda es ahora {{currency}}. Revisa todos los precios antes de guardar una nueva propuesta.",
     "realReviewCurrency": "Revisar precios en la moneda de la tienda",
@@ -1258,9 +1260,9 @@
       "reloadAndDiscard": "Descartar cambios y recargar",
       "publicationIncompleteUnknown": "Esta configuración aún no está lista para publicarse. Revisa la configuración y vuelve a publicar. Si sigue ocurriendo, contacta con soporte en {{email}}."
     },
-    "storePreparingNotice_one": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de la {{time}}.",
+    "storePreparingNotice_one": "Tu tienda aún se está preparando para la personalización: Shopify necesita un poco de tiempo para iniciar Insignia en el carrito y la pantalla de pago. Podrás publicar a partir de la {{time}}.",
     "storePreparingNotice_many": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}.",
-    "storePreparingNotice_other": "Tu tienda aún se está preparando para la personalización. Podrás publicar a partir de las {{time}}.",
+    "storePreparingNotice_other": "Tu tienda aún se está preparando para la personalización: Shopify necesita un poco de tiempo para iniciar Insignia en el carrito y la pantalla de pago. Podrás publicar a partir de las {{time}}.",
     "publicationProblems": {
       "variantsUnavailable": "Este producto tiene más de 250 variantes, o Shopify no las devolvió todas. Solo se pueden personalizar productos con hasta 250 variantes.",
       "variantsChanged": "Las opciones o variantes del producto han cambiado en Shopify. Recarga la página, revisa los grupos de fotos y vuelve a publicar.",
@@ -1281,7 +1283,10 @@
       "blockedUnknown": "Ahora mismo no se puede publicar este producto. Si sigue ocurriendo, contacta con soporte en {{email}}."
     },
     "defaultNamesNotice": "Los clientes ven los nombres de las vistas y zonas tal como están escritos. Estos aún tienen su nombre predeterminado: {{names}}. Puedes cambiarles el nombre antes de publicar.",
-    "productPhotoRemoved": "Una foto del producto que usa esta configuración se ha cambiado o eliminado en Shopify. Vuelve a elegir una foto y publica para actualizar lo que ven los clientes al personalizar.",
+    "productPhotoRemoved": "Una foto del producto que usa esta configuración se ha cambiado o eliminado en Shopify. Elige una foto nueva, vuelve a medir la imagen y publica. Hasta entonces, los clientes seguirán viendo la foto anterior.",
+    "variantPhotoRemoved": "Una foto de variante que usa esta configuración se ha cambiado o eliminado en Shopify. Elige una foto nueva y publica. Hasta entonces, los clientes seguirán viendo la foto anterior.",
+    "productPhotoReplaced": "Has sustituido la foto que se cambió o eliminó en Shopify. Publica para mostrar la foto nueva a los clientes.",
+    "productNotActive": "Este producto no está activo en Shopify. Los clientes no lo verán hasta que lo pongas como Activo allí.",
     "measurementLengthInvalid": "Introduce una longitud mayor que 0.",
     "measurementPointsInvalid": "Elige dos puntos distintos dentro de la imagen."
   }

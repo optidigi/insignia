@@ -185,9 +185,9 @@
       "description": "Sans forfait actif confirmé, les clients ne peuvent pas acheter vos produits publiés et vous ne pouvez pas publier de produits.",
       "action": "Afficher la facturation"
     },
-    "storePreparing_one": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}.",
+    "storePreparing_one": "Votre boutique est encore en cours de préparation pour la personnalisation : Shopify a besoin d’un peu de temps pour démarrer Insignia dans le panier et le paiement. Vous pourrez publier des produits à partir de {{time}}.",
     "storePreparing_many": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}.",
-    "storePreparing_other": "Votre boutique est encore en cours de préparation pour la personnalisation. Vous pourrez publier des produits à partir de {{time}}."
+    "storePreparing_other": "Votre boutique est encore en cours de préparation pour la personnalisation : Shopify a besoin d’un peu de temps pour démarrer Insignia dans le panier et le paiement. Vous pourrez publier des produits à partir de {{time}}."
   },
   "homePreview": {}
 }

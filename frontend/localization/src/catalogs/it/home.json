@@ -185,9 +185,9 @@
       "description": "Senza un piano attivo confermato, i clienti non possono acquistare i tuoi prodotti pubblicati e tu non puoi pubblicare prodotti.",
       "action": "Visualizza la fatturazione"
     },
-    "storePreparing_one": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare i prodotti dall'{{time}}.",
+    "storePreparing_one": "Il tuo negozio è ancora in preparazione per la personalizzazione: Shopify ha bisogno di un po' di tempo per avviare Insignia nel carrello e nel checkout. Potrai pubblicare i prodotti dall'{{time}}.",
     "storePreparing_many": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare i prodotti dalle {{time}}.",
-    "storePreparing_other": "Il tuo negozio è ancora in preparazione per la personalizzazione. Potrai pubblicare i prodotti dalle {{time}}."
+    "storePreparing_other": "Il tuo negozio è ancora in preparazione per la personalizzazione: Shopify ha bisogno di un po' di tempo per avviare Insignia nel carrello e nel checkout. Potrai pubblicare i prodotti dalle {{time}}."
   },
   "homePreview": {}
 }

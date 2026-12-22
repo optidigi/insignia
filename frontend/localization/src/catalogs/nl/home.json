@@ -184,7 +184,7 @@
       "description": "Zonder bevestigd actief abonnement kunnen klanten je gepubliceerde producten niet kopen en kun jij geen producten publiceren.",
       "action": "Facturering bekijken"
     },
-    "storePreparing_one": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} producten publiceren.",
-    "storePreparing_other": "Je winkel wordt nog klaargemaakt voor personalisatie. Je kunt vanaf {{time}} producten publiceren."
+    "storePreparing_one": "Je winkel wordt nog klaargemaakt voor personalisatie: Shopify heeft even tijd nodig om Insignia in je winkelwagen en checkout te starten. Je kunt vanaf {{time}} producten publiceren.",
+    "storePreparing_other": "Je winkel wordt nog klaargemaakt voor personalisatie: Shopify heeft even tijd nodig om Insignia in je winkelwagen en checkout te starten. Je kunt vanaf {{time}} producten publiceren."
   }
 }

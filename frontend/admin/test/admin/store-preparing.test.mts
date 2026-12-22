@@ -25,11 +25,11 @@ test('the notice says when the merchant can publish, before any publish, without
     .find((part) => part.type === 'timeZoneName')?.value;
   assert.equal(
     storePreparingNoticeText(ready, createAdminTranslator('en').t, 'en-US', 'editor'),
-    `Your store is still being set up for product customization. You can publish from ${time('en-US')} ${zone}.`,
+    `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish from ${time('en-US')} ${zone}.`,
   );
   assert.equal(
     storePreparingNoticeText(ready, createAdminTranslator('en').t, 'en-US', 'home'),
-    `Your store is still being set up for product customization. You can publish products from ${time('en-US')} ${zone}.`,
+    `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish products from ${time('en-US')} ${zone}.`,
   );
   for (const language of languages)
     for (const surface of ['editor', 'home'] as const) {

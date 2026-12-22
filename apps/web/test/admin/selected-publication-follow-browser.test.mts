@@ -115,6 +115,17 @@ test('#436: an unanswered publish shows progress and settles to Published withou
   );
 });
 
+test('a publish that goes live after its dialog was closed is still confirmed', { timeout: 40000 }, async (t) => {
+  const f = await noAnswerPublication(t);
+  await f.modal.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await f.modal.waitFor({ state: 'detached' });
+  f.activate();
+  await f.page
+    .locator('.placement-notice')
+    .getByText('Published. This setup is now live.', { exact: true })
+    .waitFor({ timeout: 15000 });
+});
+
 test('#436: a hidden tab catches up as soon as it becomes visible again', { timeout: 40000 }, async (t) => {
   const f = await noAnswerPublication(t);
   await setVisibility(f.page, 'hidden');

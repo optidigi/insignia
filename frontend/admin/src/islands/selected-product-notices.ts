@@ -7,6 +7,7 @@ import type {
   PlacementValidationError,
 } from '../placement/placement-workflow-model.mts';
 import type { useAdminLocale } from '../shared/admin-i18n.js';
+import { publishIssueStep } from './publish-issue-step.ts';
 import type { PlacementPublicationIssue, PlacementPublicationReason } from './selected-product-publication.ts';
 
 export type PlacementIssueReason = PlacementPublicationReason | PlacementValidationError | 'geometry-input-required';
@@ -34,6 +35,7 @@ export type PlacementNotice =
         | 'storage-save-failed'
         | 'draft-saved'
         | 'publish-succeeded'
+        | 'publish-succeeded-not-active'
         | 'publish-failed'
         | 'changes-discarded'
         | 'position-reverted'
@@ -258,9 +260,11 @@ export function placementNoticeText(
     case 'publish-succeeded':
       return t(
         production
-          ? 'editor:placementWorkflowPreview.realPublished'
+          ? 'editor:placementWorkflowPreview.publishedLive'
           : 'editor:placementWorkflowPreview.notices.publishSucceeded',
       );
+    case 'publish-succeeded-not-active':
+      return t('editor:placementWorkflowPreview.publishedNotActive');
     case 'changes-discarded':
       return t('editor:placementWorkflowPreview.notices.changesDiscarded');
     case 'position-reverted':
@@ -273,6 +277,10 @@ export function placementNoticeText(
 /** The button label that takes the merchant to the setting behind a publish issue. */
 export function publicationIssueAction(issue: PlacementPublicationIssue, hasMethods: boolean, t: Translate): string {
   const { key } = issue;
+  const step = publishIssueStep(issue);
+  if (step === 'choose-variant-image') return t('editor:placementWorkflowPreview.publicationActions.chooseImage');
+  if (step === 'check-variant-alignment')
+    return t('editor:placementWorkflowPreview.publicationActions.reviewAlignment');
   if (key.endsWith('.calibration')) return t('editor:placementWorkflowPreview.realCalibrateImage');
   if (key.endsWith('.review')) return t('editor:placementWorkflowPreview.realReviewMethods');
   if (key.endsWith('.placements')) return t('editor:placementWorkflowPreview.publicationActions.addPlacement');

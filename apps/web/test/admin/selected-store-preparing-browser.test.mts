@@ -24,7 +24,7 @@ test('the editor says when a new store can publish as soon as it opens, before a
   await notice.waitFor();
   assert.equal(
     (await notice.innerText()).trim(),
-    `Your store is still being set up for product customization. You can publish from ${time(readyAt)}.`,
+    `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish from ${time(readyAt)}.`,
   );
   assert.equal(await f.page.getByText(/nothing was published/).count(), 0);
   // A publish now would be refused, so Publish waits beside the notice (T1-2).
@@ -76,7 +76,7 @@ test('after the first draft save starts a new store’s setup, the notice appear
   await notice.waitFor();
   assert.equal(
     (await notice.innerText()).trim(),
-    `Your store is still being set up for product customization. You can publish from ${time(readyAt)}.`,
+    `Your store is still being set up for product customization: Shopify needs some time to start Insignia in your cart and checkout. You can publish from ${time(readyAt)}.`,
   );
   assert.equal(await f.page.getByRole('textbox', { name: /^Placement name/ }).inputValue(), 'First save');
   assert.equal(await f.page.evaluate(() => 'samePageForTest' in window), true, 'No reload');

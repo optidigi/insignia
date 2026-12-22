@@ -1032,7 +1032,9 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.pricesPerItemAtPlacement': object;
   'editor:placementWorkflowPreview.priceUnavailable': object;
   'editor:placementWorkflowPreview.productCouldNotBeLoaded': object;
+  'editor:placementWorkflowPreview.productNotActive': object;
   'editor:placementWorkflowPreview.productPhotoRemoved': object;
+  'editor:placementWorkflowPreview.productPhotoReplaced': object;
   'editor:placementWorkflowPreview.products': object;
   'editor:placementWorkflowPreview.productSetup': object;
   'editor:placementWorkflowPreview.publicationAbandonedRestored': object;
@@ -1076,6 +1078,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.publicationStopped': object;
   'editor:placementWorkflowPreview.publicationStoppedContinue': object;
   'editor:placementWorkflowPreview.publish': object;
+  'editor:placementWorkflowPreview.publishedLive': object;
+  'editor:placementWorkflowPreview.publishedNotActive': object;
   'editor:placementWorkflowPreview.publishErrors.conflict': object;
   'editor:placementWorkflowPreview.publishErrors.shopifyBusy': object;
   'editor:placementWorkflowPreview.publishErrors.storageError': object;
@@ -1188,6 +1192,7 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.useSharedArea': object;
   'editor:placementWorkflowPreview.variantGroupFallback': object;
   'editor:placementWorkflowPreview.variantImages': object;
+  'editor:placementWorkflowPreview.variantPhotoRemoved': object;
   'editor:placementWorkflowPreview.viewAccessibilityName': { viewName: string };
   'editor:placementWorkflowPreview.viewCount': { count: number; formattedCount: string };
   'editor:placementWorkflowPreview.viewName': object;
