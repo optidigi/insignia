@@ -190,9 +190,10 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- The same function, with the shared rule instead of "not the current installation".
+-- The same function, with the shared rule instead of "not the current installation". The planner overestimates the view,
+-- so with many shops it would compile these small statements for longer than they take.
 CREATE OR REPLACE FUNCTION public.cleanup_purchase_payloads(p_limit integer DEFAULT 100) RETURNS integer
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET jit=off AS $$
 DECLARE at_time timestamptz:=clock_timestamp(); count_design integer; count_offer integer; count_event integer;
 BEGIN
  IF p_limit IS NULL OR p_limit<1 OR p_limit>1000 THEN RAISE EXCEPTION 'invalid purchase cleanup budget'; END IF;
