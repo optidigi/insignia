@@ -4,6 +4,10 @@ const ordinary = Object.freeze({ timeoutMs: 10000, minimumValidityMs: 2000 });
 // limit the server answers `resend` with the validity its next request needs. The deadline covers that
 // 60 s plus the longest token wait (a resend waits up to ~31 s for a new 60 s token) and the network.
 const publication = Object.freeze({ timeoutMs: 95000, minimumValidityMs: 2000 });
+// A photo's time follows its size: the ordinary budget plus sending it twice at 100 KB/s, because a token that
+// expires during the first send means a second one (401). A slower send of the largest photo (5 MiB) would outlive
+// any token, so more time would not help.
+const uploadBytesPerMs = 50;
 // App Bridge session tokens live 60 s; a larger requirement could never be met.
 const longestValidityMs = 50000;
 
@@ -27,5 +31,10 @@ export function adminRequestPolicy(path: string, init: RequestInit = {}, resendV
       /* Malformed requests retain the ordinary budget and server validation. */
     }
   }
+  if (init.body instanceof Blob)
+    return Object.freeze({
+      ...ordinary,
+      timeoutMs: ordinary.timeoutMs + Math.ceil(init.body.size / uploadBytesPerMs),
+    });
   return ordinary;
 }

@@ -72,6 +72,9 @@ export async function handleMerchantMediaRequest(
       return adminJson(422, { error: 'Upload identity required' });
     const bytes = await pngBody(request);
     if (!bytes) return adminJson(422, { error: 'A PNG image of at most 5 MiB is required' });
+    // A slow connection can outlive the session token while the photo arrives; nothing was stored, so the client
+    // sends it again with a new one.
+    if (!validActor(actor, Date.now())) return sessionRefreshResponse();
     return adminJson(200, await services.media.upload(actor, productId, assetId, bytes, expectedAuthority));
   } catch (error) {
     if (busyWithoutEffect(request, error)) return adminBusy();

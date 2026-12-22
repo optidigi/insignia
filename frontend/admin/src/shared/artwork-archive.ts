@@ -4,6 +4,7 @@ import { strToU8, Zip, ZipPassThrough } from 'fflate';
 import { authenticatedJson } from './admin-request.js';
 import { type ArtworkArchiveEntryReasonCode, ArtworkArchiveError } from './artwork-archive-error.js';
 import { artworkFileNames, designProductName, fileNamePart } from './artwork-file-name.ts';
+import { readChunks, whileMoving } from './file-transfer.ts';
 import { paymentStatusLabel } from './payment-status-label.ts';
 import {
   type ExportMessage,
@@ -55,8 +56,12 @@ async function currentPurchase(id: string, signal: AbortSignal) {
     throw new ArtworkArchiveError('orderUnverified', adminMessage('exports:artworkArchive.errors.orderUnverified'));
   return result;
 }
-async function readOriginal(url: string, size: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-  signal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+async function readOriginal(
+  url: string,
+  size: number,
+  signal: AbortSignal,
+  moved: () => void,
+): Promise<Uint8Array<ArrayBuffer>> {
   const response = await fetch(url, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal });
   if (!response.ok || !response.body)
     throw new ArtworkArchiveError(
@@ -64,26 +69,18 @@ async function readOriginal(url: string, size: number, signal: AbortSignal): Pro
       adminMessage('exports:artworkArchive.errors.originalReadFailed'),
       { retryable: true },
     );
-  const reader = response.body.getReader();
   const bytes = new Uint8Array(size);
   let offset = 0;
-  try {
-    while (true) {
-      signal.throwIfAborted();
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (offset + value.byteLength > size)
-        throw new ArtworkArchiveError(
-          'originalSizeUnverified',
-          adminMessage('exports:artworkArchive.errors.originalSizeUnverified'),
-        );
-      bytes.set(value, offset);
-      offset += value.byteLength;
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
+  await readChunks(response.body, signal, (chunk) => {
+    moved();
+    if (offset + chunk.byteLength > size)
+      throw new ArtworkArchiveError(
+        'originalSizeUnverified',
+        adminMessage('exports:artworkArchive.errors.originalSizeUnverified'),
+      );
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  });
   if (offset !== size)
     throw new ArtworkArchiveError(
       'originalSizeUnverified',
@@ -229,7 +226,9 @@ export async function prepareArtworkArchive(
                 'archiveSizeLimit',
                 adminMessage('exports:artworkArchive.errors.archiveSizeLimit'),
               );
-            const original = await readOriginal(access.url, access.byteLength, signal);
+            const original = await whileMoving(signal, (moving, moved) =>
+              readOriginal(access.url, access.byteLength, moving, moved),
+            );
             requireLive(deadline, signal);
             const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', original)), (byte) =>
               byte.toString(16).padStart(2, '0'),

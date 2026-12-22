@@ -54,7 +54,7 @@ window.batch = async () => {
   media.dispose();
   return { requests: requests.length, loaded: hydrated.filter((entry) => entry.url.startsWith('blob:')).length };
 };
-/** A preview that never answers: a disposed editor (abort) or the 10 s read deadline (timeout) is not a refusal. */
+/** A preview that never answers: a disposed editor (abort) or 20 s without a byte (timeout) is not a refusal. */
 window.stalled = async (mode) => {
   let requests = 0;
   const media = createSelectedProductMedia('gid://shopify/Product/111', 'a'.repeat(64), {
@@ -76,7 +76,7 @@ window.past = () => new Date(Date.now() - hour).toISOString();
 window.future = () => new Date(Date.now() + 180000).toISOString();
 `;
 
-test('preview media follows the storage provider, not the browser clock', { timeout: 60000 }, async (t) => {
+test('preview media follows the storage provider, not the browser clock', { timeout: 90000 }, async (t) => {
   const bundled = await build({
     entryPoints: [
       new URL('../../../../frontend/admin/src/islands/selected-product-media.ts', import.meta.url).pathname,
@@ -154,7 +154,7 @@ test('preview media follows the storage provider, not the browser clock', { time
   const batch = record(await page.evaluate(() => Reflect.get(window, 'batch')()));
   assert.deepEqual(batch, { requests: 2, loaded: 3 });
 
-  // An abort (the editor went away) and the read deadline are not refusals: no second descriptor request.
+  // An abort (the editor went away) and a stalled download are not refusals: no second descriptor request.
   const aborted = record(await page.evaluate(() => Reflect.get(window, 'stalled')('abort')));
   assert.deepEqual(aborted, { requests: 1, failed: true, name: 'AbortError' });
   const timedOut = record(await page.evaluate(() => Reflect.get(window, 'stalled')('timeout')));
