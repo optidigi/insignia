@@ -304,6 +304,8 @@ test('a Shopify product-page stock hint appears before artwork and leaves unobse
       const warning = ui.getByRole('status').getByText('Unavailable for this selection');
       await warning.waitFor({ timeout: 4000 });
       await page.keyboard.press('Escape');
+      // Close steps back from the Designer's history entry; an address written during that step would go with it.
+      await page.waitForFunction(() => !document.querySelector('dialog:modal') && !history.state?.insigniaDesigner);
       await page.evaluate(() => history.replaceState(null, '', '/'));
       await page.locator('insignia-buyer').getByRole('button', { name: 'Customize this product' }).click();
       await ui.getByRole('button', { name: 'Add artwork', exact: true }).first().waitFor();
