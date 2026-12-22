@@ -43,9 +43,10 @@ const targetModules = (transform: string, validation: string) => ({
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one knows every currency Shopify
- * offers and, with a new input query, refuses customized lines of a company buyer (Shopify B2B). No app version runs
- * it yet: the first one that does adds its source commit to `functionBuilds`. */
+ * offers (#1230) and, with a new input query, refuses customized lines of a company buyer (Shopify B2B), merged as
+ * 353d1b8e (#1231). Staging 16 is the first release that ships it. */
 export const CURRENT_FUNCTION_BUILD = {
+  sourceCommit: '353d1b8e48b6f2fb778823703505baee4474a4f3',
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
@@ -78,6 +79,13 @@ const functionBuilds = [
     functions: {
       ...SPLIT_LINE_BUILD,
       targetModules: targetModules('45533d90-f2ea-4aa2-9ffc-cc57cf9d032e', 'b4a9ec5e-ae07-4e46-8893-782669405f21'),
+    },
+  },
+  {
+    app: SHOPIFY_APPS.staging,
+    functions: {
+      ...CURRENT_FUNCTION_BUILD,
+      targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', '7d59257b-4fbb-4b26-9eef-906c0025a1b9'),
     },
   },
   {
