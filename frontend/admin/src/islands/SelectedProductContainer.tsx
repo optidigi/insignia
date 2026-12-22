@@ -438,6 +438,7 @@ function SelectedProductContainer({
       setAdopted(false);
       setRemote(ownedClient.hasPending() ? 'pending' : 'idle');
       observeProduct({ type: 'read-succeeded', request: version, value: true });
+      if (!value.config?.publication.activeRevisionId) void checkPublicationWait();
     } catch (error) {
       if (version === requestVersion.current) {
         setHistoricalReview(

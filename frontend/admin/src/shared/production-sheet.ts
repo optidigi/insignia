@@ -1,6 +1,6 @@
 import type { PurchaseGroup, PurchaseView } from '@insignia/contracts';
 import { type AdminMessage, adminMessage, createAdminTranslator } from '@insignia/ui-localization/admin';
-import { nothingToMake } from './purchase-remaining.ts';
+import { nothingToMake, refundsSettled } from './purchase-remaining.ts';
 
 const english = createAdminTranslator('en');
 
@@ -175,8 +175,12 @@ export interface ProductionWarning {
   readonly archiveMessage: ExportMessage | null;
 }
 
-/** Warnings carry stable reason codes; presentation never inspects translated English. */
-export function productionOrderWarnings(purchase: PurchaseView, now = Date.now()): ProductionWarning[] {
+/** Warnings carry stable reason codes; presentation never inspects translated English. A sheet says per design what
+ * is left to make; an `archive` holds every design's files without counts, so there a design with nothing left keeps
+ * the payment warning. */
+export function productionOrderWarnings(purchase: PurchaseView, archive = false): ProductionWarning[] {
+  const refundsClear =
+    refundsSettled(purchase) && !(archive && purchase.groups.some((group) => nothingToMake(group.variants)));
   return [
     ...(purchase.cancelledAt
       ? [
@@ -188,7 +192,7 @@ export function productionOrderWarnings(purchase: PurchaseView, now = Date.now()
           } satisfies ProductionWarning,
         ]
       : []),
-    ...(purchase.financialStatus !== 'PAID' || !purchase.firstPaidAt || purchase.refunds.length > 0
+    ...(!purchase.firstPaidAt || !(purchase.refunds.length > 0 ? refundsClear : purchase.financialStatus === 'PAID')
       ? [
           {
             code: 'paymentReview',
@@ -230,7 +234,7 @@ export function productionOrderWarnings(purchase: PurchaseView, now = Date.now()
     ...(purchase.groups.some(
       (group) =>
         !nothingToMake(group.variants) &&
-        group.placements.some((placement) => !productionArtworkAvailable(group, placement, now)),
+        group.placements.some((placement) => !productionArtworkAvailable(group, placement)),
     )
       ? [
           {

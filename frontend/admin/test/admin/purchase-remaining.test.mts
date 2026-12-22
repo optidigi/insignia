@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { PurchaseView } from '@insignia/contracts';
+import { createRichPurchasePreviewFixtures } from '../../examples/admin/support/purchase-preview-fixtures.mts';
+import { homeOrdersFromResponse } from '../../src/shared/merchant-home-source.ts';
+import { productionOrderWarnings } from '../../src/shared/production-sheet.ts';
+import { PurchaseListViewSchema } from '../../src/shared/purchase-presentation.ts';
+
+const now = '2026-12-22T13:00:00.000Z';
+const later = new Date(Date.now() + 7 * 86400000).toISOString();
+
+/** Two units of one design were paid; `refunded` units came off with a refund that names them. */
+function order(refunded: number, change: Partial<PurchaseView> = {}): PurchaseView {
+  const counted = refunded ? { refundedQuantity: refunded } : {};
+  return {
+    version: 'm8-purchase-v1',
+    purchaseId: 'd841ee12-2075-4101-b3bc-429ad31a4059',
+    orderId: 'gid://shopify/Order/1',
+    orderCreatedAt: now,
+    isTest: false,
+    currency: 'USD',
+    exponent: 2,
+    originalTotalMinor: '122500',
+    firstPaidAt: now,
+    financialStatus: refunded === 2 ? 'REFUNDED' : refunded ? 'PARTIALLY_REFUNDED' : 'PAID',
+    cancelledAt: null,
+    exceptions: [],
+    artworkVersion: 0,
+    artworkState: 'READY',
+    refunds: refunded ? [refund(refunded)] : [],
+    lines: [
+      { orderLineId: 'line1', productId: '111', variantId: '11', quantity: 2, unitPriceMinor: '61250', ...counted },
+    ],
+    groups: [
+      {
+        index: 0,
+        productId: '111',
+        configRevisionId: 'revision1',
+        variants: [{ variantId: '11', quantity: 2, ...counted }],
+        placements: [
+          {
+            id: 'front',
+            methodId: 'print',
+            stepId: 'small',
+            originalArtwork: { kind: 'deferred', intentId: 'intent1' },
+            currentAssetId: 'asset1',
+            currentExpiresAt: later,
+            expired: false,
+          },
+        ],
+        geometry: null,
+        presentation: null,
+        imageUrls: {},
+        payloadExpiresAt: later,
+      },
+    ],
+    artworkEvents: [],
+    ...change,
+  };
+}
+const refund = (quantity: number, refundId = 'refund1', lineId = 'line1') => ({
+  refundId,
+  occurredAt: now,
+  currency: 'USD',
+  amountMinor: String(61250 * (quantity || 1)),
+  lines: quantity ? [{ lineId, quantity, amountMinor: String(61250 * quantity) }] : [],
+});
+const held = (purchase: PurchaseView, archive = false) =>
+  productionOrderWarnings(purchase, archive).some((warning) => warning.code === 'paymentReview');
+
+test('a refund that names its units leaves no hold: the sheet says what is left to make', () => {
+  assert.equal(held(order(0)), false);
+  assert.equal(held(order(1)), false);
+  assert.equal(held(order(1), true), false);
+  assert.equal(held(order(2)), false, 'the sheet of a fully refunded design says not to make it');
+  assert.equal(held(order(2), true), true, 'a ZIP has the files of a refunded design but no counts');
+  const plain = order(0, { financialStatus: 'PARTIALLY_REFUNDED', refunds: [refund(1, 'refund1', 'plain')] });
+  assert.equal(held(plain), false, 'the refunded unit was another item of the order');
+});
+
+test('the hold stays while the payment or a refund leaves a doubt', () => {
+  const doubts: Record<string, PurchaseView> = {
+    unpaid: order(0, { financialStatus: 'PENDING', firstPaidAt: null }),
+    'payment not verified': order(1, { firstPaidAt: null }),
+    'an amount without units': order(0, { financialStatus: 'PARTIALLY_REFUNDED', refunds: [refund(0)] }),
+    'an amount beside a refunded unit': order(1, { refunds: [refund(1), refund(0, 'refund2')] }),
+    'the money has not moved': order(1, { financialStatus: 'PAID' }),
+    'all money returned with a unit left': order(1, { financialStatus: 'REFUNDED' }),
+    'partly refunded without a refund record': order(0, { financialStatus: 'PARTIALLY_REFUNDED' }),
+    'units not in the counts, as under review': order(0, {
+      financialStatus: 'PARTIALLY_REFUNDED',
+      refunds: [refund(1)],
+    }),
+    'more units refunded than counted': order(1, { refunds: [refund(1), refund(1, 'refund2')] }),
+  };
+  for (const [doubt, purchase] of Object.entries(doubts)) assert.equal(held(purchase), true, doubt);
+});
+
+test('Home counts what is left and asks no artwork for a refunded design', () => {
+  const list = PurchaseListViewSchema.parse(createRichPurchasePreviewFixtures()['/api/purchases/v1']);
+  const home = (purchase: PurchaseView) => homeOrdersFromResponse({ ...list, items: [purchase] }).items[0];
+  const missing = (purchase: PurchaseView) => ({
+    ...purchase,
+    groups: purchase.groups.map((group) => ({
+      ...group,
+      placements: group.placements.map((placement) => ({
+        ...placement,
+        currentAssetId: null,
+        currentExpiresAt: null,
+      })),
+    })),
+  });
+  assert.deepEqual([home(order(0))?.itemCount, home(order(0))?.refunded], [2n, undefined]);
+  assert.deepEqual([home(order(1))?.itemCount, home(order(1))?.refunded], [1n, true]);
+  assert.equal(home(missing(order(1)))?.status, 'artwork-needed');
+  assert.equal(home(missing(order(2)))?.itemCount, 0n);
+  assert.equal(home(missing(order(2)))?.status, undefined);
+});

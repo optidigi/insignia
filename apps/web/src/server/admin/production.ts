@@ -233,7 +233,7 @@ export function createProductionAdminServices(
     activation,
     storePreparingUntil: storeFunctions.preparingUntil,
     async prepareDraft(actor) {
-      // The first staff draft write starts a new store's Function wait early (spec §6.2).
+      // Starts a new store's Function wait early when its first Home view did not (spec §6.2).
       await storeFunctions.check(actor, 'draft');
     },
     preparePublication: createPublicationPreparation({
@@ -246,8 +246,9 @@ export function createProductionAdminServices(
   });
   return {
     billing,
-    async setupStatus(actor) {
+    async setupStatus(actor, prepare) {
       await active(actor);
+      if (prepare) await storeFunctions.check(actor, 'draft');
       const hasPublishedProduct = await core.configs.hasPublished(actor.tenantShopId);
       await active(actor);
       const storePreparingUntilAt = storeFunctions.preparingUntil(actor);

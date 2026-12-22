@@ -105,11 +105,19 @@ const availableArtwork = (shopId: string) => sql<boolean>`
       sum((l.value->>'quantity')::bigint) OVER(PARTITION BY b.set_id ORDER BY l.ordinality)-(l.value->>'quantity')::bigint AS first_unit
     FROM purchase_bindings b CROSS JOIN LATERAL jsonb_array_elements(b.economics#>'{economics,lines}') WITH ORDINALITY l(value,ordinality)
     WHERE b.purchase_id=o.purchase_id
+  ), refunded AS (
+    -- Counted as on the order page: not while the order's newest observation is under review.
+    SELECT l.value->>'lineId' AS line_id,sum((l.value->>'quantity')::bigint) AS quantity
+    FROM purchase_refund_facts r CROSS JOIN LATERAL jsonb_array_elements(r.lines) l(value)
+    WHERE r.shop_id=o.shop_id AND r.purchase_id=o.purchase_id
+      AND (SELECT x.exception FROM purchase_observations x WHERE x.purchase_id=o.purchase_id ORDER BY x.source_updated_at DESC,x.observed_at DESC,x.observation_id DESC LIMIT 1) IS NULL
+    GROUP BY 1
   ), groups AS (
-    -- Only designs with an ordered line need artwork. If the spans do not reconcile, every design counts.
+    -- Only designs with a line left to make need artwork. If the spans do not reconcile, every design counts.
     SELECT s.group_index,s.placements,
       EXISTS(SELECT 1 FROM economic e JOIN purchase_lines pl ON pl.purchase_id=o.purchase_id AND pl.set_id=e.set_id AND pl.line_index=e.line_index
-        WHERE e.set_id=s.set_id AND e.first_unit>=s.first_unit AND e.first_unit<s.first_unit+s.quantity)
+        LEFT JOIN refunded f ON f.line_id=pl.line_id
+        WHERE pl.quantity>COALESCE(f.quantity,0) AND e.set_id=s.set_id AND e.first_unit>=s.first_unit AND e.first_unit<s.first_unit+s.quantity)
       OR (SELECT COALESCE(sum(quantity),0) FROM designs x WHERE x.set_id=s.set_id) IS DISTINCT FROM
         (SELECT COALESCE(sum((l.value->>'quantity')::bigint),0) FROM purchase_bindings b CROSS JOIN LATERAL jsonb_array_elements(b.economics#>'{economics,lines}') l(value) WHERE b.purchase_id=o.purchase_id AND b.set_id=s.set_id) AS ordered
     FROM spans s

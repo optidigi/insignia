@@ -37,7 +37,7 @@ function memoryJournal(): FunctionSetupJournal {
  * Deploys the app's cart transform and validation on a store that has neither, without blockOnFailure:
  * Shopify may not run a new store's Functions for a while, and a blocking deployment it cannot run fails
  * every cart (spec §6.2). A half-finished creation (one non-blocking deployment of ours, the other
- * missing) is completed the same way. The first staff draft write (`mode: 'draft'`) starts that wait
+ * missing) is completed the same way. The first Home or editor view (`mode: 'draft'`, like a draft write) starts that wait
  * early, with the first publish as the fallback. Only a publish, once the wait has passed, turns blocking
  * on. Anything else partial, foreign, duplicated or drifted is left for the owner. The Function IDs are
  * the ones the store itself lists for this app; writes use the reviewed handles only.
@@ -49,7 +49,7 @@ export async function ensureStoreFunctions(input: {
   clock: () => Date;
   /** Rechecks the installation and staff grant; returns how long both stay current (at most 30 s). */
   verifyAuthority: () => Promise<Date>;
-  /** `draft`: create only (a staff draft write); `publish` (default): create, or turn blocking on. */
+  /** `draft`: create only (a first Home or editor view, or a staff draft write); `publish` (default): create, or turn blocking on. */
   mode?: 'draft' | 'publish';
   /** Called once, only when a creation write is needed, before it: confirms the staff member with a fresh
    * online exchange (a draft write's own authority may be reused). False or a throw creates nothing. */

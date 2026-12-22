@@ -1446,7 +1446,8 @@ test('a different authoring scope cannot replay or silently replace a previous i
   const reconciliations: unknown[] = [];
   await f.page.route('**/api/admin/products/111/config', (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
-    const body: unknown = route.request().postDataJSON();
+    const body = route.request().postDataJSON();
+    if (body.action === 'prepare') return route.fulfill({ json: {} });
     assert.deepEqual(body, { action: 'reconcile', stage: 'save', operationKey: JSON.parse(original).key });
     assert.equal(route.request().headers()['x-insignia-setup-authority'], next);
     reconciliations.push(body);

@@ -1928,6 +1928,55 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     expect(await reinstalled('unavailable')).toEqual(expect.arrayContaining([pending.purchaseId, erased.purchaseId]));
     expect(await reinstalled('needed')).toEqual([]);
   });
+  it('asks no artwork for a design whose units were all refunded, unless the order is under review', async () => {
+    const { input, fixture } = await bound(),
+      repo = createPurchaseRepository(db),
+      scope = { shopId: fixture.shopId, installationGeneration: fixture.generation, kind: 'merchant' as const };
+    const variants = fixture.quote.economics.lines.map(({ variantId, quantity }) => ({ variantId, quantity }));
+    input.bindings = input.bindings.map((binding) => {
+      const designPayload = structuredClone(binding.designPayload) as {
+        request: { groups: { group: Record<string, unknown> }[] };
+      };
+      for (const { group } of designPayload.request.groups) group.variants = variants;
+      return { ...binding, designPayload };
+    });
+    represented(input);
+    const listed = async () =>
+      Promise.all(
+        (['needed', 'complete'] as const).map(async (artwork) => (await repo.list(scope, { artwork })).length),
+      );
+    const observe = (minute: number, refunded: string | null, exception: string | null = null) => {
+      const at = new Date(Date.parse(input.order.observedAt) + minute * 60_000).toISOString();
+      input.order = {
+        ...input.order,
+        updatedAt: at,
+        observedAt: at,
+        refunds: [
+          ...input.order.refunds,
+          ...(refunded
+            ? [
+                {
+                  refundId: `gid://shopify/Refund/${minute}${input.order.orderId.split('/').at(-1)}`,
+                  occurredAt: at,
+                  currency: input.order.currency,
+                  amountMinor: '1000',
+                  lines: [{ lineId: refunded, quantity: 1, amountMinor: '1000' }],
+                },
+              ]
+            : []),
+        ],
+      };
+      return repo.reconcile({ ...input, exception });
+    };
+    await repo.reconcile(input);
+    expect(await listed()).toEqual([1, 0]);
+    await observe(1, 'gid://shopify/LineItem/55');
+    expect(await listed(), 'the other unit is still made').toEqual([1, 0]);
+    await observe(2, 'gid://shopify/LineItem/56');
+    expect(await listed()).toEqual([0, 1]);
+    await observe(3, null, 'UNSUPPORTED_ORDER_EDIT');
+    expect(await listed()).toEqual([1, 0]);
+  });
   it('keeps an earlier installation’s binding when a reinstall re-reads the order, but still flags edits, lost markers, payment errors and unbound orders (#818)', async () => {
     const { input, fixture } = await bound(),
       repo = createPurchaseRepository(db);
