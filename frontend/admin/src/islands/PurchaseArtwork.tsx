@@ -427,7 +427,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   const [commandPhase, setCommandPhase] = useState<'lock' | 'reconcile' | null>(null);
   const commandRequest = useRef<symbol | null>(null);
   const [commandNotice, setCommandNotice] = useState<
-    'locked' | 'requested' | 'checked' | 'delayed' | 'changed' | 'failed' | null
+    'locked' | 'requested' | 'refreshed' | 'changed' | 'failed' | null
   >(null);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const missingTargets = useRef(new Map<string, () => void>());
@@ -537,7 +537,8 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
       activeRead.current?.abort();
     };
   }, [purchaseId]);
-  // Follows a requested update check and reads the order again once it is done. Any other command or read ends this.
+  // Waits for a requested update check, then reads the order again. The wait also ends after a failed check or at the
+  // time limit, and the web cannot tell these apart: the notice after it must not say that the check succeeded.
   useEffect(() => {
     if (commandNotice !== 'requested') return;
     const controller = new AbortController();
@@ -560,15 +561,14 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
         if (deny(error)) return;
       }
       if (controller.signal.aborted) return;
-      if (!pending) {
+      if (!pending || Date.now() >= giveUpAt) {
         // The notice stays mounted during the read, so that a screen reader hears its new text.
         const read = await load(false, true);
-        if (!controller.signal.aborted) setCommandNotice(read ? 'checked' : null);
+        if (!controller.signal.aborted) setCommandNotice(read ? 'refreshed' : null);
         return;
       }
       asking = false;
-      if (Date.now() >= giveUpAt) setCommandNotice('delayed');
-      else timer = setTimeout(() => void poll(), CHECK_POLL_MS);
+      timer = setTimeout(() => void poll(), CHECK_POLL_MS);
     };
     const shown = () => void poll();
     timer = setTimeout(shown, CHECK_POLL_MS);
@@ -743,7 +743,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
           <div role="status" aria-live="polite">
             <s-paragraph>{message}</s-paragraph>
           </div>
-          {!denied && !notFound && !busy && commandNotice !== 'requested' && commandNotice !== 'checked' && (
+          {!denied && !notFound && !busy && commandNotice !== 'requested' && commandNotice !== 'refreshed' && (
             <s-button slot="secondary-actions" onClick={() => void load()}>
               {t('orders:purchaseArtwork.actions.tryAgain')}
             </s-button>

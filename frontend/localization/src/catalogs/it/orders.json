@@ -303,8 +303,7 @@
       "lockBody": "La grafica attuale verrà fissata. Non sarà più possibile sostituirla.",
       "locked": "Grafica bloccata.",
       "requested": "Verifica degli aggiornamenti di questo ordine in Shopify in corso. Di solito richiede meno di un minuto. Poi la pagina si aggiorna da sola.",
-      "checked": "Verifica completata. Questa pagina mostra i dati più recenti che Insignia ha per questo ordine.",
-      "delayed": "La verifica richiede più tempo del solito e continua in background. Riapri questo ordine più tardi.",
+      "refreshed": "Questa pagina è stata aggiornata con i dati che Insignia ha ora per questo ordine. Una modifica fatta in Shopify può richiedere alcuni minuti per comparire; verifica di nuovo se manca ancora.",
       "changed": "La grafica è cambiata. Aggiorna l’ordine prima di continuare.",
       "failed": "Non è stato possibile confermare l’azione. Aggiorna l’ordine prima di continuare."
     }

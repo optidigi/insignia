@@ -296,8 +296,7 @@
       "lockBody": "Hiermee zet je het huidige ontwerp vast. Daarna zijn vervangingen niet meer mogelijk.",
       "locked": "Ontwerp vergrendeld.",
       "requested": "Shopify wordt gecontroleerd op updates van deze bestelling. Dit duurt meestal minder dan een minuut. Daarna wordt de pagina vanzelf bijgewerkt.",
-      "checked": "Controle klaar. Op deze pagina staan de nieuwste gegevens die Insignia van deze bestelling heeft.",
-      "delayed": "De controle duurt langer dan normaal en gaat op de achtergrond door. Open deze bestelling later opnieuw.",
+      "refreshed": "De pagina is vernieuwd met wat Insignia nu van deze bestelling heeft. Een wijziging in Shopify kan er een paar minuten over doen; controleer opnieuw als je die nog niet ziet.",
       "changed": "Het ontwerp is gewijzigd. Vernieuw de bestelling voordat je doorgaat.",
       "failed": "De actie kon niet worden bevestigd. Vernieuw de bestelling voordat je doorgaat."
     }

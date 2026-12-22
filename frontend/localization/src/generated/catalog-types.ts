@@ -1956,8 +1956,6 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.badges.accessUnavailable': object;
   'orders:purchaseArtwork.badges.orderUnavailable': object;
   'orders:purchaseArtwork.commands.changed': object;
-  'orders:purchaseArtwork.commands.checked': object;
-  'orders:purchaseArtwork.commands.delayed': object;
   'orders:purchaseArtwork.commands.failed': object;
   'orders:purchaseArtwork.commands.lock': object;
   'orders:purchaseArtwork.commands.lockBody': object;
@@ -1965,6 +1963,7 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.commands.lockHeading': object;
   'orders:purchaseArtwork.commands.reconcile': object;
   'orders:purchaseArtwork.commands.refresh': object;
+  'orders:purchaseArtwork.commands.refreshed': object;
   'orders:purchaseArtwork.commands.requested': object;
   'orders:purchaseArtwork.customerLink.copied': object;
   'orders:purchaseArtwork.customerLink.copy': object;

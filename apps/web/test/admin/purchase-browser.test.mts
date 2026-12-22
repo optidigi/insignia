@@ -1217,8 +1217,8 @@ test('a fully refunded design without artwork asks for none, and a folded produc
   assert.equal(await page.locator('.purchase-placement s-badge').count(), 0);
 });
 
-test('a requested update check says what happens and reads the order again once it is done', {
-  timeout: 30000,
+test('a requested update check says what happens and then what the page shows, never that it succeeded', {
+  timeout: 60000,
 }, async (t) => {
   const { page, base } = await fixture(t);
   const current = view();
@@ -1237,6 +1237,22 @@ test('a requested update check says what happens and reads the order again once 
   });
   await page.goto(`${base}/admin/orders/${id}`);
   await page.getByText('USD 90,071,992,547,409.93', { exact: true }).waitFor();
+  const refreshed = page.getByText(
+    'This page was refreshed with what Insignia has for this order now. A change made in Shopify can take a few minutes to appear, so check again if it is missing.',
+    { exact: true },
+  );
+  const noSuccessClaim = async () =>
+    assert.doesNotMatch(
+      await page.locator('s-page').innerText(),
+      /check (is )?(finished|done|complete)|latest details/i,
+    );
+  // A failed read ends the wait as well: nothing new was read.
+  pending = false;
+  await orderAction(page, 'Check order updates in Shopify');
+  await refreshed.waitFor({ timeout: 15000 });
+  await noSuccessClaim();
+  assert.equal(await orderBadges(page).filter({ hasText: 'Canceled' }).count(), 0);
+  pending = true;
   await orderAction(page, 'Check order updates in Shopify');
   await page
     .getByText(
@@ -1244,7 +1260,7 @@ test('a requested update check says what happens and reads the order again once 
       { exact: true },
     )
     .waitFor();
-  assert.equal(requests, 1);
+  assert.equal(requests, 2);
   assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 0);
   await page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/reconcile'), {
     timeout: 10000,
@@ -1265,12 +1281,20 @@ test('a requested update check says what happens and reads the order again once 
   const region = await page.locator('s-banner [role="status"]').filter({ hasText: 'Checking Shopify' }).elementHandle();
   pending = false;
   await hide(false);
-  await page
-    .getByText('Check finished. This page shows the latest details Insignia has for this order.', { exact: true })
-    .waitFor({ timeout: 10000 });
+  await refreshed.waitFor({ timeout: 10000 });
+  await noSuccessClaim();
   await orderBadges(page).filter({ hasText: 'Canceled' }).waitFor();
   assert.equal(await region?.evaluate((node) => node.isConnected), true, 'the live region stays mounted');
-  assert.equal(requests, 1);
+  assert.equal(requests, 2);
+  // A check that stays pending ends the wait at the time limit, with the same text.
+  pending = true;
+  await orderAction(page, 'Check order updates in Shopify');
+  await page.getByText('Checking Shopify for updates to this order.').waitFor();
+  await page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 200_000;
+  });
+  await refreshed.waitFor({ timeout: 15000 });
 });
 
 function historicalView() {

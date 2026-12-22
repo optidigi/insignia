@@ -296,8 +296,7 @@
       "lockBody": "Dadurch werden die aktuellen Druckdaten festgeschrieben. Danach ist kein Austausch mehr möglich.",
       "locked": "Druckdaten gesperrt.",
       "requested": "Shopify wird auf Aktualisierungen dieser Bestellung geprüft. Das dauert meist weniger als eine Minute. Danach aktualisiert sich die Seite von selbst.",
-      "checked": "Prüfung abgeschlossen. Diese Seite zeigt die neuesten Daten, die Insignia zu dieser Bestellung hat.",
-      "delayed": "Die Prüfung dauert länger als üblich und läuft im Hintergrund weiter. Öffnen Sie diese Bestellung später erneut.",
+      "refreshed": "Diese Seite wurde mit den Daten aktualisiert, die Insignia jetzt zu dieser Bestellung hat. Eine Änderung in Shopify erscheint manchmal erst nach einigen Minuten; prüfen Sie erneut, falls sie noch fehlt.",
       "changed": "Druckdaten wurden geändert. Aktualisieren Sie die Bestellung, bevor Sie fortfahren.",
       "failed": "Die Aktion konnte nicht bestätigt werden. Aktualisieren Sie die Bestellung, bevor Sie fortfahren."
     }

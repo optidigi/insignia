@@ -303,8 +303,7 @@
       "lockBody": "Esto fija el diseño actual. Después no será posible sustituirlo.",
       "locked": "Diseño bloqueado.",
       "requested": "Se están buscando cambios de este pedido en Shopify. Suele tardar menos de un minuto. Después, la página se actualiza sola.",
-      "checked": "Comprobación terminada. Esta página muestra los últimos datos que Insignia tiene de este pedido.",
-      "delayed": "La comprobación está tardando más de lo habitual y continúa en segundo plano. Vuelve a abrir este pedido más tarde.",
+      "refreshed": "Esta página se ha actualizado con los datos que Insignia tiene ahora de este pedido. Un cambio hecho en Shopify puede tardar unos minutos en aparecer; vuelve a comprobarlo si aún falta.",
       "changed": "El diseño ha cambiado. Actualiza el pedido antes de continuar.",
       "failed": "No se pudo confirmar la acción. Actualiza el pedido antes de continuar."
     }

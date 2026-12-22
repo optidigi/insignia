@@ -303,8 +303,7 @@
       "lockBody": "Le visuel actuel sera figé. Son remplacement ne sera plus possible.",
       "locked": "Visuel verrouillé.",
       "requested": "Recherche de mises à jour de cette commande dans Shopify. Cela prend généralement moins d’une minute. La page s’actualise ensuite automatiquement.",
-      "checked": "Vérification terminée. Cette page affiche les dernières informations dont Insignia dispose pour cette commande.",
-      "delayed": "La vérification prend plus de temps que d’habitude et se poursuit en arrière-plan. Rouvrez cette commande plus tard.",
+      "refreshed": "Cette page a été actualisée avec les informations dont Insignia dispose maintenant pour cette commande. Une modification faite dans Shopify peut mettre quelques minutes à apparaître : vérifiez à nouveau si elle manque encore.",
       "changed": "Le visuel a changé. Actualisez la commande avant de continuer.",
       "failed": "L’action n’a pas pu être confirmée. Actualisez la commande avant de continuer."
     }

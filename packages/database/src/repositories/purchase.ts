@@ -580,7 +580,10 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         if (!result.rows.length) fail('NOT_FOUND');
       });
     },
-    /** Whether the installation's order read is due or running. Every finished or failed read plans the next one ahead. */
+    /**
+     * Whether the installation's order read is due or running. `false` does not mean that it succeeded: a failed read also
+     * plans the next one ahead.
+     */
     async reconciliationPending(scope: PurchaseScope): Promise<boolean> {
       await active(db, scope);
       const result = await sql`SELECT 1 FROM purchase_reconciliation_cursors

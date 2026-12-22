@@ -88,6 +88,19 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable missing-webhook disco
     );
     expect(await purchases.firstOrderReadPending(scope)).toBe(false);
     expect(await purchases.reconciliationPending(scope)).toBe(true);
+    // A failed read ends the wait too, without a new watermark.
+    const read = async () =>
+      (
+        await sql<{
+          watermark: Date;
+          last_error_class: string | null;
+        }>`SELECT watermark,last_error_class FROM purchase_reconciliation_cursors WHERE shop_id=${shopId}`.execute(db)
+      ).rows[0]!;
+    const { watermark } = await read();
+    const failing = (await cursors.claimPurchaseDiscovery(20)).find((x) => x.shopId === shopId)!;
+    await cursors.failPurchaseDiscovery(failing);
+    expect(await read()).toEqual({ watermark, last_error_class: 'PURCHASE_DISCOVERY_UNAVAILABLE' });
+    expect(await purchases.reconciliationPending(scope)).toBe(false);
     // A shop whose orders are never read does not say for ever that they are still looked for.
     await sql`DELETE FROM purchase_reconciliation_cursors WHERE shop_id=${shopId}`.execute(db);
     expect(await purchases.firstOrderReadPending(scope)).toBe(true);
