@@ -2545,13 +2545,16 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     } finally {
       await own.destroy();
     }
-    return sent.map((text) => {
-      if (/pg_advisory_xact_lock/.test(text)) return 'lock order';
-      const outer = text.replace(/(?:EXISTS|ARRAY)\(SELECT [^()]*\)/g, '');
-      const table = /(?:FROM|INTO|UPDATE)\s+(?:public\.)?(\w+)/i.exec(outer)?.[1];
-      const lock = /FOR (UPDATE|SHARE)\b/.exec(text)?.[0];
-      return [text.split(' ')[0]!.toLowerCase(), table, lock?.toLowerCase()].filter(Boolean).join(' ');
-    });
+    // The connection's own setup (createDatabase) is not the work's.
+    return sent
+      .filter((text) => text !== 'SET jit=off')
+      .map((text) => {
+        if (/pg_advisory_xact_lock/.test(text)) return 'lock order';
+        const outer = text.replace(/(?:EXISTS|ARRAY)\(SELECT [^()]*\)/g, '');
+        const table = /(?:FROM|INTO|UPDATE)\s+(?:public\.)?(\w+)/i.exec(outer)?.[1];
+        const lock = /FOR (UPDATE|SHARE)\b/.exec(text)?.[0];
+        return [text.split(' ')[0]!.toLowerCase(), table, lock?.toLowerCase()].filter(Boolean).join(' ');
+      });
   }
   /** Read back of the recorded purchase after the commit. */
   const READ_BACK = [

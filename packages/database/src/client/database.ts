@@ -1,4 +1,4 @@
-import { type ColumnType, type Generated, Kysely, PostgresDialect, type Transaction } from 'kysely';
+import { type ColumnType, CompiledQuery, type Generated, Kysely, PostgresDialect, type Transaction } from 'kysely';
 import type { Pool } from 'pg';
 
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
@@ -208,12 +208,19 @@ export interface Database {
 
 export type DatabaseExecutor = Kysely<Database> | Transaction<Database>;
 
-/** Every pool of the app, its workers and the tests passes here, before its first query wherever possible: `jit` is set
- * as a connection starts. PostgreSQL compiles a statement it estimates to be expensive. Ours are short but some are
- * costed high, and compiling the orders list's artwork filter took over a second for milliseconds of work. */
+/** PostgreSQL compiles a statement it estimates to be expensive. Ours are short but some are costed high: compiling the
+ * orders list's artwork filter took over a second for milliseconds of work. So every connection turns that off before
+ * its first query here; one that code took from the pool itself first keeps the server's setting until then. */
 export function createDatabase(pool: Pool): Kysely<Database> {
-  pool.options.options = [pool.options.options, '-c jit=off'].filter(Boolean).join(' ');
-  return new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+  return new Kysely<Database>({
+    dialect: new PostgresDialect({
+      pool,
+      async onCreateConnection(connection) {
+        // Kysely never releases a connection whose hook throws. The query that follows fails on a lost one as usual.
+        await connection.executeQuery(CompiledQuery.raw('SET jit=off')).catch(() => undefined);
+      },
+    }),
+  });
 }
 
 export function withTransaction<T>(

@@ -975,7 +975,7 @@ The server makes only a bounded PNG derivative of each artwork (§12.2); preview
 
 ## 10. Persistence and transactions
 
-PostgreSQL is the durable application authority. Use pg with Kysely and explicit bigint/NUMERIC conversions; driver defaults are not the domain Money contract. [S18] The pools connect with `jit=off`: the statements are short, and compiling one that is costed high takes far longer than running it.
+PostgreSQL is the durable application authority. Use pg with Kysely and explicit bigint/NUMERIC conversions; driver defaults are not the domain Money contract. [S18] Kysely turns `jit` off on each connection before its first query there: the statements are short, and compiling one that is costed high takes far longer than running it. Repositories that use the pool directly keep the server's setting on a connection Kysely has not used yet.
 
 ### 10.1 Logical schema
 
