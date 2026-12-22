@@ -1908,11 +1908,43 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
     );
     expect(pending.artworkState).toBe('PENDING_ARTWORK');
     expect(erased.artworkState).toBe('ERASED');
+    await sql`UPDATE installation_generations SET activated_at='2026-09-01T00:00:00Z' WHERE shop_id=${fixture.shopId}`.execute(
+      db,
+    );
+    const refused = (prefix: number) => ({
+      ...input,
+      order: { ...input.order, orderId: `gid://shopify/Order/${prefix}${input.order.orderId.split('/').at(-1)}` },
+      bindings: [],
+      exception: 'CHECKOUT_ENFORCEMENT_UNVERIFIED',
+    });
+    const unmatched = requirePurchase(await repo.reconcile(refused(9)));
+    expect(unmatched.bindings).toEqual([]);
     const listed = async (artwork: 'needed' | 'complete' | 'unavailable') =>
       (await repo.list(scope, { artwork })).map((purchase) => purchase?.purchaseId);
-    // Missing artwork the merchant can still collect stays "needed"; erased design detail cannot be collected.
+    // The live check of the Functions may have failed just now: the next discovery read can still match the order, so
+    // nothing final is said of it yet (spec §5.5).
+    const late = requirePurchase(await repo.reconcile(refused(7)));
+    expect([unmatched.beingMatched, late.beingMatched, pending.beingMatched]).toEqual([true, true, false]);
     expect(await listed('needed')).toEqual([pending.purchaseId]);
     expect(await listed('unavailable')).toEqual([erased.purchaseId]);
+    const matched = requirePurchase(await repo.reconcile({ ...refused(7), bindings: input.bindings, exception: null }));
+    expect([matched.purchaseId, matched.beingMatched]).toEqual([late.purchaseId, false]);
+    expect(new Set(await listed('needed'))).toEqual(new Set([pending.purchaseId, late.purchaseId]));
+    const recorded = (purchaseId: string, minutesAgo: number) =>
+      db.transaction().execute(async (tx) => {
+        await sql`SET LOCAL session_replication_role='replica'`.execute(tx);
+        await sql`UPDATE purchase_orders SET created_at=clock_timestamp()-${minutesAgo}*interval '1 minute' WHERE purchase_id=${purchaseId}::uuid`.execute(
+          tx,
+        );
+      });
+    await recorded(unmatched.purchaseId, 29);
+    expect((await repo.get(scope, unmatched.purchaseId))?.beingMatched).toBe(true);
+    // Never matched to its design, so there is no artwork to ask for.
+    await recorded(unmatched.purchaseId, 30);
+    expect((await repo.get(scope, unmatched.purchaseId))?.beingMatched).toBe(false);
+    // Missing artwork the merchant can still collect stays "needed"; erased design detail cannot be collected.
+    expect(new Set(await listed('needed'))).toEqual(new Set([pending.purchaseId, late.purchaseId]));
+    expect(new Set(await listed('unavailable'))).toEqual(new Set([erased.purchaseId, unmatched.purchaseId]));
     expect(await listed('complete')).toEqual([]);
     // After a reinstall the earlier installation's design detail stays as it was, until its data must be erased.
     const generation = await db
@@ -1920,8 +1952,10 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('durable reconciled purchases'
       .execute((tx) => createTenantRepository(tx).startInstallation(tx, fixture.shopId));
     const reinstalled = async (artwork: 'needed' | 'unavailable') =>
       (await repo.list({ ...scope, installationGeneration: generation }, { artwork })).map((p) => p?.purchaseId);
-    expect(await reinstalled('needed')).toEqual([pending.purchaseId]);
-    expect(await reinstalled('unavailable')).toEqual([erased.purchaseId]);
+    expect(new Set(await reinstalled('needed'))).toEqual(new Set([pending.purchaseId, late.purchaseId]));
+    // An order from before the reinstall that is read only now is never matched later, so that is said at once.
+    await recorded(unmatched.purchaseId, 0);
+    expect(new Set(await reinstalled('unavailable'))).toEqual(new Set([erased.purchaseId, unmatched.purchaseId]));
     await sql`UPDATE installation_generations SET activated_at=activated_at-interval '73 hours',deactivated_at=deactivated_at-interval '73 hours' WHERE shop_id=${fixture.shopId} AND generation=1`.execute(
       db,
     );

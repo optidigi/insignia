@@ -356,7 +356,7 @@ The worker does two separate things in every pass (30 seconds):
    never waits for the second step and takes no lock on a shop or a file.
 2. `release_ended_installation_files` marks the files of uninstalled installations that no stored design
    or attachment uses: artwork `DELETING`, product photos `RETIRED`. At the uninstall those are the uploads
-   that were never bought. The artwork inspector then deletes marked files from storage, and needs no new
+   that were never bought and photos no stored setup uses (below). The artwork inspector then deletes marked files from storage, and needs no new
    permission. A call looks at 1,000 files at most and locks the shop before it looks, so an attachment
    that is being added is either seen or refused. `installation_generations.files_checked_through` holds
    where the walk through an installation's files stopped (null when done) and `files_checked_at` when it
@@ -369,12 +369,34 @@ unless another stored order uses the file. It recognises one by its retention: o
 merchant's file longer than the 7 days of an upload. A file attached in the last days of a design is not
 kept longer, so it goes at its own expiry, at most 7 days after its upload.
 
+#### Uploaded photos of a setup (migration 97)
+
+A product's setup (`product_configs`) belongs to the shop, not to one installation. It stays after an
+uninstall until the shop's last installation is erased. The photos the merchant uploaded for it follow
+the setup, not the 72 hours of order data: without them the kept setup is useless. Until migration 97 they
+went at the uninstall, and a reinstalled shop could not open the product at all.
+
+- `merchant_preview_draft_references` names every upload a stored setup of the shop uses, whichever
+  installation received it. While it names a photo, nothing deletes it. That ends at the erasure fence of the
+  shop's current installation, or when the shop stayed uninstalled for 30 days. The second is for a
+  `shop/redact` that never arrives. The setup itself stays; a shop that comes back later reads which photos
+  it needs again.
+- Step 2 looks at an ended installation again as soon as one of its uploads is no longer named, and marks it.
+  The heartbeat counts it until it is deleted.
+- Only the shop's active installation reads such a photo. Publishing makes a copy that belongs to the
+  installation that publishes, so orders and revisions never depend on an earlier installation's file.
+- A photo taken out of the setup, or never saved in one, goes as before: 7 days after its upload, or at once
+  when it belongs to an ended installation.
+- Setups that lost their photos before migration 97 stay usable: the editor opens without them, names
+  each view and photo group that needs another photo, and publication is refused until it has one.
+
 Accepted costs:
 
 - An accepted price and an order that is not recorded yet look the same. Designs of accepted prices
   therefore stay after the uninstall too, until their own expiry or the limit.
 - An order of the earlier installation that is first read after the reinstall stays unbound and in
-  "Needs review" (spec §5.5), so it shows no design although the files are still there.
+  "Needs review" (spec §5.5), so it shows no design although the files are still there. The merchant
+  reads that Insignia could not match the order to its design.
 - Rules for shop-wide data and for the erasure itself do not change. The 72 hours apply to order data
   only; without a request the rest keeps the status quo of D5.
 

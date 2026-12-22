@@ -5,6 +5,7 @@ import type { ArtworkStatus } from '../shared/artwork-status';
 export default function ArtworkStatusBadge({ status }: { status: ArtworkStatus }) {
   const { t } = useAdminLocale();
   if (status === 'unavailable') return <s-badge>{t('orders:artwork.unavailable')}</s-badge>;
+  if (status === 'checking') return <s-badge>{t('orders:artwork.checking')}</s-badge>;
   return status === 'needed' ? (
     <s-badge icon="incomplete" tone="caution">
       {t('orders:artwork.needed')}

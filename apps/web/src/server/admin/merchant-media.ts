@@ -68,29 +68,29 @@ export function createMerchantMediaService(input: {
     installationGeneration: actor.installationGeneration,
     kind: 'merchant' as const,
   });
+  /** The photos of `ids` that are still there, by id. A setup keeps those of the shop's earlier installations. */
   async function owned(
     actor: AdminActor,
     productId: string,
-    id: string,
+    ids: readonly string[],
     referenced: ReadonlySet<string>,
-    cached?: MerchantPreviewRecord | null,
-  ): Promise<MerchantPreviewRecord> {
-    const parsed = imageId.exec(id);
-    if (!parsed?.[1]) throw new MerchantMediaError('INVALID_INPUT');
-    const row = cached === undefined ? await input.store.get(scope(actor), parsed[1]) : cached;
-    if (
-      !row ||
-      row.shopId !== actor.tenantShopId ||
-      row.installationGeneration !== actor.installationGeneration ||
-      row.productId !== productId.split('/').at(-1) ||
-      row.imageRevisionId !== id ||
-      row.assetId !== parsed[1] ||
-      row.state !== 'USABLE' ||
-      !row.manifest ||
-      (+row.abandonAt <= +now() && !referenced.has(id))
-    )
-      throw new MerchantMediaError('NOT_FOUND');
-    return row;
+  ): Promise<ReadonlyMap<string, MerchantPreviewRecord>> {
+    const assetIds = ids.map((id) => imageId.exec(id)?.[1]);
+    if (!assetIds.every((id) => id !== undefined)) throw new MerchantMediaError('INVALID_INPUT');
+    const rows = await input.store.getUploads(scope(actor), productId.split('/').at(-1) ?? '', assetIds);
+    return new Map(
+      rows
+        .filter(
+          (row) =>
+            row.shopId === actor.tenantShopId &&
+            row.productId === productId.split('/').at(-1) &&
+            row.imageRevisionId === `upload_${row.assetId}` &&
+            row.state === 'USABLE' &&
+            !!row.manifest &&
+            (+row.abandonAt > +now() || referenced.has(row.imageRevisionId)),
+        )
+        .map((row) => [row.imageRevisionId, row]),
+    );
   }
   async function descriptor(
     actor: AdminActor,
@@ -189,20 +189,16 @@ export function createMerchantMediaService(input: {
         if (!row) throw new MerchantMediaError('UNAVAILABLE');
         await current(actor, expectedAuthority);
         const referenced = new Set(await input.draftImages(actor, productId));
-        return descriptor(
-          actor,
-          productId,
-          await owned(actor, productId, id, referenced),
-          referenced,
-          storage,
-          expectedAuthority,
-        );
+        const stored = (await owned(actor, productId, [id], referenced)).get(id);
+        if (!stored) throw new MerchantMediaError('NOT_FOUND');
+        return descriptor(actor, productId, stored, referenced, storage, expectedAuthority);
       } catch (error) {
         if (error instanceof MerchantPreviewError && error.code === 'CONFLICT')
           throw new MerchantMediaError('CONFLICT');
         throw error;
       }
     },
+    /** Answers without the photos that are gone, so the editor can open the rest of the setup. */
     async read(actor: AdminActor, productId: string, ids: readonly string[]) {
       await authorize(actor, productId);
       if (ids.length > 100 || new Set(ids).size !== ids.length || ids.some((id) => !imageId.test(id)))
@@ -210,35 +206,19 @@ export function createMerchantMediaService(input: {
       const referenced = new Set(await input.draftImages(actor, productId));
       const storage = await input.storage();
       const media: MerchantMediaDescriptor[] = [];
-      const uploaded = input.store.getUploads
-        ? new Map(
-            (
-              await input.store.getUploads(
-                scope(actor),
-                productId.split('/').at(-1) ?? '',
-                ids.map((id) => id.slice('upload_'.length)),
-              )
-            ).map((row) => [row.imageRevisionId, row]),
-          )
-        : null;
-      for (const id of ids)
-        media.push(
-          await descriptor(
-            actor,
-            productId,
-            await owned(actor, productId, id, referenced, uploaded ? (uploaded.get(id) ?? null) : undefined),
-            referenced,
-            storage,
-          ),
-        );
+      const stored = await owned(actor, productId, ids, referenced);
+      for (const id of ids) {
+        const row = stored.get(id);
+        if (row) media.push(await descriptor(actor, productId, row, referenced, storage));
+      }
       await current(actor);
       return { media };
     },
     async readOriginal(actor: AdminActor, productId: string, id: string): Promise<Uint8Array> {
       await authorize(actor, productId, true);
       const referenced = new Set(await input.draftImages(actor, productId));
-      const row = await owned(actor, productId, id, referenced);
-      if (!row.manifest) throw new MerchantMediaError('NOT_FOUND');
+      const row = (await owned(actor, productId, [id], referenced)).get(id);
+      if (!row?.manifest) throw new MerchantMediaError('NOT_FOUND');
       const storage = await input.storage();
       await current(actor);
       const bytes = await storage.read({ key: row.originalKey, maxBytes: row.manifest.byteLength });

@@ -457,3 +457,144 @@ test('uploaded originals are privately recaptured into separate immutable public
     await f.core.close();
   }
 });
+
+test('a reinstalled shop opens its setup with the photo it uploaded before the uninstall and can publish it', {
+  skip: !database,
+}, async (t) => {
+  // The backup and the heartbeat read the whole database.
+  const isolated = await isolatedDatabase('media_reinstall');
+  t.after(() => isolated.close());
+  const f = await fixture(isolated.connectionString);
+  try {
+    const { image } = await f.service.upload(f.actor, f.productId, randomUUID(), png);
+    const unsaved = (await f.service.upload(f.actor, f.productId, randomUUID(), png)).image;
+    await f.save([image]);
+    await f.pool.query(
+      "UPDATE installation_generations SET activated_at=activated_at-interval '74 hours',deactivated_at=clock_timestamp()-interval '73 hours' WHERE shop_id=$1 AND generation=1",
+      [f.tenant],
+    );
+    while (await f.core.purchases.releaseEndedFiles());
+    // While it is uninstalled only the other upload is due for deletion, and the backup keeps the setup's photo.
+    const { databaseSnapshot } = await import('../../../../scripts/operations/backup-snapshot.mts');
+    const { collectDatabaseSnapshot } = await import('../../../../scripts/operations/heartbeat-snapshot.mts');
+    const client = await f.pool.connect();
+    try {
+      const overdue = async () => (await collectDatabaseSnapshot(client, Date.now(), 900)).deletion.overdueCount;
+      assert.equal(await overdue(), 1);
+      const unsavedId = unsaved.id.slice('upload_'.length);
+      await f.core.merchantPreviews.markDeleting(unsavedId, new Date());
+      await f.core.merchantPreviews.finishDeleting(unsavedId, new Date());
+      assert.equal(await overdue(), 0);
+      const { references } = await databaseSnapshot(client);
+      assert.equal(references.length, 2);
+      assert.ok(references.every((item) => item.required && item.key.includes(image.id.slice('upload_'.length))));
+    } finally {
+      client.release();
+    }
+    assert.equal(await f.core.transactions.run((tx) => f.core.tenants.startInstallation(tx, f.tenant)), '2');
+    const actor = { ...f.actor, installationGeneration: '2' };
+    // The setup's own photo came along; an upload that was never saved did not.
+    assert.deepEqual(
+      (await f.service.read(actor, f.productId, [image.id, unsaved.id])).media.map((item) => item.image),
+      [image],
+    );
+    await assert.rejects(f.service.read(f.actor, f.productId, [image.id]), /Scope changed/);
+    const capture = createMerchantPublicationCapture({
+      store: f.core.merchantPreviews,
+      storage: async () => f.storage,
+      current: async () => {},
+      readProduct: unexpected,
+      readImage: unexpected,
+      readUploadedImage: (current, productId, reference) => f.service.readOriginal(current, productId, reference),
+      inspect: async (bytes) => ({
+        version: 'm6-inspection-v1',
+        mimeType: 'image/png',
+        originalSha256: sha(bytes),
+        width: 100,
+        height: 120,
+        previewMimeType: 'image/png',
+        preview: png,
+      }),
+    });
+    const [binding] = await capture(actor, {
+      productId: f.productId,
+      configId: f.configId,
+      draftVersion: '2',
+      idempotencyKey: 'publish-after-reinstall',
+      draft: {
+        version: 'm5-merchant-draft-v1',
+        mode: 'required',
+        shopCurrency: 'USD',
+        methods: [],
+        placements: [],
+        productionOptions: [],
+        pricingRules: [],
+        geometry: {
+          version: 'm5-geometry-v1',
+          views: [
+            {
+              id: 'front',
+              image: { revisionId: image.id, width: 100, height: 120 },
+              placements: [],
+              variantImages: [],
+            },
+          ],
+          steps: [],
+        },
+      },
+    });
+    assert.equal(binding?.imageRevisionId, image.id);
+    // The published copy belongs to the new installation.
+    const { rows } = await f.pool.query<{ generation: string }>(
+      'SELECT installation_generation::text AS generation FROM merchant_preview_assets WHERE asset_id=$1',
+      [binding.assetId],
+    );
+    assert.equal(rows[0]?.generation, '2');
+
+    // Replaced soon after the reinstall, the earlier installation's photo goes at once. It must not hold up backups for
+    // the rest of the 7 days that an unused upload stays.
+    const replacement = (await f.service.upload(actor, f.productId, randomUUID(), png)).image;
+    await f.save([replacement]);
+    while (await f.core.purchases.releaseEndedFiles());
+    const replaced = await f.pool.connect();
+    try {
+      const overdue = async () => (await collectDatabaseSnapshot(replaced, Date.now(), 900)).deletion.overdueCount;
+      const old = image.id.slice('upload_'.length);
+      assert.deepEqual(await f.core.merchantPreviews.selectCleanup(20, new Date()), [old]);
+      assert.equal(await overdue(), 1);
+      await f.core.merchantPreviews.markDeleting(old, new Date());
+      await f.core.merchantPreviews.finishDeleting(old, new Date());
+      assert.equal(await overdue(), 0);
+      const { references } = await databaseSnapshot(replaced);
+      assert.ok(references.some((item) => item.key.includes(replacement.id.slice('upload_'.length))));
+    } finally {
+      replaced.release();
+    }
+
+    // Uninstalled for 30 days without Shopify's erasure request: the photos are due, the heartbeat counts them, and a
+    // backup waits until the inspector deleted them, as for every file that is due.
+    await f.pool.query(
+      "UPDATE installation_generations SET activated_at=clock_timestamp()-interval '31 days',deactivated_at=clock_timestamp()-interval '30 days' WHERE shop_id=$1 AND generation=2",
+      [f.tenant],
+    );
+    while (await f.core.purchases.releaseEndedFiles());
+    const later = await f.pool.connect();
+    try {
+      const overdue = async () => (await collectDatabaseSnapshot(later, Date.now(), 900)).deletion.overdueCount;
+      assert.equal(await overdue(), 2);
+      await assert.rejects(databaseSnapshot(later), /HOLD/);
+      const due = await f.core.merchantPreviews.selectCleanup(20, new Date());
+      assert.ok(due.includes(replacement.id.slice('upload_'.length)));
+      for (const assetId of due) {
+        await f.core.merchantPreviews.markDeleting(assetId, new Date());
+        await f.core.merchantPreviews.finishDeleting(assetId, new Date());
+      }
+      assert.equal(await overdue(), 0);
+      assert.deepEqual((await databaseSnapshot(later)).references, []);
+    } finally {
+      later.release();
+    }
+  } finally {
+    await f.core.close();
+  }
+});

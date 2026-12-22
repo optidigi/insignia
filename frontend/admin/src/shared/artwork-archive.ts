@@ -124,6 +124,11 @@ export async function prepareArtworkArchive(
       const archiveOrderLabel = productionSheetOrderMessage(purchase);
       const folder = `${String(orderIndex + 1).padStart(2, '0')}-${fileNamePart(order)}`;
       if (!purchase.groups.length) {
+        const reasonCode = purchase.beingMatched
+          ? 'designBeingMatched'
+          : purchase.lines.length
+            ? 'detailsNotRetained'
+            : 'designNotMatched';
         entries.push({
           order,
           orderLabel,
@@ -133,8 +138,8 @@ export async function prepareArtworkArchive(
           placement: 'Artwork',
           placementLabel: adminMessage('exports:artworkArchive.entries.artworkFallback'),
           file: null,
-          reasonCode: 'detailsNotRetained',
-          reason: adminMessage('exports:artworkArchive.entries.detailsNotRetained'),
+          reasonCode,
+          reason: adminMessage(`exports:artworkArchive.entries.${reasonCode}`),
         });
       }
       for (const [designIndex, group] of purchase.groups.entries()) {

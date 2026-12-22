@@ -113,17 +113,28 @@ export function placementIssueProblem(reason: PlacementIssueReason, t: Translate
   }
 }
 
+/** The merchant's own names of the view and the photo group an issue is about. */
+export function issueNames(
+  { viewId, groupKey }: Pick<PlacementPublicationIssue, 'viewId' | 'groupKey'>,
+  product: PlacementProduct,
+  t: Translate,
+): { viewName: string; groupName: string } {
+  const view = viewId ? product.views.find((candidate) => candidate.id === viewId) : undefined;
+  const group = groupKey ? getVariantPhotoGroups(product).find(({ key }) => key === groupKey) : undefined;
+  return {
+    viewName: view?.name.trim() || t('editor:placementWorkflowPreview.unnamedView'),
+    groupName: group?.label ?? t('editor:placementWorkflowPreview.variantGroupFallback'),
+  };
+}
+
 export function publicationIssueText(
   issue: PlacementPublicationIssue,
   product: PlacementProduct,
   t: Translate,
 ): string {
   const view = issue.viewId ? product.views.find((candidate) => candidate.id === issue.viewId) : undefined;
-  const viewName = view?.name.trim() || t('editor:placementWorkflowPreview.unnamedView');
+  const { viewName, groupName } = issueNames(issue, product, t);
   if (issue.groupKey && issue.viewId) {
-    const groupName =
-      getVariantPhotoGroups(product).find((group) => group.key === issue.groupKey)?.label ??
-      t('editor:placementWorkflowPreview.variantGroupFallback');
     const key =
       issue.reason === 'variant-image-required'
         ? 'editor:placementValidation.errors.variantImageRequired'

@@ -145,6 +145,8 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
   async function window(
     timeline: Timeline = {},
     between: {
+      /** While generation 1 is installed. */
+      installed?: (shop: WindowShop) => Promise<unknown>;
       /** Replaces generation 1's own generic callback. */
       firstGeneric?: (shop: WindowShop) => Promise<unknown>;
       /** Replaces generation 2's generic callback; null sends none. */
@@ -153,6 +155,7 @@ export function uninstallWindowFixture(db: Kysely<Database>) {
   ): Promise<WindowCase> {
     const shop = await createShop();
     await seedShared(shop);
+    await between.installed?.(shop);
     const first = between.firstGeneric
       ? (await between.firstGeneric(shop), null)
       : await receive(shop, 'app/uninstalled');

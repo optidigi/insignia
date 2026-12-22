@@ -53,7 +53,8 @@
     "all": "Todos",
     "needed": "Falta el diseño",
     "complete": "Diseño completo",
-    "unavailable": "Diseño no disponible"
+    "unavailable": "Diseño no disponible",
+    "checking": "Aún en comprobación"
   },
   "display": {
     "accessibleLabel": "Opciones de visualización",
@@ -262,7 +263,8 @@
     },
     "verification": {
       "placementDetailsMissing": "Faltan los datos de la zona. Revisa este pedido en Shopify antes de preparar los diseños.",
-      "customizationUnavailable": "La personalización del pedido requiere verificación. No empieces la producción hasta comprobar sus detalles.",
+      "customizationUnavailable": "Insignia no pudo vincular este pedido con su personalización. Puede ocurrir si la aplicación se desinstala justo después de un pedido. Revisa el pedido en Shopify y pide el diseño al cliente antes de empezar la producción.",
+      "beingMatched": "Insignia todavía está vinculando este pedido con su personalización. Suele tardar unos minutos. Vuelve a abrir el pedido más tarde.",
       "erasedUnavailable": "Los detalles de personalización y el diseño original ya no están disponibles. Los importes del pedido siguen disponibles.",
       "erasedByUninstall": "Los detalles de personalización y el diseño original de este pedido se eliminaron después de desinstalar Insignia. Los importes del pedido siguen disponibles."
     },

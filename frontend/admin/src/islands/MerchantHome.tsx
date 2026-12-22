@@ -654,7 +654,9 @@ export default function MerchantHome({
                       </div>
                       <div class="merchant-home__order-meta">
                         <s-text color="subdued">
-                          {t('home:orders.itemMeta', { formattedItemCount: itemCount, date: createdAt })}
+                          {order.productTitles.length > 0
+                            ? t('home:orders.itemMeta', { formattedItemCount: itemCount, date: createdAt })
+                            : createdAt}
                         </s-text>
                       </div>
                       <div class="merchant-home__order-status">

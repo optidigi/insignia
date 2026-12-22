@@ -66,6 +66,7 @@ import {
   removedPhotoIssues,
   selectedProductFromConfig,
   UnsupportedHistoricalPricingError,
+  withoutGoneUploads,
 } from './selected-product-view';
 import TakeOffCustomizationDialog from './take-off-customization';
 import { useFreeProductChoice } from './use-free-product-choice';
@@ -153,6 +154,8 @@ function SelectedProductContainer({
   const media = useRef<Media | null>(null);
   const bindings = useRef<ProductMethodBindings>({});
   const currentProduct = useRef<PlacementProduct | null>(null);
+  /** The publish problems of the views and appearances whose uploaded photo is gone, by key. */
+  const goneUploads = useRef<ReadonlySet<string>>(new Set());
   const records = useRef<VersionedMethodConfiguration[]>([]);
   const currency = useRef<string | null>(null);
   /** The catalogue's write authority, sent with an editor-created library method. */
@@ -338,8 +341,10 @@ function SelectedProductContainer({
   }
   async function hydrate(value: ConfigView, target: Media = media.current!) {
     const product = selectedProductFromConfig(value);
-    await target.hydrate(product.images);
-    return target.display(product);
+    const opened = withoutGoneUploads(product, await target.hydrate(product.images));
+    // A save of the setup without them must not take the notice away before other photos are chosen.
+    if (opened.gone.size) goneUploads.current = opened.gone;
+    return target.display(opened.product);
   }
   async function observe(value: ConfigView) {
     const version = requestVersion.current;
@@ -362,6 +367,7 @@ function SelectedProductContainer({
     setHistoricalReview(null);
     setContinued('no');
     setTakeOff('idle');
+    goneUploads.current = new Set();
     let ownedMedia: Media | null = null;
     try {
       if (!copyPorts) throw new Error('Pending write custody unavailable');
@@ -712,6 +718,7 @@ function SelectedProductContainer({
           publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
           ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoIssues(view, product)[0] ?? null } : {}),
+          goneUploads: goneUploads.current,
           removedPhotoIds: (product) => removedPhotoIds(view, product),
           liveViewIds: new Set(view.config?.publishedSetup?.product.views.map((row) => row.id)),
           publishedLater,

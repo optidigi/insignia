@@ -52,6 +52,7 @@ function fixture() {
   let inspections = 0;
   const input: Parameters<typeof createMerchantPublicationCapture>[0] = {
     store: {
+      getUploads: unexpected,
       getForRevision: unexpected,
       selectCleanup: unexpected,
       markDeleting: unexpected,

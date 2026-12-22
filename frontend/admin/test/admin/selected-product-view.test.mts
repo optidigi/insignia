@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MerchantDraftSchema, placementProductSchema, resolveVariantPhotoView } from '@insignia/contracts';
-import { productPhotoRemovedInShopify, selectedProductFromConfig } from '../../src/islands/selected-product-view.ts';
+import { placementPublicationIssues } from '../../src/islands/selected-product-publication.ts';
+import {
+  productPhotoRemovedInShopify,
+  selectedProductFromConfig,
+  withoutGoneUploads,
+} from '../../src/islands/selected-product-view.ts';
 import type { ConfigView } from '../../src/shared/admin-view.ts';
 
 const image = { id: 'image_1', url: 'https://cdn.shopify.com/front.jpg', width: 1000, height: 1000, alt: 'Front' };
@@ -418,4 +423,63 @@ test('T3b-2: a published Shopify photo that is no longer one of the product’s 
   const uploaded = published(uploadOnly);
   uploaded.product.images = [];
   assert.equal(productPhotoRemovedInShopify(uploaded), false, 'Insignia uploads are never Shopify photos');
+});
+
+test('a setup whose uploaded photos are gone opens without them and knows each view and appearance that showed one', () => {
+  const upload = (digit: string) => ({
+    id: `upload_${digit.repeat(8)}-1111-4111-8111-111111111111`,
+    url: `https://insignia.test/${digit}`,
+    width: 1000,
+    height: 1000,
+    alt: '',
+  });
+  const front = upload('1');
+  const blue = upload('2');
+  const kept = upload('3');
+  const spare = upload('4');
+  const measured = {
+    imageUrl: front.url,
+    imageWidth: 1000,
+    imageHeight: 1000,
+    a: { x: 0.2, y: 0.5 },
+    b: { x: 0.8, y: 0.5 },
+    distanceCm: 30,
+  };
+  const product = placementProductSchema.parse({
+    ...saved,
+    images: [image, front, blue, kept, spare],
+    views: [
+      { ...saved.views[0], imageUrl: front.url, calibration: measured },
+      { ...saved.views[0], id: 'back', name: 'Back', imageUrl: kept.url },
+    ],
+    variantPhotos: {
+      ...saved.variantPhotos,
+      assignments: [
+        { groupKey: '[["colour","Blue"]]', viewId: 'back', imageId: blue.id },
+        { groupKey: '[["colour","Red"]]', viewId: 'back', imageId: kept.id },
+      ],
+    },
+  });
+  assert.deepEqual(withoutGoneUploads(product, [front, blue, kept, spare]), { product, gone: new Set() });
+
+  const opened = withoutGoneUploads(product, [kept]);
+  assert.deepEqual(
+    opened.product.images.map((item) => item.id),
+    [image.id, kept.id],
+  );
+  assert.deepEqual(
+    opened.product.views.map((item) => [item.imageUrl, item.calibration]),
+    [
+      ['', undefined],
+      [kept.url, undefined],
+    ],
+  );
+  // Each key is that of the publish problem that asks for the missing photo.
+  assert.deepEqual([...opened.gone], ['views.front.imageUrl', 'variantPhotos.back.[["colour","Blue"]]']);
+  const asked = (value: typeof product) =>
+    placementPublicationIssues(value, 'EUR')
+      .filter((issue) => opened.gone.has(issue.key))
+      .map((issue) => issue.reason);
+  assert.deepEqual(asked(product), []);
+  assert.deepEqual(asked(opened.product), ['image-required', 'variant-image-required']);
 });

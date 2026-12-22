@@ -113,3 +113,19 @@ test('all JSON ownership requests use the caller denial boundary and preserve it
   assert.equal(fetched, 0);
   media.dispose();
 });
+test('a gone upload is left out and the others still show, but another product’s upload never does', async () => {
+  const goneId = 'upload_22222222-2222-4222-8222-222222222222';
+  const gone = { ...image, id: goneId, url: image.url.replace(id, goneId) };
+  let answer = descriptor;
+  const media = createSelectedProductMedia('gid://shopify/Product/111', 'a'.repeat(64), {
+    request: async () => ({ media: [answer] }),
+    fetchImpl: async () => new Response(new Blob(['image']), { headers: { 'Content-Type': 'image/png' } }),
+  });
+  assert.deepEqual(
+    (await media.hydrate([gone, image])).map((item) => item.id),
+    [id],
+  );
+  answer = { ...descriptor, image: { ...image, id: 'upload_33333333-3333-4333-8333-333333333333' } };
+  await assert.rejects(media.hydrate([gone, image]), /ownership changed/);
+  media.dispose();
+});

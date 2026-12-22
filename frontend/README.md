@@ -33,7 +33,7 @@ The commands print their local URLs. The admin demo uses a local frame renderer 
 | `admin/src/islands/selected-product-notices.ts`, `selected-product-publish-dialog.tsx` | The editor's notices and publish-issue texts, and its publish review |
 | `admin/src/placement` | Selected placement model, editor/dialog reducers, draft with undo history, photo loads, calibration, canvas helpers, variant photos, photo assignment, image usage, customer preview, setup copy and Method-manager state, plus the placement UI components and CSS (canvas, outline sorting, image measurement, size and method settings, image picker and view image dialog, Method manager, variant photo panel, setup-copy dialog/review/destinations), used by production and the examples |
 | `admin/examples/admin/support/placement-*` | Local preview storage/publication adapters, setup-copy demo ports and entry, Method library, demo scenarios and the standalone placement preview |
-| `admin/src/islands/publish-issue-step.ts`, `product-photo-removed.tsx` | Which editor step solves a publish problem, and the notice for a photo removed in Shopify |
+| `admin/src/islands/publish-issue-step.ts`, `product-photo-removed.tsx` | Which editor step solves a publish problem, and the notices for a photo that is gone: removed in Shopify, or an upload that is no longer stored |
 | `admin/src/islands/SelectedMethods.tsx`, `MethodsContainer.tsx` | Selected Methods presentation and authenticated catalogue composition |
 | `admin/src/methods` | Selected Method configuration, prices, index, summary, dialog and editor state used by production and the examples |
 | `admin/src/shared/decimal-input.mts` | Decimal parsing/formatting shared by price fields, Methods and the placement editor |

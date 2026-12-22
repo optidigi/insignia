@@ -9,7 +9,7 @@ import {
 } from '@insignia/application';
 import { createMerchantMediaService, MerchantMediaError } from '../../src/server/admin/merchant-media.ts';
 import { handleMerchantMediaRequest } from '../../src/server/admin/merchant-media-http.ts';
-import { adminActor, adminServices, unexpected } from './support/fixtures.mts';
+import { adminActor, adminServices, required, unexpected } from './support/fixtures.mts';
 
 const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -31,6 +31,15 @@ function fixture() {
   const objects = new Map<string, Uint8Array>();
   const referenced = new Set<string>();
   const store: MerchantPreviewStore = {
+    async getUploads(scope, productId, ids) {
+      return [...rows.values()].filter(
+        (row) =>
+          row.shopId === scope.shopId &&
+          row.productId === productId &&
+          ids.includes(row.assetId) &&
+          row.state === 'USABLE',
+      );
+    },
     getForRevision: unexpected,
     selectCleanup: unexpected,
     markDeleting: unexpected,
@@ -159,14 +168,49 @@ test('private image hydration denies foreign products/tenants, stale generations
   const f = fixture();
   const id = randomUUID();
   const image = (await f.service.upload(f.actor, product, id, png)).image.id;
-  await assert.rejects(f.service.read(f.actor, 'gid://shopify/Product/222', [image]), /NOT_FOUND/);
-  await assert.rejects(f.service.read({ ...f.actor, tenantShopId: 'foreign-shop' }, product, [image]), /NOT_FOUND/);
+  const gone = async (actor: typeof f.actor, productId: string) => {
+    assert.deepEqual(await f.service.read(actor, productId, [image]), { media: [] });
+    await assert.rejects(f.service.readOriginal(actor, productId, image), /NOT_FOUND/);
+  };
+  await gone(f.actor, 'gid://shopify/Product/222');
+  await gone({ ...f.actor, tenantShopId: 'foreign-shop' }, product);
   f.advance(8);
-  await assert.rejects(f.service.read(f.actor, product, [image]), /NOT_FOUND/);
+  await gone(f.actor, product);
   f.referenced.add(image);
   assert.equal((await f.service.read(f.actor, product, [image])).media[0]?.image.id, image);
   f.changeGeneration();
   await assert.rejects(f.service.read(f.actor, product, [image]), /Authorization changed/);
+});
+
+test('a setup opens with the photos that are left, and one gone photo is not found by itself', async (t) => {
+  const f = httpFixture(t);
+  const services = adminServices({
+    appOrigin: 'https://app.example',
+    authenticate: async () => f.actor,
+    media: f.service,
+  });
+  const kept = (await f.service.upload(f.actor, product, randomUUID(), png)).image.id;
+  const goneId = randomUUID();
+  const gone = (await f.service.upload(f.actor, product, goneId, png)).image.id;
+  f.referenced.add(kept).add(gone);
+  required(f.rows.get(goneId)).state = 'DELETED';
+  const get = (suffix: string, reference?: string) =>
+    handleMerchantMediaRequest(
+      new Request(`https://app.example/api/admin/products/111/media${suffix}`, {
+        headers: { Authorization: 'Bearer synthetic' },
+      }),
+      services,
+      product,
+      reference,
+    );
+  const both = await get(`?ids=${gone},${kept}`);
+  assert.equal(both.status, 200);
+  assert.deepEqual(
+    ((await both.json()) as { media: { image: { id: string } }[] }).media.map((item) => item.image.id),
+    [kept],
+  );
+  assert.equal((await get(`/${kept}`, kept)).status, 200);
+  assert.equal((await get(`/${gone}`, gone)).status, 404);
 });
 
 test('an authority change during inspection dispatches no storage writes', async () => {

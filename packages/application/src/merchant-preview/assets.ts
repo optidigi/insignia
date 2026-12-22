@@ -19,7 +19,8 @@ export type MerchantPreviewRecord = {
 };
 /** No expired lease may turn an unresolved storage writer into a cleanup candidate. */
 export interface MerchantPreviewStore {
-  getUploads?(
+  /** The usable uploads of the shop's product, whichever of its installations received them, for its active one. */
+  getUploads(
     scope: MerchantPreviewScope,
     productId: string,
     assetIds: readonly string[],

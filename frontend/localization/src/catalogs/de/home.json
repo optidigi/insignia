@@ -74,6 +74,7 @@
       "artwork-needed": "Motiv erforderlich",
       "waiting": "Wartet auf Motiv",
       "expired": "Motiv nicht verfügbar",
+      "checking": "Wird noch geprüft",
       "cancelled": "Storniert"
     },
     "tasks": {

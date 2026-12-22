@@ -95,7 +95,9 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('whole-dataset purchase list q
     ).toEqual([]);
     expect(await repo.missingOrderNames(scope)).toEqual([]);
     expect(await repo.list(scope, { artwork: 'complete' })).toEqual([]);
-    expect((await repo.list(scope, { artwork: 'needed' })).length).toBe(4);
+    // Refused for good, so never matched to a design: there is no artwork to ask for, and that is said at once.
+    expect(await repo.list(scope, { artwork: 'needed' })).toEqual([]);
+    expect((await repo.list(scope, { artwork: 'unavailable' })).length).toBe(4);
     const days = await repo.statistics(scope, 'Europe/Amsterdam', new Date('2026-11-05T12:00:00Z'));
     expect(days.reduce((sum, day) => sum + BigInt(day.orders), 0n)).toBe(4n);
     expect(days.every((day) => day.items === '0')).toBe(true);

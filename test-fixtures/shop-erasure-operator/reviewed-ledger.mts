@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
  * The application schema this fixture was reviewed against. The pin is deliberate: authority.sql counts
  * and erases shop data by table name, so a later migration can add shop data the rehearsal would miss.
  */
-export const reviewedLedger = { count: 96, last: '20261222000400' };
+export const reviewedLedger = { count: 97, last: '20261222000500' };
 
 const migrations = new URL('../../packages/database/migrations/', import.meta.url);
 const authority = new URL('./authority.sql', import.meta.url);

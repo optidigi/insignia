@@ -5,7 +5,7 @@ import {
   variantPhotoSetupSchema,
 } from '@insignia/contracts';
 import { type GeometryV1, validateGeometry } from '@insignia/visualizer/geometry';
-import { getVariantPhotoGroups } from '../placement/placement-variant-photos.mts';
+import { getVariantPhotoGroups, pruneVariantPhotoAssignments } from '../placement/placement-variant-photos.mts';
 import type { ConfigView } from '../shared/admin-view.ts';
 import { legacyVariantPhotos } from './legacy-variant-photos.ts';
 import type { PlacementPublicationIssue } from './selected-product-publication.ts';
@@ -103,6 +103,38 @@ export function removedPhotoIssues(
         groupKey,
       })),
   ];
+}
+
+/**
+ * `product` without its uploaded photos that are no longer stored (`stored` are the ones that are), and the keys of
+ * the publish problems of every view and appearance that showed one. Those need another photo.
+ */
+export function withoutGoneUploads(
+  product: PlacementProduct,
+  stored: readonly Pick<PlacementProduct['images'][number], 'id'>[],
+): { product: PlacementProduct; gone: ReadonlySet<string> } {
+  const kept = new Set(stored.map((image) => image.id));
+  const images = product.images.filter((image) => image.id.startsWith('upload_') && !kept.has(image.id));
+  if (!images.length) return { product, gone: new Set() };
+  const goneIds = new Set(images.map((image) => image.id));
+  const goneUrls = new Set(images.map((image) => image.url));
+  return {
+    product: pruneVariantPhotoAssignments({
+      ...product,
+      images: product.images.filter((image) => !goneIds.has(image.id)),
+      views: product.views.map((view) => {
+        if (!goneUrls.has(view.imageUrl)) return view;
+        const { calibration, ...rest } = view;
+        return { ...rest, imageUrl: '' };
+      }),
+    }),
+    gone: new Set([
+      ...product.views.filter((view) => goneUrls.has(view.imageUrl)).map(({ id }) => `views.${id}.imageUrl`),
+      ...(product.variantPhotos?.assignments ?? [])
+        .filter(({ imageId }) => !!imageId && goneIds.has(imageId))
+        .map(({ viewId, groupKey }) => `variantPhotos.${viewId}.${groupKey}`),
+    ]),
+  };
 }
 
 /** Project real persisted authoring state. Legacy copied values remain product-owned, never inferred inherited. */

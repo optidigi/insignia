@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { MerchantDraftSchema } from '@insignia/contracts';
 import type { Page } from 'playwright';
-import { fixture, product } from './support/selected-browser.mts';
+import { draft, fixture, imageUrl, product } from './support/selected-browser.mts';
 
 type DraftMessage = {
   notice: string;
@@ -132,4 +133,40 @@ test('the Products page previews a saved draft with its uploaded photo, and the 
   await page.waitForURL('https://hoodies.example.test/products/hoodie');
   assert.equal(await page.evaluate(() => window.opener), null);
   assert.equal(photoReads, 0, 'the live page needs no photos from the admin');
+});
+
+test('a draft whose uploaded photo is no longer stored asks for an image, from the editor and the Products page', {
+  timeout: 40_000,
+}, async (t) => {
+  const id = 'upload_11111111-1111-4111-8111-111111111111';
+  const value = JSON.parse(
+    JSON.stringify(draft)
+      .replaceAll('product_111', id)
+      .replaceAll(imageUrl, `https://app.example/api/admin/products/111/media/${id}`),
+  );
+  const f = await fixture(t, { billing: {}, initialDraft: MerchantDraftSchema.parse(value) });
+  await openStore(f.page);
+  await f.page.route('**/api/admin/products/111/media?*', (route) => route.fulfill({ json: { media: [] } }));
+  await f.page.route('**/api/admin/products?*', (route) =>
+    route.fulfill({ json: { products: [product], nextCursor: null } }),
+  );
+  const asked = 'Add a product image before you preview.';
+  const tabs: Page[] = [];
+  f.page.on('popup', (tab) => tabs.push(tab));
+  const button = f.page.locator('s-button', { hasText: 'Preview in store' }).first();
+
+  await f.page.goto(`${f.base}/admin/products/111/config?locale=en`);
+  await f.page.locator('s-banner[data-uploaded-photo-gone]').waitFor();
+  await button.dispatchEvent('click');
+  await f.page.locator('.placement-notice s-banner').getByText(asked).waitFor();
+  assert.equal(tabs.length, 0, 'the editor knows it before it opens a tab');
+
+  await f.page.goto(`${f.base}/admin/products?locale=en`);
+  await f.page.getByRole('checkbox', { name: `Select ${product.title}`, exact: true }).check();
+  await button.dispatchEvent('click');
+  await f.page.getByRole('status').getByText(asked).waitFor();
+  assert.deepEqual(
+    tabs.map((tab) => tab.isClosed()),
+    [true],
+  );
 });
