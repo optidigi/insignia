@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MerchantDraftSchema } from '@insignia/contracts';
+import { type MerchantDraft, MerchantDraftSchema } from '@insignia/contracts';
+import type { ConfigView } from '../../src/shared/admin-view.ts';
 import { required } from './support/fixtures.mts';
 import {
   catalog,
@@ -20,6 +21,19 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 const publishButton = (f: Fixture) =>
   f.page.locator('s-button[slot="primary-action"]').filter({ hasText: /^Publish$/ });
+/** The editor reads `value` as the live setup and the current draft, with `fresh` product data from Shopify. */
+const serveLive = (f: Fixture, value: MerchantDraft, fresh: Partial<ConfigView['product']> = {}) =>
+  f.page.route('**/api/admin/products/111/config', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            ...selectedConfigView(structuredClone(value), '1', true, 'ACTIVE', required(value.selectedSetup)),
+            product: { ...product, ...fresh },
+          },
+        })
+      : route.fallback(),
+  );
+
 const clickPublish = (f: Fixture) =>
   publishButton(f).evaluate((button: HTMLElementTagNameMap['s-button']) => button.click());
 
@@ -329,22 +343,7 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
   timeout: 20000,
 }, async (t) => {
   const f = await fixture(t);
-  await f.page.route('**/api/admin/products/111/config', (route) =>
-    route.request().method() === 'GET'
-      ? route.fulfill({
-          json: {
-            ...selectedConfigView(
-              structuredClone(draft),
-              '1',
-              true,
-              'ACTIVE',
-              structuredClone(required(draft.selectedSetup)),
-            ),
-            product: { ...product, images: [], imagesTruncated: false },
-          },
-        })
-      : route.fallback(),
-  );
+  await serveLive(f, draft, { images: [], imagesTruncated: false });
   await f.open();
   const notice = f.page.locator('s-banner[tone="warning"][data-product-photo-removed]');
   await notice.waitFor();
@@ -352,6 +351,13 @@ test('T3b-2: a published product photo that is gone from the product in Shopify 
     (await notice.locator('xpath=self::*').evaluate((node) => node.firstChild?.textContent)) ?? '',
     'A product photo this setup uses was changed or removed in Shopify. Choose a new photo and publish. Until then, shoppers still see the old photo.',
   );
+  // The outline and the publish review name the same problem.
+  assert.equal((await f.page.locator('.placement-outline-issue.is-broken').innerText()).trim(), 'Choose image');
+  await clickPublish(f);
+  const review = f.page.locator('s-modal').filter({ hasText: 'Finish setup' });
+  await review.getByText('Front: Choose a working product image.').waitFor();
+  await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await review.waitFor({ state: 'detached' });
   await notice.getByRole('button', { name: 'Choose image', exact: true }).click();
   // The removed photo is no longer offered, so nothing is chosen until another one is uploaded.
   const dialog = f.page.locator('s-modal[heading="Change view image"]');
@@ -438,6 +444,12 @@ test('the outline says in words what a new placement still needs, and warns only
   const front = required(required(value.selectedSetup).product.views[0]);
   front.needsAlignmentReview = true;
   const changed = await fixture(t, { initialDraft: MerchantDraftSchema.parse(value) });
+  // Never published: the check is just the next step.
+  await changed.open();
+  assert.equal((await changed.page.locator('.placement-outline-issue').innerText()).trim(), 'Review alignment');
+  assert.equal(await changed.page.locator('.placement-outline-issue.is-broken').count(), 0);
+  // Shoppers see this view.
+  await serveLive(changed, MerchantDraftSchema.parse(value));
   await changed.open();
   const warning = changed.page.locator('.placement-outline-issue.is-broken');
   assert.equal((await warning.innerText()).trim(), 'Review alignment');

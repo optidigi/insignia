@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { outlineIssues } from '../../src/islands/selected-product-publication.ts';
+import {
+  outlineIssues,
+  type PlacementPublicationIssue,
+  placementPublicationIssues,
+} from '../../src/islands/selected-product-publication.ts';
+import { removedPhotoIssues } from '../../src/islands/selected-product-view.ts';
 import type { PlacementProduct } from '../../src/placement/placement-workflow-model.mts';
+import type { ConfigView } from '../../src/shared/admin-view.ts';
 
 function product(): PlacementProduct {
   const placement = {
@@ -32,9 +38,9 @@ function product(): PlacementProduct {
     ],
   };
 }
-const found = (value: PlacementProduct, photos: string[] = [], methods: string[] = []) =>
+const found = (value: PlacementProduct, others: PlacementPublicationIssue[] = [], live: string[] = []) =>
   Object.fromEntries(
-    [...outlineIssues(value, 'USD', { removedPhotoIds: new Set(photos), deletedMethodIds: methods })].map(
+    [...outlineIssues(value, [...placementPublicationIssues(value, 'USD'), ...others], new Set(live))].map(
       ([id, { issue, broken }]) => [id, [issue.reason, broken]],
     ),
   );
@@ -44,10 +50,18 @@ test('a step not taken yet is named without a warning, and a finished setup says
   const copied = product();
   copied.views[1] = { ...copied.views[1]!, imageUrl: '', needsAlignmentReview: true };
   assert.deepEqual(found(copied).back, ['image-required', false]);
+  // Its first image: nothing worked there before.
+  copied.views[1] = { ...copied.views[1]!, imageUrl: 'https://cdn.example.test/front.png' };
+  assert.deepEqual(found(copied, [], ['front']).back, ['alignment-review', false]);
 });
 
-test('a removed photo, a deleted method and a changed image are warnings', () => {
-  assert.deepEqual(found(product(), ['photo'], ['print']), {
+test('a removed photo, a deleted method and a changed image of a live view are warnings', () => {
+  const unavailable = removedPhotoIssues(
+    { product: { images: [], imagesTruncated: false } as unknown as ConfigView['product'] },
+    product(),
+  );
+  const deleted = { key: 'methods.print.review', reason: 'method-review-required' } as const;
+  assert.deepEqual(found(product(), [...unavailable, deleted]), {
     front: ['image-unavailable', true],
     back: ['image-unavailable', true],
     done: ['method-review-required', true],
@@ -55,5 +69,7 @@ test('a removed photo, a deleted method and a changed image are warnings', () =>
   });
   const changed = product();
   changed.views[0]!.needsAlignmentReview = true;
-  assert.deepEqual(found(changed).front, ['alignment-review', true]);
+  assert.deepEqual(found(changed, [], ['front']).front, ['alignment-review', true]);
+  // What broke comes before what is still to do.
+  assert.deepEqual(found(changed, unavailable).front, ['image-unavailable', true]);
 });

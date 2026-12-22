@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { MerchantDraftSchema, SelectedProductSetupSchema } from '@insignia/contracts';
+import { MerchantDraftSchema, type SelectedProductSetup, SelectedProductSetupSchema } from '@insignia/contracts';
 import { createDurableCore, sha256CanonicalJson } from '@insignia/database';
 import { Pool } from 'pg';
 import { createMethodLibrary } from '../../src/server/admin/methods.ts';
@@ -188,6 +188,121 @@ test('an uninterrupted first publication takes these steps, without a measured s
   }
 });
 
+const image = { id: 'product_42', url: 'https://cdn.shopify.com/front.jpg', width: 800, height: 900, alt: '' };
+/** What the editor saves for a product with one measured view. */
+const shirt = (id: string) => ({
+  id,
+  title: 'Synthetic admin shirt',
+  images: [image],
+  methods: [{ id: 'print', name: 'Print', explanation: 'Ink', pricing: 'fixed', amount: '3.50', translations: {} }],
+  views: [
+    {
+      id: 'front',
+      name: 'Front',
+      imageUrl: image.url,
+      imageWidth: image.width,
+      imageHeight: image.height,
+      calibration: {
+        imageUrl: image.url,
+        imageWidth: image.width,
+        imageHeight: image.height,
+        a: { x: 0, y: 0 },
+        b: { x: 0.5, y: 0 },
+        distanceCm: 20,
+      },
+      placements: [
+        {
+          id: 'chest',
+          name: 'Chest',
+          rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 },
+          widthCm: '10',
+          heightCm: '12',
+          methodIds: ['print'],
+          logoLaterAllowed: true,
+          sizes: [{ id: 'small', name: 'Small', widthPercent: '50', prices: { print: '3.50' } }],
+        },
+      ],
+    },
+  ],
+});
+
+const inShopify = (id: string) => ({
+  id,
+  title: 'Synthetic admin shirt',
+  status: 'ACTIVE',
+  imageUrl: image.url,
+  variants: [],
+  images: [image],
+});
+
+test('sizes last only as long as the measurement they came from', { skip: !database, timeout: 60_000 }, async () => {
+  const f = await publication();
+  try {
+    const staff = f.actor();
+    const authority = sha256CanonicalJson(
+      required(await f.core.tenants.getActiveAuthorizationScope({ shopId: f.shopId, installationGeneration: '1' })),
+    );
+    let draftVersion = '1';
+    /** One save as the editor sends it: the stored draft with the new setup in it. Answers the sizes now stored. */
+    const save = async (change: (view: SelectedProductSetup['product']['views'][number]) => void) => {
+      const { draftValue } = required(await f.core.configs.getConfig(f.shopId, f.configId));
+      const selectedSetup = SelectedProductSetupSchema.parse({
+        version: 'selected-product-setup-v1',
+        methodBindings: {},
+        product: shirt(f.productGid),
+      });
+      change(required(selectedSetup.product.views[0]));
+      selectedSetup.product.images = selectedSetup.product.images.map((entry) => ({
+        ...entry,
+        url: required(selectedSetup.product.views[0]).imageUrl,
+      }));
+      const saved = await f.configs.save(staff, f.productGid, {
+        configId: f.configId,
+        draftVersion,
+        draft: { ...MerchantDraftSchema.parse(draftValue), selectedSetup },
+        idempotencyKey: `save-${draftVersion}`,
+        authority,
+      });
+      assert.equal(saved.kind, 'saved');
+      draftVersion = saved.draftVersion;
+      const { rows } = await f.editor.query(
+        "SELECT draft_value->'geometry'->'steps'->0->'physicalMm' AS size FROM product_configs WHERE config_id = $1",
+        [f.configId],
+      );
+      return rows[0].size;
+    };
+    const measured = { width: 40, height: 45 };
+    assert.deepEqual(await save(() => {}), measured);
+    // Shopify gave the same photo, with its pixel size, another address.
+    const moved = await save((view) => {
+      view.imageUrl = 'https://cdn.shopify.com/front-2.jpg';
+    });
+    assert.equal(moved, null);
+    assert.deepEqual(await save(() => {}), measured);
+    // Clearing the measurement, or choosing the same photo again.
+    const clear = (view: { calibration?: unknown }) => {
+      delete view.calibration;
+    };
+    assert.equal(await save(clear), null);
+    assert.equal(await save(clear), null);
+    const published = await f.configs.publish(staff, f.productGid, {
+      configId: f.configId,
+      draftVersion,
+      idempotencyKey: 'publish-cleared',
+      authority,
+      product: inShopify(f.productGid),
+    });
+    assert.equal(published.kind, 'accepted');
+    const { rows } = await f.editor.query(
+      "SELECT geometry_value->'steps' AS steps FROM config_revision_geometry WHERE config_id = $1",
+      [f.configId],
+    );
+    assert.deepEqual(rows, [{ steps: [{ id: 'chest:small', widthFraction: 0.5, heightFraction: 0.5 }] }]);
+  } finally {
+    await f.close();
+  }
+});
+
 test('a draft linked to a library method is published only while that method and the setup authority hold', {
   skip: !database,
   timeout: 60_000,
@@ -209,7 +324,6 @@ test('a draft linked to a library method is published only while that method and
       tagMatch: 'any' as const,
     };
     await required(methods.saveConfiguration)(staff, method, null, 'linked-create');
-    const image = { id: 'product_42', url: 'https://cdn.shopify.com/front.jpg', width: 800, height: 900, alt: '' };
     const inherited = (value: string) => ({ value, source: 'catalog' });
     const linked = {
       version: 'selected-product-setup-v1',
@@ -224,43 +338,7 @@ test('a draft linked to a library method is published only while that method and
           review: null,
         },
       },
-      product: {
-        id: f.productGid,
-        title: 'Synthetic admin shirt',
-        images: [image],
-        methods: [
-          { id: 'print', name: 'Print', explanation: 'Ink', pricing: 'fixed', amount: '3.50', translations: {} },
-        ],
-        views: [
-          {
-            id: 'front',
-            name: 'Front',
-            imageUrl: image.url,
-            imageWidth: image.width,
-            imageHeight: image.height,
-            calibration: {
-              imageUrl: image.url,
-              imageWidth: image.width,
-              imageHeight: image.height,
-              a: { x: 0, y: 0 },
-              b: { x: 0.5, y: 0 },
-              distanceCm: 20,
-            },
-            placements: [
-              {
-                id: 'chest',
-                name: 'Chest',
-                rect: { centerX: 0.5, centerY: 0.5, width: 0.2, height: 0.2 },
-                widthCm: '10',
-                heightCm: '12',
-                methodIds: ['print'],
-                logoLaterAllowed: true,
-                sizes: [{ id: 'small', name: 'Small', widthPercent: '50', prices: { print: '3.50' } }],
-              },
-            ],
-          },
-        ],
-      },
+      product: shirt(f.productGid),
     };
     const { draftValue } = required(await f.core.configs.getConfig(f.shopId, f.configId));
     const draft = selectedProductDraft(
@@ -278,14 +356,7 @@ test('a draft linked to a library method is published only while that method and
           draftVersion: '1',
           idempotencyKey,
           ...(held ? { authority: held } : {}),
-          product: {
-            id: f.productGid,
-            title: 'Synthetic admin shirt',
-            status: 'ACTIVE',
-            imageUrl: image.url,
-            variants: [],
-            images: [image],
-          },
+          product: inShopify(f.productGid),
         }),
       );
     done['without authority'] = await publish('linked-none');

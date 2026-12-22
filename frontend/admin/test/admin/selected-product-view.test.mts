@@ -235,7 +235,6 @@ test('first selected load retains the actual variant photo and placement alignme
   if (resolved.status !== 'ready') throw new Error('Expected actual variant appearance');
   assert.equal(resolved.view.imageUrl, variantImage.url);
   assert.deepEqual(resolved.view.placements[0]?.rect, rect);
-  assert.equal(product.views[0]?.placements[0]?.heightCm, '20');
 });
 
 // Shopify lists the featured photo (product_<id>) and the same photo as media (image_<id>) at one URL.

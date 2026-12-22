@@ -165,6 +165,8 @@ export interface ProductEditorAdapter {
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | null;
   /** The listed photos that are gone from Shopify, so they cannot be chosen again. */
   removedPhotoIds?(product: Pick<PlacementProduct, 'images'>): ReadonlySet<string>;
+  /** The views shoppers can customize now. */
+  liveViewIds?: ReadonlySet<string>;
   /** How many publishes went live after the publish request itself had ended without saying so. */
   publishedLater?: number;
   productChanging?(previous: PlacementProduct, next: PlacementProduct): PlacementProduct;
@@ -801,10 +803,14 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       : item.placements.filter((area) => area.name.toLocaleLowerCase(formatLocale).includes(outlineSearch));
     return !outlineSearch || matchesView || areas.length ? [{ view: item, areas }] : [];
   });
-  const issuesInOutline = outlineIssues(product, adapter.currency, {
-    removedPhotoIds: adapter.removedPhotoIds?.(product),
-    deletedMethodIds: adapter.reviews?.map((review) => review.methodId) ?? [],
-  });
+  /** The one list of what blocks publishing, for the review and for the lines in the outline. */
+  function publicationIssues(candidate: PlacementProduct): PlacementPublicationIssue[] {
+    return [
+      ...placementPublicationIssues(candidate, adapter.currency),
+      ...(adapter.publicationIssues?.(candidate) ?? []),
+    ];
+  }
+  const issuesInOutline = outlineIssues(product, publicationIssues(product), adapter.liveViewIds);
   /** Part of the row's own text, so it is read out with its name. The icon only marks what no longer works. */
   function outlineIssueLine(id: string) {
     const found = issuesInOutline.get(id);
@@ -1572,11 +1578,7 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       id: uid(),
       product: structuredClone(canonicalPlacementDecimals(candidate, adapter.currency)),
       revision: adapter.revision(),
-      issues: [
-        ...placementPublicationIssues(candidate, adapter.currency),
-        ...imageLoadIssues(candidate),
-        ...(adapter.publicationIssues?.(candidate) ?? []),
-      ],
+      issues: [...publicationIssues(candidate), ...imageLoadIssues(candidate)],
     });
     if (adapter.checkPublicationWait) {
       setCheckingWait(true);

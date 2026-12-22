@@ -1014,7 +1014,7 @@ test('refunded items are marked and left out of what is still to make, on the or
     currentAssetId: asset,
     currentExpiresAt: expiresAt,
   }));
-  group.geometry = readGeometry({
+  const geometry = readGeometry({
     version: 'm5-geometry-v1',
     views: [
       {
@@ -1029,6 +1029,7 @@ test('refunded items are marked and left out of what is still to make, on the or
     ],
     steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5, physicalMm: { width: 100, height: 100 } }],
   });
+  group.geometry = geometry;
   group.presentation = {
     version: 'm5-presentation-v1',
     labels: { placements: { front: 'Chest', back: 'Back' } },
@@ -1039,7 +1040,7 @@ test('refunded items are marked and left out of what is still to make, on the or
     index: 1,
     productId: '222',
     // The mug's image was never measured: its sheet names no size at all.
-    geometry: { ...group.geometry, steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5 }] },
+    geometry: { ...geometry, steps: [{ id: 'small', widthFraction: 0.5, heightFraction: 0.5 }] },
     variants: [{ variantId: '11', quantity: 2, refundedQuantity: 2 }],
   });
   const photo = Buffer.from(

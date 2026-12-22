@@ -112,45 +112,37 @@ const brokenReasons: ReadonlySet<PlacementPublicationReason> = new Set([
   'method-review-required',
   'method-unavailable',
   'movement-area-invalid',
-  'alignment-review',
   'image-unavailable',
 ]);
 
 export type OutlineIssue = { issue: PlacementPublicationIssue; broken: boolean };
 
 /**
- * The first publish problem of each view and placement, by its ID, for the outline. A view without placements already
- * says so there, and the photo panel shows the problems of appearances.
+ * What the outline says at each view and placement, by its ID: its first publish problem, and one that broke before a
+ * step not taken yet. A view without placements already says so there, and the photo panel shows the problems of
+ * appearances. Alignment is only broken where shoppers see the view: in a new or copied one it was never checked.
  */
 export function outlineIssues(
   product: PlacementProduct,
-  currency: string,
-  { removedPhotoIds, deletedMethodIds }: { removedPhotoIds?: ReadonlySet<string>; deletedMethodIds: readonly string[] },
+  issues: readonly PlacementPublicationIssue[],
+  liveViewIds?: ReadonlySet<string>,
 ): ReadonlyMap<string, OutlineIssue> {
-  const removedUrls = new Set(product.images.filter(({ id }) => removedPhotoIds?.has(id)).map(({ url }) => url));
-  const problems: PlacementPublicationIssue[] = [
-    ...product.views.flatMap((view): PlacementPublicationIssue[] => [
-      ...(removedUrls.has(view.imageUrl)
-        ? [{ key: `views.${view.id}.imageUrl`, reason: 'image-unavailable' as const, viewId: view.id }]
-        : []),
-      ...view.placements.flatMap((placement) =>
-        deletedMethodIds
-          .filter((id) => placement.methodIds.includes(id))
-          .map((id) => ({
-            key: `methods.${id}`,
-            reason: 'method-review-required' as const,
-            viewId: view.id,
-            placementId: placement.id,
-          })),
-      ),
-    ]),
-    ...placementPublicationIssues(product, currency),
-  ];
-  const first = new Map<string, OutlineIssue>();
-  for (const issue of problems) {
-    const id = issue.placementId ?? issue.viewId;
-    if (!id || issue.groupKey || issue.key.endsWith('.placements') || first.has(id)) continue;
-    first.set(id, { issue, broken: brokenReasons.has(issue.reason) });
+  const found = new Map<string, OutlineIssue>();
+  for (const issue of issues) {
+    if (issue.groupKey || issue.key.endsWith('.placements')) continue;
+    const { viewId, placementId, reason } = issue;
+    const broken =
+      brokenReasons.has(reason) || (reason === 'alignment-review' && !!viewId && !!liveViewIds?.has(viewId));
+    // A deleted method is one problem of the product, shown at each placement that offers it.
+    const ids =
+      reason === 'method-review-required'
+        ? product.views.flatMap((view) =>
+            view.placements
+              .filter(({ methodIds }) => methodIds.some((id) => issue.key === `methods.${id}.review`))
+              .map(({ id }) => id),
+          )
+        : [placementId ?? viewId ?? ''];
+    for (const id of ids) if (!found.has(id) || (broken && !found.get(id)?.broken)) found.set(id, { issue, broken });
   }
-  return first;
+  return found;
 }
