@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { withAdminLocale } from '../shared/admin-i18n';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
+import { createShopifyProduct } from '../shared/create-product.ts';
 import { homeGuidanceReducer, initialHomeGuidanceState } from '../shared/home-workflow-state';
 import type {
   HomeOrdersPanel,
@@ -304,17 +305,7 @@ function MerchantHomeContainer() {
             : {}),
         };
   async function createProduct() {
-    const intents = (
-      window as unknown as {
-        shopify?: {
-          intents?: { invoke: (intent: 'create:shopify/Product') => Promise<{ complete: Promise<{ code: string }> }> };
-        };
-      }
-    ).shopify?.intents;
-    if (!intents) throw new Error('Product creation unavailable');
-    const activity = await intents.invoke('create:shopify/Product');
-    const result = await activity.complete;
-    if (mounted.current && result.code === 'ok') await load('products');
+    if ((await createShopifyProduct()) && mounted.current) await load('products');
   }
   const dismissGuidance = (dismissed: boolean) => {
     updateGuidance({ type: dismissed ? 'guide-dismissed' : 'guide-restored' });

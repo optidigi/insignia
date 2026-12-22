@@ -22,7 +22,7 @@
     "errors": {
       "productUnavailable": "Questo prodotto non è disponibile. Scegli un altro prodotto.",
       "accessDenied": "Non è stato possibile accedere alla configurazione del prodotto. Controlla le autorizzazioni dell'app prima di fare la prova.",
-      "selectionFailed": "Non è stato possibile selezionare il prodotto. Prova a sceglierne un altro.",
+      "selectionFailed": "Non è stato possibile selezionare il prodotto. Prova a sceglierlo di nuovo.",
       "checkFailed": "Non è stato possibile verificare le personalizzazioni pubblicate del prodotto. Riprova."
     },
     "copy": {
