@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createArtworkUpload, type JsonApi } from '../../src/islands/artwork-upload.ts';
+import type { StoragePut } from '../../src/islands/storage-put.ts';
 import { artworkFixture, artworkStatus } from '../http-fixtures.mts';
 
 /** Uploads a file over private storage that accepts it; everything after the first completion reaches `api`. */
@@ -11,7 +12,7 @@ function upload(
   const { signal, ...input } = options;
   let completed = false;
   return createArtworkUpload({
-    put: async () => new Response(null, { status: 200 }),
+    put: async () => 200,
     pause: async () => {},
     ...input,
     api: async (path, init) => {
@@ -49,7 +50,7 @@ test('malformed admission never dispatches private bytes or a completion command
       },
       put: async () => {
         puts++;
-        return new Response(null, { status: 200 });
+        return 200;
       },
       pause: async () => {},
     });
@@ -82,11 +83,9 @@ test('private direct upload completes before polling and exposes only verified r
     api,
     put: async (url, init) => {
       assert.equal(url, 'https://private.example/quarantine');
-      assert(init);
-      assert.equal(init.credentials, 'omit');
       assert.equal(new Headers(init.headers).has('Authorization'), false);
       steps.push('PUT');
-      return new Response(null, { status: 200 });
+      return 200;
     },
     pause: async () => {},
   });
@@ -110,7 +109,7 @@ test('oversize, inspection rejection and cancelled uploads never expose a previe
         ? { assetId: 'a', expiresAt: '2099-01-01T00:00:00Z', upload: { url: 'https://private.example/q', headers: {} } }
         : { state: 'REJECTED', expiresAt: '2099-01-01T00:00:00Z' };
     },
-    put: async () => new Response(null, { status: 200 }),
+    put: async () => 200,
     pause: async () => {},
   });
   await assert.rejects(
@@ -143,7 +142,7 @@ test('a pixel-limit or memory-limit rejection carries its reason to the caller; 
               upload: { url: 'https://private.example/q', headers: {} },
             }
           : { state: 'REJECTED', expiresAt: '2099-01-01T00:00:00Z', ...status },
-      put: async () => new Response(null, { status: 200 }),
+      put: async () => 200,
       pause: async () => {},
     });
   const file = () => new File(['abc'], 'image.png', { type: 'image/png' });
@@ -235,7 +234,7 @@ test('an acknowledged PUT reconciles an unqueued completion and refuses terminal
       if (path.endsWith('/status')) return { state: completions < 2 ? 'UPLOADING' : 'USABLE', expiresAt };
       return { url: 'https://private.example/verified.png', width: 10, height: 10, expiresAt: '2099-01-01T00:05:00Z' };
     },
-    put: async () => new Response(null, { status: 200 }),
+    put: async () => 200,
     pause: async () => {},
   });
   const result = await flow.upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {});
@@ -366,7 +365,7 @@ test('merchant upload and repeated completion cross the HTTPS proxy origin gate 
         return { state: completed < 2 ? 'UPLOADING' : 'USABLE', expiresAt: '2099-01-01T00:00:00Z' };
       return { url: 'https://private.example/preview.png', width: 20, height: 10, expiresAt: '2099-01-01T00:00:00Z' };
     },
-    put: async () => new Response(null, { status: 200 }),
+    put: async () => 200,
     pause: async () => {},
   });
   await flow.upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), () => {});
@@ -473,7 +472,7 @@ test('files with an empty or alias browser type declare the supported type from 
         }
         throw new Error('unexpected request');
       },
-      put: async () => new Response(null, { status: 200 }),
+      put: async () => 200,
       pause: async () => {},
     });
     await assert.rejects(
@@ -484,7 +483,7 @@ test('files with an empty or alias browser type declare the supported type from 
   }
   const unsupported = createArtworkUpload({
     api: async () => assert.fail('unsupported files must not be admitted'),
-    put: async () => new Response(null, { status: 200 }),
+    put: async () => 200,
     pause: async () => {},
   });
   await assert.rejects(unsupported.upload(new File(['x'], 'logo.webp', { type: 'image/webp' }), () => {}));
@@ -505,9 +504,10 @@ const retained = {
   expiresAt: preview.expiresAt,
   assetExpiresAt: expiresAt,
 };
-const stored: typeof fetch = async () => new Response(null, { status: 200 });
+const stored: StoragePut = async () => 200;
 
-test('a refused storage PUT never completes the upload', async () => {
+test('a refused storage PUT is not repeated and never completes the upload', async () => {
+  let puts = 0;
   const calls: string[] = [];
   const flow = createArtworkUpload({
     api: async (path) => {
@@ -515,16 +515,17 @@ test('a refused storage PUT never completes the upload', async () => {
       return admission;
     },
     put: async (_url, init) => {
-      assert.equal(init?.method, 'PUT');
-      assert.equal(init?.redirect, 'error');
-      assert.deepEqual(init?.headers, { 'x-signed': '1' });
-      return new Response(null, { status: 403 });
+      puts++;
+      assert.deepEqual(init.headers, { 'x-signed': '1' });
+      return 403;
     },
+    pause: async () => assert.fail('a refusal is not tried again'),
   });
   await assert.rejects(
     flow.upload(file(), () => {}),
-    (error: Record<string, unknown>) => error.status === undefined,
+    { reason: 'upload-failed', status: undefined },
   );
+  assert.equal(puts, 1);
   assert.deepEqual(calls, ['/api/artwork']);
 });
 
@@ -627,7 +628,7 @@ test('cancelling stops the PUT and the wait between checks at once', async () =>
     },
     put: (_url, init) =>
       new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
         duringPut.abort();
       }),
   }).upload(file(), () => {}, duringPut.signal);
@@ -667,7 +668,7 @@ test('the phases change to processing before the completion is sent', async () =
       if (path.endsWith('/status')) return { state: 'USABLE', expiresAt: '2099-01-08T00:00:00Z' };
       return { url: 'https://private.example/p.png', width: 1, height: 1, expiresAt: '2099-01-01T00:05:00Z' };
     },
-    put: async () => new Response(null, { status: 200 }),
+    put: async () => 200,
   }).upload(new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }), (state) => seen.push(state));
   assert.deepEqual(seen, ['allocating', '', 'uploading', 'processing', '/a/complete', '/a/status', '/a/preview']);
 });
@@ -681,13 +682,13 @@ test('an upload is retained after its PUT and resumed without admission or a sec
     calls.push(path.replace('/api/artwork', ''));
     if (path === '/api/artwork')
       return { assetId: 'a', expiresAt, upload: { url: 'https://private.example/q', headers: {} } };
-    if (path.endsWith('/complete') && ++completions === 1) throw new Error('Connection lost');
-    if (path.endsWith('/status')) return { state: completions < 2 ? 'UPLOADING' : 'USABLE', expiresAt };
+    if (path.endsWith('/complete') && ++completions <= 3) throw new Error('Connection lost');
+    if (path.endsWith('/status')) return { state: completions < 4 ? 'UPLOADING' : 'USABLE', expiresAt };
     return { url: 'https://private.example/p.png', width: 1, height: 1, expiresAt: '2099-01-01T00:05:00Z' };
   };
-  const put: typeof fetch = async () => {
+  const put: StoragePut = async () => {
     assert.equal(pending, undefined, 'nothing is retained before storage has the file');
-    return new Response(null, { status: 200 });
+    return 200;
   };
   const pause = async () => {};
   await assert.rejects(
@@ -702,13 +703,14 @@ test('an upload is retained after its PUT and resumed without admission or a sec
     /Connection lost/,
   );
   assert.deepEqual(pending, { assetId: 'a', assetExpiresAt: expiresAt });
+  calls.length = 0;
   const result = await createArtworkUpload({
     api,
     put: async () => assert.fail('no second PUT'),
     pause,
   }).resume({ assetId: 'a', assetExpiresAt: expiresAt }, () => {});
   assert.equal(result.assetId, 'a');
-  assert.deepEqual(calls, ['', '/a/complete', '/a/status', '/a/complete', '/a/status', '/a/preview']);
+  assert.deepEqual(calls, ['/a/status', '/a/complete', '/a/status', '/a/preview']);
 });
 
 test('a resumed upload waits at most four minutes, and every refusal has a typed reason', async () => {
@@ -740,4 +742,263 @@ test('a resumed upload waits at most four minutes, and every refusal has a typed
       refused.upload(file, () => {}),
       { reason },
     );
+});
+
+/** The API of an upload that succeeds; `calls` names each request. */
+function working(calls: string[] = []): JsonApi {
+  return async (path) => {
+    calls.push(path.replace('/api/artwork', ''));
+    if (path === '/api/artwork') return admission;
+    if (path.endsWith('/complete')) return {};
+    return path.endsWith('/status') ? { state: 'USABLE', expiresAt } : preview;
+  };
+}
+/** Lets every settled promise run on, so that the next timer is set. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const hanging = (init: Parameters<StoragePut>[1]) =>
+  new Promise<never>((_resolve, reject) => {
+    init.signal.addEventListener('abort', () => reject(init.signal.reason));
+  });
+const large = () => new File([new Uint8Array(1_000_000)], 'photo.png', { type: 'image/png' });
+
+test('a dropped connection and a failing storage server are tried again with the same link', async () => {
+  for (const failure of [undefined, 500, 503, 429]) {
+    const calls: string[] = [];
+    const waits: number[] = [];
+    let puts = 0;
+    const result = await createArtworkUpload({
+      api: working(calls),
+      put: async (url) => {
+        assert.equal(url, admission.upload.url);
+        if (++puts === 3) return 200;
+        if (failure === undefined) throw new TypeError('Connection lost');
+        return failure;
+      },
+      pause: async (ms) => {
+        waits.push(ms);
+      },
+    }).upload(file(), () => {});
+    assert.equal(result.assetId, 'a');
+    assert.deepEqual(waits, [2_000, 5_000]);
+    assert.deepEqual(calls, ['', '/a/complete', '/a/status', '/a/preview'], 'one admission, one completion');
+  }
+});
+
+test('storage that stays out of reach fails after three attempts, without a completion', async () => {
+  const calls: string[] = [];
+  let puts = 0;
+  await assert.rejects(
+    createArtworkUpload({
+      api: working(calls),
+      put: async () => {
+        puts++;
+        throw new TypeError('Connection lost');
+      },
+      pause: async () => {},
+    }).upload(file(), () => {}),
+    { reason: 'upload-failed' },
+  );
+  assert.equal(puts, 3);
+  assert.deepEqual(calls, ['']);
+});
+
+test('a slow upload that keeps moving is not cut off, and one that stops moving is replaced', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let puts = 0;
+  let report: (sent: number) => void = () => {};
+  let finish: (status: number) => void = () => {};
+  let ended = false;
+  const uploading = createArtworkUpload({
+    api: working(),
+    put: (_url, init) => {
+      puts++;
+      report = init.onProgress;
+      return Promise.race([hanging(init), new Promise<number>((resolve) => (finish = resolve))]);
+    },
+    pause: async () => {},
+  })
+    .upload(large(), () => {})
+    .finally(() => {
+      ended = true;
+    });
+  await settle();
+  // Two minutes at one step per 19 seconds: far past the old limit of 30 seconds.
+  for (let step = 1; step <= 6; step++) {
+    t.mock.timers.tick(19_000);
+    report(step * 1_000);
+    await settle();
+  }
+  assert.equal(puts, 1);
+  // The same count again is no progress.
+  t.mock.timers.tick(19_000);
+  report(6_000);
+  t.mock.timers.tick(1_000);
+  await settle();
+  assert.equal(puts, 2, 'a stalled connection is replaced after 20 seconds');
+  // Everything is handed over: the device's own buffer still has to empty.
+  report(1_000_000);
+  t.mock.timers.tick(29_000);
+  await settle();
+  assert.equal(puts, 2);
+  assert.equal(ended, false);
+  finish(200);
+  assert.equal((await uploading).assetId, 'a');
+});
+
+test('an upload ends when its link does, also while it still moves', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let puts = 0;
+  let report: (sent: number) => void = () => {};
+  const uploading = createArtworkUpload({
+    api: working(),
+    put: (_url, init) => {
+      puts++;
+      report = init.onProgress;
+      return hanging(init);
+    },
+    pause: async () => assert.fail('nothing is tried again without a usable link'),
+  }).upload(large(), () => {});
+  uploading.catch(() => {});
+  await settle();
+  for (let step = 1; step <= 30; step++) {
+    report(step);
+    t.mock.timers.tick(10_000);
+    await settle();
+  }
+  await assert.rejects(uploading, { reason: 'upload-failed' });
+  assert.equal(puts, 1);
+});
+
+test('cancelling between two attempts stops at once', async () => {
+  const controller = new AbortController();
+  let puts = 0;
+  const started = performance.now();
+  await assert.rejects(
+    createArtworkUpload({
+      api: working(),
+      put: async () => {
+        puts++;
+        setTimeout(() => controller.abort(), 10);
+        throw new TypeError('Connection lost');
+      },
+    }).upload(file(), () => {}, controller.signal),
+    { name: 'AbortError' },
+  );
+  assert.equal(puts, 1);
+  assert.ok(performance.now() - started < 1_000);
+});
+
+test('one lost answer of any request does not lose the upload', async () => {
+  for (const lost of ['', '/a/complete', '/a/status', '/a/preview'])
+    for (const failure of [
+      new TypeError('Failed to fetch'),
+      Object.assign(new Error('Unavailable'), { status: 503 }),
+    ]) {
+      const calls: string[] = [];
+      const api = working(calls);
+      let failed = false;
+      let puts = 0;
+      const result = await createArtworkUpload({
+        api: async (path, init) => {
+          const answer = await api(path, init);
+          if (failed || path !== `/api/artwork${lost}`) return answer;
+          failed = true;
+          throw failure;
+        },
+        put: async () => {
+          puts++;
+          return 200;
+        },
+        pause: async () => {},
+      }).upload(file(), () => {});
+      assert.equal(result.assetId, 'a');
+      assert.equal(puts, 1, 'the file is not sent again');
+      assert.equal(
+        calls.filter((path) => path === '/a/complete').length,
+        1,
+        'a completion that did arrive is not repeated',
+      );
+    }
+});
+
+test('a rejection found after the completion answer was lost keeps its own reason', async () => {
+  await assert.rejects(
+    createArtworkUpload({
+      api: async (path) => {
+        if (path === '/api/artwork') return admission;
+        if (path.endsWith('/complete')) throw new TypeError('Failed to fetch');
+        return { state: 'REJECTED', rejection: 'DIMENSIONS_TOO_LARGE', expiresAt };
+      },
+      put: stored,
+      pause: async () => {},
+    }).upload(file(), () => {}),
+    { reason: 'DIMENSIONS_TOO_LARGE', status: 422 },
+  );
+});
+
+/** An upload whose requests to `path` fail with these errors in turn; it reports the tries, the waits and the result. */
+async function failing(path: string, errors: readonly unknown[]) {
+  const remaining = [...errors];
+  const waits: number[] = [];
+  let tries = 0;
+  const api = working();
+  let queued = false;
+  const error = await createArtworkUpload({
+    api: async (called, init) => {
+      if (called === path) {
+        tries++;
+        if (remaining.length) throw remaining.shift();
+        queued = true;
+      }
+      if (called.endsWith('/status') && path.endsWith('/complete') && !queued) return { state: 'UPLOADING', expiresAt };
+      return api(called, init);
+    },
+    put: stored,
+    pause: async (ms) => {
+      // 500 ms is the ordinary wait between two checks.
+      if (ms !== 500) waits.push(ms);
+    },
+  })
+    .upload(file(), () => {})
+    .then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+  return { error, tries, waits };
+}
+const busy = Object.assign(new Error('Busy'), { status: 409, code: 'BUSY' });
+const lost = new TypeError('Failed to fetch');
+const unavailable = Object.assign(new Error('Unavailable'), { status: 503 });
+
+test('a busy server is asked again, twice at most; another conflict is final', async () => {
+  for (const path of ['/api/artwork', '/api/artwork/a/complete', '/api/artwork/a/status', '/api/artwork/a/preview']) {
+    assert.deepEqual(await failing(path, [busy, busy]), { error: null, tries: 3, waits: [2_000, 5_000] }, path);
+    assert.deepEqual(await failing(path, [busy, busy, busy]), { error: busy, tries: 3, waits: [2_000, 5_000] }, path);
+    const conflict = Object.assign(new Error('Conflict'), { status: 409, code: 'CONFLICT' });
+    assert.deepEqual(await failing(path, [conflict]), { error: conflict, tries: 1, waits: [] }, path);
+  }
+});
+
+test('an admission that got no answer is repeated once, because each one that arrived counts as an upload', async () => {
+  for (const failure of [lost, unavailable]) {
+    assert.deepEqual(await failing('/api/artwork', [failure]), { error: null, tries: 2, waits: [2_000] });
+    assert.deepEqual(await failing('/api/artwork', [failure, failure]), { error: failure, tries: 2, waits: [2_000] });
+  }
+  // A busy answer stored nothing and does not use up that one repeat.
+  assert.deepEqual(await failing('/api/artwork', [busy, lost]), { error: null, tries: 3, waits: [2_000, 5_000] });
+});
+
+test('a failing completion is repeated with the same waits as every other request', async () => {
+  const path = '/api/artwork/a/complete';
+  assert.deepEqual(await failing(path, [unavailable, unavailable]), { error: null, tries: 3, waits: [2_000, 5_000] });
+  assert.deepEqual(await failing(path, [lost, lost, lost]), { error: lost, tries: 3, waits: [2_000, 5_000] });
+});
+
+test('a request that failed before it was sent is not tried again', async () => {
+  const unsent = Object.assign(new Error('Open this page from Shopify Admin to verify your session.'), {
+    dispatched: false,
+  });
+  assert.deepEqual(await failing('/api/artwork', [unsent]), { error: unsent, tries: 1, waits: [] });
+  const sent = Object.assign(new Error('Admin request timed out'), { dispatched: true });
+  assert.deepEqual(await failing('/api/artwork', [sent]), { error: null, tries: 2, waits: [2_000] });
 });

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { ARTWORK_UPLOAD_LINK_MS } from '@insignia/contracts';
 import { localDay, type QuoteArtworkPort } from '../quote/accept-quote.js';
 
 export const ARTWORK_POLICY = {
@@ -15,7 +16,7 @@ export const ARTWORK_POLICY = {
     dailyBytes: 5 * 1024 * 1024 * 1024,
     retainedBytes: 50 * 1024 * 1024 * 1024,
   },
-  uploadMs: 300_000,
+  uploadMs: ARTWORK_UPLOAD_LINK_MS,
   incompleteMs: 86_400_000,
   retainedMs: 7 * 86_400_000,
   leaseMs: 360_000,

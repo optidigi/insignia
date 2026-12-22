@@ -35,6 +35,8 @@ import {
   v3Carrier,
 } from './support.mts';
 
+/** The Designer's `processingTimeoutMs`. */
+const ARTWORK_CHECK_LIMIT_MS = 75_000;
 // The first page load and first Designer opening compile the storefront and Designer frame on
 // demand; on a loaded runner that readiness takes longer than the 7 s action default.
 const firstLoad = { timeout: 30_000 };
@@ -2233,7 +2235,7 @@ test('#349: an artwork check that never finishes ends with a retryable message',
     );
     // Advance one status poll at a time, as a real slow check does. One 31 s jump also expires the
     // host page's 10 s per-request timeout while a real status read is in flight, which ends the
-    // check as "could not be checked" instead of reaching the Designer's 30 s check limit.
+    // check as "could not be checked" instead of reaching the Designer's own check limit.
     for (let advanced = 0; ; ) {
       const read = page.waitForRequest((request) => {
         const url = new URL(request.url());
@@ -2242,7 +2244,7 @@ test('#349: an artwork check that never finishes ends with a retryable message',
       await page.clock.runFor(2000);
       advanced += 2000;
       if (await Promise.race([shown, read.then(() => false)])) break;
-      assert.ok(advanced <= 32000, 'the artwork check outlived its 30 s limit');
+      assert.ok(advanced <= ARTWORK_CHECK_LIMIT_MS + 2000, 'the artwork check outlived its limit');
     }
     assert.ok(statusReads >= 1);
     finish = true;
@@ -3640,8 +3642,11 @@ for (const width of [390, 1280])
         await host.getByRole('button', { name: 'Previous step', exact: true }).click();
         await other.focus();
         await page.keyboard.press('Enter');
-        await host.getByRole('dialog', { name: 'Discard changes?', exact: true }).waitFor();
+        const question = host.getByRole('dialog', { name: 'Discard changes?', exact: true });
+        await question.waitFor();
         await host.getByRole('button', { name: 'Cancel', exact: true }).click();
+        // While the dialog is still open, the page behind it takes no focus.
+        await question.waitFor({ state: 'detached' });
         assert.match(await host.locator('.footer-price').innerText(), /^4 items/);
         // The frame after Cancel moves the keyboard to the controls; focusing earlier would lose the button again.
         await host.locator('#design-controls:focus').waitFor();

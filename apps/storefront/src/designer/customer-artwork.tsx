@@ -11,6 +11,8 @@ import type { DesignerPorts } from '../../../../frontend/designer/src/runtime';
 import { createArtworkUpload } from '../../../web/src/islands/artwork-upload';
 
 async function request<T>(capability: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  // Without its own limit a stalled request would never end, and so never be tried again.
+  const limit = AbortSignal.timeout(10000);
   const response = await fetch('/api/customer-artwork/v1', {
     method: 'POST',
     credentials: 'omit',
@@ -18,10 +20,26 @@ async function request<T>(capability: string, body: Record<string, unknown>, sig
     redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${capability}` },
     body: JSON.stringify(body),
-    signal: signal ?? AbortSignal.timeout(15000),
+    signal: signal ? AbortSignal.any([signal, limit]) : limit,
   });
-  if (!response.ok) throw Object.assign(new Error('Customer artwork unavailable'), { status: response.status });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw Object.assign(new Error('Customer artwork unavailable'), {
+      status: response.status,
+      code: error?.code,
+      retryAfter: Number(response.headers.get('Retry-After')) || 0,
+    });
+  }
   return (await response.json()) as T;
+}
+/** Sent once more when no answer came. Only for requests that may arrive twice. */
+async function requestTwice(capability: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  try {
+    return await request(capability, body, signal);
+  } catch (error) {
+    if (signal.aborted || (error && typeof error === 'object' && 'status' in error)) throw error;
+    return request(capability, body, signal);
+  }
 }
 function CustomerArtwork({ capability }: { capability: string }) {
   const locale = resolveCustomerHostLocale(undefined, navigator.languages);
@@ -67,7 +85,7 @@ function CustomerArtwork({ capability }: { capability: string }) {
         .find((placement) => designerAlias(placement.id) === uploadRequest.target);
       const slot = configuration.slots.find((slot) => slot.placementId === placement?.id);
       const current = CustomerArtworkPublicViewSchema.parse(
-        await request(capability, { action: 'view' }, uploadRequest.signal),
+        await requestTwice(capability, { action: 'view' }, uploadRequest.signal),
       );
       if (
         !slot ||
@@ -91,14 +109,8 @@ function CustomerArtwork({ capability }: { capability: string }) {
         expectedVersion: current.artworkVersion,
         requestId: crypto.randomUUID(),
       };
-      let result: unknown;
-      try {
-        result = await request(capability, attach, uploadRequest.signal);
-      } catch (error) {
-        if (uploadRequest.signal.aborted || (error && typeof error === 'object' && 'status' in error)) throw error;
-        // Same bounded command identity only; never retry a different attachment after ambiguous transport.
-        result = await request(capability, attach, uploadRequest.signal);
-      }
+      // Same bounded command identity only; never retry a different attachment after ambiguous transport.
+      const result = await requestTwice(capability, attach, uploadRequest.signal);
       CustomerArtworkPublicViewSchema.pick({
         purchaseId: true,
         expiresAt: true,
