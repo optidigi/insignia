@@ -1,46 +1,4 @@
 {
-  "storefrontTest": {
-    "region": "Webshopproduct testen",
-    "heading": "Testen als klant",
-    "status": {
-      "published": "Personalisaties gepubliceerd",
-      "unpublished": "Personalisaties niet gepubliceerd",
-      "unverified": "Publicatiestatus niet gecontroleerd",
-      "checking": "Gepubliceerde personalisaties controleren"
-    },
-    "actions": {
-      "viewFullProductName": "Volledige productnaam bekijken",
-      "viewFullName": "Volledige naam bekijken",
-      "changeProduct": "Product wijzigen",
-      "confirmProduct": "Product bevestigen",
-      "chooseProduct": "Kies een product",
-      "previewAccessible": "Voorbeeld van dit product bekijken in de Shopify-themabewerker (opent in een nieuw tabblad)",
-      "previewInThemeEditor": "Voorbeeld in themabewerker bekijken",
-      "openProductSetup": "Productconfiguratie openen",
-      "checkProduct": "Product controleren"
-    },
-    "errors": {
-      "productUnavailable": "Dit product is niet beschikbaar. Kies een ander product.",
-      "accessDenied": "De productconfiguratie is niet toegankelijk. Controleer de app-machtigingen voordat je gaat testen.",
-      "selectionFailed": "Het product kon niet worden geselecteerd. Probeer het opnieuw te kiezen.",
-      "checkFailed": "De gepubliceerde personalisaties van dit product konden niet worden gecontroleerd. Probeer het opnieuw."
-    },
-    "copy": {
-      "confirmProduct": "Bevestig je product om verder te gaan met testen.",
-      "chooseProduct": "Sla je thema op, kies daarna een product en probeer het uit zoals een klant dat doet.",
-      "publishBeforeTesting": "Publiceer de personalisaties van dit product voordat je ze in je winkel test.",
-      "openFromAdmin": "Open Insignia via Shopify-beheercentrum om een product te kiezen om te testen.",
-      "choosePublishedProductInEditor": "Kies een product met gepubliceerde personalisaties in de Shopify-themabewerker."
-    },
-    "steps": {
-      "customizeProduct": "Personaliseer het product in het voorbeeld en voeg een ontwerp toe aan de winkelwagen.",
-      "reviewCart": "Open ‘Gepersonaliseerde artikelen bewerken’ en controleer of je het opgeslagen ontwerp kunt bewerken."
-    },
-    "announcements": {
-      "published": "Gepubliceerde personalisaties gecontroleerd. Open het thema-voorbeeld om dit product te testen.",
-      "unpublished": "De personalisaties van dit product zijn niet gepubliceerd."
-    }
-  },
   "merchantSettings": {
     "settings": "Instellingen"
   },
@@ -377,7 +335,7 @@
       "customer_resume_startNew": "Knop nieuw ontwerp beginnen",
       "customer_chrome_skipToDesignControls": "Naar ontwerpbediening gaan",
       "customer_chrome_closeCustomizer": "Personalisatievenster sluiten",
-      "customer_chrome_closeArtworkPreview": "Ontwerpvoorbeeld sluiten",
+      "customer_chrome_closeArtworkPreview": "Voorbeeld sluiten",
       "customer_chrome_productPreview": "Productvoorbeeld",
       "customer_chrome_productView": "Productaanzicht",
       "customer_chrome_productViewAlt": "Alternatieve tekst voor productaanzicht",

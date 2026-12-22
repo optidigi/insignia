@@ -146,7 +146,7 @@
       "action": "Theme-Einrichtung öffnen"
     },
     "test": {
-      "description": "Sehen Sie sich ein veröffentlichtes Produkt in der Vorschau an, fügen Sie eine Gestaltung hinzu und prüfen Sie sie in Ihrem Warenkorb.",
+      "description": "Öffnen Sie ein veröffentlichtes Produkt, wählen Sie „Vorschau im Shop“, fügen Sie eine Gestaltung hinzu und prüfen Sie Ihren Warenkorb.",
       "action": "Produkt testen",
       "blocked": "Veröffentlichen Sie ein Produkt mit Produktanpassung und schließen Sie die Theme-Einrichtung ab, bevor Sie testen.",
       "markDone": "Als erledigt markieren"

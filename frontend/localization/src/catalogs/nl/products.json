@@ -16,7 +16,7 @@
     "selectProduct": "{{productName}} selecteren",
     "seePlansInBilling": "Abonnementen bekijken bij Facturering",
     "downloadSummary": "Overzicht downloaden",
-    "previewCustomization": "Voorbeeld van personalisatie bekijken",
+    "previewInStore": "Voorbeeld in webshop",
     "selectionActions": "Acties voor geselecteerde producten",
     "clearSelection": "Selectie wissen",
     "firstPage": "Eerste pagina",
@@ -72,8 +72,8 @@
     "loadHeading": "Producten konden niet worden geladen",
     "access": "Je toegang kon niet worden gecontroleerd. Probeer opnieuw verbinding te maken met Shopify-beheercentrum.",
     "unavailable": "Producten zijn niet beschikbaar. Probeer het opnieuw.",
-    "previewFailed": "Het klantvoorbeeld kon niet worden geopend. Probeer het opnieuw.",
-    "summaryDownloadFailed": "Het overzicht kon niet worden gedownload. Probeer het opnieuw."
+    "summaryDownloadFailed": "Het overzicht kon niet worden gedownload. Probeer het opnieuw.",
+    "selectionFailed": "Het product kon niet worden geselecteerd. Probeer het opnieuw te kiezen."
   },
   "empty": {
     "noneOnPage": "Geen producten gevonden",

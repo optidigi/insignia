@@ -1,40 +1,5 @@
 /** Local-only UI scenarios. Never grants access, changes billing or creates privacy requests. */
 import type { BillingView } from '../../../src/shared/billing-view.js';
-import { draft, response as productConfigResponse } from './product-fixture.mts';
-
-export type StorefrontPreviewProduct = {
-  id: string;
-  title: string;
-  handle: string;
-  templateSuffix: string | null;
-};
-
-const storefrontPreviewProducts = [
-  {
-    id: 'gid://shopify/Product/15464675246464',
-    title: 'Ontwerp je eigen superfunny T-shirt',
-    handle: 'organic-cotton-t-shirt',
-    templateSuffix: null,
-  },
-  {
-    id: 'gid://shopify/Product/15468416336256',
-    title: 'Ontwerp je eigen Superfunny hoodie',
-    handle: 'classic-hoodie',
-    templateSuffix: 'team',
-  },
-] as const satisfies readonly StorefrontPreviewProduct[];
-
-const storefrontLongProductTitle =
-  'Organic cotton heavyweight relaxed-fit unisex T-shirt with a reinforced rib-knit crew neck, substantial midweight jersey, garment-dyed finish, soft washed texture, responsibly sourced fibres, durable stitching, and a relaxed silhouette for everyday layering.';
-
-export function storefrontProductsForExample(example: string): StorefrontPreviewProduct[] {
-  return storefrontPreviewProducts.map((product) => ({
-    ...product,
-    ...(example === 'test-long-title' && product.id === 'gid://shopify/Product/15464675246464'
-      ? { title: storefrontLongProductTitle }
-      : {}),
-  }));
-}
 
 export const settingsExamples = {
   storefront: [
@@ -45,11 +10,6 @@ export const settingsExamples = {
     ['unsupported', 'Status check not supported'],
     ['error', 'Check failed with retry'],
     ['outside', 'Open outside Shopify'],
-    ['test-published', 'Product test ready'],
-    ['test-unpublished', 'Product customizations not published'],
-    ['test-error', 'Product status check failed'],
-    ['test-denied', 'Product access denied'],
-    ['test-long-title', 'Product test with long title'],
   ],
   billing: [
     ['trial', 'Trial'],
@@ -126,39 +86,6 @@ export function settingsArea(path: string): keyof typeof settingsExamples | null
           : null;
 }
 export function settingsPreviewResponse(path: string, example: string): { status: number; body: unknown } | undefined {
-  const productConfigPath = /^\/api\/admin\/products\/(15464675246464|15468416336256)\/config$/.exec(path);
-  const productTestExamples = ['test-published', 'test-unpublished', 'test-error', 'test-denied', 'test-long-title'];
-  if (productConfigPath && productTestExamples.includes(example)) {
-    if (example === 'test-error' || example === 'test-denied')
-      return {
-        status: example === 'test-denied' ? 403 : 503,
-        body: { code: example === 'test-denied' ? 'FORBIDDEN' : 'UNAVAILABLE' },
-      };
-    const id = productConfigPath[1];
-    const product = storefrontProductsForExample(example).find((candidate) => candidate.id.endsWith(`/${id}`));
-    if (!product) return;
-    const base = productConfigResponse(draft());
-    return {
-      status: 200,
-      body: {
-        ...base,
-        product: { ...base.product, id: product.id, title: product.title },
-        config:
-          example === 'test-unpublished'
-            ? null
-            : {
-                ...base.config,
-                publication: {
-                  ...base.config.publication,
-                  state: 'ACTIVE',
-                  revisionId: 'published-preview',
-                  sourceDraftVersion: base.config.draftVersion,
-                  activeRevisionId: 'published-preview',
-                },
-              },
-      },
-    };
-  }
   if (!['/api/admin/billing', '/api/admin/readiness'].includes(path)) return;
   if (example === 'denied' || example === 'expired' || example === 'error')
     return {

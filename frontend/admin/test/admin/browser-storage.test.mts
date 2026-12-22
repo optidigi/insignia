@@ -50,7 +50,6 @@ test('admin code reads Web Storage only through browser-storage or inside guarde
     // Blocked storage must mean "never prompt", not a per-page memory store that would prompt on every visit.
     'islands/MerchantHomeContainer.tsx',
     'islands/SelectedProductEditor.tsx',
-    'components/StorefrontProductTest.tsx',
   ]);
   const root = new URL('../../src/', import.meta.url);
   const offenders: string[] = [];

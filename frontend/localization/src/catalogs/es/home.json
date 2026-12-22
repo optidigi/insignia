@@ -147,7 +147,7 @@
       "action": "Abrir la configuración del tema"
     },
     "test": {
-      "description": "Previsualiza un producto publicado, añade un diseño y comprueba el carrito.",
+      "description": "Abre un producto publicado, elige «Vista previa en la tienda», añade un diseño y comprueba el carrito.",
       "action": "Probar un producto",
       "blocked": "Publica un producto personalizable y termina la configuración del tema antes de hacer la prueba.",
       "markDone": "Marcar como hecho"

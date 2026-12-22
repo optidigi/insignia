@@ -52,6 +52,11 @@ test('the theme embed entry statically loads no Designer modal, theme preference
     const code = lists.reduce((rest, list) => rest.replace(list, ''), chunk?.code ?? '');
     assert.ok(!/insignia-designer(?:-frame\.js|\.css)/.test(code), `${fileName} imports no Designer asset`);
   }
+  // The merchant's draft preview must not split what a shopper loads to open the Designer into more files.
+  const fileOf = (path: string) =>
+    [...chunks.values()].find((chunk) => chunk.moduleIds.some((id) => id.endsWith(path)))?.fileName;
+  assert.equal(fileOf('/frontend/designer/src/live-config.ts'), fileOf('/src/designer/controller.ts'));
+  assert.equal(fileOf('/packages/visualizer/dist/geometry.js'), fileOf('/src/buyer.ts'));
   // #653 budget: at most 15 KB of Insignia JavaScript transferred before any buyer interaction. The theme loads
   // the classic bootstrap, which imports insignia-element.js and its static imports.
   const bootstrap = outputs

@@ -96,6 +96,7 @@ function hostRepair(value: unknown): RepairState | undefined {
 }
 type Initial = {
   config?: ProductConfig;
+  previewNotice?: string;
   repair?: unknown;
   wording?: MerchantCustomerWordingView;
   locale?: string;
@@ -234,6 +235,8 @@ function Frame({ initial }: { initial: Initial }) {
           onPreviewFailure={(url) => send('insignia:designer:preview-failed', { url })}
           suspended={!!repair || !visible}
           config={config}
+          previewOnly={initial.previewNotice !== undefined}
+          previewNotice={initial.previewNotice}
           ports={ports}
           isOpen={open}
           wordingOverlay={wording?.overlays[wordingLocale] ?? null}

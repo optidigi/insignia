@@ -16,7 +16,7 @@
     "selectProduct": "Sélectionner {{productName}}",
     "seePlansInBilling": "Voir les forfaits dans Facturation",
     "downloadSummary": "Télécharger le récapitulatif",
-    "previewCustomization": "Prévisualiser la personnalisation",
+    "previewInStore": "Aperçu dans la boutique",
     "selectionActions": "Actions sur les produits sélectionnés",
     "clearSelection": "Effacer la sélection",
     "firstPage": "Première page",
@@ -74,8 +74,8 @@
     "loadHeading": "Impossible de charger les produits",
     "access": "Impossible de vérifier votre accès. Réessayez de vous connecter à l’interface d’administration Shopify.",
     "unavailable": "Les produits sont indisponibles. Réessayez.",
-    "previewFailed": "Impossible d’ouvrir l’aperçu client. Réessayez.",
-    "summaryDownloadFailed": "Impossible de télécharger le récapitulatif. Réessayez."
+    "summaryDownloadFailed": "Impossible de télécharger le récapitulatif. Réessayez.",
+    "selectionFailed": "Impossible de sélectionner le produit. Réessayez."
   },
   "empty": {
     "noneOnPage": "Aucun produit trouvé",

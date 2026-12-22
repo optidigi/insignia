@@ -24,7 +24,8 @@ const movementArea = z
   })
   .refine(
     ({ x, y, width, height }) =>
-      x - width / 2 >= 0 && x + width / 2 <= 100 && y - height / 2 >= 0 && y + height / 2 <= 100,
+      // Percentages of an area that touches the image's edge can land a rounding error outside it.
+      Math.min(x - width / 2, y - height / 2) >= -1e-9 && Math.max(x + width / 2, y + height / 2) <= 100 + 1e-9,
     'The movement area must fit inside the preview image.',
   );
 
@@ -85,7 +86,7 @@ export const configSchema = z
         z.strictObject({
           id,
           name: label,
-          nameSource: z.enum(['generic-selection', 'default-variant', 'admin-preview-product-image']).optional(),
+          nameSource: z.enum(['generic-selection', 'default-variant']).optional(),
           hex: z
             .string()
             .regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex colour.')

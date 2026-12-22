@@ -16,7 +16,7 @@
     "selectProduct": "Seleziona {{productName}}",
     "seePlansInBilling": "Vedi i piani in Fatturazione",
     "downloadSummary": "Scarica il riepilogo",
-    "previewCustomization": "Anteprima della personalizzazione",
+    "previewInStore": "Anteprima nel negozio",
     "selectionActions": "Azioni per i prodotti selezionati",
     "clearSelection": "Cancella la selezione",
     "firstPage": "Prima pagina",
@@ -74,8 +74,8 @@
     "loadHeading": "Impossibile caricare i prodotti",
     "access": "Non è stato possibile verificare il tuo accesso. Prova a ricollegarti a Shopify Admin.",
     "unavailable": "I prodotti non sono disponibili. Riprova.",
-    "previewFailed": "Non è stato possibile aprire l'anteprima cliente. Riprova.",
-    "summaryDownloadFailed": "Non è stato possibile scaricare il riepilogo. Riprova."
+    "summaryDownloadFailed": "Non è stato possibile scaricare il riepilogo. Riprova.",
+    "selectionFailed": "Non è stato possibile selezionare il prodotto. Prova a sceglierlo di nuovo."
   },
   "empty": {
     "noneOnPage": "Nessun prodotto trovato",

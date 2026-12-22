@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import AdminDisclosure from '../components/AdminDisclosure';
-import StorefrontProductTest from '../components/StorefrontProductTest';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { storefrontLinks, type ThemeSetupStatus, themeSetupStatus } from '../shared/storefront-setup';
@@ -185,7 +184,6 @@ function StorefrontSetup() {
             </s-stack>
           </s-section>
         </section>
-        <StorefrontProductTest editor={links?.editor ?? null} />
         <span class="storefront-setup__announcement" role="status" aria-live="polite">
           {phase === 'loading'
             ? translateUi('settings:storefrontSetup.checkingAnnouncement')

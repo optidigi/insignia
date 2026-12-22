@@ -59,6 +59,10 @@ export type CatalogProduct = {
   options?: { id: string; name: string; values: string[] }[];
   images?: { revisionId: string; image: CatalogImage }[];
   imagesTruncated?: boolean;
+  /** The product's page in the store; null while shoppers can't open it there (detail reads only). */
+  onlineStoreUrl?: string | null;
+  /** Shopify's preview of that page, also for a draft product (detail reads only). */
+  onlineStorePreviewUrl?: string | null;
 };
 
 type RawImage = {
@@ -88,6 +92,8 @@ type RawProduct = {
     pageInfo: { hasNextPage: boolean; endCursor?: string | null };
   };
   variantsCount?: { count: number; precision: string } | null;
+  onlineStoreUrl?: string | null;
+  onlineStorePreviewUrl?: string | null;
 };
 
 // Product.tags and Product.collections are declared by the pinned Admin 2026-10 schema.
@@ -107,7 +113,7 @@ const listQuery = `query M5001Products($first: Int!, $after: String, $search: St
   }
 }`;
 const detailQuery = `query M5001Product($id: ID!, $after: String) { product(id: $id) {
-  ${productFields} handle ${detailMetadata}
+  ${productFields} handle onlineStoreUrl onlineStorePreviewUrl ${detailMetadata}
   variants(first: 100, after: $after) { nodes { ${variantNode} } pageInfo { hasNextPage endCursor } }
 } }`;
 // #913: later variant pages repeat none of the product metadata above, so they can be larger. A query that
@@ -154,6 +160,13 @@ function image(value: RawImage): CatalogImage | null {
     ...(value.id ? { id: value.id } : {}),
     ...(value.width != null && value.height != null ? { width: value.width, height: value.height } : {}),
   };
+}
+
+/** A page in the store that a browser tab may be sent to. Anything else counts as no page. */
+function storePage(value: string | null): string | null {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  const url = URL.parse(value);
+  return url?.protocol === 'https:' && !url.username && !url.password ? url.href : null;
 }
 
 function project(value: RawProduct, maxVariants: number): CatalogProduct {
@@ -286,6 +299,10 @@ function project(value: RawProduct, maxVariants: number): CatalogProduct {
           })),
         }),
     ...(value.media === undefined ? {} : { images, imagesTruncated: value.media.pageInfo.hasNextPage }),
+    ...(value.onlineStoreUrl === undefined ? {} : { onlineStoreUrl: storePage(value.onlineStoreUrl) }),
+    ...(value.onlineStorePreviewUrl === undefined
+      ? {}
+      : { onlineStorePreviewUrl: storePage(value.onlineStorePreviewUrl) }),
     ...(value.tags === undefined ? {} : { tags: [...value.tags] }),
     ...(value.collections === undefined
       ? {}

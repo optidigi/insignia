@@ -1,46 +1,4 @@
 {
-  "storefrontTest": {
-    "region": "Produkttest im Onlineshop",
-    "heading": "Als Kundin oder Kunde testen",
-    "status": {
-      "published": "Produktanpassungen veröffentlicht",
-      "unpublished": "Produktanpassungen nicht veröffentlicht",
-      "unverified": "Veröffentlichungsstatus nicht bestätigt",
-      "checking": "Veröffentlichte Produktanpassungen werden geprüft"
-    },
-    "actions": {
-      "viewFullProductName": "Vollständigen Produktnamen ansehen",
-      "viewFullName": "Vollständigen Namen ansehen",
-      "changeProduct": "Produkt ändern",
-      "confirmProduct": "Produkt bestätigen",
-      "chooseProduct": "Produkt auswählen",
-      "previewAccessible": "Dieses Produkt im Theme-Editor von Shopify in der Vorschau ansehen (wird in einem neuen Tab geöffnet)",
-      "previewInThemeEditor": "Im Theme-Editor in der Vorschau ansehen",
-      "openProductSetup": "Produkteinrichtung öffnen",
-      "checkProduct": "Produkt prüfen"
-    },
-    "errors": {
-      "productUnavailable": "Dieses Produkt ist nicht verfügbar. Wählen Sie ein anderes Produkt.",
-      "accessDenied": "Auf die Produkteinrichtung konnte nicht zugegriffen werden. Prüfen Sie die App-Berechtigungen, bevor Sie den Test durchführen.",
-      "selectionFailed": "Das Produkt konnte nicht ausgewählt werden. Wählen Sie es erneut aus.",
-      "checkFailed": "Die veröffentlichten Produktanpassungen konnten nicht geprüft werden. Versuchen Sie es erneut."
-    },
-    "copy": {
-      "confirmProduct": "Bestätigen Sie Ihr Produkt, um den Test fortzusetzen.",
-      "chooseProduct": "Speichern Sie Ihr Theme, wählen Sie dann ein Produkt aus und probieren Sie es wie Ihre Kundschaft aus.",
-      "publishBeforeTesting": "Veröffentlichen Sie die Produktanpassungen, bevor Sie sie in Ihrem Shop testen.",
-      "openFromAdmin": "Öffnen Sie Insignia über den Shopify-Adminbereich, um ein Produkt für den Test auszuwählen.",
-      "choosePublishedProductInEditor": "Wählen Sie im Theme-Editor von Shopify ein Produkt mit veröffentlichten Produktanpassungen aus."
-    },
-    "steps": {
-      "customizeProduct": "Passen Sie das Produkt in der Vorschau an und legen Sie eine Gestaltung in den Warenkorb.",
-      "reviewCart": "Öffnen Sie „Personalisierte Artikel bearbeiten“ und prüfen Sie, ob sich die gespeicherte Gestaltung bearbeiten lässt."
-    },
-    "announcements": {
-      "published": "Veröffentlichte Produktanpassungen geprüft. Öffnen Sie die Theme-Vorschau, um dieses Produkt zu testen.",
-      "unpublished": "Die Produktanpassungen für dieses Produkt sind nicht veröffentlicht."
-    }
-  },
   "merchantSettings": {
     "settings": "Einstellungen"
   },
@@ -348,7 +306,7 @@
       "customer_resume_startNew": "Schaltfläche neue Gestaltung beginnen",
       "customer_chrome_skipToDesignControls": "Zu den Gestaltungseinstellungen springen",
       "customer_chrome_closeCustomizer": "Produktanpassung schließen",
-      "customer_chrome_closeArtworkPreview": "Motivvorschau schließen",
+      "customer_chrome_closeArtworkPreview": "Vorschau schließen",
       "customer_chrome_productPreview": "Produktvorschau",
       "customer_chrome_productView": "Produktansicht",
       "customer_chrome_productViewAlt": "Alternativtext zur Produktansicht",

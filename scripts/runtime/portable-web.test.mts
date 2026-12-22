@@ -161,20 +161,18 @@ test('current compiled web package survives relocation and serves HTTP on the co
         );
       }
     }
-    for (const route of ['/designer-preview', '/artwork-upload']) {
-      const page = await fetch(`http://127.0.0.2:${port}${route}`);
-      assert.equal(page.status, 200);
-      const html = await page.text();
-      const assets = [...html.matchAll(/(?:src|href)="(\/_astro\/[^"#]+)"/g)];
-      assert.ok(
-        assets.some((match) => match[1]?.endsWith('.js')),
-        'Selected Designer must have its own built script',
-      );
-      for (const match of assets) {
-        const asset = await fetch(`http://127.0.0.2:${port}${match[1]}`);
-        assert.equal(asset.status, 200, `Designer artifact missing: ${match[1]}`);
-        assert.doesNotMatch(await asset.text(), /\/__preview\/(?:catalog|methods|upload)|src\/scenarios/);
-      }
+    const artworkPage = await fetch(`http://127.0.0.2:${port}/artwork-upload`);
+    assert.equal(artworkPage.status, 200);
+    const artworkHtml = await artworkPage.text();
+    const artworkAssets = [...artworkHtml.matchAll(/(?:src|href)="(\/_astro\/[^"#]+)"/g)];
+    assert.ok(
+      artworkAssets.some((match) => match[1]?.endsWith('.js')),
+      'Selected Designer must have its own built script',
+    );
+    for (const match of artworkAssets) {
+      const asset = await fetch(`http://127.0.0.2:${port}${match[1]}`);
+      assert.equal(asset.status, 200, `Designer artifact missing: ${match[1]}`);
+      assert.doesNotMatch(await asset.text(), /\/__preview\/(?:catalog|methods|upload)|src\/scenarios/);
     }
     await assert.rejects(fetch(`http://127.0.0.1:${port}/live`, { signal: AbortSignal.timeout(1000) }));
     for (const key of [undefined, '<malformed>']) {

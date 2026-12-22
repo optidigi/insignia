@@ -2,7 +2,7 @@
   "chrome": {
     "skipToDesignControls": "Zu den Gestaltungseinstellungen springen",
     "closeCustomizer": "Produktanpassung schließen",
-    "closeArtworkPreview": "Motivvorschau schließen",
+    "closeArtworkPreview": "Vorschau schließen",
     "productPreview": "Produktvorschau",
     "productView": "Produktansicht",
     "productViewAlt": "{{colorName}} {{productName}}, {{viewName}}",

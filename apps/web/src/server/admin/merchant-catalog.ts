@@ -35,6 +35,8 @@ function project(value: ShopifyCatalogProduct): CatalogProduct {
     ...(images.length || value.images !== undefined ? { images } : {}),
     ...(value.imagesTruncated === undefined ? {} : { imagesTruncated: value.imagesTruncated }),
     ...(value.options === undefined ? {} : { options: value.options }),
+    ...(value.onlineStoreUrl === undefined ? {} : { onlineStoreUrl: value.onlineStoreUrl }),
+    ...(value.onlineStorePreviewUrl === undefined ? {} : { onlineStorePreviewUrl: value.onlineStorePreviewUrl }),
     ...(value.tags === undefined ? {} : { tags: value.tags }),
     ...(value.collections === undefined
       ? {}

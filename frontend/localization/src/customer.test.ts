@@ -100,14 +100,14 @@ describe('audience-scoped translators', () => {
     expect(Object.isFrozen(message.args[0])).toBe(true);
   });
 
-  it('keeps customer and admin preview resources in separate instances', () => {
+  it('keeps customer and admin resources in separate instances', () => {
     const customer = createCustomerTranslator('en');
     const admin = createAdminTranslator('en');
     const unsafeLookup = customer.t as unknown as (key: string) => string;
 
-    expect(admin.t('admin-preview:preview.documentTitle')).toBe('Insignia | Artwork preview');
+    expect(admin.t('products:actions.previewInStore')).toBe('Preview in store');
     expect(customer.t('customer:steps.addToCart')).toBe('Add to cart');
-    expect(unsafeLookup('admin-preview:preview.documentTitle')).toBe('Unavailable');
+    expect(unsafeLookup('products:actions.previewInStore')).toBe('Unavailable');
   });
 
   it('uses a safe English fallback for invalid dynamic keys and interpolation values', () => {

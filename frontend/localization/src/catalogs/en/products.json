@@ -16,7 +16,7 @@
     "selectProduct": "Select {{productName}}",
     "seePlansInBilling": "See plans in Billing",
     "downloadSummary": "Download summary",
-    "previewCustomization": "Preview customization",
+    "previewInStore": "Preview in store",
     "selectionActions": "Actions for selected products",
     "clearSelection": "Clear selection",
     "firstPage": "First page",
@@ -72,8 +72,8 @@
     "loadHeading": "Products could not be loaded",
     "access": "Your access could not be verified. Try again to reconnect with Shopify Admin.",
     "unavailable": "Products are unavailable. Try again.",
-    "previewFailed": "The customer preview could not be opened. Try again.",
-    "summaryDownloadFailed": "The summary could not be downloaded. Try again."
+    "summaryDownloadFailed": "The summary could not be downloaded. Try again.",
+    "selectionFailed": "The product could not be selected. Try choosing a product again."
   },
   "empty": {
     "noneOnPage": "No products found",

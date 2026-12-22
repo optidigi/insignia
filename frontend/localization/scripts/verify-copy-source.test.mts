@@ -5,7 +5,6 @@ import { lintAstroSource, lintLiquidSchema, lintRepository, lintTsxSource } from
 // Files that stay in English on purpose. Remove an entry when its file no longer needs it.
 const exemptFiles = {
   'frontend/admin/src/islands/SigningOperator.tsx': 'operator-only page; merchants never see it',
-  'apps/web/src/pages/designer-preview.astro': 'document title inside a frame; never shown',
 };
 
 test('every visible text in the admin sources and theme schemas comes from a catalog', async () => {

@@ -131,9 +131,6 @@
       "17fe8278970ffef2de1f5e57a23cb77a0829e995fc85259b7c6c0a1bb3c954d8": 1,
       "87d1e634afc7c36dee747b0c6ddeded5654cbb57092eb198667956e9b63e10cd": 1
     },
-    "frontend/admin/src/components/StorefrontProductTest.tsx": {
-      "79ce6498cba9355768e3b43cc8c8f88e306f4dfc447664c2345d5d60d48f3fa7": 1
-    },
     "frontend/admin/src/islands/StorefrontSetup.tsx": {
       "79ce6498cba9355768e3b43cc8c8f88e306f4dfc447664c2345d5d60d48f3fa7": 1
     },

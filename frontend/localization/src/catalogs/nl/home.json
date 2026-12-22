@@ -146,7 +146,7 @@
       "action": "Thema instellen"
     },
     "test": {
-      "description": "Bekijk een voorbeeld van een gepubliceerd product, voeg een ontwerp toe en controleer het in je winkelwagen.",
+      "description": "Open een gepubliceerd product, kies “Voorbeeld in webshop”, voeg een ontwerp toe en controleer je winkelwagen.",
       "action": "Product testen",
       "blocked": "Publiceer een product met personalisatie en rond de thema-instellingen af voordat je gaat testen.",
       "markDone": "Markeren als voltooid"

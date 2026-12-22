@@ -2,7 +2,7 @@
   "chrome": {
     "skipToDesignControls": "Vai ai controlli della personalizzazione",
     "closeCustomizer": "Chiudi la finestra di personalizzazione",
-    "closeArtworkPreview": "Chiudi l'anteprima della grafica",
+    "closeArtworkPreview": "Chiudi l'anteprima",
     "productPreview": "Anteprima del prodotto",
     "productView": "Vista del prodotto",
     "productViewAlt": "{{colorName}} {{productName}}, {{viewName}}",

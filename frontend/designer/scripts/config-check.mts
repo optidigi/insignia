@@ -3,7 +3,6 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createAdminTranslator } from '@insignia/ui-localization/admin';
 import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -14,7 +13,7 @@ const bundled = await build({
     path.join(root, 'src/model.ts'),
     path.join(root, 'src/color-search.ts'),
     path.join(root, 'src/position-geometry.ts'),
-    path.join(root, 'src/admin-preview.tsx'),
+    path.join(root, 'src/artwork-preview-config.ts'),
   ],
   bundle: true,
   format: 'esm',
@@ -35,33 +34,9 @@ const { createProductModel, totalQuantity, isValidQuantity } = (await loadModule
   'model.js',
 )) as typeof import('../src/model');
 const { filterColors } = (await loadModule('color-search.js')) as typeof import('../src/color-search');
-const previousWindow = globalThis.window;
-const previousDocument = globalThis.document;
-Object.defineProperty(globalThis, 'window', {
-  configurable: true,
-  writable: true,
-  value: {
-    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-    localStorage: { getItem: () => null },
-    addEventListener() {},
-    removeEventListener() {},
-  },
-});
-Object.defineProperty(globalThis, 'document', {
-  configurable: true,
-  writable: true,
-  value: {
-    documentElement: { dataset: {}, style: {} },
-    querySelector: () => null,
-  },
-});
-const { buildCustomerPreviewConfig, adminPreviewNoticeMessage } = (await loadModule(
-  'admin-preview.js',
-)) as typeof import('../src/admin-preview');
-if (previousWindow === undefined) Reflect.deleteProperty(globalThis, 'window');
-else globalThis.window = previousWindow;
-if (previousDocument === undefined) Reflect.deleteProperty(globalThis, 'document');
-else globalThis.document = previousDocument;
+const { buildCustomerPreviewConfig, readDraftPreview } = (await loadModule(
+  'artwork-preview-config.js',
+)) as typeof import('../src/artwork-preview-config');
 const {
   artworkFootprint,
   availablePrintSizes,
@@ -286,7 +261,7 @@ test('exact method-by-size tables show unavailable combinations without changing
   assert.equal(legacyModel.printPrice({ ...legacyModel.initialPrint('left-chest'), size: 2 }), 1250);
 });
 
-test('customer preview includes ready placements and discloses omitted draft placements', () => {
+test('customer preview includes only the ready placements', () => {
   const rect = { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.2 };
   const size = { id: 'small', name: 'Small', widthPercent: '100', prices: {} };
   const product = {
@@ -340,24 +315,90 @@ test('customer preview includes ready placements and discloses omitted draft pla
     ],
   };
   const config = buildCustomerPreviewConfig(product);
-  const retainedChoices = buildCustomerPreviewConfig({
+  // The post-order page passes the published setup, which has more fields.
+  const published = {
     ...product,
     productionChoices: {
       definitions: [{ id: 'thread', allowedValueIds: ['blue'] }],
       labels: { options: { thread: 'Thread colour' }, values: { thread: { blue: 'Blue' } } },
     },
-  });
+  };
   assert.deepEqual(
-    retainedChoices,
+    buildCustomerPreviewConfig(published),
     config,
     'retained production metadata is accepted without altering artwork-only preview geometry or inventing commerce',
   );
   assert.equal(config.positions.length, 1);
   assert.equal(config.positions[0].name, 'Front');
-  assert.equal('previewNotice' in config, false, 'translated preview copy stays out of the product domain model');
-  const message = adminPreviewNoticeMessage(1, 3, createAdminTranslator().t);
-  assert.match(message, /Artwork preview only/);
-  assert.match(message, /1 of 3 placements are available/);
+});
+
+test('a store page shows a draft only when all of it is what the app sends', () => {
+  const uploaded = 'blob:https://app.example.test/1';
+  const photo = (type = 'image/png', size = 10) => new Blob([new Uint8Array(size)], { type });
+  const message = (imageUrl = uploaded) => ({
+    type: 'insignia:draft-preview:data',
+    notice: 'Preview of your draft.',
+    photos: [{ url: uploaded, file: photo() }],
+    product: {
+      id: 'gid://shopify/Product/111',
+      title: 'Tote',
+      methods: [{ id: 'print', name: 'Print', pricing: 'fixed', amount: '0' }],
+      views: [
+        {
+          id: 'front',
+          name: 'Front',
+          imageUrl,
+          imageWidth: 1000,
+          imageHeight: 1000,
+          placements: [
+            {
+              id: 'chest',
+              name: 'Chest',
+              rect: { centerX: 0.5, centerY: 0.5, width: 0.3, height: 0.2 },
+              widthCm: '',
+              heightCm: '',
+              methodIds: ['print'],
+              sizes: [{ id: 'small', name: 'Small', widthPercent: '100', prices: {} }],
+              logoLaterAllowed: false,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const read = (value: unknown, productId = '111') => {
+    const draft = readDraftPreview(value, productId);
+    draft.dispose();
+    return Object.values(draft.config.colors[0]?.images ?? {})[0];
+  };
+  assert.match(read(message()) ?? '', /^blob:nodedata:/, 'the page shows its own copy of the photo');
+  const shopify = 'https://cdn.shopify.com/s/files/tote.png';
+  assert.equal(read(message(shopify)), shopify);
+  // An area that ends at the image's edge; as percentages it ends a rounding error past it.
+  const edge = message();
+  const [placement] = edge.product.views[0]?.placements ?? [];
+  assert.ok(placement);
+  const area = { centerX: 0.7150000000000001, centerY: 0.5, width: 0.57, height: 0.5 };
+  Object.assign(placement, { rect: area, customPlacementAllowed: true, movementRect: area });
+  read(edge);
+  const refused: Record<string, unknown> = {
+    'a photo from elsewhere': message('https://evil.example.test/tote.png'),
+    'a photo as data': message('data:image/png;base64,AAAA'),
+    'an unknown field': { ...message(), html: '<b>x</b>' },
+    'a product field the app does not send': { ...message(), product: { ...message().product, images: [] } },
+    'no notice': { ...message(), notice: ' ' },
+    'a long notice': { ...message(), notice: 'x'.repeat(201) },
+    'an SVG file': { ...message(), photos: [{ url: uploaded, file: photo('image/svg+xml') }] },
+    'an empty file': { ...message(), photos: [{ url: uploaded, file: photo('image/png', 0) }] },
+    'a file over 10 MB': { ...message(), photos: [{ url: uploaded, file: photo('image/png', 10 * 1024 * 1024 + 1) }] },
+    'text instead of a file': { ...message(), photos: [{ url: uploaded, file: 'x' }] },
+    'more text than any draft has': {
+      ...message(),
+      product: { ...message().product, title: 'x'.repeat(2_000_001) },
+    },
+  };
+  for (const [reason, value] of Object.entries(refused)) assert.throws(() => read(value), reason);
+  assert.throws(() => read(message(), '222'), /another product/);
 });
 
 test('the customer preview config accommodates a 40-placement product', () => {

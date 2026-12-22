@@ -146,7 +146,7 @@
       "action": "Open theme setup"
     },
     "test": {
-      "description": "Preview a published product, add a design and check it in your cart.",
+      "description": "Open a published product, choose Preview in store, add a design and check your cart.",
       "action": "Test a product",
       "blocked": "Publish a customized product and finish theme setup before testing.",
       "markDone": "Mark as done"

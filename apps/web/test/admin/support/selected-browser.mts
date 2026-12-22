@@ -168,6 +168,8 @@ const product: ConfigView['product'] = {
   collectionsTruncated: false,
   methodSetup: [{ methodId, locations: 1, pricedLocations: 1 }],
   configurationSummary: { state: 'draft', methods: ['Printing'], locations: ['Right chest'] },
+  onlineStoreUrl: 'https://hoodies.example.test/products/hoodie',
+  onlineStorePreviewUrl: null,
 };
 const billingView: BillingView = {
   status: 'active',

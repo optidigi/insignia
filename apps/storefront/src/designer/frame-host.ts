@@ -85,6 +85,8 @@ export function createDesignerFrame(input: {
   config?: ProductConfig;
   initiallyHidden?: boolean;
   title?: string;
+  /** The merchant's draft, shown without anything to order; the text says so. */
+  previewNotice?: string;
   wording?: MerchantCustomerWordingView;
   ports?: DesignerPorts;
   locale?: string;
@@ -293,6 +295,7 @@ export function createDesignerFrame(input: {
       send('insignia:designer:init', {
         initial: {
           config: input.config,
+          previewNotice: input.previewNotice,
           repair: input.repair,
           wording: input.wording,
           locale: input.locale,

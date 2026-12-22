@@ -45,8 +45,6 @@ test('the optional product block link adds the customization block to the produc
     addAppBlockId: `${'1'.repeat(32)}/customize`,
     target: 'mainSection',
   });
-  // Plain editor links never propose a theme change.
-  assert.equal(new URL(links.editor).searchParams.has('addAppBlockId'), false);
 });
 
 test('a missing or contradictory embed observation never claims activation', () => {

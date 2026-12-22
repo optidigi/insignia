@@ -1,7 +1,6 @@
 /** Loopback-only product editor composition. */
 import { render } from 'preact';
 import { PlacementEditor } from '../../../src/islands/SelectedProductEditor.tsx';
-import { launchCustomerPreview } from '../../../src/placement/placement-customer-preview.mts';
 import { placementProductSchema } from '../../../src/placement/placement-workflow-model.mts';
 import { AdminLocaleProvider, getAdminLocaleController, useAdminLocale } from '../../../src/shared/admin-i18n.js';
 import { createPlacementPreviewMethod, loadPlacementMethodCatalog } from './placement-method-library.mts';
@@ -52,8 +51,8 @@ async function start() {
             loadMethods: loadPlacementMethodCatalog,
             createMethod: createPlacementPreviewMethod,
             copyPorts: createDemoPlacementSetupCopyPorts(),
-            preview: (source, error, options) =>
-              launchCustomerPreview(source, error, { ...options, hostUrl: 'http://127.0.0.1:5173' }),
+            // The demo has no store.
+            preview: (_product, _live, onError) => onError('no-store-page'),
             save: async (product) => {
               if (!writePlacementPreviewProduct(example, product)) throw new Error('Demo storage unavailable');
             },

@@ -294,9 +294,7 @@ const server = createServer(async (request, reply) => {
           ? 'Add the customization button'
           : task === 'cart'
             ? 'Enable cart review'
-            : task === 'preview'
-              ? 'Preview the selected product'
-              : 'Edit the published theme';
+            : 'Edit the published theme';
       const example = url.searchParams.get('example') ?? 'not-added';
       const returnUrl = `/admin/settings/storefront?${new URLSearchParams({ __settings_example: example })}`;
       reply.setHeader('content-type', 'text/html; charset=utf-8');

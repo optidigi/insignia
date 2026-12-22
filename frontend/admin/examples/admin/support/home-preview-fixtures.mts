@@ -184,7 +184,7 @@ function storefrontSetup(themeState: HomeSetupTask['state'], testState: HomeSetu
     return {
       tasks: [
         setupTask('customer-test', 'test', testState, {
-          actionHref: `${storefrontSetupHref}#test-product`,
+          actionHref: '/admin/products',
         }),
       ],
     };

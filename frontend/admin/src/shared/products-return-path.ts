@@ -28,7 +28,7 @@ export function productCursorTrail(values: string[], cursor: string | null): str
 }
 
 /** Keep catalog view state without forwarding credentials or another destination. */
-function productsReturnPath(value: string | null): string {
+export function productsReturnPath(value: string | null): string {
   if (!value || value.length > maxReturnPathLength || (value !== productsPath && !value.startsWith(`${productsPath}?`)))
     return productsPath;
   const input = new URLSearchParams(value.slice(productsPath.length + 1));
@@ -76,19 +76,3 @@ export function productConfigHref(productId: string): string {
   }
   return returnTo === productsPath ? detail : `${detail}?${new URLSearchParams({ returnTo })}`;
 }
-
-/** Product setup can return to this single Settings task, never an arbitrary URL. */
-export function productEditorReturnPath(value: string | null): string {
-  const storefront = '/admin/settings/storefront';
-  if (value === storefront || value === `${storefront}#test-product`) return value;
-  if (value?.startsWith(`${storefront}?`) && value.length <= maxReturnPathLength) {
-    const url = new URL(value, 'https://insignia.invalid');
-    if (url.hash === '#test-product' && Array.from(url.searchParams.keys()).every((key) => key === 'testProduct')) {
-      const productId = requestedStorefrontTestProductId(url.search);
-      if (productId) return storefrontProductTestSetupHref(productId) ?? productsPath;
-    }
-  }
-  return productsReturnPath(value);
-}
-
-import { requestedStorefrontTestProductId, storefrontProductTestSetupHref } from './storefront-product-test.ts';

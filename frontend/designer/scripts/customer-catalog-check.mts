@@ -6,7 +6,6 @@ import ts from '@typescript/typescript6';
 const sourceRoot = new URL('../src/', import.meta.url);
 const catalogRoot = new URL('../../localization/src/catalogs/en/', import.meta.url);
 const sourceFiles = [
-  'admin-preview.tsx',
   'artwork-dialog.tsx',
   'color-picker.tsx',
   'compact-fields.tsx',
@@ -49,27 +48,16 @@ async function sources() {
   );
 }
 
-test('customer and admin preview message calls resolve in their audience catalogs', async () => {
-  const [customer, admin] = await Promise.all([
-    readFile(new URL('customer.json', catalogRoot), 'utf8').then(JSON.parse),
-    readFile(new URL('admin-preview.json', catalogRoot), 'utf8').then(JSON.parse),
-  ]);
-  const catalogKeys = new Map([
-    ['customer', flatten(customer)],
-    ['admin-preview', flatten(admin)],
-  ]);
+test('customer message calls resolve in the customer catalog', async () => {
+  const keys = flatten(JSON.parse(await readFile(new URL('customer.json', catalogRoot), 'utf8')));
   const missing = [];
   const fileContents = await sources();
   for (const file of fileContents) {
-    const matches = file.text.matchAll(/\bt\(\s*["'`]((?:customer|admin-preview):[A-Za-z0-9._]+)["'`]/g);
+    const matches = file.text.matchAll(/\bt\(\s*["'`]customer:([A-Za-z0-9._]+)["'`]/g);
     for (const match of matches) {
-      const fullKey = match[1];
-      const separator = fullKey.indexOf(':');
-      const namespace = fullKey.slice(0, separator);
-      const key = fullKey.slice(separator + 1);
-      const keys = catalogKeys.get(namespace);
-      if (!keys?.has(key) && !(keys?.has(`${key}_one`) && keys?.has(`${key}_other`))) {
-        missing.push(`${file.name}: ${fullKey}`);
+      const key = match[1];
+      if (!keys.has(key) && !(keys.has(`${key}_one`) && keys.has(`${key}_other`))) {
+        missing.push(`${file.name}: ${key}`);
       }
     }
   }

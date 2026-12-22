@@ -437,9 +437,7 @@ test('the core can bundle without a local host, fixture catalog or browser-uploa
   });
   const inputs = Object.keys(isolated.metafile.inputs);
   assert.equal(
-    inputs.some((path) =>
-      /(?:\/demo\/|scenario-catalog|scenarios\/|storefront-host-preview|admin-preview|preview-shell)/.test(path),
-    ),
+    inputs.some((path) => /(?:\/demo\/|scenario-catalog|scenarios\/|storefront-host-preview|preview-shell)/.test(path)),
     false,
   );
   const javascript = isolated.outputFiles.find((file) => file.path.endsWith('.js'))!.text;

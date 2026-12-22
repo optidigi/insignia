@@ -8,7 +8,7 @@ import {
 } from '@insignia/contracts';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { AdminNotFound } from '../components/AdminNotFound';
-import { launchCustomerPreview } from '../placement/placement-customer-preview.mts';
+import { previewInStore } from '../placement/placement-customer-preview.mts';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy, isUnansweredRequest } from '../shared/admin-request';
@@ -24,6 +24,7 @@ import {
   freeProductTakenText,
   publicationDetailText,
 } from '../shared/config-rejection';
+import { productNumber } from '../shared/product-number.ts';
 import { initialRemoteReadState, remoteReadReducer } from '../shared/remote-read-state';
 import { scrollInPage } from '../shared/scroll-in-page.ts';
 import { storePreparingNoticeText, useStorePreparingUntil } from '../shared/store-preparing';
@@ -820,7 +821,15 @@ function SelectedProductContainer({
           priceEdited: (placementId, sizeId, methodId, amount) =>
             updateBindings(overrideProductPrice(bindings.current, placementId, sizeId, methodId, amount)),
           upload: async (image) => media.current!.upload(image),
-          preview: launchCustomerPreview,
+          preview: (product, live, onError, options) =>
+            previewInStore({
+              draft: { product, live, photo: media.current!.photo },
+              read: () =>
+                authorizedRequest(`/api/admin/products/${productNumber(productId)}/config`) as Promise<ConfigView>,
+              notice: t('editor:placementWorkflowPreview.customerPreview.notice'),
+              onError,
+              options,
+            }),
           async save(product) {
             const owned = client.current!;
             activity.current++;

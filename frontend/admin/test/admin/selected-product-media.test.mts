@@ -84,12 +84,14 @@ test('owned media is canonicalized while active and all private blob access is r
   assert.match(preview.url, /^blob:/);
   assert.equal(requests, 1);
   assert.equal((await fetch(preview.url)).ok, true);
+  assert.equal(await media.photo(preview.url)?.text(), 'preview');
   assert.equal(
     media.canonical({ id: '111', title: 'Shirt', images: [preview], views: [], methods: [] }).images[0]?.url,
     image.url,
   );
   media.dispose();
   await assert.rejects(fetch(preview.url));
+  assert.equal(media.photo(preview.url), undefined);
   await assert.rejects(media.hydrate([image]), /abort|context|available/i);
 });
 test('all JSON ownership requests use the caller denial boundary and preserve its403', async () => {
