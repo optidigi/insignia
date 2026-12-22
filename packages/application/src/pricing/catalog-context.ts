@@ -11,6 +11,15 @@ export type CatalogContextRequest = {
   context: CatalogCountryContext;
 };
 
+/** How Shopify converted one price to the shopper's currency, in Shopify's own digits. */
+export type CurrencyConversion = {
+  fromCurrency: string;
+  toCurrency: string;
+  rateDecimal: string;
+  /** Shopify's conversion fee as a factor ("1.02"); "1" when it charges none. */
+  feeDecimal: string;
+};
+
 export type CatalogVariantContextSnapshot = {
   shopId: string;
   installationGeneration: string;
@@ -21,6 +30,8 @@ export type CatalogVariantContextSnapshot = {
   /** Final contextual garment price, represented without binary floating point. */
   amount: string;
   currencyCode: string;
+  /** Absent when Shopify's record of the price doesn't show exactly one conversion. */
+  conversion?: CurrencyConversion;
   sourceApiVersion: string;
   observedAt: string;
   freshUntil: string;
@@ -29,6 +40,10 @@ export type CatalogVariantContextSnapshot = {
 
 export interface CatalogContextPort {
   resolveVariantContext(input: CatalogContextRequest): Promise<CatalogVariantContextSnapshot[]>;
+  /** One bounded read of the conversions other products of the store show in this country. */
+  resolveStoreConversions(
+    input: Omit<CatalogContextRequest, 'productId' | 'variantIds'>,
+  ): Promise<readonly CurrencyConversion[]>;
 }
 
 export class CatalogContextUnavailable extends Error {
@@ -55,7 +70,7 @@ function instant(value: string): number {
 
 /** Quote construction must use one complete, current observation for its exact target vector. */
 export async function resolveFreshCatalogContext(
-  port: CatalogContextPort,
+  port: Pick<CatalogContextPort, 'resolveVariantContext'>,
   input: CatalogContextRequest,
   now: () => Date,
 ): Promise<CatalogVariantContextSnapshot[]> {

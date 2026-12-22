@@ -50,7 +50,6 @@ export function signedOrderFixture() {
     artworkChecks: [],
     effectiveRevisions: [],
     catalogSnapshots: [],
-    fxSnapshot: null,
     quoteId,
     shopId: 'shop',
     installationGeneration: '1',

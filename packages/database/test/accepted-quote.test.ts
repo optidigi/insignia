@@ -482,6 +482,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('accepted quote PostgreSQL aut
         },
       },
       catalog: {
+        resolveStoreConversions: async () => [],
         resolveVariantContext: async () => {
           return [
             {

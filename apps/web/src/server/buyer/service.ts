@@ -6,6 +6,7 @@ import {
   assertSupportedCurrency,
   BuyerAcceptanceDeclinedError,
   BuyerRejectedError,
+  type CurrencyConversion,
   localDay,
   materialHash,
   normalizeMarketId,
@@ -16,6 +17,7 @@ import {
   type QuoteRequest,
   quoteRequestDigest,
   renewQuote,
+  surchargeConversion,
 } from '@insignia/application';
 import {
   currencyExponent,
@@ -36,6 +38,7 @@ import {
 import { type BuyerScope, BuyerStateError, type DurableCore, sha256CanonicalJson } from '@insignia/database';
 import {
   canonicalDesignIdentity,
+  convertMinor,
   normalizeCustomizationGroups,
   parseMinor,
   validateCustomizationDraft,
@@ -183,7 +186,14 @@ export function createBuyerServices(input: {
       baseUnitMinor?: string;
     }[];
     imageUrls: Record<string, string>;
+    /** How Shopify converted these variants' prices, where that shows. */
+    conversions?: readonly (CurrencyConversion | undefined)[];
   }>;
+  /** One bounded read of the conversions other products of the store show in this country. */
+  storeConversions?(
+    scope: { shopId: string; installationGeneration: string },
+    context: { country: string },
+  ): Promise<readonly CurrencyConversion[]>;
   /** Late readiness only; full catalog remains the presentation/restore contract. With the buyer's country it
    * answers for that country's Market when Shopify can (#962), otherwise shop-wide. `marketBudget` bounds the
    * Market reads of all products in one stock check. */
@@ -207,7 +217,11 @@ export function createBuyerServices(input: {
   type CatalogView = Awaited<ReturnType<typeof input.catalog>>;
   type Wording = Awaited<ReturnType<DurableCore['preferences']['readWording']>>;
   const revisions = createRevisionReads(input.core.configs, () => +clock());
-  const configCache = createConfigCache<{ catalog: CatalogView; wording: Wording | undefined }>(() => +clock());
+  const configCache = createConfigCache<{
+    catalog: CatalogView;
+    wording: Wording | undefined;
+    conversion: Awaited<ReturnType<typeof surchargeConversion>>;
+  }>(() => +clock());
   const eligibilityCache = createEligibilityCache<NonNullable<Awaited<ReturnType<ActiveShopLookup>>>>(() => +clock());
   const eligibilityReads = createLimit(ELIGIBILITY_READS);
   const binding = (scope: BuyerScope, ports = input.ports({ ...scope, kind: 'guest' })) => {
@@ -520,8 +534,19 @@ export function createBuyerServices(input: {
           const catalog = await proposalStage('variant', () =>
             input.catalog(scope, scope.productId, country ? { country } : undefined),
           );
-          if (marketId && catalog.currency)
-            assertSupportedCurrency({ shopCurrency: config.shopCurrency, presentment: catalog.currency, marketId });
+          let conversion: Awaited<ReturnType<typeof surchargeConversion>> = null;
+          if (marketId && country && catalog.currency) {
+            const currencies = { shopCurrency: config.shopCurrency, presentment: catalog.currency, marketId };
+            assertSupportedCurrency(currencies);
+            // The rate is read with the prices, so it is reused with them: for this country and for 30 s.
+            conversion = await proposalStage('variant', () =>
+              surchargeConversion(
+                currencies,
+                catalog.conversions ?? [],
+                async () => (await input.storeConversions?.(scope, { country })) ?? [],
+              ),
+            );
+          }
           const wording = contextual
             ? await proposalStage('presentation', () =>
                 input.core.transactions.run((tx) => input.core.preferences.readWording(tx, scope)),
@@ -536,12 +561,12 @@ export function createBuyerServices(input: {
             current.productId !== scope.productId
           )
             return notFound();
-          return { catalog, wording };
+          return { catalog, wording, conversion };
         },
       );
       if (!loaded) throw new BuyerStateError('RATE_LIMITED');
       noteCache(loaded.cache);
-      const { catalog, wording } = loaded.value;
+      const { catalog, wording, conversion } = loaded.value;
       if (catalog.variants.length > 250 || catalog.variants.some((v) => !/^[1-9][0-9]{0,19}$/.test(v.id)))
         throw new Error('Catalog boundary unavailable');
       const label = (kind: keyof typeof presentation.labels, id: string) => {
@@ -565,13 +590,17 @@ export function createBuyerServices(input: {
             decorationPrices: { placementId: string; methodId: string; stepId: string; minor: string }[];
           }
         | undefined;
-      const currency = config.shopCurrency;
-      const exponent = currencyExponent(currency);
+      // The Designer gets every amount in the shopper's currency and never converts one itself.
+      const currency = catalog.currency;
+      const exponent = currencyExponent(currency ?? '');
+      const shopExponent = currencyExponent(config.shopCurrency);
       const optionNames = catalog.variants[0]?.selectedOptions?.map((option) => option.name) ?? [];
       if (
         contextual &&
+        currency !== undefined &&
         exponent !== undefined &&
-        catalog.currency === currency &&
+        shopExponent !== undefined &&
+        (currency === config.shopCurrency || conversion) &&
         optionNames.length > 0 &&
         optionNames.length <= 3 &&
         new Set(optionNames).size === optionNames.length &&
@@ -595,11 +624,12 @@ export function createBuyerServices(input: {
             const identity = JSON.stringify([rule.scope.placementId, rule.scope.methodId, rule.scope.stepId]);
             if (cells.has(identity)) throw new Error('Ambiguous published price cell');
             cells.add(identity);
+            const minor = parseMinor(rule.rate.amount.shopDecimal, shopExponent);
             return {
               placementId: rule.scope.placementId,
               methodId: rule.scope.methodId,
               stepId: rule.scope.stepId,
-              minor: parseMinor(rule.rate.amount.shopDecimal, exponent).toString(),
+              minor: (conversion ? convertMinor(minor, conversion, shopExponent, exponent) : minor).toString(),
             };
           });
           editable = { shopCurrency: currency, decorationPrices };

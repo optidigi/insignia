@@ -148,6 +148,7 @@
     "hideVariantBreakdown": "Nascondi {{summary}}",
     "variant": "Variante",
     "quantity": "Quantità",
+    "conversion": "Personalizzazione: {{storeAmount}} a {{rate}} = {{paidAmount}}",
     "empty": "Gli articoli acquistati devono essere verificati."
   },
   "designPreview": {

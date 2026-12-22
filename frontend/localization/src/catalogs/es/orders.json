@@ -147,6 +147,7 @@
     "hideVariantBreakdown": "Ocultar {{summary}}",
     "variant": "Variante",
     "quantity": "Cantidad",
+    "conversion": "Personalización: {{storeAmount}} a {{rate}} = {{paidAmount}}",
     "empty": "Los artículos comprados requieren verificación.",
     "variantBreakdown_many": "{{formattedVariantCount}} variantes · {{formattedItemCount}} artículos"
   },

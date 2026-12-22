@@ -61,15 +61,12 @@ export function parsePositiveDecimalRational(lexical: string): DecimalRational {
   return { numerator, denominator: 10n ** BigInt(fraction.length) };
 }
 
-export function roundHalfEven(numerator: bigint, denominator: bigint): bigint {
+/** An exact half goes away from zero, as Shopify rounds a converted price. */
+export function roundHalfUp(numerator: bigint, denominator: bigint): bigint {
   if (denominator <= 0n) throw new Error('rounding denominator must be positive');
-  const negative = numerator < 0n;
-  const magnitude = negative ? -numerator : numerator;
-  const quotient = magnitude / denominator;
-  const remainder = magnitude % denominator;
-  const rounded =
-    quotient + (2n * remainder > denominator || (2n * remainder === denominator && quotient % 2n === 1n) ? 1n : 0n);
-  return negative ? -rounded : rounded;
+  const magnitude = numerator < 0n ? -numerator : numerator;
+  const rounded = (2n * magnitude + denominator) / (2n * denominator);
+  return numerator < 0n ? -rounded : rounded;
 }
 
 export function formatMinor(amount: bigint, exponent: number): string {

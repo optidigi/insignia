@@ -48,7 +48,7 @@ export function quoteMaterial(quote: AcceptedQuote) {
         ...group,
         variants: variants.map(({ contextId: _contextId, ...variant }) => variant),
       })),
-      // Retain the economic record shape; current Lean issuance always has no FX.
+      // The converted amounts are compared, not the rate: a new rate that changes no price needs no new review.
       fx: fx
         ? {
             version: fx.version,

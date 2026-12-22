@@ -111,7 +111,7 @@
       "pricing": "Preise",
       "productAvailability": "Für Produkte verfügbar",
       "pricePerLocation": "Preis pro Veredelungsposition und Artikel",
-      "priceHelp": "Pro Veredelungsposition und Produkt. Geben Sie 0 für eine kostenlose Veredelung ein.",
+      "priceHelp": "Pro Veredelungsposition und Produkt. Geben Sie 0 für eine kostenlose Veredelung ein. Preise gelten in der Währung Ihres Shops. Wer in einer anderen Währung bezahlt, sieht sie zum Wechselkurs von Shopify umgerechnet.",
       "productSetup": "Produkteinrichtung",
       "translationLanguage": "Übersetzungssprache",
       "defaultText": "Standardtext",

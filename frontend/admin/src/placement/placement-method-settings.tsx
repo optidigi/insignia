@@ -240,6 +240,9 @@ export default function PlacementMethodSettings({
           </div>
         </div>
       )}
+      {!!methods.length && (
+        <s-text color="subdued">{translateUi('editor:placementWorkflowPreview.pricesInStoreCurrency')}</s-text>
+      )}
       {placementSetupIssue(product, placement, priceIn(currency)) === 'price-required' && (
         <s-text tone="warning">{translateUi('editor:placementValidation.errors.priceRequired')}</s-text>
       )}

@@ -93,6 +93,22 @@ export const PurchaseViewSchema = z.strictObject({
     )
     .max(250),
   lines: z.array(line).max(250),
+  /** How the ordered surcharges became the shopper's currency; absent when that is the store's own. */
+  conversions: z
+    .array(
+      z.strictObject({
+        shopCurrency: z.string().regex(/^[A-Z]{3}$/),
+        shopExponent: z.number().int().min(0).max(3),
+        shopMinor: minor,
+        rate: z
+          .string()
+          .regex(/^[0-9]+(?:\.[0-9]+)?$/)
+          .max(80),
+        minor,
+      }),
+    )
+    .max(1000)
+    .optional(),
   groups: z.array(PurchaseGroupSchema).max(128),
   artworkEvents: z
     .array(

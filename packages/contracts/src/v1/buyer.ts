@@ -204,6 +204,8 @@ export const BuyerConfigSchema = z.strictObject({
     .max(250),
   selectedSetup: CustomerSelectedSetupSchema.optional(),
   wording: MerchantCustomerWordingViewSchema.optional(),
+  /** The currency of every amount in this answer: the shopper's, already converted from the store's. The name is older
+   * than that; a storefront version that is live may not know another one, so it stays. */
   shopCurrency: CurrencyCodeSchema.optional(),
   title: label.optional(),
   decorationPrices: z

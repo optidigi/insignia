@@ -182,6 +182,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
     'inventory-product',
     'inventory-stale',
     'eur',
+    'rate',
   ] as const) {
     const eur = drift === 'eur';
     const { input, authority, advance } = catalogFixture([]);
@@ -492,6 +493,7 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
             },
           },
         };
+      else if (query.includes('InsigniaStoreConversions')) data = { products: { nodes: [] } };
       else if (query.includes('contextualPricing'))
         data = {
           nodes: [
@@ -505,8 +507,20 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
                   contextualPricing: {
                     price: {
                       amount: accepting && drift === 'price' ? '11.00' : '10.00',
-                      currencyCode: accepting && drift === 'currency' ? 'CAD' : currency,
+                      currencyCode: drift === 'rate' || (accepting && drift === 'currency') ? 'CAD' : currency,
                     },
+                    ...(drift === 'rate' && {
+                      auditTrail: {
+                        priceAdjustments: [
+                          { type: 'REPLACEMENT', value: '7.41', price: { currencyCode: currency } },
+                          {
+                            type: 'MULTIPLICATION',
+                            value: accepting ? '1.36' : '1.35',
+                            price: { currencyCode: 'CAD' },
+                          },
+                        ],
+                      },
+                    }),
                   },
                 },
           ],
@@ -833,12 +847,12 @@ test('valid Lean acceptance reads provider facts once before its lock and reject
       subscriptionReads = 0;
     }
     const result = await services.propose(scope, desired);
-    assert.equal(result.totalMinor, '1300');
+    assert.equal(result.totalMinor, drift === 'rate' ? '1405' : '1300');
     const accept = () => services.accept(scope, result.proposalId, { hash: result.hash, idempotencyKey: 'accept' });
     if (drift === 'currency') {
       await assert.rejects(accept, { code: 'UNSUPPORTED_MARKET' });
       assert.equal(facts, 0);
-    } else if (drift === 'price') {
+    } else if (drift === 'price' || drift === 'rate') {
       await assert.rejects(accept, /REVIEW_REQUIRED/);
       assert.equal(facts, 0);
     } else if (
@@ -1497,7 +1511,6 @@ test('production buyer checks the price currency, not the Market, before Lean pr
       artworkChecks: [],
       effectiveRevisions: [],
       catalogSnapshots: [],
-      fxSnapshot: null,
     };
     if (operation === 'completed-replay') {
       const key = createPrivateKey({
@@ -1651,6 +1664,11 @@ test('production buyer checks the price currency, not the Market, before Lean pr
           },
         });
       }
+      // No other product shows a rate either, so another currency than the store's is refused.
+      if (text(body.query).includes('InsigniaStoreConversions')) {
+        assert.equal(contextCase, 'currency');
+        return Response.json({ data: { products: { nodes: [] } } });
+      }
       catalogReads++;
       assert.deepEqual(body.variables, { ids: ['gid://shopify/ProductVariant/222'], country: desired.country });
       return new Response(
@@ -1775,8 +1793,9 @@ test('storefront config opens in any Market and rejects unsupported currencies b
   });
   input.fetchImpl = async (url, options) => {
     const { query, variables } = record(JSON.parse(text(required(options).body)));
-    if (!text(query).includes('InsigniaVariantContext')) return catalogFetch(url, options);
+    if (!text(query).includes('auditTrail')) return catalogFetch(url, options);
     assert.equal(record(variables).country, 'CA', 'the price is read for the buyer’s own country');
+    if (text(query).includes('InsigniaStoreConversions')) return Response.json({ data: { products: { nodes: [] } } });
     return Response.json({
       data: {
         nodes: [
@@ -1800,11 +1819,11 @@ test('storefront config opens in any Market and rejects unsupported currencies b
       (value) => logged.push(value),
       () => {},
     );
-  // Another precision than the store's (JPY, KWD) is a refusal too, not an unreadable price.
+  // Shopify shows no rate for these prices, nor for any other product of the store.
   for (const [store, amount, currencyCode, refusalReason] of [
-    ['USD', '10.99', 'EUR', 'CURRENCY_MISMATCH'],
-    ['USD', '1500.0', 'JPY', 'CURRENCY_MISMATCH'],
-    ['USD', '1.125', 'KWD', 'CURRENCY_MISMATCH'],
+    ['USD', '10.99', 'EUR', 'CURRENCY_RATE_UNAVAILABLE'],
+    ['USD', '1500.0', 'JPY', 'CURRENCY_RATE_UNAVAILABLE'],
+    ['USD', '1.125', 'KWD', 'CURRENCY_RATE_UNAVAILABLE'],
     ['XXX', '10.99', 'XXX', 'CURRENCY_UNSUPPORTED'],
   ] as const) {
     shopCurrency = store;
@@ -2277,6 +2296,7 @@ test('an unsupported currency keeps its explanation when the Market denies a mix
       return Response.json({
         data: { shop: { id: 'gid://shopify/Shop/9', currencyCode: 'USD', ianaTimezone: 'UTC' } },
       });
+    if (query.includes('InsigniaStoreConversions')) return Response.json({ data: { products: { nodes: [] } } });
     if (query.includes('contextualPricing'))
       return Response.json({
         data: {

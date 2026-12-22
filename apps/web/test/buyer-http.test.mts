@@ -798,7 +798,7 @@ test('an UNSUPPORTED_MARKET refusal logs its check and Market IDs while the buye
   const plain = await attempt(new BuyerRejectedError('UNSUPPORTED_MARKET', 'free text'));
   const known = await attempt(
     new BuyerRejectedError('UNSUPPORTED_MARKET', 'free text', undefined, {
-      reason: 'CURRENCY_MISMATCH',
+      reason: 'CURRENCY_RATE_UNAVAILABLE',
       storefrontMarketId: '99',
     }),
   );
@@ -811,7 +811,7 @@ test('an UNSUPPORTED_MARKET refusal logs its check and Market IDs while the buye
     correlationId: undefined,
     buyerStage: 'config',
     errorClass: 'UnsupportedMarket',
-    refusalReason: 'CURRENCY_MISMATCH',
+    refusalReason: 'CURRENCY_RATE_UNAVAILABLE',
     storefrontMarketId: '99',
   });
 });

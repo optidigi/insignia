@@ -35,10 +35,15 @@ export type BuyerRejectionReason = 'NOT_OWNED' | 'NOT_OWNED_EXPIRED' | 'CART_LIN
  * STOREFRONT_MARKET_UNAVAILABLE: the storefront Market ID is not a valid Market ID.
  * COUNTRY_UNRECOGNISED: the country is neither an ISO 3166-1 code nor one Shopify Markets adds to it.
  * CURRENCY_UNSUPPORTED: not a currency Insignia knows (every currency Shopify offered at the last review).
- * CURRENCY_MISMATCH: the presentment currency differs from the shop currency.
+ * CURRENCY_RATE_UNAVAILABLE: Shopify showed no exchange rate from the store's to the shopper's currency.
+ * CURRENCY_RATE_CONFLICT: Shopify showed different rates for that pair at once.
  */
 export type MarketRefusalReason =
-  'STOREFRONT_MARKET_UNAVAILABLE' | 'COUNTRY_UNRECOGNISED' | 'CURRENCY_UNSUPPORTED' | 'CURRENCY_MISMATCH';
+  | 'STOREFRONT_MARKET_UNAVAILABLE'
+  | 'COUNTRY_UNRECOGNISED'
+  | 'CURRENCY_UNSUPPORTED'
+  | 'CURRENCY_RATE_UNAVAILABLE'
+  | 'CURRENCY_RATE_CONFLICT';
 /** Shop configuration only: the numeric Market ID when known. Never the buyer's country, IP or cart. */
 export type MarketRefusal = { reason: MarketRefusalReason; storefrontMarketId?: string };
 
@@ -55,15 +60,17 @@ export class BuyerRejectedError extends Error {
   }
 }
 
-/** Any active Market qualifies; the buyer must pay in the store's own currency, whichever that is. */
+export function refuseMarket(reason: MarketRefusalReason, storefrontMarketId: string): BuyerRejectedError {
+  return new BuyerRejectedError('UNSUPPORTED_MARKET', `unsupported currency: ${reason}`, undefined, {
+    reason,
+    storefrontMarketId,
+  });
+}
+
+/** Any active Market qualifies, in every currency Shopify offers. */
 export function assertSupportedCurrency(input: { shopCurrency: string; presentment: string; marketId: string }): void {
-  const refuse = (reason: MarketRefusalReason) =>
-    new BuyerRejectedError('UNSUPPORTED_MARKET', `unsupported currency: ${reason}`, undefined, {
-      reason,
-      storefrontMarketId: input.marketId,
-    });
-  if (input.presentment !== input.shopCurrency) throw refuse('CURRENCY_MISMATCH');
-  if (currencyExponent(input.shopCurrency) === undefined) throw refuse('CURRENCY_UNSUPPORTED');
+  if (currencyExponent(input.shopCurrency) === undefined || currencyExponent(input.presentment) === undefined)
+    throw refuseMarket('CURRENCY_UNSUPPORTED', input.marketId);
 }
 
 /**

@@ -1028,6 +1028,7 @@ export interface AdminMessageTable {
     formattedTotalCount: string;
   };
   'editor:placementWorkflowPreview.priceForSize': { sizeName: string };
+  'editor:placementWorkflowPreview.pricesInStoreCurrency': object;
   'editor:placementWorkflowPreview.pricesPerItemAtPlacement': object;
   'editor:placementWorkflowPreview.priceUnavailable': object;
   'editor:placementWorkflowPreview.productCouldNotBeLoaded': object;
@@ -1100,9 +1101,8 @@ export interface AdminMessageTable {
   'editor:placementWorkflowPreview.realPublicationPending': object;
   'editor:placementWorkflowPreview.realPublicationProgress': object;
   'editor:placementWorkflowPreview.realPublish': object;
+  'editor:placementWorkflowPreview.realPublishCustomizedOnly': object;
   'editor:placementWorkflowPreview.realPublished': object;
-  'editor:placementWorkflowPreview.realPublishMarket': object;
-  'editor:placementWorkflowPreview.realPublishMarketEuro': object;
   'editor:placementWorkflowPreview.realPublishQuestion': object;
   'editor:placementWorkflowPreview.realReloadDraft': object;
   'editor:placementWorkflowPreview.realRemoveMethod': object;
@@ -1913,6 +1913,7 @@ export interface AdminMessageTable {
   'orders:filters.editOrderDate': object;
   'orders:filters.filterOrders': object;
   'orders:filters.orderDateRange': { from: string; to: string };
+  'orders:items.conversion': { paidAmount: string; rate: string; storeAmount: string };
   'orders:items.empty': object;
   'orders:items.heading': object;
   'orders:items.hideBreakdown': { breakdown: string; itemName: string };

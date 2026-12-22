@@ -158,6 +158,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
             }),
           },
           catalog: {
+            resolveStoreConversions: async () => [],
             resolveVariantContext: async ({ variantIds, ...target }) =>
               variantIds.map((variantId) => ({
                 ...target,

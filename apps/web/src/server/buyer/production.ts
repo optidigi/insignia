@@ -29,6 +29,7 @@ import {
   probeStorefrontProducts,
   readVariantAvailability as readAvailability,
   readMarketVariantAvailability,
+  resolveStoreConversions,
   resolveVariantContext,
 } from '@insignia/shopify';
 import { loadArtworkStorageProfile } from '@insignia/storage';
@@ -315,6 +316,8 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       catalog: {
         resolveVariantContext: async (target) =>
           proposalStage('variant', async () => (await compose()).catalog.resolveVariantContext(target)),
+        resolveStoreConversions: async (target) =>
+          proposalStage('variant', async () => (await compose()).catalog.resolveStoreConversions(target)),
       },
       currency: { exponent: (code) => currencyExponent(code) ?? null },
       readiness: {
@@ -533,6 +536,13 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
         })),
       };
     },
+    storeConversions: (scope, context) =>
+      resolveStoreConversions(
+        { ...scope, context },
+        {
+          transport: createShopifyAdminGraphqlReadTransport({ credentials: credentials(scope), fetchImpl, now: clock }),
+        },
+      ),
     async catalog(scope, productId, context) {
       const credentialSource = credentials(scope);
       const source = await credentialSource.acquire(scope);
@@ -600,7 +610,10 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
       }
       return {
         title: product.title,
-        ...(context ? { currency: [...prices.values()][0]?.currency } : {}),
+        ...(context && {
+          currency: [...prices.values()][0]?.currency,
+          conversions: pricesResult.value.map((snapshot) => snapshot.conversion),
+        }),
         variants: product.variants.map((variant) => {
           const id = variant.id.slice('gid://shopify/ProductVariant/'.length);
           const image = variant.image ?? product.image;

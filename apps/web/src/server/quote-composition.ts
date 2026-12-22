@@ -24,6 +24,7 @@ import {
   type AdminCredentialSource,
   type AdminGraphqlReadTransport,
   readShopContext,
+  resolveStoreConversions,
   resolveVariantContext,
 } from '@insignia/shopify';
 
@@ -165,6 +166,7 @@ export function createQuoteAuthorityPorts(input: {
           variantId: numericShopifyId(snapshot.variantId.slice('gid://shopify/ProductVariant/'.length)),
         }));
       },
+      resolveStoreConversions: (target) => resolveStoreConversions(target, { transport: input.catalogTransport }),
     },
     currency: { exponent: (code) => currencyExponent(code) ?? null },
     artwork,

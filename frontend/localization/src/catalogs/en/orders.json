@@ -142,6 +142,7 @@
     "hideVariantBreakdown": "Hide {{summary}}",
     "variant": "Variant",
     "quantity": "Quantity",
+    "conversion": "Customization: {{storeAmount}} at {{rate}} = {{paidAmount}}",
     "empty": "Purchased items need verification."
   },
   "designPreview": {

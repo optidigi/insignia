@@ -6,14 +6,18 @@ import {
   parseMinor,
   parsePositiveDecimalRational,
   parseSignedMinor,
-  roundHalfEven,
+  roundHalfUp,
   U64_MAX,
 } from '../money.js';
 
 export const PRICING_ENGINE_VERSION = 'm2-pricing-v1' as const;
 export const CURRENCY_RESOLUTION_VERSION = 'm2-currency-resolution-v1' as const;
-export const FX_RESOLUTION_VERSION = 'm2-fx-resolution-v1' as const;
+export const FX_RESOLUTION_VERSION = 'm2-fx-resolution-v2' as const;
+/** Without a conversion nothing is rounded. The name stays: it is part of the material hash of every quote in the
+ * store's own currency, so another one would send every cart signed earlier back to review. */
 export const ROUNDING_POLICY_VERSION = 'm2-half-even-v1' as const;
+/** The policy a quote with a conversion records: each amount is converted exactly and rounded once, half up. */
+export const CONVERSION_ROUNDING_POLICY_VERSION = 'm2-half-up-v2' as const;
 // Known exponent assertions catch accidental mismatch. The versioned resolution
 // is supplied by the application; its source and full ISO coverage are outside
 // this pure pricing slice.
@@ -29,11 +33,12 @@ export interface FxResolution {
   readonly version: typeof FX_RESOLUTION_VERSION;
   readonly fromCurrency: string;
   readonly toCurrency: string;
+  /** Shopify's exchange rate, in Shopify's own digits. */
   readonly rateDecimal: string;
-  readonly sourceId: string;
-  readonly rateVersion: string;
-  readonly asOf: string;
-  readonly validUntil: string;
+  /** Shopify's conversion fee as a factor: "1.02" is 2%, "1" is none. */
+  readonly feeDecimal: string;
+  /** Whose price showed the rate: the priced product's own variants, or other products of the store. */
+  readonly source: 'PRODUCT' | 'STORE';
 }
 
 export interface ContextualBase {
@@ -106,7 +111,7 @@ export interface ProposalEconomics {
   readonly version: 'm2-proposal-economics-v1';
   readonly shopId: string;
   readonly pricingEngineVersion: typeof PRICING_ENGINE_VERSION;
-  readonly roundingPolicy: typeof ROUNDING_POLICY_VERSION;
+  readonly roundingPolicy: typeof ROUNDING_POLICY_VERSION | typeof CONVERSION_ROUNDING_POLICY_VERSION;
   readonly currency: CurrencyResolution;
   readonly fx: FxResolution | null;
   readonly effectiveAt: string;
@@ -189,17 +194,28 @@ function validateFx(input: PricingInput): void {
   const fx = input.fx;
   if (fx.version !== FX_RESOLUTION_VERSION || fx.toCurrency !== input.currency.presentmentCurrency)
     fail('unsupported FX resolution or currency pair');
-  nonempty(fx.sourceId, 'FX source');
-  nonempty(fx.rateVersion, 'FX rate version');
-  if (
-    !validUtc(fx.asOf) ||
-    !validUtc(fx.validUntil) ||
-    fx.asOf > input.effectiveAt ||
-    input.effectiveAt > fx.validUntil
-  )
-    fail('FX outside explicit validity window');
+  if (fx.source !== 'PRODUCT' && fx.source !== 'STORE') fail('unknown FX source');
   parsePositiveDecimalRational(fx.rateDecimal);
+  parsePositiveDecimalRational(fx.feeDecimal);
   exponentFor(input.currency, fx.fromCurrency);
+}
+/**
+ * A store-currency amount in the shopper's currency: amount × rate × fee, exactly, rounded once half up to that
+ * currency's minor unit. Each price a shopper sees is converted by this one function and then only added up, so the
+ * amounts shown always add up to the total.
+ */
+export function convertMinor(
+  minor: bigint,
+  fx: Pick<FxResolution, 'rateDecimal' | 'feeDecimal'>,
+  fromExponent: number,
+  toExponent: number,
+): bigint {
+  const rate = parsePositiveDecimalRational(fx.rateDecimal);
+  const fee = parsePositiveDecimalRational(fx.feeDecimal);
+  return roundHalfUp(
+    minor * rate.numerator * fee.numerator * 10n ** BigInt(toExponent),
+    rate.denominator * fee.denominator * 10n ** BigInt(fromExponent),
+  );
 }
 function ruleAmount(
   rule: PricingRule,
@@ -250,9 +266,7 @@ function resolveAmount(
   const fx = input.fx;
   if (!fx || fx.fromCurrency !== config.shopCurrency)
     fail(`missing FX for ${config.shopCurrency} to ${input.currency.presentmentCurrency}`);
-  const rate = parsePositiveDecimalRational(fx.rateDecimal);
-  const scaled = sourceMinor * rate.numerator * 10n ** BigInt(targetExponent);
-  const minor = roundHalfEven(scaled, rate.denominator * 10n ** BigInt(sourceExponent));
+  const minor = convertMinor(sourceMinor, fx, sourceExponent, targetExponent);
   if (!allowSigned) checkedMinor(minor);
   return { minor, resolution: 'fx', sourceDecimal: amount.shopDecimal };
 }
@@ -473,7 +487,7 @@ export function priceProposal(input: PricingInput): ProposalEconomics {
     version: 'm2-proposal-economics-v1',
     shopId: input.shopId,
     pricingEngineVersion: PRICING_ENGINE_VERSION,
-    roundingPolicy: ROUNDING_POLICY_VERSION,
+    roundingPolicy: input.fx ? CONVERSION_ROUNDING_POLICY_VERSION : ROUNDING_POLICY_VERSION,
     currency: {
       version: input.currency.version,
       presentmentCurrency: presentment,

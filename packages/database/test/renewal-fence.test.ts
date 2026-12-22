@@ -170,6 +170,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
           })),
       },
       catalog: {
+        resolveStoreConversions: async () => [],
         resolveVariantContext: (target) =>
           provider('contextual-price', () =>
             target.variantIds.map((variantId) => ({

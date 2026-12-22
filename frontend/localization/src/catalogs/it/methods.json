@@ -117,7 +117,7 @@
       "pricing": "Prezzi",
       "productAvailability": "Disponibilità per prodotto",
       "pricePerLocation": "Prezzo per posizione e per articolo",
-      "priceHelp": "Per posizione di decorazione e per articolo. Inserisci 0 per una decorazione gratuita.",
+      "priceHelp": "Per posizione di decorazione e per articolo. Inserisci 0 per una decorazione gratuita. I prezzi sono nella valuta del tuo negozio. I clienti che pagano in un’altra valuta li vedono convertiti al tasso di Shopify.",
       "productSetup": "Configurazione del prodotto",
       "translationLanguage": "Lingua della traduzione",
       "defaultText": "Testo predefinito",

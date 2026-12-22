@@ -148,6 +148,7 @@
     "hideVariantBreakdown": "Masquer {{summary}}",
     "variant": "Variante",
     "quantity": "Quantité",
+    "conversion": "Personnalisation : {{storeAmount}} au taux de {{rate}} = {{paidAmount}}",
     "empty": "Les articles achetés doivent être vérifiés."
   },
   "designPreview": {

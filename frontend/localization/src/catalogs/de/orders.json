@@ -142,6 +142,7 @@
     "hideVariantBreakdown": "{{summary}} ausblenden",
     "variant": "Variante",
     "quantity": "Menge",
+    "conversion": "Produktanpassung: {{storeAmount}} zum Kurs {{rate}} = {{paidAmount}}",
     "empty": "Gekaufte Artikel müssen geprüft werden."
   },
   "designPreview": {

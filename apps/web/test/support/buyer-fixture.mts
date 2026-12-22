@@ -233,6 +233,7 @@ export async function fixture(
         }),
       },
       catalog: {
+        resolveStoreConversions: async () => [],
         resolveVariantContext: async () => {
           if (catalogUnavailable) throw new Error('Synthetic catalog outage');
           return [

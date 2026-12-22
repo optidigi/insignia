@@ -1,0 +1,857 @@
+[
+  {
+    "name": "gbp",
+    "probe": "20-baseline-rounding-off.json",
+    "price": {
+      "amount": "105.48",
+      "currencyCode": "GBP"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "0.837687",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "103.41",
+            "currencyCode": "GBP"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "105.48",
+            "currencyCode": "GBP"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "jpy",
+    "probe": "20-baseline-rounding-off.json",
+    "price": {
+      "amount": "21796.0",
+      "currencyCode": "JPY"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "173.094",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "21368.0",
+            "currencyCode": "JPY"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "21796.0",
+            "currencyCode": "JPY"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "same currency",
+    "probe": "20-baseline-rounding-off.json",
+    "price": {
+      "amount": "123.45",
+      "currencyCode": "EUR"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "same currency, -5%",
+    "probe": "20-baseline-rounding-off.json",
+    "price": {
+      "amount": "117.28",
+      "currencyCode": "EUR"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "0.95",
+          "label": "-5% price adjustment",
+          "price": {
+            "amount": "117.28",
+            "currencyCode": "EUR"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "gbp rounded up",
+    "probe": "21-rounding-on.json",
+    "price": {
+      "amount": "106.0",
+      "currencyCode": "GBP"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "0.837687",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "103.41",
+            "currencyCode": "GBP"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "105.48",
+            "currencyCode": "GBP"
+          }
+        },
+        {
+          "type": "ADDITION",
+          "value": "0.52",
+          "label": "Rounded up to nearest £1.00",
+          "price": {
+            "amount": "106.0",
+            "currencyCode": "GBP"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "jpy +10%, rounded up",
+    "probe": "22-rounding-on-plus10.json",
+    "price": {
+      "amount": "24000.0",
+      "currencyCode": "JPY"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.1",
+          "label": "+10% price adjustment",
+          "price": {
+            "amount": "135.8",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "173.094",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "23506.0",
+            "currencyCode": "JPY"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "23976.0",
+            "currencyCode": "JPY"
+          }
+        },
+        {
+          "type": "ADDITION",
+          "value": "24.0",
+          "label": "Rounded up to nearest ¥100",
+          "price": {
+            "amount": "24000.0",
+            "currencyCode": "JPY"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "gbp +10%",
+    "probe": "23-rounding-off-plus10.json",
+    "price": {
+      "amount": "116.03",
+      "currencyCode": "GBP"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.1",
+          "label": "+10% price adjustment",
+          "price": {
+            "amount": "135.8",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "0.837687",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "113.76",
+            "currencyCode": "GBP"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "116.03",
+            "currencyCode": "GBP"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "fixed price in gbp",
+    "probe": "24-fixed-price-p5-rounding-off-plus10.json",
+    "price": {
+      "amount": "39.5",
+      "currencyCode": "GBP"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "50.0",
+          "label": "Base price",
+          "price": {
+            "amount": "50.0",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "REPLACEMENT",
+          "value": "39.5",
+          "label": "Fixed price override",
+          "price": {
+            "amount": "39.5",
+            "currencyCode": "GBP"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "fixed price in jpy",
+    "probe": "24-fixed-price-p5-rounding-off-plus10.json",
+    "price": {
+      "amount": "7777.0",
+      "currencyCode": "JPY"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "50.0",
+          "label": "Base price",
+          "price": {
+            "amount": "50.0",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "REPLACEMENT",
+          "value": "7777.0",
+          "label": "Fixed price override",
+          "price": {
+            "amount": "7777.0",
+            "currencyCode": "JPY"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "manual rate gbp",
+    "probe": "26-manual-rate-rounding-off-plus10.json",
+    "price": {
+      "amount": "122.22",
+      "currencyCode": "GBP"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.1",
+          "label": "+10% price adjustment",
+          "price": {
+            "amount": "135.8",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "0.9",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "122.22",
+            "currencyCode": "GBP"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "manual rate jpy, 9 decimals",
+    "probe": "26-manual-rate-rounding-off-plus10.json",
+    "price": {
+      "amount": "21745.0",
+      "currencyCode": "JPY"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.1",
+          "label": "+10% price adjustment",
+          "price": {
+            "amount": "135.8",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "160.123456789",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "21745.0",
+            "currencyCode": "JPY"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "manual rate jpy, rounded up",
+    "probe": "28-manual-rate-rounding-on-t0.json",
+    "price": {
+      "amount": "21800.0",
+      "currencyCode": "JPY"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.1",
+          "label": "+10% price adjustment",
+          "price": {
+            "amount": "135.8",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "160.123456789",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "21745.0",
+            "currencyCode": "JPY"
+          }
+        },
+        {
+          "type": "ADDITION",
+          "value": "55.0",
+          "label": "Rounded up to nearest ¥100",
+          "price": {
+            "amount": "21800.0",
+            "currencyCode": "JPY"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "zero price jpy",
+    "probe": "44-zero-price-p1.json",
+    "price": {
+      "amount": "0.0",
+      "currencyCode": "JPY"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "0.0",
+          "label": "Base price",
+          "price": {
+            "amount": "0.0",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "173.094",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "0.0",
+            "currencyCode": "JPY"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "0.0",
+            "currencyCode": "JPY"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "price list in gbp, shopper in eur",
+    "probe": "31-pricelist-currency-differs-from-market.json",
+    "price": {
+      "amount": "47.75",
+      "currencyCode": "EUR"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "50.0",
+          "label": "Base price",
+          "price": {
+            "amount": "50.0",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "REPLACEMENT",
+          "value": "40.0",
+          "label": "Fixed price override",
+          "price": {
+            "amount": "40.0",
+            "currencyCode": "GBP"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.19376",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "47.75",
+            "currencyCode": "EUR"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "fixed price in eur, shopper in gbp",
+    "probe": "31-pricelist-currency-differs-from-market.json",
+    "price": {
+      "amount": "52.0",
+      "currencyCode": "GBP"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "50.0",
+          "label": "Base price",
+          "price": {
+            "amount": "50.0",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "REPLACEMENT",
+          "value": "60.0",
+          "label": "Fixed price override",
+          "price": {
+            "amount": "60.0",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "0.837687",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "50.26",
+            "currencyCode": "GBP"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "51.27",
+            "currencyCode": "GBP"
+          }
+        },
+        {
+          "type": "ADDITION",
+          "value": "0.73",
+          "label": "Rounded up to nearest £1.00",
+          "price": {
+            "amount": "52.0",
+            "currencyCode": "GBP"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "krw",
+    "probe": "40-local-currencies-p3-all-countries.json",
+    "price": {
+      "amount": "179644.0",
+      "currencyCode": "KRW"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1426.66",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "176121.0",
+            "currencyCode": "KRW"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "179644.0",
+            "currencyCode": "KRW"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "huf",
+    "probe": "40-local-currencies-p3-all-countries.json",
+    "price": {
+      "amount": "46015.21",
+      "currencyCode": "HUF"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "365.435",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "45112.95",
+            "currencyCode": "HUF"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "46015.21",
+            "currencyCode": "HUF"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "isk",
+    "probe": "40-local-currencies-p3-all-countries.json",
+    "price": {
+      "amount": "17125.0",
+      "currencyCode": "ISK"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "136.001",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "16789.0",
+            "currencyCode": "ISK"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "17125.0",
+            "currencyCode": "ISK"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "clp",
+    "probe": "41-other-currencies-as-market-currency-p3.json",
+    "price": {
+      "amount": "148838.0",
+      "currencyCode": "CLP"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.1",
+          "label": "+10% price adjustment",
+          "price": {
+            "amount": "135.8",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1074.52",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "145920.0",
+            "currencyCode": "CLP"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "148838.0",
+            "currencyCode": "CLP"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "aoa",
+    "probe": "41-other-currencies-as-market-currency-p3.json",
+    "price": {
+      "amount": "136039.06",
+      "currencyCode": "AOA"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.1",
+          "label": "+10% price adjustment",
+          "price": {
+            "amount": "135.8",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "982.118",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "133371.62",
+            "currencyCode": "AOA"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "136039.06",
+            "currencyCode": "AOA"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "usd",
+    "probe": "40-local-currencies-p3-all-countries.json",
+    "price": {
+      "amount": "134.78",
+      "currencyCode": "USD"
+    },
+    "auditTrail": {
+      "priceAdjustments": [
+        {
+          "type": "REPLACEMENT",
+          "value": "123.45",
+          "label": "Base price",
+          "price": {
+            "amount": "123.45",
+            "currencyCode": "EUR"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.07041",
+          "label": "Currency conversion",
+          "price": {
+            "amount": "132.14",
+            "currencyCode": "USD"
+          }
+        },
+        {
+          "type": "MULTIPLICATION",
+          "value": "1.02",
+          "label": "Currency conversion fee",
+          "price": {
+            "amount": "134.78",
+            "currencyCode": "USD"
+          }
+        }
+      ]
+    }
+  }
+]

@@ -82,7 +82,8 @@ export const MARKET_REFUSAL_REASONS = [
   'STOREFRONT_MARKET_UNAVAILABLE',
   'COUNTRY_UNRECOGNISED',
   'CURRENCY_UNSUPPORTED',
-  'CURRENCY_MISMATCH',
+  'CURRENCY_RATE_UNAVAILABLE',
+  'CURRENCY_RATE_CONFLICT',
 ] as const;
 /**
  * Which buyer-path Shopify read failed, and how: `<reader>.<kind>` from each reader's own fixed

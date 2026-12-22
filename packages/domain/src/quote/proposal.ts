@@ -11,6 +11,7 @@ export type {
 } from '../pricing/evaluate.js';
 export {
   CURRENCY_RESOLUTION_VERSION,
+  convertMinor,
   FX_RESOLUTION_VERSION,
   PRICING_ENGINE_VERSION,
   priceProposal,
