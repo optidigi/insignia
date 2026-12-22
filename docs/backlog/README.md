@@ -1,6 +1,6 @@
 # Backlog
 
-Open work that nobody has started. [Delivery state](../delivery/state.md) owns current status and deployed identities. Finished items and the full audit are in the [26 November technical audit record](../history/technical-audit-2026-11-26.md).
+Open work that nobody has started, unless a section says otherwise. [Delivery state](../delivery/state.md) owns current status and deployed identities. Finished items and the full audit are in the [26 November technical audit record](../history/technical-audit-2026-11-26.md).
 
 ## Dependency updates
 
@@ -19,7 +19,7 @@ The product editor, the Designer, the merchant config service, the placement can
 
 ## Small points from the last test round
 
-Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), also in the [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), and in the [last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon), and left until after the App Store review. The **Reinstalled store** point below is the only one that can stop a shopper.
+Found on [21 December](../history/delivery-2026-12-21.md#final-test-round-after-the-fixes), also in the [last recheck](../history/delivery-2026-12-21.md#last-recheck-before-the-resubmission), and in the [last short round](../history/delivery-2026-12-21.md#last-short-round-and-the-cart-box-on-horizon), and first left until after the App Store review. The owner moved them forward on 22 December: they are [being fixed](../delivery/state.md#active-assignment) before the resubmission. The **Reinstalled store** point below is the only one that can stop a shopper.
 
 **Admin**
 

@@ -2,6 +2,8 @@
 
 This is the live checklist. The owner decides when to resubmit ([active assignment](state.md#active-assignment)); the last resubmission was on 30 November 2026. [Deployed identities](state.md#deployed-identities) has the live releases. Earlier rounds are in the [review evidence through 16 December](../history/shopify-review-through-2026-12-16.md).
 
+**On hold since 22 December:** the owner resubmits after the release that opens [every market and currency](state.md#active-assignment). It changes the listing text, the install requirements and the reviewer instructions below.
+
 **Left to do:**
 1. **Owner, first:** complete the protected customer data request in the Dev Dashboard (a draft on 20 December). Shopify doesn't take it while the app is in review.
 2. **Owner:** paste the private v8 instructions into Shopify ([instructions](#private-reviewer-instructions)).
