@@ -1136,13 +1136,15 @@ function DesignerSession({
   }
   const unappliedDraft = hasUnappliedDraft(workflow);
   const footerBusy = workflow.commit.kind === 'pending' || (step === 2 && workflow.commit.kind === 'preparing');
-  // The footer button is disabled while it works, which drops the focus of the buyer who pressed it.
+  // The footer button is disabled while it works, which drops the focus of the buyer who pressed it, one frame later at
+  // the earliest. A layout effect: a delayed one could still run for the previous state after the next press.
   const footerRef = useRef<HTMLButtonElement>(null);
   const footerPressed = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (footerBusy || !footerPressed.current) return;
     footerPressed.current = false;
-    if (document.activeElement !== document.body) return;
+    const focus = document.activeElement;
+    if (focus !== document.body && focus !== footerRef.current) return;
     const target = footerRef.current?.disabled ? panelRef.current : footerRef.current;
     target?.focus({ preventScroll: true });
   }, [footerBusy]);
