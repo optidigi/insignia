@@ -78,9 +78,13 @@ test('a photo that arrives after its session token expired is not stored and ask
       }),
       product,
     );
-  const late = await send(61);
-  assert.equal(late.status, 401);
-  assert.equal(late.headers.get('X-Shopify-Retry-Invalid-Session-Request'), '1');
+  // Also just before the end: inspecting and storing the photo need the token too.
+  for (const seconds of [56, 61]) {
+    const late = await send(seconds);
+    assert.equal(late.status, 401);
+    assert.equal(late.headers.get('X-Shopify-Retry-Invalid-Session-Request'), '1');
+    assert.equal((await late.json()).code, 'PHOTO_LATE');
+  }
   assert.deepEqual(stored, []);
   assert.equal((await send(50)).status, 200);
   assert.deepEqual(stored, [8]);

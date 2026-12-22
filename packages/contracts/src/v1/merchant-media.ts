@@ -9,3 +9,8 @@ export const MerchantMediaDescriptorSchema = z.strictObject({
   expiresAt: z.iso.datetime(),
 });
 export type MerchantMediaDescriptor = z.infer<typeof MerchantMediaDescriptorSchema>;
+
+/** How much of the session token must remain once a photo has arrived, for inspecting and storing it. */
+export const MERCHANT_PHOTO_TOKEN_MARGIN_MS = 5_000;
+/** The 401 code when it does not. Nothing was stored; it says nothing about the merchant's access. */
+export const MERCHANT_PHOTO_LATE = 'PHOTO_LATE';

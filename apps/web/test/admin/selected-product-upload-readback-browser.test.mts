@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
-import { fixture } from './support/selected-browser.mts';
+import { editName, fixture, hostSave } from './support/selected-browser.mts';
 
 // Scope: real built UI/client/Polaris in an isolated browser with synthetic provider HTTP. The preview read-back is
 // blocked the way a missing bucket CORS rule blocks it: the media POST succeeds, then the browser's GET fails.
@@ -11,7 +11,7 @@ const png = Buffer.from(
   'base64',
 );
 
-async function pickerFixture(t: TestContext, options: { conflictOnPost?: number } = {}) {
+async function pickerFixture(t: TestContext, options: { conflictOnPost?: number; latePosts?: number } = {}) {
   const f = await fixture(t);
   const posts: { key: string | null; digest: string }[] = [];
   const stored = new Set<string>();
@@ -27,6 +27,12 @@ async function pickerFixture(t: TestContext, options: { conflictOnPost?: number 
         .digest('hex'),
     });
     assert.ok(key);
+    if (posts.length <= (options.latePosts ?? 0))
+      return route.fulfill({
+        status: 401,
+        headers: { 'X-Shopify-Retry-Invalid-Session-Request': '1' },
+        json: { code: 'PHOTO_LATE', error: 'The photo took too long to arrive' },
+      });
     if (posts.length === options.conflictOnPost)
       return route.fulfill({
         status: 409,
@@ -54,6 +60,7 @@ async function pickerFixture(t: TestContext, options: { conflictOnPost?: number 
     return route.fulfill({ body: png, contentType: 'image/png' });
   });
   await f.open();
+  if (options.latePosts) await editName(f.page, 'Unsaved placement name');
   await f.page.getByRole('button', { name: 'Add view', exact: true }).click();
   const input = f.page.locator('s-drop-zone input[type=file]');
   await input.waitFor({ state: 'attached' });
@@ -114,4 +121,35 @@ test('a remembered upload identity is dropped when the retry fails for any other
   assert.equal(posts[0]?.key, posts[1]?.key);
   assert.notEqual(posts[2]?.key, posts[1]?.key, 'after a refusal the next attempt gets a fresh upload identity');
   assert.equal(await banner.count(), 0);
+});
+
+test('a photo that arrives too late twice fails alone: the editor and its unsaved changes stay', {
+  timeout: 45000,
+}, async (t) => {
+  const { f, posts, input, file, banner, settled } = await pickerFixture(t, { latePosts: 2 });
+
+  await input.setInputFiles(file);
+  await banner.waitFor();
+  assert.match(await banner.innerText(), /could not be processed/);
+  assert.equal(posts.length, 2, 'sent again once with a new token');
+  assert.equal(posts[0]?.key, posts[1]?.key);
+
+  // The same picker still works: the first read of a stored preview fails here, the second succeeds.
+  await input.setInputFiles(file);
+  await settled();
+  await input.setInputFiles(file);
+  await settled();
+  assert.equal(await banner.count(), 0);
+  assert.equal(posts.length, 4);
+
+  const picker = f.page.locator('s-modal').filter({ has: f.page.locator('.placement-image-picker') });
+  await picker.getByRole('button', { name: 'Add view', exact: true }).click();
+  await f.page.getByRole('textbox', { name: /^View name/ }).waitFor();
+  const saved = f.page.waitForRequest(
+    (request) => request.method() === 'PUT' && request.url().endsWith('/api/admin/products/111/config'),
+  );
+  await hostSave(f.page);
+  const draft = (await saved).postData() ?? '';
+  assert.match(draft, /Unsaved placement name/);
+  assert.ok(draft.includes(`upload_${posts[3]?.key}`), 'the photo is in the saved draft');
 });

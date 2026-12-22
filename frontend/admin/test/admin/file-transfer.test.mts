@@ -61,8 +61,10 @@ test('cancelling a download ends it at once with the reason of the caller', asyn
 
 test('the time for a photo follows its size; every other request keeps the ordinary 10 s', () => {
   const post = (body: BodyInit) => adminRequestPolicy('/api/admin/products/111/media', { method: 'POST', body });
-  assert.equal(post(new Blob([new Uint8Array(5 * 1024 * 1024)])).timeoutMs, 114_858);
-  assert.equal(post(new Blob([new Uint8Array(100_000)])).timeoutMs, 12_000);
+  assert.equal(post(new Blob([new Uint8Array(5 * 1024 * 1024)])).timeoutMs, 121_858);
+  assert.equal(post(new Blob([new Uint8Array(100_000)])).timeoutMs, 19_000);
+  assert.equal(post(new Blob(['x'])).minimumValidityMs, 7_000, 'the token outlasts the margin of the server');
   assert.equal(post('{}').timeoutMs, 10_000);
+  assert.equal(post('{}').minimumValidityMs, 2_000);
   assert.equal(adminRequestPolicy('/api/admin/products/111/media?ids=a').timeoutMs, 10_000);
 });

@@ -1,3 +1,4 @@
+import { MERCHANT_PHOTO_LATE, MERCHANT_PHOTO_TOKEN_MARGIN_MS } from '@insignia/contracts';
 import { AdminOnlineIdentityError } from '@insignia/shopify';
 import type { AdminServices } from './contracts.js';
 import {
@@ -72,9 +73,13 @@ export async function handleMerchantMediaRequest(
       return adminJson(422, { error: 'Upload identity required' });
     const bytes = await pngBody(request);
     if (!bytes) return adminJson(422, { error: 'A PNG image of at most 5 MiB is required' });
-    // A slow connection can outlive the session token while the photo arrives; nothing was stored, so the client
-    // sends it again with a new one.
-    if (!validActor(actor, Date.now())) return sessionRefreshResponse();
+    // A slow connection can use up the session token while the photo arrives; nothing was stored, so the client
+    // sends it again with a new one. Inspecting and storing the photo still need the token for a moment.
+    if (!validActor(actor, Date.now() + MERCHANT_PHOTO_TOKEN_MARGIN_MS)) {
+      const response = adminJson(401, { code: MERCHANT_PHOTO_LATE, error: 'The photo took too long to arrive' });
+      response.headers.set('X-Shopify-Retry-Invalid-Session-Request', '1');
+      return response;
+    }
     return adminJson(200, await services.media.upload(actor, productId, assetId, bytes, expectedAuthority));
   } catch (error) {
     if (busyWithoutEffect(request, error)) return adminBusy();
