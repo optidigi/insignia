@@ -33,7 +33,8 @@
     "noOrdersOnPage": "Aucune commande trouvée sur cette page",
     "tryAnotherDateRange": "Essayez une autre période ou effacez vos filtres.",
     "changeSearchFilterPage": "Modifiez votre recherche ou votre filtre, ou consultez une autre page.",
-    "changeSearchOrClearFilters": "Modifiez votre recherche ou effacez vos filtres."
+    "changeSearchOrClearFilters": "Modifiez votre recherche ou effacez vos filtres.",
+    "stillLooking": "Recherche des commandes récentes en cours. Cela peut prendre quelques minutes."
   },
   "search": {
     "label": "Rechercher des commandes",
@@ -301,7 +302,9 @@
       "lockHeading": "Verrouiller le visuel pour la production ?",
       "lockBody": "Le visuel actuel sera figé. Son remplacement ne sera plus possible.",
       "locked": "Visuel verrouillé.",
-      "requested": "Vérification demandée. Actualisez après traitement pour voir les données Shopify vérifiées.",
+      "requested": "Recherche de mises à jour de cette commande dans Shopify. Cela prend généralement moins d’une minute. La page s’actualise ensuite automatiquement.",
+      "checked": "Vérification terminée. Cette page affiche les dernières informations dont Insignia dispose pour cette commande.",
+      "delayed": "La vérification prend plus de temps que d’habitude et se poursuit en arrière-plan. Rouvrez cette commande plus tard.",
       "changed": "Le visuel a changé. Actualisez la commande avant de continuer.",
       "failed": "L’action n’a pas pu être confirmée. Actualisez la commande avant de continuer."
     }

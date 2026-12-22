@@ -51,6 +51,11 @@ export function artworkStatus(purchase: PurchaseView, now = Date.now()): Artwork
     : 'needed';
 }
 
+/** Something in the order needs the merchant's check. Not while the next read can still match it to its design. */
+export function needsReview(purchase: Pick<PurchaseView, 'exceptions' | 'beingMatched'>): boolean {
+  return purchase.exceptions.length > 0 && !purchase.beingMatched;
+}
+
 export function orderMethods(
   purchase: PurchaseView,
   now = Date.now(),

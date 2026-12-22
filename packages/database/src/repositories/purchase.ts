@@ -580,6 +580,27 @@ export function createPurchaseRepository(db: Kysely<Database>) {
         if (!result.rows.length) fail('NOT_FOUND');
       });
     },
+    /** Whether the installation's order read is due or running. Every finished or failed read plans the next one ahead. */
+    async reconciliationPending(scope: PurchaseScope): Promise<boolean> {
+      await active(db, scope);
+      const result = await sql`SELECT 1 FROM purchase_reconciliation_cursors
+        WHERE shop_id=${scope.shopId} AND installation_generation=${scope.installationGeneration}::bigint
+        AND next_attempt_at<=clock_timestamp()`.execute(db);
+      return result.rows.length > 0;
+    },
+    /**
+     * Whether a new installation certainly has not finished its first order read. A finished or failed read plans the
+     * next one 5 minutes ahead, so an earlier time, or none, means that there was no such read yet. Only the first 10
+     * minutes count: a shop whose orders cannot be read must not say it for ever.
+     */
+    async firstOrderReadPending(scope: PurchaseScope): Promise<boolean> {
+      const result = await sql`SELECT 1 FROM installation_generations i
+        LEFT JOIN purchase_reconciliation_cursors p ON p.shop_id=i.shop_id AND p.installation_generation=i.generation
+        WHERE i.shop_id=${scope.shopId} AND i.generation=${scope.installationGeneration}::bigint
+        AND i.activated_at>clock_timestamp()-interval '10 minutes'
+        AND COALESCE(p.next_attempt_at,i.activated_at)<i.activated_at+interval '5 minutes'`.execute(db);
+      return result.rows.length > 0;
+    },
     async reconcile(input: PurchaseObservation & { inboxId?: string; claimToken?: string }) {
       const order = input.order;
       bounded(input);

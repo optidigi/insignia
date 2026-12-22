@@ -42,6 +42,7 @@ export interface HomeOrder {
   /** Units were refunded or removed, so `itemCount` is what is left to make. */
   refunded?: true;
   test?: boolean;
+  needsReview?: true;
 }
 
 /** Only supported merchant interventions belong here, never waiting or historic expiry. */
@@ -66,6 +67,8 @@ export type HomeOrdersPanel =
       hasMore: boolean;
       tasks: HomeOrderTask[];
       timeZone: string;
+      /** The first order read after an installation has not finished. */
+      lookingForOrders?: true;
       /** Only a complete, authoritative attention query can supply this total. */
       tasksTotal?: number;
     };
@@ -124,11 +127,10 @@ export interface HomeSetup {
   preferenceKey?: string;
 }
 
-export interface HomeNotice {
-  kind: 'plan-restriction';
-  /** Shopify managed-pricing plan selection, when the store definitively has no plan. */
-  planSelectionUrl?: string;
-}
+/** `planSelectionUrl`: Shopify's managed-pricing plan selection, when the store has no plan or its plan will end. */
+export type HomeNotice =
+  | { kind: 'plan-restriction'; planSelectionUrl?: string }
+  | { kind: 'plan-ending'; endsAt: string | null; planSelectionUrl?: string };
 
 export type MerchantHomeModel =
   | { state: 'loading' }

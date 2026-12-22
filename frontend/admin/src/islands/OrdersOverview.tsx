@@ -24,7 +24,13 @@ import OrdersTableSkeleton from '../components/OrdersTableSkeleton';
 import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson } from '../shared/admin-request';
-import { type ArtworkFilter, artworkStatus, orderMethods, parseArtworkFilter } from '../shared/artwork-status';
+import {
+  type ArtworkFilter,
+  artworkStatus,
+  needsReview,
+  orderMethods,
+  parseArtworkFilter,
+} from '../shared/artwork-status';
 import { isOrderCursorStack, orderCursorTrail, orderDetailHref } from '../shared/orders-return-path';
 import { paymentStatusLabel } from '../shared/payment-status-label.ts';
 import { formatShopDateTime, PurchaseListViewSchema } from '../shared/purchase-presentation.ts';
@@ -456,12 +462,17 @@ function OrdersOverview({
       {firstRun && (
         <s-section accessibilityLabel={t('orders:pageTitle')}>
           <s-empty-state heading={t('orders:empty.noCustomizedOrders')}>
-            <s-text slot="subheading">{t('orders:empty.noCustomizedOrdersDescription')}</s-text>
+            <s-text slot="subheading">
+              {t(page.lookingForOrders ? 'orders:empty.stillLooking' : 'orders:empty.noCustomizedOrdersDescription')}
+            </s-text>
             <s-button slot="primary-action" variant="primary" href="/admin/products">
               {t('orders:actions.viewProducts')}
             </s-button>
           </s-empty-state>
         </s-section>
+      )}
+      {page?.lookingForOrders && !firstRun && status !== 'denied' && (
+        <s-paragraph color="subdued">{t('orders:empty.stillLooking')}</s-paragraph>
       )}
       {hasLoaded && status !== 'denied' && !firstRun && (
         <s-box padding="none" accessibilityRole="region" accessibilityLabel={t('orders:pageTitle')}>
@@ -669,8 +680,10 @@ function OrdersOverview({
                                 </AdminResourceName>
                                 {item.isTest === true && <s-badge>{t('orders:badges.test')}</s-badge>}
                                 {item.cancelledAt && <s-badge>{t('orders:badges.cancelled')}</s-badge>}
-                                {item.exceptions.length > 0 && !item.beingMatched && (
-                                  <s-badge tone="warning">{t('orders:badges.needsReview')}</s-badge>
+                                {needsReview(item) && (
+                                  <s-badge tone="warning" data-order-review>
+                                    {t('orders:badges.needsReview')}
+                                  </s-badge>
                                 )}
                               </s-stack>
                             </s-grid>

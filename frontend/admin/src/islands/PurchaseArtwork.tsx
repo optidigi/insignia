@@ -23,7 +23,7 @@ import { useAdminLocale, withAdminLocale } from '../shared/admin-i18n.js';
 import { useAdminPageReady } from '../shared/admin-page-ready';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
 import { artworkDownloadPath } from '../shared/artwork-file-name.ts';
-import { artworkStatus } from '../shared/artwork-status';
+import { artworkStatus, needsReview } from '../shared/artwork-status';
 import { ordersReturnPath } from '../shared/orders-return-path';
 import { startOriginalArtworkDownload } from '../shared/original-artwork-download';
 import { paymentStatusLabel } from '../shared/payment-status-label.ts';
@@ -36,6 +36,9 @@ import { attachmentReducer, initialAttachmentState } from './purchase-attachment
 import '../styles/purchase-artwork.css';
 import ArtworkUpload from './ArtworkUpload';
 
+/** The worker looks for due order checks every 30 seconds. */
+const CHECK_POLL_MS = 5_000;
+const CHECK_WAIT_MS = 3 * 60_000;
 const endpoint = (id: string) => `/api/purchases/v1/${encodeURIComponent(id)}`;
 function Placement({
   purchase,
@@ -423,7 +426,9 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
   const lockId = useId();
   const [commandPhase, setCommandPhase] = useState<'lock' | 'reconcile' | null>(null);
   const commandRequest = useRef<symbol | null>(null);
-  const [commandNotice, setCommandNotice] = useState<'locked' | 'requested' | 'changed' | 'failed' | null>(null);
+  const [commandNotice, setCommandNotice] = useState<
+    'locked' | 'requested' | 'checked' | 'delayed' | 'changed' | 'failed' | null
+  >(null);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const missingTargets = useRef(new Map<string, () => void>());
   const lastMissing = useRef<string | null>(null);
@@ -474,7 +479,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
     activeRead.current?.abort();
     dispatchRead({ type: 'observation-replaced', request: ++current.current, value: result });
   }
-  function deny(error: unknown) {
+  function deny(error: unknown): boolean {
     const status =
       error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
         ? error.status
@@ -487,9 +492,12 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
         status,
         message: '',
       });
+      return true;
     }
+    return false;
   }
-  async function load(clear = false) {
+  /** Whether this read is the one now shown. */
+  async function load(clear = false): Promise<boolean> {
     setCommandNotice(null);
     activeRead.current?.abort();
     const controller = new AbortController();
@@ -505,15 +513,17 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
         if (value.timeZone) setShopTimeZone(value.timeZone);
         setNeedsRefresh(false);
         dispatchRead({ type: 'read-succeeded', request: generation, value });
+        return true;
       }
     } catch (error) {
-      if (generation !== current.current || controller.signal.aborted) return;
+      if (generation !== current.current || controller.signal.aborted) return false;
       const status =
         error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
           ? error.status
           : undefined;
       dispatchRead({ type: 'read-failed', request: generation, status, message: '' });
     }
+    return false;
   }
   useEffect(() => {
     lastMissing.current = null;
@@ -527,6 +537,35 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
       activeRead.current?.abort();
     };
   }, [purchaseId]);
+  // Follows a requested update check and reads the order again once it is done. Any other command or read ends this.
+  useEffect(() => {
+    if (commandNotice !== 'requested') return;
+    const controller = new AbortController();
+    const giveUpAt = Date.now() + CHECK_WAIT_MS;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      let pending = true;
+      try {
+        const answer = await authenticatedJson<{ pending: boolean }>(`${endpoint(purchaseId)}/reconcile`, {
+          signal: controller.signal,
+        });
+        pending = answer.pending;
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (deny(error)) return;
+      }
+      if (controller.signal.aborted) return;
+      if (!pending) {
+        if (await load()) setCommandNotice('checked');
+      } else if (Date.now() >= giveUpAt) setCommandNotice('delayed');
+      else timer = setTimeout(() => void poll(), CHECK_POLL_MS);
+    };
+    timer = setTimeout(() => void poll(), CHECK_POLL_MS);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [commandNotice, purchaseId]);
   const missingArtwork =
     purchase &&
     purchase.lines.length > 0 &&
@@ -691,7 +730,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
           <div role="status" aria-live="polite">
             <s-paragraph>{message}</s-paragraph>
           </div>
-          {!denied && !notFound && !busy && (
+          {!denied && !notFound && !busy && commandNotice !== 'requested' && commandNotice !== 'checked' && (
             <s-button slot="secondary-actions" onClick={() => void load()}>
               {t('orders:purchaseArtwork.actions.tryAgain')}
             </s-button>
@@ -739,7 +778,7 @@ function PurchaseArtwork({ purchaseId, returnTo }: { purchaseId: string; returnT
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderCancelledBody')}</s-paragraph>
                 </s-banner>
               )}
-              {purchase.exceptions.length > 0 && !beingMatched && (
+              {needsReview(purchase) && (
                 <s-banner tone="warning" heading={t('orders:purchaseArtwork.warnings.orderReviewHeading')}>
                   <s-paragraph>{t('orders:purchaseArtwork.warnings.orderReviewBody')}</s-paragraph>
                 </s-banner>

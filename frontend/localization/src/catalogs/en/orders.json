@@ -31,7 +31,8 @@
     "noOrdersOnPage": "No orders found on this page",
     "tryAnotherDateRange": "Try another date range or clear your filters.",
     "changeSearchFilterPage": "Change your search or filter, or check another page.",
-    "changeSearchOrClearFilters": "Change your search or clear your filters."
+    "changeSearchOrClearFilters": "Change your search or clear your filters.",
+    "stillLooking": "Still looking for recent orders. This can take a few minutes."
   },
   "search": {
     "label": "Search orders",
@@ -294,7 +295,9 @@
       "lockHeading": "Lock artwork for production?",
       "lockBody": "This freezes the current artwork. Further replacements will be unavailable.",
       "locked": "Artwork locked.",
-      "requested": "Update check requested. Refresh after processing to see verified Shopify facts.",
+      "requested": "Checking Shopify for updates to this order. This usually takes less than a minute, and the page then updates by itself.",
+      "checked": "Check finished. This page shows the latest details Insignia has for this order.",
+      "delayed": "The check is taking longer than usual. It continues in the background. Open this order again later.",
       "changed": "Artwork changed. Refresh the order before continuing.",
       "failed": "The action could not be confirmed. Refresh the order before continuing."
     }

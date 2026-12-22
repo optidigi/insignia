@@ -318,7 +318,10 @@ export function createPurchaseServices(input: {
           if ((await store.missingOrderNames(scope(actor), 1)).length) throw new Error('SEARCH_INCOMPLETE');
         }
       }
-      const { purchases: page, nextCursor } = await store.listPage(scope(actor), query);
+      const [{ purchases: page, nextCursor }, lookingForOrders] = await Promise.all([
+        store.listPage(scope(actor), query),
+        store.firstOrderReadPending(scope(actor)),
+      ]);
       let names: Record<string, string | null> = {};
       if (page.length > 0 && actor.canReadOrders && actor.expiresAtMs > now().getTime()) {
         try {
@@ -362,6 +365,7 @@ export function createPurchaseServices(input: {
         items,
         nextCursor,
         ...(input.timeZone ? { timeZone: await input.timeZone(actor) } : {}),
+        ...(lookingForOrders && { lookingForOrders }),
       };
     },
     async statistics(actor: AdminActor) {
@@ -418,6 +422,10 @@ export function createPurchaseServices(input: {
     lock: (actor: AdminActor, purchaseId: string, command: { expectedVersion: number }) =>
       lockPurchaseArtwork(scope(actor), { ...command, purchaseId }, store),
     reconcile: (actor: AdminActor, purchaseId: string) => store.requestReconciliation(scope(actor), purchaseId),
+    async reconciliationPending(actor: AdminActor) {
+      await currentAccess(actor);
+      return store.reconciliationPending(scope(actor));
+    },
     async download(actor: AdminActor, purchaseId: string, assetId: string, name?: string) {
       if (!input.storage) throw new Error('UNAVAILABLE');
       return purchaseArtworkDownload(

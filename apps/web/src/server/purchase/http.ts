@@ -151,6 +151,8 @@ export async function handlePurchaseRequest(
         if (!view) throw new HttpError(404, 'NOT_FOUND');
         return respond(PurchaseViewSchema.parse(view));
       }
+      if (id && action === 'reconcile' && !assetId)
+        return respond({ pending: await services.reconciliationPending(actor) });
       if (
         id &&
         action === 'artwork' &&

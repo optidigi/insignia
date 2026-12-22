@@ -645,7 +645,7 @@ test('right after install a briefly unavailable preferences read is retried befo
 });
 
 const pricingPlans = 'https://admin.shopify.com/store/example/charges/insignia-staging-2/pricing_plans';
-const billingView = (status: 'inactive' | 'unavailable' | 'trial', newActionsAllowed: boolean) => ({
+const billingView = (status: 'inactive' | 'unavailable' | 'trial' | 'active', newActionsAllowed: boolean) => ({
   status,
   observedAt: status === 'unavailable' ? null : '2026-11-17T10:00:00.000Z',
   trialEndsAt: null,
@@ -695,6 +695,28 @@ test('Home opens Shopify plan selection once per session when the store definiti
   await page.waitForTimeout(500);
   assert.deepEqual(await opened(page), []);
   await page.getByText('Review your plan', { exact: true }).waitFor();
+});
+
+test('Home says when the current plan ends, what stops then, and links to choosing a plan again', {
+  timeout: 30000,
+}, async (t) => {
+  const page = await openMerchantPage(t, '/admin/home', {
+    embed: 'active',
+    billing: {
+      ...billingView('active', true),
+      currentCycle: { startTime: '2026-12-22T00:00:00Z', endTime: '2027-01-21T00:00:00Z' },
+      scheduledCancellation: true,
+    },
+  });
+  const notice = page.locator('s-banner[heading="Your plan ends on Jan 21, 2027"]');
+  await notice
+    .getByText(
+      'When it ends, customers can’t buy your published products and you can’t publish products. Choose a plan again to keep selling them.',
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(await notice.locator('s-button').getAttribute('href'), pricingPlans);
+  assert.deepEqual(await opened(page), []);
 });
 
 for (const [name, billing] of [

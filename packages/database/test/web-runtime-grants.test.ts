@@ -975,7 +975,10 @@ it.runIf(Boolean(process.env.WEB_RUNTIME_GRANTS_TEST_URL))(
       const beforeCursor = (
         await owner.query('SELECT * FROM purchase_reconciliation_cursors WHERE shop_id=$1', [shopId])
       ).rows[0];
+      expect(await core.purchases.reconciliationPending(authority)).toBe(false);
       await core.purchases.requestReconciliation(authority, purchaseId);
+      expect(await core.purchases.reconciliationPending(authority)).toBe(true);
+      expect(typeof (await core.purchases.firstOrderReadPending(authority))).toBe('boolean');
       const afterCursor = (
         await owner.query('SELECT * FROM purchase_reconciliation_cursors WHERE shop_id=$1', [shopId])
       ).rows[0];

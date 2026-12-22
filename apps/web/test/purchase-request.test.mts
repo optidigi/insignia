@@ -102,6 +102,15 @@ test('authenticated known-purchase request responds202 with unchanged view; deni
   services.authenticate = async () => ({ ...actor, canUploadArtwork: false });
   assert.equal((await handlePurchaseRequest(request(), services, `${id}/reconcile`)).status, 403);
   assert.equal(calls, 1);
+  services.reconciliationPending = async () => true;
+  const progress = await handlePurchaseRequest(
+    new Request(`https://insignia.example/api/purchases/v1/${id}/reconcile`, {
+      headers: { Authorization: 'Bearer synthetic' },
+    }),
+    services,
+    `${id}/reconcile`,
+  );
+  assert.deepEqual([progress.status, await progress.json()], [200, { pending: true }]);
 });
 
 test('retained order labels tolerate provider failure while expired or missing merchant access denies history', async () => {
@@ -244,7 +253,20 @@ test('empty retained order list does not query Shopify for labels', async () => 
       return {};
     },
   });
-  assert.deepEqual((await services.list(actor, { limit: 10, before: null })).items, []);
+  const list = await services.list(actor, { limit: 10, before: null });
+  assert.deepEqual(list.items, []);
+  assert.equal('lookingForOrders' in list, false);
+  const installing = createPurchaseServices({
+    core: coreFixture({
+      purchases: {
+        listPage: async () => ({ purchases: [], nextCursor: null }),
+        firstOrderReadPending: async () => true,
+      },
+    }),
+    appOrigin: 'https://insignia.example',
+    authenticate: async () => actor,
+  });
+  assert.equal((await installing.list(actor, { limit: 10, before: null })).lookingForOrders, true);
   assert.equal(calls, 0);
 });
 

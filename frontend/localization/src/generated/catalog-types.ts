@@ -1561,6 +1561,9 @@ export interface AdminMessageTable {
   'home:loading.orders': object;
   'home:loading.products': object;
   'home:loading.productSetup': object;
+  'home:notice.planEnding.description': object;
+  'home:notice.planEnding.heading': object;
+  'home:notice.planEnding.headingDate': { date: string };
   'home:notice.planRestriction.action': object;
   'home:notice.planRestriction.choosePlan': object;
   'home:notice.planRestriction.description': object;
@@ -1902,6 +1905,7 @@ export interface AdminMessageTable {
   'orders:empty.noCustomizedOrdersDescription': object;
   'orders:empty.noOrders': object;
   'orders:empty.noOrdersOnPage': object;
+  'orders:empty.stillLooking': object;
   'orders:empty.tryAnotherDateRange': object;
   'orders:errors.accessDescription': object;
   'orders:errors.accessHeading': object;
@@ -1952,6 +1956,8 @@ export interface AdminMessageTable {
   'orders:purchaseArtwork.badges.accessUnavailable': object;
   'orders:purchaseArtwork.badges.orderUnavailable': object;
   'orders:purchaseArtwork.commands.changed': object;
+  'orders:purchaseArtwork.commands.checked': object;
+  'orders:purchaseArtwork.commands.delayed': object;
   'orders:purchaseArtwork.commands.failed': object;
   'orders:purchaseArtwork.commands.lock': object;
   'orders:purchaseArtwork.commands.lockBody': object;

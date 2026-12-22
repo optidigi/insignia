@@ -186,6 +186,11 @@
       "description": "Sin un plan activo confirmado, los clientes no pueden comprar tus productos publicados y tú no puedes publicar productos.",
       "action": "Ver facturación"
     },
+    "planEnding": {
+      "headingDate": "Tu plan termina el {{date}}",
+      "heading": "Tu plan no se renovará",
+      "description": "Cuando termine, los clientes no podrán comprar tus productos publicados y tú no podrás publicar productos. Vuelve a elegir un plan para seguir vendiendo."
+    },
     "storePreparing_one": "Tu tienda aún se está preparando para la personalización: Shopify necesita un poco de tiempo para iniciar Insignia en el carrito y la pantalla de pago. Podrás publicar productos a partir de la {{time}}.",
     "storePreparing_many": "Tu tienda aún se está preparando para la personalización. Podrás publicar productos a partir de las {{time}}.",
     "storePreparing_other": "Tu tienda aún se está preparando para la personalización: Shopify necesita un poco de tiempo para iniciar Insignia en el carrito y la pantalla de pago. Podrás publicar productos a partir de las {{time}}."

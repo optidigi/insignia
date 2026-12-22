@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { billingStatus, cancellationNotice } from '../../src/shared/billing-status.ts';
+import { billingStatus, cancellationNotice, planEnding } from '../../src/shared/billing-status.ts';
 
 const cycle = { startTime: '2026-12-01T00:00:00Z', endTime: '2026-12-31T00:00:00Z' };
 const base = { scheduledCancellation: false, trialEndsAt: null, currentCycle: null };
@@ -48,4 +48,12 @@ test('a pending plan change keeps the end-date line neutral instead of saying th
     endsAt: cycle.endTime,
   });
   assert.deepEqual(cancellationNotice({ kind: 'ending', endsAt: null }, true), { kind: 'general' });
+});
+
+test('only a verified plan that ends without a next one asks on Home to choose a plan', () => {
+  const ending = { ...base, status: 'active' as const, currentCycle: cycle, scheduledCancellation: true };
+  assert.deepEqual(planEnding({ ...ending, pendingChange: false }), { endsAt: cycle.endTime });
+  assert.equal(planEnding({ ...ending, pendingChange: true }), null);
+  assert.equal(planEnding({ ...ending, scheduledCancellation: false, pendingChange: false }), null);
+  assert.equal(planEnding({ ...ending, status: 'unavailable', pendingChange: false }), null);
 });

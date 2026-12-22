@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks';
 import { withAdminLocale } from '../shared/admin-i18n';
 import { authenticatedJson, isShopifyBusy } from '../shared/admin-request';
+import { planEnding } from '../shared/billing-status';
+import type { BillingView } from '../shared/billing-view';
 import { createShopifyProduct } from '../shared/create-product.ts';
 import { homeGuidanceReducer, initialHomeGuidanceState } from '../shared/home-workflow-state';
 import type {
+  HomeNotice,
   HomeOrdersPanel,
   HomePanel,
   HomeProductsPanel,
@@ -22,7 +25,7 @@ import {
   homeStatisticsFromResponse,
 } from '../shared/merchant-home-source';
 import { createMerchantPreferencesClient } from '../shared/merchant-preferences-client';
-import { claimPlanSelectionPrompt, planSelectionTarget } from '../shared/plan-prompt';
+import { claimPlanSelectionPrompt, planPageUrl, planSelectionTarget } from '../shared/plan-prompt';
 import { type ThemeSetupStatus, themeSetupStatus } from '../shared/storefront-setup';
 import MerchantHome from './MerchantHome';
 
@@ -51,8 +54,8 @@ function MerchantHomeContainer() {
     published,
     orders.state === 'ready' && orders.items.length > 0,
   );
-  const [restrictedPlan, setRestrictedPlan] = useState(false);
-  const [planSelectionUrl, setPlanSelectionUrl] = useState<string | null>(null);
+  const [planNotice, setPlanNotice] = useState<HomeNotice | null>(null);
+  const restrictedPlan = planNotice?.kind === 'plan-restriction';
   const [sessionLost, setSessionLost] = useState(false);
   const [statistics, setStatistics] = useState<HomeStatistics | undefined>({ state: 'loading' });
   const [guidance, dispatchGuidance] = useReducer(homeGuidanceReducer, undefined, initialHomeGuidanceState);
@@ -210,21 +213,20 @@ function MerchantHomeContainer() {
       const current = new AbortController();
       billingController = current;
       try {
-        const value = await authenticatedJson<unknown>('/api/admin/billing', { signal: current.signal });
+        const value = await authenticatedJson<BillingView>('/api/admin/billing', { signal: current.signal });
         if (!mounted.current || current.signal.aborted) return;
-        if (
-          value &&
-          typeof value === 'object' &&
-          'newActionsAllowed' in value &&
-          typeof value.newActionsAllowed === 'boolean'
-        )
-          setRestrictedPlan(!value.newActionsAllowed);
         // Managed pricing: a store definitively without a plan goes to Shopify's plan selection once per
         // session. The plan banner stays as the fallback if the navigation is blocked or the merchant returns.
         const planSelection = planSelectionTarget(value);
         // Where the browser denies storage (third-party cookies blocked) the automatic prompt cannot be
         // limited to once per session, so the banner offers plan selection directly instead.
-        setPlanSelectionUrl(planSelection);
+        const ending = planEnding(value);
+        const planPage = planPageUrl(value.managementUrl);
+        setPlanNotice(
+          value.newActionsAllowed === false
+            ? { kind: 'plan-restriction', ...(planSelection && { planSelectionUrl: planSelection }) }
+            : ending && { kind: 'plan-ending', ...ending, ...(planPage && { planSelectionUrl: planPage }) },
+        );
         if (planSelection && claimPlanSelectionPrompt(() => window.sessionStorage)) window.open(planSelection, '_top');
       } catch {
         /* A failed observation never implies an inactive plan. Billing owns recovery. */
@@ -320,14 +322,7 @@ function MerchantHomeContainer() {
           ...(setup
             ? { setup: { ...setup, initiallyCollapsed: orders.state === 'ready' && orders.items.length > 0 } }
             : {}),
-          ...(restrictedPlan
-            ? {
-                notice: {
-                  kind: 'plan-restriction' as const,
-                  ...(planSelectionUrl ? { planSelectionUrl } : {}),
-                },
-              }
-            : {}),
+          ...(planNotice ? { notice: planNotice } : {}),
         };
   async function createProduct() {
     if ((await createShopifyProduct()) && mounted.current) await load('products');

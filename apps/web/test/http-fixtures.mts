@@ -21,6 +21,8 @@ export function coreFixture(overrides: Overrides): MutableCore {
   Object.defineProperty(pool, 'query', { value: deny });
   Object.defineProperty(pool, 'connect', { value: deny });
   const core = createDurableCore(pool);
+  // Every order list asks this beside its page.
+  core.purchases.firstOrderReadPending = async () => false;
   for (const key in overrides) {
     const value: unknown = Object.getOwnPropertyDescriptor(overrides, key)?.value;
     const replacement = typeof value === 'function' ? value : Object.assign({}, Reflect.get(core, key), value);
@@ -198,6 +200,7 @@ export function purchaseHttpFixture(overrides: Partial<PurchaseServices>): Purch
     attach: deny,
     lock: deny,
     reconcile: deny,
+    reconciliationPending: deny,
     download: deny,
     preview: deny,
     ...overrides,
