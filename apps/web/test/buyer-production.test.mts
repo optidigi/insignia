@@ -1769,6 +1769,7 @@ test('production config reads real country-contextual base amounts and selected 
           return new Request(url);
         };
         const result = await createProductionBuyerServices(input).config(configRequest());
+        assert.equal(contextReads, 1);
         assert.equal(result.selectedSetup, undefined);
         assert.equal(result.title, 'Owned');
         // The handle says that a company can buy at its own prices, so only checkouts that read them send it, and only to
@@ -1789,7 +1790,6 @@ test('production config reads real country-contextual base amounts and selected 
         assert.deepEqual(result.variants, [
           { id: '222', label: 'Blue M', available: false, selectedOptions, baseUnitMinor: '1099' },
         ]);
-        assert.equal(contextReads, 2);
       },
     );
 });
