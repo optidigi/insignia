@@ -2591,6 +2591,7 @@ export const adminParameterContracts = {
   'settings:translations.fields.customer_recovery_cartUnconfirmed': {},
   'settings:translations.fields.customer_recovery_cartUndoneStock': {},
   'settings:translations.fields.customer_recovery_colorItemsRemoved': {},
+  'settings:translations.fields.customer_recovery_companyBuyer': {},
   'settings:translations.fields.customer_recovery_confirmRemoval': {},
   'settings:translations.fields.customer_recovery_countryRequired': {},
   'settings:translations.fields.customer_recovery_dismissNotification': {},

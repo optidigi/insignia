@@ -1,5 +1,6 @@
 query CartTransformRunInput {
   cart {
+    buyerIdentity { purchasingCompany { __typename } }
     lines {
       id
       quantity

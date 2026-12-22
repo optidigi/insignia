@@ -78,6 +78,14 @@ fn empty() -> Output {
 /// All-or-nothing: any invalid customized line, mixed set or over-cap cart emits no price operation.
 #[shopify_function]
 fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Output> {
+    // The server signs the shop's price for the country, never a company's own price (#1228).
+    if input
+        .cart()
+        .buyer_identity()
+        .is_some_and(|buyer| buyer.purchasing_company().is_some())
+    {
+        return Ok(empty());
+    }
     if !input
         .cart()
         .lines()
@@ -338,6 +346,18 @@ mod tests {
         assert_eq!(count(input), 0);
         let mut input = fixture();
         input["cart"]["lines"][0]["line"]["value"] = "bad".into();
+        assert_eq!(count(input), 0);
+    }
+
+    #[test]
+    fn a_company_buyer_gets_no_signed_price() {
+        let mut input = fixture();
+        input["cart"]["buyerIdentity"] = json!({"purchasingCompany": null});
+        assert_eq!(count(input.clone()), 2, "a logged-in shopper");
+        input["cart"]["buyerIdentity"] = Value::Null;
+        assert_eq!(count(input.clone()), 2, "a guest");
+        input["cart"]["buyerIdentity"] =
+            json!({"purchasingCompany": {"__typename": "PurchasingCompany"}});
         assert_eq!(count(input), 0);
     }
 

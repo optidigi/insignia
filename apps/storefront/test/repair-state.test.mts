@@ -147,12 +147,23 @@ const cases: { state: RepairState; view: ReturnType<typeof summary> }[] = [
       actions: [],
     },
   },
+  {
+    // Buying for a company (Shopify B2B): the same view with its own reason.
+    state: { cause: 'company-buyer', canRemoveAll: true },
+    view: {
+      heading: 'customer:chrome.unavailable',
+      label: 'customer:chrome.unavailable',
+      help: 'customer:recovery.companyBuyer',
+      actions: ['remove-all*:customer:recovery.removeAll'],
+    },
+  },
 ];
 
 test('every repair cause derives its copy and actions in one place', () => {
   const covered = new Set<RepairCause>(cases.map(({ state }) => state.cause));
   assert.deepEqual([...covered].sort(), [
     'cart-changed',
+    'company-buyer',
     'earlier-session',
     'product-changed',
     'review-required',

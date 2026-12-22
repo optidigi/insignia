@@ -31,12 +31,24 @@ fn review_message(language: &str) -> &'static str {
         _ => "Your customized items need review before checkout. Return to your cart to update them.",
     }
 }
-fn reject_in(language: &str) -> schema::CartValidationsGenerateRunResult {
+/// For a Shopify B2B customer: reviewing can't help, because Insignia has no company prices (#1228). One message for a
+/// customized line and for a product that requires customization but was added plain.
+fn company_message(language: &str) -> &'static str {
+    match language {
+        "NL" => "Producten met personalisatie kun je niet voor een bedrijf kopen. Ga terug naar je winkelwagen en verwijder ze om af te rekenen.",
+        "DE" => "Produkte mit Personalisierung kannst du nicht für ein Unternehmen kaufen. Kehre zu deinem Warenkorb zurück und entferne sie, um zu bezahlen.",
+        "FR" => "Les produits avec personnalisation ne peuvent pas être achetés pour une entreprise. Revenez à votre panier et retirez-les pour passer au paiement.",
+        "ES" => "Los productos con personalización no se pueden comprar para una empresa. Vuelve a tu carrito y elimínalos para pagar.",
+        "IT" => "I prodotti con personalizzazione non si possono acquistare per un'azienda. Torna al carrello e rimuovili per procedere al pagamento.",
+        _ => "Products with customization can't be bought for a company. Return to your cart and remove them to check out.",
+    }
+}
+fn reject_with(message: &str) -> schema::CartValidationsGenerateRunResult {
     schema::CartValidationsGenerateRunResult {
         operations: vec![schema::Operation::ValidationAdd(
             schema::ValidationAddOperation {
                 errors: vec![schema::ValidationError {
-                    message: review_message(language).into(),
+                    message: message.into(),
                     target: "$.cart".into(),
                 }],
             },
@@ -51,7 +63,18 @@ fn cart_validations_generate_run(
     if input.buyer_journey().step() == Some(&schema::BuyerJourneyStep::CartInteraction) {
         return Ok(empty()); // Leave cart repair available; checkout steps must pass below.
     }
-    let reject = || reject_in(input.localization().language().iso_code());
+    let company_buyer = input
+        .cart()
+        .buyer_identity()
+        .is_some_and(|buyer| buyer.purchasing_company().is_some());
+    let reject = || {
+        let language = input.localization().language().iso_code();
+        reject_with(if company_buyer {
+            company_message(language)
+        } else {
+            review_message(language)
+        })
+    };
     let relevant = input.cart().lines().iter().any(|line| {
         line.line().is_some()
             || line.legacy().is_some()
@@ -184,6 +207,9 @@ fn cart_validations_generate_run(
     let Some(currency) = currency else {
         return Ok(empty()); // No customized line; unmarked lines passed product policy above.
     };
+    if company_buyer {
+        return Ok(reject()); // Never a signed price for a company, even one that equals the company's price.
+    }
     let expected = ExpectedContext {
         generation: config.generation,
         epoch: config.epoch,
@@ -506,6 +532,48 @@ mod tests {
             assert!(!message.contains("Insignia"), "{code}: shop voice");
             assert_eq!(error["target"], "$.cart");
         }
+    }
+
+    #[test]
+    fn a_company_buyer_cannot_check_out_customization_and_is_told_why() {
+        let message = |input: Value| {
+            run(input)["operations"][0]["validationAdd"]["errors"][0]["message"].clone()
+        };
+        for step in checkout_steps() {
+            let mut input = fixture();
+            input["buyerJourney"]["step"] = step.into();
+            for shopper in [Value::Null, json!({"purchasingCompany": null})] {
+                input["cart"]["buyerIdentity"] = shopper;
+                assert!(accepted(input.clone()), "{step}");
+            }
+            input["cart"]["buyerIdentity"] =
+                json!({"purchasingCompany": {"__typename": "PurchasingCompany"}});
+            for code in ["EN", "NL", "DE", "FR", "ES", "IT", "PL"] {
+                input["localization"]["language"]["isoCode"] = code.into();
+                assert_eq!(message(input.clone()), company_message(code), "{code}");
+            }
+            // A product that requires customization stays blocked when it was added plain, with the same message.
+            let required = plain(input.clone());
+            assert_eq!(message(required), company_message("PL"));
+            // Everything else in a company cart is Shopify's business.
+            let mut optional = plain(input.clone());
+            let mut ordinary = plain(input.clone());
+            for line in optional["cart"]["lines"].as_array_mut().unwrap() {
+                line["merchandise"]["product"]["policy"]["value"] =
+                    "11111111111111111111111111111111:1:optional".into();
+            }
+            for line in ordinary["cart"]["lines"].as_array_mut().unwrap() {
+                line["merchandise"]["product"]["registration"] = Value::Null;
+                line["merchandise"]["product"]["policy"] = Value::Null;
+            }
+            assert!(accepted(optional), "optional at {step}");
+            assert!(accepted(ordinary), "ordinary at {step}");
+        }
+        let mut cart = fixture();
+        cart["cart"]["buyerIdentity"] =
+            json!({"purchasingCompany": {"__typename": "PurchasingCompany"}});
+        cart["buyerJourney"]["step"] = "CART_INTERACTION".into();
+        assert!(accepted(cart), "the cart stays open for removal");
     }
 
     #[test]

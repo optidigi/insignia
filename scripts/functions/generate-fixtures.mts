@@ -86,7 +86,7 @@ function input(target: Target, lines: FunctionLine[], maxBuckets: number): Funct
     keys: [{ id: 7, publicHex: FIXTURE_PUBLIC_HEX, revoked: false, firstDay: 20800, lastDay: 20804 }],
   };
   return {
-    cart: { lines },
+    cart: { buyerIdentity: { purchasingCompany: null }, lines },
     localization: {
       country: { isoCode: 'DE' },
       ...(target === 'validation' ? { language: { isoCode: 'EN' } } : {}),

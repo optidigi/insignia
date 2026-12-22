@@ -67,6 +67,12 @@ for (const [name, lines, context, expected] of reasons)
     assert.equal(cartReviewReason(lines, context, TODAY), expected);
   });
 
+test('every customized line of a company buyer needs review, even at its signed price', () => {
+  assert.equal(cartReviewReason([first], { companyBuyer: true }), 'company');
+  assert.equal(cartReviewReason([first], { country: 'XX', companyBuyer: true }), 'company');
+  assert.equal(cartReviewReason([], { companyBuyer: true }), undefined);
+});
+
 test('only a customized line whose signed price is not shown needs review', () => {
   assert.equal(customizedLineNeedsReview(first), false);
   assert.equal(customizedLineNeedsReview({ ...first, original_price: 1744 }), true);

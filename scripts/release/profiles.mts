@@ -44,18 +44,18 @@ const targetModules = (transform: string, validation: string) => ({
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
  * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one knows every currency Shopify
- * offers, with the same API version and input queries as the build before it. No app version runs it yet: the first
- * one that does adds its source commit to `functionBuilds`. */
+ * offers and, with a new input query, refuses customized lines of a company buyer (Shopify B2B). No app version runs
+ * it yet: the first one that does adds its source commit to `functionBuilds`. */
 export const CURRENT_FUNCTION_BUILD = {
   /** Its extensions' `api_version`. */
   apiVersion: '2026-10' as const,
   transform: {
-    inputQuerySha256: '02ab5bcee805fba94dff9309a2e55cb1998651ca42fdba8564872ba891fd16ac',
-    wasmSha256: 'ee9cc55c98073a5c097c1ebf1836488d4575971176104871e4333f91702dfa2a',
+    inputQuerySha256: 'cabeeee0ec266246d60ee9ceca2a77e8354067785fa40061cbf4d434aec8fe8a',
+    wasmSha256: '175cdb40550b942c865322afa3a7ffd8cbef0f01d8e18dd5efa8738c6765ad78',
   },
   validation: {
-    inputQuerySha256: '5867e61f07dbb4d6417df401b5ffbc47f0175eca1d00f7792621150713b18d7e',
-    wasmSha256: '19281ecc009f2c61b43db0e7dd645e1dd612ca0756d8835b4f021891ca3f9c11',
+    inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
+    wasmSha256: 'd236c364ecfb861b148deff906733a34ccffc7a250407892e42db62d23783dcf',
   },
 };
 /** Accepts a split signed cart line (owner decision, 21 December 2026; docs/architecture/CART-LINE-V3.md), merged as

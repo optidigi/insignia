@@ -543,6 +543,7 @@
       "customer_recovery_positionInvalid": "Mensaje de posición no permitida",
       "customer_recovery_productUnavailable": "Mensaje de producto no disponible",
       "customer_recovery_unsupportedMarket": "Mensaje de país o moneda no compatible",
+      "customer_recovery_companyBuyer": "Mensaje de compra para una empresa",
       "customer_recovery_countryRequired": "Mensaje de país obligatorio",
       "customer_recovery_entitlementDenied": "Mensaje de tienda que no acepta personalizaciones",
       "customer_recovery_rateLimited": "Mensaje de demasiadas solicitudes",

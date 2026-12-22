@@ -2547,6 +2547,7 @@ export interface AdminMessageTable {
   'settings:translations.fields.customer_recovery_cartUnconfirmed': object;
   'settings:translations.fields.customer_recovery_cartUndoneStock': object;
   'settings:translations.fields.customer_recovery_colorItemsRemoved': object;
+  'settings:translations.fields.customer_recovery_companyBuyer': object;
   'settings:translations.fields.customer_recovery_confirmRemoval': object;
   'settings:translations.fields.customer_recovery_countryRequired': object;
   'settings:translations.fields.customer_recovery_dismissNotification': object;
@@ -2941,6 +2942,7 @@ export interface CustomerMessageTable {
   'customer:recovery.cartUnconfirmed': object;
   'customer:recovery.cartUndoneStock': object;
   'customer:recovery.colorItemsRemoved': { colorName: string };
+  'customer:recovery.companyBuyer': object;
   'customer:recovery.confirmRemoval': object;
   'customer:recovery.countryRequired': object;
   'customer:recovery.dismissNotification': object;

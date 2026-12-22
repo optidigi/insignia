@@ -10,6 +10,7 @@
       "expired_message": "I tuoi prezzi di personalizzazione sono scaduti e non vengono applicati. Rinnovali prima del pagamento.",
       "context_message": "I prezzi sono cambiati perché il tuo paese o la tua valuta è cambiata. Verifica i tuoi articoli personalizzati per aggiornarli.",
       "unsupported_message": "La personalizzazione non è disponibile per il tuo paese o la tua valuta. Verifica i tuoi articoli personalizzati per rimuoverli prima del pagamento.",
+      "company_message": "La personalizzazione non è disponibile quando acquisti per un’azienda. Verifica i tuoi articoli personalizzati per rimuoverli prima del pagamento.",
       "renew_failed_message": "Non è stato possibile rinnovare i prezzi. Verifica i tuoi articoli personalizzati prima del pagamento.",
       "line_label": "Personalizzato",
       "line_review_label": "Personalizzato · da verificare"

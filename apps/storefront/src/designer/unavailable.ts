@@ -3,13 +3,13 @@ import { cartJournal } from '../buyer.ts';
 import { createAjaxCartAdapter } from '../cart.ts';
 import { leaveDesigner } from './back-entry.ts';
 import { createDesignerFrame } from './frame-host.ts';
-import { type createDesignerModal, prepareDesignerLanguage } from './modal';
+import { type createDesignerModal, type DesignerRefusal, prepareDesignerLanguage } from './modal';
 /**
  * Missing editable facts do not create a dummy catalogue or quote. Only observed cart removal is available.
- * `unsupported`: the storefront context is one Insignia does not serve, which the view says at once.
+ * `refusal`: why Insignia does not serve this shopper here, which the view says at once.
  */
 export async function mountUnavailableDesigner(input: {
-  unsupported?: boolean;
+  refusal?: DesignerRefusal;
   modal?: ReturnType<typeof createDesignerModal>;
   title?: string;
   locale: string;
@@ -45,7 +45,11 @@ export async function mountUnavailableDesigner(input: {
     title: input.title,
     locale: input.locale,
     wording: input.wording,
-    repair: { cause: input.unsupported ? 'unsupported-context' : 'unavailable', canRemoveAll },
+    repair: {
+      cause:
+        input.refusal === 'company-buyer' ? 'company-buyer' : input.refusal ? 'unsupported-context' : 'unavailable',
+      canRemoveAll,
+    },
     onClose: input.onClose,
     async onRepair(action) {
       if (action === 'retry') {

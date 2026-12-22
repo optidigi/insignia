@@ -261,6 +261,7 @@
     "positionInvalid": "L’emplacement de votre visuel n’est plus autorisé. Modifiez votre personnalisation pour continuer.",
     "productUnavailable": "Ce produit ne peut plus être personnalisé. Nous n’avons pas modifié votre panier.",
     "unsupportedMarket": "La personnalisation n’est pas disponible pour votre pays ou votre devise. Nous n’avons pas modifié votre panier. Essayez un autre pays ou une autre devise si cette boutique le propose.",
+    "companyBuyer": "La personnalisation n’est pas disponible lorsque vous achetez pour une entreprise. Nous n’avons pas modifié votre panier.",
     "countryRequired": "Choisissez votre pays ou votre région dans la boutique, puis rouvrez la personnalisation.",
     "entitlementDenied": "Cette boutique ne peut pas accepter de personnalisations pour le moment. Nous n’avons pas modifié votre panier.",
     "rateLimited": "Trop de demandes pour le moment. Patientez un instant, puis réessayez.",

@@ -273,6 +273,7 @@ export const customerWordingLabels = {
   'customer:recovery.positionInvalid': 'settings:translations.fields.customer_recovery_positionInvalid',
   'customer:recovery.productUnavailable': 'settings:translations.fields.customer_recovery_productUnavailable',
   'customer:recovery.unsupportedMarket': 'settings:translations.fields.customer_recovery_unsupportedMarket',
+  'customer:recovery.companyBuyer': 'settings:translations.fields.customer_recovery_companyBuyer',
   'customer:recovery.countryRequired': 'settings:translations.fields.customer_recovery_countryRequired',
   'customer:recovery.entitlementDenied': 'settings:translations.fields.customer_recovery_entitlementDenied',
   'customer:recovery.rateLimited': 'settings:translations.fields.customer_recovery_rateLimited',

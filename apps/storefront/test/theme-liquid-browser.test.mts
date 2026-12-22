@@ -55,6 +55,8 @@ async function renderTheme(
     available?: boolean;
     /** Shopify's `cart` object; the fixture leaves it unset (no cart hint) unless a test states it. */
     cart?: ThemeCart;
+    /** Shopify's `customer` object; nil for a guest. */
+    customer?: { 'b2b?': boolean; name: string; current_company: { name: string } | null };
   } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'insignia-liquid-'));
@@ -75,6 +77,8 @@ async function renderTheme(
     partials: directory,
     extname: '.liquid',
     globals: {
+      // Shopify's global object: also visible inside a rendered snippet.
+      ...(options.customer ? { customer: options.customer } : {}),
       shop: {
         name: 'Demo & Co.',
         metafields: { $app: { insignia_public_config_v2: { value: { generationHex: generation } } } },
@@ -99,6 +103,7 @@ async function renderTheme(
         'insignia.cart_review.expired_message': 'Customization prices expired.',
         'insignia.cart_review.context_message': 'Country or currency changed.',
         'insignia.cart_review.unsupported_message': 'Not available for this country & currency; remove them.',
+        'insignia.cart_review.company_message': 'Not available for a company & its buyers; remove them.',
         'insignia.cart_review.renew_failed_message': 'Prices could not be renewed.',
         'insignia.cart_review.line_label': 'Customized',
         'insignia.cart_review.line_review_label': 'Customized · needs review',
@@ -1456,6 +1461,117 @@ for (const [locale, expected] of [
     assert.doesNotMatch(await repair.innerText(), /&#39;|&amp;|&quot;/);
   });
 }
+
+const companyCustomer = { 'b2b?': true, name: 'Ada Buyer', current_company: { name: 'Acme Workwear' } };
+
+test('the theme only says that a customer buys for a company, never who or which (B2B)', async (t) => {
+  const guest = await renderTheme(t, 'required', true);
+  const shopper = await renderTheme(t, 'required', true, {
+    customer: { 'b2b?': false, name: 'Ada Buyer', current_company: null },
+  });
+  assert.doesNotMatch(guest, /company-buyer/);
+  assert.equal(shopper, guest, 'an ordinary customer gets the same page as a guest');
+  const company = await renderTheme(t, 'required', true, { customer: companyCustomer });
+  assert.equal(company.match(/company-buyer="true"/g)?.length, 3, 'manual block, automatic placement and cart review');
+  assert.equal(
+    company.replace(/\s*company-buyer="true"/g, '').replace(/\s+/g, ' '),
+    guest.replace(/\s+/g, ' '),
+    'nothing else differs',
+  );
+  // Sold out would be the wrong reason: the product can't be customized for a company in stock either.
+  assert.doesNotMatch(
+    await renderTheme(t, 'required', true, { customer: companyCustomer, available: false }),
+    /sold-out|aria-disabled/,
+  );
+});
+
+test('Customise tells a company buyer why it is not available, before any request (B2B)', async (t) => {
+  for (const manual of [false, true]) {
+    const html = await renderTheme(t, 'required', manual, { customer: companyCustomer });
+    const page = await browserFixture(t);
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      if (/\/apps\/insignia\/|\/cart\//.test(request.url())) requests.push(request.url());
+    });
+    await page.evaluate(
+      (markup) =>
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          `<section><product-form-component data-product-id="111"><form action="/cart/add"><input name="id" value="101"><button type="submit" name="add" class="button">Buy</button></form></product-form-component>${markup}</section>`,
+        ),
+      html,
+    );
+    const trigger = page.getByRole('button', { name: 'Customise & draw', exact: true });
+    await trigger.hover();
+    // Twice: closing the explanation leaves Customise working.
+    for (let opening = 0; opening < 2; opening++) {
+      await trigger.click();
+      const dialog = page.locator('dialog[open]');
+      await dialog
+        .getByText("Customization isn't available when you buy for a company. We didn't change your cart.", {
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(await dialog.getByRole('button').count(), 1, 'only Close');
+      assert.equal(await page.locator('iframe').count(), 0);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+    }
+    assert.deepEqual(requests, [], manual ? 'manual block' : 'automatic placement');
+    assert.equal(await page.locator('button[name=add]').isVisible(), false, 'required customization still applies');
+  }
+});
+
+test('the cart tells a company buyer why customized items cannot be bought and removes them (B2B)', async (t) => {
+  const html = await renderTheme(t, null, false, { customer: companyCustomer });
+  const page = await browserFixture(t, [selectedFrameAssets()]);
+  // Added before logging in. Its price happens to match, or has expired: neither may hide the reason or offer Renew.
+  const customized = (validThroughDay: number) => ({
+    key: 'custom',
+    product_id: 111,
+    variant_id: 101,
+    quantity: 1,
+    original_price: 1745,
+    properties: { _insignia_line_v3: v3Line({ validThroughDay }) },
+  });
+  const plain = { key: 'plain', product_id: 9, variant_id: 9, quantity: 1, original_price: 500, properties: {} };
+  let items: Record<string, unknown>[] = [plain, customized(utcDay() + 2)];
+  const appRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/apps/insignia/')) appRequests.push(request.url());
+  });
+  await page.route('**/cart.js', (route) => route.fulfill({ json: { currency: 'USD', items, attributes: {} } }));
+  await page.route('**/cart/update.js', (route) => {
+    const { updates = {} } = route.request().postDataJSON() as { updates?: Record<string, number> };
+    items = items.filter((item) => updates[String(item.key)] !== 0);
+    return route.fulfill({ json: { currency: 'USD', items, attributes: {} } });
+  });
+  await page.route('**/cart', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Cart</title>' }),
+  );
+  await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), html);
+  const repair = page.locator('insignia-cart-repair');
+  const reason = repair.getByText('Not available for a company & its buyers; remove them.');
+  await reason.waitFor();
+  items = [plain, customized(utcDay() - 3)];
+  const reread = page.waitForResponse((response) => response.url().endsWith('/cart.js'));
+  await page.evaluate(() => window.dispatchEvent(new Event('insignia-cart-updated')));
+  await reread;
+  await reason.waitFor();
+  assert.equal(await repair.getByRole('button', { name: 'Renew prices' }).count(), 0);
+  await repair.getByRole('button', { name: 'Review customized items', exact: true }).click();
+  const ui = page.frameLocator('dialog[open] iframe');
+  await ui
+    .getByText("Customization isn't available when you buy for a company. We didn't change your cart.", { exact: true })
+    .waitFor();
+  await ui.getByRole('button', { name: 'Review removing all customized items', exact: true }).click();
+  await Promise.all([
+    page.waitForURL('**/cart'),
+    ui.getByRole('button', { name: 'Confirm cart update', exact: true }).click(),
+  ]);
+  assert.deepEqual(items, [plain], 'the ordinary line stays');
+  assert.deepEqual(appRequests, [], 'no configuration, session or signing');
+});
 
 test('the manual Customise block falls back to its translated label, escaped once (D2)', async (t) => {
   const html = await renderTheme(t, 'required', true, { buttonLabel: '' });

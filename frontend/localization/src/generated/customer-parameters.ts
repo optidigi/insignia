@@ -209,6 +209,7 @@ export const customerParameterContracts = {
   'customer:recovery.cartUnconfirmed': {},
   'customer:recovery.cartUndoneStock': {},
   'customer:recovery.colorItemsRemoved': { colorName: 'string' },
+  'customer:recovery.companyBuyer': {},
   'customer:recovery.confirmRemoval': {},
   'customer:recovery.countryRequired': {},
   'customer:recovery.dismissNotification': {},

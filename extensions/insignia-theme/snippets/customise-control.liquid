@@ -14,13 +14,20 @@
   if block.settings.button_label == blank
     assign trigger_label = 'insignia.customise' | t
   endif
+  # Only a yes/no for the storefront script; nothing about the customer or company goes into the page. A page from before
+  # the customer logged in lacks it; the Functions then still refuse the company's checkout (#1228).
+  assign company_buyer = false
+  if customer.b2b?
+    assign company_buyer = true
+  endif
   if required and localization.country.iso_code != blank
     assign unavailable_variant_ids = product.variants | where: 'available', false | map: 'id' | join: ','
     # product.available is false when no variant can be bought in this Market: tracked stock is gone, or the
     # Market cannot buy the product at all (untracked variants included). Customise is then a dead end, as the
     # theme's own sold-out button is (#793). Sold out is rendered here first; the element then asks whether the
     # app refuses this Market and, if so, drops it so Customise explains the refusal instead (5.1.2).
-    if product.available == false
+    # A company buyer gets the explanation instead: Customise can't help them, in stock or not.
+    if product.available == false and company_buyer == false
       assign sold_out_label = 'insignia.sold_out' | t
     endif
   endif
@@ -60,6 +67,7 @@
       {{ block.shopify_attributes }}
     {% endif %}
     {% if required %}known-required{% endif %}
+    {% if company_buyer %}company-buyer="true"{% endif %}
     proxy-base="{{ storefront_root }}apps/{{ block.settings.proxy_prefix | escape }}"
     cart-root="{{ storefront_root }}" country="{{ localization.country.iso_code }}" market-id="{{ localization.market.id }}"
     language="{{ request.locale.iso_code | escape }}" store-name="{{ shop.name | escape }}"

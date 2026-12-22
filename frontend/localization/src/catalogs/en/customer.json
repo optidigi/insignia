@@ -255,6 +255,7 @@
     "positionInvalid": "Your artwork position is no longer allowed. Edit your design to continue.",
     "productUnavailable": "This product can no longer be customized. We didn't change your cart.",
     "unsupportedMarket": "Customization isn't available for your country or currency. We didn't change your cart. Try another country or currency if this store offers one.",
+    "companyBuyer": "Customization isn't available when you buy for a company. We didn't change your cart.",
     "countryRequired": "Choose your country or region in the store, then open customization again.",
     "entitlementDenied": "This store can't accept customizations right now. We didn't change your cart.",
     "rateLimited": "Too many requests right now. Wait a moment, then try again.",
