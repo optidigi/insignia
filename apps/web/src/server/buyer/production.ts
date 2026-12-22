@@ -72,6 +72,8 @@ export type ProductionBuyerInputs = {
   /** Only the app key: expected Function queries come from the trusted release record. */
   expectedFunctions: { appKey: string };
   maxObservationAgeMs: number;
+  /** The active release profile's `signsBasePrices`. */
+  signsBasePrices: boolean;
   /** Current provider inventory eligibility, not a guessed boolean from product status or variant existence. */
   readVariantAvailability?(
     target: Scope & { productId: string; variantIds: readonly string[] },
@@ -312,6 +314,7 @@ export function createProductionBuyerServices(input: ProductionBuyerInputs) {
           storeConversions,
           artwork,
           signing: { keyId: selected.id, signer },
+          signsBasePrices: input.signsBasePrices,
           readiness,
           clock,
           fetchImpl,

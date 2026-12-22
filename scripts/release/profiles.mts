@@ -42,12 +42,25 @@ const targetModules = (transform: string, validation: string) => ({
   },
 });
 /** The Wasm the current source must reproduce with rust-toolchain.toml; `pnpm check:rust` (CI Functions suite) fails
- * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one only
- * changes a refusal text: a product that must be customized but was added plain gets its own, merged as 4d16bfb6
- * (#1241). Staging 17 is the first release that ships it. */
+ * when the rebuilt Wasm differs. Change it only with a reviewed new build. This one reads header flag 1: a set that signs
+ * each garment's own price also checks out in another country at equal prices (#1237, docs/architecture/CART-LINE-V3.md).
+ * No app version runs it yet: the first one that does adds its source commit to `functionBuilds`. */
 export const CURRENT_FUNCTION_BUILD = {
-  sourceCommit: '4d16bfb64c5e5d8bc631653049c20f490f73d739',
   /** Its extensions' `api_version`. */
+  apiVersion: '2026-10' as const,
+  transform: {
+    inputQuerySha256: '1b3ef4e7007d9e99f58b53fb1d5d3e1355815a5937fa907a7c069a53b312950a',
+    wasmSha256: 'c639b980515b410435f8db06937a0a8042475ab9180d31c6b2a5584cdad997e6',
+  },
+  validation: {
+    inputQuerySha256: '0d9db52b381ade3c5bfd6afb864e76b0c15b9bcc6c30d64ee196a49a29aa96f5',
+    wasmSha256: 'b9631052269dcdfd6bef971af24555f41842e1544cf762b2a586f4089172a27a',
+  },
+};
+/** Only changes a refusal text: a product that must be customized but was added plain gets its own, merged as 4d16bfb6
+ * (#1241). Staging 17 is the first release that ships it. */
+const REQUIRED_PRODUCT_TEXT_BUILD = {
+  sourceCommit: '4d16bfb64c5e5d8bc631653049c20f490f73d739',
   apiVersion: '2026-10' as const,
   transform: {
     inputQuerySha256: 'cabeeee0ec266246d60ee9ceca2a77e8354067785fa40061cbf4d434aec8fe8a',
@@ -98,7 +111,7 @@ const functionBuilds = [
   {
     app: SHOPIFY_APPS.staging,
     functions: {
-      ...CURRENT_FUNCTION_BUILD,
+      ...REQUIRED_PRODUCT_TEXT_BUILD,
       targetModules: targetModules('d29ee1fc-6f65-4b8d-922d-09e9da090590', 'df8841fb-9c17-4a6e-b05f-7f551809d4b3'),
     },
   },

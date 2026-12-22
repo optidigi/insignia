@@ -15,7 +15,12 @@ export function signLinesV3(
   records: readonly LineRecordV3[],
   privateKey: KeyObject,
 ): { envelopeCarrier: string; members: { lineIndex: number; carrier: string }[] } {
-  const header = { ...claims, count: records.length, rootHex: merkleRootV3(records).toString('hex') };
+  const header = {
+    ...claims,
+    flags: records[0]?.baseMinor === undefined ? 0 : 1,
+    count: records.length,
+    rootHex: merkleRootV3(records).toString('hex'),
+  };
   const prefix = Buffer.concat([encodeHeaderV3(header), sign(null, lineV3SignBytes(header), privateKey)]);
   return {
     envelopeCarrier: prefix.toString('base64url'),

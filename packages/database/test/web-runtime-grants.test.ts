@@ -120,6 +120,7 @@ async function ownedUsdQuote(owner: Pool, web: Pool) {
       catalog: async () => ({ variants: [{ id: '1', label: 'Fixture garment', available: true }], imageUrls: {} }),
       ports(authority) {
         const ports = createQuoteAuthorityPorts({
+          signsBasePrices: false,
           core,
           clock,
           appId: 'gid://shopify/App/7',

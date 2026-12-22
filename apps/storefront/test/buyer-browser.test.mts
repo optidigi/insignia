@@ -2829,11 +2829,12 @@ async function withContextRepair(
           ? {
               product_title: 'Team shirt',
               original_price: 1000,
-              // Signed for Germany (Market 42) and still valid.
+              // Signed for Germany with its base price, and still valid.
               properties: {
                 _insignia_line_v3: required(
                   lineCarriers([{ variantId: '222', unitMinor: '1000' }], {
                     validThroughDay: Math.floor(Date.now() / 86400000) + 2,
+                    signsBase: true,
                   }).carriers[0],
                 ),
               },
@@ -3003,32 +3004,24 @@ for (const again of ['Retry', 'closing and opening it again'])
     });
   });
 
-// The buyer may have changed country in another tab: only a page that still shows the store's country knows what checkout does.
-test('cart repair of a product without a live setup speaks of checkout only from a page of the current country', async () => {
-  await withContextRepair('no-live-setup', async ({ page, ui, trigger }) => {
+test('cart repair of a product without a live setup says what checkout does in the currency of the cart', async () => {
+  await withContextRepair('no-live-setup', async ({ page, ui, items, trigger }) => {
     const notNow = ui.getByText(/^This product can't be customized right now\./);
     const remove = ui.getByRole('button', { name: 'Review removing all customized items', exact: true });
     await notNow.waitFor(firstLoad);
-    for (const { shown, store, checkOut, removalLeads } of [
-      { shown: 'DE', store: 'DE', checkOut: true, removalLeads: false },
-      { shown: 'DE', store: 'NL', checkOut: false, removalLeads: false },
-      { shown: 'NL', store: 'DE', checkOut: false, removalLeads: false },
-      { shown: 'NL', store: 'NL', checkOut: false, removalLeads: true },
+    for (const { country, currency, accepted } of [
+      { country: 'DE', currency: 'EUR', accepted: true },
+      { country: 'NL', currency: 'EUR', accepted: true },
+      { country: 'US', currency: 'USD', accepted: false },
     ]) {
-      const name = `page ${shown}, store ${store}`;
       await ui.getByRole('button', { name: 'Close', exact: true }).click();
       await page.locator('dialog[open]').waitFor({ state: 'detached' });
-      await page.route('**/cart', (route) =>
-        route.fulfill({
-          contentType: 'text/html',
-          body: `<insignia-cart-repair country="${store}" market-id="42"></insignia-cart-repair>`,
-        }),
-      );
-      await page.locator('insignia-buyer').evaluate((buyer, country) => buyer.setAttribute('country', country), shown);
+      await page.route('**/cart.js', (route) => route.fulfill({ json: { items: items(), attributes: {}, currency } }));
+      await page.locator('insignia-buyer').evaluate((buyer, value) => buyer.setAttribute('country', value), country);
       await trigger.click();
       await notNow.waitFor();
-      assert.equal((await notNow.innerText()).includes('You can still check out'), checkOut, name);
-      assert.equal((await remove.getAttribute('class')) === 'primary-button', removalLeads, name);
+      assert.equal((await notNow.innerText()).includes('You can still check out'), accepted, country);
+      assert.equal((await remove.getAttribute('class')) === 'primary-button', !accepted, country);
     }
   });
 });

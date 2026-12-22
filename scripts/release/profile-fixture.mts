@@ -8,12 +8,12 @@ export const PRODUCTION = required(RUNTIME_RELEASE_PROFILES.find(({ app }) => ap
 export const STAGING = required(RUNTIME_RELEASE_PROFILES.find(({ app }) => app === SHOPIFY_APPS.staging));
 /** The Function build the running production release names. */
 export const PRODUCTION_FUNCTIONS = releaseProfile(PRODUCTION.name).functions;
-// The running build predates the company question; drop this replacement once production runs the build that asks it.
+// The running build predates the company question and the garment price; drop a replacement once production runs a build
+// that asks for it.
 const query = (path: string) =>
-  readFileSync(new URL(`../../extensions/${path}.graphql`, import.meta.url), 'utf8').replace(
-    '    buyerIdentity { purchasingCompany { __typename } }\n',
-    '',
-  );
+  readFileSync(new URL(`../../extensions/${path}.graphql`, import.meta.url), 'utf8')
+    .replace('    buyerIdentity { purchasingCompany { __typename } }\n', '')
+    .replace('amountPerQuantity { amount currencyCode }', 'amountPerQuantity { currencyCode }');
 /** The input queries that build was released with: the source, until a build changes them. */
 export const PRODUCTION_QUERIES = {
   transform: query('insignia-cart-transform/src/cart_transform_run'),

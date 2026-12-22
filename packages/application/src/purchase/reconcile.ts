@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import {
+  BASE_PRICE_FLAG_V3,
   checkCompleteSet,
   decodeEnvelope,
   decodeLineCarrierV3,
@@ -165,6 +166,8 @@ async function bind(
   };
 }
 type SignedContext = {
+  /** v3 only. */
+  flags?: number;
   quoteHex: string;
   setHex: string;
   generationHex: string;
@@ -223,14 +226,14 @@ function verifyHistory(
   )
     fail('AUTHORIZATION_HISTORY_MISMATCH');
   if (order.contextVerified && (order.country === null || order.marketId === null)) fail('CONTEXT_UNVERIFIED');
+  if (order.currency !== header.currency) fail('ORDER_CONTEXT_MISMATCH');
+  // A set with signed base prices also checks out in another country or Market: its currency and unit prices decide.
   if (
     order.contextVerified &&
-    (order.currency !== header.currency ||
-      order.country !== header.country ||
-      numericId(order.marketId, 'Market') !== header.marketId)
+    header.flags !== BASE_PRICE_FLAG_V3 &&
+    (order.country !== header.country || numericId(order.marketId, 'Market') !== header.marketId)
   )
     fail('ORDER_CONTEXT_MISMATCH');
-  if (order.currency !== header.currency) fail('ORDER_CONTEXT_MISMATCH');
   if (
     offer.publicKey.length !== 32 ||
     createHash('sha256').update(offer.publicKey).digest('hex') !== authorization.publicKeyFingerprint

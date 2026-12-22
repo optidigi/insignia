@@ -249,6 +249,7 @@ async function buy(country: string, currency: string, own: string, others: strin
     clock: () => now,
     fetchImpl,
     maxObservationAgeMs: 30_000,
+    signsBasePrices: false,
   }).config(new Request(`https://app.invalid/v1/config?${new URLSearchParams({ ...query, signature })}`));
   const configReads = reads.splice(0);
 
@@ -277,6 +278,7 @@ async function buy(country: string, currency: string, own: string, others: strin
         })),
     },
     signing: { keyId: 7, signer },
+    signsBasePrices: true,
     readiness: { assertReady: async () => {} },
   });
   const { quote, authorization } = await acceptQuote(
@@ -328,7 +330,7 @@ async function buy(country: string, currency: string, own: string, others: strin
   assert.deepEqual([header.currency, header.country], [currency, country]);
 
   // 3. The Function that sets the price and the one that guards checkout, as Shopify runs them.
-  const checkout = async (runner: string, paid: string) => {
+  const checkout = async (runner: string, garment: string, paid: string, buyerCountry = country) => {
     const scratch = await mkdtemp(join(tmpdir(), 'insignia-converted-'));
     try {
       return TARGETS.map((target) => {
@@ -337,7 +339,7 @@ async function buy(country: string, currency: string, own: string, others: strin
         const generation = authority.authorizationGeneration.replaceAll('-', '');
         input.shop.publicConfig.value = buildPublicConfig({ scope: authority, keys: [key] }).value;
         input.shop.localTime.date = quote.acceptedDate;
-        input.localization.country.isoCode = country;
+        input.localization.country.isoCode = buyerCountry;
         input.localization.market.id = 'gid://shopify/Market/42';
         input.cart.lines = [
           {
@@ -345,7 +347,7 @@ async function buy(country: string, currency: string, own: string, others: strin
             quantity: 3,
             line: { value: required(carriers[0]) },
             cost: {
-              amountPerQuantity: { currencyCode: currency },
+              amountPerQuantity: { currencyCode: currency, ...(target === 'transform' && { amount: garment }) },
               subtotalAmount: { currencyCode: currency, ...(target === 'validation' && { amount: paid }) },
             },
             merchandise: {
@@ -368,11 +370,13 @@ async function buy(country: string, currency: string, own: string, others: strin
   return { shown, quote, records, configReads, quoteReads: reads, checkout };
 }
 
-for (const { name, sale, base, surcharges, fx, unitPrice, subtotal, tampered, storeRead } of [
+for (const { name, sale, base, garment, otherGarment, surcharges, fx, unitPrice, subtotal, tampered, storeRead } of [
   {
     name: 'EUR store, shopper in pounds',
     sale: ['GB', 'GBP', 'gbp'] as const,
     base: '10548',
+    garment: '105.48', // As Shopify writes it on the cart line.
+    otherGarment: '105.49',
     surcharges: { front: '427', back: '299' }, // 4.2722… and 2.9905…
     fx: { rateDecimal: '0.837687', feeDecimal: '1.02', source: 'PRODUCT' },
     unitPrice: '112.74',
@@ -384,6 +388,8 @@ for (const { name, sale, base, surcharges, fx, unitPrice, subtotal, tampered, st
     name: 'EUR store, shopper in yen',
     sale: ['JP', 'JPY', 'jpy'] as const,
     base: '21796',
+    garment: '21796.0',
+    otherGarment: '21797.0',
     surcharges: { front: '883', back: '618' }, // 882.7794 and 617.94558
     fx: { rateDecimal: '173.094', feeDecimal: '1.02', source: 'PRODUCT' },
     unitPrice: '23297',
@@ -395,6 +401,8 @@ for (const { name, sale, base, surcharges, fx, unitPrice, subtotal, tampered, st
     name: 'EUR store, shopper in yen, product with a fixed yen price',
     sale: ['JP', 'JPY', 'fixed price in jpy', ['fixed price in jpy', 'zero price jpy', 'jpy']] as const,
     base: '7777',
+    garment: '7777.0',
+    otherGarment: '7778.0',
     surcharges: { front: '883', back: '618' },
     fx: { rateDecimal: '173.094', feeDecimal: '1.02', source: 'STORE' },
     unitPrice: '9278',
@@ -421,7 +429,7 @@ for (const { name, sale, base, surcharges, fx, unitPrice, subtotal, tampered, st
     });
     // The amounts on the page, added up, are the signed price: nothing is rounded a second time.
     const total = Object.values(surcharges).reduce((sum, minor) => sum + BigInt(minor), BigInt(base));
-    assert.deepEqual(records, [{ index: 0, variantId: '222', unitMinor: total.toString() }]);
+    assert.deepEqual(records, [{ index: 0, variantId: '222', unitMinor: total.toString(), baseMinor: base }]);
     for (const reads of [configReads, quoteReads]) {
       assert.equal(reads.filter((read) => read === 'InsigniaVariantContext').length, 1);
       assert.equal(reads.filter((read) => read === 'InsigniaStoreConversions').length, storeRead);
@@ -430,12 +438,17 @@ for (const { name, sale, base, surcharges, fx, unitPrice, subtotal, tampered, st
     // CI's functions suite builds both Functions and sets the runner; elsewhere the signed line is the last step.
     const runner = process.env.INSIGNIA_FUNCTION_RUNNER;
     if (!runner) return;
-    const [transformed, validated] = await checkout(runner, subtotal);
+    const [transformed, validated] = await checkout(runner, garment, subtotal);
     const [operation, ...more] = required(transformed);
     assert.equal(more.length, 0);
     const [item] = record(record(operation).lineExpand).expandedCartItems as unknown[];
     assert.deepEqual(record(record(record(item).price).adjustment).fixedPricePerUnit, { amount: unitPrice });
     assert.deepEqual(validated, [], 'checkout stays open at the signed price');
-    const [, refused] = await checkout(runner, tampered);
+    const [, refused] = await checkout(runner, garment, tampered);
     assert.equal(required(refused).length, 1, 'any other price closes checkout');
+    // In another country with the same currency the signed price holds only while the garment costs the same there.
+    assert.deepEqual(await checkout(runner, garment, subtotal, 'CH'), [transformed, []]);
+    const [unpriced, closed] = await checkout(runner, otherGarment, tampered, 'CH');
+    assert.deepEqual(unpriced, [], 'another garment price gets no signed price');
+    assert.equal(required(closed).length, 1);
   });

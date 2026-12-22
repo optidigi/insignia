@@ -10,7 +10,7 @@ import type { AdminCredentialSource } from '../contextual-pricing.js';
 
 /** base64url(set UUID || index) of a v3 line carrier (layout: docs/architecture/CART-LINE-V3.md), or null. */
 function lineRefOf(carrier: string): string | null {
-  if (!/^[A-Za-z0-9_-]{259,472}$/.test(carrier)) return null;
+  if (!/^[A-Za-z0-9_-]{259,483}$/.test(carrier)) return null;
   const raw = Buffer.from(carrier, 'base64url');
   if (raw.toString('base64url') !== carrier || raw.length < 194 || raw.toString('ascii', 0, 4) !== 'ISG3') return null;
   return Buffer.concat([raw.subarray(44, 60), raw.subarray(177, 178)]).toString('base64url');

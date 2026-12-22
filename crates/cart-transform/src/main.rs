@@ -1,6 +1,7 @@
 use cart_authorization::{
-    format_decimal_minor, parse_gid_suffix, parse_public_config, parse_shop_local_day, ref_v3,
-    verify_lines_v3, CartLineV3, ExpectedContext, MAX_LINE_V3_CHARS,
+    format_decimal_minor, parse_decimal_minor, parse_gid_suffix, parse_public_config,
+    parse_shop_local_day, ref_v3, verify_lines_v3, CartLineV3, ExpectedContext, Stage,
+    MAX_LINE_V3_CHARS,
 };
 use shopify_function::prelude::*;
 use shopify_function::Result;
@@ -11,7 +12,9 @@ use cart_authorization::capacity;
 
 #[typegen("schema.graphql")]
 mod schema {
-    #[query("src/cart_transform_run.graphql")]
+    #[query("src/cart_transform_run.graphql", custom_scalar_overrides = {
+        "CartTransformRunInput.cart.lines.cost.amountPerQuantity.amount" => ::std::string::String,
+    })]
     pub mod run {}
 }
 
@@ -114,6 +117,8 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
     let Ok(today) = parse_shop_local_day(input.shop().local_time().date()) else {
         return Ok(empty());
     };
+    // Only a set without base prices (flags = 0) is bound to its Market. `localization.market` is deprecated: stop
+    // querying it when no such set can be in a cart any more.
     let Ok(market) = parse_gid_suffix(input.localization().market().id(), "Market") else {
         return Ok(empty());
     };
@@ -126,7 +131,7 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
     let mut lines = Vec::with_capacity(signed_capacity);
     let mut line_ids = Vec::with_capacity(signed_capacity);
     let mut variant_ids = Vec::with_capacity(signed_capacity);
-    let mut currency: Option<[u8; 3]> = None;
+    let mut currency: Option<([u8; 3], u8)> = None;
     for line in input.cart().lines() {
         // A leftover v2 line is no longer a valid authorization; never price around it.
         if line.legacy().is_some() {
@@ -177,32 +182,30 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         if lines.len() >= usize::from(config.max_buckets) {
             return Ok(empty());
         }
-        let code = line
-            .cost()
-            .amount_per_quantity()
-            .currency_code()
-            .to_string();
+        let garment = line.cost().amount_per_quantity();
+        let code = garment.currency_code().to_string();
         let Ok(code) = <[u8; 3]>::try_from(code.as_bytes()) else {
             return Ok(empty());
         };
-        if currency.is_some_and(|c| c != code) {
+        if currency.is_some_and(|(c, _)| c != code) {
             return Ok(empty());
         }
-        currency = Some(code);
+        let Some(exponent) = cart_authorization::currency_exponent(code) else {
+            return Ok(empty());
+        };
+        currency = Some((code, exponent));
         lines.push(CartLineV3 {
             carrier,
             variant: variant_num,
             quantity,
-            observed_unit_minor: None,
+            // Compared only in another country: a price that is no exact amount must not refuse the signed one.
+            observed_unit_minor: parse_decimal_minor(garment.amount(), exponent).ok(),
             selling_plan: line.selling_plan_allocation().is_some(),
         });
         line_ids.push(line.id());
         variant_ids.push(variant.id());
     }
-    let Some(currency) = currency else {
-        return Ok(empty());
-    };
-    let Some(exponent) = cart_authorization::currency_exponent(currency) else {
+    let Some((currency, exponent)) = currency else {
         return Ok(empty());
     };
     let expected = ExpectedContext {
@@ -217,7 +220,7 @@ fn cart_transform_run(input: schema::run::CartTransformRunInput) -> Result<Outpu
         allow_no_market: config.allow_no_market,
         keys: &config.keys,
     };
-    let Ok(verified) = verify_lines_v3(&lines, &expected, false) else {
+    let Ok(verified) = verify_lines_v3(&lines, &expected, Stage::Transform) else {
         return Ok(empty());
     };
     let mut operations = Vec::with_capacity(verified.claims.len());
@@ -499,7 +502,7 @@ mod tests {
         forged["cart"]["lines"][1]["line"]["value"] = String::from_utf8(bytes).unwrap().into();
         assert_eq!(count(forged), 0);
         let mut oversized = fixture();
-        oversized["cart"]["lines"][1]["line"]["value"] = "A".repeat(473).into();
+        oversized["cart"]["lines"][1]["line"]["value"] = "A".repeat(MAX_LINE_V3_CHARS + 1).into();
         assert_eq!(count(oversized), 0);
         let mut plan = fixture();
         plan["cart"]["lines"][1]["sellingPlanAllocation"] =
@@ -535,6 +538,7 @@ mod tests {
             ("10-signed-190-ordinary", 10),
             ("32-signed-168-ordinary", 32),
             ("33-signed-0-ordinary", 0),
+            ("32-signed-168-managed", 32),
         ] {
             let output = run(named(name));
             let bytes = serde_json::to_vec(&output).unwrap();
@@ -614,6 +618,57 @@ mod tests {
         let mut over = input;
         over["cart"]["lines"][0]["quantity"] = 5001.into();
         assert_eq!(count(over), 0);
+    }
+
+    /// A set with base prices serves another country when every garment costs its signed base there.
+    #[test]
+    fn another_country_gets_the_signed_price_only_at_equal_garment_prices() {
+        let input = named("other-country");
+        assert_ne!(input["localization"]["country"]["isoCode"], "DE");
+        assert_eq!(amounts(&run(input.clone())), ["30.33", "30.34"]);
+        let garment = |line: usize, amount: Value| {
+            let mut x = input.clone();
+            x["cart"]["lines"][line]["cost"]["amountPerQuantity"]["amount"] = amount;
+            x
+        };
+        for equal in ["25", "25.0", "25.00"] {
+            assert_eq!(count(garment(1, equal.into())), 2, "{equal}");
+        }
+        // One other price refuses the whole cart, also when it equals the signed unit price of that line.
+        for other in [
+            "25.01", "24.99", "0", "30.34", "2500", "25.001", "-25", "x", "",
+        ] {
+            assert_eq!(count(garment(1, other.into())), 0, "{other}");
+        }
+        // In the signed country the merchant may change the garment price: the accepted price stays.
+        let mut home = garment(1, "26.00".into());
+        home["localization"]["country"]["isoCode"] = "DE".into();
+        assert_eq!(count(home), 2);
+        let mut currency = input.clone();
+        for line in currency["cart"]["lines"].as_array_mut().unwrap() {
+            line["cost"]["amountPerQuantity"]["currencyCode"] = "USD".into();
+        }
+        assert_eq!(count(currency), 0);
+        // Two sets never mix, whichever comes first.
+        let plain = fixture();
+        for (cart, other) in [(&input, &plain), (&plain, &input)] {
+            let mut mixed = cart.clone();
+            mixed["cart"]["lines"][1]["line"]["value"] = carrier(other, 1).into();
+            assert_eq!(count(mixed), 0);
+        }
+    }
+
+    #[test]
+    fn a_set_without_base_prices_stays_in_its_country_at_any_garment_price() {
+        for amount in ["10.00", "30.33"] {
+            let mut input = fixture();
+            for line in input["cart"]["lines"].as_array_mut().unwrap() {
+                line["cost"]["amountPerQuantity"]["amount"] = amount.into();
+            }
+            assert_eq!(count(input.clone()), 2, "{amount}");
+            input["localization"]["country"]["isoCode"] = "FR".into();
+            assert_eq!(count(input), 0, "{amount}");
+        }
     }
 
     #[test]

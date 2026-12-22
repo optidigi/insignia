@@ -143,8 +143,12 @@ describe('independent Shopify order reconciliation', () => {
     }
   });
 
-  it('carries a v3 parent line carrier forward only to the child whose reference names it', async () => {
-    const raw = Buffer.alloc(194);
+  it.each([
+    ['shortest', 194],
+    ['longest without base prices', 354],
+    ['longest with base prices', 362],
+  ])('carries the %s v3 parent line carrier forward only to the child whose reference names it', async (_, bytes) => {
+    const raw = Buffer.alloc(bytes);
     raw.write('ISG3', 0, 'ascii');
     raw.fill(0x33, 44, 60);
     raw[177] = 4;

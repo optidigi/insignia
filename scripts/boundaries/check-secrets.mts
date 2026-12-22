@@ -120,8 +120,9 @@ scanFixture('scripts/functions/generate-fixtures.mts');
 scanFixture('scripts/functions/replay.mts');
 scanFixture('scripts/functions/vector.test.mts');
 const fixtureGenerator = readFileSync(resolve(root, 'scripts/functions/generate-fixtures.mts'), 'utf8');
-assert.match(fixtureGenerator, /Buffer\.alloc\(32,\s*1\)/);
-assert.match(fixtureGenerator, /Never use this synthetic seed for runtime keys/);
+assert.match(fixtureGenerator, /Buffer\.alloc\(32,\s*seed\)/);
+assert.match(fixtureGenerator, /const key = syntheticKey\(1\);/);
+assert.match(fixtureGenerator, /Never use these synthetic seeds for runtime keys/);
 console.log(
   `Secret/fixture provenance check passed: ${checked.length} production source files, ${fixtureFiles.length} separately scanned test/fixture files, ${browserArtifacts} browser artifacts, 2 explicitly synthetic seeds.`,
 );

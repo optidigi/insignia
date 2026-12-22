@@ -199,6 +199,7 @@ export async function fixture(
   function ports(scope: ArtworkScope): QuoteAuthorityPorts {
     const value = createQuoteAuthorityPorts({
       core,
+      signsBasePrices: false,
       appId: 'synthetic',
       entitlementPolicy: { policyVersion: 'synthetic-unused', maxAgeMs: 60000, plans: [] },
       readSubscription: async () => {
