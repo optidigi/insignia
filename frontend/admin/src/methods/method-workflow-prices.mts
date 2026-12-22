@@ -49,16 +49,16 @@ const TWO_MEANINGS = '?';
 export function typedPriceText(typed: string, currency: string, formatLocale: string): string {
   const separator = exponentOf(currency) === 3 ? /^[0-9]+([.,])[0-9]{3}$/.exec(typed.trim())?.[1] : undefined;
   if (!separator) return canonicalPriceText(typed, currency);
-  return separator === decimalSeparator(formatLocale, currency)
-    ? canonicalPriceText(typed.replace(separator, '.'), currency)
-    : `${TWO_MEANINGS}${typed.trim()}`;
+  if (separator !== decimalSeparator(formatLocale, currency)) return `${TWO_MEANINGS}${typed.trim()}`;
+  const text = typed.replace(separator, '.');
+  return parsePrice(text, currency).kind === 'valid' ? canonicalPriceText(text, currency) : typed;
 }
 
 export type PriceProblem =
   | { kind: 'range' | 'whole-range'; formattedMaximum: string }
   | { kind: 'two-meanings'; enteredPrice: string; formattedWhole: string; formattedDecimal: string };
 
-/** Why the stored text is no price; null when it is one. Every amount named here can be typed as it is written. */
+/** Why the stored text is no price; null when it is one. The amounts are written as the field takes them. */
 export function priceProblem(value: string, currency: string, formatLocale: string): PriceProblem | null {
   if (parsePrice(value, currency).kind === 'valid') return null;
   if (value.startsWith(TWO_MEANINGS)) {
