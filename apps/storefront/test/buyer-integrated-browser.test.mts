@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { chromium } from 'playwright';
 import type { Connect } from 'vite';
 import { handleBuyerRequest } from '../../web/src/server/buyer/http.ts';
@@ -8,6 +8,7 @@ import {
   type AjaxItem,
   ajaxBody,
   createStorefrontTestServer as createServer,
+  previewPhoto,
   record,
   required,
   selectedFrameAssets,
@@ -15,19 +16,40 @@ import {
   text,
 } from './support.mts';
 
-// Actual browser -> HTTP -> real HMAC/quote/signing/PG -> HTTP Ajax adapter.
-// Shopify signed routing, catalog, entitlement/readiness and cart provider are synthetic boundaries.
-test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and PostgreSQL while ordinary cart stays exact', {
-  skip: !process.env.DATABASE_URL,
-}, async (t) => {
+const CURRENCIES: Record<string, string> = { NL: 'EUR', GB: 'GBP', JP: 'JPY' };
+/** What Shopify charges for the garment alone, in hundredths. */
+const GARMENT: Record<string, number> = { NL: 2000, GB: 1709, JP: 353100 };
+
+/**
+ * Actual browser -> HTTP -> real HMAC/quote/signing/PG -> HTTP Ajax adapter. Shopify's signed routing, catalog,
+ * entitlement/readiness and cart provider are synthetic boundaries. The cart is in the currency of `state.country`, and
+ * a customized line keeps its signed price only in the country it was signed for, as Transform and checkout decide.
+ */
+async function openStore(t: TestContext) {
   const f = await fixture(t, { representativePricing: true, selectedBrowser: true });
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
-  let items: AjaxItem[] = [
-    { key: 'ordinary', variant_id: 999, product_id: 888, quantity: 2, properties: { gift: true } },
-  ];
-  const attributes: Record<string, string> = {};
-  let adds = 0;
-  let confirmed = false;
+  const state = {
+    country: 'NL',
+    items: [
+      { key: 'ordinary', variant_id: 999, product_id: 888, quantity: 2, properties: { gift: true } },
+    ] as AjaxItem[],
+    attributes: {} as Record<string, string>,
+    adds: 0,
+    confirmed: false,
+    /** The Market of every configuration read. */
+    markets: [] as (string | null)[],
+  };
+  const cart = () => ({
+    items: state.items.map((item) => {
+      const line = item.properties._insignia_line_v3;
+      if (typeof line !== 'string') return { ...item, original_price: 500 };
+      const bytes = Buffer.from(line, 'base64url');
+      const hundredths = Number(bytes.readBigUInt64BE(186)) * (bytes[65] === 0 ? 100 : 1);
+      const signedHere = bytes.toString('latin1', 66, 68) === state.country;
+      return { ...item, original_price: signedHere ? hundredths : GARMENT[state.country] };
+    }),
+    attributes: state.attributes,
+    currency: CURRENCIES[state.country],
+  });
   const boundary: Connect.NextHandleFunction = (req, res, next) => {
     void (async () => {
       const url = new URL(req.url ?? '/', 'http://local.test');
@@ -38,6 +60,7 @@ test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and
         return;
       }
       if (url.pathname.startsWith(prefix)) {
+        if (url.pathname.endsWith('/config')) state.markets.push(url.searchParams.get('marketId'));
         // This local adapter substitutes the Shopify-signed routing boundary, not buyer-supplied tenant authority.
         url.searchParams.set('shop', f.shopDomain);
         const init: RequestInit & { duplex?: 'half' } = {
@@ -47,7 +70,7 @@ test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and
         };
         const request = new Request(url, init);
         const response = await handleBuyerRequest(request, f.services, url.pathname.slice(prefix.length));
-        if (url.pathname.endsWith('/confirm') && response.status === 200) confirmed = true;
+        if (url.pathname.endsWith('/confirm') && response.status === 200) state.confirmed = true;
         res.statusCode = response.status;
         for (const [key, value] of response.headers) res.setHeader(key, value);
         res.end(Buffer.from(await response.arrayBuffer()));
@@ -55,24 +78,24 @@ test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and
       }
       if (url.pathname === '/cart.js') {
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ items, attributes, currency: 'EUR' }));
+        res.end(JSON.stringify(cart()));
         return;
       }
       if (url.pathname === '/cart/update.js') {
         const body = ajaxBody(await new Response(webBody(req)).json());
-        if (body.updates) items = items.filter((item) => body.updates?.[item.key] !== 0);
-        Object.assign(attributes, body.attributes ?? {});
+        if (body.updates) state.items = state.items.filter((item) => body.updates?.[item.key] !== 0);
+        Object.assign(state.attributes, body.attributes ?? {});
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ items, attributes, currency: 'EUR' }));
+        res.end(JSON.stringify(cart()));
         return;
       }
       if (url.pathname === '/cart/add.js') {
-        adds++;
+        state.adds++;
         const body = ajaxBody(await new Response(webBody(req)).json());
-        items = [
-          ...items,
+        state.items = [
+          ...state.items,
           ...required(body.items).map((item, index) => ({
-            key: `custom-${index}`,
+            key: `custom-${state.adds}-${index}`,
             variant_id: item.id,
             product_id: f.productId,
             quantity: item.quantity,
@@ -80,7 +103,7 @@ test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and
           })),
         ];
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ items }));
+        res.end(JSON.stringify({ items: state.items }));
         return;
       }
       next();
@@ -102,31 +125,37 @@ test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and
     ],
     server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null },
   });
-  try {
-    await server.listen();
-    browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage();
-    await page.clock.install({ time: new Date('2026-10-12T12:00:00Z') });
-    await page.route('https://synthetic.invalid/product.png', (route) =>
-      route.fulfill({
-        contentType: 'image/png',
-        body: Buffer.from(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lL0AAAAASUVORK5CYII=',
-          'base64',
-        ),
-      }),
-    );
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  t.after(async () => {
+    await browser?.close();
+    await server.close();
+  });
+  await server.listen();
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage();
+  await page.clock.install({ time: new Date('2026-10-12T12:00:00Z') });
+  await page.route('https://synthetic.invalid/product.png', (route) => route.fulfill(previewPhoto));
+  const frame = page.frameLocator('iframe');
+  /** Opens a page of the shop as a visitor in `country`, with one Insignia element of the theme on it. */
+  async function visit(element: 'insignia-buyer' | 'insignia-cart-repair', country: string) {
+    state.country = country;
     await page.goto(`http://127.0.0.1:${serverPort(server.httpServer)}`);
-    await page.evaluate((productId) => {
-      const host = document.createElement('insignia-buyer');
-      host.setAttribute('product-id', productId);
-      host.setAttribute('country', 'NL');
-      host.setAttribute('market-id', '42');
-      document.body.append(host);
-    }, f.productId);
-    const host = page.locator('insignia-buyer');
-    await host.getByRole('button', { name: 'Customize this product' }).click();
-    const frame = page.frameLocator('iframe');
+    await page.evaluate(
+      ({ element, productId, country }) => {
+        const host = document.createElement(element);
+        host.setAttribute('country', country);
+        host.setAttribute('market-id', '42');
+        if (element === 'insignia-buyer') host.setAttribute('product-id', productId);
+        else host.setAttribute('review-label', 'Review customized items');
+        document.body.append(host);
+      },
+      { element, productId: f.productId, country },
+    );
+  }
+  /** A new design up to its review. */
+  async function design(country: string) {
+    await visit('insignia-buyer', country);
+    await page.getByRole('button', { name: 'Customize this product' }).click();
     await frame.getByRole('button', { name: 'Add artwork', exact: true }).first().click();
     await frame.locator('.artwork-choice').first().click();
     await frame.getByRole('button', { name: 'Provide artwork later', exact: true }).click();
@@ -134,15 +163,45 @@ test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and
     await frame.locator('input[inputmode=numeric]:enabled').first().fill('3');
     const proposed = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/quote-proposals'));
     await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
-    const proposalResponse = await proposed;
-    assert.equal(proposalResponse.status(), 200, await proposalResponse.text());
-    await frame.getByText('€90.00', { exact: true }).filter({ visible: true }).first().waitFor();
-    if (process.env.M7_DEMO_SCREENSHOT) await page.screenshot({ path: process.env.M7_DEMO_SCREENSHOT, fullPage: true });
+    return proposed;
+  }
+  const total = (text: string) =>
+    frame.getByText(text, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 10_000 });
+  async function add() {
     await frame.getByRole('button', { name: 'Add to cart', exact: true }).click();
     await page.waitForURL('**/cart');
     await page.getByRole('heading', { name: 'Native cart', exact: true }).waitFor();
-    assert.equal(adds, 1);
-    assert.equal(confirmed, true);
+  }
+  /** The customized lines as signed: currency, country, unit price and quantity. */
+  const signed = () =>
+    state.items
+      .filter((item) => item.properties._insignia_line_v3)
+      .map((item) => {
+        const bytes = Buffer.from(text(item.properties._insignia_line_v3), 'base64url');
+        return [
+          bytes.toString('latin1', 62, 65),
+          bytes.toString('latin1', 66, 68),
+          bytes.readBigUInt64BE(186).toString(),
+          item.quantity,
+        ];
+      });
+  return { f, state, page, frame, visit, design, total, add, signed };
+}
+const needsDatabase = { skip: !process.env.DATABASE_URL };
+
+test(
+  'buyer purchases the EUR90 Lean quote through actual HTTP, real signing and PostgreSQL while ordinary cart stays exact',
+  needsDatabase,
+  async (t) => {
+    const { f, state, page, design, total, add } = await openStore(t);
+    const proposalResponse = await design('NL');
+    assert.equal(proposalResponse.status(), 200, await proposalResponse.text());
+    await total('€90.00');
+    if (process.env.M7_DEMO_SCREENSHOT) await page.screenshot({ path: process.env.M7_DEMO_SCREENSHOT, fullPage: true });
+    await add();
+    const { items } = state;
+    assert.equal(state.adds, 1);
+    assert.equal(state.confirmed, true);
     assert.deepEqual(items[0], {
       key: 'ordinary',
       variant_id: 999,
@@ -159,7 +218,7 @@ test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and
     // Each customized line carries its own v3 authorization; no v2 carrier or cart attribute is written.
     assert.deepEqual(Object.keys(required(items[1]).properties), ['_insignia_line_v3']);
     assert.ok(text(required(items[1]).properties._insignia_line_v3).length >= 259);
-    assert.deepEqual(attributes, {});
+    assert.deepEqual(state.attributes, {});
     assert.equal(f.signings(), 1);
     const accepted = (await f.pool.query('SELECT quote_value FROM accepted_quotes WHERE shop_id=$1', [f.shopId])).rows;
     assert.equal(accepted.length, 1);
@@ -171,11 +230,69 @@ test('buyer purchases the EUR90 Lean quote through actual HTTP, real signing and
     assert.equal(firstGroup.setupMinor, '0');
     assert.equal(firstGroup.customizationUnitMinor, '1000');
     assert.equal(firstGroup.baseTotalMinor, '6000');
-  } finally {
-    await browser?.close();
-    await server.close();
-  }
-});
+  },
+);
+
+// 20.00 and 10.00 euros at Shopify's recorded rates: £17.09 + £8.54 and ¥3,531 + ¥1,766.
+for (const { country, currency, unit, total: price } of [
+  { country: 'GB', currency: 'GBP', unit: '2563', total: '£76.89' },
+  { country: 'JP', currency: 'JPY', unit: '5297', total: '¥15,891' },
+]) {
+  test(`a shopper who pays in ${currency} reviews the price and adds the design`, needsDatabase, async (t) => {
+    const store = await openStore(t);
+    await store.design(country);
+    await store.total(price);
+    await store.add();
+    assert.deepEqual(store.signed(), [[currency, country, unit, 3]]);
+  });
+
+  test(`a cart customized in euros can be updated after a switch to ${currency}`, needsDatabase, async (t) => {
+    const store = await openStore(t);
+    const { page, frame } = store;
+    await store.design('NL');
+    await store.total('€90.00');
+    await store.add();
+    await store.visit('insignia-cart-repair', country);
+    await page.getByText('Prices changed because your country or currency changed.').waitFor();
+    await page.getByRole('button', { name: 'Review customized items' }).click();
+    await frame.locator('.app').waitFor({ timeout: 10_000 });
+    await frame.getByRole('button', { name: 'Choose quantities', exact: true }).click();
+    await frame.getByRole('button', { name: 'Review', exact: true }).last().click();
+    await store.total(price);
+    await frame.getByRole('button', { name: 'Update cart', exact: true }).click();
+    await page.waitForURL('**/cart');
+    assert.deepEqual(store.signed(), [[currency, country, unit, 3]]);
+    assert.equal(store.state.items.length, 2, 'the ordinary line stays');
+    assert.deepEqual([...new Set(store.state.markets)], ['42'], 'every read names the Market');
+  });
+
+  for (const removal of ['Review removing this customization', 'Review removing all customized items'])
+    test(`after a switch to ${currency} the repair view removes: ${removal}`, needsDatabase, async (t) => {
+      const store = await openStore(t);
+      const { page, frame } = store;
+      await store.design('NL');
+      await store.total('€90.00');
+      await store.add();
+      // After the notice and the opening, the product answers without prices (as for a price rule the Designer cannot
+      // show), so only the repair view can open.
+      let reads = 0;
+      await page.route('**/v1/config?**', async (route) => {
+        if (++reads <= 2) return route.continue();
+        const response = await route.fetch();
+        const { shopCurrency, decorationPrices, ...priceless } = await response.json();
+        await route.fulfill({ response, json: { ...priceless, ready: false } });
+      });
+      await store.visit('insignia-cart-repair', country);
+      await page.getByRole('button', { name: 'Review customized items' }).click();
+      await frame.getByRole('button', { name: removal, exact: true }).click();
+      await frame.getByRole('button', { name: 'Confirm cart update', exact: true }).click();
+      await page.waitForURL('**/cart');
+      assert.deepEqual(
+        store.state.items.map((item) => item.key),
+        ['ordinary'],
+      );
+    });
+}
 
 function nodeHeaders(values: import('node:http').IncomingHttpHeaders): Headers {
   const headers = new Headers();

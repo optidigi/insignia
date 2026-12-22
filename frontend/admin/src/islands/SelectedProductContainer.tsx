@@ -662,7 +662,6 @@ function SelectedProductContainer({
   }
   const askTakeOff =
     canEdit.current && view?.config?.publication.activeRevisionId ? () => setTakeOff('asking') : undefined;
-  const closeTakeOff = () => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous));
   const publicationBlocked =
     takeOff === 'sending' ||
     // A new store's wait (spec §6.2): a publish now is refused, so Publish waits with the notice above.
@@ -695,7 +694,6 @@ function SelectedProductContainer({
           publicationProgressing,
           publicationNeedsReview,
           ...(askTakeOff ? { takeOff: askTakeOff } : {}),
-          ...(takeOff === 'asking' ? { closeTakeOff } : {}),
           ...(photoRemoved ? { removedPhotoStep: (product) => removedPhotoStep(view, product) } : {}),
           publishedLater,
           publicationBlocked,
@@ -1163,7 +1161,10 @@ function SelectedProductContainer({
       )}
       {initial && adapter ? <PlacementEditor initial={initial} adapter={adapter} /> : loadFailure}
       {takeOff === 'asking' && (
-        <TakeOffCustomizationDialog onClose={closeTakeOff} onConfirm={() => void takeOffCustomization()} />
+        <TakeOffCustomizationDialog
+          onClose={() => setTakeOff((previous) => (previous === 'asking' ? 'idle' : previous))}
+          onConfirm={() => void takeOffCustomization()}
+        />
       )}
     </div>
   );

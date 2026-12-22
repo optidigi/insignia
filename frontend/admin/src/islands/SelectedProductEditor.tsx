@@ -105,7 +105,6 @@ import { logoLaterSetting } from '../shared/plan-features.js';
 import { productEditorReturnPath } from '../shared/products-return-path.ts';
 import { goToControl, scrollInPage } from '../shared/scroll-in-page.ts';
 import { storefrontProductTestSetupHref } from '../shared/storefront-product-test.ts';
-import { useInnerBack } from '../shared/use-inner-back.ts';
 
 import ProductPhotoRemovedNotice from './product-photo-removed.tsx';
 import { publishIssueStep } from './publish-issue-step.ts';
@@ -158,8 +157,6 @@ export interface ProductEditorAdapter {
   /** Asks the merchant to take customization off the published product; absent without edit rights or while there is
    * nothing to take off. */
   takeOff?(): void;
-  /** Closes the take-off question; present while it is open. */
-  closeTakeOff?(): void;
   /** Present while the live setup shows a photo that is gone from Shopify: where this draft still uses one, if it does. */
   removedPhotoStep?(product: PlacementProduct): PlacementPublicationIssue | null;
   /** How many publishes went live after the publish request itself had ended without saying so. */
@@ -1850,39 +1847,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
       window.scrollTo({ top: 0 });
     }
   }
-  function closeSettingsPanel() {
-    setPanel('placements');
-    if (!view) return;
-    const item: OutlineItem = placement
-      ? { kind: 'placement', id: placement.id, viewId: view.id }
-      : { kind: 'view', id: view.id };
-    setExpandedViews((current) => (current.includes(view.id) ? current : [...current, view.id]));
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        // A search can hide the selected item from the list.
-        main.current?.querySelector<HTMLElement>('#placement-outline-tab')?.focus({ preventScroll: true });
-        focusOutlineControl(item, 'select');
-      }),
-    );
-  }
-  const requestCopyClose = useRef<(() => void) | null>(null);
-  // In the order they open on top of each other. Back closes each as its own Cancel or close control does.
-  const leaveWithoutBack = useInnerBack(
-    [
-      !wideEditor && !!view && panel === 'settings' && closeSettingsPanel,
-      expandedCanvas && (() => setExpandedCanvas(false)),
-      workspaceMode.kind !== 'idle' &&
-        (movementEditing ? cancelMovementAreaEdit : () => dispatchWorkspace({ type: 'mode-canceled' })),
-      adapter.closeTakeOff,
-      addingView && closePhotoPicker,
-      dialog.kind !== 'closed' &&
-        (dialog.kind === 'remove'
-          ? closeRemove
-          : dialog.kind === 'copy-setup'
-            ? () => requestCopyClose.current?.()
-            : () => dispatchDialog({ type: 'dialog-closed', id: dialog.id })),
-    ].filter((close) => !!close),
-  );
   const removedPhotoStep = adapter.removedPhotoStep?.(product);
   return (
     <div
@@ -3447,7 +3411,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
               onClick={() => {
                 if (dialog.kind !== 'leave') return;
                 const id = dialog.id;
-                leaveWithoutBack();
                 void leavePage({
                   href: leaving,
                   saveBarId: productSaveBarId,
@@ -3523,7 +3486,6 @@ export function PlacementEditor({ initial, adapter }: { initial: PlacementProduc
         <PlacementSetupCopyDialog
           source={copyingSetup}
           ports={adapter.copyPorts}
-          requestClose={requestCopyClose}
           onClose={() => dispatchDialog({ type: 'dialog-closed', id: dialog.id })}
         />
       )}

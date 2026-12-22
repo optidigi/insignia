@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import type { TestContext } from 'node:test';
-import type { ArtworkScope, QuoteAuthorityPorts } from '@insignia/application';
+import type { ArtworkScope, CurrencyConversion, QuoteAuthorityPorts } from '@insignia/application';
 import { createArtworkUsabilityPort } from '@insignia/application';
 import { createDurableCore } from '@insignia/database';
 import type { BuyerFailureDiagnostic } from '@insignia/observability';
@@ -17,6 +17,22 @@ import { createQuoteAuthorityPorts } from '../../src/server/quote-composition.ts
 import { isolatedDatabase } from './isolated-database.mts';
 
 const connectionString = process.env.DATABASE_URL;
+/** What Shopify answers other countries for the EUR 20.00 garment, at rates a live EUR store recorded. */
+const FOREIGN: Record<string, { amount: string; currencyCode: string; minor: string; conversion: CurrencyConversion }> =
+  {
+    GB: {
+      amount: '17.09',
+      currencyCode: 'GBP',
+      minor: '1709',
+      conversion: { fromCurrency: 'EUR', toCurrency: 'GBP', rateDecimal: '0.837687', feeDecimal: '1.02' },
+    },
+    JP: {
+      amount: '3531.0',
+      currencyCode: 'JPY',
+      minor: '3531',
+      conversion: { fromCurrency: 'EUR', toCurrency: 'JPY', rateDecimal: '173.094', feeDecimal: '1.02' },
+    },
+  };
 export async function fixture(
   t: Pick<TestContext, 'after'>,
   options: {
@@ -245,6 +261,7 @@ export async function fixture(
         resolveStoreConversions: value.catalog.resolveStoreConversions,
         resolveVariantContext: async ({ context }) => {
           if (catalogUnavailable) throw new Error('Synthetic catalog outage');
+          const foreign = FOREIGN[context.country];
           return [
             {
               shopId,
@@ -252,9 +269,10 @@ export async function fixture(
               productId,
               variantId: '222',
               productIdVerified: true,
-              context: { country: 'NL', marketId: '42' },
-              amount,
-              currencyCode: 'EUR',
+              context,
+              amount: foreign?.amount ?? amount,
+              currencyCode: foreign?.currencyCode ?? 'EUR',
+              ...(foreign && { conversion: foreign.conversion }),
               sourceApiVersion: '2026-07',
               observedAt: now.toISOString(),
               freshUntil: new Date(+now + 60000).toISOString(),
@@ -279,7 +297,7 @@ export async function fixture(
         ? async (_scope, productId, selectedIds, context) =>
             options.narrowAvailability!(productId, selectedIds, context)
         : undefined,
-      catalog: async () => ({
+      catalog: async (_scope, _productId, context) => ({
         variants: [
           {
             id: '222',
@@ -291,12 +309,18 @@ export async function fixture(
                     { name: 'Color', value: 'Blue' },
                     { name: 'Size', value: 'M' },
                   ],
-                  baseUnitMinor: amount.replace('.', ''),
+                  baseUnitMinor: FOREIGN[context?.country ?? '']?.minor ?? amount.replace('.', ''),
                 }
               : {}),
           },
         ],
-        ...(options.selectedBrowser ? { title: 'Synthetic retained shirt', currency: 'EUR' } : {}),
+        ...(options.selectedBrowser
+          ? {
+              title: 'Synthetic retained shirt',
+              currency: FOREIGN[context?.country ?? '']?.currencyCode ?? 'EUR',
+              conversions: [FOREIGN[context?.country ?? '']?.conversion],
+            }
+          : {}),
         imageUrls: Object.fromEntries(
           options.selectedBrowser ? [['photo', 'https://synthetic.invalid/product.png']] : [],
         ),

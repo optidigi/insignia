@@ -55,15 +55,15 @@ export class BuyerRejectedError extends Error {
   }
 }
 
-export function refuseMarket(reason: MarketRefusalReason, storefrontMarketId: string): BuyerRejectedError {
+export function refuseMarket(reason: MarketRefusalReason, storefrontMarketId?: string): BuyerRejectedError {
   return new BuyerRejectedError('UNSUPPORTED_MARKET', `unsupported currency: ${reason}`, undefined, {
     reason,
-    storefrontMarketId,
+    ...(storefrontMarketId ? { storefrontMarketId } : {}),
   });
 }
 
 /** Any active Market qualifies, in every currency Shopify offers. */
-export function assertSupportedCurrency(input: { shopCurrency: string; presentment: string; marketId: string }): void {
+export function assertSupportedCurrency(input: { shopCurrency: string; presentment: string; marketId?: string }): void {
   if (currencyExponent(input.shopCurrency) === undefined || currencyExponent(input.presentment) === undefined)
     throw refuseMarket('CURRENCY_UNSUPPORTED', input.marketId);
 }

@@ -551,6 +551,7 @@
       "customer_recovery_sessionQuota": "Message de limite de la session de personnalisation atteinte",
       "customer_recovery_busy": "Message de boutique très sollicitée",
       "customer_recovery_unavailable": "Message d’indisponibilité temporaire",
+      "customer_recovery_priceUnavailable": "Message de prix non chargé",
       "customer_recovery_cartBusy": "Message de panier occupé",
       "customer_recovery_replaceArtwork": "Bouton Remplacer le visuel",
       "customer_recovery_editDesign": "Bouton Modifier la personnalisation",

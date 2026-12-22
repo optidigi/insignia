@@ -550,6 +550,7 @@
       "customer_recovery_sessionQuota": "Customization session limit message",
       "customer_recovery_busy": "Store busy message",
       "customer_recovery_unavailable": "Temporarily unavailable message",
+      "customer_recovery_priceUnavailable": "Price not loaded message",
       "customer_recovery_cartBusy": "Cart busy message",
       "customer_recovery_replaceArtwork": "Replace artwork button",
       "customer_recovery_editDesign": "Edit design button",

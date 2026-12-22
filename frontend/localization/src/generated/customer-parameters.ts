@@ -221,6 +221,7 @@ export const customerParameterContracts = {
   'customer:recovery.entitlementDenied': {},
   'customer:recovery.itemsRestored': {},
   'customer:recovery.positionInvalid': {},
+  'customer:recovery.priceUnavailable': {},
   'customer:recovery.productUnavailable': {},
   'customer:recovery.rateLimited': {},
   'customer:recovery.rateLimitedWait': { count: 'number' },
