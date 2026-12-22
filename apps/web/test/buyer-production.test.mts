@@ -1799,6 +1799,7 @@ test('storefront config opens in any Market and rejects unsupported currencies b
   const catalogFetch = required(input.fetchImpl);
   const effective = input.core.acceptedQuotes.getEffective;
   let price = { amount: '10.99', currencyCode: 'USD' };
+  let auditTrail: unknown;
   let shopCurrency = 'USD';
   input.core.acceptedQuotes.getEffective = async (...args) => {
     const revision = required(await effective(...args));
@@ -1821,7 +1822,7 @@ test('storefront config opens in any Market and rejects unsupported currencies b
             __typename: 'ProductVariant',
             id: 'gid://shopify/ProductVariant/222',
             product: { id: 'gid://shopify/Product/111' },
-            contextualPricing: { price },
+            contextualPricing: { price, auditTrail },
           },
         ],
       },
@@ -1829,9 +1830,9 @@ test('storefront config opens in any Market and rejects unsupported currencies b
   };
   const services = createProductionBuyerServices(input);
   const logged: Array<{ refusalReason?: string; storefrontMarketId?: string }> = [];
-  const read = () =>
+  const read = (query: Record<string, string> = {}) =>
     handleBuyerRequest(
-      new Request(signed({ country: 'CA', marketId: '43' })),
+      new Request(signed({ country: 'CA', marketId: '43', ...query })),
       services,
       'config',
       (value) => logged.push(value),
@@ -1853,6 +1854,19 @@ test('storefront config opens in any Market and rejects unsupported currencies b
     const entry = required(logged.pop());
     assert.deepEqual([entry.refusalReason, entry.storefrontMarketId], [refusalReason, '43']);
   }
+  // A company's quote only takes the store-wide rate, so the product's own rate doesn't open its Designer.
+  shopCurrency = 'USD';
+  price = { amount: '9.0', currencyCode: 'EUR' };
+  auditTrail = {
+    priceAdjustments: [
+      { type: 'REPLACEMENT', value: '10.00', price: { amount: '10.0', currencyCode: 'USD' } },
+      { type: 'MULTIPLICATION', value: '0.9', price: { amount: '9.0', currencyCode: 'EUR' } },
+    ],
+  };
+  assert.equal((await read({ marketId: '44' })).status, 200);
+  const company = await read({ marketId: '44', company: '1' });
+  assert.deepEqual([company.status, (await company.json()).code], [422, 'UNSUPPORTED_MARKET']);
+  auditTrail = undefined;
   // Shopify writes a yen price as "1500.0"; the shopper's page gets exact whole yen.
   shopCurrency = 'JPY';
   price = { amount: '1500.0', currencyCode: 'JPY' };

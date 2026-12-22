@@ -214,7 +214,10 @@ export function createBuyerApi({
       `${root}products/${encodeURIComponent(config.handle)}.js`,
       undefined,
       signal,
-    );
+    ).catch((error: { status?: unknown }) => {
+      // Outside this company's catalog, Shopify says the product doesn't exist.
+      throw error.status === 404 ? refused() : error;
+    });
     const exponent = currencyExponent(config.shopCurrency ?? '');
     if (exponent === undefined) throw new Error('Shop currency unavailable');
     return {

@@ -1597,8 +1597,7 @@ const companyCustomer = {
   current_company: { name: 'Acme Workwear' },
   current_location: { id: 77 },
 };
-const companyRefusal =
-  "This product can't be customized for your company, for example because it has volume prices or a quantity rule. We didn't change your cart.";
+const companyRefusal = "This product can't be customized for your company. We didn't change your cart.";
 
 test('the theme only gives the company location a customer buys for, never who or which company (B2B)', async (t) => {
   const guest = await renderTheme(t, 'required', true);

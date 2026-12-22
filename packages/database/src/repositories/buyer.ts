@@ -72,6 +72,8 @@ export const BUYER_SESSION_POLICY = {
 function validScope(scope: BuyerScope) {
   if (!/^[a-f0-9]{64}$/.test(scope.ownerHash) || !/^[1-9][0-9]*$/.test(scope.installationGeneration)) fail('INVALID');
 }
+/** Marks a refused company proposal, which is kept as a row without request or candidate that no read can return. */
+const REFUSED_DIGEST = '0'.repeat(64);
 /** Every command serializes on the owned session, without browser-supplied tenant authority. */
 export function createBuyerRepository(db: Kysely<Database>) {
   async function session(tx: Kysely<Database>, scope: BuyerScope, now: Date, lock = false) {
@@ -186,12 +188,11 @@ export function createBuyerRepository(db: Kysely<Database>) {
     ).rows[0];
     if (Number(n?.n) >= maximum) quotaExhausted();
   }
-  /** A refused company proposal is kept as a row without request or candidate, which no read can return. */
-  async function companyRefusalsLeft(tx: Transaction<Database>, sessionId: string) {
+  async function companyRefusalsLeft(tx: Kysely<Database>, sessionId: string) {
     const n = (
       await sql<{
         n: string;
-      }>`SELECT count(*)::text n FROM quote_proposals WHERE session_id=${sessionId}::uuid AND candidate='{}'::jsonb`.execute(
+      }>`SELECT count(*)::text n FROM quote_proposals WHERE session_id=${sessionId}::uuid AND request_digest=${REFUSED_DIGEST}`.execute(
         tx,
       )
     ).rows[0];
@@ -510,14 +511,19 @@ export function createBuyerRepository(db: Kysely<Database>) {
         };
       });
     },
+    /** Answers a session without refusals left before a proposal reads prices; storing it checks again under the lock. */
+    async assertCompanyRefusalsLeft(scope: BuyerScope, now: Date): Promise<void> {
+      const row = await session(db, scope, now);
+      if (!row) return fail('NOT_FOUND');
+      await companyRefusalsLeft(db, row.session_id);
+    },
     /** Counts a refused company proposal against the session, which costs the same writes as a stored one. */
     async refuseCompanyProposal(scope: BuyerScope, input: { id: string; now: Date }): Promise<void> {
       await write(scope, input.now, async (tx, live) => {
         const row = await retain(tx, live);
         await count(tx, 'quote_proposals', row.session_id, BUYER_SESSION_POLICY.sessionProposals);
         await companyRefusalsLeft(tx, row.session_id);
-        const digest = '0'.repeat(64);
-        await sql`INSERT INTO quote_proposals VALUES(${input.id}::uuid,${scope.shopId},${scope.installationGeneration}::bigint,${row.session_id}::uuid,${digest},${digest},'{}'::jsonb,'{}'::jsonb,${input.now},${new Date(+input.now + 1)},${row.expires_at})`.execute(
+        await sql`INSERT INTO quote_proposals VALUES(${input.id}::uuid,${scope.shopId},${scope.installationGeneration}::bigint,${row.session_id}::uuid,${REFUSED_DIGEST},${REFUSED_DIGEST},'{}'::jsonb,'{}'::jsonb,${input.now},${new Date(+input.now + 1)},${row.expires_at})`.execute(
           tx,
         );
       });

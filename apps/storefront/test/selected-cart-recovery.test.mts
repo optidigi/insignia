@@ -20,8 +20,8 @@ type Hooks = {
   initial?: AjaxItem[];
   /** Answers the cart-state read itself (an outage). */
   onCartState?(): Response | undefined;
-  /** Buys for a company whose cart also holds a cap that has a volume price for it. */
-  company?: boolean;
+  /** Buys for a company whose cart also holds a cap that it can't have customized. */
+  company?: 'volume-price' | 'outside-catalog';
   /** Tab storage written by an earlier page of this tab. */
   storage?: Record<string, string>;
 };
@@ -78,6 +78,8 @@ function fixture(hooks: Hooks = {}) {
             : { ...shirtConfig, handle: 'shirt' },
         );
       if (path.endsWith('/products/shirt.js')) return Response.json({ variants: [{ id: 101, price: 1000 }] });
+      if (path.endsWith('/products/cap.js') && hooks.company === 'outside-catalog')
+        return new Response('<!doctype html>', { status: 404 });
       if (path.endsWith('/products/cap.js'))
         return Response.json({
           variants: [{ id: 101, price: 900, quantity_price_breaks: [{ minimum_quantity: 10, price: 800 }] }],
@@ -353,23 +355,26 @@ test("a cart whose customized lines the server refuses offers their removal firs
   assert.equal(app.proposed.length, 0);
 });
 
-test('for a company, a product in the cart that it can’t have customized is named, not an unreadable price', async () => {
-  const app = fixture({
-    company: true,
-    initial: [{ key: 'line-a', variant_id: 303, quantity: 1, properties: { _insignia_line_v3: v3Carrier('303', 8) } }],
+for (const company of ['volume-price', 'outside-catalog'] as const)
+  test(`for a company, a product in the cart that it can’t have customized is named, not an unreadable price (${company})`, async () => {
+    const app = fixture({
+      company,
+      initial: [
+        { key: 'line-a', variant_id: 303, quantity: 1, properties: { _insignia_line_v3: v3Carrier('303', 8) } },
+      ],
+    });
+    const named = (error: unknown) => {
+      assert.deepEqual(portFailure(error), { code: 'COMPANY_BUYER', item: 'Cap' });
+      return true;
+    };
+    await assert.rejects(app.live.ports.review!.prepare(app.request), named);
+    // Removing the shirt would sign the cap again; removing the cap doesn't.
+    const shirt = { ...cap, productId: '111', variants: [{ variantId: '101', quantity: 1 }] };
+    app.inCart(shirt);
+    await assert.rejects(app.live.prepareRemoval(shirt), named);
+    assert.equal(app.proposed.length, 0);
+    assert.equal((await app.live.prepareRemoval(cap)).totalMinor, '1500');
   });
-  const named = (error: unknown) => {
-    assert.deepEqual(portFailure(error), { code: 'COMPANY_BUYER', item: 'Cap' });
-    return true;
-  };
-  await assert.rejects(app.live.ports.review!.prepare(app.request), named);
-  // Removing the shirt would sign the cap again; removing the cap doesn't.
-  const shirt = { ...cap, productId: '111', variants: [{ variantId: '101', quantity: 1 }] };
-  app.inCart(shirt);
-  await assert.rejects(app.live.prepareRemoval(shirt), named);
-  assert.equal(app.proposed.length, 0);
-  assert.equal((await app.live.prepareRemoval(cap)).totalMinor, '1500');
-});
 
 test('a cart-state outage keeps the repair view that offers another try', async () => {
   const app = fixture({

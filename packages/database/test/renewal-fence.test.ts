@@ -98,8 +98,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       };
     };
     let signatures = 0;
-    const base = createQuoteAuthorityPorts({
-      maxLineFlags: 1,
+    const composition: Parameters<typeof createQuoteAuthorityPorts>[0] = {
+      maxLineFlags: companyLocationId ? 3 : 1,
       core,
       appId: 'gid://shopify/App/7',
       entitlementPolicy: { policyVersion: 'synthetic', maxAgeMs: 60000, plans: [] },
@@ -149,7 +149,8 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
         observe,
         assertReady: async (target) => (await observe(target)).assertCurrent(),
       },
-    });
+    };
+    const base = createQuoteAuthorityPorts(composition);
     const ports: QuoteAuthorityPorts = {
       ...base,
       shop: {
@@ -265,6 +266,7 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
       );
     return {
       fixture,
+      composition,
       scope,
       original,
       hooks,
@@ -346,6 +348,12 @@ describe.runIf(Boolean(process.env.DATABASE_URL))('renewal fence', () => {
           companyLocationId: '5210341642',
         });
       }
+      // Back on Functions that can't read such a set: a finished renewal is still answered, a new one asks for a review.
+      f.composition.maxLineFlags = 1;
+      const signed = f.signatures();
+      expect((await f.renew('company-renewal')).authorization).toEqual(renewed.authorization);
+      await expect(f.renew('company-renewal-later')).rejects.toMatchObject({ code: 'REVIEW_REQUIRED' });
+      expect([f.signatures(), await f.renewals()]).toEqual([signed, 1]);
     } finally {
       await core.close();
     }

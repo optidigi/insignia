@@ -66,7 +66,7 @@ Purchase reconciliation verifies independently: the stored set's prefix and carr
 
 The server signs only linear Lean economics: no setup allocation, no quantity-selected component, one bucket per design and variant, and `line total = quantity × unit`. Anything else is refused before signing, so quantity-dependent pricing can never be signed as if it were linear. The Designer still accepts the complete customized subset of the cart as one set on every Add, and renewal re-signs every line of the original accepted request as a new set.
 
-It never sets higher `flags` than the running Functions understand, as the active release profile says (`maxLineFlags` in `packages/shopify/src/runtime-release-profile.ts`); older Functions reject them. A company's buyer is refused while that is below 3. The signed base price must add up with the accepted surcharge to the signed unit price, or nothing is signed.
+It never sets higher `flags` than the running Functions understand, as the active release profile says (`maxLineFlags` in `packages/shopify/src/runtime-release-profile.ts`); older Functions reject them. A company's buyer is refused while that is below 3, and renewing a company's set then asks for a review. The signed base price must add up with the accepted surcharge to the signed unit price, or nothing is signed.
 
 ## Guarantees that changed (owner-accepted, 10 November 2026)
 

@@ -628,11 +628,15 @@ test("a company buys and renews at its own location's price, and a wrong price t
   // Shopify answers another location with the normal price: the same refusal as for a wrong or a missing price, and
   // as for a location with a currency that can't be sold in.
   f.amountIn('2', '8.00', 'XXX');
+  // The page's hundredths can't hold a third decimal; the quote is Shopify's exact price.
+  f.amountIn('3', '1.505', 'KWD');
+  for (const shown of ['1500', '1510']) assert.equal((await (await propose(shown, '3')).json()).totalMinor, '5010');
   const refusals = [
     await propose('799'),
     await propose(undefined),
     await propose('800', '1'),
     await propose('800', '2'),
+    await propose('1490', '3'),
   ];
   const answers = await Promise.all(refusals.map(async (response) => [response.status, await response.json()]));
   assert.equal(answers[0]?.[0], 409);
@@ -650,6 +654,10 @@ test("a company buys and renews at its own location's price, and a wrong price t
     assert.equal(response.status, 429);
     assert.deepEqual((await response.json()).details, { reason: 'SESSION_QUOTA' });
   }
+  // The limit answers before any price is read, so no other failure can tell a right guess either.
+  f.unavailable(true);
+  assert.equal((await propose('800')).status, 429);
+  f.unavailable(false);
   assert.equal((await f.http('quote-proposals', f.body)).status, 200, 'the normal price stays available');
 });
 

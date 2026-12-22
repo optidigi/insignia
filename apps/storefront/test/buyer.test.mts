@@ -467,7 +467,7 @@ test('browser rejects malformed successful responses and validates geometry befo
 });
 test('a company sees the garment prices of its own Shopify session, or is refused', async () => {
   const requests: string[] = [];
-  const read = async (variant: object, { currency = 'EUR', handle = 'shirt' as string | null } = {}) => {
+  const read = async (variant: object, { currency = 'EUR', handle = 'shirt' as string | null, status = 200 } = {}) => {
     const config = await createBuyerApi({
       proxyBase: '/nl/apps/insignia',
       productId: '111',
@@ -483,6 +483,7 @@ test('a company sees the garment prices of its own Shopify session, or is refuse
                 shopCurrency: currency,
                 ...(handle && { handle }),
               },
+          { status: String(url).includes('/products/') ? status : 200 },
         );
       },
     }).config();
@@ -505,6 +506,9 @@ test('a company sees the garment prices of its own Shopify session, or is refuse
     { price: 54000, id: 102 },
   ])
     await assert.rejects(read(refused), { code: 'COMPANY_BUYER' });
+  // Shopify has no page for a product outside the company's catalog; any other failure may pass.
+  await assert.rejects(read({}, { status: 404 }), { code: 'COMPANY_BUYER' });
+  await assert.rejects(read({}, { status: 503 }), { status: 503 });
   // A server whose checkout can't sell at company prices names no handle.
   await assert.rejects(read({ price: 54000 }, { handle: null }), { code: 'COMPANY_BUYER' });
 });

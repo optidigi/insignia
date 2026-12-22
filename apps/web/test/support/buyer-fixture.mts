@@ -217,7 +217,7 @@ export async function fixture(
           throw new Error('Unexpected catalog fixture boundary');
         },
       },
-      storeConversions: async () => [],
+      storeConversions: async () => [...abroad.values()].flatMap(({ conversion }) => conversion ?? []),
       artworkAuthority: scope,
       signing: {
         keyId: 7,

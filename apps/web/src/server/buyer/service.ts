@@ -128,6 +128,13 @@ async function mapSettled<T, R>(
 const notFound = (): never => {
   throw new BuyerStateError('NOT_FOUND');
 };
+/** Whether the page showed this price. Its hundredths can't hold a third decimal (KWD 1.505), so there less than one
+ * hundredth apart is the same, as in the storefront's cart. The quote is always Shopify's exact price. */
+const wasShown = (shown: string | undefined, minor: string, exponent: number) => {
+  if (shown === undefined) return false;
+  const apart = BigInt(shown) - BigInt(minor);
+  return exponent === 3 ? apart > -10n && apart < 10n : apart === 0n;
+};
 const review = (): never => {
   throw new BuyerRejectedError('REVIEW_REQUIRED');
 };
@@ -515,6 +522,7 @@ export function createBuyerServices(input: {
         }
       }
       const contextual = !!country && /^[A-Z]{2}$/.test(country);
+      const company = params.has('company');
       if ((presentation.selectedSetup || marketId) && !contextual)
         throw new BuyerRejectedError('COUNTRY_REQUIRED', 'Country context required');
       // Selection reads complete published/contextual facts. Purchase authority is
@@ -533,6 +541,7 @@ export function createBuyerServices(input: {
           config.revisionContentHash,
           country ?? '',
           marketId ?? '',
+          company ? 'company' : '',
         ],
         async () => {
           const catalog = await proposalStage('variant', () =>
@@ -547,9 +556,10 @@ export function createBuyerServices(input: {
               ...(marketId ? { marketId } : {}),
             };
             assertSupportedCurrency(currencies);
-            // The rate is read with the prices, so it is reused with them: for this country and for 30 s.
+            // The rate is read with the prices, so it is reused with them: for this country and for 30 s. A company's
+            // quote only takes the store-wide rate, so without that one it is refused here, before the Designer opens.
             conversion = await proposalStage('variant', () =>
-              surchargeConversion(currencies, catalog.conversions ?? [], () =>
+              surchargeConversion(currencies, company ? [] : (catalog.conversions ?? []), () =>
                 input.storeConversions({
                   shopId: scope.shopId,
                   installationGeneration: scope.installationGeneration,
@@ -662,7 +672,7 @@ export function createBuyerServices(input: {
         productId: scope.productId,
         // Where the storefront reads a company's own garment prices, in the company's own session. Only on request: a page
         // from before company prices refuses a config with a field it doesn't know.
-        ...(params.has('company') && catalog.handle !== undefined && { handle: catalog.handle }),
+        ...(company && catalog.handle !== undefined && { handle: catalog.handle }),
         revisionId: config.revisionId,
         contentHash: config.revisionContentHash,
         methods: config.methods.map((v) => ({ id: v.id, label: label('methods', v.id) })),
@@ -784,6 +794,8 @@ export function createBuyerServices(input: {
       });
     },
     async propose(scope: BuyerScope, body: BuyerProposal) {
+      // Before any price is read, so that no later answer can tell a right guess from a wrong one.
+      if (body.company) await store.assertCompanyRefusalsLeft(scope, clock());
       const id = randomUUID(),
         ports = checkedPorts(scope, body.groups, body.country),
         request = requestFor(scope, body, id);
@@ -822,7 +834,10 @@ export function createBuyerServices(input: {
           ? prepared.reason instanceof BuyerRejectedError &&
             ['REVIEW_REQUIRED', 'UNSUPPORTED_MARKET'].includes(prepared.reason.code)
           : prepared.value.quote.economics.groups.some((group) =>
-              group.variants.some((variant) => company.prices[variant.variantId] !== variant.contextualBaseMinor),
+              group.variants.some(
+                ({ variantId, contextualBaseMinor }) =>
+                  !wasShown(company.prices[variantId], contextualBaseMinor, prepared.value.quote.presentmentExponent),
+              ),
             ))
       ) {
         await proposalStage('persistence', () => store.refuseCompanyProposal(scope, { id, now: clock() }));
