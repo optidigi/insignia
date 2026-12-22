@@ -135,10 +135,11 @@ for (const engine of [chromium, firefox]) {
   test(`${engine.name()}: a refused Add to cart gives the keyboard back to the button`, async (t) => {
     const { page, ui } = await openDesigner(t, engine);
     await ui.getByRole('button', { name: 'Choose quantities', exact: true }).click();
-    await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('1');
+    // Before the quantity: the Designer prepares the review soon after it changes.
     await page.evaluate(() => {
       Reflect.set(window, 'reviewHeld', new Promise((resolve) => Reflect.set(window, 'releaseReview', resolve)));
     });
+    await ui.getByRole('textbox', { name: 'White Small quantity' }).fill('1');
     await ui.locator('.panel-footer .primary-button').click();
     // Review takes the focus one frame after the step changes. Its button is the one that Add to cart becomes, so a
     // press before that frame loses the focus to Review.
