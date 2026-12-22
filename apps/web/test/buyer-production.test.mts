@@ -136,6 +136,7 @@ function fixture(authority?: {
     },
     clock: () => new Date(clock),
     maxObservationAgeMs: 30000,
+    signsBasePrices: false,
   };
   return {
     input,

@@ -223,11 +223,19 @@ export function lineCarriers(
     country?: string;
     marketId?: string;
     validThroughDay?: number;
+    /** Sign the base prices too; these lines have no surcharge, so the base is the unit price. */
+    signsBase?: boolean;
   } = {},
 ): { prefix: string; carriers: string[] } {
-  const records = lines.map((line, index) => ({ index, variantId: line.variantId, unitMinor: line.unitMinor }));
+  const records = lines.map((line, index) => ({
+    index,
+    variantId: line.variantId,
+    unitMinor: line.unitMinor,
+    ...(context.signsBase ? { baseMinor: line.unitMinor } : {}),
+  }));
   const set = (context.set ?? 1).toString(16).padStart(8, '0');
   const header = encodeHeaderV3({
+    flags: context.signsBase ? 1 : 0,
     keyId: 7,
     generationHex: '11111111111141118111111111111111',
     epoch: 4,

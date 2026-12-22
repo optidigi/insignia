@@ -137,9 +137,13 @@ test('signer contract: a v3 header for the active key is signed and verifies und
     assert.equal(issued.keyId, 7);
     assert.equal(issued.publicKeyFingerprint, key.publicKeyFingerprint);
     assert.equal(verifyLineSetV3(issued.carriers, key.publicKey).header.keyId, 7);
+    const withBase = [{ index: 0, variantId: '42', unitMinor: '1745', baseMinor: '1500' }];
+    const based = await issueLineSetV3(claims(), withBase, today, h.client.authorizationSigner(scope));
+    assert.equal(based.header.flags, 1);
+    assert.deepEqual(verifyLineSetV3(based.carriers, key.publicKey).records, withBase);
     assert.deepEqual(
       h.audit.map(({ event, outcome, keyId }) => ({ event, outcome, keyId })),
-      [{ event: 'sign', outcome: 'ok', keyId: 7 }],
+      Array.from({ length: 2 }, () => ({ event: 'sign', outcome: 'ok', keyId: 7 })),
     );
     for (const entry of h.audit)
       assert.deepEqual(

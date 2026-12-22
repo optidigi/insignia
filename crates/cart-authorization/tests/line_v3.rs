@@ -1,7 +1,7 @@
 use cart_authorization::{
     decode_prefix_v3, decode_tail_v3, empty_slot_v3, leaf_hash_v3, node_hash_v3, parse_hex,
-    proof_root_v3, ref_v3, verify_lines_v3, CartLineV3, Error, ExpectedContext, VerificationKey,
-    DOMAIN, DOMAIN_V3, LEAF_LABEL_V3, PREFIX_V3_CHARS,
+    proof_root_v3, ref_v3, verify_lines_v3, CartLineV3, Error, ExpectedContext, Stage,
+    VerificationKey, DOMAIN, DOMAIN_V3, LEAF_LABEL_V3, PREFIX_V3_CHARS,
 };
 use serde_json::Value;
 
@@ -102,10 +102,25 @@ fn typescript_headers_records_leaves_proofs_and_refs_match_rust() {
                 &carrier[..PREFIX_V3_CHARS],
                 case["prefix"].as_str().unwrap()
             );
-            let tail = decode_tail_v3(&carrier.as_bytes()[PREFIX_V3_CHARS..], h.depth).unwrap();
-            assert_eq!(tail.raw.to_vec(), hex(&case["recordHex"][i]), "{name}/{i}");
+            let tail = decode_tail_v3(
+                &carrier.as_bytes()[PREFIX_V3_CHARS..],
+                h.depth,
+                h.signs_base,
+            )
+            .unwrap();
+            assert_eq!(
+                tail.record().to_vec(),
+                hex(&case["recordHex"][i]),
+                "{name}/{i}"
+            );
             assert_eq!(usize::from(tail.index), i);
-            assert_eq!(leaf_hash_v3(&tail.raw).to_vec(), hex(&case["leafHex"][i]));
+            let base = &case["records"][i]["baseMinor"];
+            assert_eq!(h.signs_base, base.is_string());
+            assert_eq!(tail.base_minor, base.as_str().map(|b| b.parse().unwrap()));
+            assert_eq!(
+                leaf_hash_v3(tail.record()).to_vec(),
+                hex(&case["leafHex"][i])
+            );
             for (k, sibling) in case["proofHex"][i].as_array().unwrap().iter().enumerate() {
                 assert_eq!(tail.proof[k].to_vec(), hex(sibling), "{name}/{i}/{k}");
             }
@@ -125,7 +140,7 @@ fn every_line_verifies_alone_in_any_subset_order_and_quantity() {
     for case in v["cases"].as_array().unwrap() {
         let n = case["records"].as_array().unwrap().len();
         let all: Vec<CartLineV3<'_>> = (0..n).map(|i| line(case, i, 1)).collect();
-        let verified = verify_lines_v3(&all, &expected(&c, 20800), true).unwrap();
+        let verified = verify_lines_v3(&all, &expected(&c, 20800), Stage::Validation).unwrap();
         assert_eq!(verified.claims.len(), n);
         for i in 0..n {
             // Each line alone, at a quantity the issuer never saw (u64::MAX units only fit once).
@@ -134,13 +149,17 @@ fn every_line_verifies_alone_in_any_subset_order_and_quantity() {
             } else {
                 7
             };
-            let one =
-                verify_lines_v3(&[line(case, i, quantity)], &expected(&c, 20802), true).unwrap();
+            let one = verify_lines_v3(
+                &[line(case, i, quantity)],
+                &expected(&c, 20802),
+                Stage::Validation,
+            )
+            .unwrap();
             assert_eq!(usize::from(one.claims[0].index), i);
         }
         let reversed: Vec<CartLineV3<'_>> =
             (0..n).rev().step_by(2).map(|i| line(case, i, 1)).collect();
-        let subset = verify_lines_v3(&reversed, &expected(&c, 20801), false).unwrap();
+        let subset = verify_lines_v3(&reversed, &expected(&c, 20801), Stage::Transform).unwrap();
         assert_eq!(subset.claims.len(), reversed.len());
         assert_eq!(subset.set.to_vec(), hex(&case["header"]["setHex"]));
     }
@@ -153,11 +172,11 @@ fn context_window_and_bounds_reject() {
     let case = &v["cases"][3];
     let one = [line(case, 0, 1)];
     assert_eq!(
-        verify_lines_v3(&one, &expected(&c, 20803), true).err(),
+        verify_lines_v3(&one, &expected(&c, 20803), Stage::Validation).err(),
         Some(Error::Expired)
     );
     assert_eq!(
-        verify_lines_v3(&one, &expected(&c, 20799), true).err(),
+        verify_lines_v3(&one, &expected(&c, 20799), Stage::Validation).err(),
         Some(Error::Expired),
         "valid-through more than two days ahead"
     );
@@ -171,49 +190,52 @@ fn context_window_and_bounds_reject() {
             4 => e.market = 43,
             _ => e.market = 0,
         }
-        assert_eq!(verify_lines_v3(&one, &e, true).err(), Some(Error::Context));
+        assert_eq!(
+            verify_lines_v3(&one, &e, Stage::Validation).err(),
+            Some(Error::Context)
+        );
     }
     let mut lower = expected(&c, 20800);
     lower.max_buckets = 4;
     assert_eq!(
-        verify_lines_v3(&one, &lower, true).err(),
+        verify_lines_v3(&one, &lower, Stage::Validation).err(),
         Some(Error::Incomplete)
     );
     let mut no_price = line(case, 0, 1);
     no_price.observed_unit_minor = None;
     assert_eq!(
-        verify_lines_v3(&[no_price], &expected(&c, 20800), true).err(),
+        verify_lines_v3(&[no_price], &expected(&c, 20800), Stage::Validation).err(),
         Some(Error::MissingPrice)
     );
     let mut wrong_price = line(case, 0, 1);
     wrong_price.observed_unit_minor = Some(99);
     assert_eq!(
-        verify_lines_v3(&[wrong_price], &expected(&c, 20800), true).err(),
+        verify_lines_v3(&[wrong_price], &expected(&c, 20800), Stage::Validation).err(),
         Some(Error::Line)
     );
     let mut plan = line(case, 0, 1);
     plan.selling_plan = true;
     assert_eq!(
-        verify_lines_v3(&[plan], &expected(&c, 20800), true).err(),
+        verify_lines_v3(&[plan], &expected(&c, 20800), Stage::Validation).err(),
         Some(Error::Line)
     );
     assert_eq!(
-        verify_lines_v3(&[line(case, 0, 0)], &expected(&c, 20800), true).err(),
+        verify_lines_v3(&[line(case, 0, 0)], &expected(&c, 20800), Stage::Validation).err(),
         Some(Error::Line)
     );
     // Plain unit bound: 10,000 passes, 10,001 rejects; quantity is never compared with a signed value.
     let ten_k = [line(case, 0, 4_000), line(case, 1, 6_000)];
-    assert!(verify_lines_v3(&ten_k, &expected(&c, 20800), true).is_ok());
+    assert!(verify_lines_v3(&ten_k, &expected(&c, 20800), Stage::Validation).is_ok());
     let over = [line(case, 0, 4_001), line(case, 1, 6_000)];
     assert_eq!(
-        verify_lines_v3(&over, &expected(&c, 20800), true).err(),
+        verify_lines_v3(&over, &expected(&c, 20800), Stage::Validation).err(),
         Some(Error::Line)
     );
     // An i64::MAX unit times three overflows the checked u64 line total.
     let mut huge = expected(&c, 20800);
     huge.max_physical_quantity = u32::MAX;
     assert_eq!(
-        verify_lines_v3(&[line(case, 4, 3)], &huge, true).err(),
+        verify_lines_v3(&[line(case, 4, 3)], &huge, Stage::Validation).err(),
         Some(Error::Overflow)
     );
     let mut revoked = context(&v);
@@ -226,7 +248,7 @@ fn context_window_and_bounds_reject() {
     )
     .unwrap()];
     assert_eq!(
-        verify_lines_v3(&one, &expected(&revoked, 20800), true).err(),
+        verify_lines_v3(&one, &expected(&revoked, 20800), Stage::Validation).err(),
         Some(Error::UnknownKey)
     );
 }
@@ -253,7 +275,7 @@ fn shared_negative_vectors_reject_with_the_named_rule() {
                 selling_plan: false,
             })
             .collect();
-        let error = verify_lines_v3(&lines, &expected(&c, 20800), true)
+        let error = verify_lines_v3(&lines, &expected(&c, 20800), Stage::Validation)
             .err()
             .unwrap_or_else(|| panic!("{name} must reject"));
         assert_eq!(
@@ -287,7 +309,7 @@ fn shared_split_vectors_sum_per_index_or_reject_with_the_named_rule() {
                 selling_plan: l["sellingPlan"].as_bool().unwrap(),
             })
             .collect();
-        let result = verify_lines_v3(&lines, &expected(&c, 20800), true);
+        let result = verify_lines_v3(&lines, &expected(&c, 20800), Stage::Validation);
         if let Some(sums) = split.get("accept") {
             let verified = result.unwrap_or_else(|e| panic!("{name} must accept: {e:?}"));
             // One claim per cart line, in input order, so Transform prices every part.
@@ -313,11 +335,73 @@ fn shared_split_vectors_sum_per_index_or_reject_with_the_named_rule() {
                 "{name}"
             );
             // Transform does not observe the price: only a price-only vector passes without it.
-            let unpriced = verify_lines_v3(&lines, &expected(&c, 20800), false);
+            let unpriced = verify_lines_v3(&lines, &expected(&c, 20800), Stage::Transform);
             assert_eq!(
                 unpriced.is_ok(),
                 split["observedPriceOnly"] == true,
                 "{name}"
+            );
+        }
+    }
+}
+
+/// Another country in the signed currency: Transform compares the garment's own price with the signed
+/// base price, Validation only the charged price with the signed unit price.
+#[test]
+fn shared_country_vectors_follow_the_base_price_rule_in_each_function() {
+    let v = vectors();
+    let c = context(&v);
+    let countries = v["countries"].as_array().unwrap();
+    assert!(countries.len() >= 9);
+    for case in countries {
+        let name = case["name"].as_str().unwrap();
+        let mut e = expected(&c, 20800);
+        e.country = case["country"]
+            .as_str()
+            .unwrap()
+            .as_bytes()
+            .try_into()
+            .unwrap();
+        e.market = case["marketId"].as_str().unwrap().parse().unwrap();
+        let lines = |price: &str| -> Vec<CartLineV3<'_>> {
+            case["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| CartLineV3 {
+                    carrier: l["carrier"].as_str().unwrap(),
+                    variant: l["variantId"].as_str().unwrap().parse().unwrap(),
+                    quantity: 1,
+                    observed_unit_minor: Some(l[price].as_str().unwrap().parse().unwrap()),
+                    selling_plan: false,
+                })
+                .collect()
+        };
+        for (stage, price, accept) in [
+            (Stage::Transform, "garmentUnitMinor", "transform"),
+            (Stage::Validation, "chargedUnitMinor", "validation"),
+        ] {
+            assert_eq!(
+                verify_lines_v3(&lines(price), &e, stage).is_ok(),
+                case[accept].as_bool().unwrap(),
+                "{name}: {accept}"
+            );
+        }
+        // A garment price Transform can't read never counts as equal; it matters only in another country.
+        let mut unreadable = lines("garmentUnitMinor");
+        unreadable[0].observed_unit_minor = None;
+        assert_eq!(
+            verify_lines_v3(&unreadable, &e, Stage::Transform).is_ok(),
+            case["transform"] == true && e.country == *b"DE",
+            "{name}: unreadable"
+        );
+        // Currency stays signed for both kinds of set.
+        e.currency = *b"USD";
+        for stage in [Stage::Transform, Stage::Validation] {
+            assert_eq!(
+                verify_lines_v3(&lines("garmentUnitMinor"), &e, stage).err(),
+                Some(Error::Context),
+                "{name}: currency"
             );
         }
     }
@@ -341,8 +425,8 @@ fn leaf_node_and_padding_hashes_are_domain_separated() {
     let case = &v["cases"][2]; // three lines, depth 2
     let carrier = case["carriers"][0].as_str().unwrap();
     let prefix = decode_prefix_v3(&carrier.as_bytes()[..PREFIX_V3_CHARS]).unwrap();
-    let mut tail = decode_tail_v3(&carrier.as_bytes()[PREFIX_V3_CHARS..], 2).unwrap();
-    let internal = node_hash_v3(&leaf_hash_v3(&tail.raw), &tail.proof[0]);
+    let mut tail = decode_tail_v3(&carrier.as_bytes()[PREFIX_V3_CHARS..], 2, false).unwrap();
+    let internal = node_hash_v3(&leaf_hash_v3(tail.record()), &tail.proof[0]);
     tail.depth = 1;
     tail.proof[0] = tail.proof[1];
     assert_ne!(proof_root_v3(&tail), prefix.header.root);

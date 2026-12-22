@@ -17,7 +17,10 @@ export const SIGNATURE_BYTES = 64;
 export const PREFIX_V3_BYTES = HEADER_V3_BYTES + SIGNATURE_BYTES;
 /** 177 bytes is a multiple of 3, so the prefix is an exact, padding-free 236-character string. */
 export const PREFIX_V3_CHARS = 236;
-export const RECORD_V3_BYTES = 17;
+/** Header flag bit 0: every record also signs the garment's own unit price (`baseMinor`). No other flag exists. */
+export const BASE_PRICE_FLAG_V3 = 1;
+const RECORD_V3_BYTES = 17;
+const RECORD_WITH_BASE_V3_BYTES = 25;
 export const HASH_BYTES = 32;
 export const MAX_LINES_V3 = 32;
 export const MAX_DEPTH_V3 = 5;
@@ -26,6 +29,8 @@ const U32 = 0xffffffff;
 const U64 = (1n << 64n) - 1n;
 
 export interface HeaderV3 {
+  /** 0, or `BASE_PRICE_FLAG_V3`: it fixes the record length and how checkout treats another country. */
+  flags: number;
   keyId: number;
   generationHex: string;
   epoch: number;
@@ -44,6 +49,8 @@ export interface LineRecordV3 {
   index: number;
   variantId: string;
   unitMinor: string;
+  /** Shopify's own unit price in the signed currency, without the customization. Present exactly when flags = 1. */
+  baseMinor?: string;
 }
 export interface LineCarrierV3 {
   /** The first 236 characters, identical on every line of one issued set. */
@@ -77,14 +84,22 @@ export function depthForCount(count: number): number {
   while (1 << depth < count) depth++;
   return depth;
 }
-export function carrierBytes(depth: number): number {
-  unsigned(depth, MAX_DEPTH_V3, 'depth');
-  return PREFIX_V3_BYTES + RECORD_V3_BYTES + HASH_BYTES * depth;
+function recordBytes(flags: number): number {
+  if (flags !== 0 && flags !== BASE_PRICE_FLAG_V3) throw new Error('unknown v3 flags');
+  return flags === BASE_PRICE_FLAG_V3 ? RECORD_WITH_BASE_V3_BYTES : RECORD_V3_BYTES;
 }
-export function carrierChars(depth: number): number {
-  return Math.ceil((carrierBytes(depth) * 4) / 3);
+function flagsOf(record: LineRecordV3): number {
+  return record.baseMinor === undefined ? 0 : BASE_PRICE_FLAG_V3;
+}
+export function carrierBytes(depth: number, flags: number): number {
+  unsigned(depth, MAX_DEPTH_V3, 'depth');
+  return PREFIX_V3_BYTES + recordBytes(flags) + HASH_BYTES * depth;
+}
+export function carrierChars(depth: number, flags: number): number {
+  return Math.ceil((carrierBytes(depth, flags) * 4) / 3);
 }
 function checkHeader(h: HeaderV3): void {
+  recordBytes(h.flags);
   unsigned(h.keyId, 0xffff, 'key ID');
   hexBytes(h.generationHex, 16, 'generation');
   unsigned(h.epoch, U32, 'epoch');
@@ -103,13 +118,14 @@ function checkRecord(r: LineRecordV3, count?: number): void {
   if (count !== undefined && r.index >= count) throw new Error('index outside signed line count');
   if (decimalU64(r.variantId, 'variant') === 0n) throw new Error('zero variant');
   decimalU64(r.unitMinor, 'unit minor');
+  if (r.baseMinor !== undefined) decimalU64(r.baseMinor, 'base minor');
 }
 export function encodeHeaderV3(h: HeaderV3): Buffer {
   checkHeader(h);
   const b = Buffer.alloc(HEADER_V3_BYTES);
   b.write('ISG3', 0, 'ascii');
   b[4] = 3;
-  b[5] = 0;
+  b[5] = h.flags;
   b.writeUInt16BE(h.keyId, 6);
   hexBytes(h.generationHex, 16, 'generation').copy(b, 8);
   b.writeUInt32BE(h.epoch, 24);
@@ -128,19 +144,14 @@ export function encodeHeaderV3(h: HeaderV3): Buffer {
 }
 export function decodeHeaderV3(raw: Uint8Array): HeaderV3 {
   const b = Buffer.from(raw);
-  if (
-    b.length !== HEADER_V3_BYTES ||
-    !b.subarray(0, 4).equals(Buffer.from('ISG3')) ||
-    b[4] !== 3 ||
-    b[5] !== 0 ||
-    b[112] !== 0
-  )
+  if (b.length !== HEADER_V3_BYTES || !b.subarray(0, 4).equals(Buffer.from('ISG3')) || b[4] !== 3 || b[112] !== 0)
     throw new Error('invalid v3 header');
   const count = b.readUInt8(60);
   if (count < 1 || count > MAX_LINES_V3 || b[61] !== depthForCount(count)) throw new Error('invalid v3 line count');
   if (![...b.subarray(62, 65), ...b.subarray(66, 68)].every((c) => c >= 65 && c <= 90))
     throw new Error('invalid uppercase header');
   const h: HeaderV3 = {
+    flags: b.readUInt8(5),
     keyId: b.readUInt16BE(6),
     generationHex: b.subarray(8, 24).toString('hex'),
     epoch: b.readUInt32BE(24),
@@ -159,19 +170,22 @@ export function decodeHeaderV3(raw: Uint8Array): HeaderV3 {
 }
 export function encodeRecordV3(r: LineRecordV3): Buffer {
   checkRecord(r);
-  const b = Buffer.alloc(RECORD_V3_BYTES);
+  const b = Buffer.alloc(recordBytes(flagsOf(r)));
   b[0] = r.index;
   b.writeBigUInt64BE(decimalU64(r.variantId, 'variant'), 1);
   b.writeBigUInt64BE(decimalU64(r.unitMinor, 'unit minor'), 9);
+  if (r.baseMinor !== undefined) b.writeBigUInt64BE(decimalU64(r.baseMinor, 'base minor'), 17);
   return b;
 }
 export function decodeRecordV3(raw: Uint8Array): LineRecordV3 {
   const b = Buffer.from(raw);
-  if (b.length !== RECORD_V3_BYTES) throw new Error('invalid v3 record length');
-  const r = {
+  if (b.length !== RECORD_V3_BYTES && b.length !== RECORD_WITH_BASE_V3_BYTES)
+    throw new Error('invalid v3 record length');
+  const r: LineRecordV3 = {
     index: b.readUInt8(0),
     variantId: b.readBigUInt64BE(1).toString(),
     unitMinor: b.readBigUInt64BE(9).toString(),
+    ...(b.length === RECORD_WITH_BASE_V3_BYTES ? { baseMinor: b.readBigUInt64BE(17).toString() } : {}),
   };
   checkRecord(r);
   return r;
@@ -181,7 +195,7 @@ const sha512_256 = (...parts: Uint8Array[]) => {
   for (const part of parts) hash.update(part);
   return hash.digest();
 };
-/** Domain-separated leaf: 0x00 || label || 17-byte record. */
+/** Domain-separated leaf: 0x00 || label || record (17 or 25 bytes). */
 export function leafHashV3(record: LineRecordV3): Buffer {
   return sha512_256(Buffer.of(0), LEAF_LABEL_V3, encodeRecordV3(record));
 }
@@ -198,6 +212,7 @@ function completeRecords(records: readonly LineRecordV3[]): void {
   for (const [i, r] of records.entries()) {
     checkRecord(r, records.length);
     if (r.index !== i) throw new Error('records must be complete and index-ordered');
+    if (flagsOf(r) !== flagsOf(at(records, 0))) throw new Error('every record of a set signs a base price, or none');
   }
 }
 function at<T>(values: readonly T[], index: number): T {
@@ -262,7 +277,7 @@ export function decodePrefixV3(text: unknown): { header: HeaderV3; signature: Bu
 }
 /**
  * Strict canonical structure decode of one line carrier. It checks the exact length implied by the
- * signed count, the record index against that count and the proof length; it does not verify the
+ * signed flags and count, the record index against that count and the proof length; it does not verify the
  * signature or the Merkle inclusion (see verifyLineCarrierV3).
  */
 export function decodeLineCarrierV3(text: unknown): LineCarrierV3 {
@@ -270,11 +285,12 @@ export function decodeLineCarrierV3(text: unknown): LineCarrierV3 {
   const prefix = text.slice(0, PREFIX_V3_CHARS);
   const { header, signature } = decodePrefixV3(prefix);
   const depth = depthForCount(header.count);
-  const tail = canonical(text.slice(PREFIX_V3_CHARS), RECORD_V3_BYTES + HASH_BYTES * depth);
-  const record = decodeRecordV3(tail.subarray(0, RECORD_V3_BYTES));
+  const recordEnd = recordBytes(header.flags);
+  const tail = canonical(text.slice(PREFIX_V3_CHARS), recordEnd + HASH_BYTES * depth);
+  const record = decodeRecordV3(tail.subarray(0, recordEnd));
   if (record.index >= header.count) throw new Error('index outside signed line count');
   const proof = Array.from({ length: depth }, (_, k) =>
-    tail.subarray(RECORD_V3_BYTES + HASH_BYTES * k, RECORD_V3_BYTES + HASH_BYTES * (k + 1)),
+    tail.subarray(recordEnd + HASH_BYTES * k, recordEnd + HASH_BYTES * (k + 1)),
   );
   return { prefix, header, signature, record, proof };
 }
@@ -292,6 +308,7 @@ export function encodeLineCarrierV3(prefix: Uint8Array, record: LineRecordV3, pr
   if (prefix.length !== PREFIX_V3_BYTES) throw new Error('invalid prefix');
   const header = decodeHeaderV3(prefix.subarray(0, HEADER_V3_BYTES));
   checkRecord(record, header.count);
+  if (flagsOf(record) !== header.flags) throw new Error('record does not match the signed flags');
   if (proof.length !== depthForCount(header.count) || proof.some((p) => p.length !== HASH_BYTES))
     throw new Error('invalid proof');
   return Buffer.from(prefix).toString('base64url') + encodeLineTailV3(record, proof);
@@ -300,7 +317,8 @@ export function encodeLineCarrierV3(prefix: Uint8Array, record: LineRecordV3, pr
 export function lineRefV3(setHex: string, index: number): string {
   return Buffer.concat([hexBytes(setHex, 16, 'set'), Buffer.of(unsigned(index, 0xff, 'index'))]).toString('base64url');
 }
-export type HeaderV3Claims = Omit<HeaderV3, 'rootHex' | 'count'>;
+/** The records decide `flags`: with a base price on every record it is `BASE_PRICE_FLAG_V3`, without one 0. */
+export type HeaderV3Claims = Omit<HeaderV3, 'rootHex' | 'count' | 'flags'>;
 export async function issueLineSetV3(
   claims: HeaderV3Claims,
   records: readonly LineRecordV3[],
@@ -320,6 +338,7 @@ export async function issueLineSetV3(
   const tree = levels(records);
   const header: HeaderV3 = {
     ...claims,
+    flags: flagsOf(at(records, 0)),
     count: records.length,
     rootHex: at(at(tree, tree.length - 1), 0).toString('hex'),
   };
@@ -365,24 +384,31 @@ export async function issueLineSetV3(
 /**
  * Lean v3 issuance signs a unit price that holds at any quantity. Refuse economics whose price
  * depends on quantity: setup allocation, quantity-selected components, split buckets or non-linear totals.
+ * With `signBasePrice` each record also carries the garment price the quote was calculated from; linear economics
+ * list one line per priced variant, in the same order.
  */
-export function linearLineRecordsV3(economics: {
-  groups: readonly {
-    setupMinor: string;
-    setupComponents: readonly unknown[];
-    unitComponents: readonly { selectedMinQuantity: number | null }[];
-  }[];
-  lines: readonly {
-    lineIndex: number;
-    variantId: string;
-    quantity: number;
-    unitPriceMinor: string;
-    setupPerUnitMinor: string;
-    lineTotalMinor: string;
-    canonicalIdentitySha256?: string;
-    productId?: string;
-  }[];
-}): LineRecordV3[] {
+export function linearLineRecordsV3(
+  economics: {
+    groups: readonly {
+      setupMinor: string;
+      setupComponents: readonly unknown[];
+      unitComponents: readonly { selectedMinQuantity: number | null }[];
+      customizationUnitMinor: string;
+      variants: readonly { variantId: string; contextualBaseMinor: string }[];
+    }[];
+    lines: readonly {
+      lineIndex: number;
+      variantId: string;
+      quantity: number;
+      unitPriceMinor: string;
+      setupPerUnitMinor: string;
+      lineTotalMinor: string;
+      canonicalIdentitySha256?: string;
+      productId?: string;
+    }[];
+  },
+  signBasePrice: boolean,
+): LineRecordV3[] {
   if (
     economics.groups.some(
       (g) =>
@@ -392,6 +418,11 @@ export function linearLineRecordsV3(economics: {
     )
   )
     throw new Error('v3 requires linear per-unit economics');
+  const garments = signBasePrice
+    ? economics.groups.flatMap((g) =>
+        g.variants.map((v) => ({ ...v, customization: BigInt(g.customizationUnitMinor) })),
+      )
+    : [];
   const buckets = new Set<string>();
   return economics.lines.map((line, index) => {
     if (line.lineIndex !== index) throw new Error('lines are not quote-global ordered');
@@ -406,7 +437,16 @@ export function linearLineRecordsV3(economics: {
     )
       throw new Error('v3 requires linear per-unit economics');
     buckets.add(key);
-    return { index, variantId: line.variantId, unitMinor: line.unitPriceMinor };
+    const record = { index, variantId: line.variantId, unitMinor: line.unitPriceMinor };
+    if (!signBasePrice) return record;
+    const garment = at(garments, index);
+    if (
+      garments.length !== economics.lines.length ||
+      garment.variantId !== line.variantId ||
+      BigInt(garment.contextualBaseMinor) + garment.customization !== BigInt(line.unitPriceMinor)
+    )
+      throw new Error('garment prices do not match the quoted lines');
+    return { ...record, baseMinor: garment.contextualBaseMinor };
   });
 }
 

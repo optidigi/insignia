@@ -81,7 +81,7 @@ test('Ajax v3 line carriers satisfy actual production Functions at any quantity;
         quantity: line.quantity,
         line: { value: text(line.properties[LINE]) },
         cost: {
-          amountPerQuantity: { currencyCode: 'EUR' },
+          amountPerQuantity: { amount: '1.00', currencyCode: 'EUR' },
           subtotalAmount: {
             currencyCode: 'EUR',
             amount: money(required(unit.get(line.variantId)) * BigInt(line.quantity)),

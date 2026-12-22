@@ -38,7 +38,7 @@ function must<T>(value: T | undefined): T {
   return value;
 }
 
-async function fixture(signedFor = { country: 'DE', marketId: '42' }) {
+async function fixture(signedFor = { country: 'DE', marketId: '42' }, signsBasePrices = false) {
   // Synthetic labelled test key; never a merchant key.
   const pair = generateKeyPairSync('ed25519');
   const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
@@ -51,7 +51,12 @@ async function fixture(signedFor = { country: 'DE', marketId: '42' }) {
       signature: sign(null, input.message, pair.privateKey),
     }),
   };
-  const records = accepted.map((line, index) => ({ index, variantId: line.variantId, unitMinor: line.unitMinor }));
+  const records = accepted.map((line, index) => ({
+    index,
+    variantId: line.variantId,
+    unitMinor: line.unitMinor,
+    ...(signsBasePrices && { baseMinor: '900' }),
+  }));
   const issued = await issueLineSetV3(
     {
       keyId: 1,
@@ -249,6 +254,29 @@ describe('cart-line v3 purchase reconciliation', () => {
     expect(observation.bindings[0]).toMatchObject({ context, quote: { country: 'DE', marketId: '42' } });
     order.country = 'DE';
     order.marketId = '42';
+    expect((await run(ports)).exception).toBe('ORDER_CONTEXT_MISMATCH');
+  });
+
+  it('binds a set with signed base prices to an order from another country at its signed prices only', async () => {
+    const { ports, order } = await fixture(undefined, true);
+    expect((await run(ports)).exception).toBeNull();
+    for (const [country, marketId] of [
+      ['NL', '7'],
+      ['DE', '7'],
+      ['NL', '42'],
+    ]) {
+      Object.assign(order, { country, marketId });
+      const observation = await run(ports);
+      expect(observation.exception).toBeNull();
+      expect(observation.bindings[0]?.evidence).toEqual({ kind: 'provider_context', country, marketId });
+    }
+    must(order.lines[0]).originalUnitPriceMinor = '900';
+    expect((await run(ports)).exception).toBe('ORDER_LINE_MISMATCH');
+    must(order.lines[0]).originalUnitPriceMinor = must(accepted[0]).unitMinor;
+    order.marketId = null;
+    expect((await run(ports)).exception).toBe('CONTEXT_UNVERIFIED');
+    Object.assign(order, { marketId: '7', currency: 'USD' });
+    for (const transaction of order.transactions) Object.assign(transaction, { currency: 'USD' });
     expect((await run(ports)).exception).toBe('ORDER_CONTEXT_MISMATCH');
   });
 

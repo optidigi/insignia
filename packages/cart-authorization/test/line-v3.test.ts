@@ -4,6 +4,7 @@ import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { test } from 'node:test';
 import vector from '../fixtures/cart-line-v3.json' with { type: 'json' };
 import {
+  carrierBytes,
   carrierChars,
   DOMAIN_V3,
   decodeLineCarrierV3,
@@ -13,6 +14,7 @@ import {
   encodeHeaderV3,
   issueLineSetV3,
   LEAF_LABEL_V3,
+  type LineRecordV3,
   leafHashV3,
   linearLineRecordsV3,
   lineCarrierIncludedV3,
@@ -49,7 +51,7 @@ test('every line decodes, is included and verifies alone, in any subset and orde
     assert.equal(encodeHeaderV3(entry.header).toString('hex'), entry.headerHex, entry.name);
     assert.equal(merkleRootV3(entry.records).toString('hex'), entry.header.rootHex, entry.name);
     for (const [i, carrier] of entry.carriers.entries()) {
-      assert.equal(carrier.length, carrierChars(depthForCount(n)));
+      assert.equal(carrier.length, carrierChars(depthForCount(n), entry.header.flags));
       assert.equal(carrier.slice(0, PREFIX_V3_CHARS), entry.prefix);
       const decoded = decodeLineCarrierV3(carrier);
       assert.deepEqual(decoded.header, entry.header);
@@ -77,6 +79,28 @@ test('every shared negative vector is rejected by the TypeScript set verifier', 
     // Context, day and observed price are caller checks; every vector also fails structure, inclusion or signature.
     assert.throws(() => verifyLineSetV3(carriers, publicKey), negative.name);
   }
+});
+
+test('the signed flag fixes the carrier length; both kinds of record have their own lengths at every depth', () => {
+  const lengths = (flags: number) => [0, 1, 2, 3, 4, 5].map((depth) => carrierChars(depth, flags));
+  assert.deepEqual(lengths(0), [259, 302, 344, 387, 430, 472]);
+  assert.deepEqual(lengths(1), [270, 312, 355, 398, 440, 483]);
+  assert.equal(carrierBytes(0, 1) - carrierBytes(0, 0), 8);
+  assert.throws(() => carrierBytes(0, 2), /flags/);
+  assert.throws(() => encodeHeaderV3({ ...must(vector.cases[0]).header, flags: 2 }), /flags/);
+  for (const { header, records } of vector.cases)
+    assert.equal(
+      records.every((record) => (record as LineRecordV3).baseMinor !== undefined),
+      header.flags === 1,
+    );
+  for (const country of vector.countries)
+    assert.ok(
+      verifyLineSetV3(
+        country.lines.map((line) => line.carrier),
+        publicKey,
+      ).records.length,
+      country.name,
+    );
 });
 
 test('a split signed line verifies once per identical carrier; a different carrier on its index rejects', () => {
@@ -165,7 +189,7 @@ test('issuer signs domain-separated header bytes once and refuses incomplete or 
     marketId: '42',
     validThroughDay: 20802,
   };
-  const records = [
+  const records: LineRecordV3[] = [
     { index: 0, variantId: '1', unitMinor: '100' },
     { index: 1, variantId: '1', unitMinor: '150' },
     { index: 2, variantId: '2', unitMinor: '0' },
@@ -174,6 +198,18 @@ test('issuer signs domain-separated header bytes once and refuses incomplete or 
   assert.equal(messages.length, 1);
   assert.deepEqual(messages[0], Buffer.concat([DOMAIN_V3, encodeHeaderV3(issued.header)]));
   assert.equal(verifyLineSetV3(issued.carriers, raw).records.length, 3);
+  assert.equal(issued.header.flags, 0);
+  const withBase = records.map((record) => ({ ...record, baseMinor: '90' }));
+  const based = await issueLineSetV3(claims, withBase, 20800, signer);
+  assert.equal(based.header.flags, 1);
+  assert.deepEqual(verifyLineSetV3(based.carriers, raw).records, withBase);
+  messages.length = 1;
+  for (const mixed of [
+    [must(withBase[0]), ...records.slice(1)],
+    [must(records[0]), ...withBase.slice(1)],
+  ])
+    await assert.rejects(issueLineSetV3(claims, mixed, 20800, signer), /base price/);
+  await assert.rejects(issueLineSetV3(claims, [{ ...must(records[0]), baseMinor: '1.5' }], 20800, signer));
   await assert.rejects(issueLineSetV3(claims, records, 20799, signer), /D\+2/);
   await assert.rejects(issueLineSetV3(claims, [], 20800, signer));
   await assert.rejects(issueLineSetV3(claims, [must(records[1]), must(records[0])], 20800, signer), /index-ordered/);
@@ -207,7 +243,16 @@ test('issuance carries the same records that were committed before requesting a 
 });
 
 test('v3 issuance refuses quantity-dependent economics', () => {
-  const group = { setupMinor: '0', setupComponents: [], unitComponents: [{ selectedMinQuantity: null }] };
+  const group = {
+    setupMinor: '0',
+    setupComponents: [],
+    unitComponents: [{ selectedMinQuantity: null }],
+    customizationUnitMinor: '100',
+    variants: [
+      { variantId: '700', contextualBaseMinor: '150' },
+      { variantId: '701', contextualBaseMinor: '150' },
+    ],
+  };
   const line = (index: number, extra: Record<string, unknown> = {}) => ({
     lineIndex: index,
     variantId: String(700 + index),
@@ -219,7 +264,7 @@ test('v3 issuance refuses quantity-dependent economics', () => {
     productId: '1',
     ...extra,
   });
-  assert.deepEqual(linearLineRecordsV3({ groups: [group], lines: [line(0), line(1)] }), [
+  assert.deepEqual(linearLineRecordsV3({ groups: [group], lines: [line(0), line(1)] }, false), [
     { index: 0, variantId: '700', unitMinor: '250' },
     { index: 1, variantId: '701', unitMinor: '250' },
   ]);
@@ -232,5 +277,39 @@ test('v3 issuance refuses quantity-dependent economics', () => {
     { groups: [group], lines: [line(0), line(1, { variantId: '700' })] },
     { groups: [group], lines: [line(1)] },
   ])
-    assert.throws(() => linearLineRecordsV3(bad as never), /linear|ordered/);
+    assert.throws(() => linearLineRecordsV3(bad as never, false), /linear|ordered/);
+});
+
+test('a record signs the garment price its own quoted line was calculated from', () => {
+  const group = (customizationUnitMinor: string, variants: Record<string, string>) => ({
+    setupMinor: '0',
+    setupComponents: [],
+    unitComponents: [],
+    customizationUnitMinor,
+    variants: Object.entries(variants).map(([variantId, contextualBaseMinor]) => ({ variantId, contextualBaseMinor })),
+  });
+  const line = (lineIndex: number, variantId: string, unitPriceMinor: string, design: string) => ({
+    lineIndex,
+    variantId,
+    quantity: 1,
+    unitPriceMinor,
+    setupPerUnitMinor: '0',
+    lineTotalMinor: unitPriceMinor,
+    canonicalIdentitySha256: design,
+    productId: '1',
+  });
+  const groups = [group('500', { 700: '1000', 701: '1200' }), group('-100', { 700: '1000' })];
+  const lines = [line(0, '700', '1500', 'a'), line(1, '701', '1700', 'a'), line(2, '700', '900', 'b')];
+  assert.deepEqual(linearLineRecordsV3({ groups, lines }, true), [
+    { index: 0, variantId: '700', unitMinor: '1500', baseMinor: '1000' },
+    { index: 1, variantId: '701', unitMinor: '1700', baseMinor: '1200' },
+    { index: 2, variantId: '700', unitMinor: '900', baseMinor: '1000' },
+  ]);
+  for (const bad of [
+    { groups: groups.slice(0, 1), lines },
+    { groups: [...groups].reverse(), lines },
+    { groups: [...groups, group('0', { 702: '1' })], lines },
+    { groups, lines: [line(0, '700', '1501', 'a'), ...lines.slice(1)] },
+  ])
+    assert.throws(() => linearLineRecordsV3(bad, true), /garment prices|outside/);
 });

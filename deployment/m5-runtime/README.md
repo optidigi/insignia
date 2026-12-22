@@ -62,20 +62,15 @@ Roll back by [releasing an older commit](#release-channels). A database restore 
 - **Queue schema.** Web and worker accept exactly one: 49 with pg-boss 12.42.1, 48 with 12.40.0 to 12.41.0, 43 before that. Change the schema with the images: [49 and 48](#roll-back-from-queue-49-to-48); the [43 and 48 record](../../docs/history/pg-boss-48.md#recovery-decisions) applies only to a backup from before 26 November.
 - **Web** images up to `bf512171` are not rollback targets (#374): they cannot start a session for a visitor with a trusted address on schema 61 and later.
 - **Worker:** do not roll it back alone to an image from before #371 while sessions above the old quotas exist.
-- **Sets renewed for another country** (#1240, [spec §5.4](../../docs/architecture/implementation-plan.md#54-expiry-replay-and-renewal)): a worker from before it records an order with such a set as `AUTHORIZATION_HISTORY_MISMATCH`, without binding or design, until a newer worker reads that order again. So release web and worker before the Shopify version that asks for these sets, and once one exists prefer fixing forward to rolling the worker back. Count them (read-only):
+- **Sets with signed base prices** ([decision](../../docs/architecture/CART-LINE-V3.md#other-countries-at-the-same-garment-price)): a web, worker or signer image from before them can't read such a set, so an older worker can't verify an order that used one, and Functions from before them refuse it at checkout. The first release profile with `signsBasePrices: true` starts them ([order](../release-verifier/README.md#adding-a-release-profile)). Once one exists, prefer fixing forward. To go back anyway, first select a profile without them and wait until the last set has expired (three days), so that no cart holds one. That doesn't cover orders: a refund or edit weeks later makes the older worker read the order again and record a verification exception (`INVALID_ORDER_CARRIERS`). So roll the worker back only when no order used such a set, or fix forward. Count the sets (read-only); 0 means no order can have one:
 
   ```sql
-  SELECT count(*) FROM (
-    SELECT q.country, q.market_id, decode(translate(left(s.envelope_carrier, 104), '-_', '+/'), 'base64') AS header
-    FROM quote_authorization_renewals r
-    JOIN quote_authorization_sets s USING (set_id)
-    JOIN accepted_quotes q ON q.quote_id = r.quote_id
-    WHERE length(s.envelope_carrier) = 236
-  ) renewed
-  WHERE substring(header FROM 67 FOR 2) <> convert_to(country, 'UTF8')
-     OR substring(header FROM 69 FOR 8) <> decode(lpad(to_hex(market_id::bigint), 16, '0'), 'hex');
+  SELECT count(*) FROM quote_authorization_sets
+  WHERE length(envelope_carrier) = 236
+    AND get_byte(decode(translate(left(envelope_carrier, 8), '-_', '+/'), 'base64'), 5) = 1;
   ```
 
+- **Sets renewed for another country** after they expired (#1240): a worker from before it records an order with such a set as `AUTHORIZATION_HISTORY_MISMATCH`, without binding or design, until a newer worker reads that order again.
 - **Theme binding.** A server image older than the binding of the running profile cannot start with it: put Shopify and the profile back first ([rollback](#activate-a-production-shopify-version)).
 - **Verifier** journals are not readable by images from before 1 December ([verifier README](../release-verifier/README.md#journals)).
 
@@ -648,6 +643,7 @@ Infra also has `INSIGNIA_SHOPIFY_RELEASE_HOLD=1` in `prod.env`, which pauses buy
 - Re-check the reviewer localization path and the record identities in [Deployed identities](../../docs/delivery/state.md#deployed-identities), then record the activation there.
 
 **Rollback:**
+- **From a profile with `signsBasePrices: true` to one without, change the profile first**, then release the previous Shopify version at once. In the other order the server keeps signing sets that the restored Functions refuse. Signing pauses until both are back.
 - For a Shopify rollback from v15, restore Shopify v14 `1304594612225` with `shopify app release --config shopify.app.prod.toml --version prod-staging14-826bef01-20261221 --allow-updates`. If the settings switch has landed, restore the v14 profile in an infra commit, preserving current image pins, and verify profile `prod-staging14-826bef01-20261221`. While the server image still [reads the EUR record](#eur-admission), restore the exact v14 record in the same commit and verify its full SHA-256 above. Never use v12 to roll back v15. The activation decision covers this rollback. Expect a short signing pause.
 - Server images older than the binding of the running profile cannot start with it. To roll the server back past the v15 binding, first put Shopify and the profile back on v14, with the v14 [EUR record](#eur-admission), which those images still read.
 - If the step-2 Shopify readback fails, don't merge the infra PR; roll back.

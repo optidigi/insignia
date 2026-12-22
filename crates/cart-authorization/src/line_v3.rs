@@ -1,7 +1,7 @@
 //! Cart-line authorization v3 (exact layout: docs/architecture/CART-LINE-V3.md).
 //!
 //! One Ed25519 signature per issuance covers a 113-byte header that commits to a Merkle root of
-//! per-line records (index, real variant, unit price). Each customized cart line carries the shared
+//! per-line records (index, real variant, unit price and, with flags = 1, the garment's own unit price). Each customized cart line carries the shared
 //! 236-character signed prefix, its own record and its inclusion proof. Quantity is not signed.
 //! A cart holds at most one set: the signature is verified once per cart and every line is checked
 //! against the same prefix and root. Checkout may split one signed line into several cart lines
@@ -18,12 +18,12 @@ pub const HEADER_V3_LEN: usize = 113;
 pub const PREFIX_V3_LEN: usize = HEADER_V3_LEN + 64;
 /// 177 bytes is a multiple of three, so the prefix encodes to exactly 236 characters.
 pub const PREFIX_V3_CHARS: usize = 236;
-pub const RECORD_V3_LEN: usize = 17;
+pub const MAX_RECORD_V3_LEN: usize = record_len(true);
 pub const HASH_LEN: usize = 32;
 pub const MAX_LINES_V3: u8 = 32;
 pub const MAX_DEPTH_V3: u8 = 5;
-pub const MAX_TAIL_V3_LEN: usize = RECORD_V3_LEN + HASH_LEN * MAX_DEPTH_V3 as usize;
-pub const MAX_LINE_V3_CHARS: usize = PREFIX_V3_CHARS + tail_chars(MAX_DEPTH_V3);
+pub const MAX_TAIL_V3_LEN: usize = MAX_RECORD_V3_LEN + HASH_LEN * MAX_DEPTH_V3 as usize;
+pub const MAX_LINE_V3_CHARS: usize = PREFIX_V3_CHARS + tail_chars(MAX_DEPTH_V3, true);
 pub const REF_V3_LEN: usize = 17;
 pub const REF_V3_CHARS: usize = 23;
 
@@ -31,14 +31,23 @@ const LEAF_TAG: u8 = 0;
 const NODE_TAG: u8 = 1;
 const EMPTY_TAG: u8 = 2;
 
+/// Record bytes fixed by the signed flags: index, variant and unit price, then the garment's own unit price.
+const fn record_len(signs_base: bool) -> usize {
+    if signs_base {
+        25
+    } else {
+        17
+    }
+}
+
+/// Unpadded base64 characters of `bytes` bytes.
+const fn base64_chars(bytes: usize) -> usize {
+    (bytes * 4).div_ceil(3)
+}
+
 /// Base64 characters of a record plus `depth` proof hashes (no padding).
-pub const fn tail_chars(depth: u8) -> usize {
-    (RECORD_V3_LEN + HASH_LEN * depth as usize).div_ceil(3) * 4
-        - match (RECORD_V3_LEN + HASH_LEN * depth as usize) % 3 {
-            1 => 2,
-            2 => 1,
-            _ => 0,
-        }
+pub const fn tail_chars(depth: u8, signs_base: bool) -> usize {
+    base64_chars(record_len(signs_base) + HASH_LEN * depth as usize)
 }
 
 /// Proof depth fixed by the signed line count: ceil(log2 n), 0 for one line.
@@ -53,6 +62,8 @@ pub const fn depth_for_count(count: u8) -> u8 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeaderV3 {
     pub raw: [u8; HEADER_V3_LEN],
+    /// flags = 1: every record signs the garment's own unit price too.
+    pub signs_base: bool,
     pub key_id: u16,
     pub generation: [u8; 16],
     pub epoch: u32,
@@ -75,37 +86,40 @@ pub struct PrefixV3 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LineTailV3 {
-    pub raw: [u8; RECORD_V3_LEN],
+    raw: [u8; MAX_RECORD_V3_LEN],
     pub index: u8,
     pub variant: u64,
     pub unit_minor: u64,
+    /// The garment's own unit price; present exactly when the header signs base prices.
+    pub base_minor: Option<u64>,
     pub depth: u8,
     pub proof: [[u8; HASH_LEN]; MAX_DEPTH_V3 as usize],
 }
 
+impl LineTailV3 {
+    /// The exact signed record bytes.
+    pub fn record(&self) -> &[u8] {
+        &self.raw[..record_len(self.base_minor.is_some())]
+    }
+}
+
 /// Strict canonical unpadded base64url: exact length, alphabet, decoded size and re-encoding.
 fn canonical_into(value: &[u8], out: &mut [u8]) -> Result<(), Error> {
-    let chars = out.len().div_ceil(3) * 4
-        - match out.len() % 3 {
-            1 => 2,
-            2 => 1,
-            _ => 0,
-        };
-    if value.len() != chars
+    if value.len() != base64_chars(out.len())
         || !value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
     {
         return Err(Error::Encoding);
     }
-    let mut decoded = [0u8; PREFIX_V3_LEN];
+    let mut decoded = [0u8; MAX_TAIL_V3_LEN]; // The longest part of a carrier.
     let n = URL_SAFE_NO_PAD
         .decode_slice(value, &mut decoded)
         .map_err(|_| Error::Encoding)?;
     if n != out.len() {
         return Err(Error::Encoding);
     }
-    let mut encoded = [0u8; PREFIX_V3_CHARS];
+    let mut encoded = [0u8; base64_chars(MAX_TAIL_V3_LEN)];
     let m = URL_SAFE_NO_PAD
         .encode_slice(&decoded[..n], &mut encoded)
         .map_err(|_| Error::Encoding)?;
@@ -120,7 +134,7 @@ pub fn decode_prefix_v3(value: &[u8]) -> Result<PrefixV3, Error> {
     let mut raw = [0u8; PREFIX_V3_LEN];
     canonical_into(value, &mut raw)?;
     let h: [u8; HEADER_V3_LEN] = raw[..HEADER_V3_LEN].try_into().unwrap();
-    if &h[..4] != b"ISG3" || h[4] != 3 || h[5] != 0 || h[112] != 0 {
+    if &h[..4] != b"ISG3" || h[4] != 3 || h[5] > 1 || h[112] != 0 {
         return Err(Error::Header);
     }
     let count = h[60];
@@ -138,6 +152,7 @@ pub fn decode_prefix_v3(value: &[u8]) -> Result<PrefixV3, Error> {
     Ok(PrefixV3 {
         header: HeaderV3 {
             raw: h,
+            signs_base: h[5] == 1,
             key_id: u16::from_be_bytes(h[6..8].try_into().unwrap()),
             generation: h[8..24].try_into().unwrap(),
             epoch: u32::from_be_bytes(h[24..28].try_into().unwrap()),
@@ -156,18 +171,19 @@ pub fn decode_prefix_v3(value: &[u8]) -> Result<PrefixV3, Error> {
     })
 }
 
-/// Decode the per-line tail after the shared prefix; its exact length follows from the signed depth.
-pub fn decode_tail_v3(value: &[u8], depth: u8) -> Result<LineTailV3, Error> {
+/// Decode the per-line tail after the shared prefix; its exact length follows from the signed depth and flags.
+pub fn decode_tail_v3(value: &[u8], depth: u8, signs_base: bool) -> Result<LineTailV3, Error> {
     if depth > MAX_DEPTH_V3 {
         return Err(Error::Header);
     }
-    let len = RECORD_V3_LEN + HASH_LEN * depth as usize;
+    let record_len = record_len(signs_base);
     let mut raw = [0u8; MAX_TAIL_V3_LEN];
-    canonical_into(value, &mut raw[..len])?;
-    let record: [u8; RECORD_V3_LEN] = raw[..RECORD_V3_LEN].try_into().unwrap();
+    canonical_into(value, &mut raw[..record_len + HASH_LEN * depth as usize])?;
+    let mut record = [0u8; MAX_RECORD_V3_LEN];
+    record[..record_len].copy_from_slice(&raw[..record_len]);
     let mut proof = [[0u8; HASH_LEN]; MAX_DEPTH_V3 as usize];
     for (k, slot) in proof.iter_mut().take(depth as usize).enumerate() {
-        let start = RECORD_V3_LEN + HASH_LEN * k;
+        let start = record_len + HASH_LEN * k;
         slot.copy_from_slice(&raw[start..start + HASH_LEN]);
     }
     let tail = LineTailV3 {
@@ -175,6 +191,7 @@ pub fn decode_tail_v3(value: &[u8], depth: u8) -> Result<LineTailV3, Error> {
         index: record[0],
         variant: u64::from_be_bytes(record[1..9].try_into().unwrap()),
         unit_minor: u64::from_be_bytes(record[9..17].try_into().unwrap()),
+        base_minor: signs_base.then(|| u64::from_be_bytes(record[17..25].try_into().unwrap())),
         depth,
         proof,
     };
@@ -184,7 +201,7 @@ pub fn decode_tail_v3(value: &[u8], depth: u8) -> Result<LineTailV3, Error> {
     Ok(tail)
 }
 
-pub fn leaf_hash_v3(record: &[u8; RECORD_V3_LEN]) -> [u8; HASH_LEN] {
+pub fn leaf_hash_v3(record: &[u8]) -> [u8; HASH_LEN] {
     let mut h = Sha512_256::new();
     h.update([LEAF_TAG]);
     h.update(LEAF_LABEL_V3);
@@ -209,7 +226,7 @@ pub fn empty_slot_v3() -> [u8; HASH_LEN] {
 
 /// Root recomputed from one record and its proof. Bit k of the index selects the side at level k.
 pub fn proof_root_v3(tail: &LineTailV3) -> [u8; HASH_LEN] {
-    let mut node = leaf_hash_v3(&tail.raw);
+    let mut node = leaf_hash_v3(tail.record());
     for (k, sibling) in tail.proof.iter().take(tail.depth as usize).enumerate() {
         node = if (tail.index >> k) & 1 == 1 {
             node_hash_v3(sibling, &node)
@@ -244,7 +261,7 @@ impl VerifiedNodes {
             }
         }
         let mut path = [[0u8; HASH_LEN]; MAX_DEPTH_V3 as usize];
-        let mut node = leaf_hash_v3(&tail.raw);
+        let mut node = leaf_hash_v3(tail.record());
         let mut proven_from = depth;
         for (level, sibling) in proof.iter().enumerate() {
             if let Some(known) = self.nodes[level][index >> level] {
@@ -293,8 +310,18 @@ pub struct CartLineV3<'a> {
     pub carrier: &'a str,
     pub variant: u64,
     pub quantity: u32,
+    /// The pre-discount unit price this Function sees, `None` when it has no exact amount.
     pub observed_unit_minor: Option<u64>,
     pub selling_plan: bool,
+}
+
+/// Which Function verifies, so which price it sees on a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// Cart Transform sees the garment's own price in the buyer's country.
+    Transform,
+    /// Validation sees the price Transform left on the line: what the buyer pays before discounts.
+    Validation,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,14 +341,21 @@ pub struct VerifiedLinesV3 {
 /// Set-level checks and the single signature verification come from the first line's prefix; every
 /// line must carry the byte-identical prefix (one set per cart). Per line: canonical tail of the exact
 /// signed depth, index below the signed count, signed real variant, no selling plan, Merkle inclusion
-/// and (Validation) the observed pre-discount unit price. A split signed line repeats its index: every
+/// and the observed price: Validation always requires the signed unit price.
+///
+/// The currency is always the signed one. A set without base prices (flags = 0) is also bound to its
+/// country and Market. A set with base prices (flags = 1) serves another country: there Transform
+/// requires every garment to cost its signed base price, so the signed unit price is right there too.
+/// Validation can't see the garment's price any more and relies on the signed unit price alone.
+///
+/// A split signed line repeats its index: every
 /// part must carry the byte-identical carrier (so the same signed variant) and pass every per-line
 /// check; distinct indices are bounded by the signed count. Quantities are only bounded, summed over
 /// all parts, never compared with any signed value.
 pub fn verify_lines_v3(
     lines: &[CartLineV3<'_>],
     expected: &ExpectedContext<'_>,
-    require_observed_price: bool,
+    stage: Stage,
 ) -> Result<VerifiedLinesV3, Error> {
     let Some(first) = lines.first() else {
         return Ok(VerifiedLinesV3 {
@@ -339,12 +373,14 @@ pub fn verify_lines_v3(
     if u16::from(h.count) > expected.max_buckets {
         return Err(Error::Incomplete);
     }
+    let other_country = h.country != expected.country;
     if h.generation != expected.generation
         || h.epoch != expected.epoch
         || h.currency != expected.currency
-        || h.country != expected.country
-        || h.market != expected.market
-        || h.market == 0 && !expected.allow_no_market
+        || !h.signs_base
+            && (other_country
+                || h.market != expected.market
+                || h.market == 0 && !expected.allow_no_market)
     {
         return Err(Error::Context);
     }
@@ -352,7 +388,7 @@ pub fn verify_lines_v3(
     {
         return Err(Error::Expired);
     }
-    let line_chars = PREFIX_V3_CHARS + tail_chars(h.depth);
+    let line_chars = PREFIX_V3_CHARS + tail_chars(h.depth, h.signs_base);
     let mut carriers: [Option<&[u8]>; MAX_LINES_V3 as usize] = [None; MAX_LINES_V3 as usize];
     let mut quantity = 0u32;
     let mut total = 0u64;
@@ -366,7 +402,7 @@ pub fn verify_lines_v3(
         if line.selling_plan || line.quantity == 0 {
             return Err(Error::Line);
         }
-        let tail = decode_tail_v3(&carrier[PREFIX_V3_CHARS..], h.depth)?;
+        let tail = decode_tail_v3(&carrier[PREFIX_V3_CHARS..], h.depth, h.signs_base)?;
         if tail.index >= h.count || tail.variant != line.variant {
             return Err(Error::Line);
         }
@@ -375,10 +411,15 @@ pub fn verify_lines_v3(
         if *first != carrier {
             return Err(Error::Duplicate);
         }
-        if require_observed_price
-            && line.observed_unit_minor.ok_or(Error::MissingPrice)? != tail.unit_minor
-        {
-            return Err(Error::Line);
+        let required_price = match stage {
+            Stage::Validation => Some(tail.unit_minor),
+            Stage::Transform if other_country => Some(tail.base_minor.ok_or(Error::Context)?),
+            Stage::Transform => None,
+        };
+        if let Some(price) = required_price {
+            if line.observed_unit_minor.ok_or(Error::MissingPrice)? != price {
+                return Err(Error::Line);
+            }
         }
         // Plain engineering bounds and overflow defence only; quantity is not a signed claim.
         quantity = quantity.checked_add(line.quantity).ok_or(Error::Overflow)?;
@@ -420,11 +461,16 @@ mod tests {
     use super::*;
     #[test]
     fn exact_carrier_widths_follow_depth() {
-        let widths: Vec<usize> = (0..=MAX_DEPTH_V3)
-            .map(|d| PREFIX_V3_CHARS + tail_chars(d))
-            .collect();
-        assert_eq!(widths, [259, 302, 344, 387, 430, 472]);
-        assert_eq!(MAX_LINE_V3_CHARS, 472);
+        for (signs_base, expected) in [
+            (false, [259, 302, 344, 387, 430, 472]),
+            (true, [270, 312, 355, 398, 440, 483]),
+        ] {
+            let widths: Vec<usize> = (0..=MAX_DEPTH_V3)
+                .map(|d| PREFIX_V3_CHARS + tail_chars(d, signs_base))
+                .collect();
+            assert_eq!(widths, expected);
+        }
+        assert_eq!(MAX_LINE_V3_CHARS, 483);
         assert_eq!(
             [1, 2, 3, 4, 5, 8, 9, 16, 17, 32].map(depth_for_count),
             [0, 1, 2, 2, 3, 3, 4, 4, 5, 5]
@@ -450,7 +496,9 @@ mod tests {
             let h = prefix.header;
             let tails: Vec<LineTailV3> = carriers
                 .iter()
-                .map(|c| decode_tail_v3(&c.as_bytes()[PREFIX_V3_CHARS..], h.depth).unwrap())
+                .map(|c| {
+                    decode_tail_v3(&c.as_bytes()[PREFIX_V3_CHARS..], h.depth, h.signs_base).unwrap()
+                })
                 .collect();
             for order in [false, true] {
                 let mut cache = VerifiedNodes::default();
@@ -468,7 +516,8 @@ mod tests {
                         assert_ne!(proof_root_v3(&forged), h.root);
                     }
                     let mut forged = tails[i];
-                    forged.raw[16] ^= 1;
+                    let last = forged.record().len() - 1;
+                    forged.raw[last] ^= 1;
                     assert!(!cache.includes(&forged, &h.root));
                 }
             }

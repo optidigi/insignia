@@ -188,11 +188,8 @@ impl VerificationKey {
         let point = CompressedEdwardsY(bytes)
             .decompress()
             .ok_or(Error::Signature)?;
-        if point.compress().to_bytes() != bytes {
-            return Err(Error::Signature);
-        }
-        let parsed = VerifyingKey::from_bytes(&bytes).map_err(|_| Error::Signature)?;
-        if parsed.is_weak() {
+        let parsed = VerifyingKey::from(point); // Re-encodes the point; decoding twice costs too much per key.
+        if parsed.to_bytes() != bytes || parsed.is_weak() {
             return Err(Error::Signature);
         }
         Ok(Self {
